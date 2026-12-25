@@ -6,11 +6,12 @@ namespace Reeve.Infrastructure.Plugins;
 
 internal static class AutoUpdateParkAnomalies
 {
-    private static readonly HashSet<string> GrantJudged = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> JudgedEachPass = new(StringComparer.Ordinal)
     {
         PluginRequiredPermissionsMissingException.RequiredPermissionsMissingReason,
         PluginAnomalyCodes.HostsChanged,
         PluginAnomalyCodes.DeviceTypesNeedChoice,
+        PluginInstallFailedException.PoolPythonUnfitReason,
     };
 
     private readonly record struct Entry(string? Code, string? Severity, string? Previous, string? Candidate);
@@ -23,7 +24,7 @@ internal static class AutoUpdateParkAnomalies
         var stored = Stored(storedJson);
         var currentCodes = current.Select(a => a.Code).ToHashSet(StringComparer.Ordinal);
         var kept = stored
-            .Where(node => Read(node).Code is { } code && !GrantJudged.Contains(code) && !currentCodes.Contains(code))
+            .Where(node => Read(node).Code is { } code && !JudgedEachPass.Contains(code) && !currentCodes.Contains(code))
             .ToList();
         var refreshed = current.Select(a => new Entry(a.Code, a.Severity, a.Previous, a.Candidate))
             .Concat(kept.Select(Read))
@@ -39,7 +40,7 @@ internal static class AutoUpdateParkAnomalies
 
     internal static bool AwaitsOperator(Reeve.Domain.Entities.PluginAutoUpdateSubscription sub, string candidate)
         => string.Equals(sub.PendingApprovalVersion, candidate, StringComparison.Ordinal)
-            && Codes(sub.PendingApprovalAnomaliesJson).Any(code => !GrantJudged.Contains(code));
+            && Codes(sub.PendingApprovalAnomaliesJson).Any(code => !JudgedEachPass.Contains(code));
 
     internal static IReadOnlyList<string> Codes(string? json)
         => Stored(json).Select(node => Read(node).Code).OfType<string>().ToList();

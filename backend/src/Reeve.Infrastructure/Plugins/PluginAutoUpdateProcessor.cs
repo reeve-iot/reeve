@@ -7,6 +7,8 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Operations;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Workloads.Abstractions;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using SignatureStatus = Reeve.Domain.Entities.SignatureStatus;
 
@@ -22,7 +24,8 @@ internal sealed partial class PluginAutoUpdateProcessor(
     PluginsOptions options,
     PluginReleaseInstaller installer,
     PluginUpdateSnapshots snapshots,
-    PluginWorkloadUpdateStager stager)
+    PluginWorkloadUpdateStager stager,
+    IWorkloadInstanceRepository workloadInstances)
 {
     private const string AutoUpdateSubscriptionEntityType = "PluginAutoUpdateSubscription";
 
@@ -118,7 +121,14 @@ internal sealed partial class PluginAutoUpdateProcessor(
         catch (PluginInstallRequiresConfirmationException ex) when (!cancellationToken.IsCancellationRequested)
         {
             carried.DiscardSince(db);
-            await ParkForConfirmationAsync(sub, candidate, ex, cancellationToken);
+            await ParkReportedAsync(
+                sub, candidate, ex.Anomalies.Select(a => new PluginUpdateAnomaly(a.Code, a.Severity, a.Previous, a.Candidate)).ToList(), cancellationToken);
+        }
+        catch (PluginInstallFailedException ex) when (
+            ex.Reason == PluginInstallFailedException.PoolPythonUnfitReason && !cancellationToken.IsCancellationRequested)
+        {
+            carried.DiscardSince(db);
+            await ParkReportedAsync(sub, candidate, [PythonUnfit(ex.Message)], cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -137,6 +147,8 @@ internal sealed partial class PluginAutoUpdateProcessor(
             return;
 
         var parkAnomalies = await DetectParkAnomaliesAsync(pass.RepositoryId, sub, candidate, cancellationToken);
+        if (await PythonRefusalAsync(release, cancellationToken) is { } unfit)
+            parkAnomalies.Add(PythonUnfit(unfit));
         var (request, requiredMissingForCandidate) = await BuildUnattendedRequestAsync(pass, sub, candidate, parkAnomalies, cancellationToken);
 
         var sameVersion = string.Equals(sub.PendingApprovalVersion, candidate, StringComparison.Ordinal);
@@ -209,6 +221,27 @@ internal sealed partial class PluginAutoUpdateProcessor(
         parkAnomalies.AddRange(await snapshots.SourceChangeAnomaliesAsync(repositoryId, sub.PluginTypeId, cancellationToken));
         return parkAnomalies;
     }
+
+    private async Task<string?> PythonRefusalAsync(PluginRepositoryRelease release, CancellationToken cancellationToken)
+    {
+        if (PluginReleaseManifest.TryParseManifest(release.ManifestJson, logger)?.PythonPlugin is not { } plugin)
+            return null;
+
+        var poolId = await db.PluginPoolAssignments.AsNoTracking()
+                .Where(assignment => assignment.PluginTypeId == plugin.PluginTypeId)
+                .Select(assignment => assignment.PoolId)
+                .SingleOrDefaultAsync(cancellationToken)
+            ?? await db.PluginPools.AsNoTracking()
+                .Where(pool => pool.IsDefault)
+                .Select(pool => pool.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+        return poolId is null
+            ? null
+            : (await PoolPython.ReadAsync(db, workloadInstances, poolId, cancellationToken)).RefusalOf(plugin);
+    }
+
+    private static PluginUpdateAnomaly PythonUnfit(string refusal) =>
+        new(PluginInstallFailedException.PoolPythonUnfitReason, PluginAnomalySeverity.Critical, null, refusal);
 
     private async Task<(InstallPluginFromRepositoryRequest Request, IReadOnlyList<string> RequiredMissing)> BuildUnattendedRequestAsync(
         AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, List<PluginUpdateAnomaly> parkAnomalies,
@@ -312,11 +345,10 @@ internal sealed partial class PluginAutoUpdateProcessor(
             cancellationToken);
     }
 
-    private async Task ParkForConfirmationAsync(
-        PluginAutoUpdateSubscription sub, string candidate, PluginInstallRequiresConfirmationException ex,
+    private async Task ParkReportedAsync(
+        PluginAutoUpdateSubscription sub, string candidate, IReadOnlyList<PluginUpdateAnomaly> reported,
         CancellationToken cancellationToken)
     {
-        var reported = ex.Anomalies.Select(a => new PluginUpdateAnomaly(a.Code, a.Severity, a.Previous, a.Candidate)).ToList();
         var sameVersion = string.Equals(sub.PendingApprovalVersion, candidate, StringComparison.Ordinal);
         var holdJson = sameVersion
             ? AutoUpdateParkAnomalies.Refresh(sub.PendingApprovalAnomaliesJson, reported)

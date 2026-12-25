@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Python;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -28,11 +30,15 @@ internal sealed record ManifestDocument(
 
     string? DeclaredProblem = null,
 
-    string? Executable = null)
+    string? Executable = null,
+
+    Reeve.PluginPackaging.PythonRequirement? Python = null)
 {
     public bool IsExecutable => Executable is not null;
 
     public string? EntryAssetName => Executable ?? DllAssetName;
+
+    public PythonPlugin? PythonPlugin => Python is null ? null : new PythonPlugin(PluginTypeId, Version, Python);
 }
 
 internal static partial class PluginReleaseManifest
@@ -183,7 +189,32 @@ internal static partial class PluginReleaseManifest
             document.Builds,
             document.Declared,
             document.DeclaredProblem,
-            document.Executable);
+            document.Executable,
+            document.Python);
+    }
+
+    internal static ManifestDocument? TryParseManifest(string? json, ILogger logger)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return ParseManifest(json, logger);
+        }
+        catch (PluginInstallFailedException)
+        {
+            return null;
+        }
+    }
+
+    internal static async Task<ManifestDocument?> OfInstalledAsync(
+        ReeveDbContext db, PluginInstallation? installation, ILogger logger, CancellationToken cancellationToken)
+    {
+        if (installation is null) return null;
+        if (TryParseManifest(installation.ArtifactManifestJson, logger) is { } snapshot) return snapshot;
+        var release = await db.PluginRepositoryReleases.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.RepositoryId == installation.RepositoryId
+                && r.Version == installation.InstalledVersion, cancellationToken);
+        return TryParseManifest(release?.ManifestJson, logger);
     }
 
     internal static void RefuseSignatureRetired(string? manifestJson)

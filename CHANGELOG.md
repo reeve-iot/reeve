@@ -12,7 +12,8 @@ Added:
 - **A plugin pool can run plugins written in Python.** The pool's settings have a new choice, Python: the
   recommended version, the latest one, or one from 3.12 to 3.15. The pool downloads its newest patch from `github.com`
   when it starts
-  ([Python plugins in a pool](docs/operations/plugin-pools.md#python-plugins-in-a-pool)).
+  ([Python plugins in a pool](docs/operations/plugin-pools.md#python-plugins-in-a-pool)). A plugin that needs another
+  Python than the pool has is refused with what to choose, and its automatic update waits until the pool has it.
 
 Fixed:
 

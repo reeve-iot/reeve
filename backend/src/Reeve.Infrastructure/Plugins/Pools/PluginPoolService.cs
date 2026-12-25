@@ -738,6 +738,7 @@ public sealed partial class PluginPoolService(
         }
 
         await RefuseMissingEgressAsync(factory, typeId, poolId, cancellationToken);
+        await RefusePythonAsync(typeId, poolId, cancellationToken);
         RequireConnected(typeId, poolId);
         await VerifyAsync(
             factory is null
@@ -759,6 +760,22 @@ public sealed partial class PluginPoolService(
         if (refusedForEgress)
         {
             throw PoolAssignmentRefusals.EgressProxyNotConfigured(typeId, poolId);
+        }
+    }
+
+    private async Task RefusePythonAsync(string typeId, string poolId, CancellationToken cancellationToken)
+    {
+        var installation = PluginInstallationPrecedence.Pick(await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), typeId);
+        var installed = await PluginReleaseManifest.OfInstalledAsync(db, installation, logger, cancellationToken);
+        if (installed?.PythonPlugin is not { } plugin)
+        {
+            return;
+        }
+
+        var pool = await PoolPython.ReadAsync(db, workloadInstances, poolId, cancellationToken);
+        if (pool.RefusalOf(plugin) is { } unfit)
+        {
+            throw PoolAssignmentRefusals.PythonUnfit(unfit);
         }
     }
 
@@ -849,6 +866,10 @@ public sealed partial class PluginPoolService(
         catch (PooledPluginCallException failure) when (failure.Code == PluginCallCodes.AssemblyNotLoadable)
         {
             throw new PluginFilesUnreadableException(failure.Message);
+        }
+        catch (PooledPluginCallException failure) when (failure.Code == PluginCallCodes.PythonUnfit)
+        {
+            throw PoolAssignmentRefusals.PythonUnfit(PoolCallLimits.CutMessage(failure.Message));
         }
         catch (PooledPluginCallException failure)
         {

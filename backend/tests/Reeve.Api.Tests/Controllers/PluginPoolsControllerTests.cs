@@ -312,6 +312,7 @@ public sealed class PluginPoolsControllerTests
         { PoolAssignmentRefusals.VerificationRefusedCode, 409 },
         { PoolAssignmentRefusals.AssignmentChangedCode, 409 },
         { PoolAssignmentRefusals.EgressProxyNotConfiguredCode, 409 },
+        { PoolAssignmentRefusals.PythonUnfitCode, 409 },
         { FeatureManagedException.ErrorCode, 409 },
         { CapabilitySwitchedOffException.ErrorCode, 409 },
     };

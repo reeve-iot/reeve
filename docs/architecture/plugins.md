@@ -421,9 +421,11 @@ moves.
 | The request | The pool has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops. A type with no row is assigned like any other: the pool verifies it and the save writes the row, which starts the type's waiting instances on every replica |
 | The request | The host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
+| The request | The installed version of the type is written in Python and the pool's setting `python`, as saved, offers no version it runs on. A pool run by hand has no such setting and is not judged here | `pool_python_unfit`, 409; the text names the version, the Python it needs, what the pool has and what to choose | Nothing is written and nothing stops; the pool's connection is not looked at |
 | The request | This replica's client of the pool is not connected | `pool_not_connected`, 409; the text says the pool is "not connected" | Nothing is written and nothing stops |
 | The request | The type's assembly cannot be read on this replica, or its build cannot be listed for a pool | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 409), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name and with the sentence that says what ends the kept refusal | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the backend's process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the backend's restart; a restart of a pool's process, the default pool's included, clears no refusal |
+| The request | The pool answered the verification with `pool_python_unfit`: the Python it has installed does not fit | `pool_python_unfit`, 409, with the pool's text | Nothing is written and nothing stops |
 | The request | The verification call to the pool failed: the pool was not connected (`pool_not_running`), its client lost the connection (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`, or `plugin_files_unavailable` when it could not fetch or check the build's files) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
 | The request | The pool was deleted between this request's read and its save | `pool_unknown`, 404 | Nothing is written and no audit entry is made |
@@ -432,7 +434,7 @@ moves.
 | While the type moves | A flow call is in progress | Nothing is cut: the call finishes in the old pool, as the scope is a scope grain of it | The next call opens its scope in the assigned pool |
 
 The assignment answers `pool_unknown` as 404 and `type_not_offered`, `type_not_pooled`, `egress_proxy_not_configured`,
-`pool_not_connected`, `pool_not_answering`, `verification_refused`,
+`pool_python_unfit`, `pool_not_connected`, `pool_not_answering`, `verification_refused`,
 `assignment_changed`, `feature_managed` and `capability_switched_off` as 409, each with the code as `errorCode` and the
 refusal's text as the detail.
 A type that is not found is answered 404, as the permissions of a type are. Files of the type that this host cannot read
@@ -1757,6 +1759,15 @@ Its program loads the interpreter that [the pool installed](../operations/plugin
 pool without a Python that fits refuses to start the plugin with `pool_python_unfit`. That is no verdict on the build:
 an instance that was refused starts by itself within 5 minutes after the pool got a fitting Python, or at once when it is
 started by hand. The program gets the interpreter's directory as `REEVE_PYTHON_HOME`, and may read it.
+
+The backend refuses such a plugin earlier, with the same code. It reads the setting `python` from the parameters saved
+for the pool's application (`PoolPython`) and judges the manifest by the rule the pool uses (`PythonFit`): at an
+install and an update before anything is downloaded, and at an assignment. A setting that names a version accepts a
+plugin that includes that version; the latest Python accepts only a plugin with a `minimum`, because one that lists
+versions would stop at the next Python. A pool run by hand has no application, so only its own answer counts. When the
+pool answers `pool_python_unfit` to the check of an install, an update or an assignment, that is refused with the pool's
+text. An automatic update that does not fit is held in the subscription with the code and the text; every pass judges it
+again, so it installs by itself once the pool fits.
 
 **One process per build.** All instances and type scopes of one build of a type on one pool replica share a process. It starts with
 the first use and has 15 s to get ready. It ends 30 s after the last use, or at once when the type is released. An

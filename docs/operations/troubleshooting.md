@@ -360,6 +360,7 @@ dialog that sent the request, which stays open.
 | `install_pool_required` | 409 | No pool is the default and the install of a plugin type named no pool | Choose a pool in the install dialog, or make a pool the default |
 | `install_pool_unknown` | 422 | The pool the install named does not exist, or was deleted while the install ran | Choose an existing pool |
 | `install_pool_differs` | 409 | An update named another pool than the one its type runs in | Move the type in the Pools tab; an update keeps its pool |
+| `pool_python_unfit` | 409 | An install, an update or a move was refused because the pool has no Python the plugin runs on; nothing changed. The text names the Python the plugin needs and what the pool has | Choose a Python the text names in the settings of the pool, or run the plugin in a pool that has it. When the setting already fits, the pool still has an older Python: restart it to install the newest one |
 | `plugin_type_unplaced` | none (the health text of an instance) | A plugin type is in no pool, so its instances do not run | Assign the type to a pool in the Pools tab; it starts without a restart |
 | `type_not_offered` | 409 | The type is installed at a version this host does not offer | The type's registration record and its instances say why |
 | `type_not_pooled` | 409 | The type is not a plugin type that runs in a pool | Nothing to move |

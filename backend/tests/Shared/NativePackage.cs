@@ -1,6 +1,7 @@
 using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging;
@@ -29,6 +30,8 @@ internal sealed class NativePackage
     public string Name { get; init; } = Executable;
 
     public IReadOnlyList<string> RuntimeIdentifiers { get; init; } = [X64, Arm64];
+
+    public string? Python { get; init; }
 
     public static byte[] Elf(string runtimeIdentifier, byte marker = 0, string glibc = "2.34")
     {
@@ -86,8 +89,11 @@ internal sealed class NativePackage
         return output.ToArray();
     }
 
-    public static byte[] PluginFile(string pluginTypeId, string version, string executable, string displayName = DisplayName) =>
-        Encoding.UTF8.GetBytes(new NativePluginFile(pluginTypeId, version, executable, Declaration(displayName)).ToJson());
+    public static byte[] PluginFile(string pluginTypeId, string version, string executable, string displayName = DisplayName, string? python = null) =>
+        Encoding.UTF8.GetBytes(new NativePluginFile(pluginTypeId, version, executable, Declaration(displayName)) { Python = Requirement(python) }.ToJson());
+
+    private static PythonRequirement? Requirement(string? python) =>
+        python is null ? null : PythonRequirement.Read(JsonSerializer.SerializeToElement(new JsonObject { ["python"] = JsonNode.Parse(python) }));
 
     public NativePackage With(string path, byte[] content)
     {
@@ -106,7 +112,7 @@ internal sealed class NativePackage
         foreach (var runtimeIdentifier in RuntimeIdentifiers)
         {
             With($"{runtimeIdentifier}/{Name}", Elf(runtimeIdentifier, marker));
-            With($"{runtimeIdentifier}/{NativePluginFile.FileName}", PluginFile(TypeId, Version, Name));
+            With($"{runtimeIdentifier}/{NativePluginFile.FileName}", PluginFile(TypeId, Version, Name, python: Python));
         }
 
         return this;
@@ -156,6 +162,11 @@ internal sealed class NativePackage
             })]),
             [PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(Declaration(DisplayName)),
         };
+        if (Python is not null)
+        {
+            manifest["python"] = JsonNode.Parse(Python);
+        }
+
         if (key is not null)
         {
             Sign(manifest, key);

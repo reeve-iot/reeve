@@ -298,6 +298,84 @@ public sealed class PluginPoolServiceTests : IDisposable
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
     }
 
+    private const string NeedsPython315 = """{"versions":["3.15"]}""";
+
+    [Theory]
+    [InlineData(null, "has no Python")]
+    [InlineData("none", "has no Python")]
+    [InlineData("3.14", "has Python 3.14")]
+    [InlineData("latest", "has the latest Python and moves to each new Python by itself")]
+    public async Task A_type_whose_python_the_settings_of_the_pool_do_not_offer_is_refused_before_the_pool_is_asked(string? setting, string offered)
+    {
+        PublishPool("edge");
+        await InstallWithPythonAsync(NeedsPython315);
+        SetPython(setting);
+
+        var act = () => AssignAsync("edge");
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be("pool_python_unfit");
+        refused.Message.Should().StartWith($"The plugin '{TypeId}' 1.0.0 runs on Python 3.15. The pool 'edge' {offered}.");
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Theory]
+    [InlineData(NeedsPython315, "3.15")]
+    [InlineData("""{"minimum":"3.14"}""", "latest")]
+    [InlineData(null, null)]
+    public async Task A_type_is_assigned_to_a_pool_whose_settings_offer_the_python_it_needs(string? python, string? setting)
+    {
+        PublishPool("edge");
+        await InstallWithPythonAsync(python);
+        SetPython(setting);
+
+        await AssignAsync("edge");
+
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
+    public async Task A_type_that_needs_a_python_is_assigned_to_a_pool_run_by_hand_when_the_pool_accepts_it()
+    {
+        PublishPool("far");
+        db.PluginPools.Add(new PluginPool("far", "Far", "hash", Now));
+        await InstallWithPythonAsync(NeedsPython315);
+
+        await AssignAsync("far");
+
+        await verification.Received(1).EnsureAsync("far", Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("far");
+    }
+
+    [Fact]
+    public async Task A_pool_whose_installed_python_does_not_fit_refuses_the_type_with_its_own_text()
+    {
+        var edge = PublishPool("edge");
+        const string problem = "The plugin runs on Python 3.16 or later. The pool 'edge' has Python 3.15.3.";
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PooledPluginCallException(PluginCallCodes.PythonUnfit, problem)));
+
+        var act = () => AssignAsync("edge");
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be("pool_python_unfit");
+        refused.Message.Should().Be(problem);
+        await AssertNothingWrittenAsync();
+    }
+
+    private async Task InstallWithPythonAsync(string? python)
+    {
+        var installation = new PluginInstallation(Guid.NewGuid(), TypeId, "1.0.0", actor, Now);
+        installation.SetArtifactSnapshot(
+            null,
+            $$"""{"pluginTypeId":"{{TypeId}}","version":"1.0.0","displayName":"Acme","executable":"acme","builds":[{"runtimeIdentifier":"linux-x64","sha256":"0000000000000000000000000000000000000000000000000000000000000000","minSdkVersion":"1.0.0"}]{{(python is null ? "" : $",\"python\":{python}")}}}""");
+        db.PluginInstallations.Add(installation);
+        await db.SaveChangesAsync();
+    }
+
+    private void SetPython(string? setting) => PoolPythonSetting.Set(workloads, EdgeApplication, setting);
+
     [Fact]
     public async Task A_verdict_of_the_target_pool_is_refused_with_its_text_and_the_type_is_left_as_it_was()
     {

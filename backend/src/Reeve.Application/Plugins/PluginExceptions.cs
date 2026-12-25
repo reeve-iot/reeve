@@ -52,6 +52,8 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string InstallPoolNotAnsweringReason = "install_pool_not_answering";
 
+    public const string PoolPythonUnfitReason = "pool_python_unfit";
+
     public const string InstallTimedOutReason = "install_timed_out";
 
     public const string InstanceDeletedReason = "instance_deleted";
