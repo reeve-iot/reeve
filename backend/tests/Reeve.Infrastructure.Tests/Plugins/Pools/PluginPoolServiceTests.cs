@@ -364,6 +364,61 @@ public sealed class PluginPoolServiceTests : IDisposable
         await AssertNothingWrittenAsync();
     }
 
+    [Theory]
+    [InlineData(null, "No Python")]
+    [InlineData("none", "No Python")]
+    [InlineData("recommended", "Python 3.14")]
+    [InlineData("3.15", "Python 3.15")]
+    [InlineData("latest", "Latest Python")]
+    public async Task The_list_says_which_python_the_settings_give_a_pool(string? setting, string shown)
+    {
+        SetPython(setting);
+        db.PluginPools.Add(new PluginPool("far", "Far", "hash", Now));
+        await db.SaveChangesAsync();
+
+        var list = await Sut().ListAsync(actor).WaitAsync(HangGuard);
+
+        list.Select(view => (view.Id, view.Python)).Should().Equal(("edge", shown), ("far", null));
+        await workloads.ReceivedWithAnyArgs(1).ListByPluginInstanceAsync(default, default);
+    }
+
+    [Theory]
+    [InlineData(NeedsPython315, "3.14", "Python 3.15", true)]
+    [InlineData(NeedsPython315, "3.15", "Python 3.15", false)]
+    [InlineData(null, "none", null, false)]
+    public async Task The_list_and_the_details_mark_a_type_whose_python_the_settings_of_its_pool_do_not_offer(
+        string? python, string setting, string? needed, bool refused)
+    {
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
+        await InstallWithPythonAsync(python);
+        SetPython(setting);
+
+        var type = (await Sut().ListAsync(actor).WaitAsync(HangGuard)).Single().Types.Single();
+        var details = await Sut().GetDetailsAsync(actor, "edge").WaitAsync(HangGuard);
+
+        type.Python.Should().Be(needed);
+        if (refused)
+        {
+            type.PythonRefusal.Should().StartWith($"The plugin '{TypeId}' 1.0.0 runs on Python 3.15. The pool 'edge' has Python 3.14.");
+        }
+        else
+        {
+            type.PythonRefusal.Should().BeNull();
+        }
+
+        details.Pool.Types.Should().ContainSingle().Which.Should().BeEquivalentTo(type);
+        details.Pool.Python.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_type_no_pool_holds_says_which_python_it_needs()
+    {
+        await InstallWithPythonAsync(NeedsPython315);
+
+        (await Sut().ListUnplacedAsync(actor).WaitAsync(HangGuard)).Should().ContainSingle()
+            .Which.Should().Match<PluginPoolTypeView>(type => type.Python == "Python 3.15" && type.PythonRefusal == null);
+    }
+
     private async Task InstallWithPythonAsync(string? python)
     {
         var installation = new PluginInstallation(Guid.NewGuid(), TypeId, "1.0.0", actor, Now);

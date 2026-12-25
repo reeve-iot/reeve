@@ -23,6 +23,12 @@ public static class PythonFit
         return plugin.Needed.Includes(version) ? null : Refusal(plugin, poolId, $"has Python {version}");
     }
 
+    public static string RefusalByEveryPool(PythonPlugin plugin)
+    {
+        ArgumentNullException.ThrowIfNull(plugin);
+        return $"No pool has a Python this version runs on. Choose {Listed(plugin.Needed, "or")} in the settings of a pool.";
+    }
+
     private static string Refusal(PythonPlugin plugin, string poolId, string offered) =>
         $"The plugin '{plugin.PluginTypeId}' {plugin.Version} runs on {Listed(plugin.Needed, "and")}. The pool '{poolId}' {offered}. "
         + $"Choose {Listed(plugin.Needed, "or")} in the settings of the pool, or run the plugin in a pool that has it.";

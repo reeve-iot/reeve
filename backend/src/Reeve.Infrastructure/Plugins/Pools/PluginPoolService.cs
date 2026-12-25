@@ -23,6 +23,7 @@ using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Python;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Workloads.Abstractions;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
@@ -136,7 +137,8 @@ public sealed partial class PluginPoolService(
         db.AuditEntries.Add(AuditEntryOf(
             actorUserId, CreatedAuditEvent, new { poolId, name = row.Name, requiredProcesses = row.RequiredProcesses, replicas = row.Replicas, applicationId }));
         await db.SaveChangesAsync(cancellationToken);
-        return ViewOf(row.Id, row.Name, false, [], row.RequiredProcesses, row.Replicas, 0, applicationId);
+        var python = await PoolPython.ReadAsync(workloadInstances, row.Id, applicationId, cancellationToken);
+        return ViewOf(row.Id, row.Name, false, [], row.RequiredProcesses, row.Replicas, 0, applicationId, python);
     }
 
     private async Task ForgetUndeployedAsync(Guid actorUserId, string poolId, Guid applicationId)
@@ -478,7 +480,8 @@ public sealed partial class PluginPoolService(
         {
             views.Add(ViewOf(
                 row.Id, row.Name, row.IsDefault, TypesOf(types, row.Id), row.RequiredProcesses, row.Replicas,
-                await ActiveReplicasAsync(row.Id, cancellationToken), row.ApplicationId));
+                await ActiveReplicasAsync(row.Id, cancellationToken), row.ApplicationId,
+                await PoolPython.ReadAsync(workloadInstances, row.Id, row.ApplicationId, cancellationToken)));
         }
 
         return views;
@@ -493,15 +496,16 @@ public sealed partial class PluginPoolService(
         var table = await ReadMembershipAsync(row.Id, cancellationToken);
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var runtime = await runtimeReader.ReadAsync(
-            row.Id, [.. types.SelectMany(type => type.Instances).Select(instance => instance.InstanceId)], cancellationToken);
-        var pool = ViewOf(row.Id, row.Name, row.IsDefault, types, row.RequiredProcesses, row.Replicas, ActiveCount(table, now), row.ApplicationId);
+            row.Id, [.. types.SelectMany(type => type.View.Instances).Select(instance => instance.InstanceId)], cancellationToken);
+        var python = await PoolPython.ReadAsync(workloadInstances, row.Id, row.ApplicationId, cancellationToken);
+        var pool = ViewOf(row.Id, row.Name, row.IsDefault, types, row.RequiredProcesses, row.Replicas, ActiveCount(table, now), row.ApplicationId, python);
         return PoolDetailsComposition.Compose(pool, table, now, runtime);
     }
 
     public async Task<IReadOnlyList<PluginPoolTypeView>> ListUnplacedAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
-        return (await TypesByPoolAsync(cancellationToken)).Unplaced;
+        return [.. (await TypesByPoolAsync(cancellationToken)).Unplaced.Select(type => type.View)];
     }
 
     public async Task SetDefaultAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
@@ -565,10 +569,23 @@ public sealed partial class PluginPoolService(
         }
     }
 
-    private static List<PluginPoolTypeView> TypesOf(Dictionary<string, List<PluginPoolTypeView>> types, string poolId) =>
+    private sealed record HeldType(PluginPoolTypeView View, PythonPlugin? Python);
+
+    private async Task<Dictionary<string, PythonPlugin>> PythonByTypeAsync(CancellationToken cancellationToken)
+    {
+        var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
+        return installations
+            .GroupBy(installation => PluginTypeState.Fold(installation.PluginTypeId), StringComparer.Ordinal)
+            .Select(ofType => (TypeId: ofType.Key,
+                PluginReleaseManifest.TryParseManifest(PluginInstallationPrecedence.Pick(ofType, ofType.Key)?.ArtifactManifestJson, logger)?.PythonPlugin))
+            .Where(ofType => ofType.PythonPlugin is not null)
+            .ToDictionary(ofType => ofType.TypeId, ofType => ofType.PythonPlugin!, StringComparer.Ordinal);
+    }
+
+    private static List<HeldType> TypesOf(Dictionary<string, List<HeldType>> types, string poolId) =>
         types.TryGetValue(poolId, out var held) ? held : [];
 
-    private async Task<(Dictionary<string, List<PluginPoolTypeView>> Placed, List<PluginPoolTypeView> Unplaced)> TypesByPoolAsync(
+    private async Task<(Dictionary<string, List<HeldType>> Placed, List<HeldType> Unplaced)> TypesByPoolAsync(
         CancellationToken cancellationToken)
     {
         var assignments = (await db.PluginPoolAssignments.AsNoTracking()
@@ -592,9 +609,17 @@ public sealed partial class PluginPoolService(
             .ToLookup(instance => PluginTypeState.Fold(instance.PluginTypeId), StringComparer.Ordinal);
         var running = placements.RunningPools();
 
-        var byPool = new Dictionary<string, List<PluginPoolTypeView>>(StringComparer.Ordinal);
-        var unplaced = new List<PluginPoolTypeView>();
-        void Add(string poolId, PluginPoolTypeView type)
+        var python = await PythonByTypeAsync(cancellationToken);
+
+        var byPool = new Dictionary<string, List<HeldType>>(StringComparer.Ordinal);
+        var unplaced = new List<HeldType>();
+        HeldType Held(string folded, PluginPoolTypeView view)
+        {
+            var plugin = python.GetValueOrDefault(folded);
+            return new HeldType(view with { Python = plugin?.Needed.ToString() }, plugin);
+        }
+
+        void Add(string poolId, HeldType type)
         {
             if (!byPool.TryGetValue(poolId, out var held))
             {
@@ -612,7 +637,7 @@ public sealed partial class PluginPoolService(
                 .ThenBy(instance => instance.Id)
                 .Select(instance => new PluginPoolInstanceView(instance.Id, instance.DisplayName, instance.IsEnabled, running.GetValueOrDefault(instance.Id)))
                 .ToList();
-            var view = new PluginPoolTypeView(factory.PluginTypeId, factory.DisplayName, views);
+            var view = Held(folded, new PluginPoolTypeView(factory.PluginTypeId, factory.DisplayName, views));
             if (poolId is null)
             {
                 unplaced.Add(view);
@@ -625,7 +650,7 @@ public sealed partial class PluginPoolService(
 
         foreach (var (folded, typeId) in partsOnly)
         {
-            var view = new PluginPoolTypeView(typeId, null, []);
+            var view = Held(folded, new PluginPoolTypeView(typeId, null, []));
             if (assignments.TryGetValue(folded, out var poolId))
             {
                 Add(poolId, view);
@@ -640,16 +665,16 @@ public sealed partial class PluginPoolService(
         {
             if (!pooled.ContainsKey(folded) && !partsOnly.ContainsKey(folded))
             {
-                Add(poolId, new PluginPoolTypeView(folded, null, []));
+                Add(poolId, Held(folded, new PluginPoolTypeView(folded, null, [])));
             }
         }
 
         foreach (var held in byPool.Values)
         {
-            held.Sort((left, right) => string.CompareOrdinal(left.PluginTypeId, right.PluginTypeId));
+            held.Sort((left, right) => string.CompareOrdinal(left.View.PluginTypeId, right.View.PluginTypeId));
         }
 
-        unplaced.Sort((left, right) => string.CompareOrdinal(left.PluginTypeId, right.PluginTypeId));
+        unplaced.Sort((left, right) => string.CompareOrdinal(left.View.PluginTypeId, right.View.PluginTypeId));
         return (byPool, unplaced);
     }
 
@@ -698,13 +723,16 @@ public sealed partial class PluginPoolService(
     private static partial void LogMembershipUnreadable(ILogger logger, LogLevel level, string poolId, Exception exception);
 
     private PluginPoolView ViewOf(
-        string poolId, string name, bool isDefault, IReadOnlyList<PluginPoolTypeView> types, int requiredProcesses,
-        int replicas, int? activeReplicas, Guid? applicationId)
+        string poolId, string name, bool isDefault, IReadOnlyList<HeldType> types, int requiredProcesses,
+        int replicas, int? activeReplicas, Guid? applicationId, PoolPython python)
     {
+        var held = types
+            .Select(type => type.Python is { } plugin ? type.View with { PythonRefusal = python.RefusalOf(plugin) } : type.View)
+            .ToList();
         var roster = clients();
         var connected = roster.Connected().Any(pool => string.Equals(pool.PoolId, poolId, StringComparison.Ordinal));
         return new PluginPoolView(
-            poolId, name, connected, roster.SinceOf(poolId), connected ? PoolBuild.Current : null, types, requiredProcesses, isDefault, applicationId, replicas, activeReplicas);
+            poolId, name, connected, roster.SinceOf(poolId), connected ? PoolBuild.Current : null, held, requiredProcesses, isDefault, applicationId, replicas, activeReplicas, python.Shown);
     }
 
     private Domain.Entities.AuditEntry AuditEntryOf(Guid actorUserId, string eventType, object metadata) =>

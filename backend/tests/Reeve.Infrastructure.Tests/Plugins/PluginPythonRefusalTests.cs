@@ -40,6 +40,8 @@ public sealed class PluginPythonRefusalTests : IDisposable
 
     private static readonly Guid PoolApplication = Guid.Parse("0d4be1ad-7f2c-4f0b-8df5-2b3c0c9f7a11");
 
+    private static readonly Guid OtherApplication = Guid.Parse("0d4be1ad-7f2c-4f0b-8df5-2b3c0c9f7a12");
+
     private readonly ReeveDbContext db = new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase($"python-refusal-{Guid.NewGuid()}").Options);
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
@@ -197,6 +199,92 @@ public sealed class PluginPythonRefusalTests : IDisposable
 
         InstalledVersion().Should().Be(Candidate);
         (await SubscriptionAsync()).PendingApprovalVersion.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"versions":["3.14","3.15"]}""", "Python 3.14, 3.15")]
+    [InlineData(NeedsLater, "Python 3.16 or later")]
+    public async Task A_version_says_which_python_it_needs(string python, string needed)
+    {
+        AddPool("latest");
+        AddRelease(Candidate, python);
+
+        (await ReleaseAsync(Candidate)).Python!.Needed.Should().Be(needed);
+    }
+
+    [Fact]
+    public async Task A_version_that_needs_no_python_says_nothing_about_it_and_reads_no_pool()
+    {
+        AddPool("none");
+        AddRelease(Candidate, null);
+
+        (await ReleaseAsync(Candidate)).Python.Should().BeNull();
+        await workloads.DidNotReceiveWithAnyArgs().ListByPluginInstanceAsync(default, default);
+    }
+
+    [Fact]
+    public async Task A_version_names_the_pools_that_do_not_fit_and_can_be_installed_while_one_fits()
+    {
+        AddPool("3.14");
+        AddPoolBeside("newer", "3.15");
+        db.PluginPools.Add(new PluginPool("by-hand", "By hand", "hash", DateTimeOffset.UnixEpoch));
+        db.SaveChanges();
+        AddRelease(Candidate, Needs315);
+
+        var python = (await ReleaseAsync(Candidate)).Python!;
+
+        python.UnfitPools.Should().ContainSingle().Which.Should().Match<PluginPoolPythonRefusalDto>(unfit =>
+            unfit.PoolId == "main" && unfit.Reason.Contains("The pool 'main' has Python 3.14. Choose Python 3.15"));
+        python.Refusal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_version_no_pool_fits_says_what_to_choose()
+    {
+        AddPool("none");
+        AddPoolBeside("newer", "3.14");
+        AddRelease(Candidate, """{"versions":["3.13","3.15"]}""");
+
+        var python = (await ReleaseAsync(Candidate)).Python!;
+
+        python.UnfitPools.Select(unfit => unfit.PoolId).Should().Equal("main", "newer");
+        python.Refusal.Should().Be("No pool has a Python this version runs on. Choose Python 3.13 or 3.15 in the settings of a pool.");
+    }
+
+    [Fact]
+    public async Task A_version_of_an_installed_plugin_is_judged_by_the_pool_the_plugin_runs_in()
+    {
+        AddPool("3.14");
+        AddPoolBeside("newer", "3.15");
+        AddInstalled(Needs314);
+        AddRelease(Candidate, Needs315);
+
+        (await ReleaseAsync(Candidate)).Python!.Refusal.Should().StartWith("The plugin 'acme-switch' 1.1.0 runs on Python 3.15. The pool 'main' has Python 3.14.");
+        (await ReleaseAsync(Installed)).Python!.Refusal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_list_of_versions_reads_each_pool_once()
+    {
+        AddPool("3.14");
+        AddPoolBeside("newer", "3.15");
+        AddRelease(Installed, Needs314);
+        AddRelease(Candidate, Needs315);
+
+        await Service().ListReleasesAsync(actor, repository);
+
+        await workloads.Received(1).ListByPluginInstanceAsync(PoolApplication, Arg.Any<CancellationToken>());
+        await workloads.Received(1).ListByPluginInstanceAsync(OtherApplication, Arg.Any<CancellationToken>());
+    }
+
+    private async Task<PluginRepositoryReleaseDto> ReleaseAsync(string version) =>
+        (await Service().ListReleasesAsync(actor, repository)).Single(release => release.Version == version);
+
+    private void AddPoolBeside(string poolId, string setting)
+    {
+        db.PluginPools.Add(PluginPool.ForApplication(poolId, poolId, "hash", "protected", OtherApplication, DateTimeOffset.UnixEpoch));
+        db.SaveChanges();
+        PoolPythonSetting.Set(workloads, OtherApplication, setting);
     }
 
     private Task HeldOnceAsync() => audit.Received(1).WriteAsync(

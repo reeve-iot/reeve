@@ -61,7 +61,10 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.IsDefault)).Default(false, MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.ApplicationId)).Default(null, MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.Replicas)).Default(1, MayBeAbsent)
-            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.ActiveReplicas)).Default(null, MayBeAbsent);
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.ActiveReplicas)).Default(null, MayBeAbsent)
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.Python)).Default(null, MayBeAbsent)
+            .Member<PluginPoolTypeResponse>(nameof(PluginPoolTypeResponse.Python)).Default(null, MayBeAbsent)
+            .Member<PluginPoolTypeResponse>(nameof(PluginPoolTypeResponse.PythonRefusal)).Default(null, MayBeAbsent);
 
         area.Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.SignatureStatus)).Default(0, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.LoadedAssemblySha256)).Optional(MayBeAbsent)
@@ -108,6 +111,7 @@ internal sealed class PluginsArea : ContractArea
             .Request<CreateRepositoryCredentialRequest>();
 
         area.Member<PluginRepositoryReleaseDto>(nameof(PluginRepositoryReleaseDto.PlatformRefusal)).Optional(MayBeAbsent)
+            .Member<PluginRepositoryReleaseDto>(nameof(PluginRepositoryReleaseDto.Python)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.PublicKeyMlDsa65)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.SignedByIdentifier)).Optional(MayBeAbsent)
             .Member<PluginRepositoryDto>(nameof(PluginRepositoryDto.CredentialId)).Optional(MayBeAbsent)

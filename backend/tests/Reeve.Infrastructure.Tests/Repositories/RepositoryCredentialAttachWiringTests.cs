@@ -102,7 +102,7 @@ public sealed class RepositoryCredentialAttachWiringTests
         return new PluginRepositoryAdministration(
             db, trustedKeys, Substitute.For<IAuthorizationService>(), Substitute.For<IAuditWriter>(), new FixedClock(), HostPolicy(),
             Substitute.For<IActivePluginUpdates>(), Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            DeploymentCapabilities.All, signatureRevalidation: null!, repositorySyncs: null!);
+            DeploymentCapabilities.All, signatureRevalidation: null!, repositorySyncs: null!, workloads: null!, NullLogger<PluginRepositoryService>.Instance);
     }
 
     private static ResourceIndexService Indexes(ReeveDbContext db)

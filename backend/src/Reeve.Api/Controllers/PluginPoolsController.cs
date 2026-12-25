@@ -266,13 +266,14 @@ public sealed partial class PluginPoolsController(
         new(
             view.Id, view.Name, view.Connected, view.Since, view.Build,
             [.. view.Types.Select(ToResponse)],
-            view.RequiredProcesses, view.IsDefault, view.ApplicationId, view.Replicas, view.ActiveReplicas);
+            view.RequiredProcesses, view.IsDefault, view.ApplicationId, view.Replicas, view.ActiveReplicas, view.Python);
 
     private static PluginPoolTypeResponse ToResponse(PluginPoolTypeView type) =>
         new(
             type.PluginTypeId, type.DisplayName,
             [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
-                instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId))]);
+                instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId))],
+            type.Python, type.PythonRefusal);
 
     private static PluginPoolDetailsResponse ToResponse(PluginPoolDetailsView view) =>
         new(

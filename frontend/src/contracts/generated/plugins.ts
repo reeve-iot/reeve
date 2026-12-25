@@ -736,6 +736,8 @@ export const pluginPoolTypeResponseSchema = z.object({
   pluginTypeId: z.string(),
   displayName: z.string().nullable(),
   instances: z.array(pluginPoolInstanceResponseSchema),
+  python: z.string().nullable().default(null),
+  pythonRefusal: z.string().nullable().default(null),
 })
 export type PluginPoolTypeResponse = z.infer<typeof pluginPoolTypeResponseSchema>
 
@@ -751,6 +753,7 @@ export const pluginPoolResponseSchema = z.object({
   applicationId: guidSchema.nullable().default(null),
   replicas: z.number().int().default(1),
   activeReplicas: z.number().int().nullable().default(null),
+  python: z.string().nullable().default(null),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
 
@@ -776,6 +779,12 @@ export const pluginPoolDetailsResponseSchema = z.object({
 })
 export type PluginPoolDetailsResponse = z.infer<typeof pluginPoolDetailsResponseSchema>
 
+export const pluginPoolPythonRefusalSchema = z.object({
+  poolId: z.string(),
+  reason: z.string(),
+})
+export type PluginPoolPythonRefusal = z.infer<typeof pluginPoolPythonRefusalSchema>
+
 export const pluginPoolSpreadResponseSchema = z.object({
   moved: z.number().int(),
 })
@@ -786,6 +795,13 @@ export const pluginPoolUpdateRequestSchema = z.object({
   replicas: z.number().int().nullable().optional(),
 })
 export type PluginPoolUpdateRequest = z.infer<typeof pluginPoolUpdateRequestSchema>
+
+export const pluginReleasePythonSchema = z.object({
+  needed: z.string(),
+  unfitPools: z.array(pluginPoolPythonRefusalSchema),
+  refusal: z.string().nullable(),
+})
+export type PluginReleasePython = z.infer<typeof pluginReleasePythonSchema>
 
 export const pluginReloadPreviewResponseSchema = z.object({
   loadedSha: z.string().nullable(),
@@ -843,6 +859,7 @@ export const pluginRepositoryReleaseSchema = z.object({
   isYanked: z.boolean(),
   createdAtUtc: z.iso.datetime({ offset: true }),
   platformRefusal: z.string().nullable().optional(),
+  python: pluginReleasePythonSchema.nullable().optional(),
 })
 export type PluginRepositoryRelease = z.infer<typeof pluginRepositoryReleaseSchema>
 

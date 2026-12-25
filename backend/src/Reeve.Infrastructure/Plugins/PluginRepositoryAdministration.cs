@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -11,6 +12,7 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Repositories.Sync;
+using Reeve.Workloads.Abstractions;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -26,7 +28,9 @@ internal sealed partial class PluginRepositoryAdministration(
     IFeatureConfig<IndexesConfig> indexesConfig,
     IDeploymentCapabilities capabilities,
     IInstalledSignatureRevalidator? signatureRevalidation,
-    IRepositorySyncs repositorySyncs)
+    IRepositorySyncs repositorySyncs,
+    IWorkloadInstanceRepository workloads,
+    ILogger<PluginRepositoryService> logger)
 {
     [GeneratedRegex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")]
     private static partial Regex SlugRegex { get; }
@@ -167,7 +171,10 @@ internal sealed partial class PluginRepositoryAdministration(
             .Where(r => r.RepositoryId == repositoryId)
             .ToListAsync(cancellationToken);
 
-        return PluginReleaseOrdering.OrderBySemverDesc(releases).Select(release => MapReleaseToDto(release, hostRuntime)).ToArray();
+        var python = await PluginReleasePython.ReadAsync(db, workloads, releases, logger, cancellationToken);
+        return PluginReleaseOrdering.OrderBySemverDesc(releases)
+            .Select(release => MapReleaseToDto(release, hostRuntime, python.GetValueOrDefault(release.Id)))
+            .ToArray();
     }
 
     public async Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
@@ -259,8 +266,10 @@ internal sealed partial class PluginRepositoryAdministration(
                 && trusted.Trusted.Any(k => string.Equals(k.PublicKeyMlDsa65, repo.ProposedPublicKeyMlDsa65, StringComparison.Ordinal)),
             trusted.Trusted.Count);
 
-    private static PluginRepositoryReleaseDto MapReleaseToDto(PluginRepositoryRelease r, IHostRuntimeVersion hostRuntime) =>
+    private static PluginRepositoryReleaseDto MapReleaseToDto(
+        PluginRepositoryRelease r, IHostRuntimeVersion hostRuntime, PluginReleasePythonDto? python) =>
         new(r.Id, r.RepositoryId, r.Version, r.ReleasedAtUtc, r.ManifestJson,
             r.AssetDownloadUrl, r.Sha256, r.IsYanked, r.CreatedAtUtc,
-            PluginReleaseManifest.PlatformRefusal(r.ManifestJson, hostRuntime));
+            PluginReleaseManifest.PlatformRefusal(r.ManifestJson, hostRuntime),
+            python);
 }

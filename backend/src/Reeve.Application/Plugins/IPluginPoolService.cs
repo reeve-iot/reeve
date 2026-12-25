@@ -35,9 +35,11 @@ public interface IPluginPoolService
 public sealed record PluginPoolView(
     string Id, string Name, bool Connected, DateTimeOffset? Since,
     string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1, bool IsDefault = false,
-    Guid? ApplicationId = null, int Replicas = 1, int? ActiveReplicas = null);
+    Guid? ApplicationId = null, int Replicas = 1, int? ActiveReplicas = null, string? Python = null);
 
-public sealed record PluginPoolTypeView(string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances);
+public sealed record PluginPoolTypeView(
+    string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances,
+    string? Python = null, string? PythonRefusal = null);
 
 public sealed record PluginPoolInstanceView(Guid InstanceId, string Name, bool Enabled, string? RunningPoolId);
 
