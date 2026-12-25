@@ -317,6 +317,11 @@ settings form, and the pool restarts with it.
 - **Which plugins fit.** A plugin names either the versions it runs on, which is usual when it brings compiled packages,
   or the earliest one. A plugin of the first kind needs a pool that stays on one of its versions, so it does not fit
   *Latest*.
+- **Where the panel shows it.** The version list of a plugin says which Python each version runs on, and offers no install
+  when no pool fits. The install dialog shows the Python of each pool, and a pool that does not fit cannot be chosen and
+  says why; the default pool is preselected only when it fits. A pool's card shows its Python and a warning with what to
+  do at each plugin that does not fit. A pool that was not deployed by Reeve has no setting to read, so it shows no
+  Python and is not refused here.
 - **The installation.** Each time the pool starts it looks up the newest patch in the latest release of
   [python-build-standalone](https://github.com/astral-sh/python-build-standalone) and downloads it unless it has it already. A running pool does not change its Python. A firewall has to let the pool reach `github.com`
   and `release-assets.githubusercontent.com`. The pool compares the download with the SHA-256 in the list of the same
@@ -334,7 +339,8 @@ settings form, and the pool restarts with it.
   pool without one logs the reason as an Error and runs all the same. Its other plugins are not affected. A Python plugin
   does not start and gives the reason, and each new start tries the download again.
 - **A plugin in a pool without a fitting Python** does not start. Its instances say which version to choose, and start
-  by themselves within 5 minutes after the pool has it.
+  by themselves within 5 minutes after the pool has it. An automatic update to a version that does not fit is held; the
+  plugin's page says what to change, and the update installs by itself once the pool fits.
 - **The separation** is that of a native plugin. The process can read the pool's Python and cannot change it.
 
 ## The pool's ports

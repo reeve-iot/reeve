@@ -526,6 +526,32 @@ describe('The deployment of a pool', () => {
     await waitFor(() => expect(screen.queryByLabelText(/^User ID/)).not.toBeInTheDocument())
   })
 
+  it('explains the Python of the pool and its download address, and saves both', async () => {
+    const user = setupUser()
+    const deployment = JSON.parse(POOL_DEPLOYMENT_JSON) as { workloads: Array<{ parameters: unknown[] }> }
+    deployment.workloads[0].parameters.push(
+      {
+        name: 'python', type: 'enum', required: true, default: 'none', enumValues: ['none', '3.15'],
+        enumLabels: { none: 'No Python', '3.15': 'Python 3.15' }, displayName: 'Python', description: 'The Python of the pool.',
+      },
+      { name: 'pythonSource', type: 'text', displayName: 'Python download address', description: 'Empty means github.com.' },
+    )
+    applications = [{ ...GARAGE_APP, deploymentJson: JSON.stringify(deployment) }]
+    render(<PluginPoolsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Settings of Garage pool' }))
+    const python = await screen.findByRole('combobox', { name: /^Python/ })
+    expect(python).toHaveAccessibleDescription('The Python of the pool.')
+    expect(screen.getByLabelText('Python download address')).toHaveAccessibleDescription('Empty means github.com.')
+    await user.click(python)
+    await user.click(await screen.findByRole('option', { name: 'Python 3.15' }))
+    await user.type(screen.getByLabelText('Python download address'), 'https://mirror.example/python')
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }))
+
+    await waitFor(() => expect(recorded.parameters).toHaveLength(1))
+    expect(recorded.parameters[0]).toMatchObject({ parameters: { python: '3.15', pythonSource: 'https://mirror.example/python' } })
+  })
+
   it('warns that a pool Reeve did not deploy cannot connect and offers it no new token', async () => {
     pools = [GARAGE_POOL, LEGACY_POOL]
     render(<PluginPoolsPage />)

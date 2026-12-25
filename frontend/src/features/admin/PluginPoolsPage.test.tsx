@@ -408,6 +408,47 @@ describe('PluginPoolsPage', () => {
     expect(within(hub).getByText('Runs in garage')).toBeInTheDocument()
   })
 
+  it('shows the Python of each pool and marks a type that does not fit with what to do', async () => {
+    const refusal = "The plugin 'wled' 1.0.0 runs on Python 3.15. The pool 'garage' has Python 3.14. Choose Python 3.15 in the settings of the pool, or run the plugin in a pool that has it."
+    listPools([
+      { ...defaultWithRefusal, python: 'No Python' },
+      {
+        ...poolWithTypes,
+        python: 'Python 3.14',
+        types: [
+          ...(poolWithTypes.types ?? []),
+          { pluginTypeId: 'wled', displayName: 'WLED', instances: [], python: 'Python 3.15', pythonRefusal: refusal },
+          { pluginTypeId: 'hue', displayName: 'Hue', instances: [], python: 'Python 3.13 or later', pythonRefusal: null },
+        ],
+      },
+      awayPool,
+    ])
+
+    await renderApp({ path: PATH })
+
+    const garage = await screen.findByTestId('pool-garage')
+    expect(within(garage).getByText('Python 3.14')).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-default')).getByText('No Python')).toBeInTheDocument()
+    expect(screen.getByTestId('pool-attic')).not.toHaveTextContent('Python')
+    expect(within(screen.getByTestId('type-garage-wled')).getByRole('alert')).toHaveTextContent(refusal)
+    expect(screen.getByTestId('type-garage-hue')).toHaveTextContent('Runs on Python 3.13 or later')
+    expect(within(screen.getByTestId('type-garage-hue')).queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByTestId('type-garage-zigbee2mqtt')).not.toHaveTextContent('Python')
+  })
+
+  it('names the Python of the targets when a plugin in Python is moved', async () => {
+    listPools([
+      { ...defaultPool, python: 'Python 3.15' },
+      { ...connectedPool, python: 'Python 3.14', types: [{ pluginTypeId: 'wled', displayName: 'WLED', instances: [], python: 'Python 3.15' }] },
+    ])
+
+    await renderApp({ path: PATH })
+    const dialog = await openMoveDialog('WLED')
+
+    expect(within(dialog).getByText('WLED runs on Python 3.15.')).toBeInTheDocument()
+    await chooseTarget(dialog, 'Default pool (default) - Python 3.15')
+  })
+
   it('moves a type to the chosen pool and marks the list stale', async () => {
     listPools([defaultPool, poolWithTypes, awayPool])
     const moved = vi.fn()

@@ -23,6 +23,7 @@ export function PluginAnomalyValueChange({ anomaly, configFields }: PluginAnomal
     )
   }
   if (anomaly.previous == null && anomaly.candidate == null) return null
+  if (anomaly.code === 'pool_python_unfit') return <Typography variant="body2">{anomaly.candidate}</Typography>
   return (
     <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>
       {anomalyValueText(anomaly.code, anomaly.previous, configFields)} → {anomalyValueText(anomaly.code, anomaly.candidate, configFields)}

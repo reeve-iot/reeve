@@ -13,7 +13,8 @@ Added:
   recommended version, the latest one, or one from 3.12 to 3.15. The pool downloads its newest patch from `github.com`
   when it starts
   ([Python plugins in a pool](docs/operations/plugin-pools.md#python-plugins-in-a-pool)). A plugin that needs another
-  Python than the pool has is refused with what to choose, and its automatic update waits until the pool has it.
+  Python than the pool has is refused with what to choose, and its automatic update waits until the pool has it. The
+  version list, the pool choice of the install dialog and the Pools tab show which Python is needed and which pools fit.
 
 Fixed:
 

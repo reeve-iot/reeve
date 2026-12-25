@@ -250,7 +250,7 @@ export function SingleStageInstallDialog({
   const closeSetupNotice = () => setSetupNotice(null)
   const [instanceFailureReason, setInstanceFailureReason] = useState<string | null>(null)
 
-  const placement = usePoolPlacement(manifest, open, target.kind === 'changeVersion')
+  const placement = usePoolPlacement(manifest, open, target.kind === 'changeVersion', { repositoryId, version })
   const sdkFloor = useMemo(() => manifestSdkFloor(manifest), [manifest])
   const hostStatus = useQuery({
     queryKey: queryKeys.systemStatus,

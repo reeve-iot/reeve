@@ -427,6 +427,9 @@ Other rules:
 - An install, update or removal is one operation per plugin type (`GET api/plugins/operations`). `usePluginOperations`
   reads it once per page and every 3 s while one runs. The plugin's page and the plugin list show its phase or its
   failure, and install, update and uninstall of that plugin are disabled while it runs.
+- Which Python a version needs, which pools do not fit and why comes from the backend as texts (`python` of a release,
+  `python` and `pythonRefusal` of a pool's type). Show them; do not compare versions in the panel. `usePoolPlacement`
+  takes the unfit pools out of the choice. After a change of a pool or its settings, invalidate the release lists too.
 - "Installed but outside this backend's version range" and "the backend refused the artifact" are persistent. Never show
   them with restart prompts.
 - The fleet verdict is the same from every replica. Name a replica only when its own report decided it.

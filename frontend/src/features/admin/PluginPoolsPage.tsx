@@ -102,10 +102,15 @@ function MoveTypeDialog({ type, targets, unplaced, onClose, onMoved }: MoveTypeD
               onChange={(e) => setTarget(e.target.value)}
             >
               {targets.map((pool) => (
-                <MenuItem key={pool.id} value={pool.id}>{pool.name} ({pool.id})</MenuItem>
+                <MenuItem key={pool.id} value={pool.id}>
+                  {pool.name} ({pool.id}){type.python && pool.python ? ` - ${pool.python}` : ''}
+                </MenuItem>
               ))}
             </Select>
           </FormControl>
+          {type.python && (
+            <Typography variant="body2" color="textSecondary">{typeName} runs on {type.python}.</Typography>
+          )}
           {mutation.isError && <Alert severity="error" role="alert">{mutation.error.message}</Alert>}
         </Stack>
       </DialogContent>
@@ -151,6 +156,9 @@ function PoolTypes({
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
                   {type.pluginTypeId}
                 </Typography>
+                {type.python && (
+                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>Runs on {type.python}</Typography>
+                )}
               </Box>
               <Button
                 size="small"
@@ -163,6 +171,7 @@ function PoolTypes({
                 {actionLabel}
               </Button>
             </Stack>
+            {type.pythonRefusal && <Alert severity="warning" sx={{ mt: 1 }}>{type.pythonRefusal}</Alert>}
             <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', m: 0, mt: 0.5, p: 0, pl: 2 }}>
               {type.instances.map((instance) => (
                 <li key={instance.instanceId} data-testid={`instance-${instance.instanceId}`}>
@@ -187,7 +196,7 @@ function PoolTypes({
 function PoolActionButtons({ actions }: { actions: PoolActionSet }) {
   const shown = [actions.defaultChange, actions.replicas, actions.spread, actions.token, actions.remove]
   return (
-    <Stack direction="row" spacing={1}>
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: { xs: 'wrap', md: 'nowrap' } }}>
       {shown.filter((action) => action !== null).map((action) => (
         <Button
           key={action.ariaLabel}
@@ -242,6 +251,7 @@ export function PluginPoolsPage() {
     queryClient.setQueryData<PluginPoolResponse[]>(queryKeys.pluginPools, (old) => withPool(old, pool))
     markStale()
     void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
     setDeployOpen(false)
   }
 
@@ -341,7 +351,7 @@ export function PluginPoolsPage() {
       <Stack spacing={2} sx={{ mt: 2 }}>
         {pools.map((pool) => (
           <Paper key={pool.id} variant="outlined" sx={{ p: 2 }} data-testid={`pool-${pool.id}`}>
-            <Stack direction="row" spacing={2} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
+            <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: { xs: 'wrap', md: 'nowrap' }, alignItems: 'flex-start', justifyContent: 'space-between' }}>
               <Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
@@ -386,6 +396,7 @@ export function PluginPoolsPage() {
             setMoving(null)
             void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
             void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
+            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
           }}
         />
       )}

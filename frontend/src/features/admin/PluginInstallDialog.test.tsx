@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { AppThemeProvider } from '../../lib/theme-provider'
 import { server } from '../../test/server'
 import { useAuthStore } from '../auth/authStore'
@@ -17,6 +18,7 @@ import {
 import type {
   InstallPluginFromRepositoryRequest,
   PluginPoolResponse,
+  PluginReleasePython,
 } from '../../contracts/generated/plugins'
 
 const REPO_ID = '11111111-1111-1111-1111-111111111111'
@@ -236,6 +238,85 @@ describe('PluginInstallDialog — the pool a native plugin runs in', () => {
 
     await waitFor(() => expect(bodies).toHaveLength(1))
     expect(bodies[0].poolId).toBe('main')
+  })
+
+  const PYTHON_MANIFEST = JSON.stringify({
+    pluginTypeId: 'acme/thermostat',
+    version: '1.0.0',
+    displayName: 'Acme Thermostat',
+    executable: 'python-plugin',
+    python: { versions: ['3.15'] },
+  })
+
+  function serveRelease(python: PluginReleasePython) {
+    server.use(http.get(`/api/plugins/repositories/${REPO_ID}/releases`, () => HttpResponse.json([{
+      id: '22222222-2222-4222-8222-222222222222',
+      repositoryId: REPO_ID,
+      version: '1.0.0',
+      releasedAtUtc: '2026-05-20T10:00:00Z',
+      manifestJson: PYTHON_MANIFEST,
+      assetDownloadUrl: 'registry.example/acme:1.0.0',
+      sha256: 'a'.repeat(64),
+      isYanked: false,
+      createdAtUtc: '2026-05-20T10:00:00Z',
+      platformRefusal: null,
+      python,
+    }])))
+  }
+
+  const mainUnfit = { poolId: 'main', reason: "The pool 'main' has Python 3.14. Choose Python 3.15 in the settings of the pool." }
+
+  it('does not preselect a default pool without a fitting Python, says why, and installs into one that fits', async () => {
+    listPools([{ ...poolFixture('main', true), python: 'Python 3.14' }, { ...poolFixture('attic', false), python: 'Python 3.15' }])
+    serveRelease({ needed: 'Python 3.15', unfitPools: [mainUnfit], refusal: null })
+    const bodies = captureInstall()
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={PYTHON_MANIFEST} />)
+
+    const picker = await screen.findByTestId('pool-picker')
+    expect(await within(picker).findByText('Choose the pool this plugin type runs in.')).toBeInTheDocument()
+    expect(picker).toHaveTextContent('This version runs on Python 3.15.')
+    expect(screen.getByTestId('install-submit')).toBeDisabled()
+
+    const options = await openPoolChoices()
+    const [main, attic] = ['main', 'attic'].map((id) => options.find((option) => option.textContent?.includes(`(${id})`)) as HTMLElement)
+    expect(main).toHaveAttribute('aria-disabled', 'true')
+    expect(main).toHaveTextContent('Python 3.14')
+    expect(main).toHaveTextContent(mainUnfit.reason)
+    expect(attic).not.toHaveAttribute('aria-disabled', 'true')
+    expect(attic).toHaveTextContent('Python 3.15')
+    await userEvent.click(attic)
+
+    expect(within(picker).getByRole('combobox')).toHaveTextContent(/^attic pool \(attic\)$/)
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0].poolId).toBe('attic')
+  })
+
+  it('preselects the default pool when its Python fits', async () => {
+    listPools([{ ...poolFixture('main', true), python: 'Python 3.15' }])
+    serveRelease({ needed: 'Python 3.15', unfitPools: [], refusal: null })
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={PYTHON_MANIFEST} />)
+
+    const picker = await screen.findByTestId('pool-picker')
+    await waitFor(() => expect(within(picker).getByRole('combobox')).toHaveTextContent('main pool (main) - default'))
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+  })
+
+  it('says what to change and leads to the pools when no pool has a fitting Python', async () => {
+    const refusal = 'No pool has a Python this version runs on. Choose Python 3.15 in the settings of a pool.'
+    listPools([{ ...poolFixture('main', true), python: 'Python 3.14' }])
+    serveRelease({ needed: 'Python 3.15', unfitPools: [mainUnfit], refusal })
+
+    wrap(<MemoryRouter><PluginInstallDialog {...baseProps} manifestJson={PYTHON_MANIFEST} /></MemoryRouter>)
+
+    const notice = await screen.findByTestId('python-refusal')
+    expect(notice).toHaveTextContent(refusal)
+    expect(within(notice).getByRole('link', { name: 'Open the Pools tab' })).toHaveAttribute('href', '/app/admin/plugin-pools')
+    expect(screen.getByTestId('install-submit')).toBeDisabled()
+    expect(screen.getByTestId('install-submit')).toHaveAttribute('title', refusal)
   })
 
   it('sends the pool the operator picks instead of the default', async () => {

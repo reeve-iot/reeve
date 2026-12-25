@@ -1769,6 +1769,12 @@ pool answers `pool_python_unfit` to the check of an install, an update or an ass
 text. An automatic update that does not fit is held in the subscription with the code and the text; every pass judges it
 again, so it installs by itself once the pool fits.
 
+The panel applies no rule of its own. Each release of `GET api/plugins/repositories/{id}/releases` that is in Python
+carries `python`: what it needs, the pools that do not fit with the reason for each, and `refusal` when it cannot be
+installed at all, because its type's pool or every pool does not fit. The pools are read once for the whole list, and
+only when a release in it is in Python. `GET api/plugins/pools` gives the Python of each pool, and `python` and
+`pythonRefusal` for each type in it.
+
 **One process per build.** All instances and type scopes of one build of a type on one pool replica share a process. It starts with
 the first use and has 15 s to get ready. It ends 30 s after the last use, or at once when the type is released. An
 update starts a second process for the new build, and the old one ends with its last instance.

@@ -284,7 +284,8 @@ a rollback; and the update took only when every instance committed.
 | Refused by the workload library before it starts (`workload_update_refused`, for example a disabled or consent-held instance of the type) | the candidate is parked with that code and the library's reason, announced once; the sweep then skips it until it is approved, rejected or superseded |
 
 A candidate written in Python that does not fit the Python of the type's pool is held with `pool_python_unfit` and the
-reason, announced once. Every pass judges it again, and it installs by itself once the pool fits.
+reason, announced once. Every pass judges it again, and it installs by itself once the pool fits. The plugin's page
+offers no approval for it, because approving does not change the pool.
 
 A candidate of a type that has workloads is judged by the workload update review before anything is staged: when the
 review holds it back, it is parked with the review's reasons (refreshed when a later pass finds different ones) and the

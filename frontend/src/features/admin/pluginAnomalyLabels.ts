@@ -18,6 +18,7 @@ export const ANOMALY_CODE_LABELS: Record<string, string> = {
   update_rolled_back: 'Update rolled back repeatedly',
   update_rollback_failed: 'Update rollback failed',
   target_framework_unsupported: 'Needs a newer .NET runtime',
+  pool_python_unfit: 'Needs another Python',
   runtime_identifier_unsupported: 'Not built for the platform of this host',
   sdk_too_old: 'Needs a newer Reeve backend',
   sdk_major_mismatch: 'Built for another Reeve SDK generation',
@@ -36,6 +37,13 @@ export function deviceTypeChoiceText(anomalies: readonly { code: string; previou
   return hold.previous == null
     ? 'The installed version’s requested device types cannot be read, so this version cannot be approved. Update the plugin manually and choose its device types.'
     : 'This version cannot keep the device types the installed version was granted, so it cannot be approved. Update the plugin manually and choose its device types, or grant one of the installed version’s device types and the next check applies it.'
+}
+
+export function pythonHoldText(anomalies: readonly { code: string }[]): string | null {
+  if (!anomalies.some((a) => a.code === 'pool_python_unfit')) return null
+  return anomalies.length === 1
+    ? 'This version waits for another Python in the pool. Change it in the settings of the pool; the next check then installs the update by itself.'
+    : 'This version waits for another Python in the pool. Change it in the settings of the pool first; after the next check you can approve the rest here.'
 }
 
 export function anomalyValueText(code: string, value: string | null | undefined, configFields?: readonly PluginConfigFieldResponse[]): string {

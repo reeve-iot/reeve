@@ -65,6 +65,7 @@ export function usePoolActions({ onDeleted }: { onDeleted?: () => void } = {}) {
         old?.filter((p) => p.id !== poolId))
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools, refetchType: 'none' })
       void queryClient.invalidateQueries({ queryKey: queryKeys.applications.all })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositories })
       setDeleteTarget(null)
       onDeleted?.()
     },

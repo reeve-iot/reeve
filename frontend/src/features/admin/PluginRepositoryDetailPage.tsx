@@ -25,6 +25,7 @@ import type { PluginRepositoryRelease } from '../../contracts/generated/plugins'
 import { PluginInstallDialog } from './PluginInstallDialog'
 import { installTargetOf } from './pluginInstallShared'
 import { PluginReleasePlatforms } from './PluginReleasePlatforms'
+import { PluginReleasePython } from './PluginReleasePython'
 import { PluginRepositorySigningKeyPanel } from './PluginRepositorySigningKeyPanel'
 import { deriveVersionAction } from './pluginVersionActions'
 import { Timestamp } from '../../lib/Timestamp'
@@ -189,16 +190,17 @@ export function PluginRepositoryDetailPage() {
                     <TableCell>
                       <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>{manifest?.executable ?? manifest?.dllAssetName ?? '—'}</Typography>
                       <PluginReleasePlatforms manifest={manifest} refusal={release.platformRefusal} />
+                      <PluginReleasePython python={release.python} />
                     </TableCell>
                     <TableCell align="right">
                       <Button
                         size="small"
                         variant="contained"
                         onClick={() => setInstallTarget(release)}
-                        disabled={release.isYanked || action.disabled || Boolean(release.platformRefusal) || !pluginInstallOn || poolList.installBlocked || dialogTarget === null}
+                        disabled={release.isYanked || action.disabled || Boolean(release.platformRefusal ?? release.python?.refusal) || !pluginInstallOn || poolList.installBlocked || dialogTarget === null}
                         title={
                           pluginInstallOn
-                            ? (installStateUnreadable ? INSTALL_STATE_UNREADABLE_TEXT : poolList.installBlockedReason ?? release.platformRefusal ?? undefined)
+                            ? (installStateUnreadable ? INSTALL_STATE_UNREADABLE_TEXT : poolList.installBlockedReason ?? release.platformRefusal ?? release.python?.refusal ?? undefined)
                             : CAPABILITY_SWITCHED_OFF_TITLE
                         }
                         data-testid={`release-action-${release.version}`}

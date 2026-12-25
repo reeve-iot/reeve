@@ -45,7 +45,7 @@ import {
 } from '../../contracts/pluginRepositoryContracts'
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
-import { ANOMALY_CODE_LABELS, deviceTypeChoiceText, hostHoldText } from './pluginAnomalyLabels'
+import { ANOMALY_CODE_LABELS, deviceTypeChoiceText, hostHoldText, pythonHoldText } from './pluginAnomalyLabels'
 import { confirmationAnomaliesOf, reportInstallOutcome } from './pluginInstallOutcome'
 import { PluginAnomalyValueChange } from './PluginAnomalyValueChange'
 import { usePluginConfigFields } from './usePluginConfigFields'
@@ -53,10 +53,12 @@ import { pluginSignatureChip, pluginSignatureChipHref } from './pluginSignatureC
 import { PluginAdditionalAsksDialog } from './PluginAdditionalAsksDialog'
 import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
 import { PluginInstallDialog } from './PluginInstallDialog'
-import { installTargetOf } from './pluginInstallShared'
+import { installTargetOf, parseManifest } from './pluginInstallShared'
 import { NoPluginPoolNotice } from './NoPluginPoolNotice'
 import { usePluginPoolList } from './usePluginPoolList'
+import { PythonRefusalNotice } from './PythonRefusalNotice'
 import { usePoolPlacement } from './usePoolPlacement'
+import { useReleasePython } from './useReleasePython'
 import { PluginUninstallDialog } from './PluginUninstallDialog'
 import { pluginRunsPath } from './workflows/executions/pluginRuns'
 import { PluginOperationLine } from './PluginOperationLine'
@@ -176,10 +178,11 @@ interface InstallPanelProps {
   canChange: boolean
   canManage: boolean
   changeTitle: string | undefined
+  pythonRefusal: string | null
   onInstall: () => void
 }
 
-function renderInstallPanel({ switchFrom, latestVersion, canChange, canManage, changeTitle, onInstall }: InstallPanelProps) {
+function renderInstallPanel({ switchFrom, latestVersion, canChange, canManage, changeTitle, pythonRefusal, onInstall }: InstallPanelProps) {
   return (
     <>
               <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
@@ -193,9 +196,9 @@ function renderInstallPanel({ switchFrom, latestVersion, canChange, canManage, c
               <Button
                 fullWidth
                 variant="contained"
-                disabled={!canChange}
+                disabled={!canChange || pythonRefusal !== null}
                 onClick={onInstall}
-                title={changeTitle}
+                title={changeTitle ?? pythonRefusal ?? undefined}
                 data-testid={switchFrom ? 'switch-source' : undefined}
               >
                 {switchFrom ? 'Switch source to this repository' : 'Install'}
@@ -205,6 +208,7 @@ function renderInstallPanel({ switchFrom, latestVersion, canChange, canManage, c
                   ? `Installs the latest version (v${latestVersion}).`
                   : canManage ? changeTitle : 'Requires the integrations.manage permission.'}
               </Typography>
+              {pythonRefusal && <PythonRefusalNotice refusal={pythonRefusal} sx={{ mt: 1 }} />}
     </>
   )
 }
@@ -328,6 +332,12 @@ export function PluginMarketplaceDetailPage() {
 
   useWorkloadRealtimeSync()
 
+  const latestPython = useReleasePython(
+    { repositoryId, version: detailQuery.data?.latestVersion ?? null },
+    parseManifest(detailQuery.data?.manifestJson ?? null),
+    canManage,
+  )
+
   const guard = renderDetailGuard(repositoryId, detailQuery, navigate)
   const detail = detailQuery.data
   if (guard || !detail) return guard
@@ -366,7 +376,7 @@ export function PluginMarketplaceDetailPage() {
       {(poolList.noPool || poolList.failed) && <NoPluginPoolNotice sx={{ mb: 2 }} failed={poolList.failed} />}
       <PluginOperationLine operation={operation} instanceId={firstInstanceId} sx={{ mb: 2 }} />
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ alignItems: 'flex-start' }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box sx={{ flex: 1, minWidth: 0, maxWidth: '100%' }}>
           <Box sx={{ mb: 1 }}>
             <PageHeader title={detail.displayName} subtitle={authorSubtitle(detail.author)} />
           </Box>
@@ -383,7 +393,7 @@ export function PluginMarketplaceDetailPage() {
 
           {renderConsentRenewal(installedTypeId, canManage, detail)}
 
-          <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+          <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" scrollButtons={false} sx={{ borderBottom: 1, borderColor: 'divider' }}>
             <Tab label="Overview" />
             <Tab label="Versions" />
             <Tab label="Screenshots" />
@@ -401,6 +411,7 @@ export function PluginMarketplaceDetailPage() {
                 switchFrom,
                 latestVersion: detail.latestVersion,
                 canChange: canInstall && !operationRunning,
+                pythonRefusal: latestPython.python?.refusal ?? null,
                 canManage,
                 changeTitle: installTitle ?? operationTitle,
                 onInstall: () => setManualInstallFor(repositoryId),
@@ -724,16 +735,17 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
   }
   const operationTitle = operationRunning ? PLUGIN_OPERATION_RUNNING_TITLE : undefined
   const updateAvailable = isPluginUpdateAvailable(installedVersion, latestVersion)
-  const placement = usePoolPlacement(latestManifest, canManage && updateAvailable, true)
+  const placement = usePoolPlacement(latestManifest, canManage && updateAvailable, true, { repositoryId, version: latestVersion })
+  const pythonRefusal = placement.python?.refusal ?? null
   const updateViaDialog = deploymentBearing || placement.unplaced
   const updateButtonRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
-    if (!deepLinkFocusPending || placement.typesPending) return
+    if (!deepLinkFocusPending || placement.pending) return
     updateButtonRef.current?.focus()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot request consumed; see above
     setDeepLinkFocusPending(false)
     onUpdateDialogClosed?.()
-  }, [deepLinkFocusPending, placement.typesPending, onUpdateDialogClosed])
+  }, [deepLinkFocusPending, placement.pending, onUpdateDialogClosed])
   const [updateAnomalies, setUpdateAnomalies] = useState<PluginUpdateAnomaly[] | null>(null)
   const [updateDoneVersion, setUpdateDoneVersion] = useState<string | null>(null)
   const [updateDoneToast, setUpdateDoneToast] = useState(false)
@@ -832,6 +844,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
   const pendingAnomalies = subscription?.pendingApprovalAnomalies ?? []
   const hostHold = subscription?.pendingApprovalIsRefusalHold === true
   const deviceTypeHold = deviceTypeChoiceText(pendingAnomalies)
+  const pythonHold = pythonHoldText(pendingAnomalies)
   const configFields = usePluginConfigFields(pluginTypeId, latestManifest, [
     ...latestReqHosts,
     ...pendingAnomalies
@@ -911,8 +924,8 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             ref={updateButtonRef}
             size="small"
             variant={deepLinkHighlight ? 'contained' : 'outlined'}
-            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || operationRunning || placement.typesPending || permissionsQuery.isPending || grantUnreadable}
-            title={updateBlockedTitle ?? operationTitle}
+            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || operationRunning || placement.pending || pythonRefusal !== null || permissionsQuery.isPending || grantUnreadable}
+            title={updateBlockedTitle ?? operationTitle ?? pythonRefusal ?? undefined}
             data-testid="user-update-btn"
             onBlur={() => setDeepLinkHighlight(false)}
             onClick={() => {
@@ -930,6 +943,9 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
           >
             {updateMutation.isPending ? 'Updating...' : `Update to v${latestVersion}`}
           </Button>
+          {pythonRefusal && !(pythonHold && pendingVersion === latestVersion) && (
+            <PythonRefusalNotice refusal={pythonRefusal} sx={{ mt: 1 }} />
+          )}
           {grantUnreadable && (
             <Alert
               severity="error"
@@ -1025,7 +1041,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             <Typography variant="caption" color="textSecondary">
               {hostHold
                 ? hostHoldText(subscription?.pendingApprovalHoldCuredByUpgrade === true)
-                : deviceTypeHold ?? 'Anomalies were detected that require operator approval.'}
+                : deviceTypeHold ?? pythonHold ?? 'Anomalies were detected that require operator approval.'}
             </Typography>
             {pendingAnomalies.length > 0 && (
               <List dense disablePadding sx={{ mt: 0.5 }}>
@@ -1045,6 +1061,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
                 })}
               </List>
             )}
+            {pythonHold && <Link component={RouterLink} to="/app/admin/plugin-pools">Open the Pools tab</Link>}
           </Alert>
           {approvalNotice && (
             <Typography variant="caption" color="successText" sx={{ display: 'block', mb: 0.5 }}>{approvalNotice}</Typography>
@@ -1054,7 +1071,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
               size="small"
               variant="contained"
               color="success"
-              disabled={!canManage || approvalBusy || operationRunning || hostHold || deviceTypeHold !== null}
+              disabled={!canManage || approvalBusy || operationRunning || hostHold || deviceTypeHold !== null || pythonHold !== null}
               onClick={() => {
                 if (deploymentBearing && instance) {
                   setReviewContext({ pluginInstanceId: instance.pluginInstanceId, toVersion: pendingVersion, observeOnly: false })

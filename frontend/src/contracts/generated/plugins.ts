@@ -736,8 +736,8 @@ export const pluginPoolTypeResponseSchema = z.object({
   pluginTypeId: z.string(),
   displayName: z.string().nullable(),
   instances: z.array(pluginPoolInstanceResponseSchema),
-  python: z.string().nullable().default(null),
-  pythonRefusal: z.string().nullable().default(null),
+  python: z.string().nullable().optional(),
+  pythonRefusal: z.string().nullable().optional(),
 })
 export type PluginPoolTypeResponse = z.infer<typeof pluginPoolTypeResponseSchema>
 
@@ -753,7 +753,7 @@ export const pluginPoolResponseSchema = z.object({
   applicationId: guidSchema.nullable().default(null),
   replicas: z.number().int().default(1),
   activeReplicas: z.number().int().nullable().default(null),
-  python: z.string().nullable().default(null),
+  python: z.string().nullable().optional(),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
 
