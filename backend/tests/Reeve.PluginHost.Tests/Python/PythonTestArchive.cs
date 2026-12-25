@@ -2,47 +2,78 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginHost.Python;
 
 namespace Reeve.PluginHost.Tests.Python;
 
 internal sealed class PythonTestArchive : HttpMessageHandler
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private readonly byte[] content = Pack();
+    private readonly Lock gate = new();
+    private readonly List<Uri> requests = [];
 
     public IReadOnlyList<string> Published { get; set; } = ["3.14.11"];
-
-    public List<string> Downloads { get; } = [];
 
     public bool Offline { get; set; }
 
     public bool Changed { get; set; }
 
-    public PythonRuntime RuntimeIn(string folder, string choice = "3.14") =>
-        new(PythonChoice.All.Single(known => known.Name == choice), folder, () => this);
+    public Held? HeldList { get; set; }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    public Held? HeldArchive { get; set; }
+
+    public IReadOnlyList<Uri> Requests
     {
-        if (Offline)
+        get
         {
-            throw new HttpRequestException("no route to the host");
+            lock (gate)
+            {
+                return [.. requests];
+            }
         }
-
-        if (request.RequestUri == PythonArchive.List)
-        {
-            return Answer(new StringContent(string.Concat(Published.SelectMany(Lines))));
-        }
-
-        Downloads.Add(Published.Single(version => request.RequestUri!.AbsoluteUri.Contains($"/20261215/cpython-{version}%2B20261215-{PythonArchive.Machine}-", StringComparison.Ordinal)));
-        return Answer(new ByteArrayContent(Changed ? [.. content, 0] : content));
     }
+
+    public IEnumerable<string> Downloads =>
+        Requests.Where(static address => !IsList(address)).Select(address => Published.Single(version => address.AbsoluteUri.Contains($"/cpython-{version}%2B", StringComparison.Ordinal)));
+
+    public PythonRuntime RuntimeIn(string folder, string choice = "3.14", PythonSource? source = null, TimeProvider? clock = null, ILogger? logger = null, PythonLimits? limits = null, CancellationToken stop = default)
+    {
+        logger ??= NullLogger.Instance;
+        return new PythonRuntime(PythonChoice.All.Single(known => known.Name == choice), source ?? new PythonSource(null), new PythonFolder(folder, logger), limits ?? PythonLimits.Default, clock ?? TimeProvider.System, logger, () => this, stop);
+    }
+
+    public async Task<byte[]> ReadAsync(Uri address, CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            requests.Add(address);
+        }
+
+        if ((IsList(address) ? HeldList : HeldArchive) is { } held)
+        {
+            held.Reached.TrySetResult();
+            await held.Released.Task.WaitAsync(cancellationToken);
+        }
+
+        return IsList(address) ? [.. string.Concat(Published.SelectMany(Lines)).Select(static letter => (byte)letter)]
+            : Changed ? [.. content, 0]
+            : content;
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Offline
+            ? throw new HttpRequestException("no route to the host")
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(await ReadAsync(request.RequestUri!, cancellationToken)) };
 
     protected override void Dispose(bool disposing)
     {
     }
 
-    private static Task<HttpResponseMessage> Answer(HttpContent body) =>
-        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = body });
+    private static bool IsList(Uri address) => address.AbsolutePath.EndsWith("/SHA256SUMS", StringComparison.Ordinal);
 
     private IEnumerable<string> Lines(string version)
     {
@@ -70,5 +101,14 @@ internal sealed class PythonTestArchive : HttpMessageHandler
         }
 
         return packed.ToArray();
+    }
+
+    internal sealed class Held
+    {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task WaitAsync() => Reached.Task.WaitAsync(HangGuard);
     }
 }

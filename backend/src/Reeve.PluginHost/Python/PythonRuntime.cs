@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -8,50 +7,63 @@ namespace Reeve.PluginHost.Python;
 
 internal sealed class PythonInstallException(string message, Exception? innerException = null) : Exception(message, innerException);
 
-internal sealed record PythonInstallation(Version Version, string Home, string? NotRenewed);
+internal sealed record PythonInstallation(Version Version, string Home);
 
-internal sealed partial class PythonRuntime(PythonChoice choice, string folder, Func<HttpMessageHandler> network)
+internal sealed record PythonLimits(long List, long Archive, long Unpacked)
+{
+    public static PythonLimits Default { get; } = new(1 << 20, 100 << 20, 500 << 20);
+}
+
+internal sealed partial class PythonRuntime : IAsyncDisposable
 {
     public const string ChoiceVariable = "REEVE_POOL_PYTHON";
+    public const string SourceVariable = "REEVE_POOL_PYTHON_SOURCE";
     public const string HomeVariable = "REEVE_PYTHON_HOME";
-    public const string FolderName = "reeve-pool-python";
     public const string None = "none";
 
-    private const string TopDirectory = "python";
-    private const string WorkDirectory = "incoming";
+    public static readonly TimeSpan JoinPatience = TimeSpan.FromSeconds(90);
+    public static readonly TimeSpan ListPatience = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan InstallPatience = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan PluginPatience = TimeSpan.FromSeconds(10);
 
-    private static readonly TimeSpan ListPatience = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan InstallPatience = TimeSpan.FromMinutes(5);
+    private const string TopDirectory = "python";
+    private const int BufferSize = 81920;
 
     private readonly Lock gate = new();
+    private readonly PythonChoice choice;
+    private readonly PythonSource source;
+    private readonly PythonFolder folder;
+    private readonly PythonLimits limits;
+    private readonly TimeProvider clock;
+    private readonly ILogger logger;
+    private readonly Func<HttpMessageHandler> network;
+    private readonly CancellationTokenSource ending;
+    private readonly CancellationToken stopped;
     private Task<PythonInstallation>? installation;
 
-    public PythonChoice Choice => choice;
-
-    public static bool TryRead(Func<string, string?> lookup, string poolId, string filesBase, out PythonRuntime? python, [NotNullWhen(false)] out string? error)
+    public PythonRuntime(PythonChoice choice, PythonSource source, PythonFolder folder, PythonLimits limits, TimeProvider clock, ILogger logger, Func<HttpMessageHandler> network, CancellationToken stop)
     {
-        python = null;
-        error = null;
-        if (lookup(ChoiceVariable) is not { } name || name == None)
-        {
-            return true;
-        }
-
-        if (PythonChoice.All.FirstOrDefault(choice => choice.Name == name) is not { } known)
-        {
-            error = $"{ChoiceVariable} must be {None} or a Python this pool can install: {string.Join(", ", PythonChoice.All.Select(static choice => choice.Name))}.";
-            return false;
-        }
-
-        python = new PythonRuntime(known, Path.Combine(filesBase, FolderName, poolId), static () => new SocketsHttpHandler());
-        return true;
+        this.choice = choice;
+        this.source = source;
+        this.folder = folder;
+        this.limits = limits;
+        this.clock = clock;
+        this.logger = logger;
+        this.network = network;
+        ending = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        stopped = ending.Token;
     }
+
+    public static PythonRuntime? Of(PythonSettings settings, TimeProvider clock, ILogger logger, CancellationToken stop) =>
+        settings.Choice is { } choice
+            ? new PythonRuntime(choice, settings.Source, new PythonFolder(settings.Folder, logger), PythonLimits.Default, clock, logger, static () => new SocketsHttpHandler(), stop)
+            : null;
 
     public Task<PythonInstallation> InstallationAsync()
     {
         lock (gate)
         {
-            if (installation is null || installation.IsFaulted || installation.IsCanceled)
+            if (installation is null || installation.IsFaulted)
             {
                 installation = Task.Run(InstallAsync);
             }
@@ -60,129 +72,164 @@ internal sealed partial class PythonRuntime(PythonChoice choice, string folder, 
         }
     }
 
-    public async Task PrepareAsync(ILogger logger, CancellationToken cancellationToken)
+    public async Task PrepareAsync()
+    {
+        var patience = folder.Newest(choice) is null ? JoinPatience : Timeout.InfiniteTimeSpan;
+        try
+        {
+            await InstallationAsync().WaitAsync(patience, clock, stopped).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            LogStillInstalling(logger, choice, JoinPatience.TotalSeconds);
+        }
+        catch (PythonInstallException)
+        {
+        }
+        catch (OperationCanceledException) when (stopped.IsCancellationRequested)
+        {
+        }
+    }
+
+    public async Task<PythonInstallation> ForPluginAsync(CancellationToken cancellationToken)
     {
         try
         {
-            var installed = await InstallationAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
-            LogInstalled(logger, installed.Version, installed.Home);
-            if (installed.NotRenewed is { } reason)
-            {
-                LogNotRenewed(logger, installed.Version, reason);
-            }
+            return await InstallationAsync().WaitAsync(PluginPatience, clock, cancellationToken).ConfigureAwait(false);
         }
-        catch (PythonInstallException exception)
+        catch (TimeoutException exception)
         {
-            LogNotInstalled(logger, exception.Message);
+            throw new PythonInstallException($"The pool is still installing {choice}. The plugin can start when that is done.", exception);
         }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await ending.CancelAsync().ConfigureAwait(false);
+        Task? last;
+        lock (gate)
+        {
+            last = installation;
+        }
+
+        if (last is not null)
+        {
+            await last.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        ending.Dispose();
     }
 
     private async Task<PythonInstallation> InstallAsync()
     {
-        var present = Present();
+        var present = folder.Newest(choice);
+        folder.KeepOnly(present);
+        var started = clock.GetTimestamp();
         try
         {
             var newest = await FindAsync().ConfigureAwait(false);
-            if (present == newest.Build)
+            if (newest.Build != present)
             {
-                return new PythonInstallation(present.Version, HomeOf(present), null);
+                await InstallAsync(newest, present is null ? InstallPatience : JoinPatience - clock.GetElapsedTime(started)).ConfigureAwait(false);
+                if (present is not null)
+                {
+                    folder.Delete(folder.HomeOf(present));
+                }
             }
 
-            await InstallAsync(newest).ConfigureAwait(false);
-            if (present is not null)
-            {
-                Directory.Delete(HomeOf(present), recursive: true);
-            }
-
-            return new PythonInstallation(newest.Build.Version, HomeOf(newest.Build), null);
+            LogInstalled(logger, newest.Build.Version, folder.HomeOf(newest.Build));
+            return InstallationOf(newest.Build);
         }
         catch (PythonInstallException exception) when (present is not null)
         {
-            return new PythonInstallation(present.Version, HomeOf(present), exception.Message);
+            LogNotRenewed(logger, present.Version, exception.Message);
+            return InstallationOf(present);
+        }
+        catch (PythonInstallException exception)
+        {
+            LogNotInstalled(logger, exception.Message);
+            throw;
         }
     }
 
-    private PythonBuild? Present() =>
-        Directory.Exists(folder)
-            ? Directory.EnumerateDirectories(folder)
-                .Select(static path => PythonBuild.Parse(Path.GetFileName(path)))
-                .OfType<PythonBuild>()
-                .Where(build => choice.Accepts(build.Version))
-                .MaxBy(static build => build.Version)
-            : null;
-
-    private string HomeOf(PythonBuild build) => Path.Combine(folder, build.Name);
+    private PythonInstallation InstallationOf(PythonBuild build) => new(build.Version, folder.HomeOf(build));
 
     private async Task<PythonArchive> FindAsync()
     {
-        using var patience = new CancellationTokenSource(ListPatience);
-        try
+        var list = string.Empty;
+        await WithinAsync(ListPatience, $"The newest build of {choice} cannot be found in {source.List}", async token =>
         {
-            using var http = new HttpClient(network()) { Timeout = Timeout.InfiniteTimeSpan };
-            var list = await http.GetStringAsync(PythonArchive.List, patience.Token).ConfigureAwait(false);
-            return PythonArchive.Newest(list, choice) ?? throw new InvalidDataException("the list has no such Python for this machine");
-        }
-        catch (Exception exception) when (IsFailure(exception))
-        {
-            throw Failed($"The newest build of {choice} cannot be found in {PythonArchive.List}", exception, ListPatience);
-        }
+            using var http = new HttpClient(network()) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = limits.List };
+            list = await http.GetStringAsync(source.List, token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return PythonArchive.Newest(list, choice) ?? throw new PythonInstallException(NotListed());
     }
 
-    private async Task InstallAsync(PythonArchive newest)
+    private string NotListed() =>
+        source.Mirror is null && choice.Minor is not null
+            ? $"{choice} is no longer built: {source.List} has none for {PythonArchive.Machine}. Choose a newer version in the settings of the pool."
+            : $"{source.List} has no build of {choice} for {PythonArchive.Machine}.";
+
+    private Task InstallAsync(PythonArchive newest, TimeSpan patience)
     {
-        var work = Path.Combine(folder, WorkDirectory);
-        using var patience = new CancellationTokenSource(InstallPatience);
-        try
+        var address = source.AddressOf(newest);
+        return WithinAsync(patience, $"Python {newest.Build.Version} cannot be installed from {address}", async token =>
         {
-            DeleteWork(work);
-            Directory.CreateDirectory(work);
-            var archive = Path.Combine(work, "archive");
-            await DownloadAsync(newest, archive, patience.Token).ConfigureAwait(false);
-            await using (var packed = new GZipStream(File.OpenRead(archive), CompressionMode.Decompress))
+            var work = folder.NewWorkDirectory();
+            try
             {
-                await TarFile.ExtractToDirectoryAsync(packed, work, overwriteFiles: false, patience.Token).ConfigureAwait(false);
+                Directory.CreateDirectory(work);
+                var archive = Path.Combine(work, "archive");
+                await DownloadAsync(address, newest.Sha256, archive, token).ConfigureAwait(false);
+                await UnpackAsync(archive, work, token).ConfigureAwait(false);
+                Directory.Move(Path.Combine(work, TopDirectory), folder.HomeOf(newest.Build));
             }
-
-            Directory.Move(Path.Combine(work, TopDirectory), HomeOf(newest.Build));
-        }
-        catch (Exception exception) when (IsFailure(exception))
-        {
-            throw Failed($"Python {newest.Build.Version} cannot be installed from {newest.Url}", exception, InstallPatience);
-        }
-        finally
-        {
-            DeleteWork(work);
-        }
+            finally
+            {
+                folder.Delete(work);
+            }
+        });
     }
 
-    private static bool IsFailure(Exception exception) =>
-        exception is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException;
-
-    private static PythonInstallException Failed(string what, Exception exception, TimeSpan patience) =>
-        new($"{what}: {(exception is OperationCanceledException ? $"it took longer than {patience.TotalSeconds:0} seconds" : exception.Message)}", exception);
-
-    private static void DeleteWork(string work)
-    {
-        if (Directory.Exists(work))
-        {
-            Directory.Delete(work, recursive: true);
-        }
-    }
-
-    private async Task DownloadAsync(PythonArchive archive, string path, CancellationToken cancellationToken)
+    private async Task DownloadAsync(Uri address, string expected, string path, CancellationToken cancellationToken)
     {
         using var http = new HttpClient(network()) { Timeout = Timeout.InfiniteTimeSpan };
+        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using var content = new LimitedStream(await http.GetStreamAsync(address, cancellationToken).ConfigureAwait(false), limits.Archive, $"the archive is larger than {limits.Archive >> 20} MiB");
         await using var file = File.Create(path);
-        await using (var content = await http.GetStreamAsync(archive.Url, cancellationToken).ConfigureAwait(false))
+        var buffer = new byte[BufferSize];
+        while (await content.ReadAsync(buffer, cancellationToken).ConfigureAwait(false) is > 0 and var read)
         {
-            await content.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
+            sha256.AppendData(buffer, 0, read);
+            await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
         }
 
-        file.Position = 0;
-        var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, cancellationToken).ConfigureAwait(false));
-        if (hash != archive.Sha256)
+        var hash = Convert.ToHexStringLower(sha256.GetHashAndReset());
+        if (hash != expected)
         {
-            throw new InvalidDataException($"the archive has the SHA-256 {hash} instead of {archive.Sha256}");
+            throw new InvalidDataException($"the archive has the SHA-256 {hash} instead of {expected}");
+        }
+    }
+
+    private async Task UnpackAsync(string archive, string directory, CancellationToken cancellationToken)
+    {
+        await using var content = new LimitedStream(new GZipStream(File.OpenRead(archive), CompressionMode.Decompress), limits.Unpacked, $"the archive unpacks to more than {limits.Unpacked >> 20} MiB");
+        await TarFile.ExtractToDirectoryAsync(content, directory, overwriteFiles: false, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task WithinAsync(TimeSpan patience, string failure, Func<CancellationToken, Task> step)
+    {
+        using var limit = new CancellationTokenSource(patience, clock);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, stopped);
+        try
+        {
+            await step(either.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
+        {
+            stopped.ThrowIfCancellationRequested();
+            var reason = limit.IsCancellationRequested ? $"it took longer than {patience.TotalSeconds:0} seconds" : exception.Message;
+            throw new PythonInstallException($"{failure}: {reason}", exception);
         }
     }
 
@@ -191,6 +238,9 @@ internal sealed partial class PythonRuntime(PythonChoice choice, string folder, 
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool keeps the Python {Version} it already has. {Reason}")]
     private static partial void LogNotRenewed(ILogger logger, Version version, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Choice} is not installed after {Seconds} s. The pool starts without it and goes on installing it. Its Python plugins cannot start before that is done.")]
+    private static partial void LogStillInstalling(ILogger logger, PythonChoice choice, double seconds);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The pool runs without Python. Its Python plugins do not start until an installation succeeds, and each of their starts tries again. {Reason}")]
     private static partial void LogNotInstalled(ILogger logger, string reason);

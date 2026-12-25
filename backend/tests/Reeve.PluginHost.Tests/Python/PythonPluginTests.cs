@@ -23,8 +23,8 @@ public sealed class PythonPluginTests : IDisposable
     [Fact]
     public async Task A_plugin_that_needs_no_python_gets_none()
     {
-        (await HomeAsync(archive.RuntimeIn(directory.Root))).Should().BeNull();
-        archive.Downloads.Should().BeEmpty();
+        (await HomeAsync(archive.RuntimeIn(directory.Combine("python")))).Should().BeNull();
+        archive.Requests.Should().BeEmpty();
     }
 
     [Theory]
@@ -35,7 +35,7 @@ public sealed class PythonPluginTests : IDisposable
     public async Task A_plugin_gets_a_python_that_fits_its_need(string needed, string offered)
     {
         await NeedAsync($$"""{"python":"{{needed}}"}""");
-        var python = archive.RuntimeIn(directory.Root, offered);
+        var python = archive.RuntimeIn(directory.Combine("python"), offered);
 
         (await HomeAsync(python)).Should().Be((await python.InstallationAsync()).Home);
     }
@@ -50,7 +50,7 @@ public sealed class PythonPluginTests : IDisposable
     {
         await NeedAsync($$"""{"python":"{{needed}}"}""");
 
-        var refused = await RefusalAsync(offered is null ? null : archive.RuntimeIn(directory.Root, offered));
+        var refused = await RefusalAsync(offered is null ? null : archive.RuntimeIn(directory.Combine("python"), offered));
 
         refused.Message.Should().Contain(named);
     }
@@ -68,7 +68,7 @@ public sealed class PythonPluginTests : IDisposable
     {
         await NeedAsync(text);
 
-        (await RefusalAsync(archive.RuntimeIn(directory.Root))).Message.Should().Contain(PythonPluginFile.FileName);
+        (await RefusalAsync(archive.RuntimeIn(directory.Combine("python")))).Message.Should().Contain(PythonPluginFile.FileName);
     }
 
     [Fact]
@@ -77,13 +77,32 @@ public sealed class PythonPluginTests : IDisposable
         await NeedAsync("""{"python":"3.14"}""");
         archive.Offline = true;
 
-        (await RefusalAsync(archive.RuntimeIn(directory.Root))).Message.Should().Contain("no route to the host");
+        (await RefusalAsync(archive.RuntimeIn(directory.Combine("python")), PoolCallCodes.HandlerFailed)).Message.Should().Contain("no route to the host");
     }
 
-    private async Task<PoolCallException> RefusalAsync(PythonRuntime? python)
+    [Fact]
+    public async Task A_plugin_whose_python_is_still_being_installed_says_so_and_starts_when_it_is_there()
+    {
+        await NeedAsync("""{"python":"3.14"}""");
+        archive.HeldArchive = new PythonTestArchive.Held();
+        var clock = new ObservedTimeProvider();
+        var python = archive.RuntimeIn(directory.Combine("python"), clock: clock);
+        var refusal = RefusalAsync(python, PoolCallCodes.HandlerFailed);
+        await archive.HeldArchive.WaitAsync();
+        await clock.WhenTimerCreated(PythonRuntime.PluginPatience);
+
+        clock.Advance(PythonRuntime.PluginPatience);
+        (await refusal).Message.Should().Contain("still installing Python 3.14");
+        archive.HeldArchive.Released.SetResult();
+
+        (await HomeAsync(python)).Should().NotBeNull();
+        archive.Downloads.Should().ContainSingle();
+    }
+
+    private async Task<PoolCallException> RefusalAsync(PythonRuntime? python, string code = PluginCallCodes.AssemblyNotLoadable)
     {
         var refused = (await this.Awaiting(test => test.HomeAsync(python)).Should().ThrowAsync<PoolCallException>()).Which;
-        refused.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refused.Code.Should().Be(code);
         return refused;
     }
 

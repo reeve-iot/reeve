@@ -31,12 +31,12 @@ internal static class PythonPluginFile
 
         try
         {
-            var installed = await python.InstallationAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            var installed = await python.ForPluginAsync(cancellationToken).ConfigureAwait(false);
             return needed.Accepts(installed.Version) ? installed.Home : throw Unfit(needed, $"this pool has Python {installed.Version}");
         }
         catch (PythonInstallException exception)
         {
-            throw NotLoadable(exception.Message);
+            throw new PoolCallException(PoolCallCodes.HandlerFailed, exception.Message, innerException: exception);
         }
     }
 
