@@ -5,8 +5,7 @@ namespace Reeve.Mobile.Infrastructure;
 
 public sealed class MauiLocationReportingHost(
     GpsTrackingService gpsTrackingService,
-    BackgroundLocationReporter locationReporter,
-    ILocationPermissionService locationPermissionService) : ILocationReportingHost
+    BackgroundLocationReporter locationReporter) : ILocationReportingHost
 {
     public bool IsPolling => gpsTrackingService.IsRunning;
 
@@ -16,12 +15,5 @@ public sealed class MauiLocationReportingHost(
     {
         gpsTrackingService.Stop();
         locationReporter.ClearPending();
-    }
-
-    public void RequestBackgroundAccess()
-    {
-#if ANDROID
-        _ = locationPermissionService.RequestBackgroundLocationPermissionAsync();
-#endif
     }
 }

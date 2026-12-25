@@ -31,19 +31,22 @@ public partial class LoginViewModel : ObservableObject
     private readonly TwoFactorChallengeState twoFactorChallengeState;
 
     private readonly ChallengeBinding challengeBinding;
+    private readonly ILocalNetworkAccess? localNetworkAccess;
 
     public LoginViewModel(
         ISessionService sessionService,
         IAppNavigator navigator,
         IBootstrapPasswordFlowState bootstrapPasswordFlowState,
         TwoFactorChallengeState twoFactorChallengeState,
-        ChallengeBinding challengeBinding)
+        ChallengeBinding challengeBinding,
+        ILocalNetworkAccess? localNetworkAccess = null)
     {
         this.sessionService = sessionService;
         this.navigator = navigator;
         this.bootstrapPasswordFlowState = bootstrapPasswordFlowState;
         this.twoFactorChallengeState = twoFactorChallengeState;
         this.challengeBinding = challengeBinding;
+        this.localNetworkAccess = localNetworkAccess;
         ServerBaseUrl = string.Empty;
     }
 
@@ -77,6 +80,9 @@ public partial class LoginViewModel : ObservableObject
 
     public const string LoginOptionsTimedOutMessage =
         "That server did not answer in time. Check the address and your connection, then try again.";
+
+    public const string LocalNetworkBlockedMessage =
+        "If the server is on your home network, allow Reeve to use nearby devices in this phone's app settings.";
 
     [ObservableProperty]
     public partial string ServerBaseUrl { get; set; }
@@ -176,6 +182,11 @@ public partial class LoginViewModel : ObservableObject
         {
             await sessionService.SetBaseUrlAsync(ServerBaseUrl);
 
+            if (localNetworkAccess is not null)
+            {
+                await localNetworkAccess.EnsureAsync(sessionService.BaseUrl, CancellationToken.None);
+            }
+
             var options = await sessionService.GetLoginOptionsAsync();
 
             LocalLoginEnabled = options.LocalLoginEnabled;
@@ -203,17 +214,22 @@ public partial class LoginViewModel : ObservableObject
         }
         catch (TaskCanceledException exception) when (exception.InnerException is TimeoutException)
         {
-            ErrorMessage = LoginOptionsTimedOutMessage;
+            ErrorMessage = await WithLocalNetworkHintAsync(LoginOptionsTimedOutMessage);
         }
         catch (Exception exception)
         {
-            ErrorMessage = $"{LoginOptionsFailedMessage} {exception.Message}";
+            ErrorMessage = await WithLocalNetworkHintAsync($"{LoginOptionsFailedMessage} {exception.Message}");
         }
         finally
         {
             IsBusy = false;
         }
     }
+
+    private async Task<string> WithLocalNetworkHintAsync(string message) =>
+        localNetworkAccess is null || await localNetworkAccess.IsGrantedAsync()
+            ? message
+            : $"{message} {LocalNetworkBlockedMessage}";
 
     [RelayCommand]
     private void BackToAddress()

@@ -20,5 +20,8 @@ public static class MobilePermissions
 
     public const string DevicesOnboard = "devices.onboard";
 
+    public static bool MayAddDevices(Reeve.Contracts.CurrentUserResponse? user) =>
+        user is null || user.Permissions.Contains(DevicesOnboard);
+
     public const string IntegrationsManage = "integrations.manage";
 }

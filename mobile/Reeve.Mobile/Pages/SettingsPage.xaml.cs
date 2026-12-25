@@ -48,6 +48,8 @@ public partial class SettingsPage : ContentPage
 		host.ShowSheet(new SceneSlotSheet(picker));
 	}
 
+	private void OnPrivacyTapped(object? sender, TappedEventArgs e) => PrivacyPolicy.Open();
+
 	private void OnLicencesTapped(object? sender, TappedEventArgs e)
 	{
 		if (ShellHostPage.Current is { } host)

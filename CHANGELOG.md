@@ -9,6 +9,11 @@ checked against.
 
 Changed:
 
+- **The Android app asks before it shares your location.** After you sign in it explains what the location is used for,
+  and sharing stays off until you agree. If you never changed the switch, the app asks once after the update. It no
+  longer needs the "Allow all the time" permission.
+- **The baby monitor asks for permission to set exact alarms.** Open **Check readiness** after the update and allow it,
+  or a stopped monitor may not be reported on time.
 - **A helper's debounce counts for all replicas together.** Every expression helper is evaluated in one place of the
   installation, one evaluation at a time.
 
@@ -19,6 +24,10 @@ Removed:
 
 Fixed:
 
+- **The Android app reaches a server on the home network on Android 17.** It asks for the "Nearby devices" permission
+  that Android 17 requires, and the sign-in names the permission when it is missing.
+- **Settings in the Android app open without an error for everyone.** A user who may not add devices got "You do not have
+  permission to perform this action".
 - **The first-run wizard says when the plugin list is loading for the first time.** It kept saying that the pool was not
   running, although it was.
 - **Deploying the first plugin pool asks only for a name.** The other settings have suggested values under **Advanced

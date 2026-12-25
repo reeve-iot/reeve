@@ -11,7 +11,6 @@ public sealed class LocationSharingControllerTests
     {
         public int StartPollingCalls { get; private set; }
         public int StopPollingCalls { get; private set; }
-        public int BackgroundAccessRequests { get; private set; }
         public bool IsPolling { get; private set; }
 
         public void StartPolling()
@@ -25,146 +24,205 @@ public sealed class LocationSharingControllerTests
             StopPollingCalls++;
             IsPolling = false;
         }
-
-        public void RequestBackgroundAccess() => BackgroundAccessRequests++;
-
-        public void LoopEnded() => IsPolling = false;
     }
 
-    private static (LocationSharingController Controller, FakeHost Host, FakeSettingsService Settings,
-        FakeLocationPermissionService Permissions, RecordingBackgroundServiceCoordinator Coordinator) Build(
-        bool sharingEnabled,
-        bool hasFineLocation = true)
+    private sealed class Harness
     {
-        var settings = new FakeSettingsService();
-        settings.SetShareLocationEnabledAsync(sharingEnabled).GetAwaiter().GetResult();
-        var host = new FakeHost();
-        var permissions = new FakeLocationPermissionService { HasFineLocation = hasFineLocation };
-        var coordinator = new RecordingBackgroundServiceCoordinator(settings);
-        return (new LocationSharingController(settings, permissions, host, coordinator), host, settings, permissions, coordinator);
-    }
+        public Harness(bool? choice, bool hasFineLocation = true, bool signedIn = true, bool acceptsDisclosure = true)
+        {
+            Settings.ShareLocationChoice = choice;
+            Permissions.HasFineLocation = hasFineLocation;
+            Session.IsAuthenticated = signedIn;
+            Dialogs.DisplayConfirmHandler = (_, _, _, _) => Task.FromResult(acceptsDisclosure);
+            Coordinator = new RecordingBackgroundServiceCoordinator(Settings);
+            Controller = new LocationSharingController(Settings, Permissions, Host, Coordinator, Session, Dialogs);
+        }
 
-    [Fact]
-    public async Task Still_starts_the_poll_loop_without_the_permission_so_the_app_can_ask_for_it()
-    {
-        var (controller, host, _, _, _) = Build(sharingEnabled: true, hasFineLocation: false);
+        public FakeSettingsService Settings { get; } = new();
+        public FakeLocationPermissionService Permissions { get; } = new();
+        public FakeHost Host { get; } = new();
+        public FakeSessionService Session { get; } = new();
+        public FakeDialogService Dialogs { get; } = new();
+        public RecordingBackgroundServiceCoordinator Coordinator { get; }
+        public LocationSharingController Controller { get; }
 
-        await controller.ApplyAsync(CancellationToken.None);
-
-        host.StartPollingCalls.Should().Be(
-            1,
-            "the loop is what REQUESTS the permission and it degrades quietly on a refusal — gating it too would "
-            + "mean the app could never obtain location at all");
+        public Task ApplyAsync() => Controller.ApplyAsync(CancellationToken.None);
     }
 
     [Fact]
-    public async Task Never_asks_for_background_access_before_foreground_location_is_held()
+    public async Task Asks_nothing_and_reads_no_location_before_the_user_signs_in()
     {
-        var (controller, host, _, _, _) = Build(sharingEnabled: true, hasFineLocation: false);
+        var h = new Harness(choice: null, signedIn: false);
 
-        await controller.ApplyAsync(CancellationToken.None);
+        await h.ApplyAsync();
 
-        host.BackgroundAccessRequests.Should().Be(0, "Android 11+ refuses \"Allow all the time\" before the foreground grant");
+        h.Dialogs.Confirms.Should().BeEmpty();
+        h.Permissions.Requests.Should().Be(0);
+        h.Host.StartPollingCalls.Should().Be(0);
+        h.Settings.ShareLocationChoice.Should().BeNull("the question is still open after the sign-in");
     }
 
     [Fact]
-    public async Task Asks_for_background_access_on_a_later_apply_once_the_grant_lands()
+    public async Task Explains_the_use_of_location_before_android_asks_for_the_permission()
     {
-        var (controller, host, _, permissions, _) = Build(sharingEnabled: true, hasFineLocation: false);
-        await controller.ApplyAsync(CancellationToken.None);
+        var h = new Harness(choice: null, hasFineLocation: false);
+        var explainedFirst = false;
+        h.Permissions.RequestHandler = () =>
+        {
+            explainedFirst = h.Dialogs.Confirms.Count == 1;
+            return Task.FromResult(true);
+        };
 
-        permissions.HasFineLocation = true;
-        await controller.ApplyAsync(CancellationToken.None);
-        await controller.ApplyAsync(CancellationToken.None);
+        await h.ApplyAsync();
 
-        host.BackgroundAccessRequests.Should().Be(1, "the grant lands after the first apply, and one prompt is enough");
-        host.StartPollingCalls.Should().Be(1, "the loop was already running and must not be restarted");
+        explainedFirst.Should().BeTrue();
+        h.Settings.ShareLocationChoice.Should().BeTrue();
+        h.Host.IsPolling.Should().BeTrue();
     }
 
     [Fact]
-    public async Task A_loop_ended_by_a_refused_prompt_starts_again_once_the_grant_lands()
+    public async Task Signing_in_opens_the_question()
     {
-        var (controller, host, _, permissions, _) = Build(sharingEnabled: true, hasFineLocation: false);
-        await controller.ApplyAsync(CancellationToken.None);
-        host.LoopEnded();
+        var h = new Harness(choice: null, signedIn: false);
+        await h.ApplyAsync();
 
-        await controller.ApplyAsync(CancellationToken.None);
-        host.StartPollingCalls.Should().Be(1, "without the grant a restart would only prompt again on every resume");
+        h.Session.IsAuthenticated = true;
+        h.Session.RaiseSessionChanged();
 
-        permissions.HasFineLocation = true;
-        await controller.ApplyAsync(CancellationToken.None);
+        h.Dialogs.Confirms.Should().ContainSingle();
+        h.Host.IsPolling.Should().BeTrue();
+    }
 
-        host.StartPollingCalls.Should().Be(2);
-        host.IsPolling.Should().BeTrue("the notice says the phone is sharing, so the loop must be reporting");
+    [Fact]
+    public async Task Declining_the_explanation_leaves_sharing_off_and_is_not_asked_again()
+    {
+        var h = new Harness(choice: null, hasFineLocation: false, acceptsDisclosure: false);
+
+        await h.ApplyAsync();
+        await h.ApplyAsync();
+
+        h.Dialogs.Confirms.Should().ContainSingle();
+        h.Permissions.Requests.Should().Be(0);
+        h.Settings.ShareLocationChoice.Should().BeFalse();
+        h.Host.StartPollingCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Refusing_the_android_permission_turns_sharing_off()
+    {
+        var h = new Harness(choice: false, hasFineLocation: false);
+        h.Permissions.RequestHandler = () => Task.FromResult(false);
+
+        var enabled = await h.Controller.SetSharingEnabledAsync(true, CancellationToken.None);
+
+        enabled.Should().BeFalse();
+        h.Settings.ShareLocationChoice.Should().BeFalse();
+        h.Host.StartPollingCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_resume_while_the_question_is_open_does_not_ask_a_second_time()
+    {
+        var h = new Harness(choice: null, hasFineLocation: false);
+        var answer = new TaskCompletionSource<bool>();
+        h.Permissions.RequestHandler = () => answer.Task;
+
+        var first = h.ApplyAsync();
+        await h.ApplyAsync();
+        answer.SetResult(true);
+        await first;
+
+        h.Dialogs.Confirms.Should().ContainSingle();
+        h.Permissions.Requests.Should().Be(1);
+        h.Host.IsPolling.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_permission_taken_away_in_android_settings_stops_reporting_without_a_prompt_and_resumes_with_the_grant()
+    {
+        var h = new Harness(choice: true, hasFineLocation: false);
+
+        await h.ApplyAsync();
+        h.Host.StartPollingCalls.Should().Be(0);
+        h.Dialogs.Confirms.Should().BeEmpty();
+        h.Permissions.Requests.Should().Be(0);
+
+        h.Permissions.HasFineLocation = true;
+        await h.ApplyAsync();
+
+        h.Host.IsPolling.Should().BeTrue();
     }
 
     [Fact]
     public async Task Never_starts_reporting_or_asks_anything_when_sharing_is_disabled()
     {
-        var (controller, host, _, permissions, _) = Build(sharingEnabled: false);
+        var h = new Harness(choice: false);
 
-        await controller.ApplyAsync(CancellationToken.None);
+        await h.ApplyAsync();
 
-        host.StartPollingCalls.Should().Be(0, "a phone that has withdrawn consent must not report at all");
-        host.BackgroundAccessRequests.Should().Be(0);
-        permissions.FineChecks.Should().Be(0, "consent is the OUTER gate — a withdrawn switch settles it alone");
+        h.Host.StartPollingCalls.Should().Be(0, "a phone that has withdrawn consent must not report at all");
+        h.Permissions.FineChecks.Should().Be(0, "consent is the OUTER gate — a withdrawn switch settles it alone");
+        h.Dialogs.Confirms.Should().BeEmpty();
     }
 
     [Fact]
     public async Task A_fresh_controller_stops_the_poll_loop_when_sharing_is_disabled()
     {
-        var (controller, host, _, _, _) = Build(sharingEnabled: false);
+        var h = new Harness(choice: false);
 
-        await controller.ApplyAsync(CancellationToken.None);
-        await controller.ApplyAsync(CancellationToken.None);
+        await h.ApplyAsync();
+        await h.ApplyAsync();
 
-        host.StopPollingCalls.Should().Be(1, "the first withdrawn apply stops unconditionally, later ones are no-ops");
+        h.Host.StopPollingCalls.Should().Be(1, "the first withdrawn apply stops unconditionally, later ones are no-ops");
     }
 
     [Fact]
     public async Task Withdrawing_consent_stops_polling_and_tells_the_coordinator_after_persisting()
     {
-        var (controller, host, _, _, coordinator) = Build(sharingEnabled: true);
-        await controller.ApplyAsync(CancellationToken.None);
+        var h = new Harness(choice: true);
+        await h.ApplyAsync();
 
-        await controller.SetSharingEnabledAsync(false, CancellationToken.None);
+        await h.Controller.SetSharingEnabledAsync(false, CancellationToken.None);
 
-        host.IsPolling.Should().BeFalse();
-        coordinator.Seen[^1].ShareLocation.Should().BeFalse(
+        h.Host.IsPolling.Should().BeFalse();
+        h.Dialogs.Confirms.Should().BeEmpty();
+        h.Coordinator.Seen[^1].ShareLocation.Should().BeFalse(
             "the coordinator reads the store, so it must see the withdrawal or the tile outlives consent");
     }
 
     [Fact]
-    public async Task Re_enabling_starts_polling_again_and_tells_the_coordinator()
+    public async Task Turning_sharing_on_explains_it_and_starts_polling_and_tells_the_coordinator()
     {
-        var (controller, host, _, _, coordinator) = Build(sharingEnabled: false);
-        await controller.ApplyAsync(CancellationToken.None);
+        var h = new Harness(choice: false);
+        await h.ApplyAsync();
 
-        await controller.SetSharingEnabledAsync(true, CancellationToken.None);
+        var enabled = await h.Controller.SetSharingEnabledAsync(true, CancellationToken.None);
 
-        host.IsPolling.Should().BeTrue();
-        coordinator.Seen[^1].ShareLocation.Should().BeTrue();
+        enabled.Should().BeTrue();
+        h.Dialogs.Confirms.Should().ContainSingle();
+        h.Host.IsPolling.Should().BeTrue();
+        h.Coordinator.Seen[^1].ShareLocation.Should().BeTrue();
     }
 
     [Fact]
     public async Task Every_apply_reaches_the_coordinator_so_a_later_grant_is_picked_up()
     {
-        var (controller, _, _, _, coordinator) = Build(sharingEnabled: true, hasFineLocation: false);
+        var h = new Harness(choice: true, hasFineLocation: false);
 
-        await controller.ApplyAsync(CancellationToken.None);
-        await controller.ApplyAsync(CancellationToken.None);
+        await h.ApplyAsync();
+        await h.ApplyAsync();
 
-        coordinator.Applies.Should().Be(2, "the grant arrives between applies and only the coordinator re-checks it");
+        h.Coordinator.Applies.Should().Be(2, "the grant arrives between applies and only the coordinator re-checks it");
     }
 
     [Fact]
     public async Task Applying_twice_does_not_start_polling_twice()
     {
-        var (controller, host, _, _, _) = Build(sharingEnabled: true);
+        var h = new Harness(choice: true);
 
-        await controller.ApplyAsync(CancellationToken.None);
-        await controller.ApplyAsync(CancellationToken.None);
+        await h.ApplyAsync();
+        await h.ApplyAsync();
 
-        host.StartPollingCalls.Should().Be(1, "Apply is called on every resume and must be idempotent");
+        h.Host.StartPollingCalls.Should().Be(1, "Apply is called on every resume and must be idempotent");
     }
 }

@@ -314,7 +314,7 @@ Location sharing, "Notify me when the app is closed" and a live baby-monitor ses
 
 ### Presence reporting is consent-gated
 
-A "share my location" switch decides whether position reporting runs. When it is on, the service's location job keeps the process alive so the location loop survives backgrounding, so do not stop the loop when the app is minimised. A user who declines gets no presence and no geofence automations. Request background location separately from, and after, foreground location. An absent speed on a fix is not "standing still": treating it so pins the loop at its slowest cadence.
+A "share my location" switch decides whether position reporting runs. When it is on, the service's location job keeps the process alive so the location loop survives backgrounding, so do not stop the loop when the app is minimised. A user who declines gets no presence and no geofence automations. The switch is off until the user accepts the in-app explanation, which comes after the sign-in and before the system permission prompt. Do not request background location: the service starts while the app is visible, so the grant for use of the app covers it. An absent speed on a fix is not "standing still": treating it so pins the loop at its slowest cadence.
 
 "Who is home" is a roster-first list with position markers over a self-hosted raster tile, falling back to a plain grid. Do not add a commercial map SDK or the framework's map control, because both bring a cloud dependency and an API key. The presence widget is list-first too.
 

@@ -21,6 +21,8 @@ public interface ISettingsService
 
     Task SetThemeAsync(AppThemePreference theme, CancellationToken cancellationToken = default);
 
+    Task<bool?> GetShareLocationChoiceAsync(CancellationToken cancellationToken = default);
+
     Task<bool> GetShareLocationEnabledAsync(CancellationToken cancellationToken = default);
 
     Task SetShareLocationEnabledAsync(bool enabled, CancellationToken cancellationToken = default);
