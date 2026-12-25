@@ -14,6 +14,13 @@ Changed:
   longer needs the "Allow all the time" permission.
 - **The baby monitor asks for permission to set exact alarms.** Open **Check readiness** after the update and allow it,
   or a stopped monitor may not be reported on time.
+- **A helper's debounce counts for all replicas together.** Every expression helper is evaluated in one place of the
+  installation, one evaluation at a time.
+
+Removed:
+
+- **The metrics `reeve_helper_evaluation_dropped_total` and `reeve_helper_evaluation_queue_depth`.** Remove them from
+  your dashboards and alerts.
 
 Fixed:
 

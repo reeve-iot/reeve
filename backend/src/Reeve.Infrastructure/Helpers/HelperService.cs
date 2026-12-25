@@ -42,7 +42,7 @@ public sealed partial class HelperService : IHelperService
     private readonly ISystemClock clock;
     private readonly IOptions<HelpersOptions> options;
     private readonly IExpressionDependencyWalker _dependencyWalker;
-    private readonly IHelperEvaluationQueue _evaluationQueue;
+    private readonly IHelperEvaluationRequests _evaluationRequests;
     private readonly HelperTypedTreeCache _treeCache;
     private readonly IFeatureConfig<HomeConfig> _homeConfig;
 
@@ -52,7 +52,7 @@ public sealed partial class HelperService : IHelperService
         ISystemClock clock,
         IOptions<HelpersOptions> options,
         IExpressionDependencyWalker dependencyWalker,
-        IHelperEvaluationQueue evaluationQueue,
+        IHelperEvaluationRequests evaluationRequests,
         HelperTypedTreeCache treeCache,
         IFeatureConfig<HomeConfig> homeConfig)
     {
@@ -61,7 +61,7 @@ public sealed partial class HelperService : IHelperService
         this.clock = clock;
         this.options = options;
         _dependencyWalker = dependencyWalker;
-        _evaluationQueue = evaluationQueue;
+        _evaluationRequests = evaluationRequests;
         _treeCache = treeCache;
         _homeConfig = homeConfig;
     }
@@ -171,7 +171,7 @@ public sealed partial class HelperService : IHelperService
     private async Task PublishDependencyRegistrationAsync(
         Guid entityId, Guid? actorUserId, IReadOnlySet<string> dependencies, CancellationToken cancellationToken)
     {
-        _evaluationQueue.Enqueue(new HelperEvaluationRequest(entityId, HelperTriggerSource.User, clock.UtcNow));
+        _ = _evaluationRequests.RequestAsync(entityId);
 
         using var auditScope = scopeFactory.CreateScope();
         var auditWriter = auditScope.ServiceProvider.GetService<IAuditWriter>();

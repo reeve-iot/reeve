@@ -828,7 +828,7 @@ under a session lock in PostgreSQL, so one replica performs it at a time.
 | `Automations:Freshness:SilentAfterSeconds` | `86400` | After this, a sensor's or presence reporter's last value is not shown as current |
 | `CameraMotion:PtzQuietSeconds` | `10` | How long after the last pan-tilt-zoom signal a camera's new motion is masked, whatever source reports it. 0 turns the window off. 0-120. Chart: `cameraMotion.ptzQuietSeconds`; Compose: `CAMERAMOTION__PTZQUIETSECONDS` |
 | `Helpers:MaxHelpers` | `500` | Per-installation cap; beyond it creation answers `helper_limit_reached` |
-| `Helpers:WorkerMaxParallel` | `4` | Helper evaluations running at once |
+| `Helpers:WorkerMaxParallel` | `4` | Helper evaluations running at once on a replica |
 | `Helpers:TimeTickIntervalSeconds` | `60` | How often the automation clock, which runs on one replica, re-evaluates helpers that read `${now.*}`; 0 or less disables the tick |
 
 Cron triggers run at the home's local wall-clock time, resolved again each cycle, so a changed time zone applies

@@ -1,7 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
-using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Helpers;
 using Xunit;
 
@@ -10,7 +8,7 @@ namespace Reeve.Infrastructure.Tests.Helpers;
 public sealed class HelperDeviceRenameHandlerTests
 {
     private readonly HelperGraphTestState _graph = new();
-    private readonly IHelperEvaluationQueue _queue = Substitute.For<IHelperEvaluationQueue>();
+    private readonly RecordingHelperRequests _requests = new();
     private readonly Guid _kitchenHelper = Guid.NewGuid();
     private readonly Guid _counterHelper = Guid.NewGuid();
 
@@ -22,8 +20,7 @@ public sealed class HelperDeviceRenameHandlerTests
 
     private HelperDeviceRenameHandler CreateHandler() => new(
         _graph.Graphs,
-        _queue,
-        new TestClock(new DateTimeOffset(2026, 9, 23, 12, 0, 0, TimeSpan.Zero)),
+        _requests,
         NullLogger<HelperDeviceRenameHandler>.Instance);
 
     [Fact]
@@ -31,8 +28,7 @@ public sealed class HelperDeviceRenameHandlerTests
     {
         CreateHandler().OnDeviceRenamed("kitchen", "kitchen_sensor");
 
-        _queue.Received(1).Enqueue(Arg.Is<HelperEvaluationRequest>(r => r.HelperId == _kitchenHelper));
-        _queue.DidNotReceive().Enqueue(Arg.Is<HelperEvaluationRequest>(r => r.HelperId == _counterHelper));
+        _requests.Requested.Should().Equal(_kitchenHelper);
     }
 
     [Fact]
@@ -40,6 +36,6 @@ public sealed class HelperDeviceRenameHandlerTests
     {
         CreateHandler().OnDeviceRenamed("kitchen", "kitchen");
 
-        _queue.DidNotReceiveWithAnyArgs().Enqueue(default!);
+        _requests.Requested.Should().BeEmpty();
     }
 }

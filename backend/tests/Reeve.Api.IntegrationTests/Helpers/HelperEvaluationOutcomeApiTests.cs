@@ -34,7 +34,6 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
         await _factory.SeedHouseholdMemberAsync();
         await _factory.GrantDevicesManageAsync();
         _factory.Clock.Reset();
-        GetWorker().ResumeForTest();
     }
 
     // xUnit v3 calls only DisposeAsync when a class has both, so the reset in Dispose runs from here.
@@ -47,7 +46,6 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
     public void Dispose()
     {
         TestAuthHandler.UserId = _defaultUserId;
-        GetWorker().ResumeForTest();
     }
 
     [Fact]
@@ -276,9 +274,6 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
         LogicalDeviceName,
         DeviceMetadata,
     }
-
-    private HelperEvaluationWorker GetWorker()
-        => _factory.Services.GetRequiredService<HelperEvaluationWorker>();
 
     private async Task<Guid> CreateTemperatureSensorAsync(string friendlyName, double celsius)
     {
