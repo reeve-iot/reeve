@@ -571,8 +571,7 @@ transaction it was handed. A new writer of several workflow or automation rows m
   one job at a time each: `device-model-jobs` takes revalidations, settle scans and collapses, `device-redescribe` takes
   redescribes. A step runs every 30 seconds and at once when a job is queued, and ends when no job is due.
 - A job is `running` while its handler works. A job that a stopped replica left `running` is taken again by the next run,
-  so every handler can be repeated. While replicas of an older build run, a job one of them holds is left alone until
-  its lease ends.
+  so every handler can be repeated.
 - Every claim counts up `attempts`, and a run ends or reschedules its job only while the row still holds the number of
   its own claim. Only a redescribe that was applied ends its job without that check, in the transaction that stores the
   descriptor.

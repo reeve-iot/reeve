@@ -59,39 +59,6 @@ public sealed class DeviceModelJobStoreTests
     }
 
     [Fact]
-    public async Task A_job_held_by_a_worker_of_the_older_build_is_left_alone_until_its_lease_ends()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var job = Job();
-        db.DeviceModelJobs.Add(job);
-        await db.SaveChangesAsync();
-        var store = new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System);
-        await db.Database.ExecuteSqlAsync(
-            $"UPDATE core.device_model_jobs SET state='running', claimed_by='host:1', lease_until=now()+interval '1 minute' WHERE id={job.Id}");
-
-        (await store.TryClaimAsync(EveryKind, CancellationToken.None)).Should().BeNull();
-
-        await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET lease_until=now()-interval '1 second' WHERE id={job.Id}");
-        (await store.TryClaimAsync(EveryKind, CancellationToken.None))!.Id.Should().Be(job.Id);
-    }
-
-    [Fact]
-    public async Task The_older_build_can_take_over_a_job_a_step_left_running()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var job = Job();
-        db.DeviceModelJobs.Add(job);
-        await db.SaveChangesAsync();
-
-        await new EfDeviceModelJobStore(db, Substitute.For<IDeviceModelJobSignal>(), TimeProvider.System)
-            .TryClaimAsync(EveryKind, CancellationToken.None);
-
-        (await db.DeviceModelJobs.AsNoTracking().SingleAsync()).ClaimedBy.Should().BeNull();
-        (await db.Database.SqlQuery<bool>($"SELECT lease_until > now() AS \"Value\" FROM core.device_model_jobs WHERE id={job.Id}").SingleAsync())
-            .Should().BeTrue();
-    }
-
-    [Fact]
     public async Task A_claim_takes_only_the_kinds_it_was_asked_for()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
