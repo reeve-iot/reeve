@@ -9,6 +9,12 @@ checked against.
 
 Fixed:
 
+- **The first-run wizard says when the plugin list is loading for the first time.** It kept saying that the pool was not
+  running, although it was.
+- **Deploying the first plugin pool asks only for a name.** The other settings have suggested values under **Advanced
+  settings**, and the button to the next step is always in view.
+- **Workflow problems and the debugger name blocks as you see them**, for example "Compare (2 of 3)", not by an internal
+  id, and ask you to choose a property or a helper while one is missing.
 - **A long loop of device commands in a workflow no longer slows down as it runs.** Every command sent without a wait in
   between made the next one cost more time and memory until the run ended.
 - **Cookies are marked `Secure` behind an HTTPS proxy on Compose.** The frontend replaced the proxy's
@@ -18,10 +24,6 @@ Fixed:
   for a WebSocket, and the backend did not count it as HTTPS.
 - **The first-run wizard helps when no plugin pool exists.** It offered demo devices that could not start. It now deploys
   the first pool and makes it the default, and says when a pool is not running yet.
-  On a new install it also says that the plugin list is being loaded for the first time, instead of repeating that the
-  pool is not running.
-- **Deploying the first plugin pool asks only for a name.** The technical settings have suggested values under **Advanced
-  settings**, and the button to the next step is always in view.
 - **Adding a line to a saved multi-line secret no longer destroys it.** The field shows that the saved value is hidden and
   that new text replaces all of it, and a value that mixes `***` with other text is refused.
 - **Stopping a plugin pool asks first** and names the plugins that stop with it. A stopped pool raises one alert that says
@@ -38,9 +40,7 @@ Fixed:
 - **The settings panel of a block is wide enough** for its "Connection" tab and no longer scrolls sideways.
 - **The workflow editor lists each problem once and no longer covers the blocks with them.** A bar below the drawing area
   counts the problems, and a click opens the list.
-- **Plain words when you choose a property** instead of texts such as "T is Number", and a request to choose one while it
-  is missing.
-- **Problems and the debugger name blocks as you see them**, for example "Compare (2 of 3)", not by an internal id.
+- **Plain words when you choose a property** instead of texts such as "T is Number".
 
 ## [1.6.0] - 2026-12-24
 
