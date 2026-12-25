@@ -37,6 +37,7 @@
   <ItemGroup>
     <None Include="..\Fixtures\cameras\*.bin" CopyToOutputDirectory="PreserveNewest"
           Link="Cameras\fixtures\%(Filename)%(Extension)" />
+    <None Include="..\Fixtures\python-plugin\main.py" CopyToOutputDirectory="PreserveNewest" Link="python-plugin\main.py" />
   </ItemGroup>
 
   <ItemGroup>
@@ -66,6 +67,7 @@
     <Compile Include="..\Shared\ScriptPluginBlock.cs" Link="Shared\ScriptPluginBlock.cs" />
     <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
     <Compile Include="..\Shared\Pools\ConnectedPoolProcess.cs" Link="Shared\Pools\ConnectedPoolProcess.cs" />
+    <Compile Include="..\Shared\NativePackage.cs" Link="Shared\NativePackage.cs" />
     <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
   </ItemGroup>

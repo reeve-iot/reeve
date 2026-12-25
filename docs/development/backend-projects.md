@@ -192,6 +192,17 @@ dotnet publish backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.cspro
 REEVE_LIBRARY_DIR=/tmp/libreeve dotnet test backend/tests/Reeve.PluginHost.Native.Tests/Reeve.PluginHost.Native.Tests.csproj
 ```
 
+`PythonPluginInPoolTests` in `Reeve.Api.IntegrationTests` takes a signed Python plugin through the backend and a real pool
+process: refused by a pool without Python, installed, started, commanded, held back at an update that needs a newer Python,
+and uninstalled. The test serves the package and the pool's Python itself and downloads nothing. It runs on linux-x64,
+needs a C compiler with the static C library, and is skipped unless these variables name its parts:
+
+| Variable | Directory |
+|---|---|
+| `REEVE_LIBRARY_DIR` | The library published above, from the same sources: a pool refuses the library of another build |
+| `REEVE_PYTHON_PACKAGES_DIR` | `reeve-plugin` and `reeve-plugin-dev`, installed with `uv pip install --target <directory> reeve-plugin reeve-plugin-dev` |
+| `REEVE_PYTHON_HOME_DIR` | A standalone Python that a pool offers, such as the one `uv python install 3.13` installs |
+
 `Reeve.PluginHost.Tests` holds the tests of the launcher and of the processes in the pool. Its build compiles the
 launcher and a test program with `cc`. A test that needs a newer Landlock than the kernel has is skipped.
 `backend/native/launch/test-in-pool-image.sh` runs the launcher's tests in the runtime image of the pool. In CI the job

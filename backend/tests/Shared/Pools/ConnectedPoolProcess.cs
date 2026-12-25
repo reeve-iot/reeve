@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Reeve.Tests.Shared;
@@ -198,6 +199,12 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         started.BeginErrorReadLine();
         started.BeginOutputReadLine();
         return result;
+    }
+
+    public Task<int> StopAsync()
+    {
+        process.SafeHandle.Signal(PosixSignal.SIGTERM);
+        return ExitCodeAsync();
     }
 
     public async Task<int> ExitCodeAsync()
