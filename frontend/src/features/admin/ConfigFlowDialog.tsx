@@ -90,9 +90,20 @@ function backTargetIndex(history: ConfigFlowStep[]): number {
   return -1
 }
 
+function answeredStep(step: ConfigFlowStep, answers: Record<string, unknown>): ConfigFlowStep {
+  return startStepWith(
+    step,
+    Object.fromEntries(Object.entries(answers).map(([name, answer]) => [name, answer == null ? '' : String(answer)])),
+  )
+}
+
 type StepFlowState = Extract<FlowState, { phase: 'step' }>
 
-function flowStateAfterSubmit(response: ConfigFlowSubmitResponse, flowState: StepFlowState): FlowState | null {
+function flowStateAfterSubmit(
+  response: ConfigFlowSubmitResponse,
+  flowState: StepFlowState,
+  answers: Record<string, unknown>,
+): FlowState | null {
   const { flowId, currentStep, stepHistory } = flowState
   if (response.error) {
     return { phase: 'error', message: response.message ?? 'An error occurred.' }
@@ -119,7 +130,7 @@ function flowStateAfterSubmit(response: ConfigFlowSubmitResponse, flowState: Ste
       phase: 'step',
       flowId,
       currentStep: response.step,
-      stepHistory: historyFor(response.step, currentStep, stepHistory),
+      stepHistory: historyFor(response.step, answeredStep(currentStep, answers), stepHistory),
       pollIntervalMs: null,
     }
   }
@@ -416,7 +427,7 @@ export function ConfigFlowDialog({
       { flowId, payload: { stepId: currentStep.id, answers } },
       {
         onSuccess: (response) => {
-          const next = flowStateAfterSubmit(response, flowState)
+          const next = flowStateAfterSubmit(response, flowState, answers)
           if (next === null) return
           setFlowState(next)
           if (next.phase === 'done') onComplete(next.pluginInstanceId)
