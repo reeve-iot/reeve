@@ -243,9 +243,11 @@ narrowest permission set your plugin actually needs.
 Maintainers cut a release like this. Steps 1 to 3 land on `main` for the first release candidate of a minor release,
 and through a pull request against the release branch for every later tag of that line:
 
-1. Optionally keep `<Version>` in `backend/Directory.Build.props` and `version` and `appVersion` in
-   `deploy/helm/reeve/Chart.yaml` in step with the release. The release workflow takes the version from the tag and
-   does not read them.
+1. Set the release in `<Version>` of `backend/Directory.Build.props`, in the default of `REEVE_VERSION` in
+   `deploy/docker-compose.yml` and `deploy/docker-compose.multi.yml`, and in the install commands of the documentation.
+   A checkout of the tag runs the images its Compose files name; the CI job "Compose configurations" compares them with
+   `<Version>`. The images, the chart and the APK take their version from the tag; `version` and `appVersion` in
+   `deploy/helm/reeve/Chart.yaml` are optional.
 2. Check what changed since the last release. A release with a migration needs every replica stopped. A change of a
    message between replicas stays additive, or ships with an empty migration so that builds do not run side by side.
 3. Add a `## [X.Y.Z] - <date>` section to [CHANGELOG.md](CHANGELOG.md). A prerelease tag such as `v1.1.0-rc.1` needs
