@@ -9,6 +9,8 @@ public sealed class AuditOptions
 
     [Range(1, 3650)]
     public int RetentionDays { get; set; } = 365;
+
+    public bool LogSensitiveData { get; set; } = true;
 }
 
 [OptionsValidator]

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -164,6 +165,37 @@ public sealed class AdministrationExternalIdentityTests
         await act.Should().ThrowAsync<OidcProviderNotFoundException>();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Linking_and_unlinking_an_identity_record_its_subject_only_when_sign_in_data_is_logged(bool logged)
+    {
+        using var dbContext = TestDbContextFactory.Create($"{nameof(Linking_and_unlinking_an_identity_record_its_subject_only_when_sign_in_data_is_logged)}_{logged}");
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
+        var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
+        dbContext.LocalCredentials.Add(new LocalCredential(member.Id, "hash", false, false, clock.UtcNow, null));
+        await dbContext.SaveChangesAsync();
+        var providerId = await ConfigureProviderAsync(dbContext);
+        var service = CreateService(dbContext, logSensitiveData: logged);
+
+        var linked = await service.LinkExternalIdentityAsync(admin.Id, member.Id, new LinkExternalIdentityRequest(providerId, "subject-recorded"));
+        await service.UnlinkExternalIdentityAsync(admin.Id, member.Id, linked.ExternalIdentityLinks.Single().Id);
+
+        foreach (var (eventType, property) in new[] { ("auth.oidc.admin-linked", "subject"), ("auth.oidc.admin-unlinked", "Subject") })
+        {
+            var entry = dbContext.AuditEntries.Should().ContainSingle(candidate => candidate.EventType == eventType).Subject;
+            entry.UserId.Should().Be(admin.Id);
+            entry.Description.Should().Contain("'member'").And.NotContain("subject-recorded");
+            using var metadata = JsonDocument.Parse(entry.MetadataJson!);
+            metadata.RootElement.GetProperty("UserName").GetString().Should().Be("member");
+            metadata.RootElement.GetProperty("provider").GetString().Should().Be("Authentik");
+            metadata.RootElement.GetProperty("Issuer").GetString().Should().Be(Issuer);
+            metadata.RootElement.TryGetProperty(property, out _).Should().Be(logged);
+            entry.MetadataJson!.Contains("subject-recorded", StringComparison.Ordinal).Should().Be(logged);
+        }
+    }
+
     private static async Task<Guid> ConfigureProviderAsync(ReeveDbContext dbContext)
     {
         var providerId = Guid.NewGuid();
@@ -198,7 +230,8 @@ public sealed class AdministrationExternalIdentityTests
     private static AdministrationService CreateService(
         ReeveDbContext dbContext,
         ISessionStore? sessionStore = null,
-        IAuthorizationService? authorizationService = null)
+        IAuthorizationService? authorizationService = null,
+        bool logSensitiveData = true)
     {
         if (authorizationService is null)
         {
@@ -219,7 +252,7 @@ public sealed class AdministrationExternalIdentityTests
             Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(),
             new TestClock(DateTimeOffset.UtcNow),
             new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore),
-            new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
+            new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, NSubstitute.Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>(), SignInAudits.With(logSensitiveData));
     }
 
     private static async Task<User> CreateUserAsync(ReeveDbContext dbContext, string userName, Guid roleId, DateTimeOffset now)

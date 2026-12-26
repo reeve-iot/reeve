@@ -160,6 +160,9 @@ The sections below say what each hand-back needs.
 | `DiagnosticLogs` | No reading the host log: the replica log of the Cluster tab (`GET api/system/replicas/{replicaId}/logs`) and the diagnostics log (`GET api/admin/diagnostics/logs`). The Cluster tab shows *Switched off by the deployment* instead | Workload logs and the audit log |
 | `MatterPairing` | No changing the Matter bridge's configuration or identity, opening a commissioning window, removing a fabric or rotating the pairing code. Routes: `PUT api/integrations/matter-bridge` and `matter-bridge/identity`, `POST api/integrations/matter-bridge/commissioning/open` and `commissioning/rotate`, `POST api/integrations/matter-bridge/fabrics/{index}/remove` | Status, exposing devices and scenes, exported names, the on/off kind and resync |
 
+The audit log has no switch: whoever holds `audit.view` reads and exports it. To keep sign-in data out of it, set
+[`Audit:LogSensitiveData`](configuration.md#history-and-retention) to `false`.
+
 `PrivilegedInstall` covers the widening consent codes `privileged`, `capability.*`, `hostNetwork`, `hostDbus`,
 `tunDevice`, `device`, `deviceGroup`, `hostPath`, `appArmorProfile`, `networkMode.operatorNetwork` and
 `network.unfiltered`. Root in the container, a volume group, node-local state, a backend REST credential, mDNS and

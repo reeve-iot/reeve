@@ -15,6 +15,7 @@ using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Auditing;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -42,7 +43,8 @@ public sealed class AuthService(
     IOidcHandoffStore oidcHandoffStore,
     IOptions<BabyMonitorOptions> babyMonitorOptionsAccessor,
     Reeve.Application.Configuration.IManagedFeatures managedFeatures,
-    Reeve.Application.Configuration.IDeploymentCapabilities deploymentCapabilities) : IAuthService
+    Reeve.Application.Configuration.IDeploymentCapabilities deploymentCapabilities,
+    SignInAudit signInAudit) : IAuthService
 {
     private const string LoginFailureOutcome = "failure";
 
@@ -168,7 +170,7 @@ public sealed class AuthService(
     {
         if (attempt.Blocked)
         {
-            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), null, "auth.login.blocked", "auth", $"Sign-in refused: too many failed attempts from {attempt.Subject}.", null, now));
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), null, "auth.login.blocked", "auth", signInAudit.Blocked(attempt.Subject), null, now));
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordAuthLogin("locked");
             throw new LoginAddressBlockedException(attempt.RetryAfter);
@@ -181,16 +183,16 @@ public sealed class AuthService(
         if (user == null || user.Status != UserStatus.Active)
         {
             var auditUserId = user?.Id;
-            var description = user == null ? "Failed login attempt (user not found)." : "Login attempt on inactive account.";
-            var metadata = user == null ? JsonSerializer.Serialize(new { userName = request.UserName }) : null;
-            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), auditUserId, "auth.login.failed", "auth", $"{description} Source {attempt.Subject}.", metadata, now));
+            var outcome = user == null ? "Failed login attempt (user not found)." : "Login attempt on inactive account.";
+            var metadata = user == null ? signInAudit.UnknownName(request.UserName) : null;
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), auditUserId, "auth.login.failed", "auth", signInAudit.Failed(outcome, attempt.Subject), metadata, now));
             await dbContext.SaveChangesAsync(cancellationToken);
             throw new InvalidCredentialsException();
         }
 
         if (!passwordValid)
         {
-            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.failed", "auth", $"Failed login attempt. Source {attempt.Subject}.", null, now));
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.failed", "auth", signInAudit.Failed("Failed login attempt.", attempt.Subject), null, now));
             await dbContext.SaveChangesAsync(cancellationToken);
             throw new InvalidCredentialsException();
         }
@@ -760,7 +762,7 @@ public sealed class AuthService(
         var permissions = AuthorizationPolicyEvaluator.ResolvePermissions(roles);
         var orderedRoles = roles.Select(entity => entity.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
-        dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.oidc.login", "auth", "OIDC login completed.", JsonSerializer.Serialize(new { provider = provider.Name, provider.Issuer, oidcUser.Subject }), now));
+        dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.oidc.login", "auth", "OIDC login completed.", JsonSerializer.Serialize(signInAudit.ExternalIdentity(new { provider = provider.Name, provider.Issuer, oidcUser.Subject })), now));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var (totpChallengeToken, availableMethods) = await ChallengeOidcSecondFactorAsync(user, provider, state, pkce, exchangeResult, cancellationToken);
@@ -941,11 +943,11 @@ public sealed class AuthService(
 
         if (userCreated)
         {
-            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.oidc.user_created", "auth", "User auto-provisioned from OIDC.", JsonSerializer.Serialize(new { provider = provider.Name, oidcUser.Subject }), systemClock.UtcNow));
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.oidc.user_created", "auth", "User auto-provisioned from OIDC.", JsonSerializer.Serialize(signInAudit.ExternalIdentity(new { provider = provider.Name, oidcUser.Subject })), systemClock.UtcNow));
         }
         else
         {
-            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.oidc.user_linked", "auth", "OIDC identity linked to existing user.", JsonSerializer.Serialize(new { provider = provider.Name, oidcUser.Subject }), systemClock.UtcNow));
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.oidc.user_linked", "auth", "OIDC identity linked to existing user.", JsonSerializer.Serialize(signInAudit.ExternalIdentity(new { provider = provider.Name, oidcUser.Subject })), systemClock.UtcNow));
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -1043,7 +1045,7 @@ public sealed class AuthService(
             "auth.oidc.link_refused",
             "auth",
             "OIDC identity was not attached to a household account.",
-            JsonSerializer.Serialize(new
+            JsonSerializer.Serialize(signInAudit.ExternalIdentity(new
             {
                 provider = provider.Name,
                 provider.Issuer,
@@ -1053,7 +1055,7 @@ public sealed class AuthService(
                 oidcUser.EmailVerifiedClaimPresent,
                 trustEmailForLinking = provider.TrustEmailForLinking,
                 reason,
-            }),
+            })),
             systemClock.UtcNow));
 
         await dbContext.SaveChangesAsync(cancellationToken);

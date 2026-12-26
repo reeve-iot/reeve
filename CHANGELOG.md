@@ -11,6 +11,8 @@ Added:
 
 - **A capability switch.** `MatterPairing` turns off changing the Matter bridge's configuration and identity,
   opening a commissioning window, removing a fabric and rotating the pairing code.
+- **`Audit:LogSensitiveData`.** Set it to `false` to write audit entries without the source address, the user name
+  typed at sign-in and the identity provider subject. It is on by default.
 
 Changed:
 

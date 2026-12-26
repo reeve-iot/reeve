@@ -302,7 +302,7 @@ public sealed class LowBackupCodeWarningTests
                     new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock),
                 new InMemoryOidcHandoffStore(clock),
                 Options.Create(new BabyMonitorOptions()),
-                Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
+                Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded);
 
             return new LoginFixture(dbContext, cache, service, userId, freshSheetSize);
         }
