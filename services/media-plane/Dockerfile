@@ -20,11 +20,11 @@ COPY services/media-plane/mediamtx.yml /etc/media-plane/mediamtx.yml
 COPY --chmod=0755 services/media-plane/entrypoint.sh /usr/local/bin/media-plane
 
 RUN chmod 0444 /etc/media-plane/mediamtx.yml \
- && chmod 1777 /config
+ && rmdir /config
 
 EXPOSE 8189/udp 8189/tcp 8889/tcp 9997/tcp 1984/tcp
 
 USER 1000:1000
-WORKDIR /config
+WORKDIR /
 ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/media-plane"]
 CMD []
