@@ -19,7 +19,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
-import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
@@ -430,6 +430,8 @@ export function PoolApplicationSection({
   const invalidate = useInvalidatePools()
   const [showSettings, setShowSettings] = useState(false)
   const [confirmingStop, setConfirmingStop] = useState(false)
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const operationsOn = useIsCapabilityOn('workloadOperations')
   const labels = poolLabels(pool.id)
   const manifestJson = useMemo(() => manifestJsonOf(application?.deploymentJson), [application?.deploymentJson])
 
@@ -478,7 +480,8 @@ export function PoolApplicationSection({
           size="small"
           variant="outlined"
           onClick={() => (application.enabled ? setConfirmingStop(true) : enabledMutation.mutate(application))}
-          disabled={enabledMutation.isPending || updating}
+          disabled={!pluginInstallOn || enabledMutation.isPending || updating}
+          title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           aria-label={`${application.enabled ? 'Stop' : 'Start'} ${pool.name}`}
         >
           {application.enabled ? 'Stop' : 'Start'}
@@ -511,6 +514,7 @@ export function PoolApplicationSection({
       {showSettings && workload ? (
         <>
           <Divider />
+          {operationsOn ? null : <CapabilitySwitchedOffNotice />}
           <ApplicationWorkloadSettings
             workload={workload}
             manifestJson={manifestJson}
@@ -625,6 +629,7 @@ function PoolsUpdateDialog({
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const privilegedBlocked = preview.pools.some((pool) => pool.requiresPrivilegedInstall) && !privilegedInstallOn
   const updatable = preview.pools.every(poolUpdatable)
 
@@ -674,7 +679,9 @@ function PoolsUpdateDialog({
               </Typography>
               <CapabilitySwitchedOffNotice />
             </Stack>
-          ) : null}
+          ) : pluginInstallOn ? null : (
+            <CapabilitySwitchedOffNotice />
+          )}
           {updateMutation.error ? (
             <Alert severity="error" role="alert" data-testid="pools-update-error">
               {errorMessage(updateMutation.error, 'The pools could not be updated.')}
@@ -689,7 +696,8 @@ function PoolsUpdateDialog({
         <Button
           variant="contained"
           onClick={() => updateMutation.mutate()}
-          disabled={!canApprove || privilegedBlocked || !updatable || updateMutation.isPending}
+          disabled={!pluginInstallOn || !canApprove || privilegedBlocked || !updatable || updateMutation.isPending}
+          title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           data-testid="pools-update"
         >
           {updateMutation.isPending ? 'Updating…' : 'Update the pools'}

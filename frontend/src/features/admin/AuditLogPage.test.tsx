@@ -101,3 +101,29 @@ describe('AuditLogPage', () => {
     expect(screen.getByText('System')).toBeInTheDocument()
   })
 })
+
+describe('AuditLogPage with the audit log switched off', () => {
+  it('reads nothing, offers no export and shows the notice in place of the table', async () => {
+    useAuthStore.setState({
+      user: buildUser(['audit.view'], ['Administrator'], { matterBridge: true, managedFeatures: [], auditLog: false }),
+      status: 'authenticated',
+    })
+    const requests: string[] = []
+    server.use(
+      http.get('/api/admin/audit', ({ request }) => {
+        requests.push(request.url)
+        return HttpResponse.json({ entries: [], page: 1, pageSize: 50, totalCount: 0 })
+      }),
+      http.get('/api/admin/audit/facets', ({ request }) => {
+        requests.push(request.url)
+        return HttpResponse.json(auditFacetsFixture)
+      }),
+    )
+    render(<AuditLogPage />)
+
+    expect(await screen.findByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /export/i })).not.toBeInTheDocument()
+    expect(requests).toEqual([])
+  })
+})

@@ -9,6 +9,8 @@ import DialogContentText from '@mui/material/DialogContentText'
 import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import { apiClient } from '../../../lib/api'
+import { CAPABILITY_SWITCHED_OFF_TITLE } from '../../../components/CapabilitySwitchedOffNotice'
+import { useIsCapabilityOn } from '../../auth/authStore'
 import { workloadQueryKeys } from '../queryKeys'
 import type { WorkloadInstanceCommandResponse, WorkloadKind } from '../../../contracts/generated/workloads'
 import { UPDATE_IN_PROGRESS_MESSAGE, asCommandConflict, errorMessage } from './deploymentErrors'
@@ -88,6 +90,7 @@ export function WorkloadCommandButtons({ id, canManage, state, kind, provider }:
   const [pendingConfirm, setPendingConfirm] = useState<CommandSpec | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
+  const operationsOn = useIsCapabilityOn('workloadOperations')
 
   const mutation = useMutation({
     mutationFn: (spec: CommandSpec) => spec.run(id),
@@ -136,13 +139,14 @@ export function WorkloadCommandButtons({ id, canManage, state, kind, provider }:
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
         {applicable.map((spec) => {
           const refusedByProvider = provider === 'manual' && RUNTIME_COMMANDS.has(spec.verb)
+          const refusal = refusedByProvider ? MANUAL_PROVIDER_HINT : undefined
           return (
             <Button
               key={spec.verb}
               variant="outlined"
               size="small"
-              disabled={mutation.isPending || refusedByProvider}
-              title={refusedByProvider ? MANUAL_PROVIDER_HINT : undefined}
+              disabled={!operationsOn || mutation.isPending || refusedByProvider}
+              title={operationsOn ? refusal : CAPABILITY_SWITCHED_OFF_TITLE}
               onClick={() => fire(spec)}
               data-testid={`workload-command-${spec.verb}`}
             >

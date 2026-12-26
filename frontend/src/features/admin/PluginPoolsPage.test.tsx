@@ -334,60 +334,51 @@ describe('PluginPoolsPage', () => {
     expect(await within(confirm).findByText(text)).toBeInTheDocument()
   })
 
-  it('disables deploying a pool and moving a type, and offers a new token and a delete, while pluginInstall is off', async () => {
-    listPools([defaultPool, poolWithTypes])
+  it('disables every pool write with the reason while pluginInstall is off', async () => {
+    listPools([defaultPool, { ...poolWithTypes, replicas: 2, activeReplicas: 2 }])
 
     await renderApp({
       path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
+      user: buildUser(['integrations.manage', 'workloads.approve'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
     })
 
-    expect(await screen.findByRole('button', { name: /^deploy pool$/i })).toBeDisabled()
+    await screen.findByTestId('pool-garage')
+    for (const name of [
+      /^deploy pool$/i,
+      /^move Zigbee2MQTT$/i,
+      /^clear default default pool$/i,
+      /^make garage pool the default$/i,
+      /change replicas of garage pool/i,
+      /spread plugins evenly on garage pool/i,
+      /new token for garage pool/i,
+      /delete garage pool/i,
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+      expect(screen.getByRole('button', { name })).toHaveAttribute('title', 'Switched off by the deployment')
+    }
     expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /^move Zigbee2MQTT$/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeEnabled()
-    expect(screen.getByRole('button', { name: /delete garage pool/i })).toBeEnabled()
   })
 
-  it('rotates the token of a pool while pluginInstall is off', async () => {
-    let rotations = 0
-    listPools([defaultPool, connectedPool])
-    server.use(http.post('/api/plugins/pools/garage/token', () => {
-      rotations += 1
-      return new HttpResponse(null, { status: 204 })
-    }))
+  it('leaves the pool writes enabled while only workloadOperations is off', async () => {
+    listPools([defaultPool, { ...poolWithTypes, replicas: 2, activeReplicas: 2 }])
 
     await renderApp({
       path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
+      user: buildUser(['integrations.manage', 'workloads.approve'], ['Administrator'], { matterBridge: true, managedFeatures: [], workloadOperations: false }),
     })
-    await userEvent.click(await screen.findByRole('button', { name: /new token for garage pool/i }))
-    const confirm = await screen.findByRole('dialog', { name: /new token/i })
-    await userEvent.click(within(confirm).getByRole('button', { name: /create new token/i }))
 
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /new token/i })).not.toBeInTheDocument())
-    expect(rotations).toBe(1)
-  })
-
-  it('deletes a pool while pluginInstall is off', async () => {
-    let pools = [defaultPool, connectedPool]
-    server.use(
-      http.get('/api/plugins/pools', () => HttpResponse.json(pools)),
-      http.delete('/api/plugins/pools/garage', () => {
-        pools = [defaultPool]
-        return new HttpResponse(null, { status: 204 })
-      }),
-    )
-
-    await renderApp({
-      path: PATH,
-      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
-    })
-    await userEvent.click(await screen.findByRole('button', { name: /delete garage pool/i }))
-    const dialog = await screen.findByRole('dialog', { name: /delete pool/i })
-    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }))
-
-    await waitFor(() => expect(screen.queryByTestId('pool-garage')).not.toBeInTheDocument())
+    await screen.findByTestId('pool-garage')
+    for (const name of [
+      /^deploy pool$/i,
+      /^clear default default pool$/i,
+      /change replicas of garage pool/i,
+      /spread plugins evenly on garage pool/i,
+      /new token for garage pool/i,
+      /delete garage pool/i,
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeEnabled()
+    }
+    expect(screen.queryByText('Switched off by the deployment', { selector: 'p' })).not.toBeInTheDocument()
   })
 
   it('lists a pool\'s types with their instances and where each instance runs', async () => {

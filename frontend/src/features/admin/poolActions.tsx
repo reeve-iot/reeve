@@ -97,7 +97,8 @@ export function usePoolActions({ onDeleted }: { onDeleted?: () => void } = {}) {
       ? {
           label: 'Clear default',
           ariaLabel: `Clear default ${pool.name}`,
-          disabled: defaultMutation.isPending,
+          disabled: !canChange || defaultMutation.isPending,
+          title: writeTitle,
           run: () => defaultMutation.mutate({ poolId: pool.id, makeDefault: false }),
         }
       : {
@@ -118,20 +119,23 @@ export function usePoolActions({ onDeleted }: { onDeleted?: () => void } = {}) {
       ? {
           label: 'Spread plugins evenly',
           ariaLabel: `Spread plugins evenly on ${pool.name}`,
-          disabled: false,
+          disabled: !canChange,
+          title: writeTitle,
           run: () => { spreadMutation.reset(); setSpreadResult(null); setSpreadTarget(pool) },
         }
       : null,
     token: {
       label: 'New token',
       ariaLabel: `New token for ${pool.name}`,
-      disabled: pool.applicationId === null,
+      disabled: !canChange || pool.applicationId === null,
+      title: writeTitle,
       run: () => { rotateMutation.reset(); setRotateTarget(pool) },
     },
     remove: {
       label: 'Delete',
       ariaLabel: `Delete ${pool.name}`,
-      disabled: false,
+      disabled: !canChange,
+      title: writeTitle,
       destructive: true,
       run: () => { deleteMutation.reset(); setDeleteTarget(pool) },
     },

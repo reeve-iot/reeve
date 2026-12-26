@@ -182,18 +182,22 @@ export function RetainedDataPanel({ canApprove }: { canApprove: boolean }) {
                     </TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => {
-                            setActionError(null)
-                            setDismissTarget(v)
-                          }}
-                          disabled={dismissMutation.isPending}
-                          data-testid={`retained-dismiss-${v.id}`}
-                        >
-                          Dismiss
-                        </Button>
+                        <Tooltip title={workloadOperationsOn ? '' : CAPABILITY_SWITCHED_OFF_TITLE}>
+                          <span>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => {
+                                setActionError(null)
+                                setDismissTarget(v)
+                              }}
+                              disabled={!workloadOperationsOn || dismissMutation.isPending}
+                              data-testid={`retained-dismiss-${v.id}`}
+                            >
+                              Dismiss
+                            </Button>
+                          </span>
+                        </Tooltip>
                         <Tooltip title={!workloadOperationsOn ? CAPABILITY_SWITCHED_OFF_TITLE : canApprove ? '' : 'Requires the workloads.approve permission'}>
                           <span>
                             <Button

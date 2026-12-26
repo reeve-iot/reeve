@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AppThemeProvider } from '../../../lib/theme-provider'
 import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/http'
+import { buildUser } from '../../../test/fixtures'
+import { useAuthStore } from '../../auth/authStore'
 import { WorkloadCommandButtons } from './WorkloadCommandButtons'
 
 afterEach(() => {
@@ -177,5 +179,26 @@ describe('WorkloadCommandButtons — manual provider', () => {
     wrap(<WorkloadCommandButtons id={ID} canManage={true} state="Healthy" provider="docker" />)
 
     expect(screen.getByTestId('workload-command-restart')).toBeEnabled()
+  })
+})
+
+describe('WorkloadCommandButtons — workload operations switched off', () => {
+  afterEach(() => useAuthStore.setState({ status: 'unknown', user: null }))
+
+  it.each([
+    { state: 'Healthy', names: ['Restart', 'Redeploy', 'Pause', 'Scan'] },
+    { state: 'Suspended', names: ['Resume'] },
+  ])('disables every command of a $state workload with the reason', ({ state, names }) => {
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], workloadOperations: false }),
+    })
+
+    wrap(<WorkloadCommandButtons id={ID} canManage={true} state={state} kind="scan-per-node" />)
+
+    for (const name of names) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+      expect(screen.getByRole('button', { name })).toHaveAttribute('title', 'Switched off by the deployment')
+    }
   })
 })

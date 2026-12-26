@@ -772,3 +772,84 @@ describe('MatterBridgeSetupHelpPage', () => {
     expect(putSpy).toHaveBeenCalledWith({ bridgeIdentityId: '00000000-0000-0000-0000-0000000000bb' })
   })
 })
+
+describe('The Matter bridge pages under the capability switches', () => {
+  function switchOff(capability: 'matterPairing' | 'workloadOperations') {
+    const user = useAuthStore.getState().user!
+    useAuthStore.setState({ user: { ...user, features: { matterBridge: true, managedFeatures: [], [capability]: false } } })
+  }
+  const openWindow = {
+    ...STATUS.commissioning!,
+    windowOpen: true,
+    qrCodePayload: 'MT:Y.K9042C00KA0648G00',
+    manualPairingCode: '34970112332',
+    windowExpiresAtUtc: new Date(Date.now() + 180_000).toISOString(),
+  }
+
+  it('does not save the bridge settings while matterPairing is off', async () => {
+    switchOff('matterPairing')
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
+    wrap(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByLabelText('Instance ID')).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Enable Matter bridge' })).toBeDisabled()
+    const save = screen.getByRole('button', { name: 'Save bridge settings' })
+    expect(save).toBeDisabled()
+    expect(save).toHaveAttribute('title', 'Switched off by the deployment')
+    expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
+  })
+
+  it('saves the bridge settings while only workloadOperations is off', async () => {
+    switchOff('workloadOperations')
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
+    wrap(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByLabelText('Instance ID')).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Save bridge settings' })).toBeEnabled()
+  })
+
+  it('does not change the identity while matterPairing is off', async () => {
+    switchOff('matterPairing')
+    vi.spyOn(apiClient.matterBridge, 'getIdentity').mockResolvedValue(IDENTITY)
+    wrap(<MatterBridgeSetupHelpPage />)
+
+    await screen.findByTestId('matter-security-consequence')
+    expect(screen.getByRole('combobox', { name: /bridge identity/i })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: /save bridge identity/i })).toBeDisabled()
+    expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
+  })
+
+  it('neither opens pairing, rotates the code nor unpairs while matterPairing is off', async () => {
+    switchOff('matterPairing')
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue({ ...STATUS, commissioning: openWindow })
+    wrap(<MatterBridgeEcosystemsPage />)
+
+    await screen.findByTestId('matter-fabric-1')
+    for (const name of [/re-open pairing window/i, /rotate code/i, /unpair/i]) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+      expect(screen.getByRole('button', { name })).toHaveAttribute('title', 'Switched off by the deployment')
+    }
+    expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
+  })
+
+  it('opens pairing, rotates and unpairs while only workloadOperations is off', async () => {
+    switchOff('workloadOperations')
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue({ ...STATUS, commissioning: openWindow })
+    wrap(<MatterBridgeEcosystemsPage />)
+
+    await screen.findByTestId('matter-fabric-1')
+    for (const name of [/re-open pairing window/i, /rotate code/i, /unpair/i]) {
+      expect(screen.getByRole('button', { name })).toBeEnabled()
+    }
+  })
+
+  it('keeps device exposure and resync enabled while matterPairing is off', async () => {
+    switchOff('matterPairing')
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
+    vi.spyOn(apiClient.matterBridge, 'getDevices').mockResolvedValue(DEVICES)
+    wrap(<MatterBridgeDevicesPage />)
+
+    expect(await screen.findByRole('button', { name: /resync/i })).toBeEnabled()
+    for (const toggle of await screen.findAllByRole('switch')) expect(toggle).toBeEnabled()
+  })
+})
