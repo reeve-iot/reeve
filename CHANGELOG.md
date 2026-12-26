@@ -35,6 +35,8 @@ Fixed:
 
 - **The setup of a plugin with steps starts with what is known.** A discovered device brings its address into the first
   step, and Edit configuration shows the saved values there. Passwords stay empty.
+- **Back in the setup of a plugin keeps what you entered.** The step before came back empty. Only passwords have to be
+  typed again.
 - **mDNS discovery finds the devices of every installed plugin.** It looked only for the service types in
   `Discovery:Mdns:ServiceTypes`, and now also for those the plugins name.
 - **A native plugin keeps its connection between the steps of its setup.** The steps ran in any replica of the pool, and
