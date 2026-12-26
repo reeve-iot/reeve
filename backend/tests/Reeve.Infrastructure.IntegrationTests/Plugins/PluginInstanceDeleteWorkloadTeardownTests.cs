@@ -199,26 +199,26 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     }
 
     [Fact]
-    public async Task A_delete_aborted_while_stopping_leaves_the_row_Deleting_and_never_starts_it_again()
+    public async Task A_request_aborted_while_the_instance_stops_still_removes_it()
     {
         using var request = new CancellationTokenSource();
-        var (service, dbContext, instanceId, _) = await ArrangeAsync(
-            nameof(A_delete_aborted_while_stopping_leaves_the_row_Deleting_and_never_starts_it_again),
+        var (service, dbContext, instanceId, workloadInstanceId) = await ArrangeAsync(
+            nameof(A_request_aborted_while_the_instance_stops_still_removes_it),
             lifecycle: db => new TerminatingLifecycle(db));
         pluginInstanceManager.StopInstanceAsync(instanceId, Arg.Any<CancellationToken>())
-            .Returns(_ =>
+            .Returns(call =>
             {
                 request.Cancel();
-                return Task.FromCanceled(request.Token);
+                var token = call.Arg<CancellationToken>();
+                return token.IsCancellationRequested ? Task.FromCanceled(token) : Task.CompletedTask;
             });
 
-        var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, request.Token);
+        await service.DeleteInstanceAsync(actorUserId, instanceId, request.Token);
 
-        await act.Should().ThrowAsync<OperationCanceledException>();
-        await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(instanceId, Arg.Any<CancellationToken>());
-        await AssertDeletingAndDisabledAsync(dbContext, instanceId);
-        (await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.Id == instanceId)).DeletionCause
-            .Should().NotBeNullOrEmpty();
+        request.IsCancellationRequested.Should().BeTrue();
+        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(pi => pi.Id == instanceId)).Should().BeFalse();
+        (await StateOfAsync(dbContext, workloadInstanceId)).Should().Be(WorkloadInstanceState.Terminating);
+        await pluginInstanceManager.DidNotReceive().StartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -7,6 +7,12 @@ checked against.
 
 ## [Unreleased]
 
+Fixed:
+
+- **Deleting a plugin instance finishes when you leave the page.** Leaving it while the plugin was still stopping ended
+  the delete half-way, and the instance stayed disabled until you deleted it again.
+- **The plugin cards fit a phone.** The labels covered the name and squeezed the description.
+
 ## [1.7.0] - 2026-12-26
 
 Added:

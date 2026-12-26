@@ -207,7 +207,7 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
   return (
     <Paper variant="outlined" role="group" aria-label={`Plugin instance ${instance.displayName}`} sx={{ p: 2, borderRadius: 1.5 }}>
       <Stack spacing={1.5}>
-        <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
+        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{instance.displayName}</Typography>
@@ -215,7 +215,7 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
             </Box>
             <Typography variant="caption" color="textSecondary">{instance.pluginDisplayName}</Typography>
           </Box>
-          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
+          <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', maxWidth: '100%' }}>
             {renderHealthBadges(instance, workloadHealth)}
             {renderStatusBadges(instance)}
           </Stack>

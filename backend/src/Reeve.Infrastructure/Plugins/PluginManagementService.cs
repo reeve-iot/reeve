@@ -804,7 +804,7 @@ public sealed partial class PluginManagementService(
         await BeginDeletingAsync(instance, ct);
         try
         {
-            await FinishDeletingAsync(actorUserId, instance, ct);
+            await FinishDeletingAsync(actorUserId, instance);
         }
         catch (Exception exception)
         {
@@ -815,11 +815,11 @@ public sealed partial class PluginManagementService(
         }
     }
 
-    private async Task FinishDeletingAsync(Guid actorUserId, PluginInstance instance, CancellationToken ct)
+    private async Task FinishDeletingAsync(Guid actorUserId, PluginInstance instance)
     {
         var instanceId = instance.Id;
 
-        await pluginInstanceManager.StopInstanceAsync(instanceId, ct);
+        await pluginInstanceManager.StopInstanceAsync(instanceId, CancellationToken.None);
 
         await ConfirmWorkloadTeardownWithRetriesAsync(instanceId);
 
