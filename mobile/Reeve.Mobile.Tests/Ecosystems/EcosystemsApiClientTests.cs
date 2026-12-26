@@ -264,6 +264,23 @@ public sealed class EcosystemsApiClientTests
         result.Reason.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("capability_switched_off", EcosystemsFailureReason.SwitchedOff)]
+    [InlineData("something_else", EcosystemsFailureReason.OutcomeUnknown)]
+    public async Task A_409_on_the_OPEN_is_SwitchedOff_only_when_the_server_names_the_switch(
+        string errorCode,
+        EcosystemsFailureReason expected)
+    {
+        var (client, _, _) = Sut(_ => new HttpResponseMessage(HttpStatusCode.Conflict)
+        {
+            Content = new StringContent($$"""{"errorCode":"{{errorCode}}"}""", Encoding.UTF8, "application/problem+json"),
+        });
+
+        var result = await client.OpenCommissioningWindowAsync();
+
+        result.Reason.Should().Be(expected);
+    }
+
     [Fact]
     public async Task A_200_with_an_EMPTY_body_is_NoSnapshot()
     {

@@ -128,6 +128,12 @@ public partial class EcosystemsViewModel : ObservableObject
         "Your home server did not finish answering, so a pairing code may or may not be waiting now. Check again to "
         + "find out.";
 
+    public const string SwitchedOffTitle = "Pairing is switched off for this home server";
+
+    public const string SwitchedOffDetail =
+        "The person who runs this Reeve has switched pairing off, so no new pairing code can be opened. Ask them if "
+        + "you need it.";
+
     private const string EnhancedWindowKind = "enhanced";
 
     private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
@@ -402,6 +408,9 @@ public partial class EcosystemsViewModel : ObservableObject
 
             EcosystemsFailureReason.OutcomeUnknown =>
                 (OutcomeUnknownTitle, OutcomeUnknownDetail, EcosystemsAction.CheckAgain, CheckAgainActionLabel),
+
+            EcosystemsFailureReason.SwitchedOff =>
+                (SwitchedOffTitle, SwitchedOffDetail, EcosystemsAction.Close, CloseActionLabel),
 
             _ => (OutcomeUnknownTitle, OutcomeUnknownDetail, EcosystemsAction.CheckAgain, CheckAgainActionLabel),
         };
