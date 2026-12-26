@@ -7,6 +7,10 @@ checked against.
 
 ## [Unreleased]
 
+Fixed:
+
+- **The media plane starts on a Docker installation.** It stopped at once, saying that `/config` is not writable.
+
 ## [1.7.1] - 2026-12-26
 
 Fixed:
