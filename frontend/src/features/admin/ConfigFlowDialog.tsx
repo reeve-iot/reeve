@@ -416,6 +416,7 @@ export function ConfigFlowDialog({
     const liveFlowId = flowState.phase === 'step' || flowState.phase === 'error' ? flowState.flowId : undefined
     if (liveFlowId) abortMutation.mutate(liveFlowId)
     startToken.current++
+    submitMutation.reset()
     setFlowState({ phase: 'idle' })
     onClose()
   }
