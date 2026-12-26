@@ -114,6 +114,39 @@ public sealed class UserManagementCapabilityTests : IAsyncDisposable
         await roles.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("gate passed");
     }
 
+    public static TheoryData<string> AuditReads => ["entries", "facets", "export"];
+
+    private static Task ReadAudit(AdministrationService service, string read, Stream output) => read switch
+    {
+        "entries" => service.GetAuditEntriesAsync(Guid.NewGuid(), new AuditLogFilter(null, null), new PaginationOptions()),
+        "facets" => service.GetAuditFacetsAsync(Guid.NewGuid(), new AuditFacetsFilter(null, null)),
+        "export" => service.ExportAuditEntriesAsCsvAsync(Guid.NewGuid(), new AuditLogFilter(null, null), output),
+        _ => throw new ArgumentOutOfRangeException(nameof(read), read, null),
+    };
+
+    [Theory]
+    [MemberData(nameof(AuditReads))]
+    public async Task With_the_audit_log_off_reading_it_is_refused_and_nothing_is_written_to_the_response(string read)
+    {
+        using var output = new MemoryStream();
+
+        var act = () => ReadAudit(Service(DeploymentCapabilities.Off(CapabilitySwitches.AuditLog)), read, output);
+
+        (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("audit-log");
+        output.Length.Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(AuditReads))]
+    public async Task With_the_audit_log_on_reading_it_passes_the_gate(string read)
+    {
+        using var output = new MemoryStream();
+
+        var act = () => ReadAudit(Service(DeploymentCapabilities.All), read, output);
+
+        await act.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("gate passed");
+    }
+
     private WebAuthnService WebAuthn(IDeploymentCapabilities capabilities)
     {
         var options = Options.Create(new WebAuthnOptions

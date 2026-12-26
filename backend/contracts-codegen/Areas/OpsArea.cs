@@ -38,7 +38,9 @@ internal sealed class OpsArea : ContractArea
             .Member<SystemCapabilities>(nameof(SystemCapabilities.PersonalAccessTokens)).Optional(MayBeAbsent)
             .Member<SystemCapabilities>(nameof(SystemCapabilities.UserManagement)).Optional(MayBeAbsent)
             .Member<SystemCapabilities>(nameof(SystemCapabilities.SecretReveal)).Optional(MayBeAbsent)
-            .Member<SystemCapabilities>(nameof(SystemCapabilities.DiagnosticLogs)).Optional(MayBeAbsent);
+            .Member<SystemCapabilities>(nameof(SystemCapabilities.DiagnosticLogs)).Optional(MayBeAbsent)
+            .Member<SystemCapabilities>(nameof(SystemCapabilities.MatterPairing)).Optional(MayBeAbsent)
+            .Member<SystemCapabilities>(nameof(SystemCapabilities.AuditLog)).Optional(MayBeAbsent);
 
         area.Response<AlertListResponse>()
             .Response<AlertDeliveryResponse>()

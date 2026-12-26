@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Configuration;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Plugins;
 
@@ -54,7 +55,8 @@ public sealed partial class PluginPoolFollower(
             var cohortId = await applications.UpdatePluginPoolsAsync(
                     actor,
                     preview.Pools.ToDictionary(pool => pool.ApplicationId, pool => pool.RequirementsFingerprint!),
-                    cancellationToken)
+                    cancellationToken,
+                    CapabilityCaller.System)
                 .ConfigureAwait(false);
             LogStarted(logger, preview.Pools.Count, preview.FromVersion, preview.ToVersion, cohortId);
             return PluginPoolFollowOutcome.Started;

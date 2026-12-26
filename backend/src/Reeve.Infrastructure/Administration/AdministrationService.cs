@@ -995,6 +995,7 @@ public sealed class AdministrationService(
 
     public async Task<PaginatedAuditEntriesResponse> GetAuditEntriesAsync(Guid actorUserId, AuditLogFilter filter, PaginationOptions pagination, CancellationToken cancellationToken = default)
     {
+        capabilities.Ensure(CapabilitySwitches.AuditLog, CapabilityCaller.Actor, "Reading the audit log is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.AuditView, cancellationToken);
 
         var query = dbContext.AuditEntries.AsNoTracking();
@@ -1021,6 +1022,7 @@ public sealed class AdministrationService(
 
     public async Task<AuditFacetsResponse> GetAuditFacetsAsync(Guid actorUserId, AuditFacetsFilter filter, CancellationToken cancellationToken = default)
     {
+        capabilities.Ensure(CapabilitySwitches.AuditLog, CapabilityCaller.Actor, "Reading the audit log is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.AuditView, cancellationToken);
 
         const int cap = 1000;
@@ -1058,6 +1060,7 @@ public sealed class AdministrationService(
 
     public async Task ExportAuditEntriesAsCsvAsync(Guid actorUserId, AuditLogFilter filter, Stream outputStream, CancellationToken cancellationToken = default)
     {
+        capabilities.Ensure(CapabilitySwitches.AuditLog, CapabilityCaller.Actor, "Exporting the audit log is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.AuditView, cancellationToken);
 
         await using var writer = new StreamWriter(outputStream, leaveOpen: true);

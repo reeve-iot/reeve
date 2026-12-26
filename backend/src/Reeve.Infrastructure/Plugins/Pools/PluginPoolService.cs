@@ -174,7 +174,7 @@ public sealed partial class PluginPoolService(
     public async Task UpdateAsync(
         Guid actorUserId, string poolId, int? requiredProcesses, int? replicas = null, CancellationToken cancellationToken = default)
     {
-        await EnsureMayRevokeAsync(actorUserId, cancellationToken);
+        await EnsureMayChangeAsync(actorUserId, CapabilityCaller.Actor, "Changing a pool is refused.", cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         if (requiredProcesses is null && replicas is null)
         {
@@ -260,7 +260,7 @@ public sealed partial class PluginPoolService(
 
     public async Task<int> SpreadAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
     {
-        await EnsureMayRevokeAsync(actorUserId, cancellationToken);
+        await EnsureMayChangeAsync(actorUserId, CapabilityCaller.Actor, "Spreading the plugins of a pool is refused.", cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         var pool = clients().Connected().FirstOrDefault(connected => string.Equals(connected.PoolId, row.Id, StringComparison.Ordinal))
             ?? throw PoolRequestRefusals.PoolNotConnected(row.Id);
@@ -311,7 +311,7 @@ public sealed partial class PluginPoolService(
 
     public async Task RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
     {
-        await EnsureMayRevokeAsync(actorUserId, cancellationToken);
+        await EnsureMayChangeAsync(actorUserId, CapabilityCaller.Actor, "Giving a pool a new token is refused.", cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         if (row.ApplicationId is not { } applicationId)
         {
@@ -346,7 +346,7 @@ public sealed partial class PluginPoolService(
 
     public async Task DeleteAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
     {
-        await EnsureMayRevokeAsync(actorUserId, cancellationToken);
+        await EnsureMayChangeAsync(actorUserId, CapabilityCaller.Actor, "Deleting a pool is refused.", cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         var assigned = await AssignedTypesAsync(row.Id, cancellationToken);
         var held = HeldTypes(assigned.Held);
@@ -550,7 +550,7 @@ public sealed partial class PluginPoolService(
 
     public async Task ClearDefaultAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
     {
-        await EnsureMayRevokeAsync(actorUserId, cancellationToken);
+        await EnsureMayChangeAsync(actorUserId, CapabilityCaller.Actor, "Changing the default pool is refused.", cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         if (!row.IsDefault)
         {
@@ -684,11 +684,6 @@ public sealed partial class PluginPoolService(
 
         unplaced.Sort((left, right) => string.CompareOrdinal(left.View.PluginTypeId, right.View.PluginTypeId));
         return (byPool, unplaced);
-    }
-
-    private async Task EnsureMayRevokeAsync(Guid actorUserId, CancellationToken cancellationToken)
-    {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
     }
 
     private async Task EnsureMayChangeAsync(Guid actorUserId, CapabilityCaller caller, string refusal, CancellationToken cancellationToken)

@@ -515,24 +515,51 @@ public sealed class WorkloadUpdatesControllerTests
         await abandonService.DidNotReceiveWithAnyArgs().AbandonAsync(default, default, default);
     }
 
-    [Fact]
-    public async Task Abandoning_an_application_update_needs_no_plugin_install()
+    private Guid UpdateOf(string applicationTypeId)
     {
-        capabilities = DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall);
         var intentId = Guid.NewGuid();
         var applicationId = Guid.NewGuid();
         intentRepository.GetByIdAsync(intentId, Arg.Any<CancellationToken>())
             .Returns(WorkloadUpdateIntent.Create(intentId, applicationId, "1.4.0", "1.5.0", DateTimeOffset.UnixEpoch));
         workloadInstances.ListByPluginInstanceAsync(applicationId, Arg.Any<CancellationToken>())
-            .Returns([WorkloadInstance.Create(Guid.NewGuid(), applicationId, "matter-bridge", "matter-bridge", DateTimeOffset.UnixEpoch)]);
+            .Returns([WorkloadInstance.Create(Guid.NewGuid(), applicationId, applicationTypeId, applicationTypeId, DateTimeOffset.UnixEpoch)]);
         abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns(Abandon(WorkloadUpdateAbandonStatus.Abandoned, intentId, WorkloadUpdateOutcome.InProgress, false, "rolling back"));
+        return intentId;
+    }
+
+    [Theory]
+    [InlineData("matter-bridge", "workload-operations")]
+    [InlineData("media-plane", "workload-operations")]
+    [InlineData("plugin-pool", "plugin-install")]
+    public async Task Abandoning_an_application_update_is_refused_by_the_switch_of_its_application(string typeId, string capability)
+    {
+        capabilities = DeploymentCapabilities.Off(capability == "plugin-install"
+            ? CapabilitySwitches.PluginInstall
+            : CapabilitySwitches.WorkloadOperations);
+        var intentId = UpdateOf(typeId);
+
+        var act = () => CreateController(Guid.NewGuid()).Abandon(intentId, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be(capability);
+        await abandonService.DidNotReceiveWithAnyArgs().AbandonAsync(default, default, default);
+    }
+
+    [Theory]
+    [InlineData("matter-bridge", "plugin-install")]
+    [InlineData("media-plane", "plugin-install")]
+    [InlineData("plugin-pool", "workload-operations")]
+    public async Task Abandoning_an_application_update_asks_no_other_switch(string typeId, string otherCapability)
+    {
+        capabilities = DeploymentCapabilities.Off(otherCapability == "plugin-install"
+            ? CapabilitySwitches.PluginInstall
+            : CapabilitySwitches.WorkloadOperations);
+        var intentId = UpdateOf(typeId);
 
         var result = await CreateController(Guid.NewGuid()).Abandon(intentId, CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>();
         await abandonService.Received(1).AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
-
 
 }
