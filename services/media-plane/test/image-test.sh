@@ -9,7 +9,7 @@ password="Test-Pass_$$"
 
 fail() {
     echo "media-plane image test: $*" >&2
-    docker logs "$name" >&2 2>/dev/null || true
+    ! docker inspect "$name" > /dev/null 2>&1 || docker logs "$name" >&2
     exit 1
 }
 
