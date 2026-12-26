@@ -7,14 +7,19 @@ checked against.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-26
+
 Fixed:
 
 - **Deleting a plugin instance finishes when you leave the page.** Leaving it while the plugin was still stopping ended
   the delete half-way, and the instance stayed disabled until you deleted it again.
 - **The plugin cards fit a phone.** The labels covered the name and squeezed the description.
-- **A Docker installation of 1.7.0 runs the images of 1.7.0.** The Compose files of the tag `v1.7.0` name the images of
-  1.6.1. To run 1.7.0 from that checkout, add `REEVE_VERSION=1.7.0` to `.env` and run `docker compose up -d`; remove the
-  line at the next update.
+- **A Docker installation runs the images of its own release.** The Compose files of 1.7.0 name the images of 1.6.1.
+
+Upgrading:
+
+- **A Docker installation of 1.7.0 still runs 1.6.1**, unless you set `REEVE_VERSION` yourself. Upgrade it like an
+  installation of 1.6.1: with a [full stop](docs/operations/upgrading.md#the-full-stop).
 
 ## [1.7.0] - 2026-12-26
 
