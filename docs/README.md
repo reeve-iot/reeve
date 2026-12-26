@@ -4,9 +4,9 @@
 administrators and developers.
 
 Reeve is a self-hosted home-automation platform: a .NET backend, a React web app and an Android app built with .NET MAUI.
-Integrations are plugins, written in .NET or in a compiled language such as Rust or C. They are trusted code, they run in a
-pool apart from the backend, and the operator can require them to be signed. These pages describe the code in this
-repository.
+Integrations are plugins, written in .NET, Python or a compiled language such as Rust or C. They are trusted code, they
+run in a pool apart from the backend, and the operator can require them to be signed. These pages describe the code in
+this repository.
 
 ## Where to start
 

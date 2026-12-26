@@ -74,7 +74,7 @@ reverse proxy, scrape the metrics and point the trace endpoint at any collector.
 On a Linux machine with Docker and the Compose plugin, as a user who may use Docker:
 
 ```bash
-git clone --depth 1 --branch v1.6.1 https://github.com/reeve-iot/reeve.git
+git clone --depth 1 --branch v1.7.0 https://github.com/reeve-iot/reeve.git
 cd reeve/deploy
 ./scripts/setup.sh
 docker compose up -d --wait
@@ -316,7 +316,7 @@ backend you add or in a Compose file you write.
 On a cluster with Kubernetes 1.30 or newer and a default StorageClass, with Helm 3.8 or newer:
 
 ```bash
-BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.6.1/deploy/helm/quickstart
+BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.7.0/deploy/helm/quickstart
 
 kubectl create namespace reeve
 kubectl -n reeve create secret generic reeve-secrets \
@@ -325,7 +325,7 @@ kubectl -n reeve create secret generic reeve-secrets \
   --from-literal=oidc-state-signing-key="$(openssl rand -hex 48)" \
   --from-literal=bootstrap-admin-password="$(openssl rand -hex 16)"
 kubectl -n reeve apply -f $BASE/database.yaml
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.1 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.0 \
   --namespace reeve -f $BASE/values.yaml
 ```
 
@@ -357,12 +357,12 @@ a standby and automatic failover use [CloudNativePG](#postgresql-with-a-standby-
 ### Installing the chart with your own values
 
 ```bash
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.1 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.0 \
   --namespace <namespace> --create-namespace \
   -f values.yaml
 ```
 
-`helm show values oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.1` prints every value with its default, and the
+`helm show values oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.0` prints every value with its default, and the
 [chart README](../../deploy/helm/reeve/README.md) builds a `values.yaml` for a production install step by step. Every
 value is described in [Helm chart values](configuration.md#helm-chart-values). The chart connects to a PostgreSQL you
 run. To install from a checkout instead, pass `./deploy/helm/reeve` in place of the OCI reference.
@@ -840,7 +840,7 @@ spec:
   source:
     repoURL: ghcr.io/reeve-iot/charts
     chart: reeve
-    targetRevision: 1.6.1
+    targetRevision: 1.7.0
     helm:
       valuesObject:
         argocd:

@@ -10,7 +10,9 @@ Reeve, and what the things you know are called here.
 - **Zigbee2MQTT.** Install the **Zigbee2MQTT** plugin and enter the address of the broker you already have. Your devices
   appear by themselves and stay paired as they are.
 - **ESPHome.** Install the **ESPHome** plugin. Your devices keep their firmware.
-- **Tasmota, Shelly and others** that announce themselves over MQTT. Install the **Home Assistant MQTT Discovery** plugin.
+- **Philips Hue, Shelly, Sonoff, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box, LG TVs, Synology.** Each has a plugin of its
+  own that talks to the device over your home network. Most of them use the same device library as Home Assistant.
+- **Tasmota and others** that announce themselves over MQTT. Install the **Home Assistant MQTT Discovery** plugin.
 - **Matter.** Install the **Matter** plugin, then [add the devices with the Android
   app](phone-app.md#add-a-new-device-from-the-phone).
 
