@@ -21,6 +21,11 @@ Changed:
 - **`WorkloadOperations` also refuses restart, redeploy, scan, pause and resume of a workload**, marking a retained
   volume handled, and deploying, updating, starting, stopping and removing an application.
 
+Fixed:
+
+- **Cancel works while a plugin's setup waits.** It was off until the plugin answered, which took minutes when the
+  plugin waited for somebody at the device. The same applies to a repair.
+
 Upgrading:
 
 - **An installation with `PluginInstall` or `WorkloadOperations` off loses those operations.** To run one, turn the
