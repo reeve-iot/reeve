@@ -6,6 +6,8 @@ namespace Reeve.Infrastructure.Auditing;
 
 public sealed class SignInAudit(IOptions<AuditOptions> options)
 {
+    private static readonly string[] ExternalIdentifiers = ["subject", "email"];
+
     private readonly bool recorded = options.Value.LogSensitiveData;
 
     public string Blocked(string address) =>
@@ -24,8 +26,9 @@ public sealed class SignInAudit(IOptions<AuditOptions> options)
             return metadata;
 
         var kept = JsonSerializer.SerializeToNode(metadata)!.AsObject();
-        kept.Remove("subject");
-        kept.Remove("Subject");
+        foreach (var name in kept.Select(property => property.Key).Where(key => ExternalIdentifiers.Contains(key, StringComparer.OrdinalIgnoreCase)).ToArray())
+            kept.Remove(name);
+
         return kept;
     }
 }

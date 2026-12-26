@@ -236,9 +236,9 @@ entries are written only on an actual transition. The Audit Log page offers its 
 contains (`GET /api/admin/audit/facets`) and shows the acting user's name.
 
 **Sign-in data can be left out.** With [`Audit:LogSensitiveData`](../../operations/configuration.md#history-and-retention)
-`false`, an entry keeps its event type, scope and account and holds no source address, no user name typed at sign-in
-and no account identifier (subject) at an identity provider, in its description or its metadata. The names of existing
-Reeve accounts, role names, role-sync claim values, the email address a refused identity link records, and device and
+`false`, an entry keeps its event type, scope and account and holds no source address, no user name typed at sign-in,
+no account identifier (subject) at an identity provider and no email address the identity provider sent, in its
+description or its metadata. The names of existing Reeve accounts, role names, role-sync claim values, and device and
 plugin data stay. The server log and entries already stored do not change. There is no setting in the UI.
 
 **Any operation that changes what an account can do, or how it signs in, must write its audit row in

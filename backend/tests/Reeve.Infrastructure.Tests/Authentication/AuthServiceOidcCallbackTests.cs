@@ -128,7 +128,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_refused_link_is_recorded_with_its_subject_only_when_sign_in_data_is_logged(bool logged)
+    public async Task A_refused_link_is_recorded_with_its_subject_and_email_only_when_sign_in_data_is_logged(bool logged)
     {
         var existing = await SeedUserAsync("alice", "alice@example.com", withPassword: true);
         IdpAnswers("subject-refused", "alice@example.com", emailVerified: true);
@@ -140,7 +140,9 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
         metadata.Should().Contain("local_credential_email_not_trusted").And.Contain(Issuer);
         using var parsed = JsonDocument.Parse(metadata!);
         parsed.RootElement.TryGetProperty("Subject", out _).Should().Be(logged);
+        parsed.RootElement.TryGetProperty("Email", out _).Should().Be(logged);
         metadata!.Contains("subject-refused", StringComparison.Ordinal).Should().Be(logged);
+        metadata.Contains("alice@example.com", StringComparison.Ordinal).Should().Be(logged);
     }
 
     [Fact]
