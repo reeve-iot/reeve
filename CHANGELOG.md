@@ -9,6 +9,8 @@ checked against.
 
 Fixed:
 
+- **Cancel works while a plugin's setup waits.** It was off until the plugin answered, which took minutes when the
+  plugin waited for somebody at the device. The same applies to a repair.
 - **Demo content works with managed indexes.** An installation that had stored the official index before
   `Managed:Indexes` declared it could fail with "Resource index was not found".
 - **A restart during the first load of a plugin index no longer leaves it half loaded.** The next sync of the index
