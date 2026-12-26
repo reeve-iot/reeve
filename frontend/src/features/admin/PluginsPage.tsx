@@ -106,7 +106,7 @@ function renderPluginTypeCard(
       sx={{ p: 2, borderRadius: 1.5 }}
     >
       <Stack spacing={1.5}>
-        <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
+        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{pluginType.displayName}</Typography>
@@ -114,7 +114,7 @@ function renderPluginTypeCard(
             </Box>
             <Typography variant="caption" color="textSecondary">{pluginType.description}</Typography>
           </Box>
-          <Stack direction="row" spacing={0.5}>
+          <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', maxWidth: '100%' }}>
             <Chip
               label={pluginType.isLoaded ? 'Loaded' : 'Error'}
               color={toneToChipColor(pluginType.isLoaded ? 'success' : 'danger')}

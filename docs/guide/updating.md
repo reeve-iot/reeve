@@ -19,11 +19,11 @@ way back, because an older Reeve does not start with a database that a newer one
 
 ### Docker
 
-In the folder `reeve/deploy`, with the new version in place of `v1.6.1`:
+In the folder `reeve/deploy`, with the new version in place of `v1.7.1`:
 
 ```bash
-git fetch --depth 1 origin tag v1.6.1
-git checkout v1.6.1
+git fetch --depth 1 origin tag v1.7.1
+git checkout v1.7.1
 docker compose pull
 docker compose up -d --wait
 ```
@@ -39,8 +39,8 @@ backup.
 For an installation made as in [Install on Kubernetes](install-kubernetes.md), with the new version in both places:
 
 ```bash
-helm upgrade reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.6.1 --namespace reeve \
-  -f https://raw.githubusercontent.com/reeve-iot/reeve/v1.6.1/deploy/helm/quickstart/values.yaml
+helm upgrade reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.1 --namespace reeve \
+  -f https://raw.githubusercontent.com/reeve-iot/reeve/v1.7.1/deploy/helm/quickstart/values.yaml
 kubectl -n reeve rollout status deployment/reeve-backend
 ```
 

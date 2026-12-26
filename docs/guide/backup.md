@@ -86,7 +86,7 @@ The same steps move Reeve to new hardware.
 1. Install Docker and get the **same version** of Reeve that made the backup:
 
    ```bash
-   git clone --depth 1 --branch v1.6.1 https://github.com/reeve-iot/reeve.git
+   git clone --depth 1 --branch v1.7.1 https://github.com/reeve-iot/reeve.git
    cd reeve/deploy
    ```
 
