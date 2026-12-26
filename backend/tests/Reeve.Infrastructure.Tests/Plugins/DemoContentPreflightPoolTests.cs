@@ -2,12 +2,14 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Application.Configuration;
 using Reeve.Application.Repositories;
 using Reeve.Application.Versioning;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Repositories;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -22,6 +24,7 @@ public sealed class DemoContentPreflightPoolTests : IDisposable
     private readonly ConnectedPoolClients clients = new();
     private readonly IDemoWorkloadPreflight workloads = Substitute.For<IDemoWorkloadPreflight>();
     private readonly IResourceIndexService indexes = Substitute.For<IResourceIndexService>();
+    private IFeatureConfig<IndexesConfig> declared = Substitute.For<IFeatureConfig<IndexesConfig>>();
     private readonly User administrator = new(Guid.NewGuid(), "admin", "Admin", null, UserStatus.Active, true);
 
     public DemoContentPreflightPoolTests()
@@ -141,6 +144,36 @@ public sealed class DemoContentPreflightPoolTests : IDisposable
         (await CheckAsync()).Blocker.Should().BeNull();
     }
 
+    [Fact]
+    public async Task With_managed_indexes_the_declared_official_index_is_synced_and_not_the_stored_one()
+    {
+        FreshHomeWithARunningPool();
+        var stored = OfficialIndex();
+        stored.MarkSyncSuccess(null, null, Now);
+        RepositoryOf(stored, "matter").MarkSyncSuccess(Now);
+        db.SaveChanges();
+        var official = DeclaredIndexes.Index("reeve-index");
+        declared = new DeclaredIndexes(official);
+
+        await CheckAsync();
+
+        await indexes.Received(1).SyncIndexAsync(administrator.Id, official.Id, Arg.Any<CancellationToken>());
+        await indexes.ReceivedWithAnyArgs(1).SyncIndexAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task With_the_declared_official_index_disabled_the_answer_says_it_is_not_configured()
+    {
+        FreshHomeWithARunningPool();
+        OfficialIndex();
+        declared = new DeclaredIndexes(DeclaredIndexes.Index("reeve-index") with { Enabled = false });
+
+        var answer = await CheckAsync();
+
+        answer.Reason.Should().Contain("not configured");
+        await indexes.DidNotReceiveWithAnyArgs().SyncIndexAsync(default, default, default);
+    }
+
     private void FreshHomeWithARunningPool()
     {
         db.PluginInstallations.RemoveRange(db.PluginInstallations);
@@ -167,7 +200,7 @@ public sealed class DemoContentPreflightPoolTests : IDisposable
     }
 
     private Task<DemoContentPreflightResponse> CheckAsync() =>
-        new DemoContentPreflight(db, null!, indexes, workloads,
+        new DemoContentPreflight(db, null!, indexes, declared, workloads,
             HostRuntimeVersion.Current, () => clients, NullLogger<DemoContentPreflight>.Instance).CheckAsync(CancellationToken.None);
 
     private void Pool(string id, bool isDefault)

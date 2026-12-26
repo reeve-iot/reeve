@@ -30,6 +30,7 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
     IHttpClientFactory httpClientFactory,
     IPluginInstanceManager pluginInstanceManager,
     IResourceIndexService resourceIndexService,
+    IFeatureConfig<IndexesConfig> indexesConfig,
     IPluginRepositoryService pluginRepositoryService,
     IPluginManagementService pluginManagementService,
     DemoContentBuilder contentBuilder,
@@ -196,7 +197,7 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
                 actorUserId, installed.InstalledVersion, ex => DescribeInstalledTypeCreateFailure(ex, installed.InstalledVersion), cancellationToken);
         }
 
-        var officialIndexId = await VirtualDevicesRelease.FindOfficialIndexAsync(dbContext, cancellationToken);
+        var officialIndexId = await VirtualDevicesRelease.FindOfficialIndexAsync(dbContext, indexesConfig, cancellationToken);
         if (officialIndexId == Guid.Empty)
         {
             return (false, "The official plugin index is not configured, so virtual-devices cannot be installed.", null);

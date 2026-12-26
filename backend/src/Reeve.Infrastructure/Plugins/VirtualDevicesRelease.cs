@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 
@@ -29,11 +30,15 @@ internal static class VirtualDevicesRelease
             .Select(u => u.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-    public static Task<Guid> FindOfficialIndexAsync(ReeveDbContext dbContext, CancellationToken cancellationToken) =>
-        dbContext.ResourceIndexes
-            .Where(i => i.Url.Contains("reeve-index"))
-            .Select(i => i.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+    public static Task<Guid> FindOfficialIndexAsync(
+        ReeveDbContext dbContext, IFeatureConfig<IndexesConfig> indexes, CancellationToken cancellationToken) =>
+        indexes.IsManaged
+            ? Task.FromResult(indexes.TryGet()?.EnabledByPriority()
+                .FirstOrDefault(i => i.Url.Contains("reeve-index"))?.Id ?? Guid.Empty)
+            : dbContext.ResourceIndexes
+                .Where(i => i.Url.Contains("reeve-index"))
+                .Select(i => i.Id)
+                .FirstOrDefaultAsync(cancellationToken);
 
     public static async Task<LatestLoadable> FindLatestAsync(
         ReeveDbContext dbContext, Guid officialIndexId, Func<Domain.Entities.PluginRepositoryRelease, string?> hostRefusal,

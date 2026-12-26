@@ -7,6 +7,11 @@ checked against.
 
 ## [Unreleased]
 
+Fixed:
+
+- **Demo content works with managed indexes.** An installation that had stored the official index before
+  `Managed:Indexes` declared it could fail with "Resource index was not found".
+
 ## [1.7.1] - 2026-12-26
 
 Fixed:
