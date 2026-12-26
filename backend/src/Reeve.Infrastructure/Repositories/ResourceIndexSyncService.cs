@@ -63,6 +63,9 @@ internal sealed partial class ResourceIndexSyncService(
             await TriggerAsync(index, materialized, cancellationToken);
         }
 
+        if (failure == null && !fetch.Changed)
+            await TriggerAsync(index, await FindUnsyncedRepositoriesAsync(index.Id, cancellationToken), cancellationToken);
+
         if (failure != null) throw failure;
     }
 
@@ -89,6 +92,23 @@ internal sealed partial class ResourceIndexSyncService(
             $"Materializing the index entries failed: {(failure.InnerException ?? failure).Message}", clock.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }
+
+    private async Task<ResourceIndexMaterializationService.MaterializeResult> FindUnsyncedRepositoriesAsync(
+        Guid indexId, CancellationToken cancellationToken) =>
+        new(
+            await db.PluginRepositories
+                .Where(r => r.OwnerIndexId == indexId && r.IsEnabled && (r.LastSyncedAtUtc == null || r.LastSyncError != null))
+                .Select(r => r.Id)
+                .ToListAsync(cancellationToken),
+            await db.BlueprintRepositories
+                .Where(r => r.OwnerIndexId == indexId && r.Enabled && (r.LastFetchedUtc == null || r.LastSyncError != null))
+                .Select(r => r.Id)
+                .ToListAsync(cancellationToken),
+            await db.WidgetRepositories
+                .Where(r => r.OwnerIndexId == indexId && r.Enabled && (r.LastFetchedUtc == null || r.LastSyncError != null))
+                .Select(r => r.Id)
+                .ToListAsync(cancellationToken),
+            []);
 
     private async Task TriggerAsync(ResourceIndex index, ResourceIndexMaterializationService.MaterializeResult result, CancellationToken cancellationToken)
     {

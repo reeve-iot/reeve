@@ -72,7 +72,7 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
 
     public void Dispose() => db.Dispose();
 
-    private ResourceIndexSyncService Service(RouteHandler handler, IRepositoryCredentialStore? credentials = null, ReeveDbContext? context = null, Reeve.Application.Blueprints.IBlueprintRepositoryService? blueprintRepos = null, Reeve.Application.Widgets.IWidgetRepositoryService? widgetRepos = null, Reeve.Infrastructure.Plugins.IActivePluginUpdates? activeUpdates = null)
+    private ResourceIndexSyncService Service(RouteHandler handler, IRepositoryCredentialStore? credentials = null, ReeveDbContext? context = null, Reeve.Application.Blueprints.IBlueprintRepositoryService? blueprintRepos = null, Reeve.Application.Widgets.IWidgetRepositoryService? widgetRepos = null, Reeve.Infrastructure.Plugins.IActivePluginUpdates? activeUpdates = null, Reeve.Application.Plugins.IPluginRepositoryService? pluginRepos = null)
     {
         var factory = new SingleClientFactory(new HttpClient(handler));
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
@@ -80,7 +80,7 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
         var clock = new FixedClock(DateTimeOffset.UnixEpoch);
         var materialization = new ResourceIndexMaterializationService(
             context ?? db, hostPolicy, clock, activeUpdates ?? NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance, Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend()));
-        var pluginRepos = Substitute.For<Reeve.Application.Plugins.IPluginRepositoryService>();
+        pluginRepos ??= Substitute.For<Reeve.Application.Plugins.IPluginRepositoryService>();
         blueprintRepos ??= Substitute.For<Reeve.Application.Blueprints.IBlueprintRepositoryService>();
         widgetRepos ??= Substitute.For<Reeve.Application.Widgets.IWidgetRepositoryService>();
         return new ResourceIndexSyncService(context ?? db, factory, credStore, hostPolicy,
@@ -234,6 +234,82 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
 
         handler.Requests.Should().ContainSingle();
         (await db.ResourceIndexEntries.CountAsync(e => e.IndexId == index.Id)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_unchanged_index_syncs_the_repositories_it_owns_that_were_never_synced_or_failed()
+    {
+        var index = await SeedIndexAsync();
+        index.MarkSyncSuccess("\"v1\"", null, DateTimeOffset.UnixEpoch);
+        var expected = new[] { RepositoryState.NeverSynced, RepositoryState.Failed };
+        var plugins = new Dictionary<RepositoryState, Guid>();
+        var blueprints = new Dictionary<RepositoryState, Guid>();
+        var widgets = new Dictionary<RepositoryState, Guid>();
+        foreach (var state in Enum.GetValues<RepositoryState>())
+        {
+            plugins[state] = AddPluginRepository(index.Id, state);
+            blueprints[state] = AddBlueprintRepository(index.Id, state);
+            widgets[state] = AddWidgetRepository(index.Id, state);
+        }
+
+        await db.SaveChangesAsync();
+        var pluginRepos = Substitute.For<Reeve.Application.Plugins.IPluginRepositoryService>();
+        var blueprintRepos = Substitute.For<Reeve.Application.Blueprints.IBlueprintRepositoryService>();
+        var widgetRepos = Substitute.For<Reeve.Application.Widgets.IWidgetRepositoryService>();
+        var handler = new RouteHandler(_ => new HttpResponseMessage(HttpStatusCode.NotModified));
+
+        await Service(handler, pluginRepos: pluginRepos, blueprintRepos: blueprintRepos, widgetRepos: widgetRepos).SyncAsync(index.Id);
+
+        SyncedIds(pluginRepos, 0).Should().BeEquivalentTo(expected.Select(state => plugins[state]));
+        SyncedIds(blueprintRepos, 1).Should().BeEquivalentTo(expected.Select(state => blueprints[state]));
+        SyncedIds(widgetRepos, 1).Should().BeEquivalentTo(expected.Select(state => widgets[state]));
+    }
+
+    private enum RepositoryState { NeverSynced, Failed, Healthy, Disabled, OfAnotherIndex, Custom }
+
+    private static Guid[] SyncedIds(object repositories, int idArgument) =>
+        repositories.ReceivedCalls().Select(call => (Guid)call.GetArguments()[idArgument]!).ToArray();
+
+    private static Guid? OwnerOf(Guid indexId, RepositoryState state) => state switch
+    {
+        RepositoryState.Custom => null,
+        RepositoryState.OfAnotherIndex => Guid.NewGuid(),
+        _ => indexId,
+    };
+
+    private Guid AddPluginRepository(Guid indexId, RepositoryState state)
+    {
+        var repository = new PluginRepository(
+            Guid.NewGuid(), $"acme/{state}", state.ToString(), null, state != RepositoryState.Disabled,
+            PluginRepositoryProvider.GitHub, Guid.NewGuid(), DateTimeOffset.UnixEpoch, ownerIndexId: OwnerOf(indexId, state));
+        if (state == RepositoryState.Failed) repository.MarkSyncError("interrupted", DateTimeOffset.UnixEpoch);
+        if (state == RepositoryState.Healthy) repository.MarkSyncSuccess(DateTimeOffset.UnixEpoch);
+        db.PluginRepositories.Add(repository);
+        return repository.Id;
+    }
+
+    private Guid AddBlueprintRepository(Guid indexId, RepositoryState state)
+    {
+        var repository = new BlueprintRepository(
+            Guid.NewGuid(), state.ToString(), $"https://github.com/acme/blueprints-{state}", "main", "/", null,
+            state != RepositoryState.Disabled, BlueprintTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch,
+            ownerIndexId: OwnerOf(indexId, state));
+        if (state == RepositoryState.Failed) repository.MarkSyncError("interrupted");
+        if (state == RepositoryState.Healthy) repository.MarkSyncSuccess(null);
+        db.BlueprintRepositories.Add(repository);
+        return repository.Id;
+    }
+
+    private Guid AddWidgetRepository(Guid indexId, RepositoryState state)
+    {
+        var repository = new WidgetRepository(
+            Guid.NewGuid(), state.ToString(), $"https://github.com/acme/widgets-{state}", "main", "/", null,
+            state != RepositoryState.Disabled, WidgetTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch,
+            ownerIndexId: OwnerOf(indexId, state));
+        if (state == RepositoryState.Failed) repository.MarkSyncError("interrupted");
+        if (state == RepositoryState.Healthy) repository.MarkSyncSuccess(null);
+        db.WidgetRepositories.Add(repository);
+        return repository.Id;
     }
 
     [Fact]

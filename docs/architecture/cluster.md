@@ -188,7 +188,8 @@ grain is not reentrant, so a second sync of a repository waits for the first. A 
 replica that runs it stops, and its row records that it did not finish.
 
 Calls go one way: an index sync calls the sync grains of the repositories the index names, and a plugin repository's sync
-installs plugin updates. The install side never calls a sync grain ([why](#work-for-one-thing-at-a-time)).
+installs plugin updates. A sync that finds the index unchanged calls only those of its enabled repositories that were
+never synced or whose last sync failed. The install side never calls a sync grain ([why](#work-for-one-thing-at-a-time)).
 
 ### The workflow grain
 
