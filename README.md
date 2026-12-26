@@ -111,7 +111,7 @@ Full detail: [what Reeve does](docs/reference/requirements.md).
 On a Linux machine with Docker and the Compose plugin:
 
 ```bash
-git clone --depth 1 --branch v1.7.0 https://github.com/reeve-iot/reeve.git
+git clone --depth 1 --branch v1.7.1 https://github.com/reeve-iot/reeve.git
 cd reeve/deploy
 ./scripts/setup.sh
 docker compose up -d --wait
@@ -140,7 +140,7 @@ default: it adds rooms, simulated devices, scenes and workflows.
 On a cluster with a default StorageClass:
 
 ```bash
-BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.7.0/deploy/helm/quickstart
+BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.7.1/deploy/helm/quickstart
 
 kubectl create namespace reeve
 kubectl -n reeve create secret generic reeve-secrets \
@@ -149,7 +149,7 @@ kubectl -n reeve create secret generic reeve-secrets \
   --from-literal=oidc-state-signing-key="$(openssl rand -hex 48)" \
   --from-literal=bootstrap-admin-password="$(openssl rand -hex 16)"
 kubectl -n reeve apply -f $BASE/database.yaml
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.0 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.1 \
   --namespace reeve -f $BASE/values.yaml
 ```
 
@@ -175,7 +175,7 @@ GitOps, see the [Argo CD `Application` template](docs/operations/deployment.md#a
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
 | `ghcr.io/reeve-iot/reeve-media-plane` | The optional camera media plane: MediaMTX and the go2rtc remux |
 
-Tags are `1.7.0`, `1.7`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.6.0-rc.1`. Images are
+Tags are `1.7.1`, `1.7`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.6.0-rc.1`. Images are
 published for linux/amd64 and linux/arm64. The Android companion is an APK attached to each [GitHub
 release](https://github.com/reeve-iot/reeve/releases).
 
