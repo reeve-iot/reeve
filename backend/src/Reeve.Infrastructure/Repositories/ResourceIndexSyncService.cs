@@ -43,7 +43,9 @@ internal sealed partial class ResourceIndexSyncService(
             throw failure ?? saveFailure;
         }
 
-        if (failure == null && fetch.Changed)
+        if (failure != null) throw failure;
+
+        if (fetch.Changed)
         {
             ResourceIndexMaterializationService.MaterializeResult materialized;
             try
@@ -62,11 +64,10 @@ internal sealed partial class ResourceIndexSyncService(
             }
             await TriggerAsync(index, materialized, cancellationToken);
         }
-
-        if (failure == null && !fetch.Changed)
-            await TriggerAsync(index, await FindUnsyncedRepositoriesAsync(index.Id, cancellationToken), cancellationToken);
-
-        if (failure != null) throw failure;
+        else
+        {
+            await TriggerAsync(index, await FindNeverSyncedRepositoriesAsync(index.Id, cancellationToken), cancellationToken);
+        }
     }
 
     internal readonly record struct IndexFetch(bool Changed, string? ETag);
@@ -93,19 +94,19 @@ internal sealed partial class ResourceIndexSyncService(
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<ResourceIndexMaterializationService.MaterializeResult> FindUnsyncedRepositoriesAsync(
+    private async Task<ResourceIndexMaterializationService.MaterializeResult> FindNeverSyncedRepositoriesAsync(
         Guid indexId, CancellationToken cancellationToken) =>
         new(
             await db.PluginRepositories
-                .Where(r => r.OwnerIndexId == indexId && r.IsEnabled && (r.LastSyncedAtUtc == null || r.LastSyncError != null))
+                .Where(r => r.OwnerIndexId == indexId && r.IsEnabled && r.LastSyncedAtUtc == null)
                 .Select(r => r.Id)
                 .ToListAsync(cancellationToken),
             await db.BlueprintRepositories
-                .Where(r => r.OwnerIndexId == indexId && r.Enabled && (r.LastFetchedUtc == null || r.LastSyncError != null))
+                .Where(r => r.OwnerIndexId == indexId && r.Enabled && r.LastFetchedUtc == null)
                 .Select(r => r.Id)
                 .ToListAsync(cancellationToken),
             await db.WidgetRepositories
-                .Where(r => r.OwnerIndexId == indexId && r.Enabled && (r.LastFetchedUtc == null || r.LastSyncError != null))
+                .Where(r => r.OwnerIndexId == indexId && r.Enabled && r.LastFetchedUtc == null)
                 .Select(r => r.Id)
                 .ToListAsync(cancellationToken),
             []);

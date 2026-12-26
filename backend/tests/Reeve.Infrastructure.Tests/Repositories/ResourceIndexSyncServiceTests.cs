@@ -237,11 +237,10 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task An_unchanged_index_syncs_the_repositories_it_owns_that_were_never_synced_or_failed()
+    public async Task An_unchanged_index_syncs_only_the_repositories_it_owns_that_were_never_synced()
     {
         var index = await SeedIndexAsync();
         index.MarkSyncSuccess("\"v1\"", null, DateTimeOffset.UnixEpoch);
-        var expected = new[] { RepositoryState.NeverSynced, RepositoryState.Failed };
         var plugins = new Dictionary<RepositoryState, Guid>();
         var blueprints = new Dictionary<RepositoryState, Guid>();
         var widgets = new Dictionary<RepositoryState, Guid>();
@@ -260,9 +259,9 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
 
         await Service(handler, pluginRepos: pluginRepos, blueprintRepos: blueprintRepos, widgetRepos: widgetRepos).SyncAsync(index.Id);
 
-        SyncedIds(pluginRepos, 0).Should().BeEquivalentTo(expected.Select(state => plugins[state]));
-        SyncedIds(blueprintRepos, 1).Should().BeEquivalentTo(expected.Select(state => blueprints[state]));
-        SyncedIds(widgetRepos, 1).Should().BeEquivalentTo(expected.Select(state => widgets[state]));
+        SyncedIds(pluginRepos, 0).Should().Equal(plugins[RepositoryState.NeverSynced]);
+        SyncedIds(blueprintRepos, 1).Should().Equal(blueprints[RepositoryState.NeverSynced]);
+        SyncedIds(widgetRepos, 1).Should().Equal(widgets[RepositoryState.NeverSynced]);
     }
 
     private enum RepositoryState { NeverSynced, Failed, Healthy, Disabled, OfAnotherIndex, Custom }

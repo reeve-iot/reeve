@@ -12,7 +12,7 @@ Fixed:
 - **Demo content works with managed indexes.** An installation that had stored the official index before
   `Managed:Indexes` declared it could fail with "Resource index was not found".
 - **A restart during the first load of a plugin index no longer leaves it half loaded.** The next sync of the index
-  also syncs its repositories that were never synced or whose last sync failed.
+  also syncs its repositories that were never synced.
 
 ## [1.7.1] - 2026-12-26
 
