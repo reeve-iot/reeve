@@ -185,7 +185,7 @@ export function FormStepRenderer({ step, isPending, onSubmit, onBack, onCancel, 
               Back
             </Button>
           ) : null}
-          <Button type="button" variant="outlined" onClick={onCancel} disabled={isPending}>
+          <Button type="button" variant="outlined" onClick={onCancel}>
             Cancel
           </Button>
         </Stack>
