@@ -8,7 +8,7 @@ You need Kubernetes 1.30 or newer with a default StorageClass (somewhere to keep
 ## 1. Install Reeve
 
 ```bash
-BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.7.0/deploy/helm/quickstart
+BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.7.1/deploy/helm/quickstart
 
 kubectl create namespace reeve
 kubectl -n reeve create secret generic reeve-secrets \
@@ -17,7 +17,7 @@ kubectl -n reeve create secret generic reeve-secrets \
   --from-literal=oidc-state-signing-key="$(openssl rand -hex 48)" \
   --from-literal=bootstrap-admin-password="$(openssl rand -hex 16)"
 kubectl -n reeve apply -f $BASE/database.yaml
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.0 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.1 \
   --namespace reeve -f $BASE/values.yaml
 ```
 
