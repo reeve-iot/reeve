@@ -98,8 +98,7 @@ internal sealed class IdentityArea : ContractArea
             .Member<ClientFeatureFlags>(nameof(ClientFeatureFlags.UserManagement)).Optional(MayBeAbsent)
             .Member<ClientFeatureFlags>(nameof(ClientFeatureFlags.SecretReveal)).Optional(MayBeAbsent)
             .Member<ClientFeatureFlags>(nameof(ClientFeatureFlags.DiagnosticLogs)).Optional(MayBeAbsent)
-            .Member<ClientFeatureFlags>(nameof(ClientFeatureFlags.MatterPairing)).Optional(MayBeAbsent)
-            .Member<ClientFeatureFlags>(nameof(ClientFeatureFlags.AuditLog)).Optional(MayBeAbsent);
+            .Member<ClientFeatureFlags>(nameof(ClientFeatureFlags.MatterPairing)).Optional(MayBeAbsent);
     }
 
     private static void DefinePersonalAccessTokens(AreaBuilder area)

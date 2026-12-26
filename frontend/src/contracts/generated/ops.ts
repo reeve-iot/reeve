@@ -210,7 +210,6 @@ export const systemCapabilitiesSchema = z.object({
   secretReveal: z.boolean().optional(),
   diagnosticLogs: z.boolean().optional(),
   matterPairing: z.boolean().optional(),
-  auditLog: z.boolean().optional(),
 })
 export type SystemCapabilities = z.infer<typeof systemCapabilitiesSchema>
 

@@ -32,8 +32,6 @@ public static class CapabilitySwitches
     public static CapabilitySwitch DiagnosticLogs { get; } = new(nameof(DiagnosticLogs), "diagnostic-logs");
 
     public static CapabilitySwitch MatterPairing { get; } = new(nameof(MatterPairing), "matter-pairing");
-
-    public static CapabilitySwitch AuditLog { get; } = new(nameof(AuditLog), "audit-log");
 }
 
 public enum CapabilityCaller

@@ -63,14 +63,11 @@ public sealed record SystemCapabilities
     /// <summary>False means a user cannot reveal a stored secret value or browse a secret provider; binding a reference and the masked listings stay.</summary>
     public bool SecretReveal { get; init; } = true;
 
-    /// <summary>False means a user cannot read the host log; workload logs stay, and the audit log is <see cref="AuditLog"/>.</summary>
+    /// <summary>False means a user cannot read the host log; the audit log and workload logs stay.</summary>
     public bool DiagnosticLogs { get; init; } = true;
 
     /// <summary>False means a user cannot change the Matter bridge configuration or identity, open a commissioning window, remove a fabric or rotate the pairing code.</summary>
     public bool MatterPairing { get; init; } = true;
-
-    /// <summary>False means a user cannot read or export the audit log.</summary>
-    public bool AuditLog { get; init; } = true;
 }
 
 /// <summary>A managed feature whose changed configuration was refused (no part of the change is applied and the last valid configuration stays in force), or a rule of it that is held back (<c>oidc-local-login</c>: the declared section is in force and only <c>DisableLocalLogin</c> is not applied).</summary>

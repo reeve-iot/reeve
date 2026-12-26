@@ -68,17 +68,12 @@
           "default": true
         },
         "DiagnosticLogs": {
-          "description": "false refuses a user reading the host log: the replica log of the system Cluster tab and the diagnostics log of the admin API. Workload logs stay available, and the audit log has its own switch, AuditLog. Default true.",
+          "description": "false refuses a user reading the host log: the replica log of the system Cluster tab and the diagnostics log of the admin API. The audit log and workload logs stay available. Default true.",
           "type": "boolean",
           "default": true
         },
         "MatterPairing": {
           "description": "false refuses a user changing the Matter bridge configuration or identity, opening a commissioning window, removing a fabric and rotating the pairing code. Status, exposing devices and scenes, exported names and resync stay available. Default true.",
-          "type": "boolean",
-          "default": true
-        },
-        "AuditLog": {
-          "description": "false refuses a user reading and exporting the audit log. Audit entries are still written. Default true.",
           "type": "boolean",
           "default": true
         },

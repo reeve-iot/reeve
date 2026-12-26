@@ -1318,7 +1318,6 @@ public sealed class AuthService(
                 SecretReveal = deploymentCapabilities.IsOn(CapabilitySwitches.SecretReveal),
                 DiagnosticLogs = deploymentCapabilities.IsOn(CapabilitySwitches.DiagnosticLogs),
                 MatterPairing = deploymentCapabilities.IsOn(CapabilitySwitches.MatterPairing),
-                AuditLog = deploymentCapabilities.IsOn(CapabilitySwitches.AuditLog),
             });
     }
 

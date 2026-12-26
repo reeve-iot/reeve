@@ -140,7 +140,6 @@ export const clientFeatureFlagsSchema = z.object({
   secretReveal: z.boolean().optional(),
   diagnosticLogs: z.boolean().optional(),
   matterPairing: z.boolean().optional(),
-  auditLog: z.boolean().optional(),
 })
 export type ClientFeatureFlags = z.infer<typeof clientFeatureFlagsSchema>
 

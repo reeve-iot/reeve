@@ -202,9 +202,6 @@ public sealed record ClientFeatureFlags(
 
     /// <summary>Whether the deployment lets a user change the Matter bridge configuration and identity, open a commissioning window, remove a fabric and rotate the pairing code (<c>Managed:Capabilities:MatterPairing</c>, read when the host starts). Defaults <c>true</c> like every capability switch.</summary>
     public bool MatterPairing { get; init; } = true;
-
-    /// <summary>Whether the deployment lets a user read and export the audit log (<c>Managed:Capabilities:AuditLog</c>, read when the host starts). Defaults <c>true</c> like every capability switch.</summary>
-    public bool AuditLog { get; init; } = true;
 }
 
 /// <summary>Represents a user authenticated via OIDC.</summary>

@@ -175,7 +175,6 @@ public sealed class SystemStatusController(
         SecretReveal = capabilities.IsOn(CapabilitySwitches.SecretReveal),
         DiagnosticLogs = capabilities.IsOn(CapabilitySwitches.DiagnosticLogs),
         MatterPairing = capabilities.IsOn(CapabilitySwitches.MatterPairing),
-        AuditLog = capabilities.IsOn(CapabilitySwitches.AuditLog),
     };
 
     private async Task<ManagedConfigurationError?> ReadConfigurationErrorAsync(CancellationToken cancellationToken)

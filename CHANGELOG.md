@@ -9,9 +9,8 @@ checked against.
 
 Added:
 
-- **Two capability switches.** `MatterPairing` turns off changing the Matter bridge's configuration and identity,
-  opening a commissioning window, removing a fabric and rotating the pairing code. `AuditLog` turns off reading and
-  exporting the audit log.
+- **A capability switch.** `MatterPairing` turns off changing the Matter bridge's configuration and identity,
+  opening a commissioning window, removing a fabric and rotating the pairing code.
 
 Changed:
 

@@ -26,8 +26,7 @@ import DownloadIcon from '@mui/icons-material/Download'
 
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
-import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import { usePermissions } from '../auth/authStore'
 import type { AuditActorFacet, AuditLogFilter } from '../../contracts/generated/identity'
 import { Timestamp } from '../../lib/Timestamp'
 import { pluralize } from '../../lib/plural'
@@ -41,7 +40,6 @@ function actorLabel(actor: AuditActorFacet) {
 export function AuditLogPage() {
   const permissions = usePermissions()
   const canViewAudit = permissions.includes('audit.view')
-  const auditLogOn = useIsCapabilityOn('auditLog')
 
   const [filter, setFilter] = useState<AuditLogFilter>({
     fromUtc: '',
@@ -66,7 +64,7 @@ export function AuditLogPage() {
   const facetsQuery = useQuery({
     queryKey: queryKeys.adminAuditFacets(facetsFilter),
     queryFn: () => apiClient.admin.getAuditFacets(facetsFilter),
-    enabled: canViewAudit && auditLogOn,
+    enabled: canViewAudit,
     placeholderData: keepPreviousData,
   })
   const eventTypeOptions = facetsQuery.data?.eventTypes ?? []
@@ -77,7 +75,7 @@ export function AuditLogPage() {
   const auditQuery = useQuery({
     queryKey: queryKeys.adminAudit({ ...activeFilter, page, pageSize }),
     queryFn: () => apiClient.admin.getAudit(activeFilter, { page, pageSize }),
-    enabled: canViewAudit && auditLogOn,
+    enabled: canViewAudit,
   })
 
   const handleApplyFilter = () => {
@@ -137,15 +135,6 @@ export function AuditLogPage() {
           </Typography>
         </Alert>
       </Box>
-    )
-  }
-
-  if (!auditLogOn) {
-    return (
-      <Stack spacing={3} sx={{ p: 3 }}>
-        <PageHeader title="Audit log" subtitle="Who changed what, and when." />
-        <CapabilitySwitchedOffNotice />
-      </Stack>
     )
   }
 
