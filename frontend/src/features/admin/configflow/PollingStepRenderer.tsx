@@ -67,7 +67,7 @@ export function PollingStepRenderer({
             Back
           </Button>
         ) : null}
-        <Button variant="outlined" onClick={onCancel} disabled={isPending}>
+        <Button variant="outlined" onClick={onCancel}>
           Cancel
         </Button>
       </Stack>

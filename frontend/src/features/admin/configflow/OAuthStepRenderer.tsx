@@ -146,7 +146,7 @@ export function OAuthStepRenderer({ flowId, step, isPending, onSubmit, onBack, o
             Back
           </Button>
         ) : null}
-        <Button variant="outlined" onClick={onCancel} disabled={isPending}>
+        <Button variant="outlined" onClick={onCancel}>
           Cancel
         </Button>
       </Stack>

@@ -7,6 +7,11 @@ checked against.
 
 ## [Unreleased]
 
+Fixed:
+
+- **Cancel works while a plugin's setup waits.** It was off until the plugin answered, which took minutes when the
+  plugin waited for somebody at the device. The same applies to a repair.
+
 ## [1.7.1] - 2026-12-26
 
 Fixed:

@@ -46,7 +46,7 @@ export function InfoStepRenderer({ step, isPending, onSubmit, onBack, onCancel }
             Back
           </Button>
         ) : null}
-        <Button variant="outlined" onClick={onCancel} disabled={isPending}>
+        <Button variant="outlined" onClick={onCancel}>
           Cancel
         </Button>
       </Stack>
