@@ -277,8 +277,8 @@ mode.
 `GET api/workloads/consent/{pluginTypeId}` lists the workloads of an installed type whose recorded consent
 does not cover what they require now, judged per instance on its effective provider. It returns the
 fingerprint of what consenting would record. `POST` to the same route (`workloads.approve`) echoes the
-fingerprint, is refused with 409 when the requirements changed since, and records consent for exactly
-that. A changed kind, network mode or unsupported pod patch is not renewed here: only a reinstall records
+fingerprint, is refused with 409 when the requirements changed since or the `PluginInstall` switch is off,
+and records consent for exactly that. A changed kind, network mode or unsupported pod patch is not renewed here: only a reinstall records
 that consent.
 
 ### Consent covers what a workload may do, not which bytes it runs

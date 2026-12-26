@@ -65,7 +65,9 @@ to be set for it. Switch the menu to **Advanced** and open **Extensions > Plugin
 The tab needs the permission `integrations.manage`. Every change of a pool needs the capability `PluginInstall` as
 well, and deploying a pool also needs the permission `workloads.approve` ([what a pool request
 answers](../architecture/plugins.md#what-a-pool-request-answers)). While the capability is off, a leaked token cannot
-be replaced from the panel. The tab lists every pool with whether it is
+be replaced from the panel. Commands and
+parameter edits on a pool's workload ask `WorkloadOperations`, so a deployment that wants its pools untouched turns both
+off. The tab lists every pool with whether it is
 connected, since when, its replica count and how many replicas are active, the plugin types it holds with their
 instances, and the state of its workload. [The pool's
 alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert) says when its replicas cannot reach it.
