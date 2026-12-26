@@ -245,6 +245,19 @@ interface UpdateReview {
   preview: ApplicationUpdatePreviewResponse
 }
 
+function PrivilegedUpdateBlockedNotice({ version, subject }: { version: string; subject: string }) {
+  const operationsOn = useIsCapabilityOn('workloadOperations')
+  return (
+    <Stack spacing={1}>
+      <Typography variant="body2">
+        Version {version} needs more than the {subject} was allowed so far, which the <code>privileged-install</code>{' '}
+        switch allows.
+      </Typography>
+      {operationsOn ? <CapabilitySwitchedOffNotice /> : null}
+    </Stack>
+  )
+}
+
 function UpdateApplicationReview({
   application,
   type,
@@ -368,13 +381,7 @@ function UpdateApplicationReview({
         </Alert>
       )}
       {updatable && privilegedBlocked ? (
-        <Stack spacing={1}>
-          <Typography variant="body2">
-            Version {preview.toVersion} needs more than the {labels.subject} was allowed so far, which the{' '}
-            <code>privileged-install</code> switch allows.
-          </Typography>
-          {operationsOn ? <CapabilitySwitchedOffNotice /> : null}
-        </Stack>
+        <PrivilegedUpdateBlockedNotice version={preview.toVersion} subject={labels.subject} />
       ) : null}
       <Typography variant="body2" color="textSecondary">
         Reeve starts the new version, checks that it is healthy and goes back to version {preview.fromVersion} if it is

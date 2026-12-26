@@ -418,6 +418,33 @@ function stopMessage(pool: PluginPoolResponse): string {
     : `Stop the pool ${pool.name}? These plugins stop with it, and their devices do not answer until you start the pool again: ${plugins.join(', ')}.`
 }
 
+function PoolStartStopButton({
+  poolName,
+  running,
+  busy,
+  onClick,
+}: {
+  poolName: string
+  running: boolean
+  busy: boolean
+  onClick: () => void
+}) {
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const action = running ? 'Stop' : 'Start'
+  return (
+    <Button
+      size="small"
+      variant="outlined"
+      onClick={onClick}
+      disabled={!pluginInstallOn || busy}
+      title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+      aria-label={`${action} ${poolName}`}
+    >
+      {action}
+    </Button>
+  )
+}
+
 export function PoolApplicationSection({
   pool,
   application,
@@ -430,7 +457,6 @@ export function PoolApplicationSection({
   const invalidate = useInvalidatePools()
   const [showSettings, setShowSettings] = useState(false)
   const [confirmingStop, setConfirmingStop] = useState(false)
-  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const operationsOn = useIsCapabilityOn('workloadOperations')
   const labels = poolLabels(pool.id)
   const manifestJson = useMemo(() => manifestJsonOf(application?.deploymentJson), [application?.deploymentJson])
@@ -476,16 +502,12 @@ export function PoolApplicationSection({
         <Typography variant="body2" color="textSecondary">
           {application.version ? `Version ${application.version}` : 'Reeve has no record of the version it runs.'}
         </Typography>
-        <Button
-          size="small"
-          variant="outlined"
+        <PoolStartStopButton
+          poolName={pool.name}
+          running={application.enabled}
+          busy={enabledMutation.isPending || updating}
           onClick={() => (application.enabled ? setConfirmingStop(true) : enabledMutation.mutate(application))}
-          disabled={!pluginInstallOn || enabledMutation.isPending || updating}
-          title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-          aria-label={`${application.enabled ? 'Stop' : 'Start'} ${pool.name}`}
-        >
-          {application.enabled ? 'Stop' : 'Start'}
-        </Button>
+        />
         {workload ? (
           <Button
             size="small"
