@@ -25,8 +25,9 @@ export it.
 
 ## Your devices, together
 
-Zigbee next to Matter, a Hue Bridge next to ESPHome, a Shelly relay next to an LG TV: in Reeve a lamp is a lamp, and an automation can mix them freely. If two [plugins](plugins.md) report the same device, you can join them into
-one, and Reeve uses the other source when the first one drops out.
+Zigbee next to Matter, a Hue Bridge next to ESPHome, a Shelly relay next to an LG TV: in Reeve a lamp is a lamp, and an
+automation can mix them freely. If two [plugins](plugins.md) report the same device, you can join them into one, and
+Reeve uses the other source when the first one drops out.
 
 ## Energy in real money
 
