@@ -1,7 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSubstitute;
+using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -380,6 +385,28 @@ public sealed class AdministrationApiTests : IDisposable
         body.Should().StartWith("Id,UserId,EventType,Scope,Description,Metadata,CreatedAtUtc");
         body.Should().Contain("r10.audit.csv.newest");
         body.Should().Contain("r10.audit.csv.oldest", "a body cut short by the aborted flush loses the tail");
+    }
+
+    [Fact]
+    public async Task ExportAuditCsv_with_the_audit_log_switched_off_is_refused_without_a_download()
+    {
+        var adminId = await factory.CreateUserAsync("admin-audit-off", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
+        TestAuthHandler.UserId = adminId;
+        var capabilities = Substitute.For<IDeploymentCapabilities>();
+        capabilities.IsOn(Arg.Any<CapabilitySwitch>()).Returns(call => call.Arg<CapabilitySwitch>() != CapabilitySwitches.AuditLog);
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IDeploymentCapabilities>();
+            services.AddSingleton(capabilities);
+        }));
+
+        var response = await host.CreateClient().GetAsync("/api/admin/audit/export.csv");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        response.Content.Headers.ContentDisposition.Should().BeNull();
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errorCode").GetString().Should().Be("capability_switched_off");
     }
 
     [Fact]
