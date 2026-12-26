@@ -20,8 +20,9 @@ keeps running if a plugin crashes. You create the pool once.
 1. At the bottom of the menu, switch from **Basic** to **Advanced**. Basic shows what a household needs every day,
    Advanced shows everything.
 2. Open **Extensions > Plugins** and go to the **Pools** tab.
-3. Choose **Deploy pool**. Give it any id and name, for example `main` and `Main`, and keep the other settings. Choose
-   **Review deployment**, then **Deploy the pool**.
+3. Choose **Deploy pool** and give it any name, for example `Main`. Open **Advanced settings** and set **Python** to
+   **Recommended**, because some plugins, such as Philips Hue and Shelly, [need it](plugins.md#plugins-that-need-python).
+   Keep the other settings. Choose **Review deployment**, then **Deploy the pool**.
 4. Wait until it shows **Connected**. This takes up to a minute.
 5. Choose **Make default**.
 

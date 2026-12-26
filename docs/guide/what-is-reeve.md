@@ -25,9 +25,9 @@ which devices use the most.
 ## What you can connect
 
 Devices reach Reeve through **plugins**, which you pick from a marketplace in the panel, the web page where you run your
-home. There are plugins for Zigbee, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers. Tasmota, Shelly and
-others that announce themselves over MQTT work too. The [list of plugins](plugins.md#which-plugins-there-are) has them
-all.
+home. There are plugins for Zigbee, Matter, Thread, Bluetooth and ESPHome, for cameras, TVs and speakers, and for brands
+such as Philips Hue, Shelly, Sonoff, WLED and WiZ. Tasmota and others that announce themselves over MQTT work too. The
+[list of plugins](plugins.md#which-plugins-there-are) has them all.
 
 It also works the other way round: Reeve can show its devices to [Apple Home, Google Home and
 Alexa](apple-google-alexa.md) over your own network, so you can keep using the app or the speaker you like.
