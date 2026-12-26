@@ -7,6 +7,8 @@ checked against.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-26
+
 Added:
 
 - **A plugin pool can run plugins written in Python.** The pool's settings have a new choice, Python: the
