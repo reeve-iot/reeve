@@ -37,6 +37,7 @@ internal static class VirtualDevicesRelease
                 .FirstOrDefault(i => i.Url.Contains("reeve-index"))?.Id ?? Guid.Empty)
             : dbContext.ResourceIndexes
                 .Where(i => i.Url.Contains("reeve-index"))
+                .OrderByDescending(i => dbContext.PluginRepositories.Any(r => r.OwnerIndexId == i.Id))
                 .Select(i => i.Id)
                 .FirstOrDefaultAsync(cancellationToken);
 
