@@ -792,6 +792,7 @@ jobs:
               - 'frontend/public/.well-known/assetlinks.json'
             compose:
               - *workflows
+              - 'backend/Directory.Build.props'
               - 'deploy/docker-compose*.yml'
               - 'deploy/postgres-init/**'
               - 'deploy/.env.example'
