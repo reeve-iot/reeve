@@ -413,7 +413,7 @@ moves.
 | Where | What was found | What it reports | What follows |
 |---|---|---|---|
 | The request | The feature `plugin-pools` is managed by the declaration | `feature_managed`, 409 | Nothing is written and nothing stops; the capability switch and the permission are not asked |
-| The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked. Rotating a pool's token and deleting a pool do not check the capability |
+| The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked |
 | The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
 | The request | The type was uninstalled, or has neither a state entry nor a registration | The type is not found, 404 | Nothing is written and nothing stops |
 | The request | The type is installed, and this replica does not hold it registered at the installed version | `type_not_offered`, 409; the text names the installed version and sends the operator to the type's registration record and its instances; the route does not read the cause | Nothing is written and nothing stops |
@@ -3898,8 +3898,8 @@ backend of the same version string.
 `plugin-pool` ([applications](applications.md)): the pool row names its application (`ApplicationId`), and the
 application's workload runs the pool process. Deploying a pool checks the capability `PluginInstall` and then the
 permission `IntegrationsManage`, as the assignment does, and the application's deploy checks `workloads.approve`.
-Rotating a token and deleting a pool check the permission only, so a deployment that switched the capability off can
-still revoke a leaked token and remove a pool; the list needs the permission only. The codes and texts of a refused
+Every other write of a pool checks the capability before the permission too, so a deployment that switched it off can
+neither revoke a leaked token nor remove a pool; the list needs the permission only. The codes and texts of a refused
 request live in `PoolRequestRefusals`; the exception is `PluginPoolRefusedException`. No answer holds a token.
 
 | Request and route | Answer | What it does | Refusals |
@@ -3920,8 +3920,7 @@ the one it replaced), answers 204 and answers a repeat 204 without writing; a se
 answers 409 `pool_default_changed`. Two concurrent requests for the same pool both succeed and each writes its audit
 entry; the flag ends the same. A change whose target or previous default is deleted meanwhile answers `pool_unknown`
 naming the pool that is gone. `DELETE api/plugins/pools/{id}/default` clears the flag and writes
-`plugin.pool.default-cleared`. Setting needs the capability `PluginInstall` and the permission, clearing the permission
-only; both answer `pool_unknown` as 404.
+`plugin.pool.default-cleared`. Both need the capability `PluginInstall` and the permission, and both answer `pool_unknown` as 404.
 `GET api/plugins/pools/unplaced` answers the plugin types this host offers that have no assignment row, each with its
 instances (`PluginPoolTypeResponse`); it needs the permission only.
 

@@ -7,6 +7,24 @@ checked against.
 
 ## [Unreleased]
 
+Added:
+
+- **Two capability switches.** `MatterPairing` turns off changing the Matter bridge's configuration and identity,
+  opening a commissioning window, removing a fabric and rotating the pairing code. `AuditLog` turns off reading and
+  exporting the audit log.
+
+Changed:
+
+- **`PluginInstall` also refuses every change of a plugin pool**, a new token and deleting a pool included, and
+  renewing a plugin's workload consent.
+- **`WorkloadOperations` also refuses restart, redeploy, scan, pause and resume of a workload**, marking a retained
+  volume handled, and deploying, updating, starting, stopping and removing an application.
+
+Upgrading:
+
+- **An installation with `PluginInstall` or `WorkloadOperations` off loses those operations.** To run one, turn the
+  switch on and restart.
+
 ## [1.7.1] - 2026-12-26
 
 Fixed:
