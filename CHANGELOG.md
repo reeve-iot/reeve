@@ -14,6 +14,10 @@ Fixed:
   the cluster after about 30 seconds.
 - **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
   that filled half the screen and stayed in place, so the other controls fit under it.
+- **Deleting several plugin instances at once no longer fails with a conflict.** A delete could collide in the database
+  with recording the instance's devices as offline or with a health report of a shared device, answer 409 and leave the
+  instance to be deleted again. Merging, detaching and regrouping devices had the same collision.
+- **An instance shows why its workload is still deploying.** The reason was only visible once the workload had failed.
 
 ## [1.7.2] - 2026-12-27
 
