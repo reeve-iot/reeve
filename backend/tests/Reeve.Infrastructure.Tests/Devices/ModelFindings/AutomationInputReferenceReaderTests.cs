@@ -375,7 +375,7 @@ public sealed class AutomationInputReferenceReaderTests
     }
 
     [Fact]
-    public void An_input_wired_into_a_hue_blocks_light_port_is_a_write_of_the_colour()
+    public void An_input_wired_into_a_hue_blocks_light_port_names_the_light_and_writes_its_colour()
     {
         var definition = Json(Canvas0(
             [Node("in", "WorkflowInput"), Node("hue", "AdjustHue")],
@@ -383,8 +383,9 @@ public sealed class AutomationInputReferenceReaderTests
 
         var references = Read(Values(("lamp", Lamp.ToString())), Parameters(("lamp", "LightDevice")), definition);
 
-        references.Should().ContainSingle().Which.Should().Match<DeviceReference>(reference =>
-            reference.Kind == DeviceReferenceKind.Write && reference.CapabilityKey == "light.color" && reference.DeviceId == Lamp);
+        references.Should().Contain(reference => reference.CapabilityKey == null && reference.Kind == DeviceReferenceKind.Device && reference.DeviceId == Lamp);
+        references.Should().ContainSingle(reference => reference.CapabilityKey == "light.color")
+            .Which.Kind.Should().Be(DeviceReferenceKind.Write);
     }
 
     private static readonly Guid Callee = Guid.Parse("dddddddd-0000-0000-0000-000000000001");

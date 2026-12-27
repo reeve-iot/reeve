@@ -9,6 +9,7 @@ namespace Reeve.Infrastructure.Automations.Blocks;
 public sealed class AdjustHueBlock : IWorkflowBlockPlugin
 {
     private const string ColorModeKey = "light.colorMode";
+    private const string ColorTemperatureKey = "light.colorTemperature";
     private const double FullSaturation = 100d;
     private const double LeastVisibleSaturation = 1d;
     private const double Unchanged = 1e-9;
@@ -29,17 +30,19 @@ public sealed class AdjustHueBlock : IWorkflowBlockPlugin
 
         var target = new PropertyRef(deviceId, AdjustHueBlockFactory.ColorKey);
         var reading = await PropertyBlockTargets.ReadDeviceAsync(target, context, cancellationToken);
-        var recent = (await RecentCommandedValue.ReadAsync(target, context, cancellationToken))?.ColorValue;
+        var recent = await RecentCommandedValue.ReadAsync(target, context, cancellationToken, ColorTemperatureKey);
         var reported = reading.State.GetValueOrDefault(target.Key)?.Color;
-        var basis = recent ?? reported;
+        var shown = recent is null ? (ShowsWhite(reading) ? null : reported) : recent.ColorValue;
 
-        var (baseHue, baseSaturation) = HueAndSaturation(basis);
+        var (baseHue, baseSaturation) = HueAndSaturation(shown);
         var hue = ColorSpaces.Wrap(baseHue + delta);
         var used = saturation ?? (baseSaturation < LeastVisibleSaturation ? FullSaturation : baseSaturation);
         var (red, green, blue) = ColorSpaces.HsToRgb(hue, used);
-        var color = new ColorValue(red, green, blue, basis?.Model ?? DeclaredModel(reading), Hue: hue, Saturation: used);
+        var color = new ColorValue(red, green, blue, shown?.Model ?? reported?.Model ?? DeclaredModel(reading), Hue: hue, Saturation: used);
 
-        if (!Same(hue, ColorSpaces.Wrap(baseHue)) || !Same(used, baseSaturation))
+        var alreadyReported = recent is null && shown is not null
+            && Same(hue, ColorSpaces.Wrap(baseHue)) && Same(used, baseSaturation);
+        if (!alreadyReported)
         {
             var deviceType = Enum.TryParse<DeviceType>(reading.Device.DeviceType, ignoreCase: true, out var type) ? type : DeviceType.Unknown;
             await PropertyBlockTargets.SendAsync(
@@ -65,6 +68,9 @@ public sealed class AdjustHueBlock : IWorkflowBlockPlugin
         { Hue: { } hue, Saturation: { } saturation } => (hue, saturation),
         _ => ColorSpaces.RgbToHs(color.Red, color.Green, color.Blue),
     };
+
+    private static bool ShowsWhite(PropertyReading reading) =>
+        reading.State.GetValueOrDefault(ColorModeKey)?.Text is "color_temp" or "white";
 
     private static ColorModel DeclaredModel(PropertyReading reading)
     {

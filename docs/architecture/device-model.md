@@ -238,9 +238,12 @@ Canonical enum tokens are lowercase and carry no vendor vocabulary. For example,
 is `{open, close, stop}`. Tokens avoid a bare `on`/`off`; the canonical spellings are `system_off`, `stay_off` and
 `stopped`. Alternative spellings are accepted inbound through a closed alias table.
 
-A colour value is sRGB-canonical: red, green and blue are always populated. Hue/saturation and CIE coordinates are carried
-only when the vendor reports them natively, with a marker recording which representation the driver treated as
-authoritative. All colour-space conversion lives in the plugin.
+A colour value is sRGB-canonical: red, green and blue are always populated. Hue/saturation and CIE coordinates are
+optional, with a marker recording which representation is authoritative. A reported value carries them when the vendor
+reports them natively. A command carries what its sender worked in: the web colour controls can send hue and saturation
+beside the RGB they give, and the `AdjustHue` block always does, under the marker of the colour it started from and
+without CIE coordinates. Vendor colour spaces are converted in the plugin; between RGB and hue/saturation the clients and
+`AdjustHue` convert too.
 
 Ranges declared on the record are the type's bounds: percent 0-100, link quality 0-255, kelvin 1000-12000, an angle 0-360.
 Open-ended measurements (temperature, power, energy, illuminance, pressure) carry a unit and no range. Per-instance bounds

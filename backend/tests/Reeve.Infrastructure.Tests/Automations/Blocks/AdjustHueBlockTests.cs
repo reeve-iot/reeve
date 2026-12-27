@@ -51,11 +51,20 @@ public sealed class AdjustHueBlockTests
                 Present(Color, CapabilityKind.Color),
                 Present("light.colorMode", CapabilityKind.OpenEnum) with { AllowedTokens = colorModes }));
 
-    private void Log(ColorValue color, TimeSpan ago)
+    private void LightInMode(string mode, ColorValue reported) =>
+        SeedDevice(db, deviceId,
+            new CanonicalContracts.LightDevice(deviceId, "ext-light", "Lamp", Online: true, LastUpdateUtc: Now, IsOn: true, Color: reported, ColorMode: mode),
+            Described(DeviceType.Light,
+                Present(Color, CapabilityKind.Color),
+                Present("light.colorMode", CapabilityKind.OpenEnum) with { AllowedTokens = ["hs", "color_temp", "white"] }));
+
+    private void Log(ColorValue color, TimeSpan ago) => Log(DeviceCommandValue.Color(Color, color), ago);
+
+    private void Log(DeviceCommandValue command, TimeSpan ago)
     {
         var at = Now - ago;
-        var entry = new DeviceCommandLog(Guid.NewGuid(), deviceId, null, Color,
-            JsonSerializer.Serialize(new[] { DeviceCommandValue.Color(Color, color) }, JsonSerializerOptions.Web),
+        var entry = new DeviceCommandLog(Guid.NewGuid(), deviceId, null, command.Key,
+            JsonSerializer.Serialize(new[] { command }, JsonSerializerOptions.Web),
             CommandExecutionStatus.Pending, at);
         entry.Complete(CommandExecutionStatus.Accepted, at, null);
         db.DeviceCommandLogs.Add(entry);
@@ -110,6 +119,69 @@ public sealed class AdjustHueBlockTests
         await Turn(0, saturation: 30);
 
         sent.Should().ContainSingle().Which.Saturation.Should().Be(30);
+    }
+
+    [Theory]
+    [InlineData("color_temp")]
+    [InlineData("white")]
+    public async Task A_white_lamp_still_reporting_a_tint_turns_from_hue_zero_at_full_saturation(string mode)
+    {
+        LightInMode(mode, Hs(30, 50));
+
+        (await Turn(0)).Should().Be(0d);
+
+        sent.Should().ContainSingle().Which.Should().Be(
+            new ColorValue(255, 0, 0, ColorModel.HueSaturation, Hue: 0, Saturation: 100));
+    }
+
+    [Fact]
+    public async Task A_lamp_in_colour_mode_turns_from_its_reported_colour()
+    {
+        LightInMode("hs", Hs(30, 50));
+
+        (await Turn(10)).Should().Be(40d);
+        sent.Single().Saturation.Should().Be(50);
+    }
+
+    [Fact]
+    public async Task A_colour_just_commanded_to_a_white_lamp_is_the_base()
+    {
+        LightInMode("color_temp", Hs(30, 50));
+        Log(Hs(200, 80), TimeSpan.FromSeconds(1));
+
+        (await Turn(10)).Should().Be(210d);
+    }
+
+    [Fact]
+    public async Task A_white_commanded_after_the_colour_replaces_it_as_the_base()
+    {
+        Light(Hs(30, 50), "hs", "color_temp");
+        Log(Hs(200, 80), TimeSpan.FromSeconds(1.5));
+        Log(DeviceCommandValue.Number("light.colorTemperature", 3000), TimeSpan.FromSeconds(0.5));
+
+        (await Turn(0)).Should().Be(0d);
+        sent.Should().ContainSingle().Which.Saturation.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task A_newer_command_for_another_key_leaves_the_commanded_colour_as_the_base()
+    {
+        Light(Hs(30, 50), "hs");
+        Log(Hs(200, 80), TimeSpan.FromSeconds(1.5));
+        Log(DeviceCommandValue.Number("light.brightness", 40), TimeSpan.FromSeconds(0.5));
+
+        (await Turn(10)).Should().Be(210d);
+    }
+
+    [Fact]
+    public async Task A_full_turn_from_a_commanded_colour_sends_it_again()
+    {
+        Light(Hs(30, 50), "hs");
+        Log(Hs(200, 80), TimeSpan.FromSeconds(1));
+
+        await Turn(360);
+
+        sent.Should().ContainSingle().Which.Hue.Should().Be(200);
     }
 
     [Fact]

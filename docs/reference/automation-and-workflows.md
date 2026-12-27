@@ -455,7 +455,7 @@ without a whole object, and shows a saved key the picker no longer offers as sto
 |---|---|
 | `SetProperty` | Builds the canonical command of the key's kind from `Value` and sends it as a direct command is sent. A device the owner may view but not control keeps the access refusal. A failed command fails the node. Idempotent. |
 | `GetProperty` | Reads the active source's canonical state as the CLR type of `T`. Fails with `device.capability.missing` or `device.channel.missing` when no source declares the key, and with a failure without a code when the state holds no value for it (a `Number` that is not finite is no value). Idempotent. |
-| `AdjustProperty` | Adds `Delta` to a number property, keeps the result between `Minimum` and `Maximum`, sends it as `SetProperty` does and returns it as `Value`. It fails as `GetProperty` and `SetProperty` do. Not idempotent ([details](#adjusting-a-property)). |
+| `AdjustProperty` | Adds `Delta` to a number property, or to `InitialValue` when the property holds no value, keeps the result between `Minimum` and `Maximum`, sends it as `SetProperty` does and returns it as `Value`. It fails as `GetProperty` and `SetProperty` do. Not idempotent ([details](#adjusting-a-property)). |
 | `WaitForProperty` | Reads as `GetProperty` does. If the state holds a value, it evaluates `Predicate` over `value`. `true` ends the node `satisfied` with that value and no park. Otherwise it parks (below). Not idempotent. |
 
 #### Adjusting a property
@@ -464,11 +464,14 @@ A device reports a change after it has made it, and a light that fades reports l
 therefore adds `Delta` to the value last commanded for that device and key, when a command carrying it was accepted
 less than 2 seconds ago, and to the stored state otherwise. The device's command log holds these commands, so those of
 every origin and every replica count. A command that failed, timed out or was refused does not count, and neither does
-a raw-property write. Without either value the node fails.
+a raw-property write. Without either value it starts from the optional `InitialValue`, as for the colour temperature of
+a lamp that is showing a colour, and without that the node fails.
 
 The result stays in the range the device declares for the key. `Minimum` and `Maximum` can only narrow that range, never
 widen it, and a side with neither has no limit. When nothing is left between the two ends, such as `Minimum` above
-`Maximum`, the node fails. When the result equals the current value the node succeeds and sends nothing.
+`Maximum`, the node fails. When the result equals the stored value it started from, the node succeeds and sends
+nothing. A result that equals a commanded value is sent again, so that the next adjustment within 2 seconds starts from
+it too.
 
 Two runs, or a run and a restart, that adjust the same property at the same moment may both start from the older value,
 so one adjustment is lost.
@@ -526,11 +529,13 @@ The simple automation wizard's action step emits a `SetProperty` node with a lit
 `AdjustHue` (category `Devices`) takes `Light: LightDevice`, `Delta: Number` in degrees and an optional
 `Saturation: Number` from 0 to 100. It adds `Delta` to the light's hue, wraps the result into 0 to 360, sends the new
 colour to `light.color` and returns the hue as `Hue`. It starts from the colour last commanded for the light when a
-command carrying it was accepted less than 2 seconds ago, otherwise from the reported colour, and from hue 0 when there
-is neither, as with a lamp in white mode. Without `Saturation` the light keeps its own; a saturation under 1, a white or
+command carrying it was accepted less than 2 seconds ago and no `light.colorTemperature` command was accepted after it,
+otherwise from the reported colour. It starts from hue 0 and saturation 100 when there is neither, after such a colour
+temperature command, and when `light.colorMode` reports `color_temp` or `white`, where the reported colour is the tint
+of the white. Without `Saturation` the light keeps its own; a saturation under 1, a white or
 grey light, becomes 100. The command keeps the colour model of the colour it started from. With no colour it takes hue
-and saturation when `light.colorMode` declares `hs`, xy when it declares `xy`, and RGB otherwise. When neither the hue nor the saturation changes, as with a `Delta` of 0 or 360, the node
-succeeds and sends nothing. A light without a
+and saturation when `light.colorMode` declares `hs`, xy when it declares `xy`, and RGB otherwise. When it started from the reported colour and neither the hue nor the saturation changes, as with a
+`Delta` of 0 or 360, the node succeeds and sends nothing. A light without a
 `light.color` it may write fails with the same codes as a `SetProperty` on a missing or read-only capability. Not
 idempotent.
 

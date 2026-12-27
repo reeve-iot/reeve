@@ -63,6 +63,7 @@ export const SEEDED_BLOCK_TYPES: WorkflowBlockTypeResponse[] = [
       { name: 'Delta', displayName: 'Delta', type: 'Number', isRequired: true },
       { name: 'Minimum', displayName: 'Minimum', type: 'Number?', isRequired: false },
       { name: 'Maximum', displayName: 'Maximum', type: 'Number?', isRequired: false },
+      { name: 'InitialValue', displayName: 'Initial value', type: 'Number?', isRequired: false },
     ],
     outputs: [{ name: 'Value', displayName: 'Value', type: 'Number', isRequired: false }],
   }),

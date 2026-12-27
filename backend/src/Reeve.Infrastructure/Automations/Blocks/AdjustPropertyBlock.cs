@@ -27,6 +27,7 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
             ?? throw new ArgumentException($"Input '{AdjustPropertyBlockFactory.DeltaInput}' is required.");
         var minimum = OptionalNumber(inputs, AdjustPropertyBlockFactory.MinimumInput);
         var maximum = OptionalNumber(inputs, AdjustPropertyBlockFactory.MaximumInput);
+        var initial = OptionalNumber(inputs, AdjustPropertyBlockFactory.InitialValueInput);
 
         var reading = await PropertyBlockTargets.ReadDeviceAsync(target, context, cancellationToken);
         var deviceType = Enum.TryParse<DeviceType>(reading.Device.DeviceType, ignoreCase: true, out var type) ? type : DeviceType.Unknown;
@@ -37,11 +38,13 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
             throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
                 $"Minimum {low} is above Maximum {high} for property '{target.Key}'; a given bound only narrows the range the device declares."));
 
-        var current = (await RecentCommandedValue.ReadAsync(target, context, cancellationToken))?.NumberValue
-            ?? StoredValue(reading, target);
+        var recent = (await RecentCommandedValue.ReadAsync(target, context, cancellationToken))?.NumberValue;
+        var stored = recent is null ? StoredValue(reading, target) : null;
+        var current = recent ?? stored ?? initial
+            ?? throw new InvalidOperationException($"Device '{target.DeviceId}' holds no value for property '{target.Key}'.");
         var next = Clamp(current + delta, low, high);
 
-        if (!next.Equals(current))
+        if (stored is null || !next.Equals(stored))
             await PropertyBlockTargets.SendAsync(
                 target, deviceType, DeviceCommandValue.Number(target.Key, next), context, cancellationToken);
 
@@ -56,10 +59,10 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
             var other => throw new ArgumentException($"Input '{name}' must be a finite Number, not {other}."),
         };
 
-    private static double StoredValue(PropertyReading reading, PropertyRef target) =>
+    private static double? StoredValue(PropertyReading reading, PropertyRef target) =>
         PropertyBlockTargets.TryReadValue(reading.State, target.Key, out var value) && value is double number
             ? number
-            : throw new InvalidOperationException($"Device '{target.DeviceId}' holds no value for property '{target.Key}'.");
+            : null;
 
     private static double? Narrowest(double? given, double? declared, Func<double, double, double> inner) =>
         given is { } bound && declared is { } limit ? inner(bound, limit) : given ?? declared;
@@ -98,6 +101,7 @@ public sealed class AdjustPropertyBlockFactory : IWorkflowBlockFactory
     public const string DeltaInput = "Delta";
     public const string MinimumInput = "Minimum";
     public const string MaximumInput = "Maximum";
+    public const string InitialValueInput = "InitialValue";
     public const string ValueOutput = "Value";
 
     public string BlockTypeId => "AdjustProperty";
@@ -112,6 +116,7 @@ public sealed class AdjustPropertyBlockFactory : IWorkflowBlockFactory
         new BlockPortDefinition(DeltaInput, "Delta", PortValueType.Number, true),
         new BlockPortDefinition(MinimumInput, "Minimum", PortValueType.OfDeclaration("Number?"), false),
         new BlockPortDefinition(MaximumInput, "Maximum", PortValueType.OfDeclaration("Number?"), false),
+        new BlockPortDefinition(InitialValueInput, "Initial value", PortValueType.OfDeclaration("Number?"), false),
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
@@ -127,6 +132,8 @@ public sealed class AdjustPropertyBlockFactory : IWorkflowBlockFactory
             Description: "The lowest value to set. It can only narrow the range the device declares."),
         new BlockConfigFieldDefinition(MaximumInput, "Maximum", ConfigFieldType.Number, Required: false,
             Description: "The highest value to set. It can only narrow the range the device declares."),
+        new BlockConfigFieldDefinition(InitialValueInput, "Initial value", ConfigFieldType.Number, Required: false,
+            Description: "The value to start from when the property holds none and no command was just sent."),
     ];
 
     public IWorkflowBlockPlugin Create() => new AdjustPropertyBlock();

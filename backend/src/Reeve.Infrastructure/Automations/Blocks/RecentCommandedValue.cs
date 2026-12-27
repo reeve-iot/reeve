@@ -15,7 +15,8 @@ internal static class RecentCommandedValue
     private static readonly TimeSpan AcceptedWithin = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan IssuedWithin = TimeSpan.FromMinutes(5);
 
-    public static async Task<DeviceCommandValue?> ReadAsync(PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken)
+    public static async Task<DeviceCommandValue?> ReadAsync(
+        PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken, string? supersededBy = null)
     {
         var db = context.Services.GetRequiredService<ReeveDbContext>();
         var now = context.Services.GetRequiredService<ISystemClock>().UtcNow;
@@ -32,18 +33,19 @@ internal static class RecentCommandedValue
             .Select(entry => entry.PayloadJson)
             .ToListAsync(cancellationToken);
 
-        return payloads.Select(payload => ValueOf(payload, target.Key)).FirstOrDefault(value => value is not null);
+        return payloads.Select(payload => ValueOf(payload, target.Key, supersededBy)).FirstOrDefault(value => value is not null);
     }
 
-    private static DeviceCommandValue? ValueOf(string? payloadJson, string key)
+    private static DeviceCommandValue? ValueOf(string? payloadJson, string key, string? supersededBy)
     {
         if (payloadJson is null)
             return null;
 
         using var payload = JsonDocument.Parse(payloadJson);
-        return payload.RootElement.ValueKind == JsonValueKind.Array
-            ? payload.RootElement.Deserialize<DeviceCommandValue[]>(JsonSerializerOptions.Web)!
-                .FirstOrDefault(value => value.Key == key)
-            : null;
+        if (payload.RootElement.ValueKind != JsonValueKind.Array)
+            return null;
+
+        var values = payload.RootElement.Deserialize<DeviceCommandValue[]>(JsonSerializerOptions.Web)!;
+        return values.FirstOrDefault(value => value.Key == key) ?? values.FirstOrDefault(value => value.Key == supersededBy);
     }
 }

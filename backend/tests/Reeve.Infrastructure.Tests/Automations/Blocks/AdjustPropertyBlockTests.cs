@@ -50,11 +50,11 @@ public sealed class AdjustPropertyBlockTests
                 Present("light.isOn", CapabilityKind.Toggle),
                 Present(Brightness, CapabilityKind.Number) with { Min = min, Max = max }));
 
-    private void Log(double value, CommandExecutionStatus status, TimeSpan ago)
+    private void Log(double value, CommandExecutionStatus status, TimeSpan ago, string key = Brightness)
     {
         var at = clock.UtcNow - ago;
-        var entry = new DeviceCommandLog(Guid.NewGuid(), deviceId, null, Brightness,
-            JsonSerializer.Serialize(new[] { DeviceCommandValue.Number(Brightness, value) }, JsonSerializerOptions.Web),
+        var entry = new DeviceCommandLog(Guid.NewGuid(), deviceId, null, key,
+            JsonSerializer.Serialize(new[] { DeviceCommandValue.Number(key, value) }, JsonSerializerOptions.Web),
             CommandExecutionStatus.Pending, at);
         if (status != CommandExecutionStatus.Pending)
             entry.Complete(status, at, null);
@@ -62,13 +62,14 @@ public sealed class AdjustPropertyBlockTests
         db.SaveChanges();
     }
 
-    private async Task<object?> Adjust(double delta, double? minimum = null, double? maximum = null, string key = Brightness)
+    private async Task<object?> Adjust(double delta, double? minimum = null, double? maximum = null, string key = Brightness, double? initial = null)
     {
         var inputs = new Dictionary<string, object?>(Target(deviceId, key))
         {
             ["Delta"] = delta,
             ["Minimum"] = minimum,
             ["Maximum"] = maximum,
+            ["InitialValue"] = initial,
         };
         var outputs = await new AdjustPropertyBlock().ExecuteAsync(inputs, Context(db, deviceService, clock: clock), CancellationToken.None);
         return outputs["Value"];
@@ -127,6 +128,78 @@ public sealed class AdjustPropertyBlockTests
         await Adjust(5);
 
         sent.Should().Equal(45, 50);
+    }
+
+    [Fact]
+    public async Task A_newer_command_for_another_key_leaves_the_commanded_value_as_the_base()
+    {
+        Light(stored: 40);
+        Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1.5));
+        Log(3000, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(0.5), "light.colorTemperature");
+
+        (await Adjust(5)).Should().Be(65d);
+    }
+
+    [Fact]
+    public async Task Turning_on_at_a_limit_keeps_the_commanded_value_as_the_base()
+    {
+        Light(stored: 40, max: 100);
+        Log(100, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1));
+
+        await Adjust(5);
+        clock.UtcNow += TimeSpan.FromSeconds(1.5);
+
+        (await Adjust(5)).Should().Be(100d);
+        sent.Should().Equal(100, 100);
+    }
+
+    [Theory]
+    [InlineData(10, 60)]
+    [InlineData(500, 90)]
+    [InlineData(0, 50)]
+    public async Task A_property_holding_no_value_starts_from_the_initial_value(double delta, double expected)
+    {
+        Light(stored: null, max: 90);
+
+        (await Adjust(delta, initial: 50)).Should().Be(expected);
+        sent.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task The_initial_value_gives_way_to_a_stored_value()
+    {
+        Light(stored: 40);
+
+        (await Adjust(5, initial: 70)).Should().Be(45d);
+    }
+
+    [Fact]
+    public async Task The_initial_value_gives_way_to_a_commanded_value()
+    {
+        Light(stored: null);
+        Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1));
+
+        (await Adjust(5, initial: 70)).Should().Be(65d);
+    }
+
+    [Theory]
+    [InlineData(10, 8)]
+    [InlineData(-10, 2)]
+    public async Task A_channel_member_is_kept_in_the_range_its_channel_declares(double delta, double expected)
+    {
+        const string key = "appliance.channels[0].targetTemperature";
+        SeedDevice(db, deviceId,
+            new CanonicalContracts.ApplianceDevice(deviceId, "ext-fridge", "Fridge", true, Now, "refrigerator", "idle")
+            {
+                Channels = [new CanonicalContracts.ApplianceChannel(0, "Fridge") { TargetTemperature = 4 }],
+            },
+            Described(DeviceType.Appliance, new CapabilityAvailability("appliance.channels", CapabilityKind.Channel, true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(0, null, "Fridge") { Members = [new("targetTemperature", true, 2, 8, 1)] }],
+            }));
+
+        (await Adjust(delta, key: key)).Should().Be(expected);
+        sent.Should().Equal(expected);
     }
 
     [Fact]
