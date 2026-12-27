@@ -12,6 +12,7 @@ internal static class ScannedWorkflowBlocks
     private static readonly Dictionary<string, ScannedWorkflowBlock> Blocks = new(StringComparer.OrdinalIgnoreCase)
     {
         ["SetProperty"] = new(PropertyBlockTargets.TargetInput, true, true),
+        ["AdjustProperty"] = new(PropertyBlockTargets.TargetInput, true, true),
         ["GetProperty"] = new(PropertyBlockTargets.TargetInput, false, true),
         ["WaitForProperty"] = new(PropertyBlockTargets.TargetInput, false, true),
         ["SetDeviceState"] = new("DeviceId", true),

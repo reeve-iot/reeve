@@ -7,6 +7,11 @@ checked against.
 
 ## [Unreleased]
 
+Added:
+
+- **An Adjust Property block.** It raises or lowers a number, such as a light's brightness, by a step and keeps it
+  within its range. Adjustments made in quick succession add up, even before the device has reported the first one.
+
 Fixed:
 
 - **A replica that loses the database no longer disturbs the others.** After a replica joined or left, new plugin

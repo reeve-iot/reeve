@@ -11,6 +11,7 @@ public sealed class BuiltInWorkflowBlocks(TimeProvider time) : IWorkflowBlockReg
         new GetRoomsBlockFactory(),
         new SetPropertyBlockFactory(),
         new GetPropertyBlockFactory(),
+        new AdjustPropertyBlockFactory(),
         new WaitForPropertyBlockFactory(time),
         new SendNotificationBlockFactory(),
         new GetRawDevicePropertyBlockFactory(),

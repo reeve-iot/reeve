@@ -440,7 +440,8 @@ gives `Collection<String>`. A channel member key (`switch.channels[N].isOn`) giv
 the type's `<path>.channels`. A `Color` key, a `Channel` list, a scene controller's member key and any other key give
 no `T`.
 
-`SetProperty`, `GetProperty` and `WaitForProperty` (category `Devices`) take `Target: Property<$T>`. `Target` has no
+`SetProperty`, `GetProperty` and `WaitForProperty` (category `Devices`) take `Target: Property<$T>`, and
+`AdjustProperty` takes `Target: Property<Number>`, so it has no `T`. `Target` has no
 configuration field, since an object has no field type. Its literal is a mapping on an incoming edge keyed by the input
 name, and a root node gets it on the edge from `__workflow_input__`. The `Value` of `SetProperty` is a literal or an
 expression under `Value` in the node's configuration, which its panel writes, or a mapping on an incoming edge. The node carries
@@ -454,7 +455,23 @@ without a whole object, and shows a saved key the picker no longer offers as sto
 |---|---|
 | `SetProperty` | Builds the canonical command of the key's kind from `Value` and sends it as a direct command is sent. A device the owner may view but not control keeps the access refusal. A failed command fails the node. Idempotent. |
 | `GetProperty` | Reads the active source's canonical state as the CLR type of `T`. Fails with `device.capability.missing` or `device.channel.missing` when no source declares the key, and with a failure without a code when the state holds no value for it (a `Number` that is not finite is no value). Idempotent. |
+| `AdjustProperty` | Adds `Delta` to a number property, keeps the result between `Minimum` and `Maximum`, sends it as `SetProperty` does and returns it as `Value`. It fails as `GetProperty` and `SetProperty` do. Not idempotent ([details](#adjusting-a-property)). |
 | `WaitForProperty` | Reads as `GetProperty` does. If the state holds a value, it evaluates `Predicate` over `value`. `true` ends the node `satisfied` with that value and no park. Otherwise it parks (below). Not idempotent. |
+
+#### Adjusting a property
+
+A device reports a change after it has made it, and a light that fades reports levels in between. `AdjustProperty`
+therefore adds `Delta` to the value last commanded for that device and key, when a command carrying it was accepted
+less than 2 seconds ago, and to the stored state otherwise. The device's command log holds these commands, so those of
+every origin and every replica count. A command that failed, timed out or was refused does not count, and neither does
+a raw-property write. Without either value the node fails.
+
+A bound that is left empty is the range the device declares for the key, and a side with neither has no limit. A bound
+that is given replaces the declared one, and a value outside what the device accepts is refused as any command is.
+`Minimum` above `Maximum` fails the node. When the result equals the current value the node succeeds and sends nothing.
+
+Two runs, or a run and a restart, that adjust the same property at the same moment may both start from the older value,
+so one adjustment is lost.
 
 A target that names no device, a device hidden from the run's owner, or a device with no source at all fails the
 property blocks with `device.not-found`. The code leads the node's error message and lands in `_error.code`. A device
@@ -542,7 +559,7 @@ channel input except another channel of its list.
 `IsIdempotent` matters when the engine retries only idempotent blocks: it gates a node that says nothing about retries
 itself. A read is idempotent. So is a write that sets an absolute target state: `SetProperty`, `SetHelperValue` and
 `ActivateScene` land in the same place however often they run. Anything that toggles, appends, sends or spends is not:
-`IncrementHelper`, both notification blocks, `HttpRequest` (the method is an input, so it may be a POST),
+`AdjustProperty`, `IncrementHelper`, both notification blocks, `HttpRequest` (the method is an input, so it may be a POST),
 `SetRawDeviceProperty` (the host does not know what the vendor key means), `CSharpScript` and `SubWorkflow`. Every
 container answers `false`, because a retry re-runs its whole body. A node's own retry setting beats the factory's
 answer.

@@ -109,6 +109,21 @@ describe('PropertyTargetSection', () => {
     expect(listbox.getAllByRole('option').map((o) => o.textContent)).toEqual(['On', 'Brightness'])
   })
 
+  it('offers an adjustment only the writable numbers and binds no type', async () => {
+    serveDevices()
+    seed({ blockTypeId: 'AdjustProperty' }, [entryEdge()])
+    const user = setupUser()
+    render(<NodeConfigPanel />)
+
+    await pick(user, /Target \(device\)/, 'Kitchen Light')
+    const listbox = await openProperties(user)
+    expect(listbox.getAllByRole('option').map((o) => o.textContent)).toEqual(['Brightness'])
+    await user.click(listbox.getByRole('option', { name: 'Brightness' }))
+
+    expect(edgeE1().mappings.Target).toEqual({ type: 'literal', literalValue: { deviceId: LIGHT_ID, key: 'light.brightness' } })
+    expect(nodeN1().typeArguments).toBeUndefined()
+  })
+
   it('offers a read the keys a command cannot set, and channel members by channel', async () => {
     serveDevices()
     seed({ blockTypeId: 'GetProperty' }, [entryEdge()])

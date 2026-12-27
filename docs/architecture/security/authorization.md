@@ -213,12 +213,12 @@ Exactly one dispatch path bypasses per-user device access: scene activation for 
 with its executor's permissions. It lives on a separate first-party interface, deliberately absent
 from the plugin-facing device service, so plugin, scripting and workflow code cannot call the bypass and
 reaches it only by activating such a scene; the plugin-facing send always enforces the per-user check.
-The workflow blocks that write to a device (`SetProperty`, `SetRawDeviceProperty`) send through that
-service as the run's owner, so the owner's device access and time windows hold for them. A device
+The workflow blocks that write to a device (`SetProperty`, `AdjustProperty`, `SetRawDeviceProperty`) send
+through that service as the run's owner, so the owner's device access and time windows hold for them. A device
 hidden from the owner fails the write with `device.not-found`, as a missing one does; a device the owner
 may view but not control, or only outside a time window, keeps the access refusal.
-The blocks that read devices (`GetProperty`, `WaitForProperty`, `GetRawDeviceProperty`, `GetDevices`) see
-only what the run's owner may view: a hidden device fails the read with `device.not-found`, as a missing one does, and
+The blocks that read devices (`GetProperty`, `AdjustProperty`, `WaitForProperty`, `GetRawDeviceProperty`,
+`GetDevices`) see only what the run's owner may view: a hidden device fails the read with `device.not-found`, as a missing one does, and
 is left out of `GetDevices`.
 Triggers and parked waits answer the same question. A fire of a trigger bound to a device (`StateChange` on a
 device, `DeviceEvent`, `CameraMotion`, `CameraObjectDetected`, `CameraPlateRecognized`, `CameraSoundDetected`) whose

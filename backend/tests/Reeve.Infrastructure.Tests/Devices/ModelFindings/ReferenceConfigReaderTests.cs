@@ -280,6 +280,7 @@ public sealed class WorkflowReferenceDefinitionReaderTests
     [InlineData("SetProperty", DeviceReferenceKind.Write)]
     [InlineData("GetProperty", DeviceReferenceKind.StateRead)]
     [InlineData("WaitForProperty", DeviceReferenceKind.StateRead)]
+    [InlineData("AdjustProperty", DeviceReferenceKind.Write)]
     public void A_property_blocks_literal_target_is_a_configured_reference_of_the_node(string block, DeviceReferenceKind kind)
     {
         var workflowId = Guid.NewGuid();

@@ -105,7 +105,7 @@ A canonical command refused for its target answers `400` with an `errorCode`.
 
 When no single source can take the command, the code comes from the closest source, in the order `controllability-lost`, `value-domain-changed`, `kind-changed`, `capability.missing`, `channel.missing`. A capability whose kind changed is not refused for that reason alone.
 
-Workflow device blocks surface the same codes. `SetProperty` raises `DeviceTargetException` carrying the code, which also leads the node's error message (`device.channel.missing: …`). A refusal with no code stays `InvalidDeviceCommandException`. `GetProperty` and `WaitForProperty` read the active source and never raise `device.target.unsupported-by-source`. All three raise `device.not-found` for an id that names no device. A read is refused up front only when no source of the device is still awaiting its description and none declares the key.
+Workflow device blocks surface the same codes. `AdjustProperty` reads as `GetProperty` does and writes as `SetProperty` does. `SetProperty` raises `DeviceTargetException` carrying the code, which also leads the node's error message (`device.channel.missing: …`). A refusal with no code stays `InvalidDeviceCommandException`. `GetProperty` and `WaitForProperty` read the active source and never raise `device.target.unsupported-by-source`. All three raise `device.not-found` for an id that names no device. A read is refused up front only when no source of the device is still awaiting its description and none declares the key.
 
 ### Unmapped properties
 
@@ -260,7 +260,7 @@ An automation that has an open Error finding is disabled, and so is one whose bo
 |---|---|---|
 | State-change trigger or condition; workflow `GetProperty`, `WaitForProperty` | State read | the capability, or the `{path}.channels` list that names the channel |
 | Device-event trigger with `buttonIndex` | Button event | `scenecontroller.channels`; nothing is raised while no source declares that list |
-| Scene action; workflow `SetProperty` | Write | as a state read, and the capability and channel must be controllable |
+| Scene action; workflow `SetProperty`, `AdjustProperty` | Write | as a state read, and the capability and channel must be controllable |
 | Device channel label | Channel label | the channel, raising `device.channel.labels-orphaned` |
 | Baby-monitor profile camera; utility meter with a vendor metric name | Device | the whole device: only retirement affects it |
 | Utility meter with a canonical key | State read | as a state read, with the meter's unit as the expected unit |
