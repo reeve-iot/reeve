@@ -110,6 +110,7 @@ describe('DeviceEventHistorySection', () => {
               key: 'scenecontroller.channels',
               kind: CapabilityKind.Channel,
               controllable: false,
+              isCritical: false,
               label: 'Buttons',
               channels: [{ number: 2, sourceId: null, label: 'Kitchen dial', controllable: false }],
             }],
