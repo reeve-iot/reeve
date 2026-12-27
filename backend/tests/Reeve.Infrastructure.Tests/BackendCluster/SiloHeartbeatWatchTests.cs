@@ -1,12 +1,16 @@
 using System.Net;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Orleans;
+using Orleans.Configuration;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.PluginHost.Grains.PoolCluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.BackendCluster;
@@ -141,6 +145,56 @@ public sealed class SiloHeartbeatWatchTests
         await table.Received(1).UpdateIAmAliveAsync(
             Arg.Is<MembershipEntry>(entry => entry.SiloAddress.Equals(Own) && entry.IAmAliveTime == time.GetUtcNow().UtcDateTime),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_rounds_run_from_the_start_of_an_active_silo_until_its_stop()
+    {
+        var rounds = 0;
+        table.ReadAllAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref rounds);
+            return Task.FromResult(Table());
+        });
+        ILifecycleObserver? observer = null;
+        var lifecycle = Substitute.For<ISiloLifecycle>();
+        lifecycle.Subscribe(Arg.Any<string>(), ServiceLifecycleStage.Active, Arg.Do<ILifecycleObserver>(subscribed => observer = subscribed));
+        watch.Participate(lifecycle);
+
+        await observer!.OnStart(TestContext.Current.CancellationToken);
+        await Spin.UntilAsync(() =>
+        {
+            time.Advance(SiloMembershipTimings.TablePeriod);
+            return Volatile.Read(ref rounds) >= 2;
+        });
+        await observer.OnStop(TestContext.Current.CancellationToken);
+        var atStop = Volatile.Read(ref rounds);
+        time.Advance(10 * SiloMembershipTimings.TablePeriod);
+
+        Volatile.Read(ref rounds).Should().Be(atStop);
+        watch.Dispose();
+    }
+
+    [Fact]
+    public async Task A_silo_whose_database_refuses_the_connection_runs_on_and_declares_nobody_dead()
+    {
+        var details = Substitute.For<ILocalSiloDetails>();
+        details.SiloAddress.Returns(Own);
+        details.Name.Returns(new BackendSiloName("1.0.0", "own").Format());
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddOptions<ClusterOptions>();
+        services.AddSingleton(details);
+        services.AddSingleton(membership);
+        await using var silo = services.BuildServiceProvider();
+        using var cutOff = SiloHeartbeatWatch.Over(silo, "Host=127.0.0.1;Port=1;Username=nobody");
+
+        for (var round = 0; round <= SiloHeartbeatWatch.SilentRounds; round++)
+        {
+            await cutOff.RoundAsync(TestContext.Current.CancellationToken);
+        }
+
+        await membership.DidNotReceive().TryKill(Arg.Any<SiloAddress>());
     }
 
     private static SiloAddress Silo(byte host) => SiloAddress.New(new IPAddress([10, 0, 0, host]), 11111, host);
