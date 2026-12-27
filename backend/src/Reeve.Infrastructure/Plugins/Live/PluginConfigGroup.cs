@@ -82,7 +82,7 @@ public static class PluginConfigGroup
         return (_, superseded) => EnsuringPooledInstancesAsync(services, () => assignments.RunAsync(superseded));
     }
 
-    private static Func<PluginConfig, CancellationToken, Task> OnChangeOf<TPart>(
+    internal static Func<PluginConfig, CancellationToken, Task> OnChangeOf<TPart>(
         Func<PluginConfig, TPart> partOf, Func<PluginConfig, CancellationToken, Task> work)
         where TPart : class
     {
