@@ -8,6 +8,16 @@ public static class DialGeometry
 
     public const double DefaultStep = 0.5d;
 
+    private const double RingInner = 0.28d;
+
+    private const double RingOuter = 0.55d;
+
+    public static bool IsOnRing(double x, double y, double size)
+    {
+        var fromCentre = Math.Sqrt((x * x) + (y * y));
+        return fromCentre >= size * RingInner && fromCentre <= size * RingOuter;
+    }
+
     public static double AngleFor(double value, double min, double max)
         => StartAngle + (SweepAngle * Fraction(value, min, max));
 

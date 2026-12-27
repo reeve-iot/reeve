@@ -7,6 +7,11 @@ checked against.
 
 ## [Unreleased]
 
+Fixed:
+
+- **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
+  that filled half the screen and stayed in place, so the other controls fit under it.
+
 ## [1.7.2] - 2026-12-27
 
 Added:
