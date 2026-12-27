@@ -46,6 +46,7 @@ internal static class PoolFixtureManifest
         var manifest = JsonNode.Parse(Json(typeId, version, sha256))!.AsObject();
         manifest["permissions"] = new JsonArray(
             JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.DevicesRead),
+            JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.Settings),
             JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.HttpOutbound));
         manifest["hosts"] = new JsonArray(JsonValue.Create("example.org"));
         return manifest.ToJsonString();

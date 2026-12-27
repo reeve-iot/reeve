@@ -227,6 +227,35 @@ public sealed class PluginsController(
         }
     }
 
+    /// <summary>What the delete dialog of the instance shows about effects outside Reeve. The plugin has 2 s to answer;
+    /// a late or failed answer gives no notice.</summary>
+    [HttpGet("instances/{id:guid}/removal-notice")]
+    [ProducesResponseType<PluginInstanceRemovalNoticeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PluginInstanceRemovalNoticeResponse>> GetInstanceRemovalNotice(Guid id, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+        {
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
+        }
+
+        try
+        {
+            return Ok(await pluginManagementService.GetInstanceRemovalNoticeAsync(userId, id, cancellationToken));
+        }
+        catch (PluginInstanceNotFoundException)
+        {
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return ForbiddenFromPermission(exception);
+        }
+    }
+
+    /// <summary>Deletes an instance. An instance that runs is first told, for up to 15 s, to release what it registered
+    /// outside Reeve.</summary>
     [HttpDelete("instances/{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]

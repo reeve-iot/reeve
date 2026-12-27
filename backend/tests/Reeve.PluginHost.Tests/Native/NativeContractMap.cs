@@ -205,6 +205,7 @@ internal static class NativeContractMap
     public static IReadOnlyDictionary<string, string> ExcusedInterfaces { get; } = new Dictionary<string, string>
     {
         ["IPluginRegistration"] = "The manifest names the plugin type.",
+        ["IInstanceRemovalHandler"] = "Not offered to a native plugin.",
         ["IPluginFactory"] = "The manifest declares the plugin type.",
         ["IWorkflowBlockRegistration"] = "The manifest declares the blocks.",
         ["IWorkflowBlockFactory"] = "The manifest declares the blocks.",

@@ -1,3 +1,4 @@
+using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -34,6 +35,29 @@ internal sealed class RemovalEndpoints : IPoolInstanceEndpoints
                     request.InstanceId,
                     token => handler.OnSourcesRemovedAsync(new DeviceSourcesRemovedNotice(request.RemovedSourceIds, request.RemainingSourceIds, request.ActorUserId), token),
                     cancellationToken).ConfigureAwait(false);
+                return new PoolEmpty();
+            });
+        handlers.Handle(
+            InstanceRemovalTargets.Describe,
+            json.InstanceRef,
+            json.RemovalNotice,
+            async (request, _, cancellationToken) =>
+            {
+                var handler = instances.ContractOf<IInstanceRemovalHandler>(request.InstanceId);
+                var text = await instances.InvokePluginAsync(
+                    request.InstanceId,
+                    _ => Task.FromResult(handler.DescribeInstanceRemoval()),
+                    cancellationToken).ConfigureAwait(false);
+                return new RemovalNotice(text);
+            });
+        handlers.Handle(
+            InstanceRemovalTargets.Removing,
+            json.InstanceRef,
+            PoolProtocolJson.Default.PoolEmpty,
+            async (request, _, cancellationToken) =>
+            {
+                var handler = instances.ContractOf<IInstanceRemovalHandler>(request.InstanceId);
+                await instances.InvokePluginAsync(request.InstanceId, handler.OnInstanceRemovingAsync, cancellationToken).ConfigureAwait(false);
                 return new PoolEmpty();
             });
     }

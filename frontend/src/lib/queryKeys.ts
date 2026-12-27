@@ -93,6 +93,7 @@ export const queryKeys = {
   pluginNavigation: ['plugins', 'navigation'] as const,
   pluginOperations: ['plugins', 'operations'] as const,
   pluginInstances: ['plugins', 'instances'] as const,
+  pluginInstanceRemovalNotice: (instanceId: string) => ['plugins', 'removal-notice', instanceId] as const,
   pluginInstance: (instanceId: string) => ['plugins', 'instances', instanceId] as const,
   pluginDiagnosticsView: (instanceId: string) =>
     ['plugins', 'instances', instanceId, 'diagnostics-view'] as const,

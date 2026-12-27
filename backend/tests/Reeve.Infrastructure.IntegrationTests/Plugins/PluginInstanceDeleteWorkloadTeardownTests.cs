@@ -92,6 +92,117 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         settings.SinkInstanceIds.Should().Equal(other);
     }
 
+    [Theory]
+    [InlineData(false, "Released")]
+    [InlineData(true, "Failed")]
+    public async Task A_running_plugin_is_told_of_the_delete_while_its_row_is_enabled_and_is_deleted_whatever_it_answers(bool fails, string outcome)
+    {
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(A_running_plugin_is_told_of_the_delete_while_its_row_is_enabled_and_is_deleted_whatever_it_answers) + fails,
+            lifecycle: db => new TerminatingLifecycle(db));
+        bool? enabledWhenTold = null;
+        var stopsBefore = -1;
+        RunningPlugin(instanceId, async () =>
+        {
+            enabledWhenTold = (await dbContext.PluginInstances.AsNoTracking().SingleAsync(row => row.Id == instanceId)).IsEnabled;
+            stopsBefore = Stops();
+            if (fails) throw new InvalidOperationException("the vendor refused");
+        });
+
+        await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        enabledWhenTold.Should().BeTrue();
+        stopsBefore.Should().Be(0, "the plugin still runs when it is told");
+        Stops().Should().Be(1);
+        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId)).Should().BeFalse();
+        RemovalOutcomes().Should().Equal($"{{\"outcome\":\"{outcome}\"}}");
+    }
+
+    [Fact]
+    public async Task A_disabled_plugin_is_deleted_without_being_told_and_the_audit_says_so()
+    {
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(A_disabled_plugin_is_deleted_without_being_told_and_the_audit_says_so),
+            lifecycle: db => new TerminatingLifecycle(db), enabled: false);
+        var handler = RunningPlugin(instanceId, () => Task.CompletedTask);
+
+        var notice = await service.GetInstanceRemovalNoticeAsync(actorUserId, instanceId, CancellationToken.None);
+        await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        notice.PluginNotRunning.Should().BeTrue();
+        await handler.DidNotReceiveWithAnyArgs().OnInstanceRemovingAsync(default);
+        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId)).Should().BeFalse();
+        RemovalOutcomes().Should().Equal("{\"outcome\":\"NotRunning\"}");
+    }
+
+    [Fact]
+    public async Task A_delete_a_utility_meter_refuses_does_not_tell_the_plugin()
+    {
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(A_delete_a_utility_meter_refuses_does_not_tell_the_plugin),
+            lifecycle: db => new TerminatingLifecycle(db));
+        await CreateMeterAsync(dbContext, await SeedMeteredDeviceAsync(dbContext, instanceId));
+        var handler = RunningPlugin(instanceId, () => Task.CompletedTask);
+
+        var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        await act.Should().ThrowAsync<PluginInstanceFeedsUtilityMetersException>();
+        await handler.DidNotReceiveWithAnyArgs().OnInstanceRemovingAsync(default);
+        (await dbContext.PluginInstances.AsNoTracking().SingleAsync(row => row.Id == instanceId)).IsEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_delete_that_fails_after_the_plugin_was_told_says_what_the_operator_can_do()
+    {
+        var writer = Substitute.For<IPluginInstanceLifecycleWriter>();
+        writer.BeginDeletingAsync(default, default, default).ReturnsForAnyArgs(Task.FromException<bool>(new InvalidOperationException("database hiccup")));
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(A_delete_that_fails_after_the_plugin_was_told_says_what_the_operator_can_do),
+            lifecycle: db => new TerminatingLifecycle(db), lifecycleWriter: writer);
+        RunningPlugin(instanceId, () => Task.CompletedTask);
+
+        var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PluginInstanceDeleteNotBegunException>())
+            .Which.Message.Should().Contain("database hiccup").And.Contain("delete it again").And.Contain("restart it");
+        (await dbContext.PluginInstances.AsNoTracking().SingleAsync(row => row.Id == instanceId)).IsEnabled.Should().BeTrue();
+        Stops().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_caller_that_leaves_while_the_plugin_releases_does_not_leave_the_instance_enabled()
+    {
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(A_caller_that_leaves_while_the_plugin_releases_does_not_leave_the_instance_enabled),
+            lifecycle: db => new TerminatingLifecycle(db));
+        using var caller = new CancellationTokenSource();
+        RunningPlugin(instanceId, () => caller.CancelAsync());
+
+        await service.DeleteInstanceAsync(actorUserId, instanceId, caller.Token);
+
+        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Repeating_an_unfinished_delete_does_not_tell_the_plugin_again()
+    {
+        var faulting = true;
+        var (service, _, instanceId, _) = await ArrangeAsync(
+            nameof(Repeating_an_unfinished_delete_does_not_tell_the_plugin_again),
+            lifecycle: db => new TerminatingLifecycle(db), modelGate: FaultingModelGate(() => faulting));
+        var handler = RunningPlugin(instanceId, () => Task.CompletedTask);
+        var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+        await act.Should().ThrowAsync<PluginInstanceDeleteUnfinishedException>();
+
+        var notice = await service.GetInstanceRemovalNoticeAsync(actorUserId, instanceId, CancellationToken.None);
+        faulting = false;
+        await act();
+
+        notice.PluginNotRunning.Should().BeFalse("the first delete already told it");
+        await handler.ReceivedWithAnyArgs(1).OnInstanceRemovingAsync(default);
+        RemovalOutcomes().Should().Equal("{\"outcome\":\"Released\"}");
+    }
+
     [Fact]
     public async Task A_teardown_that_never_confirms_refuses_the_delete_and_keeps_the_instance()
     {
@@ -620,14 +731,16 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         bool seedWorkloadRow = true,
         ReeveDbContext? settingsContext = null,
         Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
-        IEnumerable<IInterceptor>? interceptors = null)
+        IEnumerable<IInterceptor>? interceptors = null,
+        IPluginInstanceLifecycleWriter? lifecycleWriter = null,
+        bool enabled = true)
     {
         var dbContext = TestDbContextFactory.Create(testName, interceptors: interceptors);
         var instanceId = Guid.NewGuid();
         var workloadInstanceId = Guid.NewGuid();
 
         dbContext.PluginInstances.Add(
-            new PluginInstance(instanceId, PluginTypeId, "Kamera", true, systemClock.UtcNow));
+            new PluginInstance(instanceId, PluginTypeId, "Kamera", enabled, systemClock.UtcNow));
         if (seedWorkloadRow)
         {
             dbContext.Workloads().WorkloadInstances.Add(HealthyWorkload(workloadInstanceId, instanceId));
@@ -661,7 +774,8 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(pluginInstanceManager));
+            flows: TestPluginFlows.InProcess(pluginInstanceManager),
+            lifecycleWriter: lifecycleWriter);
 
         return (service, dbContext, instanceId, workloadInstanceId);
     }
@@ -673,6 +787,23 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             _ => faulting() ? throw new InvalidOperationException("database hiccup") : Task.CompletedTask);
         return modelGate;
     }
+
+    private IInstanceRemovalHandler RunningPlugin(Guid instanceId, Func<Task> release)
+    {
+        var plugin = Substitute.For<IReevePlugin, IInstanceRemovalHandler>();
+        var handler = (IInstanceRemovalHandler)plugin;
+        handler.OnInstanceRemovingAsync(default).ReturnsForAnyArgs(_ => release());
+        pluginInstanceManager.GetPlugin(instanceId).Returns(plugin);
+        return handler;
+    }
+
+    private int Stops() =>
+        pluginInstanceManager.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IPluginInstanceManager.StopInstanceAsync));
+
+    private IEnumerable<string> RemovalOutcomes() =>
+        auditWriter.ReceivedCalls().SelectMany(call => call.GetArguments()).OfType<Reeve.Application.Auditing.AuditEntry>()
+            .Where(entry => entry.Action == "plugin.removal_notice")
+            .Select(entry => System.Text.Json.JsonSerializer.Serialize(entry.Metadata));
 
     private static async Task AssertDeletingAndDisabledAsync(ReeveDbContext dbContext, Guid instanceId)
     {

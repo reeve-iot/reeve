@@ -91,6 +91,25 @@ function DeleteRetentionNotice({ instanceId }: { instanceId: string }) {
   )
 }
 
+function DeleteReleaseNotice({ instanceId }: { instanceId: string }) {
+  const { data } = useQuery({
+    queryKey: queryKeys.pluginInstanceRemovalNotice(instanceId),
+    queryFn: ({ signal }) => apiClient.plugins.removalNotice(instanceId, signal),
+    staleTime: 0,
+    retry: false,
+    throwOnError: false,
+  })
+
+  const text = data?.pluginNotRunning
+    ? 'The plugin is not running, so it cannot undo what it set up outside Reeve, such as a pairing or a sign-in. Enable it first if you want that undone.'
+    : data?.notice
+  if (!text) return null
+
+  return (
+    <Typography variant="body2" sx={{ mt: 1 }} data-testid="delete-release-notice">{text}</Typography>
+  )
+}
+
 function renderPluginTypeCard(
   pluginType: PluginTypeResponse,
   operation: PluginOperation | undefined,
@@ -334,6 +353,7 @@ function renderInstanceNotices(instance: PluginInstanceResponse, props: Instance
                   <Alert severity="error">
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>Delete {instance.displayName}?</Typography>
                     <Typography variant="body2">Devices that come only from this plugin will be deleted; a device another plugin also feeds is kept. Scenes, automations and dashboards that use a deleted device are kept and show it as removed. A device that feeds a utility meter blocks the delete until the meter is pointed at another device or deleted. This action cannot be undone.</Typography>
+                    <DeleteReleaseNotice instanceId={instance.id} />
                     <DeleteRetentionNotice instanceId={instance.id} />
                     <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                       <Button

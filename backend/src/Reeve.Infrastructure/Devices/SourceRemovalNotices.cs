@@ -45,7 +45,7 @@ internal static class SourceRemovalNotices
         }
     }
 
-    private static string? Shorten(string? text)
+    internal static string? Shorten(string? text)
     {
         var notice = text?.Trim();
         if (string.IsNullOrEmpty(notice))

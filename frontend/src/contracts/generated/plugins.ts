@@ -511,6 +511,12 @@ export const pluginInstanceConfigHostSchema = z.object({
 })
 export type PluginInstanceConfigHost = z.infer<typeof pluginInstanceConfigHostSchema>
 
+export const pluginInstanceRemovalNoticeResponseSchema = z.object({
+  notice: z.string().nullable(),
+  pluginNotRunning: z.boolean(),
+})
+export type PluginInstanceRemovalNoticeResponse = z.infer<typeof pluginInstanceRemovalNoticeResponseSchema>
+
 export const PluginSignatureStatus = { Unknown: 0, Verified: 1, Unsigned: 2, VerificationFailed: 3 } as const
 export const pluginSignatureStatusSchema = z.literal([0, 1, 2, 3])
 export type PluginSignatureStatus = z.infer<typeof pluginSignatureStatusSchema>

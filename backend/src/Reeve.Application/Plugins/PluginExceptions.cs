@@ -101,6 +101,14 @@ public sealed class PluginInstanceDeletingException(Guid instanceId)
     public Guid InstanceId { get; } = instanceId;
 }
 
+public sealed class PluginInstanceDeleteNotBegunException(Guid instanceId, Exception cause)
+    : Exception(
+        $"The delete of plugin instance '{instanceId}' failed after the plugin was told to release what it registered outside Reeve: {cause.Message} The instance is still enabled but may no longer work; delete it again, or restart it to keep it.",
+        cause)
+{
+    public Guid InstanceId { get; } = instanceId;
+}
+
 public sealed class PluginInstanceDeleteUnfinishedException(Guid instanceId, Exception cause)
     : Exception(
         $"The delete of plugin instance '{instanceId}' did not finish: {cause.Message} The instance is disabled and marked Deleting; retry the delete.",

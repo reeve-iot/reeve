@@ -1972,7 +1972,8 @@ state](#who-drives-the-supervisor) over.
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never
 casts it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`,
 `IPluginViewProvider`, `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`,
-`IDeviceSourceRemovalHandler`, `IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`,
+`IDeviceSourceRemovalHandler`, `IInstanceRemovalHandler`, `IDiscoveryProvider`, `IDeviceOnboardingProvider`,
+`IHttpEndpointPlugin`,
 `ICameraWebRtcSource`, `ICameraMediaSource`, `ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`,
 `IAdapterDataFrameIngestor` and `IPluginDrainable` from the contract names `plugin.create` reported, and answers null
 for every other interface. The alert subscribers of a pooled type do not load in the backend: they are registered as
@@ -2020,6 +2021,8 @@ members call the pool with the instance's owner:
 | `plugin.diagnostics.view` | the instance | the view descriptor, or none | `Over` of the collect timeout |
 | `plugin.source.describe-removal` | the instance id, the source id | the notice text, or none | `Over` of the describe bound |
 | `plugin.source.removed` | the instance id, removed and remaining ids, the actor | nothing | `Over` of the delivery bound |
+| `plugin.instance.describe-removal` | the instance | the notice text, or none | `Over` of the describe bound |
+| `plugin.instance.removing` | the instance | nothing | `Over` of `InstanceRemovalNotifier.DeliveryBound` (15 s) |
 
 `Over` is `PooledDeadlines.Over`: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack`, so the
 bound of the caller answers first. The collect timeout is `Plugins:Diagnostics:CollectTimeoutSeconds` (3 s by default),
@@ -2039,6 +2042,28 @@ at the describe bound, and trim and cut its answer to 500 characters. Its synchr
 `DescribeSourceRemoval` answers null. After a pool loss every one of these proxies fails with the pool-not-running
 failure without a call: a view is dropped (a 404), the diagnostics give the error marker of a throwing collector, a
 removal has no notice text and its delivery is logged as failed and never retried.
+
+### An instance is told before it is deleted
+
+A plugin that registered something outside Reeve implements `IInstanceRemovalHandler`. `DeleteInstanceAsync` calls
+`OnInstanceRemovingAsync` on the running instance before the row turns *Deleting*, because the host refuses settings,
+secrets and network access to an instance whose row is disabled. The steps are:
+
+1. For a plugin with the handler, the delete is refused if a utility meter reads from the instance's devices, so a
+   refused delete tells no plugin.
+2. The handler runs for up to 15 s. The request waits for it, and leaving the request does not cancel it.
+3. The outcome is audited as `plugin.removal_notice` with `Released`, `Failed`, `TimedOut` or `NotRunning`. The delete
+   goes on whatever the outcome.
+4. The row turns *Deleting*, and the instance is stopped, disposed and torn down.
+
+An instance that is disabled or has no running copy is not told. A repeated delete of an instance that is already
+*Deleting* does not tell it again. If the delete fails between steps 2 and 4, the instance stays enabled and the 409 says
+to delete it again or to restart it to keep it. No lock covers steps 1 to 3: two deletes of one instance at the same time
+can both call the handler, which the contract requires to be repeatable.
+
+`GET /api/plugins/instances/{id}/removal-notice` gives the delete dialog the plugin's sentence from
+`DescribeInstanceRemoval`, bounded to 2 s, or says that the plugin does not run and cannot be told. A plugin that runs
+as a native process has no counterpart.
 
 ### A pooled instance's discovery, onboarding and HTTP endpoint
 

@@ -7,6 +7,12 @@ checked against.
 
 ## [Unreleased]
 
+Added:
+
+- **A plugin is told before its instance is deleted.** It can then release what it set up outside Reeve, such as a
+  pairing or a sign-in, and the delete dialog says what that is. The delete waits up to 15 seconds for the plugin. An
+  instance that is not running cannot be told, and the dialog says so.
+
 Changed:
 
 - **Reeve SDK 1.17.1.** The host provides SDK 1.17.1, so a plugin whose manifest requires it installs.

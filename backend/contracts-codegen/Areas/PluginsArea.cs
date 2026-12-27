@@ -33,6 +33,7 @@ internal sealed class PluginsArea : ContractArea
             .Response<PluginReloadResponse>()
             .Response<PluginDiagnosticsIframeAllowlistResponse>()
             .Response<PluginUninstallResponse>()
+            .Response<PluginInstanceRemovalNoticeResponse>()
             .Response<PluginOperationDto>()
             .Response<PluginPoolResponse>()
             .Request<PluginPoolDeployRequest>()

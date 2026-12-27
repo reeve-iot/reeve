@@ -941,6 +941,39 @@ describe('PluginsPage navigation invalidation', () => {
     })
   })
 
+  it.each([
+    [{ notice: 'Also unpairs the bridge.', pluginNotRunning: false }, /^Also unpairs the bridge\.$/],
+    [{ notice: null, pluginNotRunning: true }, /not running, so it cannot undo what it set up outside Reeve/],
+  ])('delete confirm tells what the plugin releases outside Reeve: %o', async (answer, text) => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
+    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([pluginInstanceFixture])
+    vi.spyOn(apiClient.plugins, 'removalNotice').mockResolvedValue(answer)
+
+    await renderApp({ path: '/app/admin/plugins' })
+
+    await screen.findByText('My Zigbee Bridge')
+    await clickInstanceMenuItem(/^delete$/i)
+
+    expect(await screen.findByTestId('delete-release-notice')).toHaveTextContent(text)
+  })
+
+  it('delete confirm stays usable when the plugin gives no removal notice', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
+    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([pluginInstanceFixture])
+    const removalNotice = vi.spyOn(apiClient.plugins, 'removalNotice').mockRejectedValue(new Error('unavailable'))
+
+    await renderApp({ path: '/app/admin/plugins' })
+
+    await screen.findByText('My Zigbee Bridge')
+    await clickInstanceMenuItem(/^delete$/i)
+
+    await waitFor(() => {
+      expect(removalNotice).toHaveBeenCalled()
+    })
+    expect(screen.getByRole('button', { name: /confirm delete/i })).toBeEnabled()
+    expect(screen.queryByTestId('delete-release-notice')).toBeNull()
+  })
+
   describe('an instance that is enabled but not yet running', () => {
     const starting = (overrides: Partial<PluginInstanceResponse> = {}) =>
       instanceFixture({ id: idA, displayName: 'Starting Bridge', healthStatus: 'Unknown', ...overrides })

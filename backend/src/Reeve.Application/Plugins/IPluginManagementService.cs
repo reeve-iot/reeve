@@ -22,6 +22,7 @@ public interface IPluginManagementService
         CancellationToken ct,
         IReadOnlyCollection<string>? additionalSensitiveFieldNames = null,
         CapabilityCaller caller = CapabilityCaller.Actor);
+    Task<PluginInstanceRemovalNoticeResponse> GetInstanceRemovalNoticeAsync(Guid actorUserId, Guid instanceId, CancellationToken ct);
     Task DeleteInstanceAsync(Guid actorUserId, Guid instanceId, CancellationToken ct, CapabilityCaller caller = CapabilityCaller.Actor);
 
     Task<PluginUninstallResponse> UninstallTypeAsync(Guid actorUserId, string pluginTypeId, CancellationToken ct, CapabilityCaller caller = CapabilityCaller.Actor);

@@ -194,6 +194,47 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
     }
 
     [Fact]
+    public async Task Deleting_an_instance_from_the_other_replica_lets_it_read_its_settings_and_secret_and_call_a_new_host_before_it_stops()
+    {
+        await using var target = await LocalHttpTarget.StartAsync();
+        await RunRigAsync("pooled-removal", ResolvingLocallyOnRealTime, EgressProxySettings, async rig =>
+        {
+            await rig.ServeOnlyFromBAndCAsync();
+            var pool = await rig.CreatePoolAsync();
+            await PoolHostArrangement.WaitPoolListsAsync(rig.B, pool, rig.B, rig.C);
+            await rig.InstallWithEgressAsync();
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var instanceId = await rig.CreateInstanceAsync(enabled: false);
+            var config = new Dictionary<string, string>
+            {
+                ["probe"] = rig.Probe.Path,
+                ["mode"] = "ok",
+                ["token"] = "kept-secret",
+                ["http"] = target.UrlAt("example.org"),
+                ["instance-notice"] = "Also signs out at example.org.",
+                ["instance-removing"] = "release",
+                ["removal-instance"] = instanceId.ToString(),
+            };
+            using var update = await rig.B.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}", new UpdatePluginInstanceRequest("Pool fixture instance", true, config));
+            update.StatusCode.Should().Be(HttpStatusCode.OK, await update.Content.ReadAsStringAsync());
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
+            var (_, other) = StarterOf(rig);
+
+            var notice = await other.Client.GetFromJsonAsync<PluginInstanceRemovalNoticeResponse>($"/api/plugins/instances/{instanceId}/removal-notice");
+            using var delete = await rig.DeleteInstanceAsync(other, instanceId);
+
+            notice.Should().Be(new PluginInstanceRemovalNoticeResponse("Also signs out at example.org.", PluginNotRunning: false));
+            delete.StatusCode.Should().Be(HttpStatusCode.NoContent, await delete.Content.ReadAsStringAsync());
+            await rig.Probe.WaitForLineAsync("disposed");
+            rig.Probe.Lines().SkipWhile(line => line != "instance-removing").Where(line => line != "health").Should().Equal(
+                "instance-removing", "stored-mode:ok", "stored-token:kept-secret", "fetch 200", "instance-released",
+                "drain-capture", "stopping", "stopped", "disposed");
+        });
+    }
+
+    [Fact]
     public async Task An_upload_in_progress_when_its_replica_is_killed_ends_with_an_error_and_leaves_nothing_stored_while_the_instance_runs_on()
     {
         await RunRigAsync("pooled-kill-upload", async rig =>
