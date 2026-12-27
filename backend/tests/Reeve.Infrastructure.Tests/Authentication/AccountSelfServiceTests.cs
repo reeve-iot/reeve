@@ -106,7 +106,7 @@ public sealed class AccountSelfServiceTests : IAsyncDisposable
             new InMemoryOidcHandoffStore(clock),
             Options.Create(new BabyMonitorOptions()),
             ManagedFeatureSet.None,
-            capabilities);
+            capabilities, SignInAudits.Recorded);
     }
 
     private static async Task RefusedAsync(Func<Task> act) =>

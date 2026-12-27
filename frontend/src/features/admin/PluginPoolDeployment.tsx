@@ -19,7 +19,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
-import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
@@ -418,6 +418,33 @@ function stopMessage(pool: PluginPoolResponse): string {
     : `Stop the pool ${pool.name}? These plugins stop with it, and their devices do not answer until you start the pool again: ${plugins.join(', ')}.`
 }
 
+function PoolStartStopButton({
+  poolName,
+  running,
+  busy,
+  onClick,
+}: {
+  poolName: string
+  running: boolean
+  busy: boolean
+  onClick: () => void
+}) {
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const action = running ? 'Stop' : 'Start'
+  return (
+    <Button
+      size="small"
+      variant="outlined"
+      onClick={onClick}
+      disabled={!pluginInstallOn || busy}
+      title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+      aria-label={`${action} ${poolName}`}
+    >
+      {action}
+    </Button>
+  )
+}
+
 export function PoolApplicationSection({
   pool,
   application,
@@ -430,6 +457,7 @@ export function PoolApplicationSection({
   const invalidate = useInvalidatePools()
   const [showSettings, setShowSettings] = useState(false)
   const [confirmingStop, setConfirmingStop] = useState(false)
+  const operationsOn = useIsCapabilityOn('workloadOperations')
   const labels = poolLabels(pool.id)
   const manifestJson = useMemo(() => manifestJsonOf(application?.deploymentJson), [application?.deploymentJson])
 
@@ -474,15 +502,12 @@ export function PoolApplicationSection({
         <Typography variant="body2" color="textSecondary">
           {application.version ? `Version ${application.version}` : 'Reeve has no record of the version it runs.'}
         </Typography>
-        <Button
-          size="small"
-          variant="outlined"
+        <PoolStartStopButton
+          poolName={pool.name}
+          running={application.enabled}
+          busy={enabledMutation.isPending || updating}
           onClick={() => (application.enabled ? setConfirmingStop(true) : enabledMutation.mutate(application))}
-          disabled={enabledMutation.isPending || updating}
-          aria-label={`${application.enabled ? 'Stop' : 'Start'} ${pool.name}`}
-        >
-          {application.enabled ? 'Stop' : 'Start'}
-        </Button>
+        />
         {workload ? (
           <Button
             size="small"
@@ -511,6 +536,7 @@ export function PoolApplicationSection({
       {showSettings && workload ? (
         <>
           <Divider />
+          {operationsOn ? null : <CapabilitySwitchedOffNotice />}
           <ApplicationWorkloadSettings
             workload={workload}
             manifestJson={manifestJson}
@@ -625,6 +651,7 @@ function PoolsUpdateDialog({
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const privilegedBlocked = preview.pools.some((pool) => pool.requiresPrivilegedInstall) && !privilegedInstallOn
   const updatable = preview.pools.every(poolUpdatable)
 
@@ -674,7 +701,9 @@ function PoolsUpdateDialog({
               </Typography>
               <CapabilitySwitchedOffNotice />
             </Stack>
-          ) : null}
+          ) : pluginInstallOn ? null : (
+            <CapabilitySwitchedOffNotice />
+          )}
           {updateMutation.error ? (
             <Alert severity="error" role="alert" data-testid="pools-update-error">
               {errorMessage(updateMutation.error, 'The pools could not be updated.')}
@@ -689,7 +718,8 @@ function PoolsUpdateDialog({
         <Button
           variant="contained"
           onClick={() => updateMutation.mutate()}
-          disabled={!canApprove || privilegedBlocked || !updatable || updateMutation.isPending}
+          disabled={!pluginInstallOn || !canApprove || privilegedBlocked || !updatable || updateMutation.isPending}
+          title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           data-testid="pools-update"
         >
           {updateMutation.isPending ? 'Updating…' : 'Update the pools'}

@@ -61,10 +61,21 @@ public sealed class WorkloadRetainedVolumesControllerTests
     }
 
     [Fact]
-    public async Task Reattach_stays_open_while_workload_operations_is_switched_off()
+    public async Task Marking_a_volume_handled_is_refused_before_the_service_is_called_while_workload_operations_is_switched_off()
     {
         capabilities = Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(
             Reeve.Application.Configuration.CapabilitySwitches.WorkloadOperations);
+
+        var act = () => CreateController().Reattach(Guid.NewGuid(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<Reeve.Application.Configuration.CapabilitySwitchedOffException>())
+            .Which.Capability.Should().Be("workload-operations");
+        await retainedVolumeService.DidNotReceiveWithAnyArgs().TryMarkReattachedAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task Marking_a_volume_handled_reaches_the_service_while_workload_operations_is_on()
+    {
         var id = Guid.NewGuid();
         retainedVolumeService.TryMarkReattachedAsync(id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(true);
 

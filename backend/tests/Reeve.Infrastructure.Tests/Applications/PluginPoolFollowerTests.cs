@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Reeve.Application.Configuration;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Applications;
@@ -42,7 +43,8 @@ public sealed class PluginPoolFollowerTests
             Arg.Is<IReadOnlyDictionary<Guid, string>>(fingerprints => fingerprints.Count == 2
                 && fingerprints[GarageId] == $"fingerprint-{GarageId}"
                 && fingerprints[AtticId] == $"fingerprint-{AtticId}"),
-            Arg.Any<CancellationToken>());
+            Arg.Any<CancellationToken>(),
+            CapabilityCaller.System);
     }
 
     [Fact]

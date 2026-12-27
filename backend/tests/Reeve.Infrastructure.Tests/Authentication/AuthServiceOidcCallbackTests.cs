@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -49,7 +50,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
 
     private static OidcConfig ConfigWith(OidcProviderConfig provider) => new(true, false, [provider]);
 
-    private AuthService Service()
+    private AuthService Service(bool logSensitiveData = true)
     {
         var jwt = new JwtOptions { Issuer = "Reeve.Tests", Audience = "Reeve.Tests.Clients", SigningKey = "test-signing-key-change-before-production-1234567890" };
         var settings = Substitute.For<IOidcSettingsReader>();
@@ -61,7 +62,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
             new LoginAttemptGate(clock,
                 Options.Create(new LoginLockoutOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<LoginAttemptGate>.Instance), backchannel, TestDomainMetrics.Create(),
             totp, Substitute.For<IWebAuthnService>(), backupCodes, authorizationService: null!,
-            handoffs, Options.Create(new BabyMonitorOptions()), ManagedFeatureSet.None, DeploymentCapabilities.All);
+            handoffs, Options.Create(new BabyMonitorOptions()), ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.With(logSensitiveData));
     }
 
     private void IdpAnswers(string subject, string? email, bool emailVerified, string? userName = "idp-user")
@@ -88,6 +89,60 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
             db.LocalCredentials.Add(new LocalCredential(user.Id, "hash", false, false, clock.UtcNow, null));
         await db.SaveChangesAsync();
         return user;
+    }
+
+    private string? MetadataOf(string eventType, Guid userId) =>
+        db.AuditEntries.Should().ContainSingle(entry => entry.EventType == eventType && entry.UserId == userId).Which.MetadataJson;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_linked_identity_is_recorded_with_its_subject_only_when_sign_in_data_is_logged(bool logged)
+    {
+        config = ConfigWith(Provider(trustEmail: true));
+        var existing = await SeedUserAsync("alice", "alice@example.com", withPassword: true);
+        IdpAnswers("subject-linked", "alice@example.com", emailVerified: true);
+
+        await CallbackAsync(Service(logged));
+
+        var subject = logged ? ",\"Subject\":\"subject-linked\"" : "";
+        MetadataOf("auth.oidc.user_linked", existing.Id).Should().Be("{\"provider\":\"Authentik\"" + subject + "}");
+        MetadataOf("auth.oidc.login", existing.Id).Should().Be("{\"provider\":\"Authentik\",\"Issuer\":\"" + Issuer + "\"" + subject + "}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_provisioned_identity_is_recorded_with_its_subject_only_when_sign_in_data_is_logged(bool logged)
+    {
+        config = ConfigWith(Provider(autoProvision: true));
+        IdpAnswers("subject-new", "fresh@example.com", emailVerified: true);
+
+        await CallbackAsync(Service(logged));
+
+        var created = await db.Users.SingleAsync();
+        MetadataOf("auth.oidc.user_created", created.Id).Should()
+            .Be("{\"provider\":\"Authentik\"" + (logged ? ",\"Subject\":\"subject-new\"" : "") + "}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_refused_link_is_recorded_with_its_subject_and_email_only_when_sign_in_data_is_logged(bool logged)
+    {
+        var existing = await SeedUserAsync("alice", "alice@example.com", withPassword: true);
+        IdpAnswers("subject-refused", "alice@example.com", emailVerified: true);
+
+        var act = () => CallbackAsync(Service(logged));
+
+        await act.Should().ThrowAsync<InvalidOidcCallbackException>();
+        var metadata = MetadataOf("auth.oidc.link_refused", existing.Id);
+        metadata.Should().Contain("local_credential_email_not_trusted").And.Contain(Issuer);
+        using var parsed = JsonDocument.Parse(metadata!);
+        parsed.RootElement.TryGetProperty("Subject", out _).Should().Be(logged);
+        parsed.RootElement.TryGetProperty("Email", out _).Should().Be(logged);
+        metadata!.Contains("subject-refused", StringComparison.Ordinal).Should().Be(logged);
+        metadata.Contains("alice@example.com", StringComparison.Ordinal).Should().Be(logged);
     }
 
     [Fact]

@@ -30,6 +30,8 @@ public static class CapabilitySwitches
     public static CapabilitySwitch SecretReveal { get; } = new(nameof(SecretReveal), "secret-reveal");
 
     public static CapabilitySwitch DiagnosticLogs { get; } = new(nameof(DiagnosticLogs), "diagnostic-logs");
+
+    public static CapabilitySwitch MatterPairing { get; } = new(nameof(MatterPairing), "matter-pairing");
 }
 
 public enum CapabilityCaller

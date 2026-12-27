@@ -124,7 +124,7 @@ public sealed class OidcStepUpStateTests
                 authorizationService: null!,
                 oidcHandoffStore: null!,
                 babyMonitorOptionsAccessor: Options.Create(new BabyMonitorOptions()),
-                managedFeatures: Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All);
+                managedFeatures: Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded);
 
             return new AuthServiceFixture(authService, clock);
         }

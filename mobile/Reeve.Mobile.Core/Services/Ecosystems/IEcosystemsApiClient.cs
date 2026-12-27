@@ -24,6 +24,8 @@ public enum EcosystemsFailureReason
     Unreachable,
 
     OutcomeUnknown,
+
+    SwitchedOff,
 }
 
 public sealed record EcosystemsCommissioningResult

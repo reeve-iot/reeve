@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
@@ -183,6 +183,26 @@ describe('PluginMarketplaceDetailPage workload consent renewal', () => {
       else expect(confirm).toBeEnabled()
     },
   )
+
+  it('withholds the consent with the reason while pluginInstall is off', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+    vi.spyOn(apiClient.workloads.consentRenewal, 'get').mockResolvedValue({ ...uncovered, requiresPrivilegedInstall: false })
+
+    await renderApp({
+      path,
+      user: buildUser(['integrations.view', 'integrations.manage', 'workloads.approve'], ['Administrator'], {
+        matterBridge: true,
+        managedFeatures: [],
+        pluginInstall: false,
+      }),
+    })
+
+    await userEvent.click(await screen.findByTestId('workload-consent-renewal-review'))
+    const confirm = await screen.findByTestId('workload-consent-renewal-confirm')
+    expect(confirm).toBeDisabled()
+    expect(confirm).toHaveAttribute('title', 'Switched off by the deployment')
+    expect(within(screen.getByRole('dialog')).getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
+  })
 
   it('reads the requirements again when the server refuses the reviewed consent', async () => {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())

@@ -81,7 +81,8 @@ public interface IWorkloadApplicationService
     Task<PluginPoolsUpdatePreviewResponse?> PreviewPluginPoolsUpdateAsync(CancellationToken cancellationToken);
 
     Task<Guid?> UpdatePluginPoolsAsync(
-        Guid actorUserId, IReadOnlyDictionary<Guid, string> fingerprints, CancellationToken cancellationToken);
+        Guid actorUserId, IReadOnlyDictionary<Guid, string> fingerprints, CancellationToken cancellationToken,
+        CapabilityCaller caller = CapabilityCaller.Actor);
 }
 
 public sealed partial class WorkloadApplicationService(
@@ -193,6 +194,7 @@ public sealed partial class WorkloadApplicationService(
     public Task<ApplicationDto> DeployAsync(
         Guid actorUserId, string typeId, ApplicationDeployRequest request, CancellationToken cancellationToken)
     {
+        capabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Deploying an application is refused.");
         var type = RequireType(typeId);
         if (string.Equals(type.TypeId, PluginPoolApplication.TypeId, StringComparison.Ordinal))
         {
@@ -362,6 +364,7 @@ public sealed partial class WorkloadApplicationService(
     public async Task<ApplicationDto> UpdateAsync(
         Guid actorUserId, Guid id, ApplicationUpdateRequest request, CancellationToken cancellationToken)
     {
+        capabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Updating an application is refused.");
         ArgumentNullException.ThrowIfNull(request);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
@@ -540,8 +543,10 @@ public sealed partial class WorkloadApplicationService(
     }
 
     public async Task<Guid?> UpdatePluginPoolsAsync(
-        Guid actorUserId, IReadOnlyDictionary<Guid, string> fingerprints, CancellationToken cancellationToken)
+        Guid actorUserId, IReadOnlyDictionary<Guid, string> fingerprints, CancellationToken cancellationToken,
+        CapabilityCaller caller = CapabilityCaller.Actor)
     {
+        capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Updating the plugin pools is refused.");
         ArgumentNullException.ThrowIfNull(fingerprints);
         await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken)
             .ConfigureAwait(false);
@@ -832,6 +837,10 @@ public sealed partial class WorkloadApplicationService(
         Guid actorUserId, Guid id, bool enabled, CancellationToken cancellationToken)
     {
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
+        capabilities.Ensure(
+            ApplicationSwitch.Of(application.TypeId),
+            CapabilityCaller.Actor,
+            enabled ? "Starting an application is refused." : "Stopping an application is refused.");
         await RefuseWhileUpdatingAsync(id, enabled ? "started" : "stopped", cancellationToken).ConfigureAwait(false);
         if (application.IsEnabled != enabled)
         {
@@ -851,6 +860,7 @@ public sealed partial class WorkloadApplicationService(
 
     public async Task RemoveAsync(Guid actorUserId, Guid id, bool purgeData, CancellationToken cancellationToken)
     {
+        capabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Removing an application is refused.");
         var application = await FindAsync(id, tracked: true, cancellationToken).ConfigureAwait(false);
         if (string.Equals(application.TypeId, PluginPoolApplication.TypeId, StringComparison.Ordinal))
         {

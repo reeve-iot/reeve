@@ -171,7 +171,7 @@ describe('RetainedDataPanel', () => {
 })
 
 describe('RetainedDataPanel with workload operations switched off', () => {
-  it('keeps the volumes and disables Purge with the notice', async () => {
+  it('keeps the volumes and disables Purge and Dismiss with the notice', async () => {
     respondList([OLD_VOLUME])
     useAuthStore.setState({
       status: 'authenticated',
@@ -183,6 +183,7 @@ describe('RetainedDataPanel with workload operations switched off', () => {
 
       const row = await screen.findByTestId(`retained-row-${OLD_VOLUME.id}`)
       expect(within(row).getByRole('button', { name: 'Purge' })).toBeDisabled()
+      expect(within(row).getByRole('button', { name: 'Dismiss' })).toBeDisabled()
       expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
     } finally {
       useAuthStore.setState({ status: 'unknown', user: null })

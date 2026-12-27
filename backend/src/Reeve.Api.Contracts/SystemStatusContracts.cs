@@ -36,7 +36,7 @@ public sealed record SystemCapabilities
     /// <summary>False means the C# script block is not registered on this replica.</summary>
     public bool CSharpScripting { get; init; } = true;
 
-    /// <summary>False means a user cannot install, update or uninstall a plugin type, nor create, delete or enable an instance, change type permissions, auto-update choices or workload update decisions.</summary>
+    /// <summary>False means a user cannot install, update or uninstall a plugin type, nor create, delete or enable an instance, change type permissions, auto-update choices or workload update decisions, renew a workload consent or change a plugin pool.</summary>
     public bool PluginInstall { get; init; } = true;
 
     /// <summary>False means a user cannot consent to a workload spec that widens beyond the baseline, force-adopt a workload or run device discovery.</summary>
@@ -45,7 +45,7 @@ public sealed record SystemCapabilities
     /// <summary>False means a user cannot add, edit, remove or sync a repository that does not come from a resource index, set or clear a repository signing key, or write a repository credential.</summary>
     public bool CustomRepositories { get; init; } = true;
 
-    /// <summary>False means a user cannot change a workload's resources, volume size or parameters, relocate it, purge an orphan or retained volume, switch it to manual, set observe-only, approve secret references, rotate or revoke its tokens, or pause reconciliation.</summary>
+    /// <summary>False means a user cannot change a workload's resources, volume size or parameters, relocate it, purge an orphan or retained volume, switch it to manual, set observe-only, approve secret references, rotate or revoke its tokens, pause reconciliation, restart, redeploy, scan, pause or resume it, mark a retained volume handled, or deploy, update, start, stop or remove an application other than a plugin pool.</summary>
     public bool WorkloadOperations { get; init; } = true;
 
     /// <summary>False means a user cannot restart a replica (the Restart button of the system Cluster tab), switch the object storage backend or purge the old backend.</summary>
@@ -65,6 +65,9 @@ public sealed record SystemCapabilities
 
     /// <summary>False means a user cannot read the host log; the audit log and workload logs stay.</summary>
     public bool DiagnosticLogs { get; init; } = true;
+
+    /// <summary>False means a user cannot change the Matter bridge configuration or identity, open a commissioning window, remove a fabric or rotate the pairing code.</summary>
+    public bool MatterPairing { get; init; } = true;
 }
 
 /// <summary>A managed feature whose changed configuration was refused (no part of the change is applied and the last valid configuration stays in force), or a rule of it that is held back (<c>oidc-local-login</c>: the declared section is in force and only <c>DisableLocalLogin</c> is not applied).</summary>
