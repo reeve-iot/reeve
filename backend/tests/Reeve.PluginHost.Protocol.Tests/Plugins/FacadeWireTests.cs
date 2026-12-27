@@ -75,6 +75,7 @@ public sealed class FacadeWireTests
                 Plate = "AB12CDE",
                 PlateScore = 0.75,
                 SoundClass = "bark",
+                Steps = -3,
             },
             At);
         var push = new PushDeviceInfo { Id = DeviceId, Platform = "android", Token = "token" };

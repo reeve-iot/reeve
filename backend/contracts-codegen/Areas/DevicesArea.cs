@@ -106,6 +106,8 @@ internal sealed class DevicesArea : ContractArea
             .Member<TypedDeviceDetailResponse>(nameof(TypedDeviceDetailResponse.FreshnessTtlSecondsOverride)).Optional(MayBeAbsent)
             .Member<TypedDeviceDetailResponse>(nameof(TypedDeviceDetailResponse.FreshnessTtlSecondsEffective)).Optional(MayBeAbsent)
             .Member<DeviceLastEventResponse>(nameof(DeviceLastEventResponse.ButtonIndex)).Default(null, MayBeAbsent)
+            .Member<DeviceLastEventResponse>(nameof(DeviceLastEventResponse.EventType)).Optional(MayBeAbsent)
+            .Member<DeviceLastEventResponse>(nameof(DeviceLastEventResponse.Steps)).Optional(MayBeAbsent)
             .Member<BasicTilePreferencesDto>(nameof(BasicTilePreferencesDto.PresentsAs)).Optional(MayBeAbsent)
             .Member<CameraStreamInfoResponse>(nameof(CameraStreamInfoResponse.Socket)).Optional(MayBeAbsent)
             .Member<CameraStreamInfoResponse>(nameof(CameraStreamInfoResponse.WebRtc)).Optional(MayBeAbsent);
@@ -136,7 +138,7 @@ internal sealed class DevicesArea : ContractArea
         foreach (var member in new[]
                  {
                      "ButtonIndex", "ClickCount", "SceneId", "Raw", "ObjectClass", "Zone", "Confidence", "ChimeSound", "EventId",
-                     "Plate", "PlateScore", "SoundClass",
+                     "Plate", "PlateScore", "SoundClass", "Steps",
                  })
         {
             area.Member<DeviceEventPayload>(member).Optional(MayBeAbsent)

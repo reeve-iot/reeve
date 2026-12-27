@@ -15,6 +15,7 @@ import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { getCategoryIcon } from '../deviceCategory'
 import { useDeviceCommandTarget } from '../commandTarget'
+import { DIAL_ROTATED, declaredChannelLabel, signedSteps } from '../dial'
 import {
   buildCapabilityModel,
   getCanonicalChannels,
@@ -47,14 +48,25 @@ function storedRowToEvent(row: DeviceEventLogResponse): DeviceEventOccurredEvent
     deviceId: row.deviceId,
     eventType: row.eventType,
     occurredAtUtc: row.occurredAtUtc,
-    payload: { buttonIndex: row.buttonIndex, clickCount: row.clickCount, sceneId: row.sceneId, raw: row.raw },
+    payload: {
+      buttonIndex: row.buttonIndex,
+      clickCount: row.clickCount,
+      sceneId: row.sceneId,
+      raw: row.raw,
+      steps: row.steps,
+    },
   }
 }
 
 function lastEventSeed(device: TypedSceneControllerDevice): DeviceEventOccurredEvent[] {
   const last = device.lastEvent
   if (!last?.occurredAtUtc) return []
-  return [{ deviceId: device.id, eventType: EventTypeTokens.Raw, occurredAtUtc: last.occurredAtUtc, payload: { buttonIndex: last.buttonIndex } }]
+  return [{
+    deviceId: device.id,
+    eventType: last.eventType === DIAL_ROTATED ? DIAL_ROTATED : EventTypeTokens.Raw,
+    occurredAtUtc: last.occurredAtUtc,
+    payload: { buttonIndex: last.buttonIndex, steps: last.steps },
+  }]
 }
 
 const occurredMs = (event: DeviceEventOccurredEvent) => new Date(event.occurredAtUtc).getTime()
@@ -75,6 +87,7 @@ function neutralActivityLabel(payload: DeviceEventPayload, includeButton: boolea
 }
 
 function formatEventType(
+  device: TypedSceneControllerDevice,
   event: DeviceEventOccurredEvent,
   includeButton = true,
   showExtraInfo = true,
@@ -82,6 +95,11 @@ function formatEventType(
   const { payload } = event
   const btn = includeButton && payload.buttonIndex != null ? ` (button ${payload.buttonIndex + 1})` : ''
   switch (event.eventType) {
+    case DIAL_ROTATED: {
+      const rotation = payload.steps != null ? `Rotated ${signedSteps(payload.steps)}` : 'Rotated'
+      if (!includeButton || payload.buttonIndex == null) return rotation
+      return `${declaredChannelLabel(device, payload.buttonIndex) ?? `Dial ${payload.buttonIndex + 1}`} · ${rotation}`
+    }
     case EventTypeTokens.ButtonSingleClick:
       return `Single click${btn}`
     case EventTypeTokens.ButtonDoubleClick:
@@ -170,6 +188,11 @@ export function SceneControllerDeviceControl({
   const batteryLow = toggleValue(batteryLowEntry) ?? false
   const showBattery = batteryLevelEntry !== undefined
 
+  const lastUsedDial = numberValue(getCapability(model, 'scenecontroller.lastUsedDial'))
+  const lastUsedDialChip = lastUsedDial != null && (
+    <Chip label={`Last used dial: ${lastUsedDial}`} size="small" variant="outlined" />
+  )
+
   const buttonsEntry = getCapability(model, 'scenecontroller.channels')
   const buttons = getCanonicalChannels(buttonsEntry, null)
 
@@ -208,18 +231,20 @@ export function SceneControllerDeviceControl({
           {getCategoryIcon('SceneController', { fontSize: 'small' })}
         </Box>
         <Typography variant="caption" color="textSecondary">
-          {latestEvent ? formatEventType(latestEvent, true, showExtraInfo) : noEventLabel}
+          {latestEvent ? formatEventType(device, latestEvent, true, showExtraInfo) : noEventLabel}
         </Typography>
         {hasBatteryChip && batteryChips}
+        {lastUsedDialChip}
       </Box>
     )
   }
 
   return (
     <Stack spacing={2}>
-      {hasBatteryChip && (
+      {(hasBatteryChip || lastUsedDial != null) && (
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
           {batteryChips}
+          {lastUsedDialChip}
         </Stack>
       )}
 
@@ -270,7 +295,7 @@ export function SceneControllerDeviceControl({
                         {button.label || `Button ${button.index + 1}`}
                       </Typography>
                       <Typography variant="caption" color="textSecondary">
-                        {evt ? formatEventType(evt, false, showExtraInfo) : noEventLabel}
+                        {evt ? formatEventType(device, evt, false, showExtraInfo) : noEventLabel}
                       </Typography>
                     </Box>
                   </Box>
@@ -311,7 +336,7 @@ export function SceneControllerDeviceControl({
             {latestEvent ? (
               <>
                 <Chip
-                  label={formatEventType(latestEvent, true, showExtraInfo)}
+                  label={formatEventType(device, latestEvent, true, showExtraInfo)}
                   color="primary"
                   variant="filled"
                   sx={{ fontWeight: 700, mt: 0.5 }}

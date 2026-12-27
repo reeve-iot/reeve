@@ -55,7 +55,7 @@ public record TypedDeviceSummaryResponse(
 }
 
 /// <summary>When a button or scene device was last pressed and which button, when the producer named one.</summary>
-public sealed record DeviceLastEventResponse(DateTimeOffset OccurredAtUtc, int? ButtonIndex);
+public sealed record DeviceLastEventResponse(DateTimeOffset OccurredAtUtc, int? ButtonIndex, string? EventType = null, int? Steps = null);
 
 public record TypedDeviceDetailResponse(
     Guid Id,

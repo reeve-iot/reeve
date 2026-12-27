@@ -1,5 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CapabilityKind } from '../../../contracts/capabilityAvailability'
 import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/http'
 import { render } from '../../../test/render'
@@ -93,6 +94,48 @@ describe('DeviceEventHistorySection', () => {
     expect(await screen.findByText('person')).toBeInTheDocument()
     expect(await screen.findByText(/^Recent events \(1\)/)).toBeInTheDocument()
     expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('adds a live rotation with its channel label and steps without reading the history again', async () => {
+    const list = vi.spyOn(apiClient.events, 'list').mockResolvedValue([event({ objectClass: 'person' })])
+
+    render(
+      <DeviceEventHistorySection
+        deviceId={DEVICE_ID}
+        device={{
+          availabilityDescriptor: {
+            deviceType: 'SceneController',
+            capabilities: [{
+              key: 'scenecontroller.channels',
+              kind: CapabilityKind.Channel,
+              controllable: false,
+              label: 'Buttons',
+              channels: [{ number: 2, sourceId: null, label: 'Kitchen dial', controllable: false }],
+            }],
+          },
+        }}
+      />,
+    )
+    expect(await screen.findByText('person')).toBeInTheDocument()
+
+    for (const steps of [3, -1]) {
+      act(() => {
+        window.dispatchEvent(new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
+          detail: {
+            deviceId: DEVICE_ID,
+            eventType: 'dial.rotated',
+            payload: { buttonIndex: 2, steps },
+            occurredAtUtc: new Date().toISOString(),
+          },
+        }))
+      })
+    }
+
+    expect(await screen.findByText(/^Recent events \(3\)/)).toBeInTheDocument()
+    expect(screen.getAllByText('Kitchen dial')).toHaveLength(2)
+    expect(screen.getByText('+3')).toBeInTheDocument()
+    expect(screen.getByText('-1')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(1)
   })
 
   it('ignores an event pushed for a different device', async () => {

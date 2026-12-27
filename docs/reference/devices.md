@@ -23,7 +23,7 @@ Access is inherited. A source is visible exactly when its logical device is. The
 
 `PUT api/logical-devices/{id}/average-temperature-exclusion` with `{ "exclude": true|false }` keeps a device out of the room and home average temperature, or puts it back. It needs `devices.manage`. A body without `exclude` is a `400`. `exclude: true` is also a `400` for a device none of whose sources declares a Number capability ending in `.temperature` or `.currentTemperature`; `exclude: false` is always accepted. The flag starts true for a `WaterHeater` (its reading is the tank) and false for every other type, and is returned as `excludeFromAverageTemperature`, omitted when false.
 
-The typed device summary carries `lastEvent` (time and button) for scene controllers, taken from the last 90 days.
+The typed device summary carries `lastEvent` (time, button, event type and, for a dial rotation, steps) for scene controllers, taken from the last 90 days.
 
 ## Canonical vocabulary
 
@@ -113,7 +113,11 @@ An unmapped vendor property is neither promoted into the typed model nor dropped
 
 ### Momentary events
 
-Button presses and scene-controller activations carry no persisted state. They flow on the event channel readable from `GET /api/events`, limited to the caller's accessible devices. Declared channels, including a scene controller's buttons, come from the descriptor.
+Button presses, dial rotations and scene-controller activations carry no persisted state. A dial is a channel of a scene
+controller. `dial.rotated` names it by its button index and carries `steps`, positive for clockwise. The read-only
+`scenecontroller.lastUsedDial` is the one value a remote does keep: the position of the dial last turned or pressed,
+counted from 1 among the dials in the order of the channel list. It works in triggers, conditions and history like any
+number. The events flow on the event channel readable from `GET /api/events`, limited to the caller's accessible devices. Declared channels, including a scene controller's buttons and dials, come from the descriptor.
 
 ## Per-source surface
 

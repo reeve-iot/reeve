@@ -246,6 +246,7 @@ export const deviceEventLogResponseSchema = z.object({
   plate: z.string().nullable().optional(),
   plateScore: z.number().nullable().optional(),
   soundClass: z.string().nullable().optional(),
+  steps: z.number().int().nullable().optional(),
 })
 export type DeviceEventLogResponse = z.infer<typeof deviceEventLogResponseSchema>
 
@@ -262,6 +263,7 @@ export const deviceEventPayloadSchema = z.object({
   plate: z.string().nullable().optional(),
   plateScore: z.number().nullable().optional(),
   soundClass: z.string().nullable().optional(),
+  steps: z.number().int().nullable().optional(),
 })
 export type DeviceEventPayload = z.infer<typeof deviceEventPayloadSchema>
 
@@ -307,6 +309,8 @@ export type DeviceHistoryResponse = z.infer<typeof deviceHistoryResponseSchema>
 export const deviceLastEventResponseSchema = z.object({
   occurredAtUtc: z.iso.datetime({ offset: true }),
   buttonIndex: z.number().int().nullable().default(null),
+  eventType: z.string().nullable().optional(),
+  steps: z.number().int().nullable().optional(),
 })
 export type DeviceLastEventResponse = z.infer<typeof deviceLastEventResponseSchema>
 

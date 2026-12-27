@@ -165,7 +165,7 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
 `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `SceneController`, `MediaPlayer`, `AlarmControlPanel`,
 `Unknown`, `Camera`, `Chime`, `Appliance`, `AirPurifier`, `EvCharger`, in ordinal order.
 
-- `SceneController` is stateless. `Unknown` is the absence of a classification.
+- `SceneController` is stateless except for `lastUsedDial`, the dial last turned or pressed. `Unknown` is the absence of a classification.
 - Smoke and carbon monoxide share one record.
 - A `Chime` plays a sound once and keeps no on/off state. `chime.command` is a write-only command with the single token
   `play`, so it has no state to restore and a scene never captures it; `chime.sound` and `chime.enabled` are settings.
@@ -444,10 +444,11 @@ written as telemetry.
 
 ## Momentary events
 
-Button presses and scene-controller activations carry no persisted state. They flow on a dedicated device-event channel and
-are readable from a read-only history endpoint scoped to the caller's accessible devices. A scene-controller button is a
-channel that exists only so each physical button is addressable and nameable. It has no value, so do not look for it in
-canonical state. A picker that offers only channels with canonical state is right for commands and wrong for a naming
+Button presses, dial rotations and scene-controller activations carry no persisted state. They flow on a dedicated
+device-event channel and are readable from a read-only history endpoint scoped to the caller's accessible devices. A
+scene-controller button or dial is a channel that exists only so each physical control is addressable and nameable. It
+has no value, so do not look for it in canonical state. The exception on a scene controller is the device-level
+`scenecontroller.lastUsedDial`, which is state. A picker that offers only channels with canonical state is right for commands and wrong for a naming
 panel, which must reach every declared channel.
 
 A device event goes to its viewers in one call. A replica that has not loaded the access rules yet sends nothing. A removed device has no access

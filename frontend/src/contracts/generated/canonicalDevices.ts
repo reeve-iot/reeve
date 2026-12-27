@@ -540,6 +540,7 @@ export const sceneControllerDeviceSchema = z.object({
   batteryLevel: z.number().nullable().optional(),
   batteryLow: z.boolean().nullable().optional(),
   buttons: z.array(buttonChannelSchema).nullable().optional(),
+  lastUsedDial: z.number().nullable().optional(),
   unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
 }).passthrough()
 export type SceneControllerDevice = z.infer<typeof sceneControllerDeviceSchema>
@@ -927,6 +928,7 @@ export const canonicalCapabilityCatalog = {
     { key: 'scenecontroller.batteryLevel', kind: 'Number', label: 'Battery level', unit: 'percent', min: 0, max: 100, role: 'Diagnostic' },
     { key: 'scenecontroller.batteryLow', kind: 'Toggle', label: 'Battery low', role: 'Diagnostic' },
     { key: 'scenecontroller.channels', kind: 'Channel', label: 'Buttons' },
+    { key: 'scenecontroller.lastUsedDial', kind: 'Number', label: 'Last used dial', min: 1, max: 2147483647, step: 1 },
   ],
   MediaPlayer: [
     { key: 'mediaplayer.state', kind: 'Enum', label: 'State', allowedTokens: ['off', 'idle', 'playing', 'paused', 'buffering', 'standby', 'on'] },

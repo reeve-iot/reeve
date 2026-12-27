@@ -39,7 +39,8 @@ internal sealed partial class MatterBridgeButtonPressDelivery
 
     internal Task HandleDeviceEventAsync(DeviceEventSnapshot snapshot, CancellationToken ct)
     {
-        if (!pressesOpen() || snapshot.Payload.ButtonIndex is not int buttonIndex) return Task.CompletedTask;
+        if (!pressesOpen() || snapshot.EventType == DeviceEventTypeTokens.DialRotated || snapshot.Payload.ButtonIndex is not int buttonIndex)
+            return Task.CompletedTask;
         return DeliverPressAsync(snapshot.LogicalDeviceId, buttonIndex, snapshot.OccurredAtUtc,
             () => DeviceEventKey.OfPress(snapshot), Guid.Empty, ct);
     }

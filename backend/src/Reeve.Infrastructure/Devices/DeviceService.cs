@@ -1237,10 +1237,10 @@ public sealed class DeviceService(
             .Where(entry => ids.Contains(entry.LogicalDeviceId) && entry.OccurredAtUtc >= since)
             .GroupBy(entry => entry.LogicalDeviceId)
             .Select(group => group.OrderByDescending(entry => entry.OccurredAtUtc)
-                .Select(entry => new { entry.LogicalDeviceId, entry.OccurredAtUtc, entry.ButtonIndex })
+                .Select(entry => new { entry.LogicalDeviceId, entry.OccurredAtUtc, entry.ButtonIndex, entry.EventType, entry.Steps })
                 .First())
             .ToListAsync(cancellationToken);
-        return latest.ToDictionary(row => row.LogicalDeviceId, row => new DeviceLastEventResponse(row.OccurredAtUtc, row.ButtonIndex));
+        return latest.ToDictionary(row => row.LogicalDeviceId, row => new DeviceLastEventResponse(row.OccurredAtUtc, row.ButtonIndex, row.EventType, row.Steps));
     }
 
     public async Task<TypedDeviceDetailResponse> GetTypedDeviceAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken = default)

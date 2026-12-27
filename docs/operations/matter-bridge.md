@@ -265,7 +265,7 @@ cluster that Home Assistant can read and the other ecosystems ignore; see
 | AlarmControlPanel | Arm and disarm through ModeSelect, a triggered Boolean-state, PIN on the raw cluster | sensor only, not a panel | usable |
 | Vacuum | RVC run and clean modes, operational state, battery, ServiceArea rooms; `locate` rides Identify | core works; mode names depend on the controller | full |
 | Valve, WaterHeater, Humidifier | Core open/close, power, setpoint | core works, extras only in Home Assistant | full |
-| SceneController buttons | Momentary Generic Switch; a press triggers the Reeve automation | works | works |
+| SceneController buttons | Momentary Generic Switch; a press triggers the Reeve automation; dial rotation is not forwarded | works | works |
 | Reeve scenes | Momentary Generic Switch; a press activates the scene. Only scenes marked exported, and only while enabled | works | works |
 | Coordinator | Diagnostic, opt-in per device | minimal | diagnostic |
 | Camera | Matter `camera` with WebRTC with the bridge's media module enabled (`REEVE_BACKEND_URL` set), else `snapshot-camera`; state on the raw cluster | see [Cameras](#cameras) | see [Cameras](#cameras) |

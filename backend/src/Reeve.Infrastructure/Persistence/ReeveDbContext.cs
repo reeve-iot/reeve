@@ -1771,6 +1771,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.PlateScore);
 
             builder.Property(entity => entity.SoundClass).HasMaxLength(64);
+            builder.Property(entity => entity.Steps);
             builder.HasIndex(entity => new { entity.LogicalDeviceId, entity.OccurredAtUtc });
             builder.IsHypertable(entity => entity.OccurredAtUtc)
                 .WithMigrateData(true)

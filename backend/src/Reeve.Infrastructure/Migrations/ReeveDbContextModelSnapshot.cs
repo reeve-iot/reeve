@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224211423_DropDeviceModelJobLease";
+    public override string LastMigrationId => "20261227183549_AddDeviceEventSteps";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1075,6 +1075,9 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("SoundClass")
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)");
+
+                b.Property<int?>("Steps")
+                    .HasColumnType("integer");
 
                 b.Property<string>("Zone")
                     .HasMaxLength(128)

@@ -78,6 +78,22 @@ public sealed partial class MatterBridgeIntegrationHostTests
         rig.Metrics.Count("delivered").Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_dial_rotation_is_not_sent_to_the_bridge_as_a_press()
+    {
+        var rig = await PressRigAsync();
+        var rotation = OccurrencePress(rig.Id, 2, 0) with
+        {
+            EventType = DeviceEventTypeTokens.DialRotated,
+            Payload = new DeviceEventPayload(ButtonIndex: 2) { Steps = 1 },
+        };
+
+        await rig.Local(rotation);
+        await rig.Local(OccurrencePress(rig.Id, 4, 1));
+
+        rig.Buttons.Should().Equal(4);
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]

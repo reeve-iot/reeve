@@ -265,7 +265,7 @@ in the seconds between its due time and its start skips that occurrence.
 | `StateChange` | A device capability transition (`Any → Y` or `X → Y`), or a helper change. `Any → Y` compares with an **operator**: `eq` (default), `ne`, `gt`, `gte`, `lt`, `lte`. |
 | `Cron` | A schedule, evaluated in the **household time zone** (an unset or unknown zone degrades to UTC). A non-string expression is validated at save. |
 | `Sun` | Sunrise or sunset with an optional `offsetMinutes` (a whole number, negative for before), from **household coordinates**. |
-| `DeviceEvent` | A momentary device event such as a button press. |
+| `DeviceEvent` | A momentary device event such as a button press or a dial rotation. |
 | `Webhook` | An inbound HTTP request (see [Webhook triggers](#webhook-triggers)). |
 | `GeofenceEnter` / `GeofenceLeave` | A monitored geofence crossing. |
 | `CameraObjectDetected` | A camera recognised an object (`camera.objectDetected`). Optional filters: object class, zone, confidence floor, and a cluster-wide minimum interval between fires. |
@@ -345,6 +345,10 @@ camera whose plugin reports no motion at all (an RTSP-only camera) can only use 
 
 A `DeviceEvent` trigger with no event type on a camera whose plugin reports motion also fires on each motion edge. Set
 its event type, or use `CameraMotion`.
+
+A dial of a remote sends `dial.rotated` while it turns, about twice a second, so one turn fires a `DeviceEvent` trigger
+several times. `buttonIndex` names the dial and `steps` says how far it turned since the previous event, positive for
+clockwise. A trigger with no event type also fires on rotation; set its event type to leave rotation out.
 
 ### How a fire becomes a run
 

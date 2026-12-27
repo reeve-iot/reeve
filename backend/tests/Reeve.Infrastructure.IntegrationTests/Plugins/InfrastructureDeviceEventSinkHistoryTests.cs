@@ -51,6 +51,11 @@ public sealed class InfrastructureDeviceEventSinkHistoryTests
             new DeviceEventOccurredEvent(Guid.Empty, DeviceEventTypeTokens.ButtonDoubleClick,
                 new DeviceEventPayload(ButtonIndex: 1), now.AddMinutes(1)),
             cancellationToken: CancellationToken.None);
+        await sink.DeviceEventOccurredAsync(
+            "0xremote01",
+            new DeviceEventOccurredEvent(Guid.Empty, DeviceEventTypeTokens.DialRotated,
+                new DeviceEventPayload(ButtonIndex: 2) { Steps = -3 }, now.AddMinutes(2)),
+            cancellationToken: CancellationToken.None);
 
         await using var scope = provider.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -63,8 +68,10 @@ public sealed class InfrastructureDeviceEventSinkHistoryTests
 
         var events = await queryService.GetRecentEventsAsync(Guid.NewGuid(), deviceId: logicalDevice.Id);
 
-        events.Should().HaveCount(2);
+        events.Should().HaveCount(3);
+        events.Should().Contain(e => e.EventType == DeviceEventTypeTokens.DialRotated && e.ButtonIndex == 2 && e.Steps == -3);
         events.Select(e => e.EventType).Should().ContainInOrder(
+            DeviceEventTypeTokens.DialRotated,
             DeviceEventTypeTokens.ButtonDoubleClick, DeviceEventTypeTokens.SceneControllerScene);
         events.Should().Contain(e => e.EventType == DeviceEventTypeTokens.ButtonDoubleClick && e.ButtonIndex == 1);
         events.Should().Contain(e => e.EventType == DeviceEventTypeTokens.SceneControllerScene && e.SceneId == "movie");

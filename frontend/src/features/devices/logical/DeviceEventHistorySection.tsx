@@ -6,10 +6,11 @@ import Stack from '@mui/material/Stack'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
-import type { DeviceEventLogResponse } from '../../../contracts/generated/devices'
+import type { DeviceEventLogResponse, DeviceEventOccurredEvent } from '../../../contracts/generated/devices'
+import { DIAL_ROTATED, declaredChannelLabel, signedSteps, type ChannelLabelSource } from '../dial'
 import { Timestamp } from '../../../lib/Timestamp'
 import { formatTimestamp } from '../../../lib/formatDate'
 import { formatNumber } from '../../../lib/formatNumber'
@@ -18,15 +19,26 @@ const RECENT_EVENT_COUNT = 30
 
 interface Props {
   deviceId: string
+  device?: ChannelLabelSource
 }
 
-function detailChips(event: DeviceEventLogResponse): { key: string; label: string; title?: string }[] {
+function channelName(event: DeviceEventLogResponse, index: number, device: ChannelLabelSource | undefined): string {
+  return declaredChannelLabel(device, index) ?? `${event.eventType === DIAL_ROTATED ? 'dial' : 'button'} ${index + 1}`
+}
+
+function detailChips(
+  event: DeviceEventLogResponse,
+  device: ChannelLabelSource | undefined,
+): { key: string; label: string; title?: string }[] {
   const chips: { key: string; label: string; title?: string }[] = []
   if (event.objectClass) chips.push({ key: 'objectClass', label: event.objectClass })
   if (event.soundClass) chips.push({ key: 'soundClass', label: event.soundClass })
   if (event.plate) chips.push({ key: 'plate', label: event.plate })
   if (event.zone) chips.push({ key: 'zone', label: `zone: ${event.zone}` })
-  if (event.buttonIndex != null) chips.push({ key: 'buttonIndex', label: `button ${event.buttonIndex + 1}` })
+  if (event.buttonIndex != null) chips.push({ key: 'buttonIndex', label: channelName(event, event.buttonIndex, device) })
+  if (event.steps != null) {
+    chips.push({ key: 'steps', label: signedSteps(event.steps), title: 'Steps turned, positive is clockwise' })
+  }
   if (event.clickCount != null) chips.push({ key: 'clickCount', label: `${event.clickCount}×` })
   if (event.chimeSound) chips.push({ key: 'chimeSound', label: event.chimeSound })
 
@@ -41,19 +53,33 @@ function detailChips(event: DeviceEventLogResponse): { key: string; label: strin
   return chips
 }
 
-export function DeviceEventHistorySection({ deviceId }: Props) {
+export function DeviceEventHistorySection({ deviceId, device }: Props) {
   const queryClient = useQueryClient()
+  const liveRows = useRef(0)
   const eventsQuery = useQuery({
     queryKey: queryKeys.deviceEvents(deviceId, RECENT_EVENT_COUNT),
     queryFn: ({ signal }) => apiClient.events.list({ deviceId, limit: RECENT_EVENT_COUNT }, signal),
   })
 
   useEffect(() => {
-    const handler = () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.deviceEvents(deviceId, RECENT_EVENT_COUNT),
-        exact: true,
-      })
+    const handler = (raised: Event) => {
+      const { detail } = raised as CustomEvent<DeviceEventOccurredEvent>
+      const queryKey = queryKeys.deviceEvents(deviceId, RECENT_EVENT_COUNT)
+      if (detail.eventType !== DIAL_ROTATED) {
+        void queryClient.invalidateQueries({ queryKey, exact: true })
+        return
+      }
+      liveRows.current += 1
+      const row: DeviceEventLogResponse = {
+        ...detail.payload,
+        id: `live-${liveRows.current}`,
+        deviceId: detail.deviceId,
+        eventType: detail.eventType,
+        occurredAtUtc: detail.occurredAtUtc,
+      }
+      queryClient.setQueryData<DeviceEventLogResponse[]>(queryKey, (current) =>
+        current && [row, ...current].slice(0, RECENT_EVENT_COUNT),
+      )
     }
     const eventName = `reeve:deviceEvent:${deviceId}`
     window.addEventListener(eventName, handler)
@@ -84,7 +110,7 @@ export function DeviceEventHistorySection({ deviceId }: Props) {
                 {event.eventType}
               </Typography>
               <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', gap: 0.5, flexGrow: 1 }}>
-                {detailChips(event).map((chip) => (
+                {detailChips(event, device).map((chip) => (
                   <Tooltip key={chip.key} title={chip.title ?? ''} disableHoverListener={!chip.title}>
                     <Chip size="small" variant="outlined" label={chip.label} />
                   </Tooltip>

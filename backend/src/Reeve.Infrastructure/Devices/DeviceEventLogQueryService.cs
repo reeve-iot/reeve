@@ -67,6 +67,7 @@ public sealed class DeviceEventLogQueryService(
                 Plate = e.Plate,
                 PlateScore = e.PlateScore,
                 SoundClass = e.SoundClass,
+                Steps = e.Steps,
             })
             .ToListAsync(cancellationToken);
 

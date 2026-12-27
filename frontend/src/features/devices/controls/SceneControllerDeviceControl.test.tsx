@@ -192,6 +192,66 @@ describe('SceneControllerDeviceControl', () => {
     })
   })
 
+  describe('dial', () => {
+    const rotate = (steps: number) =>
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent(`reeve:deviceEvent:${mockDevice.id}`, {
+            detail: {
+              deviceId: mockDevice.id,
+              eventType: 'dial.rotated',
+              payload: { buttonIndex: 2, steps },
+              occurredAtUtc: new Date().toISOString(),
+            },
+          }),
+        )
+      })
+
+    it('says how far the dial turned under its own channel', () => {
+      render(<SceneControllerDeviceControl device={sceneDevice([channelsCap([{ index: 2, label: 'Dial 1' }])])} />)
+
+      rotate(3)
+
+      expect(screen.getByText('Dial 1')).toBeInTheDocument()
+      expect(screen.getByText('Rotated +3')).toBeInTheDocument()
+    })
+
+    it('names the dial by its channel label where no row carries it', () => {
+      render(<SceneControllerDeviceControl compact device={sceneDevice([channelsCap([{ index: 2, label: 'Dial 1' }])])} />)
+
+      rotate(-2)
+
+      expect(screen.getByText('Dial 1 · Rotated -2')).toBeInTheDocument()
+    })
+
+    it('shows a rotation carried by the last event of the device', () => {
+      render(
+        <SceneControllerDeviceControl
+          compact
+          device={{
+            ...sceneDevice([channelsCap([{ index: 2, label: 'Dial 1' }])]),
+            lastEvent: { occurredAtUtc: '2026-07-20T18:00:00Z', buttonIndex: 2, eventType: 'dial.rotated', steps: 4 },
+          }}
+        />,
+      )
+
+      expect(screen.getByText('Dial 1 · Rotated +4')).toBeInTheDocument()
+    })
+
+    it('shows the dial last used when the remote reports it', () => {
+      render(
+        <SceneControllerDeviceControl
+          device={sceneDevice(
+            [{ key: 'scenecontroller.lastUsedDial', kind: CapabilityKind.Number, controllable: false, label: 'Last used dial' }],
+            { 'scenecontroller.lastUsedDial': { kind: CapabilityKind.Number, number: 2 } },
+          )}
+        />,
+      )
+
+      expect(screen.getByText('Last used dial: 2')).toBeInTheDocument()
+    })
+  })
+
   describe('per-button tiles (scenecontroller.channels)', () => {
     it('renders channelLabels declarations without channels', () => {
       render(<SceneControllerDeviceControl device={sceneDevice([{
