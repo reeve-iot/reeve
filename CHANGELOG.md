@@ -12,6 +12,8 @@ Fixed:
 - **A replica that loses the database no longer disturbs the others.** After a replica joined or left, new plugin
   instances could fail to show as running on every replica until the cut-off one was back. The others now take it out of
   the cluster after about 30 seconds.
+- **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
+  that filled half the screen and stayed in place, so the other controls fit under it.
 
 ## [1.7.2] - 2026-12-27
 

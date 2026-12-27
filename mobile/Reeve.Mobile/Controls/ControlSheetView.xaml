@@ -3,7 +3,6 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
-    xmlns:converters="clr-namespace:Reeve.Mobile.Converters"
     xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
     xmlns:infra="clr-namespace:Reeve.Mobile.Infrastructure"
     xmlns:rows="clr-namespace:Reeve.Mobile.Core.ViewModels.Controls;assembly=Reeve.Mobile.Core"
@@ -11,14 +10,8 @@
     x:Name="Root"
     HorizontalOptions="Fill">
 
-    <ContentView.Resources>
-        <converters:VesselNumeralConverter x:Key="VesselNumeral" />
-
-    </ContentView.Resources>
-
-    <Grid RowDefinitions="Auto,*" HorizontalOptions="Fill">
-
-        <VerticalStackLayout Grid.Row="0" Padding="16,8,16,12" Spacing="12" HorizontalOptions="Fill">
+    <ScrollView HorizontalOptions="Fill">
+        <VerticalStackLayout Padding="16,8,16,16" Spacing="12" HorizontalOptions="Fill">
 
             <Label Text="‹ Back to climate"
                    IsVisible="{Binding IsFullControlsOpen}"
@@ -34,60 +27,33 @@
 
             <controls:TemperatureDialView IsVisible="{Binding ShowTemperatureDial, Source={x:Reference Root}}" />
 
-            <Border StrokeThickness="0"
-                    HeightRequest="296"
-                    IsVisible="{Binding ShowVessel, Source={x:Reference Root}}"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
-                    HorizontalOptions="Fill">
-                <Border.StrokeShape>
-                    <shapes:RoundRectangle CornerRadius="24" />
-                </Border.StrokeShape>
-
-                <Border.GestureRecognizers>
-                    <PanGestureRecognizer PanUpdated="OnVesselPan" />
-                </Border.GestureRecognizers>
-
-                <Grid HorizontalOptions="Fill" VerticalOptions="Fill">
-                    <BoxView Color="{AppThemeBinding Light={StaticResource LiveLight}, Dark={StaticResource LiveDark}}"
-                             HorizontalOptions="Fill"
-                             VerticalOptions="Fill"
-                             AnchorY="1"
-                             ScaleY="{Binding Level}" />
-
-                    <Label Text="{Binding NumeralText, Source={x:Reference Root}}"
-                           FontSize="52"
-                           CharacterSpacing="-1"
-                           HorizontalOptions="Fill"
-                           VerticalOptions="Fill"
-                           HorizontalTextAlignment="Center"
-                           VerticalTextAlignment="Center"
+            <VerticalStackLayout IsVisible="{Binding ShowSlider, Source={x:Reference Root}}"
+                                 HorizontalOptions="Fill">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <Label Grid.Column="0"
+                           Text="{Binding LevelLabel, Source={x:Reference Root}}"
+                           FontSize="15"
+                           VerticalOptions="Center"
                            TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
-                    <Label Text="{Binding NumeralText, Source={x:Reference Root}}"
-                           FontSize="52"
-                           CharacterSpacing="-1"
-                           HorizontalOptions="Fill"
-                           VerticalOptions="Fill"
-                           HorizontalTextAlignment="Center"
-                           VerticalTextAlignment="Center"
-                           Clip="{Binding NumeralClip, Source={x:Reference Root}}"
-                           TextColor="{AppThemeBinding Light={StaticResource LiveInkLight}, Dark={StaticResource LiveInkDark}}" />
-
-                    <Label Text="{Binding HintText, Source={x:Reference Root}}"
-                           FontSize="13"
-                           TranslationY="40"
-                           HorizontalOptions="Center"
-                           VerticalOptions="Center">
-                        <Label.TextColor>
-                            <MultiBinding Converter="{StaticResource VesselNumeral}" ConverterParameter="hint">
-                                <Binding Path="Level" />
-                                <Binding Path="NumeralBaseline" Source="{x:Reference Root}" />
-                            </MultiBinding>
-                        </Label.TextColor>
-                    </Label>
+                    <Label Grid.Column="1"
+                           Text="{Binding LevelText, Source={x:Reference Root}}"
+                           FontSize="20"
+                           FontAttributes="Bold"
+                           VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
                 </Grid>
-            </Border>
+                <controls:LevelSlider x:Name="LevelBar"
+                                      HeightRequest="48"
+                                      Margin="-14,0"
+                                      AutomationId="LevelSlider"
+                                      SemanticProperties.Description="{Binding LevelLabel, Source={x:Reference Root}}"
+                                      DragStarted="OnLevelDragStarted"
+                                      ValueChanged="OnLevelSliderChanged"
+                                      DragCompleted="OnLevelDragCompleted" />
+            </VerticalStackLayout>
 
             <HorizontalStackLayout BindableLayout.ItemsSource="{Binding LevelStops}"
+                                   IsVisible="{Binding HasVessel, Source={x:Reference Root}}"
                                    Spacing="8"
                                    HorizontalOptions="Fill">
                 <BindableLayout.ItemTemplate>
@@ -114,86 +80,81 @@
                     </DataTemplate>
                 </BindableLayout.ItemTemplate>
             </HorizontalStackLayout>
-        </VerticalStackLayout>
 
-        <ScrollView Grid.Row="1" HorizontalOptions="Fill">
-            <VerticalStackLayout Padding="16,4,16,16" Spacing="12" HorizontalOptions="Fill">
+            <controls:ControlRowListView Rows="{Binding OtherRows, Source={x:Reference Root}}"
+                                         IsVisible="{Binding HasOtherRows, Source={x:Reference Root}}" />
 
-                <controls:ControlRowListView Rows="{Binding OtherRows, Source={x:Reference Root}}"
-                                             IsVisible="{Binding HasOtherRows, Source={x:Reference Root}}" />
-
-                <VerticalStackLayout IsVisible="{Binding HasColor, Source={x:Reference Root}}"
-                                     Spacing="8"
-                                     HorizontalOptions="Fill">
-                    <Grid ColumnDefinitions="*,44" ColumnSpacing="12" VerticalOptions="Center">
-                        <Label Grid.Column="0"
-                               Text="{Binding ColorRow.Label, Source={x:Reference Root}}"
-                               FontSize="15"
-                               VerticalOptions="Center"
-                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
-                        <Border Grid.Column="1"
-                                StrokeThickness="0"
-                                HeightRequest="32"
-                                WidthRequest="32"
-                                HorizontalOptions="End"
-                                VerticalOptions="Center"
-                                BackgroundColor="{Binding ColorRow.Hex, Source={x:Reference Root}, Converter={StaticResource HexToColorConverter}}">
-                            <Border.StrokeShape>
-                                <shapes:RoundRectangle CornerRadius="16" />
-                            </Border.StrokeShape>
-                        </Border>
-                    </Grid>
-
-                    <controls:ColorSurfaceView Row="{Binding ColorRow, Source={x:Reference Root}}" />
-
-                    <Border StrokeThickness="0"
-                            MinimumHeightRequest="48"
-                            Padding="16,0"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
-                            HorizontalOptions="Fill">
+            <VerticalStackLayout IsVisible="{Binding HasColor, Source={x:Reference Root}}"
+                                 Spacing="8"
+                                 HorizontalOptions="Fill">
+                <Grid ColumnDefinitions="*,44" ColumnSpacing="12" VerticalOptions="Center">
+                    <Label Grid.Column="0"
+                           Text="{Binding ColorRow.Label, Source={x:Reference Root}}"
+                           FontSize="15"
+                           VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    <Border Grid.Column="1"
+                            StrokeThickness="0"
+                            HeightRequest="32"
+                            WidthRequest="32"
+                            HorizontalOptions="End"
+                            VerticalOptions="Center"
+                            BackgroundColor="{Binding ColorRow.Hex, Source={x:Reference Root}, Converter={StaticResource HexToColorConverter}}">
                         <Border.StrokeShape>
-                            <shapes:RoundRectangle CornerRadius="12" />
+                            <shapes:RoundRectangle CornerRadius="16" />
                         </Border.StrokeShape>
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding ColorRow.ApplyCommand, Source={x:Reference Root}}" />
-                        </Border.GestureRecognizers>
-                        <Label Text="Apply colour"
-                               FontSize="15"
-                               HorizontalOptions="Center"
-                               VerticalOptions="Center"
-                               AutomationId="ColorApplyButton"
-                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
                     </Border>
-                </VerticalStackLayout>
+                </Grid>
+
+                <controls:ColorSurfaceView Row="{Binding ColorRow, Source={x:Reference Root}}" />
 
                 <Border StrokeThickness="0"
-                        MinimumHeightRequest="56"
+                        MinimumHeightRequest="48"
                         Padding="16,0"
-                        IsVisible="{Binding HasPrimary, Source={x:Reference Root}}"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
                         HorizontalOptions="Fill">
                     <Border.StrokeShape>
-                        <shapes:RoundRectangle CornerRadius="16" />
+                        <shapes:RoundRectangle CornerRadius="12" />
                     </Border.StrokeShape>
                     <Border.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnPrimaryPressed" />
+                        <TapGestureRecognizer Command="{Binding ColorRow.ApplyCommand, Source={x:Reference Root}}" />
                     </Border.GestureRecognizers>
-                    <Label Text="{Binding PrimaryButtonText, Source={x:Reference Root}}"
-                           FontSize="16"
-                           FontAttributes="Bold"
+                    <Label Text="Apply colour"
+                           FontSize="15"
                            HorizontalOptions="Center"
                            VerticalOptions="Center"
-                           TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                           AutomationId="ColorApplyButton"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
                 </Border>
-
-                <Label Text="{Binding StatusMessage}"
-                       IsVisible="{Binding HasStatusMessage}"
-                       FontSize="13"
-                       HorizontalOptions="Center"
-                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
-
-                <controls:SheetSettingsView />
             </VerticalStackLayout>
-        </ScrollView>
-    </Grid>
+
+            <Border StrokeThickness="0"
+                    MinimumHeightRequest="56"
+                    Padding="16,0"
+                    IsVisible="{Binding HasPrimary, Source={x:Reference Root}}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                    HorizontalOptions="Fill">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="16" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnPrimaryPressed" />
+                </Border.GestureRecognizers>
+                <Label Text="{Binding PrimaryButtonText, Source={x:Reference Root}}"
+                       FontSize="16"
+                       FontAttributes="Bold"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+            </Border>
+
+            <Label Text="{Binding StatusMessage}"
+                   IsVisible="{Binding HasStatusMessage}"
+                   FontSize="13"
+                   HorizontalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+            <controls:SheetSettingsView />
+        </VerticalStackLayout>
+    </ScrollView>
 </ContentView>

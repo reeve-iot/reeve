@@ -1,9 +1,5 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Globalization;
-using Microsoft.Maui.Controls.Shapes;
-using Microsoft.Maui.Graphics;
-using Reeve.Mobile.Core.Devices;
 using Reeve.Mobile.Core.ViewModels;
 using Reeve.Mobile.Core.ViewModels.Controls;
 
@@ -20,22 +16,15 @@ public partial class ControlSheetView : ContentView
         InitializeComponent();
     }
 
-    private const double VesselHeight = 296;
+    public string LevelText { get; private set; } = string.Empty;
 
-    private const double ClipWidth = 100000;
+    public string LevelLabel { get; private set; } = string.Empty;
 
-    public double NumeralBaseline => 0.5;
-
-    public string NumeralText { get; private set; } = "0";
-
-    public Geometry NumeralClip { get; private set; } =
-        new RectangleGeometry(new Rect(0, VesselHeight, ClipWidth, 0));
+    public bool HasVessel => VesselRow is not null;
 
     public bool ShowTemperatureDial => VesselRow?.Unit is "celsius" or "fahrenheit" or "kelvin";
 
-    public bool ShowVessel => !ShowTemperatureDial;
-
-    public string HintText { get; private set; } = "Level";
+    public bool ShowSlider => HasVessel && !ShowTemperatureDial;
 
     public string PrimaryButtonText { get; private set; } = "Apply";
 
@@ -75,51 +64,42 @@ public partial class ControlSheetView : ContentView
             viewModel.ReadingRows.CollectionChanged += OnControlRowsChanged;
         }
 
-        RecomputeNumeral();
         RecomputeControls();
     }
 
-    private double panStartLevel;
-    private bool panning;
+    private bool draggingLevel;
+    private bool showingLevel;
 
-    private async void OnVesselPan(object? sender, PanUpdatedEventArgs e)
+    private void OnLevelDragStarted(object? sender, EventArgs e) => draggingLevel = true;
+
+    private async void OnLevelSliderChanged(object? sender, ValueChangedEventArgs e)
     {
-        if (viewModel is null || VesselRow is not { IsControllable: true })
+        if (showingLevel || viewModel is null)
         {
             return;
         }
 
-        switch (e.StatusType)
+        if (draggingLevel)
         {
-            case GestureStatus.Started:
-                BeginVesselPan();
-                break;
-
-            case GestureStatus.Running:
-                if (!panning)
-                {
-                    BeginVesselPan();
-                }
-
-                await viewModel.SetLevelContinuousCommand.ExecuteAsync(
-                    VesselFill.FractionForPan(panStartLevel, e.TotalY, VesselHeight));
-                break;
-
-            case GestureStatus.Completed:
-                panning = false;
-                await viewModel.CommitLevelCommand.ExecuteAsync(null);
-                break;
-
-            case GestureStatus.Canceled:
-                panning = false;
-                break;
+            await viewModel.SetLevelContinuousCommand.ExecuteAsync(e.NewValue);
+        }
+        else
+        {
+            await viewModel.SetLevelStepCommand.ExecuteAsync(new LevelStop(e.NewValue, string.Empty));
+            ShowLevel();
         }
     }
 
-    private void BeginVesselPan()
+    private async void OnLevelDragCompleted(object? sender, EventArgs e)
     {
-        panStartLevel = viewModel?.Level ?? 0;
-        panning = true;
+        draggingLevel = false;
+        if (viewModel is null)
+        {
+            return;
+        }
+
+        viewModel.Level = LevelBar.Value;
+        await viewModel.CommitLevelCommand.ExecuteAsync(null);
     }
 
     private bool recomputePending;
@@ -147,36 +127,23 @@ public partial class ControlSheetView : ContentView
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(DeviceDetailViewModel.Level))
+        if (e.PropertyName is nameof(DeviceDetailViewModel.Level) or nameof(DeviceDetailViewModel.LevelStops))
         {
-            RecomputeNumeral();
+            ShowLevel();
         }
     }
 
-    private void RecomputeNumeral()
+    private void ShowLevel()
     {
-        var level = Math.Clamp(viewModel?.Level ?? 0, 0, 1);
-        NumeralText = FormatNumeral(level, VesselRow);
-
-        var (top, height) = VesselFill.SubmergedBand(level, VesselHeight);
-        NumeralClip = new RectangleGeometry(new Rect(0, top, ClipWidth, height));
-
-        OnPropertyChanged(nameof(NumeralText));
-        OnPropertyChanged(nameof(NumeralClip));
-    }
-
-    private static string FormatNumeral(double level, NumberControlRow? row)
-    {
-        if (row is null)
+        if (!draggingLevel)
         {
-            return Math.Round(level * 100).ToString("0", CultureInfo.CurrentCulture);
+            showingLevel = true;
+            LevelBar.Value = viewModel?.Level ?? 0;
+            showingLevel = false;
         }
 
-        var span = row.Maximum - row.Minimum;
-        var value = row.Minimum + (level * span);
-        return span >= 50
-            ? value.ToString("0", CultureInfo.CurrentCulture)
-            : value.ToString("0.#", CultureInfo.CurrentCulture);
+        LevelText = LevelReadout.Describe(LevelBar.Value, VesselRow);
+        OnPropertyChanged(nameof(LevelText));
     }
 
     private void RecomputeControls()
@@ -204,7 +171,7 @@ public partial class ControlSheetView : ContentView
         ColorRow = sheet?.Colour;
         HasColor = ColorRow is not null;
 
-        HintText = VesselCaption.Describe(sheet?.Vessel);
+        LevelLabel = sheet?.Vessel?.Label ?? string.Empty;
 
         HasPrimary = sheet?.Primary is not null;
         PrimaryButtonText = sheet?.Primary switch
@@ -218,11 +185,14 @@ public partial class ControlSheetView : ContentView
         OnPropertyChanged(nameof(HasOtherRows));
         OnPropertyChanged(nameof(HasColor));
         OnPropertyChanged(nameof(ColorRow));
-        OnPropertyChanged(nameof(HintText));
+        OnPropertyChanged(nameof(LevelLabel));
         OnPropertyChanged(nameof(ShowTemperatureDial));
-        OnPropertyChanged(nameof(ShowVessel));
+        OnPropertyChanged(nameof(HasVessel));
+        OnPropertyChanged(nameof(ShowSlider));
         OnPropertyChanged(nameof(HasPrimary));
         OnPropertyChanged(nameof(PrimaryButtonText));
+
+        ShowLevel();
     }
 
     private async void OnPrimaryPressed(object? sender, TappedEventArgs e)
