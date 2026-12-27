@@ -14,6 +14,11 @@ Fixed:
   the cluster after about 30 seconds.
 - **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
   that filled half the screen and stayed in place, so the other controls fit under it.
+- **A pod the cluster refuses to create is reported with its reason.** With Pod Security, an exceeded quota or a
+  rejecting admission webhook, a Kubernetes Deployment workload stayed deploying until it stalled. It is now `Degraded`
+  with "Kubernetes refused to create the pod: …" and recovers by itself once the cluster accepts the pod. The chart
+  grants the permission this needs. Without the chart, grant the backend's service account `list` on `replicasets`
+  (`apps`) in the workload namespace; without it the message names the missing permission.
 
 ## [1.7.2] - 2026-12-27
 
