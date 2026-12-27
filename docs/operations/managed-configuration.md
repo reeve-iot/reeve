@@ -341,6 +341,7 @@ While `Managed:Indexes` is present:
 - Rows of indexes the section does not declare are ignored: their entries are not offered, the panel does not list them, and their repositories are disabled.
 - When a declared index has the URL of such a row, for example the official index, the step moves that row's repositories to the declared index.
 - The official index is not seeded on the first start.
+- Demo content installs from the official index only when the section declares it and it is enabled.
 - The index API refuses to add, change or delete an index.
 - Editing or disabling a widget or blueprint repository that an index owns is refused, and so is deleting a plugin, widget or blueprint repository that a declared index owns.
 - Syncing an index by hand and the repository credentials stay available.

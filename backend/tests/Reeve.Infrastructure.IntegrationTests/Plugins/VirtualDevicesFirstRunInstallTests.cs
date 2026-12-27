@@ -1,9 +1,12 @@
 using System.Net;
 using Reeve.Infrastructure.Configuration.Managed;
+using Reeve.Infrastructure.ObjectStorage;
+using Reeve.Infrastructure.Repositories;
 using System.Text;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
@@ -408,7 +411,8 @@ public sealed class VirtualDevicesFirstRunInstallTests
         dbContext.PluginInstances.Add(new PluginInstance(Guid.NewGuid(), "virtual-devices", "Virtual Devices", true, DateTimeOffset.UtcNow));
         dbContext.SaveAll();
         var preflight = new DemoContentPreflight(
-            dbContext, WorkloadsTestContext.For(dbContext), Substitute.For<IResourceIndexService>(), PassingPreflight(),
+            dbContext, WorkloadsTestContext.For(dbContext), Substitute.For<IResourceIndexService>(),
+            Substitute.For<IFeatureConfig<IndexesConfig>>(), PassingPreflight(),
             Reeve.Application.Versioning.HostRuntimeVersion.Current,
             () => throw new InvalidOperationException("The pools are not asked while an instance exists."),
             NullLogger<DemoContentPreflight>.Instance);
@@ -486,6 +490,78 @@ public sealed class VirtualDevicesFirstRunInstallTests
             .Should().BeTrue("no content is written for an instance that does not run");
     }
 
+    [Fact]
+    public async Task SeedAsync_installs_from_the_declared_official_index_the_repository_the_stored_one_still_owns()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(SeedAsync_installs_from_the_declared_official_index_the_repository_the_stored_one_still_owns), ensureCreated: false);
+        TestDbContextFactory.MigrateEveryChain(dbContext);
+        SeedAdminAndIndexWithVirtualDevicesRepo(dbContext, out _, out var repositoryId);
+        var declared = DeclaredOfficialIndex(enabled: true);
+        var resourceIndex = Substitute.For<IResourceIndexService>();
+        var pluginRepo = RefusingInstall();
+
+        var seeder = CreateSeeder(dbContext, resourceIndex, pluginRepo, indexes: Managed(declared));
+        await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
+
+        await resourceIndex.Received(1).SyncIndexAsync(AdminUserId, declared.Id, Arg.Any<CancellationToken>());
+        await pluginRepo.Received(1).InstallAsync(
+            AdminUserId, repositoryId, Arg.Any<InstallPluginFromRepositoryRequest>(),
+            CapabilityCaller.System, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SeedAsync_takes_the_stored_official_index_that_owns_the_repositories_over_an_empty_duplicate()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(SeedAsync_takes_the_stored_official_index_that_owns_the_repositories_over_an_empty_duplicate), ensureCreated: false);
+        TestDbContextFactory.MigrateEveryChain(dbContext);
+        SeedOfficialIndex(dbContext, out _);
+        SeedAdminAndIndexWithVirtualDevicesRepo(dbContext, out var owningIndexId, out _);
+        var resourceIndex = Substitute.For<IResourceIndexService>();
+
+        var seeder = CreateSeeder(dbContext, resourceIndex, RefusingInstall());
+        await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
+
+        await resourceIndex.Received(1).SyncIndexAsync(AdminUserId, owningIndexId, Arg.Any<CancellationToken>());
+    }
+
+    private static IPluginRepositoryService RefusingInstall()
+    {
+        var pluginRepo = Substitute.For<IPluginRepositoryService>();
+        pluginRepo
+            .InstallAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<InstallPluginFromRepositoryRequest>(), CapabilityCaller.System, Arg.Any<CancellationToken>())
+            .Returns<Task<InstallPluginFromRepositoryResponse>>(_ => throw new InvalidOperationException("the run stops at the install"));
+        return pluginRepo;
+    }
+
+    [Fact]
+    public async Task SeedAsync_says_not_configured_when_the_declared_official_index_is_disabled()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(SeedAsync_says_not_configured_when_the_declared_official_index_is_disabled), ensureCreated: false);
+        TestDbContextFactory.MigrateEveryChain(dbContext);
+        SeedAdminAndIndexWithVirtualDevicesRepo(dbContext, out _, out _);
+        var resourceIndex = Substitute.For<IResourceIndexService>();
+
+        var seeder = CreateSeeder(
+            dbContext, resourceIndex, Substitute.For<IPluginRepositoryService>(),
+            indexes: Managed(DeclaredOfficialIndex(enabled: false)));
+        var result = await seeder.SeedAsync(DemoTarget(), CancellationToken.None);
+
+        result.Outcome.Should().Be(DemoSeedOutcome.PluginInstallFailed);
+        result.Detail.Should().Contain("not configured");
+        await resourceIndex.DidNotReceiveWithAnyArgs().SyncIndexAsync(default, default, default);
+    }
+
+    private static IndexConfig DeclaredOfficialIndex(bool enabled) =>
+        new(Guid.NewGuid(), "Reeve Official Index", SeedIds.OfficialIndexUrl, "main", 100, enabled, null, "official", null);
+
+    private static IFeatureConfig<IndexesConfig> Managed(params IndexConfig[] declared)
+    {
+        var indexes = Substitute.For<IFeatureConfig<IndexesConfig>>();
+        indexes.IsManaged.Returns(true);
+        indexes.TryGet().Returns(new IndexesConfig(declared));
+        return indexes;
+    }
+
     [Theory]
     [InlineData(0, -1, false, false)]
     [InlineData(3, -1, false, false)]
@@ -560,8 +636,10 @@ public sealed class VirtualDevicesFirstRunInstallTests
         IDemoWorkloadPreflight? preflight = null,
         TimeSpan? simulatorCallTimeout = null,
         TimeSpan? workloadHealthTimeout = null,
-        IPluginRuntimeState? runtimeState = null)
+        IPluginRuntimeState? runtimeState = null,
+        IFeatureConfig<IndexesConfig>? indexes = null)
     {
+        indexes ??= Substitute.For<IFeatureConfig<IndexesConfig>>();
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var contentBuilder = new DemoContentBuilder(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), clock, WorkflowContextForTests.DraftPublisherFor(dbContext, DemoContentBuilderTests.DemoBlocks()), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(DemoContentBuilderTests.DemoBlocks(), null), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), NSubstitute.Substitute.For<Reeve.Application.Automations.IAutomationService>(), NullLogger<DemoContentBuilder>.Instance);
         return new VirtualDevicesDemoContentSeeder(
@@ -570,6 +648,14 @@ public sealed class VirtualDevicesFirstRunInstallTests
             httpFactory ?? new StubHttpClientFactory(HttpStatusCode.ServiceUnavailable),
             pluginManager ?? Substitute.For<IPluginInstanceManager>(),
             resourceIndex,
+            indexes,
+            new ManagedIndexRows(
+                dbContext, indexes,
+                new ResourceIndexMaterializationService(
+                    dbContext, new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions())), clock,
+                    Substitute.For<IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance,
+                    Substitute.For<IObjectStorageProvider>()),
+                clock),
             pluginRepo,
             pluginManagement ?? Substitute.For<IPluginManagementService>(),
             contentBuilder,
