@@ -39,7 +39,7 @@ public sealed class SelfCredentialAdministrationTests : IAsyncDisposable
             _dbContext, null!, null!, Substitute.For<IPasswordHasher>(), Substitute.For<IPasswordPolicyValidator>(),
             authorization, Substitute.For<ISessionStore>(), Substitute.For<IHubCredentialRevocationNotifier>(),
             Substitute.For<ISystemClock>(), Substitute.For<IOidcSettingsReader>(), Substitute.For<ISignInMethodReader>(), null!, DeploymentCapabilities.All,
-            Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>());
+            Substitute.For<Reeve.Application.Locations.IUserPresenceDeviceRemoval>(), SignInAudits.Recorded);
     }
 
     private Task Run(string operation, Guid targetUserId)

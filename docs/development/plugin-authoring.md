@@ -2,8 +2,8 @@
 
 A plugin gives Reeve something new: a device, a service, an automation block. This guide covers what a plugin can do and what Reeve expects of it. If this is your first one, begin with [your first plugin](plugin-contribution-kit.md) and come back here when you need a detail. [Plugins](../reference/plugins.md) describes the model this guide assumes: the trust position, isolation and the multi-replica rules.
 
-You can write a plugin in .NET, as this guide does, or as a **native plugin**, a Linux program in Rust, C or another
-compiled language: see [native plugins](#native-plugins) for where to start and what is specific to them.
+You can write a plugin in .NET, as this guide does, or as a **native plugin**, a Linux program in Rust, C, another
+compiled language or Python: see [native plugins](#native-plugins) for where to start and what is specific to them.
 
 What a plugin compiles against and the tools around it are in [the SDK repository](https://github.com/reeve-iot/reeve-sdk): the packages and their contract rules, the `reeve-plugindev` tool ([reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md)), the `dotnet new reeve-plugin` template and the test kit ([reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md)). This guide is what the platform adds: the manifest the host reads, what the host enforces at install and at load, and how a plugin behaves across replicas.
 
@@ -39,6 +39,7 @@ with:
 | You want | Read |
 |---|---|
 | Rust | the crate [`reeve-plugin`](https://crates.io/crates/reeve-plugin) and its [example](https://github.com/reeve-iot/reeve-sdk/tree/main/languages/rust/example) |
+| Python | the package [`reeve-plugin`](https://pypi.org/project/reeve-plugin/), its [guide](https://github.com/reeve-iot/reeve-sdk/blob/main/languages/python/README.md) and [example](https://github.com/reeve-iot/reeve-sdk/tree/main/languages/python/example), and [finished plugins](https://github.com/reeve-iot/reeve-python-plugins) |
 | C, C++ or another language that calls C functions | [the interface `reeve.h`](https://github.com/reeve-iot/reeve-sdk/blob/main/native/README.md), with every operation and a complete example |
 | The manifest, packing and signing | [`pack` for a native plugin](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#pack-for-a-native-plugin) |
 | A check before a release | [`validate` for a native plugin](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#validate-for-a-native-plugin) |

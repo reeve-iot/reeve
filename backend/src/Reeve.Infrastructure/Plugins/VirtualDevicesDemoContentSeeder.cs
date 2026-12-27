@@ -12,6 +12,7 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData.DemoContent;
+using Reeve.Infrastructure.Repositories;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
@@ -24,12 +25,14 @@ public interface IDemoContentSeeder
     Task<DemoSeedResult> SeedAsync(DemoContentTarget target, CancellationToken cancellationToken);
 }
 
-public sealed partial class VirtualDevicesDemoContentSeeder(
+internal sealed partial class VirtualDevicesDemoContentSeeder(
     ReeveDbContext dbContext,
     Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext workloadsDbContext,
     IHttpClientFactory httpClientFactory,
     IPluginInstanceManager pluginInstanceManager,
     IResourceIndexService resourceIndexService,
+    IFeatureConfig<IndexesConfig> indexesConfig,
+    ManagedIndexRows managedRows,
     IPluginRepositoryService pluginRepositoryService,
     IPluginManagementService pluginManagementService,
     DemoContentBuilder contentBuilder,
@@ -196,7 +199,7 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
                 actorUserId, installed.InstalledVersion, ex => DescribeInstalledTypeCreateFailure(ex, installed.InstalledVersion), cancellationToken);
         }
 
-        var officialIndexId = await VirtualDevicesRelease.FindOfficialIndexAsync(dbContext, cancellationToken);
+        var officialIndexId = await VirtualDevicesRelease.FindOfficialIndexAsync(dbContext, indexesConfig, cancellationToken);
         if (officialIndexId == Guid.Empty)
         {
             return (false, "The official plugin index is not configured, so virtual-devices cannot be installed.", null);
@@ -204,6 +207,7 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
 
         try
         {
+            await HandOverToDeclaredIndexesAsync(actorUserId, cancellationToken);
             await resourceIndexService.SyncIndexAsync(actorUserId, officialIndexId, cancellationToken);
         }
         catch (Exception ex) when (IsNotCallerCancellation(ex, cancellationToken))
@@ -262,6 +266,17 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
 
         return await CreateInstanceAsync(
             actorUserId, version, describeFailure: ex => DescribeInstalledTypeCreateFailure(ex, version), cancellationToken);
+    }
+
+    private async Task HandOverToDeclaredIndexesAsync(Guid actorUserId, CancellationToken cancellationToken)
+    {
+        if (!managedRows.IsManaged)
+        {
+            return;
+        }
+
+        await managedRows.EnsureAsync(actorUserId, cancellationToken);
+        dbContext.ChangeTracker.Clear();
     }
 
     private string? DescribeInstalledTypeCreateFailure(Exception exception, string version)

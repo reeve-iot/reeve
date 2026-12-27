@@ -72,18 +72,23 @@
           "type": "boolean",
           "default": true
         },
+        "MatterPairing": {
+          "description": "false refuses a user changing the Matter bridge configuration or identity, opening a commissioning window, removing a fabric and rotating the pairing code. Status, exposing devices and scenes, exported names and resync stay available. Default true.",
+          "type": "boolean",
+          "default": true
+        },
         "HostOperations": {
           "description": "false refuses a user restarting a replica (the Restart button of the system Cluster tab) and switching or purging the object storage backend. The recovery and storage pages stay available, and what GitOps applies is not refused. Default true.",
           "type": "boolean",
           "default": true
         },
         "WorkloadOperations": {
-          "description": "false refuses a user's day-2 workload commands that change resources, data or reconciliation: resources, volume size, parameters, relocate, orphan and retained-volume purge, switch to manual, observe-only, secret-reference approval, workload token rotate and revoke, the artifact download that reveals the live token, and the global reconciliation pause. Lists, logs, restart, pause, resume, scan and redeploy stay available, and what GitOps applies and the host does itself is not refused. Default true.",
+          "description": "false refuses a user's day-2 workload commands that change resources, data or reconciliation: resources, volume size, parameters, relocate, orphan and retained-volume purge, switch to manual, observe-only, secret-reference approval, workload token rotate and revoke, the artifact download that reveals the live token, the global reconciliation pause, restart, redeploy, scan, pause and resume, marking a retained volume handled, and deploying, updating, starting, stopping and removing an application other than a plugin pool. While it is off, an application can be deployed or removed only after it is turned on and the host restarted. Lists, logs and previews stay available, and what GitOps applies and the host does itself is not refused. Default true.",
           "type": "boolean",
           "default": true
         },
         "PluginInstall": {
-          "description": "false refuses a user's plugin lifecycle operations: installing, updating and uninstalling a plugin type, creating, deleting and enabling an instance, changing the permissions granted to a type, choosing, approving and rejecting auto-update, and abandoning, retrying or giving up a workload update. Lists, details, configuration edits, reload and resync stay available, and the demo-content seeder and the background auto-update are not refused. Default true.",
+          "description": "false refuses a user's plugin lifecycle operations: installing, updating and uninstalling a plugin type, creating, deleting and enabling an instance, changing the permissions granted to a type, choosing, approving and rejecting auto-update, abandoning, retrying or giving up a workload update, renewing a workload consent, and every change of a plugin pool. While it is off, a leaked pool token cannot be replaced from the panel. Lists, details, configuration edits, reload and resync stay available, and the demo-content seeder and the background auto-update are not refused. Default true.",
           "type": "boolean",
           "default": true
         }

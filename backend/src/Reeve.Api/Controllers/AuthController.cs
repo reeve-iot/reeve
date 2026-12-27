@@ -5,6 +5,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authentication;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Auditing;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Api.Http;
 
@@ -19,7 +20,8 @@ public sealed partial class AuthController(
     ISessionStore sessionStore,
     IAuditWriter auditWriter,
     IOidcHandoffStore oidcHandoffStore,
-    IDeploymentCapabilities deploymentCapabilities) : ReeveControllerBase
+    IDeploymentCapabilities deploymentCapabilities,
+    SignInAudit signInAudit) : ReeveControllerBase
 {
     private const string UnauthenticatedValue = "Unauthenticated";
     private const string ApiAuthOidcPath = "/api/auth/oidc";
@@ -73,7 +75,7 @@ public sealed partial class AuthController(
         }
         catch (LocalLoginDisabledException exception)
         {
-            await auditWriter.WriteAsync(new AuditEntry(null, "auth.login.failed", "User", null, new { request.UserName, Reason = "Local login disabled" }), cancellationToken);
+            await auditWriter.WriteAsync(new AuditEntry(null, "auth.login.failed", "User", null, signInAudit.RefusedName(request.UserName, "Local login disabled")), cancellationToken);
             return ForbiddenFromPermission(exception);
         }
         catch (TwoFactorBindingRequiredException)

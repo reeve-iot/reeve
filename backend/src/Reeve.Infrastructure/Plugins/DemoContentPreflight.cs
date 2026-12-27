@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Configuration;
 using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
@@ -16,6 +17,7 @@ public sealed class DemoContentPreflight(
     ReeveDbContext dbContext,
     WorkloadsDbContext workloadsDbContext,
     IResourceIndexService resourceIndexService,
+    IFeatureConfig<IndexesConfig> indexesConfig,
     IDemoWorkloadPreflight workloadPreflight,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     Func<Pools.Clients.IPoolClientRoster> pools,
@@ -72,7 +74,7 @@ public sealed class DemoContentPreflight(
             return await JudgeAsync(installed.RepositoryId, installed.InstalledVersion, cancellationToken).ConfigureAwait(false);
         }
 
-        var officialIndexId = await VirtualDevicesRelease.FindOfficialIndexAsync(dbContext, cancellationToken);
+        var officialIndexId = await VirtualDevicesRelease.FindOfficialIndexAsync(dbContext, indexesConfig, cancellationToken);
         if (officialIndexId == Guid.Empty)
         {
             return NotReady("The official plugin index is not configured, so the virtual-devices plugin cannot be installed.");

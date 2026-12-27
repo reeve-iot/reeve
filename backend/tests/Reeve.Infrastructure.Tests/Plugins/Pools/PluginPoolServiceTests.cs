@@ -1954,38 +1954,53 @@ public sealed class PluginPoolServiceTests : IDisposable
         await AssertNoPoolRowAsync("garage");
     }
 
-    [Fact]
-    public async Task A_switched_off_capability_still_lets_a_pool_token_be_rotated_with_the_permission_asked()
+    public static TheoryData<string> PoolWrites =>
+    [
+        "required processes", "replicas", "spread", "rotate the token", "delete", "set the default", "clear the default",
+    ];
+
+    [Theory]
+    [MemberData(nameof(PoolWrites))]
+    public async Task With_plugin_install_off_a_pool_write_is_refused_before_the_permission_is_asked_and_changes_nothing(string write)
     {
+        (await db.PluginPools.SingleAsync()).MakeDefault();
+        await db.SaveChangesAsync();
+        PublishPool("edge");
         var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
+        Func<Task> act = write switch
+        {
+            "required processes" => () => off.UpdateAsync(actor, "edge", 2),
+            "replicas" => () => off.UpdateAsync(actor, "edge", null, 2),
+            "spread" => () => off.SpreadAsync(actor, "edge"),
+            "rotate the token" => () => off.RotateTokenAsync(actor, "edge"),
+            "delete" => () => off.DeleteAsync(actor, "edge"),
+            "set the default" => () => off.SetDefaultAsync(actor, "edge"),
+            "clear the default" => () => off.ClearDefaultAsync(actor, "edge"),
+            _ => throw new ArgumentOutOfRangeException(nameof(write), write, null),
+        };
 
-        await off.RotateTokenAsync(actor, "edge").WaitAsync(HangGuard);
+        (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("plugin-install");
 
-        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash.Should().NotBe("hash");
-        await authz.Received(1).EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_switched_off_capability_still_lets_a_pool_be_deleted_with_the_permission_asked()
-    {
-        var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
-
-        await off.DeleteAsync(actor, "edge").WaitAsync(HangGuard);
-
-        await AssertNoPoolRowAsync("edge");
-        await authz.Received(1).EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_switched_off_capability_still_refuses_a_rotation_without_the_permission()
-    {
-        authz.EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new UnauthorizedAccessException("no")));
-        var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
-
-        await ((Func<Task>)(() => off.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
-        await ((Func<Task>)(() => off.DeleteAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await authz.DidNotReceiveWithAnyArgs().EnsurePermissionAsync(default, default!, default);
+        var row = await db.PluginPools.AsNoTracking().SingleAsync();
+        row.TokenHash.Should().Be("hash");
+        row.IsDefault.Should().BeTrue();
+        row.RequiredProcesses.Should().Be(PluginPool.DefaultRequiredProcesses);
+        row.Replicas.Should().Be(PluginPool.DefaultReplicas);
+        await supervisors.DidNotReceiveWithAnyArgs().SpreadAsync(default!, default);
+        await workloadOperations.DidNotReceiveWithAnyArgs().RestartAsync(default, default);
+        applications.ReceivedCalls().Should().BeEmpty();
         await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task With_plugin_install_off_the_pools_their_details_and_the_unplaced_types_are_still_read()
+    {
+        var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
+
+        (await off.ListAsync(actor)).Should().ContainSingle();
+        (await off.GetDetailsAsync(actor, "edge")).Should().NotBeNull();
+        (await off.ListUnplacedAsync(actor)).Should().NotBeNull();
     }
 
     private ReeveDbContext RacingDeleteOf(string poolId) =>

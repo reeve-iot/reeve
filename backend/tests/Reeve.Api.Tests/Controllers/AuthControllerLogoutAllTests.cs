@@ -24,7 +24,7 @@ public sealed class AuthControllerLogoutAllTests
             _sessionStore,
             Substitute.For<IAuditWriter>(),
             Substitute.For<IOidcHandoffStore>(),
-            capabilities)
+            capabilities, Reeve.Tests.Shared.SignInAudits.Recorded)
         {
             ControllerContext = new ControllerContext
             {

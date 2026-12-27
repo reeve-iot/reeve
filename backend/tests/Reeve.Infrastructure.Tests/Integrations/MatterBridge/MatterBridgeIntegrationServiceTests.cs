@@ -6,12 +6,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
+using Reeve.Application.Configuration;
 using Reeve.Application.Integrations;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
@@ -64,7 +66,7 @@ public sealed class MatterBridgeIntegrationServiceTests
 
     private static Harness Build(bool seedStatusRow = true) => Build(NewDbContext(), seedStatusRow);
 
-    private static Harness Build(ReeveDbContext db, bool seedStatusRow = true)
+    private static Harness Build(ReeveDbContext db, bool seedStatusRow = true, IDeploymentCapabilities? capabilities = null)
     {
         if (seedStatusRow)
         {
@@ -88,6 +90,7 @@ public sealed class MatterBridgeIntegrationServiceTests
             sessions.Workloads,
             new MatterBridgeLinkRequestHandler(host),
             requests,
+            capabilities ?? DeploymentCapabilities.All,
             NullLogger<MatterBridgeIntegrationService>.Instance);
         return new Harness(service, db, store, authz, host, sessions, deviceService, requests);
     }
@@ -146,6 +149,48 @@ public sealed class MatterBridgeIntegrationServiceTests
         await h.Host.DidNotReceiveWithAnyArgs().RemoveFabricAsync(default, default);
         await h.Host.DidNotReceiveWithAnyArgs().OpenCommissioningWindowAsync(default);
         await h.Host.DidNotReceiveWithAnyArgs().RotatePairingCodeAsync(default);
+    }
+
+    public static TheoryData<string> PairingWrites =>
+    [
+        "configuration", "identity", "commissioning window", "fabric removal", "pairing code",
+    ];
+
+    [Theory]
+    [MemberData(nameof(PairingWrites))]
+    public async Task With_matter_pairing_off_a_pairing_write_is_refused_and_reaches_neither_the_bridge_nor_the_database(string write)
+    {
+        var h = Build(NewDbContext(), capabilities: DeploymentCapabilities.Off(CapabilitySwitches.MatterPairing));
+        var admin = SeedAdmin(h.Db);
+        Func<Task> act = write switch
+        {
+            "configuration" => () => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(true, null, null, null, null, null, false, null)),
+            "identity" => () => h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id)),
+            "commissioning window" => () => h.Service.OpenCommissioningWindowAsync(actorUserId),
+            "fabric removal" => () => h.Service.RemoveFabricAsync(actorUserId, 2),
+            "pairing code" => () => h.Service.RotatePairingCodeAsync(actorUserId),
+            _ => throw new ArgumentOutOfRangeException(nameof(write), write, null),
+        };
+
+        (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("matter-pairing");
+
+        await h.Authz.DidNotReceiveWithAnyArgs().EnsurePermissionAsync(default, default!, default);
+        h.Host.ReceivedCalls().Should().BeEmpty();
+        h.Db.AuditEntries.Should().BeEmpty();
+        (await h.Db.IntegrationStatuses.SingleAsync()).HealthStatus.Should().Be(IntegrationHealthStatus.NotConfigured);
+    }
+
+    [Fact]
+    public async Task With_matter_pairing_off_a_device_can_still_be_exposed()
+    {
+        var h = Build(NewDbContext(), capabilities: DeploymentCapabilities.Off(CapabilitySwitches.MatterPairing));
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Lamp", DeviceType.Light);
+
+        await h.Service.SetDeviceExposureAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceExposureRequest(true));
+
+        var row = await h.Db.DeviceCloudExposures.SingleAsync(exposure => exposure.LogicalDeviceId == deviceId);
+        row.MetadataJson!.RootElement.GetProperty("isExposed").GetBoolean().Should().BeTrue();
     }
 
     [Fact]

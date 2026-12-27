@@ -34,7 +34,7 @@ public sealed class AdministrationServiceTests
         return new AdministrationService(dbContext, dbContext.WorkflowStore(), WorkflowContextForTests.TransactionFor(dbContext), new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), authService, sessionStore, revocations ?? Substitute.For<IHubCredentialRevocationNotifier>(), clock, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore), new SignInMethodReader(dbContext, new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore)), HomeConfigs.Over(dbContext), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             new Reeve.Infrastructure.Locations.UserPresenceDeviceRemoval(dbContext, Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
                 Substitute.For<Reeve.Application.Devices.ILogicalDeviceRealtimeNotifier>(),
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()));
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()), SignInAudits.Recorded);
     }
 
     private static async Task<User> CreateUserAsync(ReeveDbContext dbContext, string userName, Guid roleId, DateTimeOffset now)

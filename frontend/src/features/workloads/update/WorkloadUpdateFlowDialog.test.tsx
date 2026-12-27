@@ -1589,13 +1589,35 @@ describe('WorkloadUpdateFlowDialog — abandoning a wedged update', () => {
         onClose={vi.fn()}
         observeOnly
         observeIntentId={INTENT_ID}
-        gatedByPluginInstall={false}
+        capability="workloadOperations"
       />,
     )
 
     await userEvent.click(await screen.findByTestId('update-abandon-button'))
     await userEvent.click(within(await screen.findByTestId('abandon-confirm-dialog')).getByTestId('abandon-confirm-button'))
     await waitFor(() => expect(onAbandon).toHaveBeenCalledTimes(1))
+  })
+
+  it('holds the abandon of an application update while workloadOperations is off', async () => {
+    watching(inFlight('HealthGate'))
+    useAuthStore
+      .getState()
+      .setAuthenticated(buildUser([MANAGE, APPROVE], ['Administrator'], { matterBridge: true, managedFeatures: [], workloadOperations: false }))
+    wrap(
+      <WorkloadUpdateFlowDialog
+        moduleInstanceId={INSTANCE_ID}
+        pluginTypeId={PLUGIN_TYPE_ID}
+        toVersion={TO_VERSION}
+        open
+        onClose={vi.fn()}
+        observeOnly
+        observeIntentId={INTENT_ID}
+        capability="workloadOperations"
+      />,
+    )
+
+    expect(await screen.findByTestId('update-abandon-button')).toBeDisabled()
+    expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
   })
 
   it('drops a confirmation once the dialog follows another update, so it never abandons one it did not show', async () => {

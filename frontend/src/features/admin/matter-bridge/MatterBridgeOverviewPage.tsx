@@ -15,6 +15,8 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
+import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
+import { useIsCapabilityOn } from '../../auth/authStore'
 import { getHealthTone } from '../../ui/statusTone'
 import { formatIntegrationHealth } from '../integrations/helpers'
 import type { MatterBridgeStatusResponse } from '../../../contracts/generated/plugins'
@@ -52,6 +54,7 @@ function parseIntOrNull(value: string): number | null {
 
 export function MatterBridgeOverviewPage() {
   const queryClient = useQueryClient()
+  const pairingOn = useIsCapabilityOn('matterPairing')
   const statusQuery = useQuery({
     queryKey: queryKeys.matterBridge.status,
     queryFn: ({ signal }) => apiClient.matterBridge.getStatus(signal),
@@ -60,6 +63,7 @@ export function MatterBridgeOverviewPage() {
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
   const config: ConfigDraft | null =
     draft ?? (statusQuery.data ? draftFromStatus(statusQuery.data) : null)
+  const fieldsLocked = !pairingOn || !config?.enabled
 
   function update(updater: (current: ConfigDraft) => ConfigDraft) {
     saveMutation.reset()
@@ -223,6 +227,7 @@ export function MatterBridgeOverviewPage() {
             Enable the bridge and set its Matter identity. It connects to Reeve over the workload gateway automatically.
           </Typography>
 
+          {pairingOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
           {config === null ? (
             <Box sx={{ py: 3, textAlign: 'center' }}>
               <Typography variant="body2" color="textSecondary">Loading configuration…</Typography>
@@ -248,6 +253,7 @@ export function MatterBridgeOverviewPage() {
                   control={
                     <Checkbox
                       checked={config.enabled}
+                      disabled={!pairingOn}
                       onChange={(event) => update((current) => ({ ...current, enabled: event.target.checked }))}
                     />
                   }
@@ -260,7 +266,7 @@ export function MatterBridgeOverviewPage() {
                       label="Instance ID"
                       size="small"
                       value={config.instanceId}
-                      disabled={!config.enabled}
+                      disabled={fieldsLocked}
                       onChange={(event) => update((current) => ({ ...current, instanceId: event.target.value }))}
                       helperText="Run multiple bridge identities/sidecars by giving each a distinct instance ID."
                       fullWidth
@@ -271,7 +277,7 @@ export function MatterBridgeOverviewPage() {
                       label="Fabric label"
                       size="small"
                       value={config.fabricLabel}
-                      disabled={!config.enabled}
+                      disabled={fieldsLocked}
                       onChange={(event) => update((current) => ({ ...current, fabricLabel: event.target.value }))}
                       fullWidth
                     />
@@ -281,7 +287,7 @@ export function MatterBridgeOverviewPage() {
                       label="Vendor ID"
                       size="small"
                       value={config.vendorId}
-                      disabled={!config.enabled}
+                      disabled={fieldsLocked}
                       onChange={(event) => update((current) => ({ ...current, vendorId: event.target.value }))}
                       helperText="Test default — use Google's free-console test VID for Google Home."
                       fullWidth
@@ -292,7 +298,7 @@ export function MatterBridgeOverviewPage() {
                       label="Product ID"
                       size="small"
                       value={config.productId}
-                      disabled={!config.enabled}
+                      disabled={fieldsLocked}
                       onChange={(event) => update((current) => ({ ...current, productId: event.target.value }))}
                       fullWidth
                     />
@@ -303,7 +309,7 @@ export function MatterBridgeOverviewPage() {
                       type="number"
                       size="small"
                       value={config.commandTimeoutMs}
-                      disabled={!config.enabled}
+                      disabled={fieldsLocked}
                       onChange={(event) => update((current) => ({ ...current, commandTimeoutMs: event.target.value }))}
                       fullWidth
                     />
@@ -314,7 +320,7 @@ export function MatterBridgeOverviewPage() {
                   control={
                     <Checkbox
                       checked={config.exposeCoordinators}
-                      disabled={!config.enabled}
+                      disabled={fieldsLocked}
                       onChange={(event) => update((current) => ({ ...current, exposeCoordinators: event.target.checked }))}
                     />
                   }
@@ -334,7 +340,12 @@ export function MatterBridgeOverviewPage() {
                 {saveMutation.isSuccess && <Alert severity="success">Bridge settings saved.</Alert>}
 
                 <Stack direction="row" spacing={1}>
-                  <Button type="submit" variant="contained" disabled={saveMutation.isPending}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={!pairingOn || saveMutation.isPending}
+                    title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+                  >
                     {saveMutation.isPending ? 'Saving…' : 'Save bridge settings'}
                   </Button>
                 </Stack>

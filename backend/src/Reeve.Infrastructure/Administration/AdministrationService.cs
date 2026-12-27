@@ -15,6 +15,7 @@ using Reeve.Application.Authentication;
 using Reeve.Application.Common;
 using Reeve.Application.Devices;
 using Reeve.Application.Locations;
+using Reeve.Infrastructure.Auditing;
 using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Automations;
 using Reeve.Contracts;
@@ -41,6 +42,7 @@ public sealed class AdministrationService(
     IFeatureConfig<HomeConfig> homeConfig,
     IDeploymentCapabilities capabilities,
     IUserPresenceDeviceRemoval presenceDevices,
+    SignInAudit signInAudit,
     ILogger<AdministrationService>? logger = null) : IAdministrationService
 {
     private const string TimeWindowFormat = "HH:mm";
@@ -443,7 +445,7 @@ public sealed class AdministrationService(
             "auth.oidc.admin-linked",
             UsersAuditCategory,
             $"External identity linked to user '{user.UserName}'.",
-            new { targetUserId = userId, user.UserName, provider = provider.Name, provider.Issuer, subject }));
+            signInAudit.ExternalIdentity(new { targetUserId = userId, user.UserName, provider = provider.Name, provider.Issuer, subject })));
 
         try
         {
@@ -492,7 +494,7 @@ public sealed class AdministrationService(
             "auth.oidc.admin-unlinked",
             UsersAuditCategory,
             $"External identity unlinked from user '{user.UserName}'.",
-            new
+            signInAudit.ExternalIdentity(new
             {
                 targetUserId = userId,
                 user.UserName,
@@ -500,7 +502,7 @@ public sealed class AdministrationService(
                 link.Issuer,
                 link.Subject,
                 leftWithoutSignInMethod = !SignInMethods.KeepsAWayIn(afterUnlink),
-            }));
+            })));
 
         await dbContext.SaveChangesAsync(cancellationToken);
 

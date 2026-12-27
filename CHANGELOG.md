@@ -7,6 +7,38 @@ checked against.
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-27
+
+Added:
+
+- **A capability switch.** `MatterPairing` turns off changing the Matter bridge's configuration and identity,
+  opening a commissioning window, removing a fabric and rotating the pairing code.
+- **`Audit:LogSensitiveData`.** Set it to `false` to write audit entries without the source address, the user name
+  typed at sign-in, and the subject and email address from the identity provider. It is on by default.
+
+Changed:
+
+- **Reeve SDK 1.16.0.** The host provides SDK 1.16.0, so a plugin whose manifest requires it installs.
+- **`PluginInstall` also refuses every change of a plugin pool**, a new token and deleting a pool included, and
+  renewing a plugin's workload consent.
+- **`WorkloadOperations` also refuses restart, redeploy, scan, pause and resume of a workload**, marking a retained
+  volume handled, and deploying, updating, starting, stopping and removing an application.
+
+Fixed:
+
+- **Cancel works while a plugin's setup waits.** It was off until the plugin answered, which took minutes when the
+  plugin waited for somebody at the device. The same applies to a repair.
+- **The media plane starts on a Docker installation.** It stopped at once, saying that `/config` is not writable.
+- **Demo content works with managed indexes.** An installation that had stored the official index before
+  `Managed:Indexes` declared it could fail with "Resource index was not found".
+- **A restart during the first load of a plugin index no longer leaves it half loaded.** The next sync of the index
+  also syncs its repositories that were never synced.
+
+Upgrading:
+
+- **An installation with `PluginInstall` or `WorkloadOperations` off loses those operations.** To run one, turn the
+  switch on and restart.
+
 ## [1.7.1] - 2026-12-26
 
 Fixed:

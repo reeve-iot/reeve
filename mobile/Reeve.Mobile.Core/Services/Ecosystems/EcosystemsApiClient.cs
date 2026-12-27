@@ -8,6 +8,8 @@ namespace Reeve.Mobile.Core.Services.Ecosystems;
 
 public sealed class EcosystemsApiClient(HttpClient httpClient, ISessionManager sessionManager) : IEcosystemsApiClient
 {
+    private const string SwitchedOffErrorCode = "capability_switched_off";
+
     private const string StatusPath = "/api/integrations/matter-bridge";
 
     private const string OpenPath = "/api/integrations/matter-bridge/commissioning/open";
@@ -69,7 +71,7 @@ public sealed class EcosystemsApiClient(HttpClient httpClient, ISessionManager s
         {
             if (!response.IsSuccessStatusCode)
             {
-                return await MapFailureAsync(response.StatusCode, indeterminate, cancellationToken);
+                return await MapFailureAsync(response, indeterminate, cancellationToken);
             }
 
             string raw;
@@ -114,11 +116,11 @@ public sealed class EcosystemsApiClient(HttpClient httpClient, ISessionManager s
     }
 
     private async Task<EcosystemsCommissioningResult> MapFailureAsync(
-        HttpStatusCode statusCode,
+        HttpResponseMessage response,
         EcosystemsFailureReason indeterminate,
         CancellationToken cancellationToken)
     {
-        switch (statusCode)
+        switch (response.StatusCode)
         {
             case HttpStatusCode.BadRequest:
                 return EcosystemsCommissioningResult.Failure(EcosystemsFailureReason.BridgeNotConnected);
@@ -129,6 +131,11 @@ public sealed class EcosystemsApiClient(HttpClient httpClient, ISessionManager s
             case HttpStatusCode.Unauthorized:
                 await sessionManager.NotifyUnauthorizedAsync(cancellationToken);
                 return EcosystemsCommissioningResult.Failure(EcosystemsFailureReason.SessionExpired);
+
+            case HttpStatusCode.Conflict:
+                var problem = await ApiProblemDetails.CreateExceptionAsync(response, cancellationToken);
+                return EcosystemsCommissioningResult.Failure(
+                    problem.ErrorCode == SwitchedOffErrorCode ? EcosystemsFailureReason.SwitchedOff : indeterminate);
 
             default:
                 return EcosystemsCommissioningResult.Failure(indeterminate);

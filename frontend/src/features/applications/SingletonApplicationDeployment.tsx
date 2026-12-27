@@ -15,7 +15,7 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
-import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
@@ -52,6 +52,7 @@ function useInvalidateApplications(statusKey: readonly unknown[]) {
 export function SingletonApplicationDeploymentCard({ app }: { app: SingletonApplication }) {
   const { type, application, isLoading, error } = useSingletonApplication(app.typeId)
   useApplicationsRealtimeSync()
+  const operationsOn = useIsCapabilityOn('workloadOperations')
   const subject = app.labels.subject
 
   return (
@@ -60,6 +61,7 @@ export function SingletonApplicationDeploymentCard({ app }: { app: SingletonAppl
         <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
           Deployment
         </Typography>
+        {operationsOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
         {isLoading ? (
           <CircularProgress size={24} />
         ) : error ? (
@@ -89,6 +91,7 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
+  const operationsOn = useIsCapabilityOn('workloadOperations')
   const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
   const [chosen, setChosen] = useState<Record<string, string | null>>({})
   const [review, setReview] = useState<Review | null>(null)
@@ -207,7 +210,7 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
           <Typography variant="body2">
             The {subject} needs more than the baseline, which the <code>privileged-install</code> switch allows.
           </Typography>
-          <CapabilitySwitchedOffNotice />
+          {operationsOn ? <CapabilitySwitchedOffNotice /> : null}
         </Stack>
       ) : null}
       {deployMutation.error ? (
@@ -222,7 +225,8 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
         <Button
           variant="contained"
           onClick={() => deployMutation.mutate(review)}
-          disabled={!deployable || !canApprove || privilegedBlocked || deployMutation.isPending}
+          disabled={!operationsOn || !deployable || !canApprove || privilegedBlocked || deployMutation.isPending}
+          title={operationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           data-testid={`${testId}-deploy`}
         >
           {deployMutation.isPending ? 'Deploying…' : `Deploy the ${subject}`}
@@ -247,6 +251,8 @@ function Deployed({
   const [purgeData, setPurgeData] = useState(false)
   const manifestJson = useMemo(() => manifestJsonOf(application.deploymentJson), [application.deploymentJson])
   const updating = application.updateIntentId !== null
+  const operationsOn = useIsCapabilityOn('workloadOperations')
+  const switchedOffTitle = operationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE
 
   const enabledMutation = useMutation({
     mutationFn: () => apiClient.applications.setEnabled(application.id, !application.enabled),
@@ -291,14 +297,16 @@ function Deployed({
         <Button
           variant="outlined"
           onClick={() => enabledMutation.mutate()}
-          disabled={enabledMutation.isPending || updating}
+          disabled={!operationsOn || enabledMutation.isPending || updating}
+          title={switchedOffTitle}
           data-testid={`${testId}-toggle`}
         >
           {application.enabled ? `Stop the ${subject}` : `Start the ${subject}`}
         </Button>
         <Button
           color="error"
-          disabled={updating}
+          disabled={!operationsOn || updating}
+          title={switchedOffTitle}
           onClick={() => {
             setPurgeData(false)
             setConfirmRemove(true)

@@ -39,6 +39,9 @@ Each ecosystem joins as its own fabric. The fabric and credential state lives on
 ## Requirements
 
 - An account with the `integrations.manage` permission.
+- The `matter-pairing` switch on to change the bridge's configuration or identity, open a commissioning window, remove a
+  fabric or rotate the code, and the `workload-operations` switch on to deploy, stop, start, update or remove the bridge
+  ([capability switches](managed-configuration.md#capability-switches)).
 - The bridge deployed as a Reeve application ([Deploying it](#deploying-it)) on a LAN-reachable host; an installation runs
   one.
 - **IPv6 on the LAN segment** and **mDNS on one layer-2 segment** between the bridge and every controller.

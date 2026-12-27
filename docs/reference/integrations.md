@@ -24,8 +24,8 @@ answered; the timestamps identify the health check and diagnostics scan when ava
 
 ## Catalogue
 
-*Plugin only* names an integration that is a plugin with no sidecar. It runs in a plugin pool process, like every
-plugin.
+*Plugin only* names an integration that is a plugin with no sidecar. It runs in a plugin pool, like every plugin. One
+*in Python* needs a pool [that has Python](../operations/plugin-pools.md#python-plugins-in-a-pool).
 
 | Integration | Topology | Notes | Source |
 |---|---|---|---|
@@ -38,6 +38,16 @@ plugin.
 | Bluetooth LE | Sidecar (radio-pinned) plus companion plugin | Active connections and passive advertisement decoding. | [reeve-plugin-bt](https://github.com/reeve-iot/reeve-plugin-bt) |
 | DLNA | Plugin only | Media renderers over UPnP. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | UniFi | Plugin only | Presence and client data from a network controller. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [Sonoff](https://github.com/reeve-iot/reeve-plugin-sonoff) | Plugin only | Sonoff and other eWeLink switches, plugs and dimmers over the local network. | [reeve-plugin-sonoff](https://github.com/reeve-iot/reeve-plugin-sonoff) |
+| [BleBox](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/blebox/README.md) | Plugin only, in Python | BleBox switches, covers, lights and sensors. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
+| [FRITZ!SmartHome](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/fritzbox/README.md) | Plugin only, in Python | The smart home devices, groups and routines of a FRITZ!Box. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
+| [HomeWizard](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/homewizard/README.md) | Plugin only, in Python | Energy, gas, water and battery meters and Energy Sockets. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
+| [LG webOS TV](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/webostv/README.md) | Plugin only, in Python | LG televisions with webOS. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
+| [Philips Hue](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/hue/README.md) | Plugin only, in Python | Lights, rooms, scenes, plugs, buttons and sensors of a Hue Bridge with API v2. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
+| [Shelly](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/shelly/README.md) | Plugin only, in Python | Relays, plugs, lights, covers, inputs, meters and sensors of generation 2 and later. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
+| [Synology NAS](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/synology-dsm/README.md) | Plugin only, in Python | Load, temperature, volumes, disks and updates of a NAS with DSM. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
+| [WiZ](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/wiz/README.md) | Plugin only, in Python | WiZ lights, plugs and fans. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
+| [WLED](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/wled/README.md) | Plugin only, in Python | LED strips and lamps with WLED 0.14 or later. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
 | Notifications | Plugin only | Email, webhook and mobile push delivery as workflow actions. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | Virtual devices | Plugin only | Deterministic simulated devices for development and testing. | [reeve-plugin-virtual-devices](https://github.com/reeve-iot/reeve-plugin-virtual-devices) |
 | Discovery host | Per-node workload | On-demand SSDP, USB, BLE and DHCP scanning. | [reeve-plugin-discovery-host](https://github.com/reeve-iot/reeve-plugin-discovery-host) |
@@ -54,8 +64,7 @@ it.
 |---|---|---|
 | Matter bridge: publish Reeve devices to Apple Home, Google Home, Alexa, Home Assistant and any other Matter controller | [matter-bridge.md](../operations/matter-bridge.md) | Yes, deployed as described in [deployment](../operations/deployment.md) |
 
-Protocol integrations that need no hardware-bound sidecar (Zigbee2MQTT, ESPHome, Home Assistant MQTT discovery,
-Cast, DLNA, UniFi) are described in the pages linked from the catalogue. To write an integration of your
+Protocol integrations that need no hardware-bound sidecar are described in the pages linked from the catalogue. To write an integration of your
 own, see [plugin authoring](../development/plugin-authoring.md).
 
 ## Choosing a topology

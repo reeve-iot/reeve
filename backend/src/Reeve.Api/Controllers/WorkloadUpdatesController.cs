@@ -178,8 +178,8 @@ public sealed class WorkloadUpdatesController(
         Guid intentId,
         CancellationToken cancellationToken)
     {
-        if (!await UpdatesAnApplicationAsync(intentId, cancellationToken))
-            deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, CapabilityCaller.Actor, "Abandoning a plugin update is refused.");
+        var (capability, refusal) = await AbandonSwitchAsync(intentId, cancellationToken);
+        deploymentCapabilities.Ensure(capability, CapabilityCaller.Actor, refusal);
         var actorUserId = TryGetCurrentUserId(out var uid) ? uid : (Guid?)null;
         var result = await abandonService.AbandonAsync(intentId, actorUserId, cancellationToken);
         if (result.Status == WorkloadUpdateAbandonStatus.Abandoned)
@@ -213,11 +213,14 @@ public sealed class WorkloadUpdatesController(
         };
     }
 
-    private async Task<bool> UpdatesAnApplicationAsync(Guid intentId, CancellationToken cancellationToken)
+    private async Task<(CapabilitySwitch Capability, string Refusal)> AbandonSwitchAsync(Guid intentId, CancellationToken cancellationToken)
     {
+        var pluginUpdate = (CapabilitySwitches.PluginInstall, "Abandoning a plugin update is refused.");
         var intent = await intentRepository.GetByIdAsync(intentId, cancellationToken);
-        if (intent is null) return false;
+        if (intent is null) return pluginUpdate;
         var rows = await workloadInstances.ListByPluginInstanceAsync(intent.GroupInstanceId, cancellationToken);
-        return rows.Count > 0 && Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(rows[0].GroupId);
+        return rows.Count > 0 && Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(rows[0].GroupId)
+            ? (Reeve.Infrastructure.Applications.ApplicationSwitch.Of(rows[0].GroupId), "Abandoning an application update is refused.")
+            : pluginUpdate;
     }
 }

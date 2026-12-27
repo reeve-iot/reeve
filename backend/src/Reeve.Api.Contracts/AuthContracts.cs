@@ -165,8 +165,8 @@ public sealed record ClientFeatureFlags(
     public bool CSharpScripting { get; init; } = true;
 
     /// <summary>Whether the deployment leaves the plugin lifecycle available to the user (<c>Managed:Capabilities:PluginInstall</c>, read when the host starts):
-    /// installing, updating and uninstalling a type, creating, deleting and enabling an instance, type permission grants, auto-update choices and workload update
-    /// decisions. Defaults <c>true</c> like every capability switch.</summary>
+    /// installing, updating and uninstalling a type, creating, deleting and enabling an instance, type permission grants, auto-update choices, workload update
+    /// decisions, workload consent renewal and every change of a plugin pool. Defaults <c>true</c> like every capability switch.</summary>
     public bool PluginInstall { get; init; } = true;
 
     /// <summary>Whether the deployment lets a user consent to a workload spec that widens beyond the baseline (<c>Managed:Capabilities:PrivilegedInstall</c>, read when the host starts):
@@ -179,7 +179,7 @@ public sealed record ClientFeatureFlags(
     public bool CustomRepositories { get; init; } = true;
 
     /// <summary>Whether the deployment lets a user run the day-2 workload commands that change resources, data or reconciliation: resources, volume size, parameters, relocate, orphan and retained-volume purge, switch to manual, observe-only,
-    /// secret-reference approval, workload token rotate and revoke, and the global reconciliation pause (<c>Managed:Capabilities:WorkloadOperations</c>, read when the host starts). Defaults <c>true</c> like every capability switch.</summary>
+    /// secret-reference approval, workload token rotate and revoke, the global reconciliation pause, restart, redeploy, scan, pause and resume, marking a retained volume handled, and deploying, updating, starting, stopping and removing an application other than a plugin pool (<c>Managed:Capabilities:WorkloadOperations</c>, read when the host starts). Defaults <c>true</c> like every capability switch.</summary>
     public bool WorkloadOperations { get; init; } = true;
 
     /// <summary>Whether the deployment lets a user restart a replica (the Restart button of the system Cluster tab) and switch or purge the object storage backend (<c>Managed:Capabilities:HostOperations</c>, read when the host starts). Defaults <c>true</c> like every capability switch.</summary>
@@ -199,6 +199,9 @@ public sealed record ClientFeatureFlags(
 
     /// <summary>Whether the deployment lets a user read the host log, on the system Cluster tab and <c>GET api/admin/diagnostics/logs</c> (<c>Managed:Capabilities:DiagnosticLogs</c>, read when the host starts). Defaults <c>true</c> like every capability switch.</summary>
     public bool DiagnosticLogs { get; init; } = true;
+
+    /// <summary>Whether the deployment lets a user change the Matter bridge configuration and identity, open a commissioning window, remove a fabric and rotate the pairing code (<c>Managed:Capabilities:MatterPairing</c>, read when the host starts). Defaults <c>true</c> like every capability switch.</summary>
+    public bool MatterPairing { get; init; } = true;
 }
 
 /// <summary>Represents a user authenticated via OIDC.</summary>

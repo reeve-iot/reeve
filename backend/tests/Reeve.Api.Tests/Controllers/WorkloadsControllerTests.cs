@@ -1986,6 +1986,11 @@ public sealed class WorkloadsControllerTests
             "observe-only" => await controller.SetObserveOnly(id, new SetWorkloadObserveOnlyRequest { ObserveOnly = true }, CancellationToken.None),
             "references-approve" => await controller.ApproveCurrentSecretReferences(id, CancellationToken.None),
             "switch-to-manual" => await controller.SwitchToManual(id, CancellationToken.None),
+            "restart" => await controller.Restart(id, CancellationToken.None),
+            "redeploy" => await controller.Redeploy(id, CancellationToken.None),
+            "scan" => await controller.Scan(id, CancellationToken.None),
+            "pause" => await controller.Pause(id, CancellationToken.None),
+            "resume" => await controller.Resume(id, CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(command), command, null),
         };
 
@@ -1995,6 +2000,11 @@ public sealed class WorkloadsControllerTests
     [InlineData("observe-only")]
     [InlineData("references-approve")]
     [InlineData("switch-to-manual")]
+    [InlineData("restart")]
+    [InlineData("redeploy")]
+    [InlineData("scan")]
+    [InlineData("pause")]
+    [InlineData("resume")]
     public async Task A_workload_command_is_refused_before_the_library_is_called_while_workload_operations_is_switched_off(string command)
     {
         capabilities = Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(CapabilitySwitches.WorkloadOperations);
@@ -2010,6 +2020,8 @@ public sealed class WorkloadsControllerTests
         await operations.DidNotReceiveWithAnyArgs().SetObserveOnlyAsync(default, default, default);
         await referenceRolloutService.DidNotReceiveWithAnyArgs().ApproveCurrentAsync(default, default);
         await providerSwitch.DidNotReceiveWithAnyArgs().SwitchToManualAsync(default, default, default);
+        operations.ReceivedCalls().Should().BeEmpty();
+        repository.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -2040,33 +2052,25 @@ public sealed class WorkloadsControllerTests
         await act.Should().NotThrowAsync<CapabilitySwitchedOffException>();
     }
 
-    [Fact]
-    public async Task Scan_and_redeploy_stay_open_while_workload_operations_is_switched_off()
+    [Theory]
+    [InlineData("restart")]
+    [InlineData("redeploy")]
+    [InlineData("scan")]
+    [InlineData("pause")]
+    [InlineData("resume")]
+    public async Task A_lifecycle_command_reaches_the_library_while_workload_operations_is_on(string command)
     {
-        capabilities = Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(CapabilitySwitches.WorkloadOperations);
-        var id = Guid.NewGuid();
-        var success = WorkloadOperationResult.Success(WorkloadInstanceState.Healthy);
-        operations.ScanAsync(id, Arg.Any<CancellationToken>()).Returns(success);
-        operations.RedeployAsync(id, Arg.Any<CancellationToken>()).Returns(success);
-        var controller = CreateController();
-
-        (await controller.Scan(id, CancellationToken.None)).Should().BeOfType<OkObjectResult>();
-        (await controller.Redeploy(id, CancellationToken.None)).Should().BeOfType<OkObjectResult>();
-    }
-
-    [Fact]
-    public async Task Restart_pause_and_resume_stay_open_while_workload_operations_is_switched_off()
-    {
-        capabilities = Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(CapabilitySwitches.WorkloadOperations);
         var id = Guid.NewGuid();
         var success = WorkloadOperationResult.Success(WorkloadInstanceState.Healthy);
         operations.RestartAsync(id, Arg.Any<CancellationToken>()).Returns(success);
+        operations.RedeployAsync(id, Arg.Any<CancellationToken>()).Returns(success);
+        operations.ScanAsync(id, Arg.Any<CancellationToken>()).Returns(success);
         operations.PauseAsync(id, Arg.Any<CancellationToken>()).Returns(success);
         operations.ResumeAsync(id, Arg.Any<CancellationToken>()).Returns(success);
-        var controller = CreateController();
 
-        (await controller.Restart(id, CancellationToken.None)).Should().BeOfType<OkObjectResult>();
-        (await controller.Pause(id, CancellationToken.None)).Should().BeOfType<OkObjectResult>();
-        (await controller.Resume(id, CancellationToken.None)).Should().BeOfType<OkObjectResult>();
+        var result = await RunRefusableCommandAsync(CreateController(), command, id);
+
+        result.Should().BeOfType<OkObjectResult>();
+        operations.ReceivedCalls().Should().ContainSingle();
     }
 }

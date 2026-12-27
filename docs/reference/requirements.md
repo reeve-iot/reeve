@@ -503,7 +503,7 @@ for, and decide what to grant. This section lists what an operator can rely on, 
 ### One manifest, one pipeline
 
 A plugin is a .NET assembly in its own load context in a pool process, or a Linux program in a process of its own beside
-it (a native plugin, in Rust, C or another compiled language). Both have one manifest, one permission and consent
+it (a native plugin, in Rust, C, another compiled language or Python). Both have one manifest, one permission and consent
 model and one install pipeline. What that guarantees is in [plugin trust](../architecture/security/plugin-trust.md).
 
 A plugin ships no frontend code. It declares a configuration schema and server-driven views, which the web
@@ -515,7 +515,8 @@ redacted JSON.
 
 Zigbee (through the Zigbee2MQTT plugin, or a plugin built on another Zigbee stack), Matter as a controller, Thread,
 Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi and notification services, outbound
-webhooks included. Protocol plugins live in their own repositories. MQTT plugins work with the broker you already run:
+webhooks included, and the brands in the [catalogue](integrations.md#catalogue), such as Philips Hue, Shelly and Sonoff.
+Protocol plugins live in their own repositories. MQTT plugins work with the broker you already run:
 each instance connects to the broker named in its settings, and an instance that names none is refused. Reeve itself
 needs no broker.
 

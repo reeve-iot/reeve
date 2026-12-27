@@ -47,8 +47,8 @@ anything of your own.
   you want to go back.
 - Everybody signs in with their own account and sees what you've given them, down to one device at certain hours of the
   day.
-- Zigbee, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers work together. Tasmota, Shelly and other devices
-  that use Home Assistant's MQTT discovery join them.
+- Zigbee, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers work together with Philips Hue, Shelly, Sonoff,
+  WLED, WiZ and other brands. Tasmota and other devices that use Home Assistant's MQTT discovery join them.
 - Put in the prices from your contract, and Reeve shows what you spend on electricity, gas, water and heat.
 
 Reeve is free and open source, and there's nothing to sign up for. It runs at home, so it keeps going when the internet
@@ -88,8 +88,10 @@ stores no video.
 **Your home in other apps.** A local Matter bridge shows Reeve's devices to Apple Home, Google Home, Alexa, Home
 Assistant and any other Matter controller over your own network, with no cloud account to create for Reeve.
 
-**Protocols.** Zigbee, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi
-and notification services (webhook, email and push) are all connected by plugins.
+**Protocols and brands.** Zigbee, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast,
+DLNA, UniFi, Philips Hue, Shelly, Sonoff, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box, LG webOS, Synology and notification
+services (webhook, email and push) are all connected by plugins. The [list](docs/guide/plugins.md#which-plugins-there-are)
+has them all.
 
 **Energy.** Consumption and cost for electricity, gas, water, sewage and heat, with tariffs written as formulas, prices
 that follow the time of day, and fixed costs apart from variable ones.
@@ -111,7 +113,7 @@ Full detail: [what Reeve does](docs/reference/requirements.md).
 On a Linux machine with Docker and the Compose plugin:
 
 ```bash
-git clone --depth 1 --branch v1.7.1 https://github.com/reeve-iot/reeve.git
+git clone --depth 1 --branch v1.7.2 https://github.com/reeve-iot/reeve.git
 cd reeve/deploy
 ./scripts/setup.sh
 docker compose up -d --wait
@@ -140,7 +142,7 @@ default: it adds rooms, simulated devices, scenes and workflows.
 On a cluster with a default StorageClass:
 
 ```bash
-BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.7.1/deploy/helm/quickstart
+BASE=https://raw.githubusercontent.com/reeve-iot/reeve/v1.7.2/deploy/helm/quickstart
 
 kubectl create namespace reeve
 kubectl -n reeve create secret generic reeve-secrets \
@@ -149,7 +151,7 @@ kubectl -n reeve create secret generic reeve-secrets \
   --from-literal=oidc-state-signing-key="$(openssl rand -hex 48)" \
   --from-literal=bootstrap-admin-password="$(openssl rand -hex 16)"
 kubectl -n reeve apply -f $BASE/database.yaml
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.1 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.7.2 \
   --namespace reeve -f $BASE/values.yaml
 ```
 
@@ -175,7 +177,7 @@ GitOps, see the [Argo CD `Application` template](docs/operations/deployment.md#a
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
 | `ghcr.io/reeve-iot/reeve-media-plane` | The optional camera media plane: MediaMTX and the go2rtc remux |
 
-Tags are `1.7.1`, `1.7`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.6.0-rc.1`. Images are
+Tags are `1.7.2`, `1.7`, `1` and `latest`; a prerelease image gets only its own tag, such as `1.6.0-rc.1`. Images are
 published for linux/amd64 and linux/arm64. The Android companion is an APK attached to each [GitHub
 release](https://github.com/reeve-iot/reeve/releases).
 

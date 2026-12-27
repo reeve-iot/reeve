@@ -13,8 +13,8 @@ above a plugin parses vendor keys or coerces wire values.
 A plugin comes in one of two forms:
 
 - A **.NET plugin** is an assembly in a collectible assembly load context in a pool process.
-- A **native plugin** is a Linux program in Rust, C or another compiled language, in a process of its own beside the pool
-  process. A crash ends that process only ([a native plugin runs in a process of its
+- A **native plugin** is a Linux program in Rust, C, another compiled language or Python, in a process of its own beside
+  the pool process. A crash ends that process only ([a native plugin runs in a process of its
   own](../architecture/plugins.md#a-native-plugin-runs-in-a-process-of-its-own)).
 
 Both offer the same: devices, workflow blocks, alert subscribers, configuration flows, cameras and views. Two things

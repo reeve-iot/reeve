@@ -408,7 +408,10 @@ public sealed class WorkloadsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Restart(Guid id, CancellationToken cancellationToken)
-        => MapCommandResult(id, await operationsService.RestartAsync(id, cancellationToken));
+    {
+        deploymentCapabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Restarting a workload is refused.");
+        return MapCommandResult(id, await operationsService.RestartAsync(id, cancellationToken));
+    }
 
     /// <summary>Forces a fresh apply even without spec drift: moves to Deploying, then reconciles.</summary>
     [HttpPost("{id:guid}/redeploy")]
@@ -420,6 +423,7 @@ public sealed class WorkloadsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Redeploy(Guid id, CancellationToken cancellationToken)
     {
+        deploymentCapabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Redeploying a workload is refused.");
         if (await repository.GetByIdAsync(id, cancellationToken) is { Provider: { } provider } instance
             && await driftReader.ReadAsync(instance, fallback: null, provider, cancellationToken) is { } drift)
         {
@@ -439,7 +443,10 @@ public sealed class WorkloadsController(
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Scan(Guid id, CancellationToken cancellationToken)
-        => MapCommandResult(id, await operationsService.ScanAsync(id, cancellationToken));
+    {
+        deploymentCapabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Scanning with a workload is refused.");
+        return MapCommandResult(id, await operationsService.ScanAsync(id, cancellationToken));
+    }
 
     /// <summary>Pauses the workload: moves to Suspended, then reconciles.</summary>
     [HttpPost("{id:guid}/pause")]
@@ -449,7 +456,10 @@ public sealed class WorkloadsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Pause(Guid id, CancellationToken cancellationToken)
-        => MapCommandResult(id, await operationsService.PauseAsync(id, cancellationToken));
+    {
+        deploymentCapabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Pausing a workload is refused.");
+        return MapCommandResult(id, await operationsService.PauseAsync(id, cancellationToken));
+    }
 
     /// <summary>Resumes a suspended workload: moves from Suspended back to Deploying, then reconciles.</summary>
     [HttpPost("{id:guid}/resume")]
@@ -459,7 +469,10 @@ public sealed class WorkloadsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Resume(Guid id, CancellationToken cancellationToken)
-        => MapCommandResult(id, await operationsService.ResumeAsync(id, cancellationToken));
+    {
+        deploymentCapabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Resuming a workload is refused.");
+        return MapCommandResult(id, await operationsService.ResumeAsync(id, cancellationToken));
+    }
 
     /// <summary>Sets the per-workload observe-only flag: <c>true</c> stops the reconciler correcting drift for
     /// THIS instance (without pausing it or touching siblings); <c>false</c> resumes normal reconciliation.</summary>
