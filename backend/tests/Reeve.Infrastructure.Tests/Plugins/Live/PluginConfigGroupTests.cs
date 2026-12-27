@@ -53,6 +53,8 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     [Fact]
     public async Task Everything_runs_once_at_start()
     {
+        var offered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        clients.When(intake => intake.Offer()).Do(_ => offered.TrySetResult());
         var config = view.Publish();
 
         await StartAsync();
@@ -60,11 +62,12 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
         (await convergences.Instances.NextAsync()).Should().BeSameAs(config);
         (await convergences.Grants.NextAsync()).Should().BeSameAs(config);
         await convergences.Assignments.NextAsync();
+        await offered.Task.Guarded();
         clients.Received(1).Offer();
     }
 
     [Fact]
-    public async Task A_changed_grant_leads_to_one_grant_convergence_with_the_new_state_and_another_change_to_none()
+    public async Task A_changed_grant_leads_to_a_grant_convergence_with_the_new_state()
     {
         view.Publish();
         await StartAsync();
@@ -72,12 +75,46 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
 
         var granted = view.Publish(grants: PluginGrantState.Build([Grant(PluginPermissions.DevicesRead)], null));
         (await convergences.Grants.NextAsync()).Should().BeSameAs(granted);
-        var other = view.Publish(instances: PluginInstanceState.Build([(Guid.NewGuid(), "acme", true, 1)], null));
-        while (await convergences.Instances.NextAsync() != other)
-        {
-        }
+    }
 
-        convergences.Grants.Reader.TryPeek(out _).Should().BeFalse();
+    [Fact]
+    public async Task The_work_of_a_part_runs_again_only_when_that_part_changed()
+    {
+        var runs = new List<PluginConfig>();
+        var react = PluginConfigGroup.OnChangeOf(config => config.Grants, (config, _) =>
+        {
+            runs.Add(config);
+            return Task.CompletedTask;
+        });
+        var first = view.Publish();
+        await react(first, CancellationToken.None);
+        var granted = view.Publish(grants: PluginGrantState.Build([Grant(PluginPermissions.DevicesRead)], null));
+        await react(granted, CancellationToken.None);
+        var other = view.Publish(instances: PluginInstanceState.Build([(Guid.NewGuid(), "acme", true, 1)], null));
+
+        await react(other, CancellationToken.None);
+
+        runs.Should().Equal(first, granted);
+    }
+
+    [Fact]
+    public async Task The_work_of_a_superseded_run_is_repeated_for_the_same_part()
+    {
+        using var superseded = new CancellationTokenSource();
+        var runs = new List<PluginConfig>();
+        var react = PluginConfigGroup.OnChangeOf(config => config.Grants, (config, _) =>
+        {
+            runs.Add(config);
+            return superseded.CancelAsync();
+        });
+        var first = view.Publish();
+
+        var act = () => react(first, superseded.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        var next = view.Publish(instances: PluginInstanceState.Build([(Guid.NewGuid(), "acme", true, 1)], null));
+        await react(next, CancellationToken.None);
+        runs.Should().Equal(first, next);
     }
 
     [Fact]
