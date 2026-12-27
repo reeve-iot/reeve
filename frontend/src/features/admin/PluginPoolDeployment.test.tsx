@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { setupUser } from '../../test/userEvent'
 import { render } from '../../test/render'
 import { server } from '../../test/server'
-import { buildUser, DEFAULT_USER_FEATURES } from '../../test/fixtures'
+import { buildUser } from '../../test/fixtures'
 import { useAuthStore } from '../auth/authStore'
 import type {
   Application,
@@ -755,7 +755,8 @@ describe("The pools' update", () => {
     }
     useAuthStore.setState({
       user: buildUser([...buildUser().permissions, 'workloads.approve'], ['Administrator'], {
-        ...DEFAULT_USER_FEATURES,
+        matterBridge: true,
+        managedFeatures: [],
         privilegedInstall: false,
       }),
       status: 'authenticated',
@@ -894,5 +895,52 @@ describe('Replicas of a plugin pool', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('The Docker provider does not run more than one replica.')
     expect(screen.getByRole('dialog', { name: /replicas of garage pool/i })).toBeInTheDocument()
+  })
+})
+
+describe('The pool deployments under the capability switches', () => {
+  beforeEach(() => {
+    pools = [GARAGE_POOL, SHED_POOL]
+    applications = [GARAGE_APP, SHED_APP, OTHER_APP]
+    poolsUpdate = POOLS_UPDATE
+  })
+
+  function signInWithout(capability: 'pluginInstall' | 'workloadOperations') {
+    useAuthStore.setState({
+      user: buildUser([...buildUser().permissions, 'workloads.approve'], ['Administrator'], {
+        matterBridge: true,
+        managedFeatures: [],
+        [capability]: false,
+      }),
+      status: 'authenticated',
+    })
+  }
+
+  it('neither stops a pool nor updates the pools while pluginInstall is off', async () => {
+    signInWithout('pluginInstall')
+    const user = setupUser()
+    render(<PluginPoolsPage />)
+
+    const stop = await screen.findByRole('button', { name: 'Stop Garage pool' })
+    expect(stop).toBeDisabled()
+    expect(stop).toHaveAttribute('title', 'Switched off by the deployment')
+    await user.click(await screen.findByTestId('pools-review-update'))
+    const dialog = await screen.findByRole('dialog', { name: /review the pools' update/i })
+    expect(within(dialog).getByTestId('pools-update')).toBeDisabled()
+    expect(within(dialog).getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
+  })
+
+  it('still stops a pool and updates the pools while only workloadOperations is off, and holds its settings', async () => {
+    signInWithout('workloadOperations')
+    const user = setupUser()
+    render(<PluginPoolsPage />)
+
+    expect(await screen.findByRole('button', { name: 'Stop Garage pool' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Settings of Garage pool' }))
+    expect(await screen.findByRole('button', { name: 'Save parameters' })).toBeDisabled()
+    expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
+    await user.click(screen.getByTestId('pools-review-update'))
+    const dialog = await screen.findByRole('dialog', { name: /review the pools' update/i })
+    expect(within(dialog).getByTestId('pools-update')).toBeEnabled()
   })
 })

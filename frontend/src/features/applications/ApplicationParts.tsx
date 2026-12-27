@@ -8,7 +8,7 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
-import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
 import { UPDATE_IN_PROGRESS_MESSAGE, asCommandConflict, errorMessage } from '../workloads/deployment/deploymentErrors'
@@ -99,7 +99,6 @@ export function ApplicationWorkloadSettings({
         showDescriptions={showDescriptions}
         feedback={
           <>
-            {operationsOn ? null : <CapabilitySwitchedOffNotice />}
             {saved ? <Alert severity="success">Settings saved. The {labels.subject} restarts with them.</Alert> : null}
             {mutation.error ? (
               <Alert severity="error" role="alert" data-testid={`${labels.testId}-settings-error`}>
@@ -140,7 +139,7 @@ export function ApplicationUpdate({
           onClose={() => setWatchedIntentId(null)}
           observeOnly
           observeIntentId={watchedIntentId}
-          gatedByPluginInstall={false}
+          capability="workloadOperations"
         />
       ) : null}
       <ApplicationUpdateNotice
@@ -246,6 +245,19 @@ interface UpdateReview {
   preview: ApplicationUpdatePreviewResponse
 }
 
+function PrivilegedUpdateBlockedNotice({ version, subject }: { version: string; subject: string }) {
+  const operationsOn = useIsCapabilityOn('workloadOperations')
+  return (
+    <Stack spacing={1}>
+      <Typography variant="body2">
+        Version {version} needs more than the {subject} was allowed so far, which the <code>privileged-install</code>{' '}
+        switch allows.
+      </Typography>
+      {operationsOn ? <CapabilitySwitchedOffNotice /> : null}
+    </Stack>
+  )
+}
+
 function UpdateApplicationReview({
   application,
   type,
@@ -263,6 +275,7 @@ function UpdateApplicationReview({
 }) {
   const invalidate = onChanged
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
+  const operationsOn = useIsCapabilityOn('workloadOperations')
   const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
   const [chosen, setChosen] = useState<Record<string, string | null> | null>(null)
   const [review, setReview] = useState<UpdateReview | null>(null)
@@ -368,13 +381,7 @@ function UpdateApplicationReview({
         </Alert>
       )}
       {updatable && privilegedBlocked ? (
-        <Stack spacing={1}>
-          <Typography variant="body2">
-            Version {preview.toVersion} needs more than the {labels.subject} was allowed so far, which the{' '}
-            <code>privileged-install</code> switch allows.
-          </Typography>
-          <CapabilitySwitchedOffNotice />
-        </Stack>
+        <PrivilegedUpdateBlockedNotice version={preview.toVersion} subject={labels.subject} />
       ) : null}
       <Typography variant="body2" color="textSecondary">
         Reeve starts the new version, checks that it is healthy and goes back to version {preview.fromVersion} if it is
@@ -398,7 +405,8 @@ function UpdateApplicationReview({
         <Button
           variant="contained"
           onClick={() => updateMutation.mutate(review)}
-          disabled={!updatable || privilegedBlocked || updateMutation.isPending}
+          disabled={!operationsOn || !updatable || privilegedBlocked || updateMutation.isPending}
+          title={operationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           data-testid={`${labels.testId}-update`}
         >
           {updateMutation.isPending ? 'Updating…' : `Update to ${preview.toVersion}`}

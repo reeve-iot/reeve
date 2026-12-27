@@ -28,7 +28,7 @@ public sealed class AuthControllerBootstrapPasswordTests
 
         return new AuthController(
             authService, Substitute.For<ISessionStore>(), Substitute.For<IAuditWriter>(),
-            Substitute.For<IOidcHandoffStore>(), DeploymentCapabilities.All)
+            Substitute.For<IOidcHandoffStore>(), DeploymentCapabilities.All, Reeve.Tests.Shared.SignInAudits.Recorded)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

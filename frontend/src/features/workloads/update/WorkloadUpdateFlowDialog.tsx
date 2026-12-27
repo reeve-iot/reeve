@@ -40,7 +40,7 @@ export interface WorkloadUpdateFlowDialogProps {
   onClose: () => void
   observeOnly?: boolean
   observeIntentId?: string | null
-  gatedByPluginInstall?: boolean
+  capability?: 'pluginInstall' | 'workloadOperations'
 }
 
 const ROLLBACK_PHASES = new Set(['RollingBack', 'RolledBack', 'RollbackFailed'])
@@ -406,12 +406,12 @@ export default function WorkloadUpdateFlowDialog({
   onClose,
   observeOnly = false,
   observeIntentId = null,
-  gatedByPluginInstall = true,
+  capability = 'pluginInstall',
 }: WorkloadUpdateFlowDialogProps) {
   const queryClient = useQueryClient()
   const permissions = usePermissions()
   const userHasApprove = permissions.includes(WORKLOADS_APPROVE)
-  const pluginInstallOn = useIsCapabilityOn('pluginInstall') || !gatedByPluginInstall
+  const switchOn = useIsCapabilityOn(capability)
 
   useWorkloadRealtimeSync()
 
@@ -540,7 +540,7 @@ export default function WorkloadUpdateFlowDialog({
 
   const showApprove = !observeOnly && !activeIntentId && !!preview && !previewBlocked
   const approveDisabled =
-    approveGatedByPermission || blockedByNewRequiredParameters || approveMutation.isPending || !pluginInstallOn
+    approveGatedByPermission || blockedByNewRequiredParameters || approveMutation.isPending || !switchOn
 
   const showReject = !observeOnly && !activeIntentId && !!parkedQuery.data
 
@@ -555,7 +555,7 @@ export default function WorkloadUpdateFlowDialog({
     >
       <DialogTitle id="update-flow-title">Update deployment to {toVersion}</DialogTitle>
       <DialogContent dividers>
-        {pluginInstallOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
+        {switchOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
         {body}
         {rejectError && (
           <Alert severity="error" data-testid="update-reject-error" sx={{ mt: 2 }}>
@@ -572,7 +572,7 @@ export default function WorkloadUpdateFlowDialog({
             onClick={() => setAbandonTarget(observedId)}
             variant="outlined"
             color="error"
-            disabled={abandonGatedByPermission || abandonMutation.isPending || !pluginInstallOn}
+            disabled={abandonGatedByPermission || abandonMutation.isPending || !switchOn}
             data-testid="update-abandon-button"
           >
             {abandonEndsWithoutRollback ? 'End without rollback' : 'Abandon update'}
@@ -583,7 +583,7 @@ export default function WorkloadUpdateFlowDialog({
             onClick={() => rejectMutation.mutate()}
             variant="outlined"
             color="warning"
-            disabled={rejectMutation.isPending || !pluginInstallOn}
+            disabled={rejectMutation.isPending || !switchOn}
             data-testid="update-reject-button"
           >
             {rejectMutation.isPending ? 'Rejecting…' : 'Reject this version'}

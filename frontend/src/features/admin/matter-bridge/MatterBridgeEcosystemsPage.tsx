@@ -22,6 +22,8 @@ import type {
   MatterBridgeFabricResponse,
   MatterBridgeStatusResponse,
 } from '../../../contracts/generated/plugins'
+import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
+import { useIsCapabilityOn } from '../../auth/authStore'
 import { MatterBridgeShell } from './shared'
 import { formatHexId } from './format'
 
@@ -55,6 +57,7 @@ function formatSeconds(total: number): string {
 
 function CommissioningPanel({ commissioning }: { commissioning: MatterBridgeCommissioningStateResponse | null | undefined }) {
   const queryClient = useQueryClient()
+  const pairingOn = useIsCapabilityOn('matterPairing')
   const countdown = useCountdown(commissioning?.windowExpiresAtUtc)
   const windowOpen = Boolean(commissioning?.windowOpen) && (countdown === null || countdown > 0)
   const [codeUnconfirmed, setCodeUnconfirmed] = useState(false)
@@ -104,14 +107,16 @@ function CommissioningPanel({ commissioning }: { commissioning: MatterBridgeComm
         <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1 }}>
           <Button
             variant="contained"
-            disabled={openMutation.isPending}
+            disabled={!pairingOn || openMutation.isPending}
+            title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
             onClick={() => openMutation.mutate()}
           >
             {openMutation.isPending ? 'Opening…' : windowOpen ? 'Re-open pairing window' : 'Add an ecosystem'}
           </Button>
           <Button
             variant="outlined"
-            disabled={!windowOpen || rotateMutation.isPending}
+            disabled={!pairingOn || !windowOpen || rotateMutation.isPending}
+            title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
             onClick={() => rotateMutation.mutate()}
           >
             {rotateMutation.isPending ? 'Rotating…' : 'Rotate code'}
@@ -193,6 +198,7 @@ function CommissioningPanel({ commissioning }: { commissioning: MatterBridgeComm
 
 function FabricList({ fabrics }: { fabrics: MatterBridgeFabricResponse[] }) {
   const queryClient = useQueryClient()
+  const pairingOn = useIsCapabilityOn('matterPairing')
   const removeMutation = useMutation({
     mutationFn: (index: number) => apiClient.matterBridge.removeFabric(index),
     onSuccess: () => {
@@ -240,7 +246,8 @@ function FabricList({ fabrics }: { fabrics: MatterBridgeFabricResponse[] }) {
                   variant="outlined"
                   color="error"
                   size="small"
-                  disabled={removeMutation.isPending}
+                  disabled={!pairingOn || removeMutation.isPending}
+                  title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
                   onClick={() => removeMutation.mutate(fabric.fabricIndex)}
                 >
                   Unpair
@@ -267,6 +274,7 @@ function commissioningPollInterval(status: MatterBridgeStatusResponse | undefine
 }
 
 export function MatterBridgeEcosystemsPage() {
+  const pairingOn = useIsCapabilityOn('matterPairing')
   const statusQuery = useQuery({
     queryKey: queryKeys.matterBridge.status,
     queryFn: ({ signal }) => apiClient.matterBridge.getStatus(signal),
@@ -278,6 +286,7 @@ export function MatterBridgeEcosystemsPage() {
       title="Ecosystems"
       subtitle="Pair a Matter controller and manage the fabrics already joined."
     >
+      {pairingOn ? null : <CapabilitySwitchedOffNotice />}
       {statusQuery.error ? (
         <Alert severity="error" role="alert">{statusQuery.error.message}</Alert>
       ) : (

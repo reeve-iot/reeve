@@ -30,6 +30,8 @@ public sealed class ManagedCapabilitiesOptions
     public bool? SecretReveal { get; set; }
 
     public bool? DiagnosticLogs { get; set; }
+
+    public bool? MatterPairing { get; set; }
 }
 
 public sealed class DeploymentCapabilities : IDeploymentCapabilities

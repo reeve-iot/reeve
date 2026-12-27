@@ -929,7 +929,7 @@ To run it again:
 
 1. Open the plugin's page under Plugins, Marketplace. It shows a *Workload consent needed* notice for each installed plugin whose workloads are held this way.
 2. Choose **Review and consent**. The dialog lists what each held workload requires now and what the recorded consent does not cover.
-3. Choose **Consent**. This needs `workloads.approve`. A widening code such as `privileged` also needs the `PrivilegedInstall` switch on ([configuration](configuration.md)). The consent is recorded, audited as `plugin.workload_consent.renewed`, and the workload resumes on the next reconcile. If what the workloads require changed after you opened the dialog, the consent is refused. Review it again.
+3. Choose **Consent**. This needs `workloads.approve` and the `PluginInstall` switch on. A widening code such as `privileged` also needs the `PrivilegedInstall` switch on ([configuration](configuration.md)). The consent is recorded, audited as `plugin.workload_consent.renewed`, and the workload resumes on the next reconcile. If what the workloads require changed after you opened the dialog, the consent is refused. Review it again.
 
 When a workload's kind, network mode or unsupported pod patch changed, the dialog says so and offers no consent. Reinstall the plugin, which reviews and records the full consent.
 

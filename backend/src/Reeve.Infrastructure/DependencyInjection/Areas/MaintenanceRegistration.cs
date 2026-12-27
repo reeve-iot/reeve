@@ -56,6 +56,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IAuditWriter>(sp => sp.GetRequiredService<AuditWriter>());
         services.AddScoped<IAuditWriteConfirmation>(sp => sp.GetRequiredService<AuditWriter>());
         services.AddSingleton<IPluginAuditSink, HostEndpointAuditSink>();
+        services.AddSingleton<SignInAudit>();
 
         services.AddSingleton<Reeve.Infrastructure.Security.BlockedEgressRecorder>();
         services.AddSingleton<Reeve.Infrastructure.Security.IBlockedEgressRecorder>(

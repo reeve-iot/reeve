@@ -1336,6 +1336,93 @@ public sealed class WorkloadApplicationServiceTests
             Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("deploy")]
+    [InlineData("update")]
+    [InlineData("stop")]
+    [InlineData("start")]
+    [InlineData("remove")]
+    public async Task With_workload_operations_off_an_application_write_is_refused_and_changes_nothing(string write)
+    {
+        await using var db = TestDbContextFactory.Create($"{nameof(With_workload_operations_off_an_application_write_is_refused_and_changes_nothing)}_{write}");
+        var enabled = write != "start";
+        var application = write == "deploy" ? null : await SeedRunningAsync(db, RunningVersion, enabled: enabled);
+        capabilities.IsOn(CapabilitySwitches.WorkloadOperations).Returns(false);
+        var authorization = Substitute.For<IAuthorizationService>();
+        var service = Service(db, authorization);
+        Func<Task> act = write switch
+        {
+            "deploy" => () => service.DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None),
+            "update" => () => service.UpdateAsync(ActorId, application!.Id, UpdateRequest(Fingerprint), CancellationToken.None),
+            "stop" => () => service.SetEnabledAsync(ActorId, application!.Id, false, CancellationToken.None),
+            "start" => () => service.SetEnabledAsync(ActorId, application!.Id, true, CancellationToken.None),
+            "remove" => () => service.RemoveAsync(ActorId, application!.Id, purgeData: false, CancellationToken.None),
+            _ => throw new ArgumentOutOfRangeException(nameof(write), write, null),
+        };
+
+        (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("workload-operations");
+
+        await authorization.DidNotReceiveWithAnyArgs().EnsurePermissionAsync(default, default!, default);
+        (await db.WorkloadApplications.AsNoTracking().Select(row => row.IsEnabled).ToListAsync())
+            .Should().Equal(application is null ? [] : [enabled]);
+        lifecycle.ReceivedCalls().Should().BeEmpty();
+        updates.ReceivedCalls().Should().BeEmpty();
+        enforcer.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(PluginPoolApplication.TypeId, "plugin-install")]
+    [InlineData(MediaPlaneApplication.TypeId, "workload-operations")]
+    public async Task Stopping_an_application_asks_the_switch_of_its_type_and_no_other(string typeId, string capability)
+    {
+        await using var db = TestDbContextFactory.Create($"{nameof(Stopping_an_application_asks_the_switch_of_its_type_and_no_other)}_{typeId}");
+        var application = new WorkloadApplication(
+            Guid.NewGuid(), typeId, typeId,
+            new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)),
+            ActorId, clock.UtcNow);
+        db.WorkloadApplications.Add(application);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var (asked, other) = capability == "plugin-install"
+            ? (CapabilitySwitches.PluginInstall, CapabilitySwitches.WorkloadOperations)
+            : (CapabilitySwitches.WorkloadOperations, CapabilitySwitches.PluginInstall);
+        capabilities.IsOn(asked).Returns(false);
+
+        var refused = () => Service(db).SetEnabledAsync(ActorId, application.Id, false, CancellationToken.None);
+
+        (await refused.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be(capability);
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).IsEnabled.Should().BeTrue();
+
+        capabilities.IsOn(asked).Returns(true);
+        capabilities.IsOn(other).Returns(false);
+
+        (await Service(db).SetEnabledAsync(ActorId, application.Id, false, CancellationToken.None)).Enabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task With_plugin_install_off_a_user_cannot_update_the_pools_and_the_host_still_does()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(With_plugin_install_off_a_user_cannot_update_the_pools_and_the_host_still_does));
+        var garage = await SeedPoolAsync(db, "garage", RunningVersion);
+        Cohorts.InitiateCohortAsync(Arg.Any<WorkloadUpdateCohortInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadUpdateCohortInitiationResult
+            {
+                Outcome = WorkloadUpdateInitiationOutcome.Started,
+                CohortId = Guid.NewGuid(),
+                Members = [new(garage.Id, Guid.NewGuid(), 0)],
+            });
+        capabilities.IsOn(CapabilitySwitches.PluginInstall).Returns(false);
+
+        var asUser = () => Service(db).UpdatePluginPoolsAsync(ActorId, Reviewed(garage), CancellationToken.None);
+
+        (await asUser.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("plugin-install");
+        await Cohorts.DidNotReceive().InitiateCohortAsync(Arg.Any<WorkloadUpdateCohortInitiationRequest>(), Arg.Any<CancellationToken>());
+
+        await Service(db).UpdatePluginPoolsAsync(ActorId, Reviewed(garage), CancellationToken.None, CapabilityCaller.System);
+
+        await Cohorts.Received(1).InitiateCohortAsync(Arg.Any<WorkloadUpdateCohortInitiationRequest>(), Arg.Any<CancellationToken>());
+    }
+
     private IWorkloadUpdateCohortInitiator Cohorts => (IWorkloadUpdateCohortInitiator)updates;
 
     private static Dictionary<Guid, string> Reviewed(params WorkloadApplication[] pools)

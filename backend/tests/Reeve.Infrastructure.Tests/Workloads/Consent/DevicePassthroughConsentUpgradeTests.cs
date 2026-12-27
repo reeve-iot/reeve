@@ -228,6 +228,21 @@ public sealed class DevicePassthroughConsentUpgradeTests : IDisposable
         await lifecycle.DidNotReceive().ResumeAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task With_plugin_install_off_consenting_is_refused_before_the_permission_is_asked_and_records_nothing()
+    {
+        SeedType(ModuleId, KubernetesProvider.Descriptor, ["/dev/ttyUSB0"]);
+        var reviewed = await Renewal().ReadAsync(ModuleId, default);
+        capabilities.IsOn(CapabilitySwitches.PluginInstall).Returns(false);
+
+        var act = () => Renewal().RenewAsync(Approver, ModuleId, reviewed.RequirementsFingerprint!, default);
+
+        (await act.Should().ThrowAsync<CapabilitySwitchedOffException>()).Which.Capability.Should().Be("plugin-install");
+        await authorization.DidNotReceiveWithAnyArgs().EnsurePermissionAsync(default, default!, default);
+        consent.WidenedModules.Should().BeEmpty();
+        await lifecycle.DidNotReceive().ResumeAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
     public static TheoryData<bool> PrivilegedOrBaseline => new() { true, false };
 
     [Theory]

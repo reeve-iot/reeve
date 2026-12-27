@@ -32,7 +32,8 @@ session is held in the memory of one server.
 The page is **Integrations, Media Plane, Overview** (`/app/admin/media-plane`), which `cameras.media.view` opens; the
 deployment card is shown only to a user with `integrations.manage`, and anyone else reads there whether the plane is
 deployed. While the plane is not deployed, the card opens with its settings. **Review deployment** shows what the plane needs from the host, and **Deploy the
-media plane** deploys exactly that; it needs `integrations.manage` and `workloads.approve`. A deployment that asks for
+media plane** deploys exactly that; it needs `integrations.manage` and `workloads.approve`. Deploying, stopping,
+starting, updating and removing it also need the `workload-operations` switch on. A deployment that asks for
 a GPU, the host network or an operator network also needs the `privileged-install` switch on. Once it is deployed, the
 same card stops, starts, updates and removes it and edits its settings; a change that needs more than the plane was
 deployed with asks for `workloads.approve` again. The Cameras and Transcoding tabs say "The media plane is not deployed"

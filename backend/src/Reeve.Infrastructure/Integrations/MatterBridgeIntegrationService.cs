@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
+using Reeve.Application.Configuration;
 using Reeve.Application.Integrations;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
@@ -32,6 +33,7 @@ public sealed partial class MatterBridgeIntegrationService(
     IApplicationWorkloadLocator workloads,
     MatterBridgeLinkRequestHandler linkActions,
     IReplicaRequests replicaRequests,
+    IDeploymentCapabilities deploymentCapabilities,
     ILogger<MatterBridgeIntegrationService> logger) : IMatterBridgeIntegrationService
 {
     private static readonly TimeSpan HolderAnswerTime = TimeSpan.FromSeconds(10);
@@ -57,6 +59,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
     public async Task<MatterBridgeStatusResponse> UpdateConfigAsync(Guid actorUserId, UpdateMatterBridgeConfigRequest request, CancellationToken cancellationToken = default)
     {
+        deploymentCapabilities.Ensure(CapabilitySwitches.MatterPairing, CapabilityCaller.Actor, "Changing the Matter bridge configuration is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
         var existing = await LoadOptionsAsync(cancellationToken);
@@ -120,6 +123,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
     public async Task<MatterBridgeIdentityResponse> UpdateIdentityAsync(Guid actorUserId, UpdateMatterBridgeIdentityRequest request, CancellationToken cancellationToken = default)
     {
+        deploymentCapabilities.Ensure(CapabilitySwitches.MatterPairing, CapabilityCaller.Actor, "Changing the Matter bridge identity is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
         var exists = await dbContext.Users.AnyAsync(u => u.Id == request.BridgeIdentityId, cancellationToken);
@@ -342,6 +346,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
     public async Task<MatterBridgeCommissioningStateResponse?> OpenCommissioningWindowAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
+        deploymentCapabilities.Ensure(CapabilitySwitches.MatterPairing, CapabilityCaller.Actor, "Opening a Matter commissioning window is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
         MatterBridgeCommissioningState? fresh;
@@ -367,6 +372,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
     public async Task RemoveFabricAsync(Guid actorUserId, int fabricIndex, CancellationToken cancellationToken = default)
     {
+        deploymentCapabilities.Ensure(CapabilitySwitches.MatterPairing, CapabilityCaller.Actor, "Removing a Matter fabric is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
         try
@@ -397,6 +403,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
     public async Task<MatterBridgeCommissioningStateResponse?> RotatePairingCodeAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
+        deploymentCapabilities.Ensure(CapabilitySwitches.MatterPairing, CapabilityCaller.Actor, "Rotating the Matter pairing code is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
         MatterBridgeCommissioningState? fresh;

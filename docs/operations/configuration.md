@@ -361,8 +361,10 @@ origin must accept connections only from the CDN's ranges. A request that reache
 carries no such header and is counted as the backend's own peer.
 
 To check what is counted, read the source address of the `auth.login.failed` and `auth.login.blocked` audit
-entries, or the "Password sign-ins from {address} are blocked" log line. If it is one of your own proxies, load
-balancers or nodes, a hop is not counted, not trusted, or hides the client.
+entries, or the "Password sign-ins from {address} are blocked" log line. With `Audit:LogSensitiveData` off the
+entries hold no address: use the log line, which the backend writes at `Information` level when an address first
+passes `Auth:Lockout:MaxAttempts` inside its window. If the address is one of your own proxies, load balancers or
+nodes, a hop is not counted, not trusted, or hides the client.
 
 - **Compose.** The stack turns forwarded headers on, because nginx in the frontend container proxies `/api`
   and appends the client's address, and the backend is published on loopback only. `TRUST_SUBNETS` in `.env`
@@ -768,6 +770,7 @@ alert catalogue.
 | `DeviceIngest:QueueItemOverheadBytes` | `1024` | Bytes counted for each queued item on top of its payload |
 | `TelemetryIngest:SourceTimeWindow` | `00:02:00` | Above zero, at most a day. A reading is stored under the device's own timestamp only when that lies this close to the moment it was received, in either direction, and is no further than this behind the series' latest stored reading. Otherwise it is stored under the receive time. The same window bounds how current device state is ordered and how far ahead of receipt a device time can keep state fresh. A wider window keeps more readings at their true time but lets a skewed bridge clock move rows into another billing period |
 | `Audit:RetentionDays` | `365` | 1-3650. Enforced by the daily step `audit-retention`, which also runs after every start |
+| `Audit:LogSensitiveData` | `true` | `false` writes audit entries without sign-in data: the source address, the user name typed at sign-in, and the account identifier (subject) and email address from an identity provider ([audit trail](../architecture/security/secrets-and-audit.md#the-audit-trail)). Entries already stored keep theirs. Read at start-up. Not a chart value: set `Audit__LogSensitiveData` through `backend.extraEnv`, on Compose in an override file of your own |
 | `Alerts:Retention` | `30.00:00:00` | How long an alert whose condition has ended is kept after it was last seen; between `1.00:00:00` and `3650.00:00:00`, and a value outside that range stops start-up. An alert whose condition is still active is never purged, and silences and snoozes outlive the alert row |
 | `DeviceModel:EventRetention` | `30.00:00:00` | Retention for model events and finished jobs; between `1.00:00:00` and `3650.00:00:00` |
 | `DeviceModel:RedescribeCallTimeout` | `00:02:00` | Longest one plugin redescribe call may take |
@@ -1282,8 +1285,8 @@ and `/ws/workloads` with the same retry settings and a 3600 s read and send time
 every 25 s.
 
 To check which client address is counted, read the blocked address in the `auth.login.blocked` audit entry or
-the backend's "Password sign-ins from {address} are blocked" log line. If it is a proxy or a node, a hop is
-uncounted, untrusted or hiding the client. A TCP proxy or load balancer in front of the ingress hides the client
+the backend's "Password sign-ins from {address} are blocked" log line; with `Audit:LogSensitiveData` off only the
+log line holds it. If it is a proxy or a node, a hop is uncounted, untrusted or hiding the client. A TCP proxy or load balancer in front of the ingress hides the client
 unless it speaks PROXY protocol to the controller, and so does a cloud load balancer with
 `externalTrafficPolicy: Cluster`. See [network egress](../architecture/security/network-egress.md).
 

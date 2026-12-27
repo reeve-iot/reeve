@@ -22,6 +22,7 @@ export function WorkloadConsentRenewalNotice({ pluginTypeId }: { pluginTypeId: s
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const [open, setOpen] = useState(false)
 
   const renewalQuery = useQuery({
@@ -47,7 +48,7 @@ export function WorkloadConsentRenewalNotice({ pluginTypeId }: { pluginTypeId: s
   if (!renewal || workloads.length === 0) return null
 
   const fingerprint = renewal.requirementsFingerprint
-  const blockedByCapability = renewal.requiresPrivilegedInstall && !privilegedInstallOn
+  const blockedByCapability = !pluginInstallOn || (renewal.requiresPrivilegedInstall && !privilegedInstallOn)
 
   return (
     <Alert

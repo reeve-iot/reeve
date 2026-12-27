@@ -585,6 +585,23 @@ public sealed class EcosystemsViewModelTests
     }
 
     [Fact]
+    public async Task An_open_refused_by_a_switched_off_capability_says_so_and_offers_only_to_close()
+    {
+        var sut = Build(
+            onRead: () => Json(HttpStatusCode.OK, StatusEnvelope(Snapshot(windowOpen: false, windowKind: null, qr: null, manual: null, expiresAtUtc: null))),
+            onOpen: () => Json(HttpStatusCode.Conflict, """{"errorCode":"capability_switched_off"}"""));
+
+        await sut.Vm.InitializeAsync();
+        await sut.Vm.RunActionAsync();
+
+        sut.Vm.Phase.Should().Be(EcosystemsPhase.Blocked);
+        sut.Vm.CauseTitle.Should().Be(EcosystemsViewModel.SwitchedOffTitle);
+        sut.Vm.CauseDetail.Should().Be(EcosystemsViewModel.SwitchedOffDetail);
+        sut.Vm.ActionKind.Should().Be(EcosystemsAction.Close);
+        sut.Vm.ActionLabel.Should().Be(EcosystemsViewModel.CloseActionLabel);
+    }
+
+    [Fact]
     public async Task A_code_on_screen_never_leaves_the_open_wired_up_behind_an_empty_label()
     {
         var sut = Build(
@@ -625,6 +642,9 @@ public sealed class EcosystemsViewModelTests
             [EcosystemsFailureReason.OutcomeUnknown] = (
                 EcosystemsViewModel.OutcomeUnknownTitle, EcosystemsViewModel.OutcomeUnknownDetail,
                 EcosystemsAction.CheckAgain, EcosystemsViewModel.CheckAgainActionLabel),
+            [EcosystemsFailureReason.SwitchedOff] = (
+                EcosystemsViewModel.SwitchedOffTitle, EcosystemsViewModel.SwitchedOffDetail,
+                EcosystemsAction.Close, EcosystemsViewModel.CloseActionLabel),
         };
 
     [Fact]
