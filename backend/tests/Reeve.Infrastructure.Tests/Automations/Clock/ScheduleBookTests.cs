@@ -149,11 +149,11 @@ public sealed class ScheduleBookTests
     }
 
     [Fact]
-    public void A_sun_schedule_has_no_occurrence_without_coordinates()
+    public void A_sun_schedule_waits_without_coordinates()
     {
         var page = ScheduleBook.Open(Sun("Sunrise", 0), At("2026-05-01T00:00:00Z"), At("2026-05-04T00:00:00Z"), Utc);
 
-        page.Should().Be(new SchedulePage(null, null, null));
+        page.Should().Be(SchedulePage.WaitingForLocation);
     }
 
     [Fact]

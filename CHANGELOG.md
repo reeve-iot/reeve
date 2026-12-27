@@ -14,6 +14,8 @@ Fixed:
   the cluster after about 30 seconds.
 - **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
   that filled half the screen and stayed in place, so the other controls fit under it.
+- **Setting the home location no longer reports missed sun triggers.** Automations on sunrise or sunset were reported as
+  not run for a day on which the home had no location yet.
 
 ## [1.7.2] - 2026-12-27
 
