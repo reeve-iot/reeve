@@ -3,13 +3,14 @@ using System.Net;
 using System.Net.Sockets;
 using Npgsql;
 
-namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
+namespace Reeve.Tests.Shared;
 
 internal abstract class TcpLink : IAsyncDisposable
 {
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
     private readonly ConcurrentDictionary<TcpClient, TcpClient> open = new();
     private readonly CancellationTokenSource disposed = new();
+    private CancellationTokenSource silenced = new();
     private readonly string upstreamHost;
     private readonly int upstreamPort;
     private readonly Task accepting;
@@ -37,6 +38,8 @@ internal abstract class TcpLink : IAsyncDisposable
     }
 
     public void Restore() => cut = false;
+
+    public void SilenceOpenConnections() => Interlocked.Exchange(ref silenced, new CancellationTokenSource()).Cancel();
 
     public async ValueTask DisposeAsync()
     {
@@ -72,6 +75,7 @@ internal abstract class TcpLink : IAsyncDisposable
     private async Task PipeAsync(TcpClient client)
     {
         var upstream = new TcpClient();
+        var silence = Volatile.Read(ref silenced).Token;
         try
         {
             if (cut)
@@ -86,7 +90,11 @@ internal abstract class TcpLink : IAsyncDisposable
                 return;
             }
 
-            await Task.WhenAny(CopyAsync(client, upstream), CopyAsync(upstream, client));
+            await Task.WhenAny(CopyAsync(client, upstream, silence), CopyAsync(upstream, client, silence));
+            if (silence.IsCancellationRequested)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, disposed.Token);
+            }
         }
         catch (Exception)
         {
@@ -98,11 +106,12 @@ internal abstract class TcpLink : IAsyncDisposable
         }
     }
 
-    private async Task CopyAsync(TcpClient from, TcpClient to)
+    private async Task CopyAsync(TcpClient from, TcpClient to, CancellationToken silence)
     {
         try
         {
-            await from.GetStream().CopyToAsync(to.GetStream(), disposed.Token);
+            using var ended = CancellationTokenSource.CreateLinkedTokenSource(disposed.Token, silence);
+            await from.GetStream().CopyToAsync(to.GetStream(), ended.Token);
         }
         catch (Exception)
         {

@@ -861,8 +861,9 @@ grain stops, and the stop waits for the work to end, so work that ignores it hol
 grain needs around its work goes into `OnStartingAsync` and `OnStoppingAsync`; a start that throws fails the
 activation, is not followed by a stop and is tried again.
 
-Two copies can run for a moment while a silo is dying, because the replica that is cut off does not know yet that it
-was replaced. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
+Two copies can run while a silo is dying, because the replica that is cut off does not know yet that it was replaced. One
+that is [cut off from the database](cluster.md#a-silo-cut-off-from-the-database) learns it only when it reaches the
+database again. Work whose effect must not happen twice therefore claims it with a conditional `UPDATE` in the database
 first. No secret goes into the state of a grain, which is stored in plain text.
 
 ### Periodic work of the home is a maintenance step
@@ -871,7 +872,7 @@ A new periodic job that must run once in the home is a class that implements `IM
 `AddMaintenanceStep<T>(name, period, timeLimit)` line ([how to add one](cluster.md#adding-a-step)). It brings no loop,
 timer, lease or retry of its own.
 
-- A step can be repeated at any time and can run twice for a moment. Its effects are idempotent or claimed with a
+- A step can be repeated at any time and can run twice at once. Its effects are idempotent or claimed with a
   conditional `UPDATE`.
 - A step throws when it fails, so that the failure is shown and raises the alert. It never logs an error and reports
   success.
@@ -925,7 +926,7 @@ What a user may see or do is decided from the `access` state the replica holds, 
 
 Every replica, a single replica included, is a silo of the backend cluster. Reeve keeps no membership table, elects no coordinator and keeps no assignment map. Work that must run on one replica is a grain, whose one activation Orleans places: periodic work is a [maintenance step](#periodic-work-of-the-home-is-a-maintenance-step), and work that has to keep state or connections is a home singleton. An exclusion per key is a grain per key. No feature brings a lease or a lock table of its own.
 
-A holder cannot learn in time that it was replaced, so two activations can overlap for a moment while a silo is dying. Database effects are therefore conditioned on the stored row, and an effect outside the database is claimed there first or is safe to repeat. A workflow run's every commit is conditioned on its stored row. A plugin's connection lease is granted by the pool and ends when the instance's run ends. A flow step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
+A holder cannot learn in time that it was replaced, so two activations can overlap while a silo is dying, and for as long as the cut lasts when it is [cut off from the database](cluster.md#a-silo-cut-off-from-the-database). Database effects are therefore conditioned on the stored row, and an effect outside the database is claimed there first or is safe to repeat. A workflow run's every commit is conditioned on its stored row. A plugin's connection lease is granted by the pool and ends when the instance's run ends. A flow step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
 
 What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`.
 
