@@ -3,6 +3,8 @@ import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 
 export const DIAL_ROTATED = 'dial.rotated'
 
+export type RotationFilter = 'exclude' | 'only'
+
 export type ChannelLabelSource = Pick<TypedDeviceSummary, 'availabilityDescriptor'>
 
 export function declaredChannelLabel(device: ChannelLabelSource | undefined, index: number): string | undefined {

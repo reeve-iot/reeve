@@ -480,12 +480,14 @@ A lamp showing a colour does not show the `light.colorTemperature` it stores. Fo
 colour when a `light.color` command was accepted less than 2 seconds ago and no temperature command after it, or, with
 neither, when `light.colorMode` reports a mode other than `color_temp` and `white`. The block then starts from
 `InitialValue` when it is given and from the stored value otherwise, and always sends the result, also at the end of the
-range, so that the lamp turns white.
+range, so that the lamp turns white. A lamp that declares `light.color` and reports no `light.colorMode` may be showing
+a colour too: with no recent light command the block starts from the stored value, or from `InitialValue` when there is
+none, and always sends the result.
 
 The result stays in the range the device declares for the key. `Minimum` and `Maximum` can only narrow that range, never
 widen it, and a side with neither has no limit. When nothing is left between the two ends, such as `Minimum` above
 `Maximum`, the node fails. When the result equals the stored value it started from, the node succeeds and sends
-nothing. A result that equals a commanded value is sent again, so that the next adjustment within 2 seconds starts from
+nothing, except in the colour lamp cases above. A result that equals a commanded value is sent again, so that the next adjustment within 2 seconds starts from
 it too.
 
 Two runs, or a run and a restart, that adjust the same property at the same moment may both start from the older value,

@@ -2,12 +2,18 @@ using Reeve.Contracts;
 
 namespace Reeve.Application.Devices;
 
+public enum RotationFilter
+{
+    Exclude,
+    Only,
+}
+
 public interface IDeviceEventLogQueryService
 {
     Task<IReadOnlyCollection<DeviceEventLogResponse>> GetRecentEventsAsync(
         Guid userId,
         Guid? deviceId = null,
         int limit = 100,
-        bool excludeRotations = false,
+        RotationFilter? rotations = null,
         CancellationToken cancellationToken = default);
 }

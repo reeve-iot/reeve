@@ -19,7 +19,7 @@ Added:
 
 Changed:
 
-- **Reeve SDK 1.17.0.** The host provides SDK 1.17.0, so a plugin whose manifest requires it installs.
+- **Reeve SDK 1.17.1.** The host provides SDK 1.17.1, so a plugin whose manifest requires it installs.
 
 Upgrading from 1.7.2:
 

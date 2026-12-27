@@ -1307,9 +1307,7 @@ public sealed class DeviceService(
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);
         var replacements = await ReadReplacementsAsync([device], accessContext, now, cancellationToken);
         var lostInstances = await ReadLostInstancesAsync([device], cancellationToken);
-        var lastRotations = await LoadLastRotationsAsync([device], now, cancellationToken);
-        var detail = MapTypedDetail(device, commandLogEntries, access, now, freshness, pluginsById, subjectsByDevice, lostInstances)
-            with { LastRotation = lastRotations.GetValueOrDefault(device.Id) };
+        var detail = MapTypedDetail(device, commandLogEntries, access, now, freshness, pluginsById, subjectsByDevice, lostInstances);
         return WithReplacement(detail, device, replacements);
     }
 
@@ -1344,12 +1342,10 @@ public sealed class DeviceService(
         var logsByDevice = await ReadRecentCommandLogsAsync(visibleDevices.Select(item => item.Device.Id).ToArray(), cancellationToken);
         var replacements = await ReadReplacementsAsync(visibleDevices.Select(item => item.Device), accessContext, now, cancellationToken);
         var lostInstances = await ReadLostInstancesAsync(visibleDevices.Select(item => item.Device), cancellationToken);
-        var lastRotations = await LoadLastRotationsAsync(visibleDevices.Select(item => item.Device), now, cancellationToken);
         return visibleDevices.Select(item =>
         {
             var logs = logsByDevice.TryGetValue(item.Device.Id, out var deviceLogs) ? deviceLogs : [];
-            var detail = MapTypedDetail(item.Device, logs, item.Access, now, freshness, pluginsById, subjectsByDevice, lostInstances)
-                with { LastRotation = lastRotations.GetValueOrDefault(item.Device.Id) };
+            var detail = MapTypedDetail(item.Device, logs, item.Access, now, freshness, pluginsById, subjectsByDevice, lostInstances);
             return WithReplacement(detail, item.Device, replacements);
         }).ToArray();
     }

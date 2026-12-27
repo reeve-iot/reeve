@@ -40,7 +40,7 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
 
         var command = await RecentCommandedValue.ReadAsync(
             target, context, cancellationToken, target.Key == LampLight.TemperatureKey ? LampLight.ColorKey : null);
-        var start = StartOf(target, reading, command, initial);
+        var start = StartOf(target, reading, command, initial, Declares(reading.Device, LampLight.ColorKey));
         var current = start.Value
             ?? throw new InvalidOperationException($"Device '{target.DeviceId}' holds no value for property '{target.Key}'.");
         var next = Clamp(current + delta, low, high);
@@ -54,11 +54,19 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
 
     private readonly record struct Start(double? Value, double? Held);
 
-    private static Start StartOf(PropertyRef target, PropertyReading reading, DeviceCommandValue? command, double? initial)
+    private static Start StartOf(PropertyRef target, PropertyReading reading, DeviceCommandValue? command, double? initial, bool hasColour)
     {
         var stored = StoredValue(reading, target);
-        if (target.Key == LampLight.TemperatureKey && LampLight.Of(command, reading) is LampLight.Colour)
-            return new Start(initial ?? stored, null);
+        if (target.Key == LampLight.TemperatureKey)
+        {
+            switch (LampLight.Of(command, reading))
+            {
+                case LampLight.Colour:
+                    return new Start(initial ?? stored, null);
+                case LampLight.Unreported when hasColour:
+                    return new Start(stored ?? initial, null);
+            }
+        }
 
         return command?.NumberValue is { } commanded ? new Start(commanded, null) : new Start(stored ?? initial, stored);
     }
@@ -85,10 +93,18 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
         return high is { } maximum ? Math.Min(raised, maximum) : raised;
     }
 
-    private static (double? Min, double? Max) DeclaredRange(LogicalDevice device, DeviceType deviceType, string key)
+    private static bool Declares(LogicalDevice device, string key) =>
+        ActiveDescriptor(device)?.Capabilities.Any(capability => capability.Key == key) == true;
+
+    private static CapabilityAvailabilityDescriptor? ActiveDescriptor(LogicalDevice device)
     {
         var active = device.Sources.First(source => source.Id == device.ActiveSourceId);
-        var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(active.CurrentState?.CapabilityDescriptorJson);
+        return DeviceProjection.DeserializeAvailabilityDescriptor(active.CurrentState?.CapabilityDescriptorJson);
+    }
+
+    private static (double? Min, double? Max) DeclaredRange(LogicalDevice device, DeviceType deviceType, string key)
+    {
+        var descriptor = ActiveDescriptor(device);
         if (descriptor is null)
             return (null, null);
 

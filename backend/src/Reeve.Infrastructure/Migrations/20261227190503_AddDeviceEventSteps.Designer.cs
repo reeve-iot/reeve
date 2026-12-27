@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20261227183549_AddDeviceEventSteps")]
-partial class _20261227183549_AddDeviceEventSteps
+[Migration("20261227190503_AddDeviceEventSteps")]
+partial class _20261227190503_AddDeviceEventSteps
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1084,6 +1084,10 @@ partial class _20261227183549_AddDeviceEventSteps
                 b.HasKey("OccurredAtUtc", "Id");
 
                 b.HasIndex("LogicalDeviceId", "OccurredAtUtc");
+
+                b.HasIndex(new[] { "LogicalDeviceId", "OccurredAtUtc" }, "ix_device_event_logs_device_presses")
+                    .IsDescending(false, true)
+                    .HasFilter("\"EventType\" <> 'dial.rotated'");
 
                 b.ToTable("device_event_logs", "telemetry");
 

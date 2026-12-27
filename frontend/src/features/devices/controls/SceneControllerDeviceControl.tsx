@@ -48,7 +48,7 @@ function storedRowToEvent(row: DeviceEventLogResponse): DeviceEventOccurredEvent
     deviceId: row.deviceId,
     eventType: row.eventType,
     occurredAtUtc: row.occurredAtUtc,
-    payload: { buttonIndex: row.buttonIndex, clickCount: row.clickCount, sceneId: row.sceneId, raw: row.raw },
+    payload: { buttonIndex: row.buttonIndex, clickCount: row.clickCount, sceneId: row.sceneId, raw: row.raw, steps: row.steps },
   }
 }
 
@@ -135,18 +135,24 @@ export function SceneControllerDeviceControl({
   const target = useDeviceCommandTarget()
   const eventDeviceId = target.logicalDeviceId ?? device.id
   const [liveEventByButton, setLiveEventByButton] = useState<EventsByBucket>({})
-  const storedEventsQuery = useQuery({
-    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT, true),
+  const pressesQuery = useQuery({
+    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT, 'exclude'),
     queryFn: ({ signal }) =>
-      apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT, excludeRotations: true }, signal),
+      apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT, rotations: 'exclude' }, signal),
+    enabled: !compact,
+  })
+  const rotationsQuery = useQuery({
+    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT, 'only'),
+    queryFn: ({ signal }) =>
+      apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT, rotations: 'only' }, signal),
     enabled: !compact,
   })
   const storedEvents = useMemo(
-    () => [
-      ...(compact ? lastPressSeed(device) : (storedEventsQuery.data ?? []).map(storedRowToEvent)),
-      ...lastRotationSeed(device),
-    ],
-    [compact, device, storedEventsQuery.data],
+    () =>
+      compact
+        ? [...lastPressSeed(device), ...lastRotationSeed(device)]
+        : [...(pressesQuery.data ?? []), ...(rotationsQuery.data ?? [])].map(storedRowToEvent),
+    [compact, device, pressesQuery.data, rotationsQuery.data],
   )
   const lastEventByButton = useMemo(
     () =>
@@ -156,7 +162,7 @@ export function SceneControllerDeviceControl({
       ),
     [liveEventByButton, storedEvents],
   )
-  const noEventLabel = !compact && storedEventsQuery.isPending ? '' : 'No recent events'
+  const noEventLabel = !compact && (pressesQuery.isPending || rotationsQuery.isPending) ? '' : 'No recent events'
   const [, rerender] = useReducer((count: number) => count + 1, 0)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 

@@ -52,13 +52,14 @@ public sealed class AdjustPropertyBlockTests
 
     private const string Temperature = "light.colorTemperature";
 
-    private void Lamp(int? temperature, string mode) =>
+    private void Lamp(int? temperature, string? mode, bool colour = false) =>
         SeedDevice(db, deviceId,
             new CanonicalContracts.LightDevice(deviceId, "ext-light", "Lamp", Online: true, LastUpdateUtc: Now, IsOn: true,
                 ColorTemperature: temperature, ColorMode: mode),
             Described(DeviceType.Light,
                 Present(Temperature, CapabilityKind.Number) with { Min = 2000, Max = 6500 },
-                Present("light.colorMode", CapabilityKind.OpenEnum) with { AllowedTokens = ["hs", "color_temp"] }));
+                Present("light.colorMode", CapabilityKind.OpenEnum) with { AllowedTokens = ["hs", "color_temp"] },
+                Present(colour ? "light.color" : "light.isOn", colour ? CapabilityKind.Color : CapabilityKind.Toggle)));
 
     private void LogColour(TimeSpan ago)
     {
@@ -85,6 +86,29 @@ public sealed class AdjustPropertyBlockTests
         (await Adjust(delta, key: Temperature, initial: initial)).Should().Be(expected);
 
         sent.Should().Equal(expected);
+    }
+
+    [Theory]
+    [InlineData(6500, 2700.0, 6500)]
+    [InlineData(null, 6500.0, 6500)]
+    public async Task A_colour_lamp_that_reports_no_mode_is_sent_the_temperature_it_already_holds(
+        int? stored, double? initial, double expected)
+    {
+        Lamp(stored, mode: null, colour: true);
+
+        (await Adjust(100, key: Temperature, initial: initial)).Should().Be(expected);
+
+        sent.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task A_lamp_without_colour_that_reports_no_mode_sends_nothing_at_the_limit()
+    {
+        Lamp(6500, mode: null);
+
+        await Adjust(100, key: Temperature);
+
+        sent.Should().BeEmpty();
     }
 
     [Fact]

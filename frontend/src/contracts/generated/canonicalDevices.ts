@@ -928,7 +928,7 @@ export const canonicalCapabilityCatalog = {
     { key: 'scenecontroller.batteryLevel', kind: 'Number', label: 'Battery level', unit: 'percent', min: 0, max: 100, role: 'Diagnostic' },
     { key: 'scenecontroller.batteryLow', kind: 'Toggle', label: 'Battery low', role: 'Diagnostic' },
     { key: 'scenecontroller.channels', kind: 'Channel', label: 'Buttons' },
-    { key: 'scenecontroller.lastUsedDial', kind: 'Number', label: 'Last used dial', min: 1, max: 2147483647, step: 1 },
+    { key: 'scenecontroller.lastUsedDial', kind: 'Number', label: 'Last used dial', unit: 'index', min: 1, max: 2147483647, step: 1 },
   ],
   MediaPlayer: [
     { key: 'mediaplayer.state', kind: 'Enum', label: 'State', allowedTokens: ['off', 'idle', 'playing', 'paused', 'buffering', 'standby', 'on'] },

@@ -109,10 +109,6 @@ public record TypedDeviceDetailResponse(
     /// <summary>True when the household keeps this device out of the room and home average temperature; omitted when false.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ExcludeFromAverageTemperature { get; init; }
-
-    /// <summary>The newest recorded dial rotation of a scene controller; null when no dial has been turned.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DeviceLastRotationResponse? LastRotation { get; init; }
 }
 
 public sealed record UnmappedPropertyResponse(

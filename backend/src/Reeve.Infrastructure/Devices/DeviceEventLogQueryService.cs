@@ -23,7 +23,7 @@ public sealed class DeviceEventLogQueryService(
         Guid userId,
         Guid? deviceId = null,
         int limit = DefaultLimit,
-        bool excludeRotations = false,
+        RotationFilter? rotations = null,
         CancellationToken cancellationToken = default)
     {
         var effectiveLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
@@ -45,10 +45,13 @@ public sealed class DeviceEventLogQueryService(
         {
             query = query.Where(e => e.LogicalDeviceId == id);
         }
-        if (excludeRotations)
+        query = rotations switch
         {
-            query = query.Where(e => e.EventType != DeviceEventTypeTokens.DialRotated);
-        }
+            null => query,
+            RotationFilter.Exclude => query.Where(e => e.EventType != DeviceEventTypeTokens.DialRotated),
+            RotationFilter.Only => query.Where(e => e.EventType == DeviceEventTypeTokens.DialRotated),
+            _ => throw new ArgumentOutOfRangeException(nameof(rotations), rotations, null),
+        };
 
         var rows = await query
             .OrderByDescending(e => e.OccurredAtUtc)

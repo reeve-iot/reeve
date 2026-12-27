@@ -705,7 +705,6 @@ export const typedDeviceDetailSchema = z.object({
   replacementRemoved: z.boolean().optional(),
   basicTilePreferences: basicTilePreferencesSchema.nullable().optional(),
   excludeFromAverageTemperature: z.boolean().optional(),
-  lastRotation: deviceLastRotationResponseSchema.nullable().optional(),
 })
 export type TypedDeviceDetail = z.infer<typeof typedDeviceDetailSchema>
 

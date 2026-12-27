@@ -30,7 +30,7 @@ public sealed class PluginFacadeRecordMapperTests
     private static readonly Dictionary<string, Outbound> OutboundFamilies = new()
     {
         ["device summary"] = new(typeof(TypedDeviceSummaryResponse), dto => PluginFacadeRecordMapper.ToRecord((TypedDeviceSummaryResponse)dto), ["basicTilePreferences", "lastRotation"]),
-        ["device detail"] = new(typeof(TypedDeviceDetailResponse), dto => PluginFacadeRecordMapper.ToRecord((TypedDeviceDetailResponse)dto), ["basicTilePreferences", "lastRotation"]),
+        ["device detail"] = new(typeof(TypedDeviceDetailResponse), dto => PluginFacadeRecordMapper.ToRecord((TypedDeviceDetailResponse)dto), ["basicTilePreferences"]),
         ["device command result"] = new(typeof(DeviceCommandResponse), dto => PluginFacadeRecordMapper.ToRecord((DeviceCommandResponse)dto), []),
         ["device history"] = new(typeof(DeviceHistoryResponse), dto => PluginFacadeRecordMapper.ToRecord((DeviceHistoryResponse)dto), []),
         ["scene summary"] = new(typeof(SceneSummaryResponse), dto => PluginFacadeRecordMapper.ToRecord((SceneSummaryResponse)dto), ["icon", "color"]),

@@ -130,7 +130,9 @@ describe('SceneControllerDeviceControl', () => {
     server.use(
       http.get('/api/events', ({ request }) => {
         requestedEventsUrl = new URL(request.url)
-        return HttpResponse.json(storedEvents)
+        const rotations = requestedEventsUrl.searchParams.get('rotations')
+        return HttpResponse.json(storedEvents.filter((row) =>
+          rotations === null || (row.eventType === 'dial.rotated') === (rotations === 'only')))
       }),
     )
   })
@@ -238,20 +240,19 @@ describe('SceneControllerDeviceControl', () => {
       expect(screen.getByText('Dial 1 · Rotated +4')).toBeInTheDocument()
     })
 
-    it('keeps the presses of the buttons by reading the history without rotations', async () => {
-      storedEvents = [storedPress(0, 'button.hold', '2026-07-20T16:00:00Z', '33333333-3333-4333-8333-333333333331')]
+    it('shows each channel its newest stored press or rotation, however many rotations there are', async () => {
+      storedEvents = [
+        storedPress(0, 'button.hold', '2026-07-20T16:00:00Z', '33333333-3333-4333-8333-333333333331'),
+        { ...storedPress(2, 'dial.rotated', '2026-07-20T18:00:00Z', '33333333-3333-4333-8333-333333333332'), steps: -1 },
+      ]
       render(
         <SceneControllerDeviceControl
-          device={{
-            ...sceneDevice([channelsCap([{ index: 0, label: 'Top' }, { index: 2, label: 'Dial 1' }])]),
-            lastRotation: { occurredAtUtc: '2026-07-20T18:00:00Z', buttonIndex: 2, steps: -1 },
-          }}
+          device={sceneDevice([channelsCap([{ index: 0, label: 'Top' }, { index: 2, label: 'Dial 1' }])])}
         />,
       )
 
       expect(await screen.findByText('Hold')).toBeInTheDocument()
-      expect(screen.getByText('Rotated -1')).toBeInTheDocument()
-      expect(requestedEventsUrl?.searchParams.get('excludeRotations')).toBe('true')
+      expect(await screen.findByText('Rotated -1')).toBeInTheDocument()
     })
 
     it('shows the dial last used when the remote reports it', () => {

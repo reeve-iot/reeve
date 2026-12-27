@@ -422,6 +422,7 @@ import {
 } from '../contracts/generated/applications'
 import { api as axiosInstance, apiRequest, apiRequestWithHeader } from './http'
 import { submitWhilePluginLoads } from './flowSubmitRetry'
+import type { RotationFilter } from '../features/devices/dial'
 
 function withQuery(path: string, query: string | null | undefined): string {
   return query ? `${path}?${query}` : path
@@ -2563,7 +2564,7 @@ export const apiClient = {
       ),
   },
   events: {
-    list: (params?: { deviceId?: string | null; limit?: number; excludeRotations?: boolean }, signal?: AbortSignal) => {
+    list: (params?: { deviceId?: string | null; limit?: number; rotations?: RotationFilter }, signal?: AbortSignal) => {
       const searchParams = new URLSearchParams()
       if (params?.deviceId) {
         searchParams.set('deviceId', params.deviceId)
@@ -2571,8 +2572,8 @@ export const apiClient = {
       if (params?.limit != null) {
         searchParams.set('limit', String(params.limit))
       }
-      if (params?.excludeRotations) {
-        searchParams.set('excludeRotations', 'true')
+      if (params?.rotations) {
+        searchParams.set('rotations', params.rotations)
       }
       const queryString = searchParams.toString()
       return apiRequest(

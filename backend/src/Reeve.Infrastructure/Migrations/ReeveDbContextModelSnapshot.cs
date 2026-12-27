@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227183549_AddDeviceEventSteps";
+    public override string LastMigrationId => "20261227190503_AddDeviceEventSteps";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1086,6 +1086,10 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("OccurredAtUtc", "Id");
 
                 b.HasIndex("LogicalDeviceId", "OccurredAtUtc");
+
+                b.HasIndex(new[] { "LogicalDeviceId", "OccurredAtUtc" }, "ix_device_event_logs_device_presses")
+                    .IsDescending(false, true)
+                    .HasFilter("\"EventType\" <> 'dial.rotated'");
 
                 b.ToTable("device_event_logs", "telemetry");
 

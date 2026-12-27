@@ -19,10 +19,10 @@ public sealed class DeviceEventsController(IDeviceEventLogQueryService eventLogQ
     public async Task<ActionResult<IReadOnlyCollection<DeviceEventLogResponse>>> GetEvents(
         [FromQuery] Guid? deviceId,
         [FromQuery] int limit = 100,
-        [FromQuery] bool excludeRotations = false,
+        [FromQuery] RotationFilter? rotations = null,
         CancellationToken cancellationToken = default)
     {
-        var events = await eventLogQueryService.GetRecentEventsAsync(CurrentUserId, deviceId, limit, excludeRotations, cancellationToken);
+        var events = await eventLogQueryService.GetRecentEventsAsync(CurrentUserId, deviceId, limit, rotations, cancellationToken);
         return Ok(events);
     }
 }
