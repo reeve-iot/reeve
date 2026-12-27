@@ -466,9 +466,9 @@ less than 2 seconds ago, and to the stored state otherwise. The device's command
 every origin and every replica count. A command that failed, timed out or was refused does not count, and neither does
 a raw-property write. Without either value the node fails.
 
-A bound that is left empty is the range the device declares for the key, and a side with neither has no limit. A bound
-that is given replaces the declared one, and a value outside what the device accepts is refused as any command is.
-`Minimum` above `Maximum` fails the node. When the result equals the current value the node succeeds and sends nothing.
+The result stays in the range the device declares for the key. `Minimum` and `Maximum` can only narrow that range, never
+widen it, and a side with neither has no limit. When nothing is left between the two ends, such as `Minimum` above
+`Maximum`, the node fails. When the result equals the current value the node succeeds and sends nothing.
 
 Two runs, or a run and a restart, that adjust the same property at the same moment may both start from the older value,
 so one adjustment is lost.
@@ -521,6 +521,19 @@ finding. A collapse moves both.
 The simple automation wizard's action step emits a `SetProperty` node with a literal `Target` and `Value` and
 `typeArguments` taken from the picked key's catalogue kind.
 
+#### Turning a light's colour
+
+`AdjustHue` (category `Devices`) takes `Light: LightDevice`, `Delta: Number` in degrees and an optional
+`Saturation: Number` from 0 to 100. It adds `Delta` to the light's hue, wraps the result into 0 to 360, sends the new
+colour to `light.color` and returns the hue as `Hue`. It starts from the colour last commanded for the light when a
+command carrying it was accepted less than 2 seconds ago, otherwise from the reported colour, and from hue 0 when there
+is neither, as with a lamp in white mode. Without `Saturation` the light keeps its own; a saturation under 1, a white or
+grey light, becomes 100. The command keeps the colour model of the colour it started from. With no colour it takes hue
+and saturation when `light.colorMode` declares `hs`, xy when it declares `xy`, and RGB otherwise. When neither the hue nor the saturation changes, as with a `Delta` of 0 or 360, the node
+succeeds and sends nothing. A light without a
+`light.color` it may write fails with the same codes as a `SetProperty` on a missing or read-only capability. Not
+idempotent.
+
 ### Device subtypes
 
 Reeve registers one port type per device type except `Unknown` (`LightDevice`, `OutletDevice`,
@@ -559,7 +572,7 @@ channel input except another channel of its list.
 `IsIdempotent` matters when the engine retries only idempotent blocks: it gates a node that says nothing about retries
 itself. A read is idempotent. So is a write that sets an absolute target state: `SetProperty`, `SetHelperValue` and
 `ActivateScene` land in the same place however often they run. Anything that toggles, appends, sends or spends is not:
-`AdjustProperty`, `IncrementHelper`, both notification blocks, `HttpRequest` (the method is an input, so it may be a POST),
+`AdjustProperty`, `AdjustHue`, `IncrementHelper`, both notification blocks, `HttpRequest` (the method is an input, so it may be a POST),
 `SetRawDeviceProperty` (the host does not know what the vendor key means), `CSharpScript` and `SubWorkflow`. Every
 container answers `false`, because a retry re-runs its whole body. A node's own retry setting beats the factory's
 answer.

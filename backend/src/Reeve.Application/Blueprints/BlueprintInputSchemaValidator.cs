@@ -173,6 +173,8 @@ public static partial class BlueprintInputSchemaValidator
             "SetProperty" or "GetProperty" or "WaitForProperty" => TypeArgumentT(node),
             _ => null,
         };
+        if (term is null)
+            return null;
         CapabilityKind[] kinds = [.. Enum.GetValues<CapabilityKind>().Where(k => PropertyTargets.TermOf(k) == term)];
         return kinds.Length > 0 ? (targetInput.KeyInput, kinds, targetInput.DeviceText) : null;
     }

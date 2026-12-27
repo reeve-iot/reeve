@@ -53,7 +53,9 @@ internal static class WorkflowDraftDefinitionRewrite
         else if (node.Config is { } config)
         {
             var ports = wired.GetValueOrDefault(node.Id) ?? [];
-            if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var scanned)) changed |= RewriteBlock(config, ports, scanned.DevicePort, true, map, nodeAt, keyChanges);
+            if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var scanned)) changed |= scanned.FixedKey is { } fixedKey
+                ? RewriteFixedKeyBlock(config, ports, scanned.DevicePort, fixedKey, map)
+                : RewriteBlock(config, ports, scanned.DevicePort, true, map, nodeAt, keyChanges);
             else if (DeviceOnlyBlocks.Contains(node.BlockTypeId)) changed |= RewriteBlock(config, ports, CameraDevicePort, false, map, nodeAt, keyChanges);
         }
         return changed;
@@ -85,6 +87,17 @@ internal static class WorkflowDraftDefinitionRewrite
         mapping[literalName] = JsonNode.Parse(PropertyTargets.ToJson(new PropertyRef(newDevice, newKey)).GetRawText());
         edge.Mappings = JsonSerializer.SerializeToElement(mappings);
         if (newKey != target.Key) keyChanges?.Add((referenceOf(target.Key), referenceOf(newKey)));
+        return true;
+    }
+
+    private static bool RewriteFixedKeyBlock(Dictionary<string, JsonElement> config, HashSet<string> wired, string devicePort,
+        string fixedKey, IDeviceReferenceMap map)
+    {
+        if (wired.Contains(devicePort) || !config.TryGetValue(devicePort, out var element) || element.ValueKind != JsonValueKind.String
+            || !Guid.TryParse(element.GetString(), out var deviceId)
+            || map.MapDeviceKey(deviceId, fixedKey) is not var (newDevice, newKey) || newKey != fixedKey)
+            return false;
+        config[devicePort] = JsonSerializer.SerializeToElement(newDevice.ToString("D"));
         return true;
     }
 

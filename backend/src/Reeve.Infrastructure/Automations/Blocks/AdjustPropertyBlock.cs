@@ -31,13 +31,13 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
         var reading = await PropertyBlockTargets.ReadDeviceAsync(target, context, cancellationToken);
         var deviceType = Enum.TryParse<DeviceType>(reading.Device.DeviceType, ignoreCase: true, out var type) ? type : DeviceType.Unknown;
         var declared = DeclaredRange(reading.Device, deviceType, target.Key);
-        var low = minimum ?? declared.Min;
-        var high = maximum ?? declared.Max;
+        var low = Narrowest(minimum, declared.Min, Math.Max);
+        var high = Narrowest(maximum, declared.Max, Math.Min);
         if (low > high)
             throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
-                $"Minimum {low} is above Maximum {high} for property '{target.Key}'; a bound left empty is the range the device declares."));
+                $"Minimum {low} is above Maximum {high} for property '{target.Key}'; a given bound only narrows the range the device declares."));
 
-        var current = await RecentCommandedValue.ReadAsync(target, context, cancellationToken)
+        var current = (await RecentCommandedValue.ReadAsync(target, context, cancellationToken))?.NumberValue
             ?? StoredValue(reading, target);
         var next = Clamp(current + delta, low, high);
 
@@ -60,6 +60,9 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
         PropertyBlockTargets.TryReadValue(reading.State, target.Key, out var value) && value is double number
             ? number
             : throw new InvalidOperationException($"Device '{target.DeviceId}' holds no value for property '{target.Key}'.");
+
+    private static double? Narrowest(double? given, double? declared, Func<double, double, double> inner) =>
+        given is { } bound && declared is { } limit ? inner(bound, limit) : given ?? declared;
 
     private static double Clamp(double value, double? low, double? high)
     {
@@ -121,9 +124,9 @@ public sealed class AdjustPropertyBlockFactory : IWorkflowBlockFactory
         new BlockConfigFieldDefinition(DeltaInput, "Delta", ConfigFieldType.Number, Required: false,
             Description: "How much to add to the property (negative to lower it)."),
         new BlockConfigFieldDefinition(MinimumInput, "Minimum", ConfigFieldType.Number, Required: false,
-            Description: "The lowest value to set. Empty: the range the device declares."),
+            Description: "The lowest value to set. It can only narrow the range the device declares."),
         new BlockConfigFieldDefinition(MaximumInput, "Maximum", ConfigFieldType.Number, Required: false,
-            Description: "The highest value to set. Empty: the range the device declares."),
+            Description: "The highest value to set. It can only narrow the range the device declares."),
     ];
 
     public IWorkflowBlockPlugin Create() => new AdjustPropertyBlock();

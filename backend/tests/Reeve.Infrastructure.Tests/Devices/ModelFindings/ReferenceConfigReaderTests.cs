@@ -292,6 +292,18 @@ public sealed class WorkflowReferenceDefinitionReaderTests
     }
 
     [Fact]
+    public void An_adjusted_hue_is_a_write_of_the_configured_lights_colour()
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            nodes = new[] { new { id = "step", blockTypeId = "AdjustHue", configuration = new { Light = Outlet.ToString("D"), Delta = 30 } } },
+        });
+
+        WorkflowReferenceDefinitionReader.Read(Guid.NewGuid(), json).Should().ContainSingle().Which.Should().Match<DeviceReference>(reference =>
+            reference.DeviceId == Outlet && reference.CapabilityKey == "light.color" && reference.Kind == DeviceReferenceKind.Write);
+    }
+
+    [Fact]
     public void A_literal_targets_channel_is_resolved_against_the_devices_channels()
     {
         var references = WorkflowReferenceDefinitionReader.Read(Guid.NewGuid(),

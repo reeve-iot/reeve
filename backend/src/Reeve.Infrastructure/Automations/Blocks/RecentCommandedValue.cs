@@ -15,7 +15,7 @@ internal static class RecentCommandedValue
     private static readonly TimeSpan AcceptedWithin = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan IssuedWithin = TimeSpan.FromMinutes(5);
 
-    public static async Task<double?> ReadAsync(PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken)
+    public static async Task<DeviceCommandValue?> ReadAsync(PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         var db = context.Services.GetRequiredService<ReeveDbContext>();
         var now = context.Services.GetRequiredService<ISystemClock>().UtcNow;
@@ -32,10 +32,10 @@ internal static class RecentCommandedValue
             .Select(entry => entry.PayloadJson)
             .ToListAsync(cancellationToken);
 
-        return payloads.Select(payload => NumberOf(payload, target.Key)).FirstOrDefault(number => number is not null);
+        return payloads.Select(payload => ValueOf(payload, target.Key)).FirstOrDefault(value => value is not null);
     }
 
-    private static double? NumberOf(string? payloadJson, string key)
+    private static DeviceCommandValue? ValueOf(string? payloadJson, string key)
     {
         if (payloadJson is null)
             return null;
@@ -43,7 +43,7 @@ internal static class RecentCommandedValue
         using var payload = JsonDocument.Parse(payloadJson);
         return payload.RootElement.ValueKind == JsonValueKind.Array
             ? payload.RootElement.Deserialize<DeviceCommandValue[]>(JsonSerializerOptions.Web)!
-                .FirstOrDefault(value => value.Key == key)?.NumberValue
+                .FirstOrDefault(value => value.Key == key)
             : null;
     }
 }

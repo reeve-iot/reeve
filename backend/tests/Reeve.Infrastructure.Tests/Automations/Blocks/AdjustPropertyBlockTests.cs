@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
@@ -158,6 +159,16 @@ public sealed class AdjustPropertyBlockTests
         (await Adjust(delta, minimum: 20, maximum: 70)).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(500, 90)]
+    [InlineData(-500, 10)]
+    public async Task Explicit_bounds_never_widen_the_declared_range(double delta, double expected)
+    {
+        Light(stored: 40, min: 10, max: 90);
+
+        (await Adjust(delta, minimum: 1, maximum: 100)).Should().Be(expected);
+    }
+
     [Fact]
     public async Task A_value_already_at_its_bound_sends_no_command_and_succeeds()
     {
@@ -214,8 +225,8 @@ public sealed class AdjustPropertyBlockTests
     {
         Light();
         Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1));
-        var device = db.LogicalDevices.Single(d => d.Id == deviceId);
-        db.Entry(device).Property(d => d.ActiveSourceId).CurrentValue = null;
+        var device = db.LogicalDevices.Include(d => d.Sources).Single(d => d.Id == deviceId);
+        device.RecordSourceHealth(device.Sources.Single().Id, Reeve.Domain.Entities.SourceHealth.Offline, Now);
         db.SaveChanges();
 
         var act = () => Adjust(5);

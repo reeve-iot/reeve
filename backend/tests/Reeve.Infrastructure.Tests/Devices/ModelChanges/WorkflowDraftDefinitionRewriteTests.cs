@@ -101,6 +101,14 @@ public sealed class WorkflowDraftDefinitionRewriteTests
     }
 
     [Fact]
+    public void A_hue_block_moves_to_the_light_that_takes_over_its_colour()
+    {
+        var rewritten = WorkflowDraftDefinitionRewrite.Rewrite(Definition(Node("n1", "AdjustHue", $$"""{"Light":"{{Old}}","Delta":30}""")), Plan());
+
+        ConfigOf(rewritten!)["Light"]!.GetValue<string>().Should().Be(New.ToString());
+    }
+
+    [Fact]
     public void A_block_inside_a_branch_moves_with_the_rest()
     {
         var inner = Definition(Node("inner", "SetDeviceState", $$"""{"DeviceId":"{{Old}}","CanonicalCapabilityKey":"outlet.isOn"}"""));
