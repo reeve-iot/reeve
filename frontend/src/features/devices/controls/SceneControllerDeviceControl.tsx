@@ -48,22 +48,22 @@ function storedRowToEvent(row: DeviceEventLogResponse): DeviceEventOccurredEvent
     deviceId: row.deviceId,
     eventType: row.eventType,
     occurredAtUtc: row.occurredAtUtc,
-    payload: {
-      buttonIndex: row.buttonIndex,
-      clickCount: row.clickCount,
-      sceneId: row.sceneId,
-      raw: row.raw,
-      steps: row.steps,
-    },
+    payload: { buttonIndex: row.buttonIndex, clickCount: row.clickCount, sceneId: row.sceneId, raw: row.raw },
   }
 }
 
-function lastEventSeed(device: TypedSceneControllerDevice): DeviceEventOccurredEvent[] {
+function lastPressSeed(device: TypedSceneControllerDevice): DeviceEventOccurredEvent[] {
   const last = device.lastEvent
+  if (!last?.occurredAtUtc) return []
+  return [{ deviceId: device.id, eventType: EventTypeTokens.Raw, occurredAtUtc: last.occurredAtUtc, payload: { buttonIndex: last.buttonIndex } }]
+}
+
+function lastRotationSeed(device: TypedSceneControllerDevice): DeviceEventOccurredEvent[] {
+  const last = device.lastRotation
   if (!last?.occurredAtUtc) return []
   return [{
     deviceId: device.id,
-    eventType: last.eventType === DIAL_ROTATED ? DIAL_ROTATED : EventTypeTokens.Raw,
+    eventType: DIAL_ROTATED,
     occurredAtUtc: last.occurredAtUtc,
     payload: { buttonIndex: last.buttonIndex, steps: last.steps },
   }]
@@ -136,12 +136,16 @@ export function SceneControllerDeviceControl({
   const eventDeviceId = target.logicalDeviceId ?? device.id
   const [liveEventByButton, setLiveEventByButton] = useState<EventsByBucket>({})
   const storedEventsQuery = useQuery({
-    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT),
-    queryFn: ({ signal }) => apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT }, signal),
+    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT, true),
+    queryFn: ({ signal }) =>
+      apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT, excludeRotations: true }, signal),
     enabled: !compact,
   })
   const storedEvents = useMemo(
-    () => (compact ? lastEventSeed(device) : (storedEventsQuery.data ?? []).map(storedRowToEvent)),
+    () => [
+      ...(compact ? lastPressSeed(device) : (storedEventsQuery.data ?? []).map(storedRowToEvent)),
+      ...lastRotationSeed(device),
+    ],
     [compact, device, storedEventsQuery.data],
   )
   const lastEventByButton = useMemo(

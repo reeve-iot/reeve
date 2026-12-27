@@ -20,6 +20,7 @@ function event(overrides: Partial<DeviceEventLogResponse>): DeviceEventLogRespon
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -135,6 +136,47 @@ describe('DeviceEventHistorySection', () => {
     expect(screen.getAllByText('Kitchen dial')).toHaveLength(2)
     expect(screen.getByText('+3')).toBeInTheDocument()
     expect(screen.getByText('-1')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the history once more after the dial has stopped, keeping the server\'s rows', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const list = vi.spyOn(apiClient.events, 'list')
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([event({ eventType: 'dial.rotated', buttonIndex: 0, steps: 5 })])
+    render(<DeviceEventHistorySection deviceId={DEVICE_ID} />)
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1))
+    const rotate = () => act(() => {
+      window.dispatchEvent(new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
+        detail: { deviceId: DEVICE_ID, eventType: 'dial.rotated', payload: { buttonIndex: 0, steps: 5 }, occurredAtUtc: new Date().toISOString() },
+      }))
+    })
+
+    rotate()
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    rotate()
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(list).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(600))
+
+    expect(await screen.findByText('+5')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads nothing after it is gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const list = vi.spyOn(apiClient.events, 'list').mockResolvedValue([])
+    const { unmount } = render(<DeviceEventHistorySection deviceId={DEVICE_ID} />)
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1))
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
+        detail: { deviceId: DEVICE_ID, eventType: 'dial.rotated', payload: { buttonIndex: 0, steps: 1 }, occurredAtUtc: new Date().toISOString() },
+      }))
+    })
+    unmount()
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+
     expect(list).toHaveBeenCalledTimes(1)
   })
 

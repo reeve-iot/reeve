@@ -50,6 +50,75 @@ public sealed class AdjustPropertyBlockTests
                 Present("light.isOn", CapabilityKind.Toggle),
                 Present(Brightness, CapabilityKind.Number) with { Min = min, Max = max }));
 
+    private const string Temperature = "light.colorTemperature";
+
+    private void Lamp(int? temperature, string mode) =>
+        SeedDevice(db, deviceId,
+            new CanonicalContracts.LightDevice(deviceId, "ext-light", "Lamp", Online: true, LastUpdateUtc: Now, IsOn: true,
+                ColorTemperature: temperature, ColorMode: mode),
+            Described(DeviceType.Light,
+                Present(Temperature, CapabilityKind.Number) with { Min = 2000, Max = 6500 },
+                Present("light.colorMode", CapabilityKind.OpenEnum) with { AllowedTokens = ["hs", "color_temp"] }));
+
+    private void LogColour(TimeSpan ago)
+    {
+        var at = clock.UtcNow - ago;
+        var command = DeviceCommandValue.Color("light.color", new ColorValue(255, 0, 0, ColorModel.HueSaturation, Hue: 0, Saturation: 100));
+        var entry = new DeviceCommandLog(Guid.NewGuid(), deviceId, null, command.Key,
+            JsonSerializer.Serialize(new[] { command }, JsonSerializerOptions.Web), CommandExecutionStatus.Pending, at);
+        entry.Complete(CommandExecutionStatus.Accepted, at, null);
+        db.DeviceCommandLogs.Add(entry);
+        db.SaveChanges();
+    }
+
+    [Theory]
+    [InlineData(4000, 2700.0, 100, 2800)]
+    [InlineData(4000, null, 100, 4100)]
+    [InlineData(null, 2700.0, 100, 2800)]
+    [InlineData(6500, null, 100, 6500)]
+    [InlineData(6500, null, 0, 6500)]
+    public async Task A_lamp_showing_a_colour_is_always_sent_a_temperature_from_the_initial_or_stored_one(
+        int? stored, double? initial, double delta, double expected)
+    {
+        Lamp(stored, "hs");
+
+        (await Adjust(delta, key: Temperature, initial: initial)).Should().Be(expected);
+
+        sent.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task A_colour_commanded_after_the_temperature_counts_before_the_lamp_reports_it()
+    {
+        Lamp(6500, "color_temp");
+        Log(3000, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1.5), Temperature);
+        LogColour(TimeSpan.FromSeconds(0.5));
+
+        (await Adjust(100, key: Temperature)).Should().Be(6500d);
+
+        sent.Should().Equal(6500);
+    }
+
+    [Fact]
+    public async Task A_temperature_commanded_after_the_colour_is_the_base_while_the_mode_still_says_colour()
+    {
+        Lamp(4000, "hs");
+        LogColour(TimeSpan.FromSeconds(1.5));
+        Log(3000, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(0.5), Temperature);
+
+        (await Adjust(100, key: Temperature, initial: 2700)).Should().Be(3100d);
+    }
+
+    [Fact]
+    public async Task A_lamp_showing_white_at_the_limit_sends_nothing()
+    {
+        Lamp(6500, "color_temp");
+
+        await Adjust(100, key: Temperature, initial: 2700);
+
+        sent.Should().BeEmpty();
+    }
+
     private void Log(double value, CommandExecutionStatus status, TimeSpan ago, string key = Brightness)
     {
         var at = clock.UtcNow - ago;

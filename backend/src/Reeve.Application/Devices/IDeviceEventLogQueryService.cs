@@ -8,5 +8,6 @@ public interface IDeviceEventLogQueryService
         Guid userId,
         Guid? deviceId = null,
         int limit = 100,
+        bool excludeRotations = false,
         CancellationToken cancellationToken = default);
 }

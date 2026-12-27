@@ -1217,31 +1217,55 @@ public sealed class DeviceService(
             .Where(item => item.Access.CanView)
             .ToArray();
         var replacements = await ReadReplacementsAsync(visibleDevices.Select(item => item.Device), accessContext, now, cancellationToken);
-        var lastEvents = await LoadLastEventsAsync(visibleDevices.Select(item => item.Device), now, cancellationToken);
+        var lastPresses = await LoadLastPressesAsync(visibleDevices.Select(item => item.Device), now, cancellationToken);
+        var lastRotations = await LoadLastRotationsAsync(visibleDevices.Select(item => item.Device), now, cancellationToken);
         var lostInstances = await ReadLostInstancesAsync(visibleDevices.Select(item => item.Device), cancellationToken);
         return visibleDevices.Select(item => WithReplacement(
-            MapTypedSummary(item.Device, item.Access, now, freshness, pluginsById, subjectsByDevice, lastEvents, lostInstances), item.Device, replacements)).ToArray();
+            MapTypedSummary(item.Device, item.Access, now, freshness, pluginsById, subjectsByDevice, lastPresses, lastRotations, lostInstances), item.Device, replacements)).ToArray();
     }
 
-    private async Task<IReadOnlyDictionary<Guid, DeviceLastEventResponse>> LoadLastEventsAsync(
+    private async Task<IReadOnlyDictionary<Guid, DeviceLastEventResponse>> LoadLastPressesAsync(
         IEnumerable<LogicalDevice> devices, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var ids = devices
-            .Where(device => device.DeviceType.Equals("SceneController", StringComparison.OrdinalIgnoreCase))
-            .Select(device => device.Id)
-            .ToArray();
+        var ids = SceneControllerIds(devices);
         if (ids.Length == 0) return new Dictionary<Guid, DeviceLastEventResponse>();
         var since = now.AddDays(-90);
-        var latest = await readDbContext.DeviceEventLogs
+        var latest = await readDbContext.LogicalDevices
             .AsNoTracking()
-            .Where(entry => ids.Contains(entry.LogicalDeviceId) && entry.OccurredAtUtc >= since)
-            .GroupBy(entry => entry.LogicalDeviceId)
-            .Select(group => group.OrderByDescending(entry => entry.OccurredAtUtc)
-                .Select(entry => new { entry.LogicalDeviceId, entry.OccurredAtUtc, entry.ButtonIndex, entry.EventType, entry.Steps })
-                .First())
+            .Where(device => ids.Contains(device.Id))
+            .SelectMany(device => readDbContext.DeviceEventLogs
+                .Where(entry => entry.LogicalDeviceId == device.Id && entry.OccurredAtUtc >= since
+                    && entry.EventType != DeviceEventTypeTokens.DialRotated)
+                .OrderByDescending(entry => entry.OccurredAtUtc)
+                .ThenBy(entry => device.Id)
+                .Take(1))
             .ToListAsync(cancellationToken);
-        return latest.ToDictionary(row => row.LogicalDeviceId, row => new DeviceLastEventResponse(row.OccurredAtUtc, row.ButtonIndex, row.EventType, row.Steps));
+        return latest.ToDictionary(row => row.LogicalDeviceId, row => new DeviceLastEventResponse(row.OccurredAtUtc, row.ButtonIndex));
     }
+
+    private async Task<IReadOnlyDictionary<Guid, DeviceLastRotationResponse>> LoadLastRotationsAsync(
+        IEnumerable<LogicalDevice> devices, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var ids = SceneControllerIds(devices);
+        if (ids.Length == 0) return new Dictionary<Guid, DeviceLastRotationResponse>();
+        var since = now.AddDays(-90);
+        var latest = await readDbContext.LogicalDevices
+            .AsNoTracking()
+            .Where(device => ids.Contains(device.Id))
+            .SelectMany(device => readDbContext.DeviceEventLogs
+                .Where(entry => entry.LogicalDeviceId == device.Id && entry.OccurredAtUtc >= since
+                    && entry.EventType == DeviceEventTypeTokens.DialRotated)
+                .OrderByDescending(entry => entry.OccurredAtUtc)
+                .ThenBy(entry => device.Id)
+                .Take(1))
+            .ToListAsync(cancellationToken);
+        return latest.ToDictionary(row => row.LogicalDeviceId, row => new DeviceLastRotationResponse(row.OccurredAtUtc, row.ButtonIndex, row.Steps));
+    }
+
+    private static Guid[] SceneControllerIds(IEnumerable<LogicalDevice> devices) => devices
+        .Where(device => device.DeviceType.Equals("SceneController", StringComparison.OrdinalIgnoreCase))
+        .Select(device => device.Id)
+        .ToArray();
 
     public async Task<TypedDeviceDetailResponse> GetTypedDeviceAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken = default)
     {
@@ -1283,7 +1307,10 @@ public sealed class DeviceService(
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);
         var replacements = await ReadReplacementsAsync([device], accessContext, now, cancellationToken);
         var lostInstances = await ReadLostInstancesAsync([device], cancellationToken);
-        return WithReplacement(MapTypedDetail(device, commandLogEntries, access, now, freshness, pluginsById, subjectsByDevice, lostInstances), device, replacements);
+        var lastRotations = await LoadLastRotationsAsync([device], now, cancellationToken);
+        var detail = MapTypedDetail(device, commandLogEntries, access, now, freshness, pluginsById, subjectsByDevice, lostInstances)
+            with { LastRotation = lastRotations.GetValueOrDefault(device.Id) };
+        return WithReplacement(detail, device, replacements);
     }
 
     public async Task<IReadOnlyCollection<TypedDeviceDetailResponse>> GetTypedDevicesBulkAsync(Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken = default)
@@ -1317,10 +1344,13 @@ public sealed class DeviceService(
         var logsByDevice = await ReadRecentCommandLogsAsync(visibleDevices.Select(item => item.Device.Id).ToArray(), cancellationToken);
         var replacements = await ReadReplacementsAsync(visibleDevices.Select(item => item.Device), accessContext, now, cancellationToken);
         var lostInstances = await ReadLostInstancesAsync(visibleDevices.Select(item => item.Device), cancellationToken);
+        var lastRotations = await LoadLastRotationsAsync(visibleDevices.Select(item => item.Device), now, cancellationToken);
         return visibleDevices.Select(item =>
         {
             var logs = logsByDevice.TryGetValue(item.Device.Id, out var deviceLogs) ? deviceLogs : [];
-            return WithReplacement(MapTypedDetail(item.Device, logs, item.Access, now, freshness, pluginsById, subjectsByDevice, lostInstances), item.Device, replacements);
+            var detail = MapTypedDetail(item.Device, logs, item.Access, now, freshness, pluginsById, subjectsByDevice, lostInstances)
+                with { LastRotation = lastRotations.GetValueOrDefault(item.Device.Id) };
+            return WithReplacement(detail, item.Device, replacements);
         }).ToArray();
     }
 
@@ -1386,7 +1416,7 @@ public sealed class DeviceService(
     private static bool IsSessionLost(LogicalDevice device, IReadOnlySet<Guid> lostInstances)
         => device.PluginInstanceId is { } pluginInstanceId && lostInstances.Contains(pluginInstanceId);
 
-    private static TypedDeviceSummaryResponse MapTypedSummary(LogicalDevice device, EffectiveDeviceAccessResponse access, DateTimeOffset now, Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness, IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice, IReadOnlyDictionary<Guid, DeviceLastEventResponse> lastEvents, IReadOnlySet<Guid> lostInstances)
+    private static TypedDeviceSummaryResponse MapTypedSummary(LogicalDevice device, EffectiveDeviceAccessResponse access, DateTimeOffset now, Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness, IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice, IReadOnlyDictionary<Guid, DeviceLastEventResponse> lastEvents, IReadOnlyDictionary<Guid, DeviceLastRotationResponse> lastRotations, IReadOnlySet<Guid> lostInstances)
     {
         var lastSeen = device.CurrentState?.LastSeenAtUtc;
         var captured = device.CurrentState?.CapturedAtUtc;
@@ -1431,6 +1461,7 @@ public sealed class DeviceService(
             BasicTilePreferences = MapBasicTilePreferences(device.BasicTilePreferences),
             ExcludeFromAverageTemperature = device.ExcludeFromAverageTemperature,
             LastEvent = lastEvents.GetValueOrDefault(device.Id),
+            LastRotation = lastRotations.GetValueOrDefault(device.Id),
         };
     }
 

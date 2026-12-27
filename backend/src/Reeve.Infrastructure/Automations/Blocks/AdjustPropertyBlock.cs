@@ -38,17 +38,29 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
             throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
                 $"Minimum {low} is above Maximum {high} for property '{target.Key}'; a given bound only narrows the range the device declares."));
 
-        var recent = (await RecentCommandedValue.ReadAsync(target, context, cancellationToken))?.NumberValue;
-        var stored = recent is null ? StoredValue(reading, target) : null;
-        var current = recent ?? stored ?? initial
+        var command = await RecentCommandedValue.ReadAsync(
+            target, context, cancellationToken, target.Key == LampLight.TemperatureKey ? LampLight.ColorKey : null);
+        var start = StartOf(target, reading, command, initial);
+        var current = start.Value
             ?? throw new InvalidOperationException($"Device '{target.DeviceId}' holds no value for property '{target.Key}'.");
         var next = Clamp(current + delta, low, high);
 
-        if (stored is null || !next.Equals(stored))
+        if (start.Held is not { } held || !next.Equals(held))
             await PropertyBlockTargets.SendAsync(
                 target, deviceType, DeviceCommandValue.Number(target.Key, next), context, cancellationToken);
 
         return new Dictionary<string, object?> { [AdjustPropertyBlockFactory.ValueOutput] = next };
+    }
+
+    private readonly record struct Start(double? Value, double? Held);
+
+    private static Start StartOf(PropertyRef target, PropertyReading reading, DeviceCommandValue? command, double? initial)
+    {
+        var stored = StoredValue(reading, target);
+        if (target.Key == LampLight.TemperatureKey && LampLight.Of(command, reading) is LampLight.Colour)
+            return new Start(initial ?? stored, null);
+
+        return command?.NumberValue is { } commanded ? new Start(commanded, null) : new Start(stored ?? initial, stored);
     }
 
     private static double? OptionalNumber(IReadOnlyDictionary<string, object?> inputs, string name) =>
@@ -133,7 +145,7 @@ public sealed class AdjustPropertyBlockFactory : IWorkflowBlockFactory
         new BlockConfigFieldDefinition(MaximumInput, "Maximum", ConfigFieldType.Number, Required: false,
             Description: "The highest value to set. It can only narrow the range the device declares."),
         new BlockConfigFieldDefinition(InitialValueInput, "Initial value", ConfigFieldType.Number, Required: false,
-            Description: "The value to start from when the property holds none and no command was just sent."),
+            Description: "The value to start from when the property holds none and no command was just sent, or for the colour temperature of a lamp showing a colour."),
     ];
 
     public IWorkflowBlockPlugin Create() => new AdjustPropertyBlock();

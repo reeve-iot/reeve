@@ -135,6 +135,16 @@ public sealed class AdjustHueBlockTests
     }
 
     [Fact]
+    public async Task A_white_lamp_is_turned_with_the_declared_colour_model_not_the_one_of_its_tint()
+    {
+        LightInMode("color_temp", Hs(30, 50) with { Model = ColorModel.Xy });
+
+        await Turn(0);
+
+        sent.Should().ContainSingle().Which.Model.Should().Be(ColorModel.HueSaturation);
+    }
+
+    [Fact]
     public async Task A_lamp_in_colour_mode_turns_from_its_reported_colour()
     {
         LightInMode("hs", Hs(30, 50));

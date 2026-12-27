@@ -106,8 +106,8 @@ internal sealed class DevicesArea : ContractArea
             .Member<TypedDeviceDetailResponse>(nameof(TypedDeviceDetailResponse.FreshnessTtlSecondsOverride)).Optional(MayBeAbsent)
             .Member<TypedDeviceDetailResponse>(nameof(TypedDeviceDetailResponse.FreshnessTtlSecondsEffective)).Optional(MayBeAbsent)
             .Member<DeviceLastEventResponse>(nameof(DeviceLastEventResponse.ButtonIndex)).Default(null, MayBeAbsent)
-            .Member<DeviceLastEventResponse>(nameof(DeviceLastEventResponse.EventType)).Optional(MayBeAbsent)
-            .Member<DeviceLastEventResponse>(nameof(DeviceLastEventResponse.Steps)).Optional(MayBeAbsent)
+            .Member<DeviceLastRotationResponse>(nameof(DeviceLastRotationResponse.ButtonIndex)).Default(null, MayBeAbsent)
+            .Member<DeviceLastRotationResponse>(nameof(DeviceLastRotationResponse.Steps)).Default(null, MayBeAbsent)
             .Member<BasicTilePreferencesDto>(nameof(BasicTilePreferencesDto.PresentsAs)).Optional(MayBeAbsent)
             .Member<CameraStreamInfoResponse>(nameof(CameraStreamInfoResponse.Socket)).Optional(MayBeAbsent)
             .Member<CameraStreamInfoResponse>(nameof(CameraStreamInfoResponse.WebRtc)).Optional(MayBeAbsent);

@@ -350,6 +350,11 @@ A dial of a remote sends `dial.rotated` while it turns, about twice a second, so
 several times. `buttonIndex` names the dial and `steps` says how far it turned since the previous event, positive for
 clockwise. A trigger with no event type also fires on rotation; set its event type to leave rotation out.
 
+The event is delivered at once, while the value of `scenecontroller.lastUsedDial` is stored a moment later. An
+automation therefore picks the dial by the event's `buttonIndex` and does not combine a `dial.rotated` trigger with a
+condition on `lastUsedDial`. Give such an automation the run mode `Queued` with a queue size: `Single` skips the turns
+that arrive while a run is going, and a full queue drops them.
+
 ### How a fire becomes a run
 
 **What a fire payload may carry.** The host drops, with a warning naming the key and the rule (never the value), in the
@@ -470,6 +475,12 @@ less than 2 seconds ago, and to the stored state otherwise. The device's command
 every origin and every replica count. A command that failed, timed out or was refused does not count, and neither does
 a raw-property write. Without either value it starts from the optional `InitialValue`, as for the colour temperature of
 a lamp that is showing a colour, and without that the node fails.
+
+A lamp showing a colour does not show the `light.colorTemperature` it stores. For that key the lamp counts as showing a
+colour when a `light.color` command was accepted less than 2 seconds ago and no temperature command after it, or, with
+neither, when `light.colorMode` reports a mode other than `color_temp` and `white`. The block then starts from
+`InitialValue` when it is given and from the stored value otherwise, and always sends the result, also at the end of the
+range, so that the lamp turns white.
 
 The result stays in the range the device declares for the key. `Minimum` and `Maximum` can only narrow that range, never
 widen it, and a side with neither has no limit. When nothing is left between the two ends, such as `Minimum` above

@@ -6,7 +6,7 @@ import Stack from '@mui/material/Stack'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import type { DeviceEventLogResponse, DeviceEventOccurredEvent } from '../../../contracts/generated/devices'
@@ -16,6 +16,9 @@ import { formatTimestamp } from '../../../lib/formatDate'
 import { formatNumber } from '../../../lib/formatNumber'
 
 const RECENT_EVENT_COUNT = 30
+const SETTLE_AFTER_ROTATION_MS = 2000
+
+let liveRowCount = 0
 
 interface Props {
   deviceId: string
@@ -55,24 +58,25 @@ function detailChips(
 
 export function DeviceEventHistorySection({ deviceId, device }: Props) {
   const queryClient = useQueryClient()
-  const liveRows = useRef(0)
   const eventsQuery = useQuery({
     queryKey: queryKeys.deviceEvents(deviceId, RECENT_EVENT_COUNT),
     queryFn: ({ signal }) => apiClient.events.list({ deviceId, limit: RECENT_EVENT_COUNT }, signal),
   })
 
   useEffect(() => {
+    const queryKey = queryKeys.deviceEvents(deviceId, RECENT_EVENT_COUNT)
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const reload = () => void queryClient.invalidateQueries({ queryKey, exact: true })
     const handler = (raised: Event) => {
       const { detail } = raised as CustomEvent<DeviceEventOccurredEvent>
-      const queryKey = queryKeys.deviceEvents(deviceId, RECENT_EVENT_COUNT)
       if (detail.eventType !== DIAL_ROTATED) {
-        void queryClient.invalidateQueries({ queryKey, exact: true })
+        reload()
         return
       }
-      liveRows.current += 1
+      liveRowCount += 1
       const row: DeviceEventLogResponse = {
         ...detail.payload,
-        id: `live-${liveRows.current}`,
+        id: `live-${liveRowCount}`,
         deviceId: detail.deviceId,
         eventType: detail.eventType,
         occurredAtUtc: detail.occurredAtUtc,
@@ -80,10 +84,15 @@ export function DeviceEventHistorySection({ deviceId, device }: Props) {
       queryClient.setQueryData<DeviceEventLogResponse[]>(queryKey, (current) =>
         current && [row, ...current].slice(0, RECENT_EVENT_COUNT),
       )
+      clearTimeout(settle)
+      settle = setTimeout(reload, SETTLE_AFTER_ROTATION_MS)
     }
     const eventName = `reeve:deviceEvent:${deviceId}`
     window.addEventListener(eventName, handler)
-    return () => window.removeEventListener(eventName, handler)
+    return () => {
+      window.removeEventListener(eventName, handler)
+      clearTimeout(settle)
+    }
   }, [deviceId, queryClient])
 
   const events = eventsQuery.data ?? []

@@ -2563,13 +2563,16 @@ export const apiClient = {
       ),
   },
   events: {
-    list: (params?: { deviceId?: string | null; limit?: number }, signal?: AbortSignal) => {
+    list: (params?: { deviceId?: string | null; limit?: number; excludeRotations?: boolean }, signal?: AbortSignal) => {
       const searchParams = new URLSearchParams()
       if (params?.deviceId) {
         searchParams.set('deviceId', params.deviceId)
       }
       if (params?.limit != null) {
         searchParams.set('limit', String(params.limit))
+      }
+      if (params?.excludeRotations) {
+        searchParams.set('excludeRotations', 'true')
       }
       const queryString = searchParams.toString()
       return apiRequest(

@@ -23,6 +23,7 @@ public sealed class DeviceEventLogQueryService(
         Guid userId,
         Guid? deviceId = null,
         int limit = DefaultLimit,
+        bool excludeRotations = false,
         CancellationToken cancellationToken = default)
     {
         var effectiveLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
@@ -43,6 +44,10 @@ public sealed class DeviceEventLogQueryService(
         if (deviceId is { } id)
         {
             query = query.Where(e => e.LogicalDeviceId == id);
+        }
+        if (excludeRotations)
+        {
+            query = query.Where(e => e.EventType != DeviceEventTypeTokens.DialRotated);
         }
 
         var rows = await query

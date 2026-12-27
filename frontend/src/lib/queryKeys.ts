@@ -123,8 +123,8 @@ export const queryKeys = {
   workflowPortTypes: ['workflow-port-types'] as const,
   workflowScriptingMetadata: ['workflow-scripting-metadata'] as const,
   triggerTypes: ['trigger-types'] as const,
-  deviceEvents: (deviceId?: string | null, limit?: number) =>
-    ['device-events', deviceId ?? null, limit ?? null] as const,
+  deviceEvents: (deviceId?: string | null, limit?: number, excludeRotations = false) =>
+    ['device-events', deviceId ?? null, limit ?? null, excludeRotations] as const,
   geofences: ['geofences'] as const,
   geofence: (id: string) => ['geofences', id] as const,
   babyMonitorProfiles: ['baby-monitor', 'profiles'] as const,

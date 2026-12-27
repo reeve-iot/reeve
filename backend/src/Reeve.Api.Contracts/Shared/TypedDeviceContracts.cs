@@ -48,14 +48,22 @@ public record TypedDeviceSummaryResponse(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ExcludeFromAverageTemperature { get; init; }
 
-    /// <summary>The newest recorded press of a button or scene device; null for any other device and for one
-    /// that has never been pressed. Momentary events carry no canonical state, so this is the only way a list reads them.</summary>
+    /// <summary>The newest recorded press or scene event of a button or scene device, dial rotations left out; null for
+    /// any other device and for one that has never been pressed. Momentary events carry no canonical state, so this is
+    /// the only way a list reads them.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeviceLastEventResponse? LastEvent { get; init; }
+
+    /// <summary>The newest recorded dial rotation of a scene controller; null when no dial has been turned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeviceLastRotationResponse? LastRotation { get; init; }
 }
 
 /// <summary>When a button or scene device was last pressed and which button, when the producer named one.</summary>
-public sealed record DeviceLastEventResponse(DateTimeOffset OccurredAtUtc, int? ButtonIndex, string? EventType = null, int? Steps = null);
+public sealed record DeviceLastEventResponse(DateTimeOffset OccurredAtUtc, int? ButtonIndex);
+
+/// <summary>When a dial was last turned, which one and how far, positive clockwise.</summary>
+public sealed record DeviceLastRotationResponse(DateTimeOffset OccurredAtUtc, int? ButtonIndex, int? Steps);
 
 public record TypedDeviceDetailResponse(
     Guid Id,
@@ -101,6 +109,10 @@ public record TypedDeviceDetailResponse(
     /// <summary>True when the household keeps this device out of the room and home average temperature; omitted when false.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ExcludeFromAverageTemperature { get; init; }
+
+    /// <summary>The newest recorded dial rotation of a scene controller; null when no dial has been turned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeviceLastRotationResponse? LastRotation { get; init; }
 }
 
 public sealed record UnmappedPropertyResponse(

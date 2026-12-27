@@ -309,10 +309,15 @@ export type DeviceHistoryResponse = z.infer<typeof deviceHistoryResponseSchema>
 export const deviceLastEventResponseSchema = z.object({
   occurredAtUtc: z.iso.datetime({ offset: true }),
   buttonIndex: z.number().int().nullable().default(null),
-  eventType: z.string().nullable().optional(),
-  steps: z.number().int().nullable().optional(),
 })
 export type DeviceLastEventResponse = z.infer<typeof deviceLastEventResponseSchema>
+
+export const deviceLastRotationResponseSchema = z.object({
+  occurredAtUtc: z.iso.datetime({ offset: true }),
+  buttonIndex: z.number().int().nullable().default(null),
+  steps: z.number().int().nullable().default(null),
+})
+export type DeviceLastRotationResponse = z.infer<typeof deviceLastRotationResponseSchema>
 
 export const deviceModelDeltaKindSchema = z.enum(['channel-added', 'channel-removed', 'channel-renumbered', 'channel-identity-changed', 'channel-label-changed', 'channel-controllability-changed', 'capability-added', 'capability-removed', 'capability-kind-changed', 'capability-controllability-changed', 'capability-label-changed', 'value-domain-changed', 'option-metadata-changed', 'criticality-changed', 'device-type-changed', 'device-type-assigned', 'option-added', 'option-removed', 'allowed-tokens-cleared', 'allowed-tokens-restricted', 'unknown'])
 export type DeviceModelDeltaKind = z.infer<typeof deviceModelDeltaKindSchema>
@@ -700,6 +705,7 @@ export const typedDeviceDetailSchema = z.object({
   replacementRemoved: z.boolean().optional(),
   basicTilePreferences: basicTilePreferencesSchema.nullable().optional(),
   excludeFromAverageTemperature: z.boolean().optional(),
+  lastRotation: deviceLastRotationResponseSchema.nullable().optional(),
 })
 export type TypedDeviceDetail = z.infer<typeof typedDeviceDetailSchema>
 
@@ -734,6 +740,7 @@ export const typedDeviceSummarySchema = z.object({
   basicTilePreferences: basicTilePreferencesSchema.nullable().optional(),
   excludeFromAverageTemperature: z.boolean().optional(),
   lastEvent: deviceLastEventResponseSchema.nullable().optional(),
+  lastRotation: deviceLastRotationResponseSchema.nullable().optional(),
 })
 export type TypedDeviceSummary = z.infer<typeof typedDeviceSummarySchema>
 

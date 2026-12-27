@@ -71,6 +71,23 @@ public sealed class DeviceEventLogQueryServiceTests : IDisposable
         result.Select(e => e.EventType).Should().ContainInOrder("button.doubleClick", "button.hold", "button.singleClick");
     }
 
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public async Task Rotations_are_left_out_only_on_request_and_before_the_limit_applies(bool excludeRotations, int expected)
+    {
+        var device = Guid.NewGuid();
+        await SeedAsync(
+            Event(device, "button.singleClick", Now),
+            Event(device, "dial.rotated", Now.AddMinutes(1)),
+            Event(device, "dial.rotated", Now.AddMinutes(2)));
+
+        var result = await _sut.GetRecentEventsAsync(CallerId, limit: 2, excludeRotations: excludeRotations);
+
+        result.Should().HaveCount(expected);
+        result.Select(e => e.EventType).Contains("button.singleClick").Should().Be(excludeRotations);
+    }
+
     [Fact]
     public async Task A_device_scoped_token_reads_only_the_events_of_its_devices_even_when_it_names_another()
     {

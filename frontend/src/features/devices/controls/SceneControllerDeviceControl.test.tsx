@@ -224,18 +224,34 @@ describe('SceneControllerDeviceControl', () => {
       expect(screen.getByText('Dial 1 · Rotated -2')).toBeInTheDocument()
     })
 
-    it('shows a rotation carried by the last event of the device', () => {
+    it('shows the last rotation of the device', () => {
       render(
         <SceneControllerDeviceControl
           compact
           device={{
             ...sceneDevice([channelsCap([{ index: 2, label: 'Dial 1' }])]),
-            lastEvent: { occurredAtUtc: '2026-07-20T18:00:00Z', buttonIndex: 2, eventType: 'dial.rotated', steps: 4 },
+            lastRotation: { occurredAtUtc: '2026-07-20T18:00:00Z', buttonIndex: 2, steps: 4 },
           }}
         />,
       )
 
       expect(screen.getByText('Dial 1 · Rotated +4')).toBeInTheDocument()
+    })
+
+    it('keeps the presses of the buttons by reading the history without rotations', async () => {
+      storedEvents = [storedPress(0, 'button.hold', '2026-07-20T16:00:00Z', '33333333-3333-4333-8333-333333333331')]
+      render(
+        <SceneControllerDeviceControl
+          device={{
+            ...sceneDevice([channelsCap([{ index: 0, label: 'Top' }, { index: 2, label: 'Dial 1' }])]),
+            lastRotation: { occurredAtUtc: '2026-07-20T18:00:00Z', buttonIndex: 2, steps: -1 },
+          }}
+        />,
+      )
+
+      expect(await screen.findByText('Hold')).toBeInTheDocument()
+      expect(screen.getByText('Rotated -1')).toBeInTheDocument()
+      expect(requestedEventsUrl?.searchParams.get('excludeRotations')).toBe('true')
     })
 
     it('shows the dial last used when the remote reports it', () => {
