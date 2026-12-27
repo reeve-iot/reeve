@@ -255,13 +255,15 @@ public sealed class PluginsController(
     }
 
     /// <summary>Deletes an instance. An instance that runs is first told, for up to 15 s, to release what it registered
-    /// outside Reeve.</summary>
+    /// outside Reeve. A caller that sends <c>Prefer: return=representation</c> gets what became of that (200), any other
+    /// caller 204.</summary>
     [HttpDelete("instances/{id:guid}")]
+    [ProducesResponseType<PluginInstanceDeleteResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteInstance(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteInstance(Guid id, [FromHeader(Name = "Prefer")] string? prefer, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -270,8 +272,8 @@ public sealed class PluginsController(
 
         try
         {
-            await pluginManagementService.DeleteInstanceAsync(userId, id, cancellationToken);
-            return NoContent();
+            var outcome = await pluginManagementService.DeleteInstanceAsync(userId, id, cancellationToken);
+            return WantsRepresentation(prefer) ? Ok(outcome) : NoContent();
         }
         catch (PluginInstanceNotFoundException)
         {

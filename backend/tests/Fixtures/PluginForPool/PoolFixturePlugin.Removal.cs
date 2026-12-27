@@ -22,6 +22,9 @@ public sealed partial class PoolFixturePlugin
             case "wait":
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 break;
+            case "gate":
+                await Task.Run(() => WaitForFile(Setting("removal-gate", "")), CancellationToken.None);
+                break;
             case "release":
                 await ReleaseOutsideAsync(cancellationToken);
                 break;

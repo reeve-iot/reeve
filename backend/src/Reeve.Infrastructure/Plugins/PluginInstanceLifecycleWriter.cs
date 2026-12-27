@@ -6,6 +6,8 @@ namespace Reeve.Infrastructure.Plugins;
 
 public interface IPluginInstanceLifecycleWriter
 {
+    Task<bool> BeginReleasingAsync(Guid instanceId, DateTimeOffset now, DateTimeOffset abandonedBefore, CancellationToken ct);
+
     Task<bool> BeginDeletingAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct);
 
     Task<bool> RecordDeletionCauseAsync(Guid instanceId, string cause, DateTimeOffset now, CancellationToken ct);
@@ -17,6 +19,14 @@ public interface IPluginInstanceLifecycleWriter
 
 public sealed class PluginInstanceLifecycleWriter(ReeveDbContext dbContext) : IPluginInstanceLifecycleWriter
 {
+    public async Task<bool> BeginReleasingAsync(Guid instanceId, DateTimeOffset now, DateTimeOffset abandonedBefore, CancellationToken ct) =>
+        await dbContext.PluginInstances
+            .Where(row => row.Id == instanceId && row.IsEnabled && (row.DeletingSinceUtc == null || row.DeletingSinceUtc < abandonedBefore))
+            .ExecuteUpdateAsync(row => row
+                .SetProperty(entity => entity.DeletingSinceUtc, now)
+                .SetProperty(entity => entity.DeletionCause, (string?)null)
+                .SetProperty(entity => entity.UpdatedAtUtc, now), ct) > 0;
+
     public async Task<bool> BeginDeletingAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct) =>
         await dbContext.PluginInstances.Where(row => row.Id == instanceId)
             .ExecuteUpdateAsync(row => row

@@ -10,8 +10,8 @@ checked against.
 Added:
 
 - **A plugin is told before its instance is deleted.** It can then release what it set up outside Reeve, such as a
-  pairing or a sign-in, and the delete dialog says what that is. The delete waits up to 15 seconds for the plugin. An
-  instance that is not running cannot be told, and the dialog says so.
+  pairing or a sign-in, and the delete dialog says what that is. The delete waits up to 15 seconds for the plugin. The
+  page says when the plugin could not do it, or cannot be told because it is not running.
 
 Changed:
 

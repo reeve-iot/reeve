@@ -97,6 +97,7 @@ import {
   oidcSettingsResponseSchema,
   paginatedBlockedEgressResponseSchema,
   pluginDiagnosticsIframeAllowlistResponseSchema,
+  pluginInstanceDeleteResponseSchema,
   pluginInstanceRemovalNoticeResponseSchema,
   pluginInstanceResponseSchema,
   pluginMarketplaceDetailSchema,
@@ -1897,8 +1898,9 @@ export const apiClient = {
         {
           method: 'DELETE',
           url: `/api/plugins/instances/${instanceId}`,
+          headers: { Prefer: 'return=representation' },
         },
-        z.undefined(),
+        pluginInstanceDeleteResponseSchema.or(z.undefined()),
       ),
     uninstallType: (pluginTypeId: string) =>
       apiRequest(

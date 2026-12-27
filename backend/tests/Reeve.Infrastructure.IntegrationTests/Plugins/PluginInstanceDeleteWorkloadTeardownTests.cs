@@ -93,9 +93,9 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     }
 
     [Theory]
-    [InlineData(false, "Released")]
-    [InlineData(true, "Failed")]
-    public async Task A_running_plugin_is_told_of_the_delete_while_its_row_is_enabled_and_is_deleted_whatever_it_answers(bool fails, string outcome)
+    [InlineData(false, "Released", "released")]
+    [InlineData(true, "Failed", "failed")]
+    public async Task A_running_plugin_is_told_of_the_delete_while_its_row_is_enabled_and_is_deleted_whatever_it_answers(bool fails, string outcome, string answered)
     {
         var (service, dbContext, instanceId, _) = await ArrangeAsync(
             nameof(A_running_plugin_is_told_of_the_delete_while_its_row_is_enabled_and_is_deleted_whatever_it_answers) + fails,
@@ -109,8 +109,9 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             if (fails) throw new InvalidOperationException("the vendor refused");
         });
 
-        await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+        var answer = await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
+        answer.Release.Should().Be(answered);
         enabledWhenTold.Should().BeTrue();
         stopsBefore.Should().Be(0, "the plugin still runs when it is told");
         Stops().Should().Be(1);
@@ -127,8 +128,9 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         var handler = RunningPlugin(instanceId, () => Task.CompletedTask);
 
         var notice = await service.GetInstanceRemovalNoticeAsync(actorUserId, instanceId, CancellationToken.None);
-        await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+        var answer = await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
+        answer.Release.Should().Be("not-running");
         notice.PluginNotRunning.Should().BeTrue();
         await handler.DidNotReceiveWithAnyArgs().OnInstanceRemovingAsync(default);
         (await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId)).Should().BeFalse();
@@ -152,21 +154,50 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     }
 
     [Fact]
-    public async Task A_delete_that_fails_after_the_plugin_was_told_says_what_the_operator_can_do()
+    public async Task A_delete_that_fails_after_the_plugin_was_told_leaves_the_instance_Deleting_with_its_cause()
     {
         var writer = Substitute.For<IPluginInstanceLifecycleWriter>();
-        writer.BeginDeletingAsync(default, default, default).ReturnsForAnyArgs(Task.FromException<bool>(new InvalidOperationException("database hiccup")));
         var (service, dbContext, instanceId, _) = await ArrangeAsync(
-            nameof(A_delete_that_fails_after_the_plugin_was_told_says_what_the_operator_can_do),
+            nameof(A_delete_that_fails_after_the_plugin_was_told_leaves_the_instance_Deleting_with_its_cause),
             lifecycle: db => new TerminatingLifecycle(db), lifecycleWriter: writer);
+        var real = new PluginInstanceLifecycleWriter(dbContext);
+        writer.BeginReleasingAsync(default, default, default, default).ReturnsForAnyArgs(call =>
+            real.BeginReleasingAsync(call.ArgAt<Guid>(0), call.ArgAt<DateTimeOffset>(1), call.ArgAt<DateTimeOffset>(2), CancellationToken.None));
+        writer.RecordDeletionCauseAsync(default, default!, default, default).ReturnsForAnyArgs(call =>
+            real.RecordDeletionCauseAsync(call.ArgAt<Guid>(0), call.ArgAt<string>(1), call.ArgAt<DateTimeOffset>(2), CancellationToken.None));
+        writer.BeginDeletingAsync(default, default, default).ReturnsForAnyArgs(Task.FromException<bool>(new InvalidOperationException("database hiccup")));
         RunningPlugin(instanceId, () => Task.CompletedTask);
 
         var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<PluginInstanceDeleteNotBegunException>())
-            .Which.Message.Should().Contain("database hiccup").And.Contain("delete it again").And.Contain("restart it");
-        (await dbContext.PluginInstances.AsNoTracking().SingleAsync(row => row.Id == instanceId)).IsEnabled.Should().BeTrue();
+        await act.Should().ThrowAsync<PluginInstanceDeleteUnfinishedException>();
+        var row = await dbContext.PluginInstances.AsNoTracking().SingleAsync(candidate => candidate.Id == instanceId);
+        row.IsDeleting.Should().BeTrue();
+        row.DeletionCause.Should().Contain("database hiccup");
         Stops().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_delete_whose_replica_died_while_the_plugin_released_is_refused_at_first_and_finished_by_a_later_one()
+    {
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(A_delete_whose_replica_died_while_the_plugin_released_is_refused_at_first_and_finished_by_a_later_one),
+            lifecycle: db => new TerminatingLifecycle(db));
+        var handler = RunningPlugin(instanceId, () => Task.CompletedTask);
+        var died = systemClock.UtcNow;
+        (await new PluginInstanceLifecycleWriter(dbContext).BeginReleasingAsync(instanceId, died, died, CancellationToken.None)).Should().BeTrue();
+        dbContext.ChangeTracker.Clear();
+        var delete = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        systemClock.UtcNow.Returns(died + PluginManagementService.ReleaseClaimSpan);
+        await delete.Should().ThrowAsync<PluginInstanceDeleteRunningException>();
+        await handler.DidNotReceiveWithAnyArgs().OnInstanceRemovingAsync(default);
+        systemClock.UtcNow.Returns(died + PluginManagementService.ReleaseClaimSpan + TimeSpan.FromSeconds(1));
+        var finished = await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        finished.Release.Should().Be("released");
+        await handler.ReceivedWithAnyArgs(1).OnInstanceRemovingAsync(default);
+        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId)).Should().BeFalse();
     }
 
     [Fact]

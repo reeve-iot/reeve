@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -8,11 +9,13 @@ using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Grains;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -232,6 +235,50 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
                 "instance-removing", "stored-mode:ok", "stored-token:kept-secret", "fetch 200", "instance-released",
                 "drain-capture", "stopping", "stopped", "disposed");
         });
+    }
+
+    [Fact]
+    public async Task Nothing_brings_an_instance_back_while_its_plugin_releases_what_it_registered()
+    {
+        await RunRigAsync("pooled-removal-held", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            await rig.InstallAsync();
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var gate = Path.Combine(Path.GetDirectoryName(rig.Probe.Path)!, "removal.gate");
+            var config = new Dictionary<string, string> { ["probe"] = rig.Probe.Path, ["instance-removing"] = "gate", ["removal-gate"] = gate };
+            var instanceId = await rig.CreateInstanceAsync(enabled: true, settings: config);
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
+
+            var delete = rig.DeleteInstanceAsync(rig.B, instanceId);
+            await rig.Probe.WaitForLineAsync("instance-removing");
+            using var edit = await rig.C.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}", new UpdatePluginInstanceRequest("Edited", true, config));
+            using var reload = await rig.ReloadAsync(rig.C, instanceId);
+            using var again = await rig.C.Client.DeleteAsync($"/api/plugins/instances/{instanceId}");
+            await ChangeBuildAsync(rig.C, instanceId);
+            var applied = await rig.C.Services.GetRequiredService<IPoolApplies>().ApplyAsync(pool.Id, CancellationToken.None);
+            var beforeTheGate = rig.Probe.Lines();
+            await File.WriteAllTextAsync(gate, string.Empty);
+            using var deleted = await delete;
+
+            new[] { edit, reload, again }.Should().OnlyContain(answer => answer.StatusCode == HttpStatusCode.Conflict);
+            applied.Should().BeOfType<PoolApplied.Observed>().Which.Observation.Instances.Single(instance => instance.InstanceId == instanceId)
+                .State.Should().BeOfType<InstanceState.Running>("the new build does not reload the instance");
+            beforeTheGate.Should().NotContain("stopping");
+            deleted.StatusCode.Should().Be(HttpStatusCode.NoContent, await deleted.Content.ReadAsStringAsync());
+            await rig.Probe.WaitForLineAsync("disposed");
+            rig.Probe.Lines().Count(line => line == "creating").Should().Be(1);
+            rig.Probe.Lines().Count(line => line == "instance-removing").Should().Be(1);
+        });
+    }
+
+    private static async Task ChangeBuildAsync(ReplicaHost at, Guid instanceId)
+    {
+        await using var scope = at.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginInstances.Where(row => row.Id == instanceId)
+            .ExecuteUpdateAsync(row => row.SetProperty(entity => entity.ConfigRevision, entity => entity.ConfigRevision + 1));
     }
 
     [Fact]

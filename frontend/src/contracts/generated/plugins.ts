@@ -511,6 +511,11 @@ export const pluginInstanceConfigHostSchema = z.object({
 })
 export type PluginInstanceConfigHost = z.infer<typeof pluginInstanceConfigHostSchema>
 
+export const pluginInstanceDeleteResponseSchema = z.object({
+  release: z.string(),
+})
+export type PluginInstanceDeleteResponse = z.infer<typeof pluginInstanceDeleteResponseSchema>
+
 export const pluginInstanceRemovalNoticeResponseSchema = z.object({
   notice: z.string().nullable(),
   pluginNotRunning: z.boolean(),

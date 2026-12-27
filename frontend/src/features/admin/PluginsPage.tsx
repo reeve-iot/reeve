@@ -101,7 +101,7 @@ function DeleteReleaseNotice({ instanceId }: { instanceId: string }) {
   })
 
   const text = data?.pluginNotRunning
-    ? 'The plugin is not running, so it cannot undo what it set up outside Reeve, such as a pairing or a sign-in. Enable it first if you want that undone.'
+    ? 'If this plugin set up something outside Reeve, such as a pairing, it cannot undo it now.'
     : data?.notice
   if (!text) return null
 
@@ -532,6 +532,7 @@ export function PluginsPage() {
   >(null)
   const [optionsFlowError, setOptionsFlowError] = useState<string | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [notReleased, setNotReleased] = useState<string | null>(null)
   const [disableConfirm, setDisableConfirm] = useState<string | null>(null)
   const [resyncFeedback, setResyncFeedback] = useState<Record<string, string>>({})
   const [diagnosticsFeedback, setDiagnosticsFeedback] = useState<Record<string, { kind: 'error'; message: string } | null>>({})
@@ -577,8 +578,9 @@ export function PluginsPage() {
   }
 
   const deleteMutation = useMutation({
-    mutationFn: apiClient.plugins.deleteInstance,
-    onSuccess: () => {
+    mutationFn: ({ id }: { id: string; displayName: string }) => apiClient.plugins.deleteInstance(id),
+    onSuccess: (answer, { displayName }) => {
+      setNotReleased(answer?.release === 'failed' || answer?.release === 'timed-out' ? displayName : null)
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
@@ -729,6 +731,11 @@ export function PluginsPage() {
         help="Each plugin type can have multiple configured instances — for example several Zigbee2MQTT bridges or MQTT brokers."
       />
       {pluginInstallOn ? null : <CapabilitySwitchedOffNotice />}
+      {notReleased ? (
+        <Alert severity="warning" onClose={() => setNotReleased(null)} data-testid="delete-not-released">
+          {notReleased} was deleted, but the plugin could not undo what it set up outside Reeve, such as a pairing. Undo it there by hand.
+        </Alert>
+      ) : null}
 
       <Card elevation={1} sx={{ borderRadius: 2 }}>
         <Tabs
@@ -807,7 +814,7 @@ export function PluginsPage() {
                   onDelete: () => setDeleteConfirm(instance.id),
                   onConfirmDisable: () => toggleEnabledMutation.mutate({ instanceId: instance.id, isEnabled: false }),
                   onCancelDisable: () => { toggleEnabledMutation.reset(); setDisableConfirm(null) },
-                  onConfirmDelete: () => deleteMutation.mutate(instance.id),
+                  onConfirmDelete: () => deleteMutation.mutate({ id: instance.id, displayName: instance.displayName }),
                   onCancelDelete: () => setDeleteConfirm(null),
                 }),
             })

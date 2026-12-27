@@ -82,6 +82,8 @@ public sealed partial class PluginManagementService(
     private readonly IInstanceRemovalNotifier instanceRemovals = instanceRemovals
         ?? new InstanceRemovalNotifier(pluginInstanceManager, TimeProvider.System, NullLogger<InstanceRemovalNotifier>.Instance);
 
+    public static readonly TimeSpan ReleaseClaimSpan = InstanceRemovalNotifier.DeliveryBound * 2;
+
     private static readonly TimeSpan ArtifactRetentionGracePeriod = TimeSpan.FromMinutes(5);
 
     private const string ArtifactRetainedAuditAction = "plugin.type.artifact_retained";
@@ -791,7 +793,7 @@ public sealed partial class PluginManagementService(
         dbContext.DeviceSources.AsNoTracking().Where(source => source.PluginInstanceId == instanceId)
             .Select(source => source.Id).ToListAsync(ct);
 
-    public async Task DeleteInstanceAsync(Guid actorUserId, Guid instanceId, CancellationToken ct, CapabilityCaller caller = CapabilityCaller.Actor)
+    public async Task<PluginInstanceDeleteResponse> DeleteInstanceAsync(Guid actorUserId, Guid instanceId, CancellationToken ct, CapabilityCaller caller = CapabilityCaller.Actor)
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Deleting a plugin instance is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
@@ -805,13 +807,18 @@ public sealed partial class PluginManagementService(
             throw PluginUpdateInProgressException.ForInstance(instanceId, intentId);
         }
 
-        if (instance.IsDeleting)
+        var outcome = UntoldOutcomeOf(instance);
+        var claimed = await ClaimReleaseAsync(instance, ct);
+        if (!claimed)
             await BeginDeletingAsync(instance, ct);
-        else
-            await ReleaseAndBeginDeletingAsync(actorUserId, instance, ct);
         try
         {
+            if (claimed)
+                outcome = await ReleaseAsync(actorUserId, instance);
+            else if (outcome is { } untold)
+                await AuditReleaseAsync(actorUserId, instanceId, untold);
             await FinishDeletingAsync(actorUserId, instance);
+            return new PluginInstanceDeleteResponse(ReleaseOf(outcome));
         }
         catch (Exception exception)
         {
@@ -826,31 +833,59 @@ public sealed partial class PluginManagementService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
-        if (instance.IsDeleting)
+        if (instance is { IsDeleting: true, IsEnabled: false })
             return new PluginInstanceRemovalNoticeResponse(null, PluginNotRunning: false);
         if (!instance.IsEnabled || !instanceRemovals.Reaches(instanceId))
             return new PluginInstanceRemovalNoticeResponse(null, PluginNotRunning: true);
         return new PluginInstanceRemovalNoticeResponse(await instanceRemovals.DescribeAsync(instanceId, ct), PluginNotRunning: false);
     }
 
-    private async Task ReleaseAndBeginDeletingAsync(Guid actorUserId, PluginInstance instance, CancellationToken ct)
+    private async Task<bool> ClaimReleaseAsync(PluginInstance instance, CancellationToken ct)
     {
-        if (instance.IsEnabled && instanceRemovals.HasSomethingToRelease(instance.Id))
+        if (!instance.IsEnabled || !(instance.IsDeleting || instanceRemovals.HasSomethingToRelease(instance.Id)))
+            return false;
+
+        await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, async () =>
+        {
+            var now = systemClock.UtcNow;
+            if (!await lifecycleWriter.BeginReleasingAsync(instance.Id, now, now - ReleaseClaimSpan, ct))
+                throw new PluginInstanceDeleteRunningException(instance.Id);
             await RefuseWhenMetersReadFromDevicesOfAsync(instance, ct);
-        var outcome = instance.IsEnabled ? await instanceRemovals.NotifyAsync(instance.Id) : InstanceRemovalOutcome.NotRunning;
-        try
-        {
-            if (outcome is not InstanceRemovalOutcome.NothingToRelease)
-                await auditWriter.WriteAsync(new ApplicationAuditEntry(
-                    actorUserId, "plugin.removal_notice", PluginInstanceEntityType, instance.Id, new { outcome = outcome.ToString() }), CancellationToken.None);
-            await BeginDeletingAsync(instance, CancellationToken.None);
-        }
-        catch (Exception exception) when (exception is not PluginInstanceNotFoundException
-            && outcome is InstanceRemovalOutcome.Released or InstanceRemovalOutcome.Failed or InstanceRemovalOutcome.TimedOut)
-        {
-            throw new PluginInstanceDeleteNotBegunException(instance.Id, exception);
-        }
+        }, ct);
+        return true;
     }
+
+    private async Task<InstanceRemovalOutcome> ReleaseAsync(Guid actorUserId, PluginInstance instance)
+    {
+        var outcome = await instanceRemovals.NotifyAsync(instance.Id);
+        await AuditReleaseAsync(actorUserId, instance.Id, outcome);
+        await BeginDeletingAsync(instance, CancellationToken.None);
+        return outcome;
+    }
+
+    private async Task AuditReleaseAsync(Guid actorUserId, Guid instanceId, InstanceRemovalOutcome outcome)
+    {
+        if (outcome is not InstanceRemovalOutcome.NothingToRelease)
+            await auditWriter.WriteAsync(new ApplicationAuditEntry(
+                actorUserId, "plugin.removal_notice", PluginInstanceEntityType, instanceId, new { outcome = outcome.ToString() }), CancellationToken.None);
+    }
+
+    private InstanceRemovalOutcome? UntoldOutcomeOf(PluginInstance instance)
+    {
+        if (instance.IsDeleting)
+            return null;
+        return instance.IsEnabled && instanceRemovals.Reaches(instance.Id) ? InstanceRemovalOutcome.NothingToRelease : InstanceRemovalOutcome.NotRunning;
+    }
+
+    private static string ReleaseOf(InstanceRemovalOutcome? outcome) => outcome switch
+    {
+        InstanceRemovalOutcome.NothingToRelease => PluginInstanceDeleteResponse.NothingToRelease,
+        InstanceRemovalOutcome.Released => PluginInstanceDeleteResponse.Released,
+        InstanceRemovalOutcome.Failed => PluginInstanceDeleteResponse.Failed,
+        InstanceRemovalOutcome.TimedOut => PluginInstanceDeleteResponse.TimedOut,
+        InstanceRemovalOutcome.NotRunning => PluginInstanceDeleteResponse.NotRunning,
+        _ => PluginInstanceDeleteResponse.Unknown,
+    };
 
     private async Task FinishDeletingAsync(Guid actorUserId, PluginInstance instance)
     {

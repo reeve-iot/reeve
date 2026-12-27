@@ -2046,20 +2046,25 @@ removal has no notice text and its delivery is logged as failed and never retrie
 ### An instance is told before it is deleted
 
 A plugin that registered something outside Reeve implements `IInstanceRemovalHandler`. `DeleteInstanceAsync` calls
-`OnInstanceRemovingAsync` on the running instance before the row turns *Deleting*, because the host refuses settings,
+`OnInstanceRemovingAsync` on the running instance while its row is still enabled, because the host refuses settings,
 secrets and network access to an instance whose row is disabled. The steps are:
 
-1. For a plugin with the handler, the delete is refused if a utility meter reads from the instance's devices, so a
-   refused delete tells no plugin.
+1. The row gets `DeletingSinceUtc` and stays enabled. In the same transaction the delete is refused if a utility meter
+   reads from the instance's devices, so a refused delete tells no plugin.
 2. The handler runs for up to 15 s. The request waits for it, and leaving the request does not cancel it.
 3. The outcome is audited as `plugin.removal_notice` with `Released`, `Failed`, `TimedOut` or `NotRunning`. The delete
    goes on whatever the outcome.
-4. The row turns *Deleting*, and the instance is stopped, disposed and torn down.
+4. The row is disabled, and the instance is stopped, disposed and torn down.
 
-An instance that is disabled or has no running copy is not told. A repeated delete of an instance that is already
-*Deleting* does not tell it again. If the delete fails between steps 2 and 4, the instance stays enabled and the 409 says
-to delete it again or to restart it to keep it. No lock covers steps 1 to 3: two deletes of one instance at the same time
-can both call the handler, which the contract requires to be repeatable.
+Between steps 1 and 4 nothing brings the instance back. An edit, an enable and a reload answer 409, and the pool's
+[desired set](#who-drives-the-supervisor) names the instance as not ready, so a new build, a changed permission or an
+update leaves the running copy as it is. A second delete answers 409 for 30 s after step 1. After that the first one
+counts as abandoned, for example because its replica stopped, and the second one starts over at step 1 and tells the
+plugin again.
+
+An instance that is disabled or has no running copy is not told. Repeating a delete that got past step 4 does not tell
+it again. A caller that sends `Prefer: return=representation` gets the outcome as `release`, and the plugin page keeps a
+warning after `failed` and `timed-out`.
 
 `GET /api/plugins/instances/{id}/removal-notice` gives the delete dialog the plugin's sentence from
 `DescribeInstanceRemoval`, bounded to 2 s, or says that the plugin does not run and cannot be told. A plugin that runs
@@ -3849,6 +3854,7 @@ happens to it depends on what the grain's replica has loaded of the type:
 |---|---|
 | Loaded, from the artifact that is installed | Is listed with its build: the digest, the file list digest and the entry path of the type's files, the instance's configuration revision and the fingerprint of the type's grants. A change of any of them is another build and reloads the instance |
 | Not loaded yet, or loaded in another version or from another artifact than the installed one, as during an upgrade | Is not ready: it is named beside the listed instances, and the supervisor leaves it as it is, with its old build. The grain logs "The plugin instance ... is left as it is in the pool ...", with the reason, at Information, once per change of the set. The other instances of the pool follow their changes meanwhile |
+| Any, while the instance [is being deleted](#an-instance-is-told-before-it-is-deleted) | Is not ready, whatever the replica loaded |
 | Loaded, and its files cannot be opened, as while the object storage does not answer | Is not ready: one that runs keeps running, and one that does not stands faulted with the cause until an apply opens the files |
 | Refused: it holds a registration refusal with a refusal code (`NativePluginRefusals`) for the installed version, or registers the type without running it in a pool | Leaves the set, so it stops, and stands faulted with the text of the refusal |
 | Any the pool neither was sent nor reports as living, while another pool with a live silo does not answer | Is not ready, because that pool [may hold a copy](#a-type-moved-to-another-pool-waits-for-the-copy-it-left) |

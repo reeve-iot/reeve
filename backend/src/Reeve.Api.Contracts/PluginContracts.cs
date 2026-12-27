@@ -196,6 +196,19 @@ public sealed record PluginDiagnosticsIframeAllowlistResponse(IReadOnlyList<stri
 /// deletion also does outside Reeve. <c>PluginNotRunning</c> is true when the plugin cannot be told of the deletion.</summary>
 public sealed record PluginInstanceRemovalNoticeResponse(string? Notice, bool PluginNotRunning);
 
+/// <summary>What became of the plugin's registrations outside Reeve when its instance was deleted. <c>Release</c> is
+/// <c>nothing</c> (the plugin releases nothing), <c>released</c>, <c>failed</c>, <c>timed-out</c>, <c>not-running</c>
+/// (the plugin could not be told) or <c>unknown</c> (an earlier attempt of this delete told it).</summary>
+public sealed record PluginInstanceDeleteResponse(string Release)
+{
+    public const string NothingToRelease = "nothing";
+    public const string Released = "released";
+    public const string Failed = "failed";
+    public const string TimedOut = "timed-out";
+    public const string NotRunning = "not-running";
+    public const string Unknown = "unknown";
+}
+
 /// <summary>What uninstalling a plugin type did to its native workflow blocks on the replica that served it.
 /// <c>Blocks</c> is <c>none</c> (no native blocks), <c>removed</c> (no live run used them), <c>kept</c> (live runs
 /// still used them after the wait, listed in <c>Runs</c>; the blocks stay and starts that use them are refused until
