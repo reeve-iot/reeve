@@ -122,7 +122,7 @@ describe('WorkloadInstancePanel — node-picker suppression via the parent gate'
 })
 
 describe('WorkloadInstancePanel with workload operations switched off', () => {
-  it('shows the notice, disables observe-only and hides the token rotation while the commands that stay open remain', async () => {
+  it('shows one panel notice, disables observe-only and the commands and hides the token rotation', async () => {
     useAuthStore.setState({
       status: 'authenticated',
       user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], workloadOperations: false }),
@@ -137,7 +137,11 @@ describe('WorkloadInstancePanel with workload operations switched off', () => {
       expect(screen.getAllByText('Switched off by the deployment', { selector: 'p' })).toHaveLength(2)
       expect(screen.getByTestId('workload-observe-only-toggle').querySelector('input')).toBeDisabled()
       expect(screen.queryByTestId('workload-token-rotate-button')).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /restart/i })).toBeEnabled()
+      for (const name of ['Restart', 'Redeploy', 'Pause']) {
+        const command = screen.getByRole('button', { name })
+        expect(command).toBeDisabled()
+        expect(command).toHaveAttribute('title', 'Switched off by the deployment')
+      }
       expect(screen.getByTestId('workload-relocate-open')).toBeInTheDocument()
     } finally {
       useAuthStore.setState({ status: 'unknown', user: null })

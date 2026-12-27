@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin connects Reeve to one kind of thing: Zigbee2MQTT, ESPHome, a Chromecast, an ntfy topic. Home Assistant calls
+A plugin connects Reeve to one kind of thing: a Hue Bridge, Zigbee2MQTT, a Chromecast, an ntfy topic. Home Assistant calls
 this an integration. Below you'll see how to install one and set it up, how to update it later, and what to look at
 before you trust it.
 
@@ -23,15 +23,32 @@ You need a pool before you can install anything. The [first steps](first-steps.m
 | Matter and Thread | Matter |
 | Bluetooth | Bluetooth LE |
 | ESPHome | ESPHome |
-| Tasmota, Shelly and others that announce themselves over MQTT | Home Assistant MQTT Discovery |
-| Cameras | RTSP Camera, Frigate detections |
-| TVs and speakers | Google Cast, DLNA |
+| Lamps and LED strips | Philips Hue, WiZ, WLED |
+| Switches, plugs, dimmers and blinds | Shelly, Sonoff, BleBox |
+| Heating and the smart home of a FRITZ!Box | FRITZ!SmartHome |
 | Air conditioning | Midea Air Conditioner |
-| Network and power | UniFi, NUT UPS |
+| Electricity, gas and water meters | HomeWizard |
+| TVs and speakers | LG webOS TV, Google Cast, DLNA |
+| Cameras | RTSP Camera, Frigate detections |
+| Network, storage and power supply | UniFi, Synology NAS, NUT UPS |
+| Tasmota and others that announce themselves over MQTT | Home Assistant MQTT Discovery |
 | Messages to you | ntfy, Discord Webhook, Notifications (webhook and email) |
 
-The **Marketplace** tab shows the current list. A device without a plugin of its own can often join over MQTT: see how to
-[bring devices over MQTT](coming-from-home-assistant.md#bring-devices-over-mqtt).
+The lamps, switches, meters and TVs in this list are reached directly over your home network, without the maker's cloud.
+The **Marketplace** tab shows the current list, and a plugin's own page says which models it works with. A device
+without a plugin of its own can often join over MQTT: see how to [bring devices over
+MQTT](coming-from-home-assistant.md#bring-devices-over-mqtt).
+
+## Plugins that need Python
+
+BleBox, FRITZ!SmartHome, HomeWizard, LG webOS TV, Philips Hue, Shelly, Synology NAS, WiZ and WLED are written in Python,
+with the same device libraries that Home Assistant uses. They run in a pool that has Python. The pool downloads it by
+itself, and you only choose it once:
+
+- **A new pool.** Under **Advanced settings**, set **Python** to **Recommended**.
+- **A pool you already have.** Open **Extensions > Plugins > Pools** and choose the pool, then **Settings**. Set
+  **Python** to **Recommended** and choose **Save parameters**. The pool restarts, and your devices are unavailable for a
+  moment.
 
 ## Install a plugin
 

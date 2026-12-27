@@ -340,7 +340,8 @@ controller is the first hop to see it. So:
   the backend's own peer (the ingress controller).
 
 To check, read the blocked address in the `auth.login.blocked` audit entry or in the backend's "Password sign-ins from
-{address} are blocked" log line. If it is a proxy or a node, a hop is uncounted, untrusted or hiding the client. See
+{address} are blocked" log line; with `Audit:LogSensitiveData` off only the log line holds it. If it is a proxy or a
+node, a hop is uncounted, untrusted or hiding the client. See
 [Configuration](configuration.md#forwarded-headers-and-the-counted-client-address) for the
 backend options.
 

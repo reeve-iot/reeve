@@ -53,6 +53,7 @@ public sealed class WorkloadConsentRenewalService(
     public async Task<WorkloadConsentRenewalResponse> RenewAsync(
         Guid actorUserId, string pluginTypeId, string requirementsFingerprint, CancellationToken cancellationToken)
     {
+        capabilities.Ensure(CapabilitySwitches.PluginInstall, CapabilityCaller.Actor, "Renewing a workload consent is refused.");
         try
         {
             await authorization.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken).ConfigureAwait(false);

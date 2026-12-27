@@ -278,6 +278,29 @@ describe('OnboardingWizard', () => {
     expect(screen.queryByRole('button', { name: 'Open plugin pools' })).not.toBeInTheDocument()
   })
 
+  it('offers no pool deployment while pluginInstall is off, only the way to the pools', async () => {
+    const before = useAuthStore.getState().user
+    useAuthStore.setState({
+      user: buildUser([...buildUser().permissions, 'workloads.approve'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
+      status: 'authenticated',
+    })
+    server.use(
+      http.get('/api/users/me/onboarding/demo-preflight', () =>
+        HttpResponse.json({ ready: false, reason: 'No pool is deployed yet.', blocker: 'noPluginPool' })),
+    )
+    try {
+      render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+      const user = setupUser()
+      await user.click(screen.getByRole('button', { name: /continue/i }))
+      await user.click(await screen.findByRole('button', { name: /continue/i }))
+
+      expect(await screen.findByRole('button', { name: 'Open plugin pools' })).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'Deploy a pool' })).not.toBeInTheDocument()
+    } finally {
+      useAuthStore.setState({ user: before })
+    }
+  })
+
   it('leads to the plugin pools when a pool exists but the demo cannot start in it', async () => {
     server.use(
       http.get('/api/users/me/onboarding/demo-preflight', () =>

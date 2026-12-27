@@ -88,6 +88,7 @@ public sealed class WorkloadRetainedVolumesController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Reattach(Guid id, CancellationToken cancellationToken)
     {
+        deploymentCapabilities.Ensure(CapabilitySwitches.WorkloadOperations, CapabilityCaller.Actor, "Marking a retained volume handled is refused.");
         var handled = await retainedVolumeService.TryMarkReattachedAsync(id, DateTimeOffset.UtcNow, cancellationToken);
 
         return handled

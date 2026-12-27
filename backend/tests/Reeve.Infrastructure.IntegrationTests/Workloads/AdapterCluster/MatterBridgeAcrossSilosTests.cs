@@ -8,6 +8,7 @@ using NSubstitute;
 using Reeve.Adapters.Protocol;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
+using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
@@ -18,6 +19,7 @@ using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.Cluster;
@@ -172,6 +174,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         services.AddSingleton(Substitute.For<IAuthorizationService>());
         services.AddSingleton(Substitute.For<IDeviceService>());
         services.AddSingleton(Substitute.For<IDeviceExposureMetadataStore>());
+        services.AddSingleton<IDeploymentCapabilities>(DeploymentCapabilities.All);
         services.AddScoped(provider => IntegrationSettingsStoreTestFactory.Create(
             provider.GetRequiredService<ReeveDbContext>(),
             TestDbContextFactory.DataProtectionProvider,

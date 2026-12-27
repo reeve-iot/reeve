@@ -12,6 +12,7 @@ export const capabilitySwitches = {
   userManagement: { capability: 'user-management', label: 'User management' },
   secretReveal: { capability: 'secret-reveal', label: 'Secret reveal' },
   diagnosticLogs: { capability: 'diagnostic-logs', label: 'Diagnostic logs' },
+  matterPairing: { capability: 'matter-pairing', label: 'Matter pairing' },
 } as const satisfies Record<keyof SystemCapabilities, { capability: string; label: string }>
 
 export type CapabilitySwitch = keyof typeof capabilitySwitches

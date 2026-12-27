@@ -31,6 +31,11 @@ The API lives under `api/applications` and needs `integrations.manage`. A plugin
 through `api/plugins/pools` only ([plugin pools](#plugin-pools)); the routes below answer it in the list, preview it,
 and start and stop it, and refuse to deploy, update or remove it with `409 invalid`.
 
+Deploying, updating, starting, stopping and removing an application need the `workload-operations` switch; starting and
+stopping a plugin pool, and updating the pools, need `plugin-install` instead
+([capability switches](../operations/managed-configuration.md#capability-switches)). The update the host starts on its
+own needs neither. Previews and reads need no switch.
+
 | Request | What it does |
 | --- | --- |
 | `GET types` | the types this build can deploy |
@@ -105,7 +110,7 @@ other changes. Of two simultaneous ones the last write stands, and a change to a
 refused.
 
 The update is a workload update: `api/workloads/updates` reads its progress by the application's id and abandons it,
-which needs `workloads.approve` and, unlike a plugin update, not the `PluginInstall` switch. The host stage of
+which needs `workloads.approve` and the `workload-operations` switch, or `plugin-install` for a plugin pool. The host stage of
 the walk passes at once for an application, which loads no plugin code into the backend; like that stage for a plugin, it is the
 update's point of no return.
 

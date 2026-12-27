@@ -163,7 +163,7 @@ const STATUS: MatterBridgeStatusResponse = {
   preflight: [],
 }
 
-function signIn(permissions: string[]) {
+function signIn(permissions: string[], switchedOff?: 'pluginInstall' | 'workloadOperations') {
   useAuthStore.setState({
     user: {
       id: '00000000-0000-0000-0000-0000000000aa',
@@ -173,6 +173,7 @@ function signIn(permissions: string[]) {
       mustChangePassword: false,
       roles: ['Administrator'],
       permissions,
+      features: { matterBridge: true, managedFeatures: [], ...(switchedOff ? { [switchedOff]: false } : {}) },
     },
     status: 'authenticated',
   })
@@ -647,5 +648,60 @@ describe('The not-deployed notice on the other tabs', () => {
     await screen.findByText('No eligible devices')
     await waitFor(() => expect(recorded.listReads).toBeGreaterThan(0))
     expect(screen.queryByTestId('matter-bridge-not-deployed')).not.toBeInTheDocument()
+  })
+})
+
+describe('The Matter bridge deployment under the capability switches', () => {
+  const notice = () => screen.getByText('Switched off by the deployment', { selector: 'p' })
+
+  it('does not deploy while workloadOperations is off', async () => {
+    signIn(['integrations.manage', 'workloads.approve'], 'workloadOperations')
+    serve()
+    applications = []
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Review deployment' }))
+
+    expect(await screen.findByTestId('matter-bridge-deploy')).toBeDisabled()
+    expect(notice()).toBeInTheDocument()
+  })
+
+  it('neither stops, removes nor edits the bridge while workloadOperations is off', async () => {
+    applications = [DEPLOYED]
+    signIn(['integrations.manage', 'workloads.approve'], 'workloadOperations')
+    render(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByRole('button', { name: 'Save parameters' })).toBeDisabled()
+    for (const testId of ['matter-bridge-toggle', 'matter-bridge-remove']) {
+      expect(screen.getByTestId(testId)).toBeDisabled()
+      expect(screen.getByTestId(testId)).toHaveAttribute('title', 'Switched off by the deployment')
+    }
+    expect(notice()).toBeInTheDocument()
+  })
+
+  it('does not update the bridge while workloadOperations is off', async () => {
+    applications = [BEHIND]
+    types = [NEXT_TYPE]
+    signIn(['integrations.manage', 'workloads.approve'], 'workloadOperations')
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByTestId('matter-bridge-review-update'))
+    await user.click(within(await screen.findByTestId('matter-bridge-update-settings')).getByRole('button', { name: 'Review the update' }))
+
+    expect(await screen.findByTestId('matter-bridge-update')).toBeDisabled()
+    expect(notice()).toBeInTheDocument()
+  })
+
+  it('leaves stop, remove and the settings enabled while only pluginInstall is off', async () => {
+    applications = [DEPLOYED]
+    signIn(['integrations.manage', 'workloads.approve'], 'pluginInstall')
+    render(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByRole('button', { name: 'Save parameters' })).toBeEnabled()
+    expect(screen.getByTestId('matter-bridge-toggle')).toBeEnabled()
+    expect(screen.getByTestId('matter-bridge-remove')).toBeEnabled()
+    expect(screen.queryByText('Switched off by the deployment', { selector: 'p' })).not.toBeInTheDocument()
   })
 })

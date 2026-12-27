@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <ReeveSdkVersion>1.15.0</ReeveSdkVersion>
+    <ReeveSdkVersion>1.16.0</ReeveSdkVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Appium.WebDriver" Version="9.1.0" />
@@ -12,7 +12,7 @@
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB.Design" Version="10.6.1" />
     <PackageVersion Include="CommunityToolkit.Maui" Version="18.0.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageVersion Include="Corvus.Text.Json.Validator" Version="5.8.17" />
+    <PackageVersion Include="Corvus.Text.Json.Validator" Version="5.8.18" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="coverlet.msbuild" Version="10.1.1" />
     <PackageVersion Include="Cronos" Version="0.13.0" />

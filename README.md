@@ -47,8 +47,8 @@ anything of your own.
   you want to go back.
 - Everybody signs in with their own account and sees what you've given them, down to one device at certain hours of the
   day.
-- Zigbee, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers work together. Tasmota, Shelly and other devices
-  that use Home Assistant's MQTT discovery join them.
+- Zigbee, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers work together with Philips Hue, Shelly, Sonoff,
+  WLED, WiZ and other brands. Tasmota and other devices that use Home Assistant's MQTT discovery join them.
 - Put in the prices from your contract, and Reeve shows what you spend on electricity, gas, water and heat.
 
 Reeve is free and open source, and there's nothing to sign up for. It runs at home, so it keeps going when the internet
@@ -88,8 +88,10 @@ stores no video.
 **Your home in other apps.** A local Matter bridge shows Reeve's devices to Apple Home, Google Home, Alexa, Home
 Assistant and any other Matter controller over your own network, with no cloud account to create for Reeve.
 
-**Protocols.** Zigbee, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi
-and notification services (webhook, email and push) are all connected by plugins.
+**Protocols and brands.** Zigbee, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast,
+DLNA, UniFi, Philips Hue, Shelly, Sonoff, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box, LG webOS, Synology and notification
+services (webhook, email and push) are all connected by plugins. The [list](docs/guide/plugins.md#which-plugins-there-are)
+has them all.
 
 **Energy.** Consumption and cost for electricity, gas, water, sewage and heat, with tariffs written as formulas, prices
 that follow the time of day, and fixed costs apart from variable ones.

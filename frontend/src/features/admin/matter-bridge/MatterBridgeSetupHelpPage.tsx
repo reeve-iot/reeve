@@ -12,6 +12,8 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
+import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
+import { useIsCapabilityOn } from '../../auth/authStore'
 import { MatterBridgeShell } from './shared'
 
 interface EcosystemGuide {
@@ -61,6 +63,7 @@ const ECOSYSTEM_GUIDES: EcosystemGuide[] = [
 
 export function MatterBridgeSetupHelpPage() {
   const queryClient = useQueryClient()
+  const pairingOn = useIsCapabilityOn('matterPairing')
   const identityQuery = useQuery({
     queryKey: queryKeys.matterBridge.identity,
     queryFn: ({ signal }) => apiClient.matterBridge.getIdentity(signal),
@@ -99,6 +102,8 @@ export function MatterBridgeSetupHelpPage() {
             Choose which household identity the bridge acts as.
           </Typography>
 
+          {pairingOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
+
           {identityQuery.error ? (
             <Alert severity="error" role="alert">{identityQuery.error.message}</Alert>
           ) : (
@@ -108,6 +113,7 @@ export function MatterBridgeSetupHelpPage() {
                 label="Bridge identity"
                 size="small"
                 value={effectiveSelected}
+                disabled={!pairingOn}
                 onChange={(event) => setSelected(event.target.value)}
                 sx={{ maxWidth: 420 }}
                 helperText="The bridge projects devices visible to this identity and runs every inbound command as it."
@@ -134,7 +140,8 @@ export function MatterBridgeSetupHelpPage() {
               <Box>
                 <Button
                   variant="contained"
-                  disabled={!dirty || !effectiveSelected || updateIdentityMutation.isPending}
+                  disabled={!pairingOn || !dirty || !effectiveSelected || updateIdentityMutation.isPending}
+                  title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
                   onClick={() => effectiveSelected && updateIdentityMutation.mutate(effectiveSelected)}
                 >
                   {updateIdentityMutation.isPending ? 'Saving…' : 'Save bridge identity'}

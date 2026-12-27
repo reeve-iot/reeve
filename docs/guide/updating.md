@@ -71,7 +71,7 @@ machine needs time to bring the database up to date.
 To go back to the old version with Docker:
 
 1. `docker compose stop backend`
-2. `git checkout` the old version, for example `git checkout v1.6.0`
+2. `git checkout` the old version, for example `git checkout v1.6.1`
 3. `docker compose up -d --wait timescaledb`
 4. [Restore the backup](backup.md#restore-on-the-same-machine) that you made in step 2.
 
