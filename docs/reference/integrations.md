@@ -24,6 +24,9 @@ answered; the timestamps identify the health check and diagnostics scan when ava
 
 ## Catalogue
 
+The table covers the official [plugin index](plugin-distribution.md#the-publisher-index) and the Matter bridge of this
+repository. Besides the device integrations it lists the plugins that deliver messages or add a workflow block.
+
 *Plugin only* names an integration that is a plugin with no sidecar. It runs in a plugin pool, like every plugin. One
 *in Python* needs a pool [that has Python](../operations/plugin-pools.md#python-plugins-in-a-pool).
 
@@ -38,6 +41,10 @@ answered; the timestamps identify the health check and diagnostics scan when ava
 | Bluetooth LE | Sidecar (radio-pinned) plus companion plugin | Active connections and passive advertisement decoding. | [reeve-plugin-bt](https://github.com/reeve-iot/reeve-plugin-bt) |
 | DLNA | Plugin only | Media renderers over UPnP. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | UniFi | Plugin only | Presence and client data from a network controller. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [Midea Air Conditioner](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/midea-ac.md) | Plugin only | Midea air conditioners and their rebrands over the Midea LAN protocol V3. The vendor cloud only supplies the unit's local credentials and is never in the control path. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [NUT UPS](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/nut.md) | Plugin only | Power, voltage, current, battery and status of a UPS, read from a NUT `upsd` server. Read-only. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [RTSP Camera](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/rtsp-camera.md) | Plugin only | A camera by its RTSP address, pulled and served by the [media plane](../operations/media-plane.md). Pan and tilt over ONVIF. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [Frigate detections](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/frigate-events.md) | Plugin only | Object detections, number plates, sounds and motion of a Frigate NVR, read over MQTT and reported onto a camera already in Reeve. It creates no device. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | [Sonoff](https://github.com/reeve-iot/reeve-plugin-sonoff) | Plugin only | Sonoff and other eWeLink switches, plugs and dimmers over the local network. | [reeve-plugin-sonoff](https://github.com/reeve-iot/reeve-plugin-sonoff) |
 | [BleBox](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/blebox/README.md) | Plugin only, in Python | BleBox switches, covers, lights and sensors. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
 | [FRITZ!SmartHome](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/fritzbox/README.md) | Plugin only, in Python | The smart home devices, groups and routines of a FRITZ!Box. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
@@ -49,6 +56,9 @@ answered; the timestamps identify the health check and diagnostics scan when ava
 | [WiZ](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/wiz/README.md) | Plugin only, in Python | WiZ lights, plugs and fans. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
 | [WLED](https://github.com/reeve-iot/reeve-python-plugins/blob/main/plugins/wled/README.md) | Plugin only, in Python | LED strips and lamps with WLED 0.14 or later. | [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) |
 | Notifications | Plugin only | Email, webhook and mobile push delivery as workflow actions. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [ntfy](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/ntfy.md) | Plugin only | Notifications and system alerts published to an ntfy topic, on ntfy.sh or a server of your own, with the `Ntfy.Publish` workflow block. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [Discord Webhook](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/discord-webhook.md) | Plugin only | Messages of the `Discord.SendMessage` workflow block and system alerts, posted to a Discord channel through a webhook. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
+| [C# Script](https://github.com/reeve-iot/reeve-common-plugins/blob/main/docs/reference/csharp-script.md) | Plugin only | The `CSharpScript` [workflow block](automation-and-workflows.md#c-scripting), which runs a workflow's C# code. It has no instances. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | Virtual devices | Plugin only | Deterministic simulated devices for development and testing. | [reeve-plugin-virtual-devices](https://github.com/reeve-iot/reeve-plugin-virtual-devices) |
 | Discovery host | Per-node workload | On-demand SSDP, USB, BLE and DHCP scanning. | [reeve-plugin-discovery-host](https://github.com/reeve-iot/reeve-plugin-discovery-host) |
 
