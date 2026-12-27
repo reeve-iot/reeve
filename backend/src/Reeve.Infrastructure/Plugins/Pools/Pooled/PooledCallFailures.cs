@@ -28,7 +28,7 @@ internal static class PooledCallFailures
         exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning };
 
     public static bool MetPoolAbsence(Exception exception) =>
-        MetNoPoolOrLostIt(exception);
+        MetNoPoolOrLostIt(exception) || exception is PooledPluginCallException { Code: PluginCallCodes.InstanceUnknown };
 
     public static bool MetNoPoolAtOpen(Exception exception) =>
         MetNoPool(exception) && exception is PooledPluginCallException { VerificationProblem: null };

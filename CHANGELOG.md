@@ -7,8 +7,15 @@ checked against.
 
 ## [Unreleased]
 
+Changed:
+
+- **Reeve SDK 1.17.1.** The host provides SDK 1.17.1, so a plugin whose manifest requires it installs.
+
 Fixed:
 
+- **A workload frame for a plugin instance that is not running is logged as a warning again**, not as an error.
+- **A dial rotation is not a button press.** The Matter bridge does not forward one, and a remote does not show it as its
+  last press.
 - **A replica that loses the database no longer disturbs the others.** After a replica joined or left, new plugin
   instances could fail to show as running on every replica until the cut-off one was back. The others now take it out of
   the cluster after about 30 seconds.

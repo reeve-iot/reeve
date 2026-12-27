@@ -19,6 +19,7 @@ describe('device event contract mirror', () => {
         'plate',
         'plateScore',
         'soundClass',
+        'steps',
       ],
     ],
     [

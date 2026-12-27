@@ -3771,6 +3771,18 @@ describe('a button or scene tile says its last press', () => {
     })
     await waitFor(() => expect(line()).toBe('Movie pressed · just now'))
   })
+
+  it('does not take a dial rotation for a press', () => {
+    renderTile(remote({ occurredAtUtc: minutesAgo(5), buttonIndex: 0 }))
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
+          detail: { deviceId: DEVICE_ID, eventType: 'dial.rotated', payload: { buttonIndex: 0, steps: 1 }, occurredAtUtc: new Date().toISOString() },
+        }),
+      )
+    })
+    expect(line()).toBe('Movie pressed · 5 min ago')
+  })
 })
 
 describe('a lifetime energy counter never heads a tile', () => {

@@ -427,6 +427,22 @@ public sealed class CapabilityDescriptorMapperTests
     }
 
     [Fact]
+    public void SceneController_declares_the_dial_last_used_as_a_read_only_number()
+    {
+        var scene = new DiscoveredSceneControllerDevice(
+            "scene-4", "Wheel", null, AvailableEventTypes: new[] { "dial.rotated" })
+        {
+            LastUsedDial = Numeric(controllable: false, min: 1, max: 3, unit: null),
+        };
+
+        var entry = DiscoveredDeviceDescriptors.Build(scene)!.Capabilities.Should().ContainSingle().Subject;
+
+        entry.Key.Should().Be("scenecontroller.lastUsedDial");
+        entry.Kind.Should().Be(CapabilityKind.Number);
+        entry.Controllable.Should().BeFalse();
+    }
+
+    [Fact]
     public void SceneController_declares_only_present_features()
     {
         var scene = new DiscoveredSceneControllerDevice(

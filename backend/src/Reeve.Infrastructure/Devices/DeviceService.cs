@@ -1234,7 +1234,8 @@ public sealed class DeviceService(
         var since = now.AddDays(-90);
         var latest = await readDbContext.DeviceEventLogs
             .AsNoTracking()
-            .Where(entry => ids.Contains(entry.LogicalDeviceId) && entry.OccurredAtUtc >= since)
+            .Where(entry => ids.Contains(entry.LogicalDeviceId) && entry.OccurredAtUtc >= since
+                && entry.EventType != DeviceEventTypeTokens.DialRotated)
             .GroupBy(entry => entry.LogicalDeviceId)
             .Select(group => group.OrderByDescending(entry => entry.OccurredAtUtc)
                 .Select(entry => new { entry.LogicalDeviceId, entry.OccurredAtUtc, entry.ButtonIndex })
