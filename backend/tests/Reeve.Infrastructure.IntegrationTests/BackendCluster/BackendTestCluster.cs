@@ -95,7 +95,7 @@ internal sealed class BackendTestCluster : IAsyncDisposable
     {
         var name = new BackendSiloName(Build, $"replica-{Interlocked.Increment(ref created) - 1}");
         var issued = await authority.IssueBackendSiloAsync(CancellationToken.None);
-        var silo = new ClusterSilo(name, siloSetup, StoreConnectionString, issued.LoadCertificate(), issued.LoadCaCertificate());
+        var silo = new ClusterSilo(name, siloSetup, siloSetup.StoreConnectionString ?? StoreConnectionString, issued.LoadCertificate(), issued.LoadCaCertificate());
         try
         {
             using var budget = new CancellationTokenSource(StartBudget);
@@ -126,6 +126,8 @@ internal sealed class BackendTestCluster : IAsyncDisposable
         using var budget = new CancellationTokenSource(StartBudget);
         return await launcher.LaunchAsync(budget.Token);
     }
+
+    public void Leave(ClusterSilo silo) => silos.Remove(silo);
 
     public async Task StopAsync(ClusterSilo silo)
     {
@@ -236,6 +238,8 @@ internal sealed record SiloSetup
     public bool ProductionMembership { get; init; }
 
     public bool DrainsBeforeStop { get; init; }
+
+    public string? StoreConnectionString { get; init; }
 }
 
 internal sealed class ClusterSilo : IHostedLifecycleService

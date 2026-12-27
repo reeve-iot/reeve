@@ -10,7 +10,7 @@ The backend always runs as a cluster, whether it has one replica or many. You do
 - the list of running replicas behind the status page
 - [requests between replicas](#requests-between-replicas) and [how configuration reaches every replica](#how-configuration-reaches-every-replica)
 
-The replicas talk to each other over mutual TLS on the TCP port `BackendCluster:SiloPort` (11111), and together they form the backend cluster ([how it works](../architecture/cluster.md#the-backend-cluster)). The list of running replicas is kept in the [cluster store](deployment.md#the-cluster-store). A replica that cannot join the others, or that they declare dead, ends its process, and the container runtime starts it again. Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
+The replicas talk to each other over mutual TLS on the TCP port `BackendCluster:SiloPort` (11111), and together they form the backend cluster ([how it works](../architecture/cluster.md#the-backend-cluster)). The list of running replicas is kept in the [cluster store](deployment.md#the-cluster-store). A replica that cannot join the others, or that they declare dead, ends its process, and the container runtime starts it again. One that is cut off from the database ends once it [reaches the database again](#requests-between-replicas). Scaling out needs no change for it; the chart sets the address and port ([Network policy](deployment.md#network-policy)).
 
 ## Scaling out
 
@@ -40,6 +40,8 @@ A request one replica sends another goes over the backend cluster, straight to t
 restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), and the Matter bridge's pairing actions and resync, which go to the replica the bridge is connected to.
 
 A replica is **running** while its silo is active. One that stopped, or that Orleans declared dead, is not.
+
+A replica that cannot reach the database while the others can leaves the cluster after about 30 seconds. Another replica logs a warning with its address, and the work it did for the home moves to the others. It restarts by itself within about a minute after it reaches the database again. An outage of the database for all replicas removes none of them ([details](../architecture/cluster.md#a-silo-cut-off-from-the-database)).
 
 A request through the `/api` proxies has 120 s to answer. A polling step's single submit may run for up to `ConfigFlow:PollingSubmitTimeoutMs` (180 s), but the `/api` proxies (the frontend image, the Compose balancer and the chart's ingress) cut the request at 120 s. The step then gets a 504 with no error code from the proxy, which the web application does not retry. A plugin keeps each poll short by running a long operation in the background and answering the poll at once.
 
@@ -118,7 +120,7 @@ Plugin install and instance changes, config and repair flows, the restart of a n
 
 What must happen once is decided by a write in PostgreSQL, so a partition collapses to one question for each replica: can it reach the database? Rate limits count in the memory of each replica.
 
-Work that must run on one replica is a grain of the backend cluster: [the background steps](#background-steps), [the workloads engine](#the-workloads-engine), the clock of the schedules, every workflow run. Orleans runs it on one replica and starts it on another when that one stops or dies. Reeve elects no coordinator and keeps no assignment map. Two copies can run for a moment while a replica is dying, so such work can be repeated or claims its effect in the database first.
+Work that must run on one replica is a grain of the backend cluster: [the background steps](#background-steps), [the workloads engine](#the-workloads-engine), the clock of the schedules, every workflow run. Orleans runs it on one replica and starts it on another when that one stops or dies. Reeve elects no coordinator and keeps no assignment map. Two copies can run while a replica is dying, or for as long as one is cut off from the database, so such work can be repeated or claims its effect in the database first.
 
 Two things take a session advisory lock: the start of a replica (the check, the migrations and the seeds) and the workflow retention sweeps. It needs a database session that belongs to its client: connect directly or through a pooler in session mode. Under transaction pooling the lock stays on a pooled server session after the client closes, so a second replica can land on it and also acquire. Npgsql has no multiplexing. A `ConnectionStrings__PrimaryDatabase` that sets `Multiplexing=true` is refused when it is parsed, so the backend does not start. Remove the keyword.
 
@@ -360,6 +362,8 @@ Budget PostgreSQL `max_connections` for every replica's pools, at their caps:
 | Application | `Database__Pool__MaxSize` |
 | Configuration loads | 4 |
 | Cluster store | two pools, one for the backend replicas and one for the plugin pools, capped at 10 each when the store is in the application's database; a `ConnectionStrings__ClusterStore` you write keeps its own `Maximum Pool Size` (100 unless it names one) |
+
+Each replica also needs one connection outside the pools: every 5 seconds it opens a short one, at most one at a time, to show the other replicas that it reaches the database.
 
 Real use is a handful of connections, but a burst can reach the caps.
 

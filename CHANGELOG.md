@@ -7,6 +7,12 @@ checked against.
 
 ## [Unreleased]
 
+Fixed:
+
+- **A replica that loses the database no longer disturbs the others.** After a replica joined or left, new plugin
+  instances could fail to show as running on every replica until the cut-off one was back. The others now take it out of
+  the cluster after about 30 seconds.
+
 ## [1.7.2] - 2026-12-27
 
 Added:
