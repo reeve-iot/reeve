@@ -142,9 +142,9 @@ export function SceneControllerDeviceControl({
     enabled: !compact,
   })
   const rotationsQuery = useQuery({
-    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT, 'only'),
+    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT, 'latestPerButton'),
     queryFn: ({ signal }) =>
-      apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT, rotations: 'only' }, signal),
+      apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT, rotations: 'latestPerButton' }, signal),
     enabled: !compact,
   })
   const storedEvents = useMemo(

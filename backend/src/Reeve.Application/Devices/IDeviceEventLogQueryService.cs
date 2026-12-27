@@ -5,7 +5,7 @@ namespace Reeve.Application.Devices;
 public enum RotationFilter
 {
     Exclude,
-    Only,
+    LatestPerButton,
 }
 
 public interface IDeviceEventLogQueryService

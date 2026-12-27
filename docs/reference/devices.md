@@ -120,7 +120,7 @@ counted from 1 among the dials in the order of the channel list. It works in tri
 number. It is stored a moment after the event is delivered, so an automation that reacts to `dial.rotated` picks the
 dial by the event's button index, not by a condition on this value.
 
-`GET /api/events` takes `rotations=exclude` to leave `dial.rotated` out and `rotations=only` to return nothing else. The events flow on the event channel readable from `GET /api/events`, limited to the caller's accessible devices. Declared channels, including a scene controller's buttons and dials, come from the descriptor.
+`GET /api/events` takes `rotations=exclude` to leave `dial.rotated` out and `rotations=latestPerButton` to return only the newest `dial.rotated` of each button index of each device. The events flow on the event channel readable from `GET /api/events`, limited to the caller's accessible devices. Declared channels, including a scene controller's buttons and dials, come from the descriptor.
 
 ## Per-source surface
 

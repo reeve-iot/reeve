@@ -49,7 +49,10 @@ public sealed class DeviceEventLogQueryService(
         {
             null => query,
             RotationFilter.Exclude => query.Where(e => e.EventType != DeviceEventTypeTokens.DialRotated),
-            RotationFilter.Only => query.Where(e => e.EventType == DeviceEventTypeTokens.DialRotated),
+            RotationFilter.LatestPerButton => query
+                .Where(e => e.EventType == DeviceEventTypeTokens.DialRotated)
+                .GroupBy(e => new { e.LogicalDeviceId, e.ButtonIndex })
+                .Select(g => g.OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.Id).First()),
             _ => throw new ArgumentOutOfRangeException(nameof(rotations), rotations, null),
         };
 

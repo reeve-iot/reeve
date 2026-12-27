@@ -75,7 +75,6 @@ public sealed class DeviceEventLogQueryServiceTests : IDisposable
     [Theory]
     [InlineData(null, "dial.rotated", "dial.rotated")]
     [InlineData(RotationFilter.Exclude, "button.singleClick")]
-    [InlineData(RotationFilter.Only, "dial.rotated", "dial.rotated")]
     public async Task Rotations_are_filtered_only_on_request_and_before_the_limit_applies(RotationFilter? rotations, params string[] expected)
     {
         var device = Guid.NewGuid();

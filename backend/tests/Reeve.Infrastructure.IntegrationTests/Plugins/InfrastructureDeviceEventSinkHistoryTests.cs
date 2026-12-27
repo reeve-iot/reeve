@@ -314,6 +314,58 @@ public sealed class InfrastructureDeviceEventSinkHistoryTests
         plate.Confidence.Should().BeNull("the detector's confidence and the reader's score are different numbers");
     }
 
+    [Fact]
+    public async Task The_newest_rotation_of_every_button_index_is_read_however_often_another_dial_turned()
+    {
+        var now = new DateTimeOffset(2026, 9, 2, 8, 14, 0, TimeSpan.Zero);
+        var clock = new TestClock(now);
+        var provider = CreateProvider(Guid.NewGuid().ToString("N"), clock);
+        var instanceId = Guid.NewGuid();
+
+        using (var seedScope = provider.CreateScope())
+        {
+            seedScope.ServiceProvider.GetRequiredService<ReeveDbContext>().SeedPluginInstance(instanceId);
+        }
+
+        await using var sink = CreateSink(provider, instanceId);
+
+        await sink.DeviceDiscoveredAsync(
+            new DiscoveredSceneControllerDevice(
+                "0xremote02", "Desk Remote", "desk_remote", new[] { DeviceEventTypeTokens.DialRotated }),
+            CancellationToken.None);
+
+        await using var scope = provider.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var deviceId = (await dbContext.LogicalDevices.SingleAsync()).Id;
+
+        DeviceEventLog Row(string type, int buttonIndex, DateTimeOffset at) => new(
+            Guid.NewGuid(), deviceId, at, type, buttonIndex, clickCount: null, sceneId: null, rawJson: null);
+
+        var busy = Enumerable.Range(0, 120)
+            .Select(i => Row(DeviceEventTypeTokens.DialRotated, 2, now.AddSeconds(i)))
+            .ToArray();
+        var older = Row(DeviceEventTypeTokens.DialRotated, 5, now.AddHours(-2));
+        var third = Row(DeviceEventTypeTokens.DialRotated, 8, now.AddHours(-1));
+        dbContext.DeviceEventLogs.AddRange(busy);
+        dbContext.DeviceEventLogs.AddRange(
+            older,
+            third,
+            Row(DeviceEventTypeTokens.DialRotated, 5, now.AddHours(-3)),
+            Row(DeviceEventTypeTokens.ButtonDoubleClick, 5, now.AddHours(1)),
+            Row(DeviceEventTypeTokens.ButtonDoubleClick, 0, now.AddHours(1)));
+        await dbContext.SaveChangesAsync();
+
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.GetAccessibleDevicesFilterAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Expression<Func<LogicalDevice, bool>>>(_ => true));
+        var queryService = new DeviceEventLogQueryService(dbContext, authorization, TestDeviceAccess.SessionCaller());
+
+        var events = await queryService.GetRecentEventsAsync(
+            Guid.NewGuid(), deviceId, limit: 100, rotations: RotationFilter.LatestPerButton);
+
+        events.Select(e => e.Id).Should().Equal(busy[^1].Id, third.Id, older.Id);
+    }
+
     private static ServiceProvider CreateProvider(string databaseName, TestClock clock)
     {
         var dbName = $"infra_test_{databaseName.ToLowerInvariant()}";

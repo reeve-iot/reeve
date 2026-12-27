@@ -118,6 +118,7 @@ describe('sceneControllerDeviceSchema', () => {
 
 let storedEvents: Record<string, unknown>[] = []
 let requestedEventsUrl: URL | null = null
+let requestedRotations: (string | null)[] = []
 
 function storedPress(buttonIndex: number | null, eventType: string, occurredAtUtc: string, id: string) {
   return { id, deviceId: '22222222-2222-4222-8222-222222222222', eventType, buttonIndex, occurredAtUtc }
@@ -127,12 +128,14 @@ describe('SceneControllerDeviceControl', () => {
   beforeEach(() => {
     storedEvents = []
     requestedEventsUrl = null
+    requestedRotations = []
     server.use(
       http.get('/api/events', ({ request }) => {
         requestedEventsUrl = new URL(request.url)
         const rotations = requestedEventsUrl.searchParams.get('rotations')
+        requestedRotations.push(rotations)
         return HttpResponse.json(storedEvents.filter((row) =>
-          rotations === null || (row.eventType === 'dial.rotated') === (rotations === 'only')))
+          rotations === null || (row.eventType === 'dial.rotated') === (rotations === 'latestPerButton')))
       }),
     )
   })
@@ -240,7 +243,7 @@ describe('SceneControllerDeviceControl', () => {
       expect(screen.getByText('Dial 1 · Rotated +4')).toBeInTheDocument()
     })
 
-    it('shows each channel its newest stored press or rotation, however many rotations there are', async () => {
+    it('reads presses and each button\'s newest rotation apart and shows both', async () => {
       storedEvents = [
         storedPress(0, 'button.hold', '2026-07-20T16:00:00Z', '33333333-3333-4333-8333-333333333331'),
         { ...storedPress(2, 'dial.rotated', '2026-07-20T18:00:00Z', '33333333-3333-4333-8333-333333333332'), steps: -1 },
@@ -253,6 +256,7 @@ describe('SceneControllerDeviceControl', () => {
 
       expect(await screen.findByText('Hold')).toBeInTheDocument()
       expect(await screen.findByText('Rotated -1')).toBeInTheDocument()
+      expect([...requestedRotations].sort()).toEqual(['exclude', 'latestPerButton'])
     })
 
     it('shows the dial last used when the remote reports it', () => {
