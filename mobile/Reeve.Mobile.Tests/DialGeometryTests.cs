@@ -5,6 +5,18 @@ namespace Reeve.Mobile.Tests;
 
 public sealed class DialGeometryTests
 {
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(40, 0, false)]
+    [InlineData(100, 0, true)]
+    [InlineData(0, -100, true)]
+    [InlineData(-71, 71, true)]
+    [InlineData(170, 0, false)]
+    public void Only_a_touch_near_the_arc_takes_the_dial(double x, double y, bool taken)
+    {
+        DialGeometry.IsOnRing(x, y, size: 248).Should().Be(taken);
+    }
+
     private const double Min = 10d;
     private const double Max = 30d;
 

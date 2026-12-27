@@ -30,8 +30,9 @@ public static class MauiProgram
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
                 fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
             })
-            .ConfigureMauiHandlers(handlers =>
-                handlers.AddHandler<Reeve.Mobile.Controls.ClaimingWebView, Reeve.Mobile.Platforms.Android.ClaimingWebViewHandler>());
+            .ConfigureMauiHandlers(handlers => handlers
+                .AddHandler<Reeve.Mobile.Controls.ClaimingWebView, Reeve.Mobile.Platforms.Android.ClaimingWebViewHandler>()
+                .AddHandler<Reeve.Mobile.Controls.LevelSlider, Reeve.Mobile.Platforms.Android.LevelSliderHandler>());
 
         builder.Logging.AddProvider(new Reeve.Mobile.Platforms.Android.LogcatLoggerProvider());
         builder.Logging.AddFilter<Reeve.Mobile.Platforms.Android.LogcatLoggerProvider>((category, level) =>

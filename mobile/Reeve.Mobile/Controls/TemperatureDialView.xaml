@@ -13,8 +13,8 @@
             <GraphicsView x:Name="DialView"
                           HorizontalOptions="Fill"
                           VerticalOptions="Fill"
-                          StartInteraction="OnDialInteraction"
-                          DragInteraction="OnDialInteraction"
+                          StartInteraction="OnDialPressed"
+                          DragInteraction="OnDialDragged"
                           EndInteraction="OnDialReleased"
                           CancelInteraction="OnDialCancelled" />
 

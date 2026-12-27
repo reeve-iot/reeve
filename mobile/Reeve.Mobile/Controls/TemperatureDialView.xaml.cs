@@ -105,7 +105,43 @@ public partial class TemperatureDialView : ContentView
         _ => CanonicalValueFormatter.Unit(unit) is { Length: > 0 } suffix ? $" {suffix}" : string.Empty,
     };
 
-    private async void OnDialInteraction(object? sender, TouchEventArgs e)
+    private bool holdingDial;
+
+    private async void OnDialPressed(object? sender, TouchEventArgs e)
+    {
+        if (e.Touches.Length == 0 || Row is not { IsControllable: true })
+        {
+            return;
+        }
+
+        var size = Math.Min(DialView.Width, DialView.Height);
+        var touch = e.Touches[0];
+        if (!DialGeometry.IsOnRing(touch.X - (DialView.Width / 2d), touch.Y - (size / 2d), size))
+        {
+            return;
+        }
+
+        HoldDial(true);
+        await TurnDialAsync(e);
+    }
+
+    private async void OnDialDragged(object? sender, TouchEventArgs e)
+    {
+        if (holdingDial)
+        {
+            await TurnDialAsync(e);
+        }
+    }
+
+    private void HoldDial(bool hold)
+    {
+        holdingDial = hold;
+#if ANDROID
+        Platforms.Android.GestureClaim.Disallow(DialView.Handler?.PlatformView as Android.Views.View, hold);
+#endif
+    }
+
+    private async Task TurnDialAsync(TouchEventArgs e)
     {
         if (viewModel is null || e.Touches.Length == 0 || Row is not { IsControllable: true } row)
         {
@@ -138,13 +174,23 @@ public partial class TemperatureDialView : ContentView
 
     private async void OnDialReleased(object? sender, TouchEventArgs e)
     {
+        if (!holdingDial)
+        {
+            return;
+        }
+
+        HoldDial(false);
         if (viewModel is not null)
         {
             await viewModel.CommitLevelCommand.ExecuteAsync(null);
         }
     }
 
-    private void OnDialCancelled(object? sender, EventArgs e) => Refresh();
+    private void OnDialCancelled(object? sender, EventArgs e)
+    {
+        HoldDial(false);
+        Refresh();
+    }
 
     private Task StepAsync(double delta)
         => viewModel is not null && Row is { IsControllable: true }
