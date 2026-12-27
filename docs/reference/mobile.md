@@ -201,7 +201,7 @@ Critical-action confirmation is set per capability on the server and is off by d
 - An account that cannot control the device neither arms nor sends.
 - A device whose flags cannot be read (no capability descriptor) is treated as critical throughout: the sheet asks, the Device Controls panel marks every command key critical, and a tile or favourite offers no one-tap switch.
 
-The generic Control sheet shows every part the device declares: a dial or vessel for the first number, a primary button (the device's own `.isOn` or `.isOpen` when it declares exactly one, else "Apply" for the vessel), the colour surface, and a row for each other enum (chips), number (stepper, or an entry without a range), text and on/off. An account that cannot control the device sees the rows read-only, without the dial, button or colour surface. A channel row and a second colour are not rendered here.
+The generic Control sheet shows every part the device declares: a dial or a horizontal slider for the first number, a primary button (the device's own `.isOn` or `.isOpen` when it declares exactly one, else "Apply" for that number), the colour surface, and a row for each other enum (chips), number (stepper, or an entry without a range), text and on/off. An account that cannot control the device sees the rows read-only, without the dial, button or colour surface. A channel row and a second colour are not rendered here. The whole sheet is one scroll view under the header, with nothing pinned. The slider takes a horizontal drag and the dial a drag that starts on its arc, so a vertical swipe over either scrolls the sheet.
 
 A control shows and sends the value the device reported, verbatim. Only the control's geometry (fill fraction, needle angle) may clamp. A number with no resolved range is never shown as a percentage or any other invented scale. For a lock, "on" means locked. Locks and security devices always require authentication on the system controls panel, while lights, switches, outlets, fans, air purifiers and covers do not. Channel and gang numbers are device-reported and may start at one.
 
@@ -338,7 +338,7 @@ The picture is the web preview (`/embed/camera/{id}`) in a WebView, and the app 
 
 ### Other sheet details
 
-- The hero numeral takes its precision from the domain span. A temperature setpoint gets a dial with half-degree nudges, and any other number a vessel.
+- The hero numeral takes its precision from the domain span. A temperature setpoint gets a dial with half-degree nudges, and any other number a horizontal slider.
 - A colour sheet builds a hue-by-saturation surface from a seven-stop hue ramp under a white fade, and applies only on an explicit Apply.
 - Aim is read from rows, so an unreported axis shows an em dash.
 - The chart response reports a step series' mean, minimum and maximum differently from other series (the bucket's last value instead of the average). The app ignores those fields.

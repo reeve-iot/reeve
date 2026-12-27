@@ -313,6 +313,18 @@ describe('SceneControllerDeviceControl', () => {
       expect(requestedEventsUrl?.searchParams.get('deviceId')).toBe(mockDevice.id)
     })
 
+    it('does not call a dial rotation a press', async () => {
+      storedEvents = [storedPress(0, 'dial.rotated', '2026-07-20T16:00:00Z', '33333333-3333-4333-8333-333333333331')]
+      render(
+        <SceneControllerDeviceControl
+          showExtraInfo={false}
+          device={sceneDevice([channelsCap([{ index: 0, label: 'Top' }])])}
+        />,
+      )
+
+      expect(await screen.findByText('Dial rotated')).toBeInTheDocument()
+    })
+
     it('lets a live press replace the stored one for its button', async () => {
       storedEvents = [storedPress(0, 'button.hold', '2026-07-20T16:00:00Z', '33333333-3333-4333-8333-333333333331')]
       render(<SceneControllerDeviceControl device={sceneDevice([channelsCap([{ index: 0, label: 'Top' }])])} />)

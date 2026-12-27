@@ -264,7 +264,7 @@ On the phone's climate sheet a critical part is shown with its reported value an
 
 ### Device sheets commit once and show what the device reports
 
-- Continuous controls (slider, vessel, dial) commit on drag completed, never per tick. Abandoning a drag dispatches nothing. A number with no usable domain gets no slider.
+- Continuous controls (slider, dial) commit on drag completed, never per tick. Abandoning a drag dispatches nothing. A number with no usable domain gets no slider.
 - Toggles, chips and buttons route through the press gate and never flip locally. A refused command restores what the device reports.
 - A non-controllable capability is a labelled value, not a greyed control.
 - Pan and tilt are one pad with one commit path, because two commands land mid-motion and firmware queues or drops the second. The canonical contract has no stop verb.

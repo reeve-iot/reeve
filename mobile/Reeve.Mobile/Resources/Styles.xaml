@@ -268,7 +268,7 @@
         </Setter>
     </Style>
 
-    <Style TargetType="Slider">
+    <Style TargetType="Slider" ApplyToDerivedTypes="True">
         <Setter Property="MinimumTrackColor" Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
         <Setter Property="MaximumTrackColor" Value="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
         <Setter Property="ThumbColor" Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />

@@ -14,8 +14,8 @@ Added:
 - **An Adjust Hue block.** It turns a light's colour around the colour wheel by a number of degrees.
 - **Dials on remotes.** A plugin can report that a dial was turned, with the number of steps, positive for clockwise. A
   device-event trigger has a Rotate event type and a `steps` payload field, and the device page, the tile and the event
-  history show which way and how far. A scene controller can also report the dial last used. The Matter bridge does not
-  forward a rotation. A device-event trigger without an event type also fires on rotation.
+  history show which way and how far. A scene controller can also report the dial last used. A device-event trigger
+  without an event type also fires on rotation.
 
 Changed:
 
@@ -28,9 +28,14 @@ Upgrading from 1.7.2:
 
 Fixed:
 
+- **A workload frame for a plugin instance that is not running is logged as a warning again**, not as an error.
+- **A dial rotation is not a button press.** The Matter bridge does not forward one, and a remote does not show it as its
+  last press.
 - **A replica that loses the database no longer disturbs the others.** After a replica joined or left, new plugin
   instances could fail to show as running on every replica until the cut-off one was back. The others now take it out of
   the cluster after about 30 seconds.
+- **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
+  that filled half the screen and stayed in place, so the other controls fit under it.
 
 ## [1.7.2] - 2026-12-27
 

@@ -93,17 +93,4 @@ public sealed class ThermostatDomainTests
         stops.Select(s => s.Label).Should().OnlyHaveUniqueItems();
         stops.Select(s => s.Fraction).Should().BeInAscendingOrder();
     }
-
-    [Fact]
-    public void The_vessel_caption_is_the_display_unit_not_the_canonical_token()
-    {
-        VesselCaption.Describe(Row(min: null, max: null, unit: "celsius", value: 21)).Should().Be("°C");
-        VesselCaption.Describe(Row(min: 0, max: 100, unit: "percent", value: 40)).Should().Be("%");
-    }
-
-    [Fact]
-    public void A_unitless_row_still_falls_back_to_its_label()
-    {
-        VesselCaption.Describe(Row(min: 0, max: 10, unit: null, value: 3)).Should().Be("Target");
-    }
 }

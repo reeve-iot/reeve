@@ -97,7 +97,7 @@ function formatEventType(
   switch (event.eventType) {
     case DIAL_ROTATED: {
       const rotation = payload.steps != null ? `Rotated ${signedSteps(payload.steps)}` : 'Rotated'
-      if (!includeButton || payload.buttonIndex == null) return rotation
+      if (!includeButton || payload.buttonIndex == null) return payload.steps != null ? rotation : 'Dial rotated'
       return `${declaredChannelLabel(device, payload.buttonIndex) ?? `Dial ${payload.buttonIndex + 1}`} · ${rotation}`
     }
     case EventTypeTokens.ButtonSingleClick:
