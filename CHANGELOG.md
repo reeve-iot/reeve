@@ -18,6 +18,7 @@ Added:
 
 Changed:
 
+- **Reeve SDK 1.16.0.** The host provides SDK 1.16.0, so a plugin whose manifest requires it installs.
 - **`PluginInstall` also refuses every change of a plugin pool**, a new token and deleting a pool included, and
   renewing a plugin's workload consent.
 - **`WorkloadOperations` also refuses restart, redeploy, scan, pause and resume of a workload**, marking a retained
