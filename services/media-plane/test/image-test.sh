@@ -9,7 +9,7 @@ password="Test-Pass_$$"
 
 fail() {
     echo "media-plane image test: $*" >&2
-    docker logs "$name" >&2 2>/dev/null || true
+    ! docker inspect "$name" > /dev/null 2>&1 || docker logs "$name" >&2
     exit 1
 }
 
@@ -55,7 +55,7 @@ expect_refusal "without a leading zero" -e MTX_AUTHINTERNALUSERS_0_PASS=x -e MED
 start_plane() {
     docker rm -f "$name" > /dev/null 2>&1 || true
     docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-        --tmpfs /config:uid=1000,gid=1000 --tmpfs /tmp:uid=1000,gid=1000 \
+        --mount type=tmpfs,destination=/config --mount type=tmpfs,destination=/tmp \
         -e "MTX_AUTHINTERNALUSERS_0_PASS=$password" \
         -e MEDIA_PLANE_LAN_HOST=192.0.2.10 -e MEDIA_PLANE_PUBLIC_HOST=cameras.example.org \
         -e MEDIA_PLANE_STUN_URLS=stun:192.0.2.1:3478 -e MEDIA_PLANE_READ_TIMEOUT_SECONDS=12 \
@@ -95,6 +95,11 @@ done
 [ "$(status_of http://127.0.0.1:1984/api/streams)" = 401 ] || fail "the remux API answers without the password"
 [ "$(status_of -u "reeve:$password" http://127.0.0.1:1984/api/streams)" = 200 ] || fail "the remux API refuses the provisioned password"
 [ "$(status_of -u "reeve:$password" http://127.0.0.1:1984/api/config)" = 404 ] || fail "the remux API serves its configuration"
+
+start_plane --user 2000:2000
+for port in 9997 1984; do
+    wait_for docker exec "$name" sh -c "netstat -ltn | grep -q ':$port '" || fail "a plane running as user 2000 does not listen on TCP port $port"
+done
 
 expect_stop_on_death go2rtc
 expect_stop_on_death mediamtx
