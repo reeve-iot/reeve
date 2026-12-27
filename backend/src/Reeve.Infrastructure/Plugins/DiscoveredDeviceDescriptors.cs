@@ -345,6 +345,7 @@ internal static class DiscoveredDeviceDescriptors
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.SceneController)
             .Number("scenecontroller.batteryLevel", sceneController.BatteryLevel)
             .Toggle("scenecontroller.batteryLow", sceneController.BatteryLow)
+            .Number("scenecontroller.lastUsedDial", sceneController.LastUsedDial)
             .ReadOnlyChannels("scenecontroller.channels", sceneController.Channels)
             .Build();
 

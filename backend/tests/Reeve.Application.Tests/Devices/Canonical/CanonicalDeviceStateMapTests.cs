@@ -59,6 +59,26 @@ public sealed class CanonicalDeviceStateMapTests
         map["scenecontroller.batteryLow"]!.Toggle.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(null)]
+    public void SceneController_projects_the_dial_last_used_once_there_is_one(int? dial)
+    {
+        var remote = new CanonicalContracts.SceneControllerDevice(
+            Guid.NewGuid(), "remote-1", "Wheel", Online: true, LastUpdateUtc: Now,
+            UnmappedProperties: null, BatteryLevel: null, BatteryLow: null)
+        {
+            LastUsedDial = dial,
+        };
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.SceneController, ("scenecontroller.lastUsedDial", CapabilityKind.Number));
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(remote), descriptor);
+
+        map["scenecontroller.lastUsedDial"]?.Number.Should().Be(dial);
+        (map["scenecontroller.lastUsedDial"] is null).Should().Be(dial is null);
+    }
+
     [Fact]
     public void Light_brightness_key_is_present_but_its_value_is_null_while_off()
     {

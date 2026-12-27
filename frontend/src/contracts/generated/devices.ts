@@ -262,6 +262,7 @@ export const deviceEventPayloadSchema = z.object({
   plate: z.string().nullable().optional(),
   plateScore: z.number().nullable().optional(),
   soundClass: z.string().nullable().optional(),
+  steps: z.number().int().nullable().optional(),
 })
 export type DeviceEventPayload = z.infer<typeof deviceEventPayloadSchema>
 

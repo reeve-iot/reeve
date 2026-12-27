@@ -647,6 +647,7 @@ public sealed class CanonicalDeviceState
     {
         "scenecontroller.batteryLevel" => Number(d.BatteryLevel, ref kind, ref number),
         "scenecontroller.batteryLow" => d.BatteryLow is { } b && Toggle(b, ref kind, ref boolean),
+        "scenecontroller.lastUsedDial" => Number(d.LastUsedDial, ref kind, ref number),
         _ => false,
     };
 

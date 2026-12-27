@@ -209,6 +209,18 @@ public sealed partial class DeviceTileStateTests
     private static DeviceTileState Tile(TypedDeviceSummaryResponse device) => DeviceTileState.From(device, Now);
 
     [Fact]
+    public void A_remote_does_not_head_its_tile_with_the_number_of_the_dial_last_used()
+    {
+        var tile = Tile(Device(
+            "scenecontroller", DeviceType.SceneController,
+            [NumberCap("scenecontroller.lastUsedDial", "Last used dial", null)],
+            [("scenecontroller.lastUsedDial", Number(2))]));
+
+        tile.Hero.Should().BeNull();
+        tile.StatusLine.Should().Be("—");
+    }
+
+    [Fact]
     public void A_dimmable_light_that_is_on_is_amber_and_reads_its_level()
     {
         var tile = Tile(Light(on: true, brightness: 80));

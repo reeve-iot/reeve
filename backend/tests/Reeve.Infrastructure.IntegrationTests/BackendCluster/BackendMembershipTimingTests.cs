@@ -58,15 +58,15 @@ public sealed class BackendMembershipTimingTests(ITestOutputHelper output)
             await using var hold = new NpgsqlCommand("LOCK TABLE orleansmembershiptable IN ACCESS EXCLUSIVE MODE", connection, transaction);
             await hold.ExecuteNonQueryAsync();
             await Spin.UntilAsync(
-                async () => await NewestAliveAgeAsync(connection, transaction) > TimeSpan.FromSeconds(20),
-                TimeSpan.FromMinutes(1),
+                async () => await NewestAliveAgeAsync(connection, transaction) > TimeSpan.FromSeconds(50),
+                TimeSpan.FromMinutes(2),
                 "the alive times did not grow old behind the lock");
             await transaction.CommitAsync();
         }
 
         await Spin.UntilAsync(
             async () => await OldestAliveAgeAsync(connection) < TimeSpan.FromSeconds(10),
-            TimeSpan.FromMinutes(1),
+            TimeSpan.FromMinutes(2),
             "the silos did not write their alive times again");
 
         (await ActiveRowsAsync(cluster)).Should().BeEquivalentTo(before).And.HaveCount(2);

@@ -122,6 +122,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
 #pragma warning restore ORLEANSEXP003
         silo.Services.AddSingleton<ReplicaLinkClient>();
         silo.AddGrainService<ReplicaLinkService>();
+        silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(services => SiloHeartbeatWatch.Over(services, plan.ConnectionString));
         BackendSiloTls.Configure(
             silo,
             plan.Certificate,

@@ -200,6 +200,7 @@ internal static class TypedDeviceSnapshots
             case SceneControllerDevice sceneControllerSnap:
                 members.Add(BatteryLevelKey, sceneControllerSnap.BatteryLevel);
                 members.Add(BatteryLowKey, sceneControllerSnap.BatteryLow);
+                members.Add("lastUsedDial", sceneControllerSnap.LastUsedDial);
                 break;
             case ChimeDevice chimeSnap:
                 members.Add("sound", chimeSnap.Sound);

@@ -448,6 +448,7 @@ public sealed class DeviceServiceTests
         var newest = clock.UtcNow.AddMinutes(-5);
         dbContext.DeviceEventLogs.Add(new DeviceEventLog(Guid.NewGuid(), remoteId, clock.UtcNow.AddHours(-2), "button", 0, 1, null, null));
         dbContext.DeviceEventLogs.Add(new DeviceEventLog(Guid.NewGuid(), remoteId, newest, "button", 2, 1, null, null));
+        dbContext.DeviceEventLogs.Add(new DeviceEventLog(Guid.NewGuid(), remoteId, newest.AddMinutes(1), "dial.rotated", 2, null, null, null));
         dbContext.DeviceEventLogs.Add(new DeviceEventLog(Guid.NewGuid(), lampId, newest, "button", 1, 1, null, null));
         await dbContext.SaveChangesAsync();
 
