@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Help us expand our integrations! We support Zigbee2MQTT, the Matter bridge, and Home Assistant MQTT.
+        Help us expand our integrations! The [catalogue](https://github.com/reeve-iot/reeve/blob/main/docs/reference/integrations.md#catalogue) lists the integrations Reeve has today, so check it before you ask for one.
         
         Please provide details about the protocol or service you'd like to integrate.
 
