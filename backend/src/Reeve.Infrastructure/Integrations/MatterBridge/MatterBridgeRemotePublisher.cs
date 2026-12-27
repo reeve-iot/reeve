@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
+using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cluster;
@@ -51,7 +52,9 @@ public sealed class MatterBridgeRemotePublisher(
 
     private async Task OnEventAsync(DeviceEventSnapshot snapshot, CancellationToken ct)
     {
-        if (snapshot.Payload.ButtonIndex is not int button || !await BridgeIsRemoteAsync(ct).ConfigureAwait(false)) return;
+        if (snapshot.EventType == DeviceEventTypeTokens.DialRotated
+            || snapshot.Payload.ButtonIndex is not int button
+            || !await BridgeIsRemoteAsync(ct).ConfigureAwait(false)) return;
         await bus.PublishAsync(
             ClusterChannels.MatterBridgeButtonPress,
             new MatterBridgeButtonPress(

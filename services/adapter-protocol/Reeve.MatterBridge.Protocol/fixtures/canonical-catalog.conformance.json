@@ -914,6 +914,10 @@
       {
         "key": "scenecontroller.channels",
         "kind": "Channel"
+      },
+      {
+        "key": "scenecontroller.lastUsedDial",
+        "kind": "Number"
       }
     ],
     "MediaPlayer": [
@@ -1411,7 +1415,7 @@
       }
     ]
   },
-  "distinctKeyCount": 257,
+  "distinctKeyCount": 258,
   "channelMembers": {
     "Switch": [
       {

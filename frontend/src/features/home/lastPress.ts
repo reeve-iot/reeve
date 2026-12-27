@@ -6,6 +6,7 @@ import type { DeviceEventOccurredEvent } from '../../contracts/generated/devices
 import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { formatTimestamp } from '../../lib/formatDate'
 import { queryKeys } from '../../lib/queryKeys'
+import { DIAL_ROTATED } from '../devices/dial'
 
 export const NO_PRESSES_LABEL = 'No recent presses'
 
@@ -46,7 +47,8 @@ export function useLastPress(device: TypedDeviceSummary, enabled: boolean): stri
   useEffect(() => {
     if (!enabled) return
     const handler = (event: Event) => {
-      const { occurredAtUtc, payload } = (event as CustomEvent<DeviceEventOccurredEvent>).detail
+      const { occurredAtUtc, eventType, payload } = (event as CustomEvent<DeviceEventOccurredEvent>).detail
+      if (eventType === DIAL_ROTATED) return
       const press = { occurredAtUtc, buttonIndex: payload.buttonIndex ?? null }
       setLive((previous) => newer(previous, press))
       setNow(Date.now())

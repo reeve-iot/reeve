@@ -142,6 +142,7 @@ internal sealed class DevicesArea : ContractArea
             area.Member<DeviceEventPayload>(member).Optional(MayBeAbsent)
                 .Member<DeviceEventLogResponse>(member).Optional(MayBeAbsent);
         }
+        area.Member<DeviceEventPayload>(nameof(DeviceEventPayload.Steps)).Optional(MayBeAbsent);
 
         area.Response<DeviceModelEventDto>()
             .Rename(typeof(DeviceModelDeltaKinds), "DeviceModelDeltaKind");

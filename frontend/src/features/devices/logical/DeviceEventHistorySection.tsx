@@ -13,6 +13,7 @@ import type { DeviceEventLogResponse } from '../../../contracts/generated/device
 import { Timestamp } from '../../../lib/Timestamp'
 import { formatTimestamp } from '../../../lib/formatDate'
 import { formatNumber } from '../../../lib/formatNumber'
+import { DIAL_ROTATED } from '../dial'
 
 const RECENT_EVENT_COUNT = 30
 
@@ -26,7 +27,7 @@ function detailChips(event: DeviceEventLogResponse): { key: string; label: strin
   if (event.soundClass) chips.push({ key: 'soundClass', label: event.soundClass })
   if (event.plate) chips.push({ key: 'plate', label: event.plate })
   if (event.zone) chips.push({ key: 'zone', label: `zone: ${event.zone}` })
-  if (event.buttonIndex != null) chips.push({ key: 'buttonIndex', label: `button ${event.buttonIndex + 1}` })
+  if (event.buttonIndex != null) chips.push({ key: 'buttonIndex', label: `${event.eventType === DIAL_ROTATED ? 'dial' : 'button'} ${event.buttonIndex + 1}` })
   if (event.clickCount != null) chips.push({ key: 'clickCount', label: `${event.clickCount}×` })
   if (event.chimeSound) chips.push({ key: 'chimeSound', label: event.chimeSound })
 
