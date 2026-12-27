@@ -2056,11 +2056,12 @@ secrets and network access to an instance whose row is disabled. The steps are:
    goes on whatever the outcome.
 4. The row is disabled, and the instance is stopped, disposed and torn down.
 
-Between steps 1 and 4 nothing brings the instance back. An edit, an enable and a reload answer 409, and the pool's
+Between steps 1 and 4 the backend does not bring the instance back; only the supervisor may start it again, with its old
+build, when the pool process that ran it is lost. An edit, an enable, a disable and a reload answer 409, and the pool's
 [desired set](#who-drives-the-supervisor) names the instance as not ready, so a new build, a changed permission or an
-update leaves the running copy as it is. A second delete answers 409 for 30 s after step 1. After that the first one
-counts as abandoned, for example because its replica stopped, and the second one starts over at step 1 and tells the
-plugin again.
+update leaves the running copy as it is. A second delete answers 409 for 30 s after step 1, unless the first one failed
+and recorded its cause. After that the first one counts as abandoned, for example because its replica stopped, and the
+second one starts over at step 1 and tells the plugin again.
 
 An instance that is disabled or has no running copy is not told. Repeating a delete that got past step 4 does not tell
 it again. A caller that sends `Prefer: return=representation` gets the outcome as `release`, and the plugin page keeps a

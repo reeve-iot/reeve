@@ -256,6 +256,7 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             await rig.Probe.WaitForLineAsync("instance-removing");
             using var edit = await rig.C.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}", new UpdatePluginInstanceRequest("Edited", true, config));
             using var reload = await rig.ReloadAsync(rig.C, instanceId);
+            using var disable = await rig.C.Client.PutAsJsonAsync($"/api/plugins/instances/{instanceId}/enabled", new SetPluginInstanceEnabledRequest(false));
             using var again = await rig.C.Client.DeleteAsync($"/api/plugins/instances/{instanceId}");
             await ChangeBuildAsync(rig.C, instanceId);
             var applied = await rig.C.Services.GetRequiredService<IPoolApplies>().ApplyAsync(pool.Id, CancellationToken.None);
@@ -263,7 +264,7 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             await File.WriteAllTextAsync(gate, string.Empty);
             using var deleted = await delete;
 
-            new[] { edit, reload, again }.Should().OnlyContain(answer => answer.StatusCode == HttpStatusCode.Conflict);
+            new[] { edit, reload, disable, again }.Should().OnlyContain(answer => answer.StatusCode == HttpStatusCode.Conflict);
             applied.Should().BeOfType<PoolApplied.Observed>().Which.Observation.Instances.Single(instance => instance.InstanceId == instanceId)
                 .State.Should().BeOfType<InstanceState.Running>("the new build does not reload the instance");
             beforeTheGate.Should().NotContain("stopping");

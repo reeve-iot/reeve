@@ -21,7 +21,7 @@ public sealed class PluginInstanceLifecycleWriter(ReeveDbContext dbContext) : IP
 {
     public async Task<bool> BeginReleasingAsync(Guid instanceId, DateTimeOffset now, DateTimeOffset abandonedBefore, CancellationToken ct) =>
         await dbContext.PluginInstances
-            .Where(row => row.Id == instanceId && row.IsEnabled && (row.DeletingSinceUtc == null || row.DeletingSinceUtc < abandonedBefore))
+            .Where(row => row.Id == instanceId && row.IsEnabled && (row.DeletingSinceUtc == null || row.DeletingSinceUtc < abandonedBefore || row.DeletionCause != null))
             .ExecuteUpdateAsync(row => row
                 .SetProperty(entity => entity.DeletingSinceUtc, now)
                 .SetProperty(entity => entity.DeletionCause, (string?)null)
@@ -47,19 +47,22 @@ public sealed class PluginInstanceLifecycleWriter(ReeveDbContext dbContext) : IP
             .ExecuteUpdateAsync(row => row
                 .SetProperty(entity => entity.IsEnabled, true)
                 .SetProperty(entity => entity.UpdatedAtUtc, now), ct) > 0;
-        if (enabled)
-            return;
-        var exists = await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId, ct);
-        throw exists ? new PluginInstanceDeletingException(instanceId) : new PluginInstanceNotFoundException(instanceId);
+        if (!enabled)
+            throw await DeletingOrMissingAsync(instanceId, ct);
     }
 
     public async Task DisableAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct)
     {
-        var disabled = await dbContext.PluginInstances.Where(row => row.Id == instanceId)
+        var disabled = await dbContext.PluginInstances.Where(row => row.Id == instanceId && row.DeletingSinceUtc == null)
             .ExecuteUpdateAsync(row => row
                 .SetProperty(entity => entity.IsEnabled, false)
                 .SetProperty(entity => entity.UpdatedAtUtc, now), ct) > 0;
         if (!disabled)
-            throw new PluginInstanceNotFoundException(instanceId);
+            throw await DeletingOrMissingAsync(instanceId, ct);
     }
+
+    private async Task<Exception> DeletingOrMissingAsync(Guid instanceId, CancellationToken ct) =>
+        await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId, ct)
+            ? new PluginInstanceDeletingException(instanceId)
+            : new PluginInstanceNotFoundException(instanceId);
 }

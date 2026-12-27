@@ -1408,8 +1408,7 @@ public sealed partial class PluginManagementService(
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
-        if (enabled)
-            RefuseWhileDeleting(instance);
+        RefuseWhileDeleting(instance);
 
         if (enabled)
             await lifecycleWriter.EnableAsync(instanceId, systemClock.UtcNow, ct);

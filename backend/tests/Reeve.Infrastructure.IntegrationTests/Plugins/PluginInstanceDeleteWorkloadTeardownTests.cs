@@ -154,18 +154,21 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
     }
 
     [Fact]
-    public async Task A_delete_that_fails_after_the_plugin_was_told_leaves_the_instance_Deleting_with_its_cause()
+    public async Task A_delete_that_fails_after_the_plugin_was_told_can_be_repeated_at_once()
     {
         var writer = Substitute.For<IPluginInstanceLifecycleWriter>();
         var (service, dbContext, instanceId, _) = await ArrangeAsync(
-            nameof(A_delete_that_fails_after_the_plugin_was_told_leaves_the_instance_Deleting_with_its_cause),
+            nameof(A_delete_that_fails_after_the_plugin_was_told_can_be_repeated_at_once),
             lifecycle: db => new TerminatingLifecycle(db), lifecycleWriter: writer);
         var real = new PluginInstanceLifecycleWriter(dbContext);
         writer.BeginReleasingAsync(default, default, default, default).ReturnsForAnyArgs(call =>
             real.BeginReleasingAsync(call.ArgAt<Guid>(0), call.ArgAt<DateTimeOffset>(1), call.ArgAt<DateTimeOffset>(2), CancellationToken.None));
         writer.RecordDeletionCauseAsync(default, default!, default, default).ReturnsForAnyArgs(call =>
             real.RecordDeletionCauseAsync(call.ArgAt<Guid>(0), call.ArgAt<string>(1), call.ArgAt<DateTimeOffset>(2), CancellationToken.None));
-        writer.BeginDeletingAsync(default, default, default).ReturnsForAnyArgs(Task.FromException<bool>(new InvalidOperationException("database hiccup")));
+        var faulting = true;
+        writer.BeginDeletingAsync(default, default, default).ReturnsForAnyArgs(call => faulting
+            ? Task.FromException<bool>(new InvalidOperationException("database hiccup"))
+            : real.BeginDeletingAsync(call.ArgAt<Guid>(0), call.ArgAt<DateTimeOffset>(1), CancellationToken.None));
         RunningPlugin(instanceId, () => Task.CompletedTask);
 
         var act = async () => await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
@@ -175,6 +178,10 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         row.IsDeleting.Should().BeTrue();
         row.DeletionCause.Should().Contain("database hiccup");
         Stops().Should().Be(0);
+
+        faulting = false;
+        (await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None)).Release.Should().Be("released");
+        (await dbContext.PluginInstances.AsNoTracking().AnyAsync(candidate => candidate.Id == instanceId)).Should().BeFalse();
     }
 
     [Fact]
@@ -198,6 +205,24 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         finished.Release.Should().Be("released");
         await handler.ReceivedWithAnyArgs(1).OnInstanceRemovingAsync(default);
         (await dbContext.PluginInstances.AsNoTracking().AnyAsync(row => row.Id == instanceId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Disabling_an_instance_while_its_plugin_releases_is_refused()
+    {
+        var (service, dbContext, instanceId, _) = await ArrangeAsync(
+            nameof(Disabling_an_instance_while_its_plugin_releases_is_refused), lifecycle: db => new TerminatingLifecycle(db));
+        var writer = new PluginInstanceLifecycleWriter(dbContext);
+        (await writer.BeginReleasingAsync(instanceId, systemClock.UtcNow, systemClock.UtcNow, CancellationToken.None)).Should().BeTrue();
+        dbContext.ChangeTracker.Clear();
+
+        var asked = () => service.SetEnabledAsync(actorUserId, instanceId, false, CancellationToken.None);
+        var written = () => writer.DisableAsync(instanceId, systemClock.UtcNow, CancellationToken.None);
+
+        await asked.Should().ThrowAsync<PluginInstanceDeletingException>();
+        await written.Should().ThrowAsync<PluginInstanceDeletingException>();
+        (await dbContext.PluginInstances.AsNoTracking().SingleAsync(row => row.Id == instanceId)).IsEnabled.Should().BeTrue();
+        Stops().Should().Be(0);
     }
 
     [Fact]
