@@ -8,6 +8,7 @@ using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Plugins;
@@ -154,6 +155,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
         services.AddScoped<IDeviceHistoryStore, DeviceHistoryStore>();
+        services.AddDeviceStateWriter();
     }
 
     private static void RegisterRealtimeFallbacks(IServiceCollection services)

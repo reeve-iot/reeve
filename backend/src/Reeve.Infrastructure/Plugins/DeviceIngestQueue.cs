@@ -335,10 +335,11 @@ internal sealed class DeviceIngestQueue
     internal static bool IsTransientStoreFailure(Exception error, CancellationToken stopping)
     {
         if (stopping.IsCancellationRequested) return true;
-        var chain = FlattenExceptions(error);
-        if (chain.Any(IsRejectedData)) return false;
-        return chain.Any(IsStoreSideFailure);
+        if (RejectsData(error)) return false;
+        return FlattenExceptions(error).Any(IsStoreSideFailure);
     }
+
+    internal static bool RejectsData(Exception error) => FlattenExceptions(error).Any(IsRejectedData);
 
     private static List<Exception> FlattenExceptions(Exception error)
     {

@@ -24,6 +24,7 @@
     <InternalsVisibleTo Include="Reeve.PluginHost.Native.Tests" />
     <InternalsVisibleTo Include="Reeve.Api.IntegrationTests" />
     <InternalsVisibleTo Include="Reeve.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="Reeve.Infrastructure.IntegrationTests" />
   </ItemGroup>
 
 </Project>

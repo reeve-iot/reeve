@@ -1,0 +1,167 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Orleans;
+using Orleans.Placement;
+using Orleans.Runtime;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Persistence;
+
+namespace Reeve.Infrastructure.Devices.Grains;
+
+[PreferLocalPlacement]
+internal sealed partial class DeviceGrain(
+    IApplicationScopes scopes,
+    IApplicationClock clock,
+    DeviceStateWriter writer,
+    ILogger<DeviceGrain> logger) : Grain, IDeviceGrain
+{
+    internal const long VersionLeap = 1L << 20;
+
+    private static readonly TimeSpan CommandsHeldFor = TimeSpan.FromSeconds(2);
+
+    private readonly Dictionary<Guid, Source> sources = [];
+    private readonly Dictionary<Guid, WaitingRun> waiting = [];
+    private readonly List<(AcceptedDeviceCommand Command, long ArrivedAt)> commands = [];
+
+    public override Task OnActivateAsync(CancellationToken cancellationToken) => LearnSourcesAsync(cancellationToken);
+
+    public async Task<DeviceReportAnswer[]> ReportAsync(DeviceReport[] reports)
+    {
+        if (reports.Any(report => !sources.ContainsKey(report.SourceId)))
+        {
+            await LearnSourcesAsync(CancellationToken.None);
+        }
+
+        var answers = new DeviceReportAnswer[reports.Length];
+        for (var index = 0; index < reports.Length; index++)
+        {
+            answers[index] = sources.TryGetValue(reports[index].SourceId, out var source)
+                ? Take(reports[index], source)
+                : new DeviceReportAnswer.NotMySource();
+        }
+
+        return answers;
+    }
+
+    public Task AcceptedAsync(AcceptedDeviceCommand command)
+    {
+        ForgetExpiredCommands();
+        commands.Add((command, clock.Time.GetTimestamp()));
+        return Task.CompletedTask;
+    }
+
+    public Task<DeviceReading> ReadAsync()
+    {
+        ForgetExpiredCommands();
+        return Task.FromResult(new DeviceReading(
+            HeldStates(),
+            [.. commands.Select(held => held.Command).OrderByDescending(command => command.IssuedAtUtc)]));
+    }
+
+    public Task<HeldSourceState[]> AttachAsync(WaitingRun run)
+    {
+        if (!waiting.TryGetValue(run.ExecutionId, out var held) || run.WaitSequence >= held.WaitSequence)
+        {
+            waiting[run.ExecutionId] = run;
+        }
+
+        return Task.FromResult(HeldStates());
+    }
+
+    public Task DetachAsync(Guid executionId, long waitSequence)
+    {
+        if (waiting.TryGetValue(executionId, out var held) && held.WaitSequence == waitSequence)
+        {
+            waiting.Remove(executionId);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public async Task ResetAsync()
+    {
+        try
+        {
+            await writer.FlushAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            LogResetWithoutStore(logger, exception, this.GetPrimaryKey());
+        }
+
+        DeactivateOnIdle();
+    }
+
+    private DeviceReportAnswer Take(DeviceReport report, Source source)
+    {
+        var held = source.State;
+        if (held?.ObservedAtUtc is { } heldInstant && report.ObservedAtUtc is { } reportedInstant && reportedInstant < heldInstant)
+        {
+            return new DeviceReportAnswer.OlderThanHeld();
+        }
+
+        var changed = !DeviceStateChange.SameRawPayload(held?.RawPayloadJson, report.RawPayloadJson)
+            || !DeviceStateChange.SameTypedState(held?.TypedStateJson, report.TypedStateJson);
+        var version = source.Version + 1;
+        sources[report.SourceId] = new Source(version, new HeldSourceState(
+            report.SourceId, report.RawPayloadJson, report.TypedStateJson, report.CapturedAtUtc, report.ObservedAtUtc, version));
+        writer.Offer(
+            new DeviceStateRow(
+                report.SourceId, this.GetPrimaryKey(), report.RawPayloadJson, report.TypedStateJson,
+                report.CapturedAtUtc, report.ObservedAtUtc, version),
+            changed);
+        return new DeviceReportAnswer.Accepted(
+            version,
+            held?.TypedStateJson,
+            [.. waiting.Values.Where(run => report.Properties.Contains(run.Property, StringComparer.Ordinal))]);
+    }
+
+    private HeldSourceState[] HeldStates() => [.. sources.Values.Select(source => source.State).OfType<HeldSourceState>()];
+
+    private void ForgetExpiredCommands() =>
+        commands.RemoveAll(held => clock.Time.GetElapsedTime(held.ArrivedAt) >= CommandsHeldFor);
+
+    private async Task LearnSourcesAsync(CancellationToken cancellationToken)
+    {
+        var deviceId = this.GetPrimaryKey();
+        await using var scope = scopes.Open();
+        var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var stored = await database.DeviceSources
+            .AsNoTracking()
+            .Where(source => source.LogicalDeviceId == deviceId)
+            .Select(source => new
+            {
+                source.Id,
+                RawPayload = source.CurrentState!.RawPayloadJson,
+                TypedState = source.CurrentState!.TypedStateJson,
+                CapturedAtUtc = (DateTimeOffset?)source.CurrentState!.CapturedAtUtc,
+                ObservedAtUtc = source.CurrentState!.SourceObservedAtUtc,
+                StateVersion = (long?)source.CurrentState!.StateVersion,
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in stored)
+        {
+            using var rawPayload = row.RawPayload;
+            using var typedState = row.TypedState;
+            if (sources.ContainsKey(row.Id))
+            {
+                continue;
+            }
+
+            var version = (row.StateVersion ?? 0) + VersionLeap;
+            sources.Add(row.Id, new Source(version, row.CapturedAtUtc is { } capturedAtUtc
+                ? new HeldSourceState(row.Id, TextOf(rawPayload), TextOf(typedState), capturedAtUtc, row.ObservedAtUtc, version)
+                : null));
+        }
+    }
+
+    private static string? TextOf(JsonDocument? document) => document?.RootElement.GetRawText();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The states of device {DeviceId} could not be stored before its reset; it starts again from the stored ones.")]
+    private static partial void LogResetWithoutStore(ILogger logger, Exception exception, Guid deviceId);
+
+    private sealed record Source(long Version, HeldSourceState? State);
+}
