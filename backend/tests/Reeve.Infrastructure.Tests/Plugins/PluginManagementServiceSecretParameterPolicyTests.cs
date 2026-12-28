@@ -426,6 +426,8 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
 
     private sealed class InMemoryLifecycleWriter(ReeveDbContext db) : IPluginInstanceLifecycleWriter
     {
+        public Task<bool> BeginReleasingAsync(Guid instanceId, DateTimeOffset now, DateTimeOffset abandonedBefore, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<bool> BeginDeletingAsync(Guid instanceId, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<bool> RecordDeletionCauseAsync(Guid instanceId, string cause, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();

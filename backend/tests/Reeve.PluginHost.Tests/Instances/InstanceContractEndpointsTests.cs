@@ -18,7 +18,9 @@ public sealed class InstanceContractEndpointsTests
         DiagnosticsTargets.Collect,
         DiagnosticsTargets.View,
         RemovalTargets.Describe,
-        RemovalTargets.Removed);
+        RemovalTargets.Removed,
+        InstanceRemovalTargets.Describe,
+        InstanceRemovalTargets.Removing);
 
     private static async Task<Guid> CreatedAsync(PoolRig rig, ProbeFile? probe = null, params (string Key, string Value)[] config)
     {
@@ -47,6 +49,12 @@ public sealed class InstanceContractEndpointsTests
             PoolProtocolJson.Default.PoolEmpty,
             null,
             CancellationToken.None);
+
+    private static Task<RemovalNotice> DescribeInstanceRemovalAsync(PoolRig rig, Guid instance) =>
+        rig.CallAsync(InstanceRemovalTargets.Describe, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.RemovalNotice, null, CancellationToken.None);
+
+    private static Task<PoolEmpty> InstanceRemovingAsync(PoolRig rig, Guid instance, CancellationToken cancellationToken = default) =>
+        rig.CallAsync(InstanceRemovalTargets.Removing, new InstanceRef(instance), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, null, cancellationToken);
 
     [Fact]
     public async Task A_view_is_built_by_the_instance()
@@ -225,6 +233,43 @@ public sealed class InstanceContractEndpointsTests
         probe.Lines().Where(line => line.StartsWith("removed:", StringComparison.Ordinal)).Should().Equal($"removed:a,b|c|{Actor}", "removed:d||");
     }
 
+    [Fact]
+    public async Task The_deletion_of_an_instance_is_described_by_it_or_not_at_all()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var speaking = await CreatedAsync(rig, null, ("instance-notice", "Also unpairs the bridge."));
+        var silent = await CreatedAsync(rig);
+
+        var text = await Guarded.For(DescribeInstanceRemovalAsync(rig, speaking), "the description of the deletion");
+        var none = await Guarded.For(DescribeInstanceRemovalAsync(rig, silent), "the silent description of the deletion");
+
+        text.Text.Should().Be("Also unpairs the bridge.");
+        none.Text.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_instance_told_of_its_deletion_answers_once_it_released_what_it_registered()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var probe = rig.NewProbe();
+        var instance = await CreatedAsync(rig, probe);
+
+        await Guarded.For(InstanceRemovingAsync(rig, instance), "the notice of the deletion");
+
+        probe.Lines().Where(line => line.StartsWith("instance-", StringComparison.Ordinal)).Should().Equal("instance-removing", "instance-released");
+    }
+
+    [Fact]
+    public async Task An_instance_that_fails_to_release_fails_the_call_as_the_plugin_s_failure()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var instance = await CreatedAsync(rig, null, ("instance-removing", "throw"));
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => InstanceRemovingAsync(rig, instance));
+
+        failure.Code.Should().Be(PluginCallCodes.PluginFailed);
+    }
+
     [Theory]
     [MemberData(nameof(Targets))]
     public async Task A_target_of_a_contract_the_instance_lacks_answers_capability_missing(string target)
@@ -239,6 +284,8 @@ public sealed class InstanceContractEndpointsTests
             DiagnosticsTargets.Collect => CollectAsync(rig, bare),
             DiagnosticsTargets.View => DiagnosticsViewAsync(rig, bare),
             RemovalTargets.Describe => DescribeAsync(rig, bare, "src-1"),
+            InstanceRemovalTargets.Describe => DescribeInstanceRemovalAsync(rig, bare),
+            InstanceRemovalTargets.Removing => InstanceRemovingAsync(rig, bare),
             _ => RemovedAsync(rig, bare, ["a"], [], null),
         };
 
@@ -259,6 +306,8 @@ public sealed class InstanceContractEndpointsTests
             DiagnosticsTargets.Collect => CollectAsync(rig, missing),
             DiagnosticsTargets.View => DiagnosticsViewAsync(rig, missing),
             RemovalTargets.Describe => DescribeAsync(rig, missing, "src-1"),
+            InstanceRemovalTargets.Describe => DescribeInstanceRemovalAsync(rig, missing),
+            InstanceRemovalTargets.Removing => InstanceRemovingAsync(rig, missing),
             _ => RemovedAsync(rig, missing, ["a"], [], null),
         };
 

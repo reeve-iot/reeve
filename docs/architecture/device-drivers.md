@@ -337,6 +337,9 @@ optional `IDeviceSourceRemovalHandler`:
   plugin untold; the source is already gone in Reeve, and the plugin decides what a retry means. Treat
   the notice as idempotent.
 
+The deletion of a whole plugin instance is not announced as a removal of its sources. A plugin that must act on it
+implements [`IInstanceRemovalHandler`](plugins.md#an-instance-is-told-before-it-is-deleted).
+
 ## Reporting problems to the operator
 
 A plugin raises an **issue** through `IPluginIssueRegistry` with a stable code and a severity,

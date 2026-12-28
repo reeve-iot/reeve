@@ -55,6 +55,21 @@ public sealed class PoolDesiredSetsTests
         builds.Built.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_enabled_instance_being_deleted_is_left_as_it_is_whatever_its_type_loaded(bool refused)
+    {
+        var inputs = Inputs(new() { [first] = Row(Type, true, 2), [second] = Row(Type, true, 1) }, new() { [Type] = PoolA }) with { Deleting = new HashSet<Guid> { first } };
+        if (refused) builds.Loaded[Type] = new PooledTypeLoad.Refused("The manifest of the plugin is missing.");
+
+        var desired = await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None);
+
+        desired.Set.Unready.Should().Equal(first);
+        desired.Set.Instances.Should().NotContain(instance => instance.InstanceId == first);
+        desired.Refused.Should().NotContain(instance => instance.InstanceId == first);
+    }
+
     [Fact]
     public async Task A_replica_that_loaded_the_installed_version_sends_the_build_it_holds()
     {

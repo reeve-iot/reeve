@@ -43,6 +43,7 @@ internal sealed class PooledExposure
     public PooledDiagnostics? Diagnostics { get; private init; }
     public PooledDiagnosticsView? DiagnosticsView { get; private init; }
     public PooledSourceRemovalHandler? SourceRemoval { get; private init; }
+    public PooledInstanceRemovalHandler? InstanceRemoval { get; private init; }
     public PooledDiscoveryProvider? Discovery { get; private init; }
     public PooledOnboardingProvider? Onboarding { get; private init; }
     public PooledHttpEndpoint? HttpEndpoint { get; private init; }
@@ -80,6 +81,7 @@ internal sealed class PooledExposure
             Diagnostics = When(contracts, InstanceContracts.Diagnostics, owner, static self => new PooledDiagnostics(self)),
             DiagnosticsView = When(contracts, InstanceContracts.DiagnosticsView, owner, static self => new PooledDiagnosticsView(self)),
             SourceRemoval = When(contracts, InstanceContracts.SourceRemoval, owner, static self => new PooledSourceRemovalHandler(self)),
+            InstanceRemoval = When(contracts, InstanceContracts.InstanceRemoval, owner, static self => new PooledInstanceRemovalHandler(self)),
             Discovery = When(contracts, InstanceContracts.Discovery, owner, static self => new PooledDiscoveryProvider(self)),
             Onboarding = When(contracts, InstanceContracts.Onboarding, owner, static self => new PooledOnboardingProvider(self)),
             HttpEndpoint = When(contracts, InstanceContracts.HttpEndpoint, owner, static self => new PooledHttpEndpoint(self)),
@@ -162,6 +164,12 @@ internal sealed class PooledExposure
         if (typeof(T) == typeof(IDeviceSourceRemovalHandler))
         {
             capability = SourceRemoval;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IInstanceRemovalHandler))
+        {
+            capability = InstanceRemoval;
             return true;
         }
 

@@ -9,7 +9,10 @@ internal sealed record DesiredInputs(
     PluginInstanceState Instances,
     PluginPoolAssignmentState Assignments,
     PluginTypeState Types,
-    PluginGrantState Grants);
+    PluginGrantState Grants)
+{
+    public IReadOnlySet<Guid> Deleting { get; init; } = new HashSet<Guid>();
+}
 
 internal sealed record PoolDesired(DesiredInstances Set, IReadOnlyList<RefusedInstance> Refused, IReadOnlyList<UnreadyInstance> Unready);
 
@@ -30,7 +33,11 @@ internal static class PoolDesiredSets
         var unready = new List<UnreadyInstance>();
         foreach (var member in members)
         {
-            if (member.Load is PooledTypeLoad.Refused refusal)
+            if (inputs.Deleting.Contains(member.Id))
+            {
+                unready.Add(new UnreadyInstance(member.Id, member.Row.PluginTypeId, "it is being deleted"));
+            }
+            else if (member.Load is PooledTypeLoad.Refused refusal)
             {
                 refused.Add(new RefusedInstance(member.Id, member.Row.PluginTypeId, refusal.Text));
             }

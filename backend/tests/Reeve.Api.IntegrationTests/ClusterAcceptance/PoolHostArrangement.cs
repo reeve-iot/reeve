@@ -254,6 +254,17 @@ internal sealed class PoolHostArrangement
         await WaitConnectedOnAllReplicasAsync(pool);
     }
 
+    public async Task<HttpResponseMessage> DeleteInstanceAsync(ReplicaHost at, Guid instanceId)
+    {
+        var response = await Within(at.Client.DeleteAsync($"/api/plugins/instances/{instanceId}"), PoolHostBounds.Rest, "the instance is deleted");
+        if (response.StatusCode == HttpStatusCode.NoContent)
+        {
+            instances.Remove(instanceId);
+        }
+
+        return response;
+    }
+
     public async Task<HttpResponseMessage> DeletePoolAsync(HostedPool pool, ReplicaHost? at = null)
     {
         var response = await Within((at ?? B).Client.DeleteAsync($"/api/plugins/pools/{pool.Id}"), PoolHostBounds.Rest, "the pool is deleted");

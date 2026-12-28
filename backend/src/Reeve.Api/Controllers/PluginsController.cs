@@ -227,12 +227,13 @@ public sealed class PluginsController(
         }
     }
 
-    [HttpDelete("instances/{id:guid}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    /// <summary>What the delete dialog of the instance shows about effects outside Reeve. The plugin has 2 s to answer;
+    /// a late or failed answer gives no notice.</summary>
+    [HttpGet("instances/{id:guid}/removal-notice")]
+    [ProducesResponseType<PluginInstanceRemovalNoticeResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteInstance(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<PluginInstanceRemovalNoticeResponse>> GetInstanceRemovalNotice(Guid id, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -241,8 +242,38 @@ public sealed class PluginsController(
 
         try
         {
-            await pluginManagementService.DeleteInstanceAsync(userId, id, cancellationToken);
-            return NoContent();
+            return Ok(await pluginManagementService.GetInstanceRemovalNoticeAsync(userId, id, cancellationToken));
+        }
+        catch (PluginInstanceNotFoundException)
+        {
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PluginInstanceNotFoundMessage));
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return ForbiddenFromPermission(exception);
+        }
+    }
+
+    /// <summary>Deletes an instance. An instance that runs is first told, for up to 15 s, to release what it registered
+    /// outside Reeve. A caller that sends <c>Prefer: return=representation</c> gets what became of that (200), any other
+    /// caller 204.</summary>
+    [HttpDelete("instances/{id:guid}")]
+    [ProducesResponseType<PluginInstanceDeleteResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteInstance(Guid id, [FromHeader(Name = "Prefer")] string? prefer, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+        {
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
+        }
+
+        try
+        {
+            var outcome = await pluginManagementService.DeleteInstanceAsync(userId, id, cancellationToken);
+            return WantsRepresentation(prefer) ? Ok(outcome) : NoContent();
         }
         catch (PluginInstanceNotFoundException)
         {

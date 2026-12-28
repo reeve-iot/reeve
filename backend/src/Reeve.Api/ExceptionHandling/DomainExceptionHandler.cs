@@ -433,6 +433,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             PluginTypeHasInstancesException => (StatusCodes.Status409Conflict, ConflictTitle),
             PluginUpdateInProgressException => (StatusCodes.Status409Conflict, ConflictTitle),
             PluginInstanceDeletingException => (StatusCodes.Status409Conflict, ConflictTitle),
+            PluginInstanceDeleteRunningException => (StatusCodes.Status409Conflict, ConflictTitle),
             PluginInstanceDeleteUnfinishedException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkflowConcurrencyException => (StatusCodes.Status409Conflict, ConflictTitle),
 

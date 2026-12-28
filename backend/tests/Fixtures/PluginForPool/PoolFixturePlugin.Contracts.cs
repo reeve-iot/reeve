@@ -19,7 +19,8 @@ public sealed partial class PoolFixturePlugin :
     IDiscoveryProvider,
     IDeviceOnboardingProvider,
     IHttpEndpointPlugin,
-    IDeviceSourceRemovalHandler
+    IDeviceSourceRemovalHandler,
+    IInstanceRemovalHandler
 {
     private int _menuReads;
 

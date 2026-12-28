@@ -69,6 +69,14 @@ describe('PluginInstanceCard', () => {
     expect(onDelete).toHaveBeenCalledTimes(1)
   })
 
+  it('says that the plugin still releases while a Deleting instance is enabled', () => {
+    const deleting = buildPluginInstance({ ...instance, isEnabled: true, deletingSinceUtc: '2026-07-21T10:00:00Z', deletionCause: null })
+    renderWithProviders(<PluginInstanceCard instance={deleting} pluginType={pluginType} canManage {...handlers} />)
+
+    expect(screen.getByText(/undoing what it set up outside Reeve/)).toBeInTheDocument()
+    expect(screen.queryByText(/instance is disabled/)).not.toBeInTheDocument()
+  })
+
   it('renders the instance in its own bounded group with the installed version', () => {
     renderWithProviders(<PluginInstanceCard instance={instance} pluginType={pluginType} canManage {...handlers} />)
 

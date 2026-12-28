@@ -17,6 +17,7 @@ public static class InstanceContracts
     public const string Onboarding = "onboarding";
     public const string HttpEndpoint = "http-endpoint";
     public const string SourceRemoval = "source-removal";
+    public const string InstanceRemoval = "instance-removal";
     public const string CameraWebRtc = "camera.webrtc";
     public const string CameraMedia = "camera.media";
     public const string CameraPlaneIngest = "camera.plane-ingest";
@@ -41,6 +42,7 @@ public static class InstanceContracts
         Onboarding,
         HttpEndpoint,
         SourceRemoval,
+        InstanceRemoval,
         CameraWebRtc,
         CameraMedia,
         CameraPlaneIngest,

@@ -912,11 +912,38 @@ served the request makes the call to your instance in its pool, so the handler r
 One call per instance carries all of its sources in that removal. `RemainingSourceIds` is every source the instance
 still has, read after the commit.
 
-The host does not call it when the source went away because your plugin reported it (`IDeviceEventSink.DeviceRemovedAsync`), a merge or a detach moved it, or the removal was refused or rolled back. A source removed together with its plugin instance is not announced either.
+The host does not call it when the source went away because your plugin reported it (`IDeviceEventSink.DeviceRemovedAsync`), a merge or a detach moved it, or the removal was refused or rolled back. A source removed together with its plugin instance is not announced either; see the next section.
 
 The call is best-effort and happens once. The host does not wait for the call, bounds it to 30 seconds, logs a failure and never retries. A replica that stops between the commit and the call loses the notice. Make the handler idempotent and treat a failure as "the device stays on the vendor side": log it, and let the source reappearing, if your plugin reports it again, be the operator's cue to retry. There is no persisted queue.
 
 `DescribeSourceRemoval` returns what removing that source also does beyond deleting it in Reeve, or null. The removal dialogs of the physical device and of the logical device fetch it when they open (not with the device detail) and show it under your plugin's name as plain text, cut at 500 characters. The logical device's dialog shows a notice once per plugin, however many instances or sources repeat it. The host asks once per source, concurrently, and gives each call 2 seconds. An answer that is late, an exception (a cancellation included) or null shows nothing for that source, and the removal itself is never held up. Keep the method cheap and read local state only.
+
+### When an operator deletes your instance
+
+A plugin that registered something outside Reeve (a client at a vendor, a pairing) implements `IInstanceRemovalHandler`
+(`Reeve.PluginAbstractions`):
+
+```csharp
+public sealed class MyPlugin : IInputPlugin, IInstanceRemovalHandler
+{
+    public string? DescribeInstanceRemoval() => "Also signs this installation out at the vendor.";
+
+    public async Task OnInstanceRemovingAsync(CancellationToken ct)
+    {
+        await EndOwnWorkAsync();
+        await UnregisterAsync(ct);
+    }
+}
+```
+
+The host calls `OnInstanceRemovingAsync` on the running instance and stops and disposes it right after. Settings, secrets
+and granted network access work during the call. End your own background work first and register nothing again. The call has
+15 s; a failure or a timeout is audited as `plugin.removal_notice` and the instance is deleted anyway. The host calls it
+at most once per delete, but a delete can be repeated, so treat what is already gone as released. An instance that does
+not run is deleted without the call. Stopping, disabling, reloading, updating or moving an instance never calls it.
+
+The delete dialog shows the sentence of `DescribeInstanceRemoval`, cut at 500 characters. The host gives it 2 seconds; read
+local state only.
 
 ## Multi-step configuration
 
