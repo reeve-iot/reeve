@@ -76,23 +76,19 @@ internal sealed class DefaultSubFacadeWiring(
                     var ssrf = ssrfOptions.Value;
                     var tlsSubsystem = PluginEgressGate.TlsSubsystemOf(context.PluginTypeId, context.InstanceId);
 
-                    var guardedInner = ssrfGuard.CreateGuardedHandler(
-                        ssrf.ConnectTimeout, ssrf.RequestTimeout,
-                        allowAutoRedirect: false,
-                        pluginEgress: connectPolicy,
-                        tlsSubsystem: tlsSubsystem);
-                    HttpMessageHandler PinnedHandler(IReadOnlyDictionary<string, PluginTrustedCertificate> pins) =>
-                        ssrfGuard.CreateGuardedHandler(
+                    ConnectionCloseHandler Guarded(IReadOnlyDictionary<string, PluginTrustedCertificate>? pins) =>
+                        new(() => ssrfGuard.CreateGuardedHandler(
                             ssrf.ConnectTimeout, ssrf.RequestTimeout,
                             allowAutoRedirect: false,
                             pluginEgress: connectPolicy,
-                            trustedCertificates: pins, tlsSubsystem: tlsSubsystem);
+                            trustedCertificates: pins, tlsSubsystem: tlsSubsystem));
+                    var guardedInner = Guarded(null);
                     var egressLogger = loggerFactory.CreateLogger($"Plugin.{context.PluginTypeId}.{context.InstanceId:N}");
                     var sink = new PluginHttpCallSink(
                         egressLogger, openEgressAlerts, context.PluginTypeId, context.PluginInstanceId,
                         _blockedEgress.Value);
                     bag[typeof(IHttpEgress)] = new PooledHttpEgress(
-                        egress, context.PluginTypeId, egressLogger, sink, guardedInner, PinnedHandler,
+                        egress, context.PluginTypeId, egressLogger, sink, guardedInner, Guarded,
                         egressOptions.Value.MaxResponseContentBufferBytes);
                     bag.Own(guardedInner);
                     bag[typeof(PluginEgressGate)] = new PluginEgressGate(

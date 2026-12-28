@@ -7,6 +7,11 @@ checked against.
 
 ## [Unreleased]
 
+Fixed:
+
+- **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be
+  followed by another on the same connection, which the device had already closed.
+
 ## [1.7.4] - 2026-12-28
 
 Added:

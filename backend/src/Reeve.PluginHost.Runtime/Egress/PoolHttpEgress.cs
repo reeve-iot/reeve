@@ -104,7 +104,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
     private SafeRedirectHandler BuildChain(IReadOnlyDictionary<string, PluginTrustedCertificate>? pins)
     {
         var proxy = new PoolEgressProxyAddress(settings, instanceId, replicas);
-        var sockets = new SocketsHttpHandler
+        var connections = new ConnectionCloseHandler(() => new SocketsHttpHandler
         {
             Proxy = proxy,
             UseProxy = true,
@@ -116,8 +116,8 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
             {
                 RemoteCertificateValidationCallback = (sender, certificate, chain, errors) => Validate(sender, certificate, chain, errors, pins),
             }.WithoutSessionResumption(),
-        };
-        var versionCap = new TcpHttpVersionHandler { InnerHandler = transport(sockets) };
+        }, transport);
+        var versionCap = new TcpHttpVersionHandler { InnerHandler = connections };
         var admission = new PoolEgressAdmissionHandler(instanceId, calls, admitted) { InnerHandler = new PoolEgressProxyHandler(proxy) { InnerHandler = versionCap } };
         var logging = new PoolHttpCallLogHandler(logger, timeProvider, proxy) { InnerHandler = admission };
         return new SafeRedirectHandler { InnerHandler = logging };
