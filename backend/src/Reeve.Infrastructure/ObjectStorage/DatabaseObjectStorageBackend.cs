@@ -1,6 +1,9 @@
 using System.Buffers;
+using System.Data;
+using System.Data.Common;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.ObjectStorage;
@@ -80,6 +83,33 @@ internal sealed class DatabaseObjectStorageBackend : IObjectStorageBackend
 
         var plaintext = row.Sensitive ? _encryptor.Decrypt(row.Data) : row.Data;
         return new MemoryStream(plaintext, writable: false);
+    }
+
+    public async Task<bool> CopyToAsync(string ns, string key, Stream destination, CancellationToken ct)
+    {
+        ObjectStorageKeyValidator.ValidateNamespace(ns);
+        ObjectStorageKeyValidator.ValidateKey(key);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        await using var scope = OwnScope();
+        var db = ContextOf(scope);
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var command = SelectData(db, ns, key);
+            await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            await CopyDataAsync(reader, destination, ct).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
     }
 
     public async Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct)
@@ -182,6 +212,38 @@ internal sealed class DatabaseObjectStorageBackend : IObjectStorageBackend
 
     private ReeveDbContext ContextOf(AsyncServiceScope? own) =>
         own?.ServiceProvider.GetRequiredService<ReeveDbContext>() ?? _callerContext;
+
+    private static DbCommand SelectData(ReeveDbContext db, string ns, string key)
+    {
+        var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "select sensitive, data from core.object_storage where namespace = @ns and key = @key";
+        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        command.CommandTimeout = db.Database.GetCommandTimeout() ?? command.CommandTimeout;
+        AddParameter(command, "ns", ns);
+        AddParameter(command, "key", key);
+        return command;
+    }
+
+    private static void AddParameter(DbCommand command, string name, string value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
+    }
+
+    private async Task CopyDataAsync(DbDataReader reader, Stream destination, CancellationToken ct)
+    {
+        if (await reader.GetFieldValueAsync<bool>(0, ct).ConfigureAwait(false))
+        {
+            var blob = await reader.GetFieldValueAsync<byte[]>(1, ct).ConfigureAwait(false);
+            await destination.WriteAsync(_encryptor.Decrypt(blob), ct).ConfigureAwait(false);
+            return;
+        }
+
+        await using var data = reader.GetStream(1);
+        await data.CopyToAsync(destination, ct).ConfigureAwait(false);
+    }
 
     private static async Task<byte[]> ReadCappedAsync(Stream source, long? sizeHint, long cap, CancellationToken ct)
     {

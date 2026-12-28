@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.ObjectStorage;
 using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -10,7 +11,7 @@ public interface IPluginArtifactStore
 
     Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default);
 
-    Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default);
+    Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default);
 
     Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default);
 
@@ -64,8 +65,8 @@ public sealed class PluginArtifactStore(IObjectStorage storage) : IPluginArtifac
         }
     }
 
-    public Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default)
-        => storage.GetBytesAsync(KeyFor(digest), cancellationToken);
+    public Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default)
+        => storage.CopyToAsync(KeyFor(digest), destination, cancellationToken);
 
     public async Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default)
         => (await storage.GetMetadataAsync(KeyFor(digest), cancellationToken).ConfigureAwait(false))?.UpdatedUtc;

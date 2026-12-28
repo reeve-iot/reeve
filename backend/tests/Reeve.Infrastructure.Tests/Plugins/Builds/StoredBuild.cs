@@ -91,15 +91,29 @@ internal sealed class CountingStore : IPluginArtifactStore
 
     public byte[]? Corrupted { get; set; }
 
+    public byte[]? WrittenBeforeFailing { get; set; }
+
     public long MaxArtifactBytes => inner.MaxArtifactBytes;
 
     public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default) => inner.PutAsync(digest, content, cancellationToken);
 
-    public async Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default)
+    public async Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref reads);
         await Hold.WaitAsync(cancellationToken);
-        return Corrupted ?? await inner.GetAsync(digest, cancellationToken);
+        if (WrittenBeforeFailing is { } partial)
+        {
+            await destination.WriteAsync(partial, cancellationToken);
+            throw new IOException("The connection to the store broke.");
+        }
+
+        if (Corrupted is { } corrupted)
+        {
+            await destination.WriteAsync(corrupted, cancellationToken);
+            return true;
+        }
+
+        return await inner.CopyToAsync(digest, destination, cancellationToken);
     }
 
     public Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default) =>

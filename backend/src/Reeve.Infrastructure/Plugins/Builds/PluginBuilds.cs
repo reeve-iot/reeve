@@ -90,17 +90,7 @@ internal sealed partial class PluginBuilds(
             directory = Path.Combine(Root(), Guid.NewGuid().ToString("N"));
             using var budget = new CancellationTokenSource(UnpackBudget, timeProvider);
             var entry = EntryIn(directory, artifact);
-            var content = await ContentAsync(artifact, budget.Token).ConfigureAwait(false);
-            Directory.CreateDirectory(Path.GetDirectoryName(entry)!);
-            if (HashesTo(content, artifact.AssemblySha256))
-            {
-                await File.WriteAllBytesAsync(entry, content, budget.Token).ConfigureAwait(false);
-            }
-            else
-            {
-                await OciTarExtractor.ExtractAsync(content, directory, entry, options.Value.MaxAssetSizeBytes, budget.Token).ConfigureAwait(false);
-            }
-
+            await WriteFilesAsync(artifact, directory, entry, budget.Token).ConfigureAwait(false);
             PluginBuildVerifier.RefuseNestedManifests(directory);
             var build = new PluginBuild(directory, entry, await lists.OfAsync(entry, budget.Token).ConfigureAwait(false));
             if (!string.Equals(build.AssemblySha256, artifact.AssemblySha256, StringComparison.OrdinalIgnoreCase))
@@ -124,29 +114,40 @@ internal sealed partial class PluginBuilds(
         }
     }
 
-    private async Task<byte[]> ContentAsync(PluginBuildRef.Artifact artifact, CancellationToken cancellationToken)
+    private async Task WriteFilesAsync(PluginBuildRef.Artifact artifact, string directory, string entry, CancellationToken cancellationToken)
+    {
+        await using var content = new FileStream(directory + ".artifact", new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            Options = FileOptions.DeleteOnClose | FileOptions.Asynchronous,
+        });
+        await FetchAsync(artifact, content, cancellationToken).ConfigureAwait(false);
+        content.Position = 0;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(entry)!);
+        if (IsEntryAssembly(artifact))
+        {
+            await using var assembly = new FileStream(entry, new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Options = FileOptions.Asynchronous });
+            await content.CopyToAsync(assembly, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await OciTarExtractor.ExtractAsync(content, directory, entry, options.Value.MaxAssetSizeBytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task FetchAsync(PluginBuildRef.Artifact artifact, FileStream destination, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IPluginArtifactStore>();
-        try
+        if (await CopiedFromStoreAsync(store, artifact, destination, cancellationToken).ConfigureAwait(false))
         {
-            if (await store.GetAsync(artifact.ArtifactSha256, cancellationToken).ConfigureAwait(false) is { } stored)
-            {
-                if (HashesTo(stored, artifact.ArtifactSha256))
-                {
-                    return stored;
-                }
-
-                LogStoredDiffers(logger, artifact.PluginTypeId, artifact.Version, artifact.ArtifactSha256);
-            }
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            LogStoreUnreadable(logger, artifact.ArtifactSha256, exception);
+            return;
         }
 
         var downloaded = await scope.ServiceProvider.GetRequiredService<IRecordedRelease>().DownloadAsync(artifact, cancellationToken).ConfigureAwait(false);
-        if (!HashesTo(downloaded, artifact.ArtifactSha256))
+        if (!HashesTo(SHA256.HashData(downloaded), artifact.ArtifactSha256))
         {
             throw new PluginFilesUnreadableException($"The repository served bytes that do not hash to the installed artifact {artifact.ArtifactSha256}.");
         }
@@ -160,7 +161,33 @@ internal sealed partial class PluginBuilds(
             LogNotStored(logger, artifact.ArtifactSha256, exception);
         }
 
-        return downloaded;
+        destination.SetLength(0);
+        destination.Position = 0;
+        await destination.WriteAsync(downloaded, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> CopiedFromStoreAsync(
+        IPluginArtifactStore store, PluginBuildRef.Artifact artifact, FileStream destination, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await store.CopyToAsync(artifact.ArtifactSha256, destination, cancellationToken).ConfigureAwait(false))
+            {
+                destination.Position = 0;
+                if (HashesTo(await SHA256.HashDataAsync(destination, cancellationToken).ConfigureAwait(false), artifact.ArtifactSha256))
+                {
+                    return true;
+                }
+
+                LogStoredDiffers(logger, artifact.PluginTypeId, artifact.Version, artifact.ArtifactSha256);
+            }
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogStoreUnreadable(logger, artifact.ArtifactSha256, exception);
+        }
+
+        return false;
     }
 
     private static string EntryIn(string directory, PluginBuildRef.Artifact artifact)
@@ -171,9 +198,14 @@ internal sealed partial class PluginBuilds(
             : throw new PluginFilesUnreadableException("Its manifest names an entry assembly outside the build.");
     }
 
-    private static bool HashesTo(byte[] content, string sha256) =>
+    private static bool HashesTo(byte[] hash, string sha256) =>
         PluginArtifactStore.TryNormalizeDigest(sha256, out var expected)
-        && string.Equals(Convert.ToHexStringLower(SHA256.HashData(content)), expected, StringComparison.Ordinal);
+        && string.Equals(Convert.ToHexStringLower(hash), expected, StringComparison.Ordinal);
+
+    private static bool IsEntryAssembly(PluginBuildRef.Artifact artifact) =>
+        PluginArtifactStore.TryNormalizeDigest(artifact.ArtifactSha256, out var whole)
+        && PluginArtifactStore.TryNormalizeDigest(artifact.AssemblySha256, out var assembly)
+        && string.Equals(whole, assembly, StringComparison.Ordinal);
 
     private static string ReasonOf(Exception exception) => exception switch
     {
