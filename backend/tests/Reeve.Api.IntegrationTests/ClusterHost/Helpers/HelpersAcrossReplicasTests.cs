@@ -10,6 +10,7 @@ using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Requests;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -115,6 +116,7 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
         var now = factory.Clock.UtcNow;
         device.Sources.First(s => s.Id == device.ActiveSourceId).CurrentState!.Update(JsonDocument.Parse($$"""{"v":{{value}}}"""), now, now);
         await db.SaveChangesAsync();
+        await factory.Services.GetRequiredService<ILiveDeviceStates>().ResetAsync([deviceId]);
     }
 
     private Task<Guid> CreateHelperAsync(string name, string device) => CreateHelperAsync(client, name, device);

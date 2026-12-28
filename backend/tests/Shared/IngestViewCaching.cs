@@ -27,7 +27,7 @@ internal sealed class IngestViewReads
     internal void Add(Guid logicalDeviceId) => ids.Enqueue(logicalDeviceId);
 }
 
-internal static class IngestViewCaching
+internal static partial class IngestViewCaching
 {
     public static IServiceCollection AddIngestViewCaching(this IServiceCollection services)
     {
@@ -56,6 +56,7 @@ internal static class IngestViewCaching
                 sp.GetRequiredService<DeviceIngestViewPending>(),
                 sp.GetRequiredService<IConfigView<DeviceState>>());
         });
+        AddLiveDeviceStates(services);
         services.TryAddSingleton(_ => new FakeLiveDeviceStates());
         services.TryAddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<FakeLiveDeviceStates>());
         services.AddSingleton(sp => new DeviceIngestViewInvalidationInterceptor(
@@ -65,6 +66,8 @@ internal static class IngestViewCaching
             NullLogger<DeviceIngestViewInvalidationInterceptor>.Instance));
         return services;
     }
+
+    static partial void AddLiveDeviceStates(IServiceCollection services);
 
     public static DbContextOptionsBuilder<ReeveDbContext> WithIngestViewCaching(
         this DbContextOptionsBuilder<ReeveDbContext> options, IServiceProvider services) =>

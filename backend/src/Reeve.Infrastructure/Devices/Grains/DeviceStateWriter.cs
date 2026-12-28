@@ -30,7 +30,7 @@ internal sealed partial class DeviceStateWriter : IAfterSiloStop, IDisposable
                 raw_payload_json = EXCLUDED.raw_payload_json,
                 typed_state_json = EXCLUDED.typed_state_json,
                 "CapturedAtUtc" = EXCLUDED."CapturedAtUtc",
-                "LastSeenAtUtc" = EXCLUDED."LastSeenAtUtc",
+                "LastSeenAtUtc" = GREATEST(core.device_current_states."LastSeenAtUtc", EXCLUDED."LastSeenAtUtc"),
                 source_observed_at_utc = EXCLUDED.source_observed_at_utc,
                 state_version = EXCLUDED.state_version
             WHERE EXCLUDED.state_version > core.device_current_states.state_version

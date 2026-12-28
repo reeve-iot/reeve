@@ -10,6 +10,7 @@ using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
 
@@ -21,6 +22,7 @@ public sealed class DeviceModelGate(
     IWorkflowInputDeclarations declarations,
     IDeviceRehomeAnnouncer rehomeAnnouncer,
     IDeviceExposureAnnouncer exposureAnnouncer,
+    DeviceIngestViewPending ingestViewPending,
     TimeProvider time,
     ILogger<DeviceModelGate> logger) : IDeviceModelGate
 {
@@ -266,15 +268,7 @@ public sealed class DeviceModelGate(
         ModelChangePathResult path, CancellationToken cancellationToken)
     {
         if (SelectDescriptorForPersistence(rawStoredJson, matched, path) is not { } descriptorToPersist) return;
-        var document = JsonSerializer.SerializeToDocument(descriptorToPersist, CapabilityDescriptorSerialization.Options);
-        var updated = await db.DeviceCurrentStates.Where(state => state.DeviceSourceId == sourceId)
-            .ExecuteUpdateAsync(update => update
-                .SetProperty(state => state.CapabilityDescriptorJson, document)
-                .SetProperty(state => state.LastSeenAtUtc, time.GetUtcNow()), cancellationToken)
-            .ConfigureAwait(false);
-        if (updated == 0)
-            db.DeviceCurrentStates.Add(new DeviceCurrentState(sourceId, null, time.GetUtcNow(),
-                time.GetUtcNow(), capabilityDescriptorJson: document));
+        await UpsertDescriptorAsync(sourceId, descriptorToPersist, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RecordPathAsync(GateSnapshot snapshot, ModelChangePathResult path, ModelChangeOrigin origin,
@@ -462,7 +456,7 @@ public sealed class DeviceModelGate(
             throw new InvalidOperationException($"Device {oldDeviceId} was planned {(plan.RetireOwner ? "retired" : "kept")} but ended the other way.");
         if (result.TargetCreated)
             await AddTargetWithAccessRowsAsync(result.Target, oldDeviceId, now, cancellationToken).ConfigureAwait(false);
-        await UpsertRehomedStateAsync(sourceId, descriptor, now, cancellationToken).ConfigureAwait(false);
+        await UpsertDescriptorAsync(sourceId, descriptor, now, cancellationToken).ConfigureAwait(false);
 
         var oldJson = stored is null ? null : JsonSerializer.Serialize(stored, CapabilityDescriptorSerialization.Options);
         var newJson = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
@@ -533,15 +527,21 @@ public sealed class DeviceModelGate(
                 row.DayOfWeek, row.StartTime, row.EndTime));
     }
 
-    private async Task UpsertRehomedStateAsync(Guid sourceId, CapabilityAvailabilityDescriptor descriptor, DateTimeOffset now,
+    private async Task UpsertDescriptorAsync(Guid sourceId, CapabilityAvailabilityDescriptor descriptor, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var state = await db.DeviceCurrentStates.SingleOrDefaultAsync(row => row.DeviceSourceId == sourceId, cancellationToken).ConfigureAwait(false);
-        var document = JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options);
-        if (state is null)
-            db.DeviceCurrentStates.Add(new DeviceCurrentState(sourceId, null, now, now, capabilityDescriptorJson: document));
-        else
-            state.UpdateCapabilityDescriptor(document, now);
+        var json = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO core.device_current_states
+                (device_source_id, capability_descriptor_json, "CapturedAtUtc", "LastSeenAtUtc", state_version)
+            VALUES ({sourceId}, {json}::jsonb, {now}, {now}, 0)
+            ON CONFLICT (device_source_id) DO UPDATE SET
+                capability_descriptor_json = EXCLUDED.capability_descriptor_json,
+                "LastSeenAtUtc" = EXCLUDED."LastSeenAtUtc"
+            """,
+            cancellationToken).ConfigureAwait(false);
+        ingestViewPending.AddSource(db, sourceId);
     }
 
     internal static void DiscardUnchangedAggregates(ReeveDbContext db)

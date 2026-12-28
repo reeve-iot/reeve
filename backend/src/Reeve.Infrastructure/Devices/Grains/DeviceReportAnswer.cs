@@ -3,7 +3,7 @@ using Orleans;
 namespace Reeve.Infrastructure.Devices.Grains;
 
 [GenerateSerializer, Immutable, Alias("reeve.device.DeviceReportAnswer")]
-internal abstract record DeviceReportAnswer
+public abstract record DeviceReportAnswer
 {
     private protected DeviceReportAnswer()
     {

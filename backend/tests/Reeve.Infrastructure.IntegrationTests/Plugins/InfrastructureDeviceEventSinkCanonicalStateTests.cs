@@ -409,6 +409,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         var tNewer = At;
         var tNewest = At.AddMinutes(10);
 
+        long firstVersion;
         await using (var sink = CreateSink(provider, instanceId, clock, notifier))
         {
             await sink.DeviceCapabilitiesChangedAsync("light-mono", BuildLightDescriptor(), CancellationToken.None);
@@ -418,6 +419,8 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
                     Online: true, LastUpdateUtc: tNewer, IsOn: true, Brightness: null, ColorTemperature: 4000),
                 """{"color_temp_k":4000}""", CancellationToken.None);
             await sink.WaitForSinkFlushAsync();
+            firstVersion = (await LoadSingleSourceCurrentStateAsync(db, deviceId)).StateVersion;
+            db.ChangeTracker.Clear();
 
             await sink.DeviceStateChangedAsync("light-mono",
                 new CanonicalContracts.LightDevice(Guid.NewGuid(), "light-mono", "Lamp",
@@ -431,7 +434,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         afterOlder.RawPayloadJson!.RootElement.GetProperty("color_temp_k").GetInt32().Should().Be(4000,
             "an older source-time state must not overwrite the newer persisted current-state");
         afterOlder.SourceObservedAtUtc.Should().Be(tNewer, "the stored source observed-at stays the newer value");
-        afterOlder.StateVersion.Should().Be(1, "the rejected conditional upsert does not advance the version");
+        afterOlder.StateVersion.Should().Be(firstVersion, "the refused older report does not advance the version");
 
         clock.UtcNow = tNewest;
         await using (var sink = CreateSink(provider, instanceId, clock, notifier))
@@ -448,7 +451,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         afterNewest.RawPayloadJson!.RootElement.GetProperty("color_temp_k").GetInt32().Should().Be(5000,
             "a strictly-newer source-time state applies");
         afterNewest.SourceObservedAtUtc.Should().Be(tNewest, "the stored source observed-at advances to the newest value");
-        afterNewest.StateVersion.Should().Be(2, "each accepted update advances the persisted row version");
+        afterNewest.StateVersion.Should().Be(firstVersion + 1, "each accepted update advances the persisted row version");
     }
 
     [Fact]
@@ -466,6 +469,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
             db, deviceId, "light-ahead", "Lamp", "Light", null, DeviceAvailability.Online, clock.UtcNow, instanceId);
         db.SaveChanges();
 
+        long firstVersion;
         await using (var sink = CreateSink(provider, instanceId, clock, notifier))
         {
             await sink.DeviceCapabilitiesChangedAsync("light-ahead", BuildLightDescriptor(), CancellationToken.None);
@@ -474,6 +478,8 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
                     Online: true, LastUpdateUtc: At.AddYears(1), IsOn: true, Brightness: null, ColorTemperature: 4000),
                 """{"color_temp_k":4000}""", CancellationToken.None);
             await sink.WaitForSinkFlushAsync();
+            firstVersion = (await LoadSingleSourceCurrentStateAsync(db, deviceId)).StateVersion;
+            db.ChangeTracker.Clear();
 
             clock.UtcNow = At.AddMinutes(10);
             await sink.DeviceStateChangedAsync("light-ahead",
@@ -487,7 +493,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         var row = await LoadSingleSourceCurrentStateAsync(db, deviceId);
         row.RawPayloadJson!.RootElement.GetProperty("color_temp_k").GetInt32().Should().Be(5000,
             "a report a year ahead orders at most one window past its capture, so a correct later report still applies");
-        row.StateVersion.Should().Be(2);
+        row.StateVersion.Should().Be(firstVersion + 1);
     }
 
     [Fact]
@@ -540,6 +546,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         var tOlder = At.AddMinutes(-1);
         var tNewer = At;
 
+        long firstVersion;
         await using (var sinkA = CreateSink(provider, instanceId, clock, notifier))
         {
             await sinkA.DeviceCapabilitiesChangedAsync("light-xrep", BuildLightDescriptor(), CancellationToken.None);
@@ -548,6 +555,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
                     Online: true, LastUpdateUtc: tNewer, IsOn: true, Brightness: null, ColorTemperature: 4000),
                 """{"color_temp_k":4000}""", CancellationToken.None);
             await sinkA.WaitForSinkFlushAsync();
+            firstVersion = (await LoadSingleSourceCurrentStateAsync(db, deviceId)).StateVersion;
         }
 
         await using (var sinkB = CreateSink(provider, instanceId, clock, notifier))
@@ -562,9 +570,9 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         db.ChangeTracker.Clear();
         var row = await LoadSingleSourceCurrentStateAsync(db, deviceId);
         row.RawPayloadJson!.RootElement.GetProperty("color_temp_k").GetInt32().Should().Be(4000,
-            "the DB-conditional upsert rejects the older cross-replica write; the row keeps the newer value");
+            "the grain refuses the older report of another replica; the row keeps the newer value");
         row.SourceObservedAtUtc.Should().Be(tNewer, "the stored source observed-at stays the newer value");
-        row.StateVersion.Should().Be(1, "a conditional miss returns no version and leaves the persisted version unchanged");
+        row.StateVersion.Should().Be(firstVersion, "a refused older report leaves the persisted version unchanged");
     }
 
     [Fact]
@@ -726,6 +734,9 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
             "a strictly-newer state publishes to the feed");
         RaisedColorTemp(4000).Should().BeTrue("the first (newer) state raises the realtime event");
         RaisedColorTemp(5000).Should().BeTrue("a strictly-newer state raises the realtime event");
+        db.ChangeTracker.Clear();
+        (await db.TelemetrySamples.CountAsync(sample => sample.LogicalDeviceId == deviceId && sample.NumericValue == 3000))
+            .Should().Be(1, "a report older than the held state is still history");
     }
 
     [Fact]
@@ -760,8 +771,9 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
 
         List<DeviceStateWrite?> published;
         lock (writes) { published = writes.Where(w => w.Snapshot.LogicalDeviceId == deviceId).Select(w => w.Write).ToList(); }
-        published.Select(w => w!.Version).Should().Equal(1, 2, 3);
-        published[0]!.Replaced.Should().BeNull("the first report replaced no row");
+        var first = published[0]!.Version;
+        published.Select(w => w!.Version).Should().Equal(first, first + 1, first + 2);
+        published[0]!.Replaced.Should().BeNull("the first report replaced no state");
         published[1]!.Replaced!("light.isOn").Should().Be((true, "false"));
         published[2]!.Replaced!("light.isOn").Should().Be((true, "true"),
             "an equal observed-at re-report is accepted and replaces the row it repeats");

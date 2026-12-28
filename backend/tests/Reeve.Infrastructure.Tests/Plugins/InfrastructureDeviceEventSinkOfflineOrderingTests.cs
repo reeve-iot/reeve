@@ -1,8 +1,5 @@
-using System.Data;
-using System.Data.Common;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -197,9 +194,8 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
             services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
             services.AddSingleton(_gate);
             services.AddSingleton(Substitute.For<ICameraPtzQuietWindow>());
-            services.AddDbContext<ReeveDbContext>(options => options
-                .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused")
-                .AddInterceptors(new ConnectionOpenInterceptor(), new CameraUpsertInterceptor()));
+            var database = Guid.NewGuid().ToString();
+            services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
             _views = new DeviceIngestViewCache(
                 (_, _) => Task.FromResult<DeviceIngestView?>(CameraView()),
                 Clock,
@@ -292,39 +288,5 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
         {
             if (logLevel >= LogLevel.Warning) _failures.Enqueue($"{formatter(state, exception)} {exception}");
         }
-    }
-
-    private sealed class CameraUpsertInterceptor : DbCommandInterceptor
-    {
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            var table = new DataTable();
-            if (command.CommandText.Contains("INSERT INTO core.device_current_states", StringComparison.Ordinal))
-            {
-                table.Columns.Add("StateVersion", typeof(long));
-                table.Columns.Add("OldTypedStateJson", typeof(string));
-                table.Columns.Add("OldPan", typeof(double));
-                table.Columns.Add("OldTilt", typeof(double));
-                table.Columns.Add("OldZoom", typeof(double));
-                table.Columns.Add("OldPtzPreset", typeof(string));
-                table.Columns.Add("OldPtzMoving", typeof(bool));
-                table.Columns.Add("OldHadState", typeof(bool));
-                table.Rows.Add(1L, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, false);
-            }
-            else
-            {
-                table.Columns.Add("empty", typeof(bool));
-            }
-
-            return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(table.CreateDataReader()));
-        }
-    }
-
-    private sealed class ConnectionOpenInterceptor : DbConnectionInterceptor
-    {
-        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
-            DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(InterceptionResult.Suppress());
     }
 }

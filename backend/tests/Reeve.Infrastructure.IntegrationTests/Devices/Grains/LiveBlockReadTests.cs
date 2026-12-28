@@ -109,30 +109,6 @@ public sealed class LiveBlockReadTests(LiveDeviceWorld world) : IClassFixture<Li
         run.Sent.Select(command => command.Values.Single().ColorValue!.Hue).Should().Equal(210, 220);
     }
 
-    [Fact]
-    public async Task Two_brightness_adjustments_add_up_when_the_state_is_read_from_the_database()
-    {
-        var device = await SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Light(brightness: 40));
-        await using var run = await RunAsync(device, storedState: true);
-
-        await AdjustBrightnessAsync(run, device, 10);
-        await AdjustBrightnessAsync(run, device, 10);
-
-        run.Sent.Select(command => command.Values.Single().NumberValue).Should().Equal(20, 30);
-    }
-
-    [Fact]
-    public async Task Two_hue_turns_add_up_when_the_state_is_read_from_the_database()
-    {
-        var device = await SeedAsync(Coloured(30), Coloured(200));
-        await using var run = await RunAsync(device, storedState: true);
-
-        await TurnHueAsync(run, device, 10);
-        await TurnHueAsync(run, device, 10);
-
-        run.Sent.Select(command => command.Values.Single().ColorValue!.Hue).Should().Equal(40, 50);
-    }
-
     private static Contracts.Devices.Canonical.LightDevice Coloured(double hue) =>
         TestLamps.Light(color: TestLamps.Hue(hue), colorMode: "hs");
 
@@ -163,19 +139,12 @@ public sealed class LiveBlockReadTests(LiveDeviceWorld world) : IClassFixture<Li
     }
 
     private async Task<BlockRun> RunAsync(
-        SeededDevice device, bool storedState = false, IWorkflowBlockExpressions? expressions = null)
+        SeededDevice device, IWorkflowBlockExpressions? expressions = null)
     {
         var userId = await world.SeedMemberAsync();
         var (plugins, _, sent) = LiveDeviceWorld.Plugin(device);
         var provider = world.Services(world.States, services =>
         {
-            if (storedState)
-            {
-                services.AddSingleton(world.States);
-                services.AddSingleton<ILiveDeviceStates>(sp =>
-                    new StoredDeviceStates(sp.GetRequiredService<GrainDeviceStates>(), sp.GetRequiredService<IServiceScopeFactory>()));
-            }
-
             services.AddScoped<IAuthorizationService>(sp => world.Authorization(sp.GetRequiredService<ReeveDbContext>()));
             services.AddScoped<IDeviceService>(sp => world.DeviceService(
                 sp.GetRequiredService<ReeveDbContext>(), plugins, sp.GetRequiredService<ILiveDeviceStates>()));

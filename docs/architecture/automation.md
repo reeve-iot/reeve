@@ -229,13 +229,14 @@ record to say why.
 ### State-change triggers
 
 - A missing canonical value is a clean non-fire, never a raw-payload comparison.
-- The previous value is read from the row that the sink's upsert replaced, and the current one from the report itself. No
-  trigger remembers a value and none is read back from the database, so two changes in one ingest batch keep the
+- The previous value is read from the state that the report replaced in the device grain, and the current one from the
+  report itself. No trigger remembers a value and none is read back from the database, so two changes in one ingest batch keep the
   intermediate edge and the first alarm of a CO, smoke or leak automation after a restart fires.
-- A first report, or one whose replaced row holds no typed state for the capability, has no previous value and does not
+- A first report, or one whose replaced state holds no typed state for the capability, has no previous value and does not
   fire. A repeated report has no edge.
-- A batch that fails before its commit is processed again, and the repeated upserts then find no difference. The feed
-  messages collected before the failure are therefore still sent, so the edge is not lost.
+- A batch that fails before its commit is processed again, and the repeated reports then find no difference. The feed
+  messages collected before the failure are therefore still sent, so the edge is not lost. A report whose device grain
+  took it but did not answer in time is repeated the same way, and its edge is lost.
 - An absent operator means equality, and an unrecognised one makes the trigger silent. An absent value satisfies
   nothing, not even `ne`.
 - A change older than the configured maximum age has its side effect dropped, and the state is still stored. A later

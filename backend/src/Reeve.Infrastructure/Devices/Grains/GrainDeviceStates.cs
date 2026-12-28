@@ -13,6 +13,10 @@ internal sealed class GrainDeviceStates(IBackendCluster cluster, DeviceStateWrit
         return readings.ToDictionary(pair => pair.LogicalDeviceId, pair => pair.Reading);
     }
 
+    public async Task<IReadOnlyList<DeviceReportAnswer>> ReportAsync(
+        Guid logicalDeviceId, IReadOnlyList<DeviceReport> reports, CancellationToken cancellationToken) =>
+        await Grain(logicalDeviceId).ReportAsync([.. reports]).WaitAsync(cancellationToken);
+
     public UnwrittenDeviceStates Unwritten() => writer.Unwritten();
 
     public Task AcceptedAsync(Guid logicalDeviceId, AcceptedDeviceCommand command) =>

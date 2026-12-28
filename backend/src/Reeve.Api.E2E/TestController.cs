@@ -12,6 +12,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -42,6 +43,7 @@ public sealed class TestController : ControllerBase
     private readonly Reeve.Infrastructure.Plugins.DeviceIngestViewCache _ingestViews;
     private readonly IConfigChanges _configChanges;
     private readonly IPluginInstanceOutageDrain _outageDrain;
+    private readonly ILiveDeviceStates _liveStates;
 
     public TestController(
         E2ETestClock clock,
@@ -54,7 +56,8 @@ public sealed class TestController : ControllerBase
         WorkloadsDbContext workloads,
         Reeve.Infrastructure.Plugins.DeviceIngestViewCache ingestViews,
         IConfigChanges configChanges,
-        IPluginInstanceOutageDrain outageDrain)
+        IPluginInstanceOutageDrain outageDrain,
+        ILiveDeviceStates liveStates)
     {
         _clock = clock;
         _dbContext = dbContext;
@@ -67,6 +70,7 @@ public sealed class TestController : ControllerBase
         _ingestViews = ingestViews;
         _configChanges = configChanges;
         _outageDrain = outageDrain;
+        _liveStates = liveStates;
     }
 
     [HttpPost("clock")]
@@ -148,6 +152,7 @@ public sealed class TestController : ControllerBase
                   )
               """;
 
+        var deviceIds = await _dbContext.LogicalDevices.Select(device => device.Id).ToListAsync(cancellationToken);
         await _dbContext.Database.ExecuteSqlRawAsync(
             $$"""
             DO $$
@@ -198,6 +203,7 @@ public sealed class TestController : ControllerBase
             END $$;
             """,
             cancellationToken);
+        await _liveStates.ResetAsync(deviceIds);
         await KeepThePoolStackAsync(preserveSubstrate, cancellationToken);
 
         _dbContext.ChangeTracker.Clear();

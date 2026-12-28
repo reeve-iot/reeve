@@ -14,14 +14,7 @@ internal static class LiveDeviceStateOverlay
         var readings = await states.ReadAsync([.. devices.Select(AsAsked)], cancellationToken);
         foreach (var device in devices)
         {
-            var held = readings[device.Id].Sources.ToDictionary(state => state.SourceId);
-            foreach (var source in device.Sources)
-            {
-                if (held.TryGetValue(source.Id, out var state))
-                {
-                    Show(source, state.RawPayloadJson, state.TypedStateJson, state.CapturedAtUtc, state.ObservedAtUtc, state.StateVersion);
-                }
-            }
+            readings[device.Id].LayOn(device);
         }
 
         return readings;
@@ -30,6 +23,18 @@ internal static class LiveDeviceStateOverlay
     public static async Task<DeviceReading> ShowLiveAsync(
         this ILiveDeviceStates states, LogicalDevice device, CancellationToken cancellationToken) =>
         (await states.ShowLiveAsync([device], cancellationToken))[device.Id];
+
+    public static void LayOn(this DeviceReading reading, LogicalDevice device)
+    {
+        var held = reading.Sources.ToDictionary(state => state.SourceId);
+        foreach (var source in device.Sources)
+        {
+            if (held.TryGetValue(source.Id, out var state))
+            {
+                Show(source, state.RawPayloadJson, state.TypedStateJson, state.CapturedAtUtc, state.ObservedAtUtc, state.StateVersion);
+            }
+        }
+    }
 
     public static void ShowOn(this UnwrittenDeviceStates unwritten, IEnumerable<LogicalDevice> devices)
     {

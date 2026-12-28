@@ -433,7 +433,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         foreach (var (id, previous) in previousById)
         {
             var unwritten = liveStates.Unwritten();
-            var aggregate = await dbContext.LogicalDevices.Include(device => device.Sources)
+            var aggregate = await dbContext.LogicalDevices.AsNoTracking().Include(device => device.Sources)
                 .ThenInclude(source => source.CurrentState).SingleOrDefaultAsync(device => device.Id == id, cancellationToken);
             if (aggregate is not null) await NotifyChangedAsync(aggregate, unwritten, previous, deferPush, cancellationToken);
         }

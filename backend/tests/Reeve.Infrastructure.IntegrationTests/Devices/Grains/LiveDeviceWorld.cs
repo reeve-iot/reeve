@@ -45,6 +45,8 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal CommandCounter Commands { get; } = new();
 
+    internal CommandCounter SiloCommands { get; } = new();
+
     internal TestClock Clock { get; } = new(DeviceRows.Start);
 
     internal string ConnectionString => cluster.ConnectionString;
@@ -60,7 +62,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         cluster = await BackendTestCluster.StartAsync(0, new SiloSetup
         {
             Clock = Time,
-            Services = services => DeviceRows.AddDeviceServices(services, DeviceRows.Pooled(cluster.ConnectionString)),
+            Services = services => DeviceRows.AddDeviceServices(services, DeviceRows.Pooled(cluster.ConnectionString), SiloCommands),
         });
         await cluster.AddSiloAsync();
     }
@@ -124,12 +126,18 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         CapabilityAvailabilityDescriptor? descriptor = null,
         string? raw = null,
         string? name = null,
-        SourceHealth health = SourceHealth.Online)
+        SourceHealth health = SourceHealth.Online,
+        Guid? pluginInstanceId = null)
     {
         var seeded = new SeededDevice(
-            Guid.NewGuid(), Guid.Empty, Guid.NewGuid(), Guid.NewGuid().ToString("N"), name ?? $"Device-{Guid.NewGuid():N}");
+            Guid.NewGuid(), Guid.Empty, pluginInstanceId ?? Guid.NewGuid(), Guid.NewGuid().ToString("N"),
+            name ?? $"Device-{Guid.NewGuid():N}");
         await using var database = Database();
-        database.SeedPluginInstance(seeded.PluginInstanceId);
+        if (pluginInstanceId is null)
+        {
+            database.SeedPluginInstance(seeded.PluginInstanceId);
+        }
+
         var type = stored.Type.ToString();
         var source = new DeviceSource(seeded.PluginInstanceId, seeded.ExternalId, type, "1.0", DeviceRows.Start);
         var device = new LogicalDevice(seeded.DeviceId, type, seeded.Name, null, source, DeviceRows.Start);

@@ -11,6 +11,9 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
     private readonly Dictionary<Guid, HeldSourceState[]> held = [];
     private readonly Dictionary<Guid, AcceptedDeviceCommand[]> commands = [];
     private readonly Dictionary<(Guid SourceId, Guid LogicalDeviceId), DeviceStateRow> unwritten = [];
+    private readonly Dictionary<(Guid LogicalDeviceId, Guid SourceId), HeldSourceState> reported = [];
+    private readonly Lock gate = new();
+    private readonly List<(Guid LogicalDeviceId, DeviceReport[] Reports)> reportCalls = [];
 
     public List<AskedDevice[]> Reads { get; } = [];
 
@@ -18,9 +21,34 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
 
     public List<Guid[]> Resets { get; } = [];
 
+    public (Guid LogicalDeviceId, DeviceReport[] Reports)[] ReportCalls
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. reportCalls];
+            }
+        }
+    }
+
+    public HashSet<(Guid LogicalDeviceId, Guid SourceId)> NotMine { get; } = [];
+
+    public Func<Guid, Task>? Answering { get; set; }
+
     public Exception? Failure { get; set; }
 
-    public void Hold(Guid logicalDeviceId, params HeldSourceState[] states) => held[logicalDeviceId] = states;
+    public void Hold(Guid logicalDeviceId, params HeldSourceState[] states)
+    {
+        lock (gate)
+        {
+            held[logicalDeviceId] = states;
+            foreach (var key in reported.Keys.Where(key => key.LogicalDeviceId == logicalDeviceId).ToArray())
+            {
+                reported.Remove(key);
+            }
+        }
+    }
 
     public void Command(Guid logicalDeviceId, params AcceptedDeviceCommand[] accepted) =>
         commands[logicalDeviceId] = accepted;
@@ -40,10 +68,38 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
                 : await ReadStoredAsync(device, cancellationToken);
             var accepted = commands.GetValueOrDefault(device.LogicalDeviceId) ?? [];
             readings[device.LogicalDeviceId] = new DeviceReading(
-                states, [.. accepted.OrderByDescending(command => command.IssuedAtUtc)]);
+                Overlaid(device, states), [.. accepted.OrderByDescending(command => command.IssuedAtUtc)]);
         }
 
         return readings;
+    }
+
+    public async Task<IReadOnlyList<DeviceReportAnswer>> ReportAsync(
+        Guid logicalDeviceId, IReadOnlyList<DeviceReport> reports, CancellationToken cancellationToken)
+    {
+        ThrowIfTold();
+        lock (gate)
+        {
+            reportCalls.Add((logicalDeviceId, [.. reports]));
+        }
+
+        if (Answering is { } answering)
+        {
+            await answering(logicalDeviceId).WaitAsync(cancellationToken);
+        }
+
+        lock (gate)
+        {
+            return [.. reports.Select(report => Take(logicalDeviceId, report))];
+        }
+    }
+
+    public HeldSourceState? HeldState(Guid logicalDeviceId, Guid sourceId)
+    {
+        lock (gate)
+        {
+            return Known(logicalDeviceId, sourceId);
+        }
     }
 
     public UnwrittenDeviceStates Unwritten()
@@ -65,6 +121,40 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
         ThrowIfTold();
         Resets.Add([.. logicalDeviceIds]);
         return Task.CompletedTask;
+    }
+
+    private DeviceReportAnswer Take(Guid logicalDeviceId, DeviceReport report)
+    {
+        if (NotMine.Contains((logicalDeviceId, report.SourceId)))
+        {
+            return new DeviceReportAnswer.NotMySource();
+        }
+
+        var previous = Known(logicalDeviceId, report.SourceId);
+        if (previous?.ObservedAtUtc is { } heldInstant && report.ObservedAtUtc is { } reportedInstant && reportedInstant < heldInstant)
+        {
+            return new DeviceReportAnswer.OlderThanHeld();
+        }
+
+        var version = (previous?.StateVersion ?? 0) + 1;
+        reported[(logicalDeviceId, report.SourceId)] = new HeldSourceState(
+            report.SourceId, report.RawPayloadJson, report.TypedStateJson, report.CapturedAtUtc, report.ObservedAtUtc, version);
+        return new DeviceReportAnswer.Accepted(version, previous?.TypedStateJson, []);
+    }
+
+    private HeldSourceState? Known(Guid logicalDeviceId, Guid sourceId) =>
+        reported.GetValueOrDefault((logicalDeviceId, sourceId))
+        ?? held.GetValueOrDefault(logicalDeviceId)?.FirstOrDefault(state => state.SourceId == sourceId);
+
+    private HeldSourceState[] Overlaid(AskedDevice device, HeldSourceState[] states)
+    {
+        lock (gate)
+        {
+            var reportedHere = reported.Where(pair => pair.Key.LogicalDeviceId == device.LogicalDeviceId)
+                .Select(pair => pair.Value)
+                .ToArray();
+            return [.. states.Where(state => reportedHere.All(newer => newer.SourceId != state.SourceId)), .. reportedHere];
+        }
     }
 
     private void ThrowIfTold()

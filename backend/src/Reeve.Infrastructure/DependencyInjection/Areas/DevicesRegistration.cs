@@ -159,8 +159,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IDeviceHistoryStore, DeviceHistoryStore>();
         services.AddDeviceStateWriter();
         services.AddSingleton<GrainDeviceStates>();
-        services.AddSingleton<StoredDeviceStates>();
-        services.AddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<StoredDeviceStates>());
+        services.AddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<GrainDeviceStates>());
     }
 
     private static void RegisterRealtimeFallbacks(IServiceCollection services)
@@ -174,6 +173,7 @@ public static partial class ServiceCollectionExtensions
         services.AddLogging();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelJobStore, Reeve.Infrastructure.Devices.ModelChanges.EfDeviceModelJobStore>();
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewPending>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelGate, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelGate>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceRehomeAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceRehomeAnnouncer>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceExposureAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceExposureAnnouncer>();

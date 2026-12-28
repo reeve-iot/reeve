@@ -3099,9 +3099,9 @@ whose sequence is not higher: the snapshots of a device that one replica sends r
 sent them, and one that was overtaken is dropped, as a state a newer one replaced. The sequence counts per replica
 process, and a new process is a new sender, so a restarted replica is never dropped for a number below its
 predecessor's. Two replicas that both ingest the plain states of one device have no order between them: their snapshots
-are delivered in the order they arrive. The typed feed carries the version of the source's state, which the database
-assigns, and the pool drops a typed snapshot whose version is not higher than the newest it accepted for that source,
-whichever replica sent it, so two writes that land on two replicas leave the newer last. The pool holds one entry per
+are delivered in the order they arrive. The typed feed carries the version of the source's state, which the
+device grain assigns, and the pool drops a typed snapshot whose version is not higher than the newest it accepted for that source,
+whichever replica sent it, so two reports that land on two replicas leave the newer last. The pool holds one entry per
 device source and channel, and no more.
 
 **The queue.** Each handler has a queue of its own in front of it, a bounded queue with its own consumer. The
