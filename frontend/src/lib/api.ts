@@ -97,6 +97,8 @@ import {
   oidcSettingsResponseSchema,
   paginatedBlockedEgressResponseSchema,
   pluginDiagnosticsIframeAllowlistResponseSchema,
+  pluginInstanceDeleteResponseSchema,
+  pluginInstanceRemovalNoticeResponseSchema,
   pluginInstanceResponseSchema,
   pluginMarketplaceDetailSchema,
   pluginMarketplaceSearchResponseSchema,
@@ -1886,13 +1888,20 @@ export const apiClient = {
         },
         pluginInstanceResponseSchema,
       ),
+    removalNotice: (instanceId: string, signal?: AbortSignal) =>
+      apiRequest(
+        { method: 'GET', url: `/api/plugins/instances/${instanceId}/removal-notice` },
+        pluginInstanceRemovalNoticeResponseSchema,
+        signal,
+      ),
     deleteInstance: (instanceId: string) =>
       apiRequest(
         {
           method: 'DELETE',
           url: `/api/plugins/instances/${instanceId}`,
+          headers: { Prefer: 'return=representation' },
         },
-        z.undefined(),
+        pluginInstanceDeleteResponseSchema.or(z.undefined()),
       ),
     uninstallType: (pluginTypeId: string) =>
       apiRequest(

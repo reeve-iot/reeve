@@ -123,6 +123,8 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IPluginInstanceLifecycleWriter, PluginInstanceLifecycleWriter>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.PooledPluginFlows>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Flows.IPluginFlows, Reeve.Infrastructure.Plugins.Flows.PluginFlows>();
+        services.AddSingleton<IInstanceRemovalNotifier>(sp => new InstanceRemovalNotifier(
+            sp.GetRequiredService<IPluginInstanceManager>(), TimeProvider.System, sp.GetRequiredService<ILogger<InstanceRemovalNotifier>>()));
         services.AddScoped<PluginManagementService>();
         services.AddScoped<IPluginManagementService>(sp => sp.GetRequiredService<PluginManagementService>());
         services.AddScoped<IActivePluginUpdates, ActivePluginUpdates>();

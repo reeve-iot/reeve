@@ -1001,6 +1001,9 @@ export function createDefaultHandlers() {
     ),
     http.get('/api/plugins/operations', () => HttpResponse.json([])),
 
+    http.get('/api/plugins/instances/:instanceId/removal-notice', () =>
+      HttpResponse.json({ notice: null, pluginNotRunning: false }),
+    ),
     http.get('/api/plugins/instances/:instanceId', ({ params }) =>
       HttpResponse.json({
         id: String(params.instanceId),

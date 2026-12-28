@@ -69,8 +69,10 @@ function renderDeletingCard(
         </Box>
         <Alert severity={instance.deletionCause ? 'warning' : 'info'}>
           {instance.deletionCause
-            ? `The last delete attempt failed: ${instance.deletionCause} The instance is disabled. Finish the delete before using it again.`
-            : 'Deleting… The instance is disabled. If this does not finish, retry the delete.'}
+            ? `The last delete attempt failed: ${instance.deletionCause} Finish the delete before using it again.`
+            : instance.isEnabled
+              ? 'Deleting… The plugin is undoing what it set up outside Reeve. If this does not finish within a minute, retry the delete.'
+              : 'Deleting… The instance is disabled. If this does not finish, retry the delete.'}
         </Alert>
         <Box>
           <Button

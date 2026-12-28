@@ -6,6 +6,12 @@ public static class RemovalTargets
     public const string Removed = "plugin.source.removed";
 }
 
+public static class InstanceRemovalTargets
+{
+    public const string Describe = "plugin.instance.describe-removal";
+    public const string Removing = "plugin.instance.removing";
+}
+
 public sealed record RemovalDescribeRequest(Guid InstanceId, string SourceId);
 
 public sealed record RemovalNotice(string? Text);

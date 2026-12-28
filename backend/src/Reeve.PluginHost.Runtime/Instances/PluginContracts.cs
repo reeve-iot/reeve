@@ -24,6 +24,7 @@ internal static class PluginContracts
         [typeof(IDeviceOnboardingProvider)] = InstanceContracts.Onboarding,
         [typeof(IHttpEndpointPlugin)] = InstanceContracts.HttpEndpoint,
         [typeof(IDeviceSourceRemovalHandler)] = InstanceContracts.SourceRemoval,
+        [typeof(IInstanceRemovalHandler)] = InstanceContracts.InstanceRemoval,
         [typeof(ICameraWebRtcSource)] = InstanceContracts.CameraWebRtc,
         [typeof(ICameraMediaSource)] = InstanceContracts.CameraMedia,
         [typeof(ICameraPlaneIngestSource)] = InstanceContracts.CameraPlaneIngest,
@@ -60,6 +61,7 @@ internal static class PluginContracts
         Add(plugin is IDeviceOnboardingProvider, InstanceContracts.Onboarding);
         Add(plugin is IHttpEndpointPlugin, InstanceContracts.HttpEndpoint);
         Add(plugin is IDeviceSourceRemovalHandler, InstanceContracts.SourceRemoval);
+        Add(plugin is IInstanceRemovalHandler, InstanceContracts.InstanceRemoval);
         Add(plugin is ICameraWebRtcSource, InstanceContracts.CameraWebRtc);
         Add(plugin is ICameraMediaSource, InstanceContracts.CameraMedia);
         Add(plugin is ICameraPlaneIngestSource, InstanceContracts.CameraPlaneIngest);

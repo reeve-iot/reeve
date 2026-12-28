@@ -1972,7 +1972,8 @@ state](#who-drives-the-supervisor) over.
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never
 casts it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`,
 `IPluginViewProvider`, `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`,
-`IDeviceSourceRemovalHandler`, `IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`,
+`IDeviceSourceRemovalHandler`, `IInstanceRemovalHandler`, `IDiscoveryProvider`, `IDeviceOnboardingProvider`,
+`IHttpEndpointPlugin`,
 `ICameraWebRtcSource`, `ICameraMediaSource`, `ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`,
 `IAdapterDataFrameIngestor` and `IPluginDrainable` from the contract names `plugin.create` reported, and answers null
 for every other interface. The alert subscribers of a pooled type do not load in the backend: they are registered as
@@ -2020,6 +2021,8 @@ members call the pool with the instance's owner:
 | `plugin.diagnostics.view` | the instance | the view descriptor, or none | `Over` of the collect timeout |
 | `plugin.source.describe-removal` | the instance id, the source id | the notice text, or none | `Over` of the describe bound |
 | `plugin.source.removed` | the instance id, removed and remaining ids, the actor | nothing | `Over` of the delivery bound |
+| `plugin.instance.describe-removal` | the instance | the notice text, or none | `Over` of the describe bound |
+| `plugin.instance.removing` | the instance | nothing | `Over` of `InstanceRemovalNotifier.DeliveryBound` (15 s) |
 
 `Over` is `PooledDeadlines.Over`: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack`, so the
 bound of the caller answers first. The collect timeout is `Plugins:Diagnostics:CollectTimeoutSeconds` (3 s by default),
@@ -2039,6 +2042,34 @@ at the describe bound, and trim and cut its answer to 500 characters. Its synchr
 `DescribeSourceRemoval` answers null. After a pool loss every one of these proxies fails with the pool-not-running
 failure without a call: a view is dropped (a 404), the diagnostics give the error marker of a throwing collector, a
 removal has no notice text and its delivery is logged as failed and never retried.
+
+### An instance is told before it is deleted
+
+A plugin that registered something outside Reeve implements `IInstanceRemovalHandler`. `DeleteInstanceAsync` calls
+`OnInstanceRemovingAsync` on the running instance while its row is still enabled, because the host refuses settings,
+secrets and network access to an instance whose row is disabled. The steps are:
+
+1. The row gets `DeletingSinceUtc` and stays enabled. In the same transaction the delete is refused if a utility meter
+   reads from the instance's devices, so a refused delete tells no plugin.
+2. The handler runs for up to 15 s. The request waits for it, and leaving the request does not cancel it.
+3. The outcome is audited as `plugin.removal_notice` with `Released`, `Failed`, `TimedOut` or `NotRunning`. The delete
+   goes on whatever the outcome.
+4. The row is disabled, and the instance is stopped, disposed and torn down.
+
+Between steps 1 and 4 the backend does not bring the instance back; only the supervisor may start it again, with its old
+build, when the pool process that ran it is lost. An edit, an enable, a disable and a reload answer 409, and the pool's
+[desired set](#who-drives-the-supervisor) names the instance as not ready, so a new build, a changed permission or an
+update leaves the running copy as it is. A second delete answers 409 for 30 s after step 1, unless the first one failed
+and recorded its cause. After that the first one counts as abandoned, for example because its replica stopped, and the
+second one starts over at step 1 and tells the plugin again.
+
+An instance that is disabled or has no running copy is not told. Repeating a delete that got past step 4 does not tell
+it again. A caller that sends `Prefer: return=representation` gets the outcome as `release`, and the plugin page keeps a
+warning after `failed` and `timed-out`.
+
+`GET /api/plugins/instances/{id}/removal-notice` gives the delete dialog the plugin's sentence from
+`DescribeInstanceRemoval`, bounded to 2 s, or says that the plugin does not run and cannot be told. A plugin that runs
+as a native process has no counterpart.
 
 ### A pooled instance's discovery, onboarding and HTTP endpoint
 
@@ -3824,6 +3855,7 @@ happens to it depends on what the grain's replica has loaded of the type:
 |---|---|
 | Loaded, from the artifact that is installed | Is listed with its build: the digest, the file list digest and the entry path of the type's files, the instance's configuration revision and the fingerprint of the type's grants. A change of any of them is another build and reloads the instance |
 | Not loaded yet, or loaded in another version or from another artifact than the installed one, as during an upgrade | Is not ready: it is named beside the listed instances, and the supervisor leaves it as it is, with its old build. The grain logs "The plugin instance ... is left as it is in the pool ...", with the reason, at Information, once per change of the set. The other instances of the pool follow their changes meanwhile |
+| Any, while the instance [is being deleted](#an-instance-is-told-before-it-is-deleted) | Is not ready, whatever the replica loaded |
 | Loaded, and its files cannot be opened, as while the object storage does not answer | Is not ready: one that runs keeps running, and one that does not stands faulted with the cause until an apply opens the files |
 | Refused: it holds a registration refusal with a refusal code (`NativePluginRefusals`) for the installed version, or registers the type without running it in a pool | Leaves the set, so it stops, and stands faulted with the text of the refusal |
 | Any the pool neither was sent nor reports as living, while another pool with a live silo does not answer | Is not ready, because that pool [may hold a copy](#a-type-moved-to-another-pool-waits-for-the-copy-it-left) |

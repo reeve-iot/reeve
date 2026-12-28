@@ -9,7 +9,7 @@ internal static class PoolDesiredRows
     public static async Task<DesiredInputs> ReadAsync(ReeveDbContext db, CancellationToken cancellationToken)
     {
         var instances = await db.PluginInstances.AsNoTracking()
-            .Select(instance => new { instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision })
+            .Select(instance => new { instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision, instance.DeletingSinceUtc })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var assignments = await db.PluginPoolAssignments.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -18,7 +18,10 @@ internal static class PoolDesiredRows
             PluginInstanceState.Build(instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision)), null),
             PluginPoolAssignmentState.Build(assignments, null),
             PluginTypeState.Build(installations),
-            PluginGrantState.Build(grants, null));
+            PluginGrantState.Build(grants, null))
+        {
+            Deleting = instances.Where(row => row.DeletingSinceUtc is not null).Select(row => row.Id).ToHashSet(),
+        };
     }
 
     public static async Task<IReadOnlyList<string>> PoolIdsAsync(ReeveDbContext db, CancellationToken cancellationToken) =>

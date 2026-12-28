@@ -38,7 +38,7 @@ public sealed class PluginDeleteDuringUpdateConflictTests
             pluginViewService: null!,
             diagnosticsViewOptions: Options.Create(new PluginDiagnosticsViewOptions())));
 
-        await AssertConflictNamingTheUpdateAsync(() => controller.DeleteInstance(TargetId, CancellationToken.None));
+        await AssertConflictNamingTheUpdateAsync(() => controller.DeleteInstance(TargetId, null, CancellationToken.None));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class PluginDeleteDuringUpdateConflictTests
             pluginViewService: null!,
             diagnosticsViewOptions: Options.Create(new PluginDiagnosticsViewOptions())));
 
-        var (status, problem) = await AnswerAsync(() => controller.DeleteInstance(TargetId, CancellationToken.None));
+        var (status, problem) = await AnswerAsync(() => controller.DeleteInstance(TargetId, null, CancellationToken.None));
 
         status.Should().Be(StatusCodes.Status409Conflict);
         problem.Extensions.Should().ContainKey("reason").WhoseValue.Should().Be(PluginInstanceFeedsUtilityMetersException.Reason);

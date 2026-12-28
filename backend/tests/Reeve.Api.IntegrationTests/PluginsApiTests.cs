@@ -68,6 +68,7 @@ public sealed class PluginsApiTests
     [Theory]
     [InlineData("GET", "/api/plugins/instances/{0}")]
     [InlineData("DELETE", "/api/plugins/instances/{0}")]
+    [InlineData("GET", "/api/plugins/instances/{0}/removal-notice")]
     [InlineData("GET", "/api/plugins/instances/{0}/diagnostics")]
     [InlineData("GET", "/api/plugins/instances/{0}/diagnostics-view")]
     [InlineData("GET", "/api/plugins/instances/{0}/reload-preview")]
@@ -85,6 +86,17 @@ public sealed class PluginsApiTests
         var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task The_removal_notice_of_an_instance_answers_403_without_integrations_manage_permission()
+    {
+        var instance = await factory.CreatePluginInstanceAsync("zigbee2mqtt", "My Zigbee Bridge");
+        TestAuthHandler.UserId = await factory.CreateUserAsync("plugins-member-removal-notice", SeedIds.HouseholdMemberRoleId);
+
+        var response = await client.GetAsync($"/api/plugins/instances/{instance}/removal-notice");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
