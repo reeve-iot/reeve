@@ -50,21 +50,30 @@ accepts `integrations.read`, so a role with `integrations.manage` alone loses no
 by default. One authorization policy and one service-level check decide it.
 
 Every write stays on `integrations.manage`, and so does a read that starts work, reaches outside or shows more
-than a viewer needs: workload logs, session diagnostics and artifacts, plugin diagnostics, plugins' own HTTP
-routes, repository credentials, discovery, update, reload and removal previews, configuration and action flows,
-and the Matter bridge identity.
+than a viewer needs: workload logs, session diagnostics and artifacts, plugin views and diagnostics, plugins' own
+HTTP routes, repository credentials, discovery, update, reload and removal previews, configuration and action
+flows, and the Matter bridge identity. A viewer's plugin instances carry no views, actions or navigation entries.
 
-Inside an allowed response a viewer who does not hold `integrations.manage` gets no value rather than a stand-in:
+Text written by a plugin, a workload, a provider or an exception can name hosts, settings and secret references, so
+a viewer who does not hold `integrations.manage` reads none of it: they get states, cause codes, timestamps and
+counts. Where the presence of a text is itself the state, such as a failed sync, the viewer gets the fixed text
+`(details withheld)`.
 
-| Response | Left out |
+| Response | Left out or withheld |
 |---|---|
-| Plugin instance | Configuration values, hosts taken from the configuration, the reason a secret is awaited |
-| Workload instance | Resolved parameters; update evidence |
-| Workload orchestrator settings | Provider entries and selection (`workloads.approve` holders get them) |
-| Matter bridge status | Pairing code and QR payload |
+| Plugin instance | Configuration values, hosts taken from the configuration, health messages, the reason a secret is awaited, actions, views; the reasons of a refused package, a required host upgrade and a failed deletion are withheld |
+| Plugin pool details | Instance health and fault messages |
+| Plugin operation | The failure reason is withheld |
+| System status | Plugin fault, health and secret-wait messages, workload and volume messages, handshake failure details |
+| Workload instance | Resolved parameters, state, status, event, degradation and volume messages, the observed image |
+| Workload update | Step and stage messages and the evidence; errors and the reason of the point of no return are withheld |
+| Workload orchestrator and gateway status | Provider entries and selection (`workloads.approve` holders get them), handshake failure details |
+| Repository and publisher index | The last sync error is withheld |
+| Matter bridge status | Pairing code and QR payload, the health message, pre-flight details, the labels of paired controllers |
+| `WorkloadStatusChanged` | The state message, for every receiver |
 
-The Matter bridge's device and scene lists hold only what the caller may access. Plugin views and free-text health
-and state messages are written by plugins and providers and are shown as they are.
+Names that people chose, such as instance, pool, device and scene names, and what a manifest declares are shown.
+The Matter bridge's device and scene lists hold only what the caller may access.
 
 ## Boot-time seeding and default grants
 
