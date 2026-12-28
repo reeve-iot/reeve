@@ -114,6 +114,22 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
         drain.Calls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task The_work_after_the_silo_runs_when_it_has_left_the_cluster_and_a_failing_one_does_not_fail_the_stop()
+    {
+        var afterwards = new WorkAfterTheSilo(cluster);
+        using var host = ProductionHost(services =>
+        {
+            services.AddSingleton<IAfterSiloStop>(new FailingWorkAfterTheSilo());
+            services.AddSingleton<IAfterSiloStop>(afterwards);
+        });
+        await host.StartAsync();
+
+        await host.StopAsync();
+
+        afterwards.ActiveSilosWhenRun.Should().BeEmpty();
+    }
+
     private IHost ProductionHost(Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
@@ -196,6 +212,19 @@ public sealed class BackendSiloHostOrderTests : IAsyncLifetime
             reached.TrySetResult();
             return released.Task;
         }
+    }
+
+    private sealed class WorkAfterTheSilo(BackendTestCluster cluster) : IAfterSiloStop
+    {
+        public IReadOnlyList<string>? ActiveSilosWhenRun { get; private set; }
+
+        public async Task AfterSiloStopAsync(CancellationToken cancellationToken) =>
+            ActiveSilosWhenRun = await cluster.ActiveSiloNamesAsync();
+    }
+
+    private sealed class FailingWorkAfterTheSilo : IAfterSiloStop
+    {
+        public Task AfterSiloStopAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("the work cannot run");
     }
 
     private sealed class FailingService : IHostedService
