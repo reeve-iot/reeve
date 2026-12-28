@@ -378,7 +378,8 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         await using (var scope = provider.CreateAsyncScope())
         {
             var outage = new PluginInstanceOutage(
-                scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), clock, notifier,
+                scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
+                scope.ServiceProvider.GetRequiredService<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(), clock, notifier,
                 scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>(),
                 scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>(),
                 Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.AutomationFreshnessOptions()),

@@ -13,6 +13,10 @@ Changed:
 
 Fixed:
 
+- **Deleting several plugin instances at once no longer fails with a conflict.** A delete could collide in the database
+  with recording the instance's devices as offline or with a health report of a shared device, answer 409 and leave the
+  instance to be deleted again. Merging, detaching and regrouping devices had the same collision.
+- **An instance shows why its workload is still deploying.** The reason was only visible once the workload had failed.
 - **A workload frame for a plugin instance that is not running is logged as a warning again**, not as an error.
 - **A dial rotation is not a button press.** The Matter bridge does not forward one, and a remote does not show it as its
   last press.

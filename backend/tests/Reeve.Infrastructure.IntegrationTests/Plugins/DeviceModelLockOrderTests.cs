@@ -30,6 +30,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Testing;
+using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -122,6 +123,176 @@ public sealed class DeviceModelLockOrderTests
         errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
         await using var check = Context(seed);
         (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "a-3" });
+    }
+
+    [Fact]
+    public async Task The_outage_record_of_an_instance_being_deleted_does_not_deadlock_with_the_delete()
+    {
+        var seed = await SeedAsync(nameof(The_outage_record_of_an_instance_being_deleted_does_not_deadlock_with_the_delete), described: true);
+        await using (var setup = Context(seed))
+        {
+            (await setup.PluginInstances.SingleAsync(instance => instance.Id == seed.InstanceA)).SetEnabled(false, Now);
+            await setup.SaveChangesAsync();
+        }
+
+        var parkAtDevices = new ParkOnCommand(text => text.Contains("UPDATE core.logical_devices"));
+        await using var recorderDb = Context(seed, parkAtDevices);
+        await using var deleteDb = Context(seed);
+
+        var record = Attempt(() => Outage(recorderDb).RecordIfDisabledAsync(seed.InstanceA, CancellationToken.None));
+        await parkAtDevices.Parked.WaitAsync(Bound);
+        var delete = Attempt(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceA, CancellationToken.None));
+        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        parkAtDevices.Release();
+
+        var errors = await Task.WhenAll(record, delete);
+        errors.Where(IsDeadlock).Select(error => error!.ToString()).Should().BeEmpty();
+        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
+        await using var check = Context(seed);
+        (await check.PluginInstances.AsNoTracking().AnyAsync(instance => instance.Id == seed.InstanceA)).Should().BeFalse();
+        (await SourcesOfAsync(check, seed.DeviceD)).Should().Equal("b-1");
+    }
+
+    [Fact]
+    public async Task A_health_write_does_not_deadlock_with_a_delete_that_renumbers_that_sources_priority()
+    {
+        var seed = await SeedAsync(nameof(A_health_write_does_not_deadlock_with_a_delete_that_renumbers_that_sources_priority), described: true);
+        var parkAtSave = new ParkOnCommand(text => text.Contains("DELETE FROM core.device_sources"));
+        await using var deleteDb = Context(seed, parkAtSave);
+        await using var healthDb = Context(seed);
+
+        var delete = Attempt(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceB, CancellationToken.None));
+        await parkAtSave.Parked.WaitAsync(Bound);
+        var write = Attempt(() => Health(healthDb).RecordSourceHealthAsync(seed.DeviceD, seed.S3, ContractSourceHealth.Offline, Now.AddMinutes(1)));
+        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        parkAtSave.Release();
+
+        var errors = await Task.WhenAll(delete, write);
+        errors.Where(IsDeadlock).Select(error => error!.ToString()).Should().BeEmpty();
+        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
+        await using var check = Context(seed);
+        var written = await check.DeviceSources.AsNoTracking().SingleAsync(source => source.Id == seed.S3);
+        written.Priority.Should().Be(1);
+        written.Health.Should().Be(Reeve.Domain.Entities.SourceHealth.Offline);
+    }
+
+    [Fact]
+    public async Task A_health_write_does_not_deadlock_with_a_re_home_that_renumbers_that_sources_priority()
+    {
+        var seed = await SeedAsync(nameof(A_health_write_does_not_deadlock_with_a_re_home_that_renumbers_that_sources_priority), described: true);
+        var parkAtSave = new ParkOnCommand(text => text.Contains("INSERT INTO core.device_model_events"));
+        await using var gateDb = Context(seed, parkAtSave);
+        await using var healthDb = Context(seed);
+
+        var rehome = Attempt(() => Gate(gateDb).Gate.ApplyAsync(seed.S2, ModelChangeOrigin.CapabilitiesChanged,
+            Descriptor with { DeviceType = DeviceType.Switch }, CancellationToken.None));
+        await parkAtSave.Parked.WaitAsync(Bound);
+        var write = Attempt(() => Health(healthDb).RecordSourceHealthAsync(seed.DeviceD, seed.S3, ContractSourceHealth.Offline, Now.AddMinutes(1)));
+        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        parkAtSave.Release();
+
+        var errors = await Task.WhenAll(rehome, write);
+        errors.Where(IsDeadlock).Select(error => error!.ToString()).Should().BeEmpty();
+        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
+        await using var check = Context(seed);
+        (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "b-1", "a-3" });
+        (await check.DeviceSources.AsNoTracking().SingleAsync(source => source.Id == seed.S3)).Health
+            .Should().Be(Reeve.Domain.Entities.SourceHealth.Offline);
+    }
+
+    [Fact]
+    public async Task A_health_write_does_not_deadlock_with_a_deferred_collapse_that_renumbers_that_sources_priority()
+    {
+        var seed = await SeedAsync(nameof(A_health_write_does_not_deadlock_with_a_deferred_collapse_that_renumbers_that_sources_priority),
+            described: true, otherPluginsSx: true);
+        var parkAtSave = new ParkOnCommand(text => text.Contains("INSERT INTO core.device_model_events"));
+        await using var gateDb = Context(seed, parkAtSave);
+        await using var healthDb = Context(seed);
+
+        var collapse = Attempt(() => Gate(gateDb).Gate.ApplyDeferredCollapseAsync(seed.Sx,
+            new CollapseRequest(seed.InstanceA, "a-x", [], ["a-2"]), CancellationToken.None));
+        await parkAtSave.Parked.WaitAsync(Bound);
+        var write = Attempt(() => Health(healthDb).RecordSourceHealthAsync(seed.DeviceD, seed.S3, ContractSourceHealth.Offline, Now.AddMinutes(1)));
+        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        parkAtSave.Release();
+
+        var errors = await Task.WhenAll(collapse, write);
+        errors.Where(IsDeadlock).Select(error => error!.ToString()).Should().BeEmpty();
+        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
+        await using var check = Context(seed);
+        (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "b-1", "a-3" });
+        (await check.DeviceSources.AsNoTracking().SingleAsync(source => source.Id == seed.S3)).Health
+            .Should().Be(Reeve.Domain.Entities.SourceHealth.Offline);
+    }
+
+    [Fact]
+    public async Task Recording_the_stop_of_an_enabled_instance_takes_no_gate_locks()
+    {
+        var seed = await SeedAsync(nameof(Recording_the_stop_of_an_enabled_instance_takes_no_gate_locks), described: true);
+        using var watch = new AdvisoryLockWatch();
+        await using var db = Context(seed);
+
+        await watch.RunAsync(() => Outage(db).RecordIfDisabledAsync(seed.InstanceA, CancellationToken.None));
+
+        watch.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_outage_record_that_waits_behind_the_delete_finds_nothing_and_reports_no_error()
+    {
+        var seed = await SeedAsync(nameof(An_outage_record_that_waits_behind_the_delete_finds_nothing_and_reports_no_error), described: true);
+        var parkAtSave = new ParkOnCommand(text => text.Contains("DELETE FROM core.device_sources"));
+        await using var deleteDb = Context(seed, parkAtSave);
+        await using var recorderDb = Context(seed);
+        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
+
+        var delete = Attempt(() => PluginManagement(deleteDb).DeleteInstanceAsync(userId, seed.InstanceA, CancellationToken.None));
+        await parkAtSave.Parked.WaitAsync(Bound);
+        var record = Attempt(() => Outage(recorderDb, notifier).RecordIfDisabledAsync(seed.InstanceA, CancellationToken.None));
+        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        parkAtSave.Release();
+
+        (await Task.WhenAll(delete, record)).Should().NotBeEmpty().And.OnlyContain(error => error == null);
+        notifier.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_outage_record_that_waits_behind_a_merge_notifies_the_device_that_now_owns_the_source()
+    {
+        var seed = await SeedAsync(nameof(An_outage_record_that_waits_behind_a_merge_notifies_the_device_that_now_owns_the_source),
+            described: true, deviceDSources: 1, otherPluginsSx: true);
+        var parkAtSave = new ParkOnCommand(text => text.Contains("DELETE FROM core.logical_devices"));
+        await using var mergeDb = Context(seed, parkAtSave);
+        await using var recorderDb = Context(seed);
+        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
+
+        var merge = Attempt(() => Logical(mergeDb).MergeAsync(seed.DeviceD, seed.DeviceX));
+        await parkAtSave.Parked.WaitAsync(Bound);
+        var record = Attempt(() => Outage(recorderDb, notifier).RecordAsync(seed.InstanceA, CancellationToken.None));
+        await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
+        parkAtSave.Release();
+
+        (await Task.WhenAll(merge, record)).Should().NotBeEmpty().And.OnlyContain(error => error == null);
+        await notifier.Received(1).NotifyLogicalDeviceChangedAsync(
+            Arg.Is<Reeve.Contracts.Devices.LogicalDeviceChangedEvent>(change => change.LogicalDeviceId == seed.DeviceD), Arg.Any<CancellationToken>());
+    }
+
+    private static PluginDeviceRuntimeService Health(ReeveDbContext db)
+    {
+        var clock = new TestClock(Now.AddMinutes(1));
+        return new PluginDeviceRuntimeService(db, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
+            Substitute.For<IDeviceRealtimeNotifier>(), NullLogger<PluginDeviceRuntimeService>.Instance,
+            IngestViewCaching.Standalone(clock), Options.Create(new AutomationFreshnessOptions()));
+    }
+
+    private static PluginInstanceOutage Outage(ReeveDbContext db, ILogicalDeviceRealtimeNotifier? notifier = null)
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var (gate, _) = Gate(db);
+        return new PluginInstanceOutage(db, gate, clock,
+            notifier ?? Substitute.For<ILogicalDeviceRealtimeNotifier>(), Substitute.For<IDeviceRealtimeNotifier>(),
+            IngestViewCaching.Standalone(clock), Options.Create(new AutomationFreshnessOptions()),
+            NullLogger<PluginInstanceOutage>.Instance);
     }
 
     [Fact]
