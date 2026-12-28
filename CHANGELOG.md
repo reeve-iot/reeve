@@ -7,17 +7,26 @@ checked against.
 
 ## [Unreleased]
 
+Changed:
+
+- **Reeve SDK 1.17.1.** The host provides SDK 1.17.1, so a plugin whose manifest requires it installs.
+
 Fixed:
 
+- **Deleting several plugin instances at once no longer fails with a conflict.** A delete could collide in the database
+  with recording the instance's devices as offline or with a health report of a shared device, answer 409 and leave the
+  instance to be deleted again. Merging, detaching and regrouping devices had the same collision.
+- **An instance shows why its workload is still deploying.** The reason was only visible once the workload had failed.
+- **A workload frame for a plugin instance that is not running is logged as a warning again**, not as an error.
+- **A dial rotation is not a button press.** The Matter bridge does not forward one, and a remote does not show it as its
+  last press.
 - **A replica that loses the database no longer disturbs the others.** After a replica joined or left, new plugin
   instances could fail to show as running on every replica until the cut-off one was back. The others now take it out of
   the cluster after about 30 seconds.
 - **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
   that filled half the screen and stayed in place, so the other controls fit under it.
-- **Deleting several plugin instances at once no longer fails with a conflict.** A delete could collide in the database
-  with recording the instance's devices as offline or with a health report of a shared device, answer 409 and leave the
-  instance to be deleted again. Merging, detaching and regrouping devices had the same collision.
-- **An instance shows why its workload is still deploying.** The reason was only visible once the workload had failed.
+- **Setting the home location no longer reports missed sun triggers.** Automations on sunrise or sunset were reported as
+  not run for a day on which the home had no location yet.
 
 ## [1.7.2] - 2026-12-27
 

@@ -74,6 +74,20 @@ public sealed class MatterBridgeRemotePublisherTests : IAsyncLifetime
         bus.Published.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_dial_rotation_is_not_published_as_a_press()
+    {
+        await events.PublishAsync(
+            Press(button: 2) with
+            {
+                EventType = DeviceEventTypeTokens.DialRotated,
+                Payload = new DeviceEventPayload(ButtonIndex: 2) { Steps = 1 },
+            },
+            CancellationToken.None);
+
+        bus.Published.Should().BeEmpty();
+    }
+
     public static TheoryData<AdapterSessionLocation> NotRemote() =>
         [new AdapterSessionLocation.Here(), new AdapterSessionLocation.Nowhere(), new AdapterSessionLocation.NotKnownYet()];
 

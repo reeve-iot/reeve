@@ -68,6 +68,8 @@ public sealed partial record DeviceTileState(
 
     private const string BoostWord = "Boost";
 
+    private const string LastUsedDialKey = "scenecontroller.lastUsedDial";
+
     private static readonly Dictionary<string, string> EvChargerStateWords = new(StringComparer.Ordinal)
     {
         ["not_plugged_in"] = "Not plugged in",
@@ -570,7 +572,8 @@ public sealed partial record DeviceTileState(
 
     private static List<CapabilityAvailability> RankedNumbers(TypedDeviceSummaryResponse s)
     {
-        var numbers = s.AvailabilityDescriptor?.Capabilities.Where(c => c.Kind == CapabilityKind.Number);
+        var numbers = s.AvailabilityDescriptor?.Capabilities
+            .Where(c => c.Kind == CapabilityKind.Number && c.Key != LastUsedDialKey);
         return numbers is null ? [] : SensorReadingPriority.Order(numbers).ToList();
     }
 

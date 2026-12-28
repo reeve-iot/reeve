@@ -74,7 +74,7 @@ public sealed class DeviceEventConfidenceRangeTests
         var payloadMembers = typeof(DeviceEventPayload)
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(p => p.Name)
-            .Where(n => n != "EqualityContract")
+            .Where(n => n != "EqualityContract" && n != nameof(DeviceEventPayload.Steps))
             .ToArray();
 
         var responseMembers = typeof(DeviceEventLogResponse)

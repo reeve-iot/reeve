@@ -128,8 +128,9 @@ the type of an existing endpoint after an override change and shows the new type
 - Scene activation is fire-and-forget: a momentary On that resets itself, with Off deliberately inert, because a scene
   cannot be un-run.
 - Button presses arrive on the device-event feed. Only an exposed, visible scene controller with a button index is
-  forwarded. Presses are queued in order and never coalesced. Presses are de-duplicated over a 10-second window, and a
-  press that waited more than 3 seconds in the forward queue is dropped.
+  forwarded. A dial rotation (`dial.rotated`) is not a press and is not forwarded. Presses are queued in order and never
+  coalesced. Presses are de-duplicated over a 10-second window, and a press that waited more than 3 seconds in the
+  forward queue is dropped.
 - The bridge retains at most 1,200 recent Matter event occurrences and trims back to 1,000 when full.
 - A disabled exported scene is closed but keeps its identity, listed in `retainedDeviceIds`, until it is enabled again.
   A scene deleted in Reeve or not exported, and a device that is un-exposed or no longer visible, is erased.

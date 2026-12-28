@@ -199,6 +199,26 @@ public sealed class AutomationClockTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sun_trigger_misses_nothing_while_the_home_has_no_location_and_runs_once_it_has_one()
+    {
+        var warsaw = home.Current!;
+        home.Install(warsaw with { Latitude = null, Longitude = null });
+        stored.Add("Sun", """{"event":"Sunset"}""", mark: null);
+
+        await TickAsync();
+        home.Install(warsaw);
+        await TickAsync();
+
+        fires.Fired.Should().BeEmpty();
+        OpenAlerts(ClockAlerts.MissedKind).Should().BeEmpty();
+
+        await TickUntilAsync(Seven.AddDays(1));
+
+        fires.Fired.Should().ContainSingle();
+        OpenAlerts(ClockAlerts.MissedKind).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task An_unknown_time_zone_is_read_as_utc()
     {
         home.Install(UtcHome() with { TimeZoneId = "Nowhere/Land" });
@@ -246,6 +266,15 @@ public sealed class AutomationClockTests : IDisposable
         var tick = await clock.TickAsync(lastRead, TestContext.Current.CancellationToken);
         lastRead = tick.Triggers;
         return tick;
+    }
+
+    private async Task TickUntilAsync(DateTimeOffset end)
+    {
+        while (time.GetUtcNow() < end)
+        {
+            var tick = await TickAsync();
+            time.Advance(tick.Pause);
+        }
     }
 
     private List<AlertRecord> OpenAlerts(string kind) =>

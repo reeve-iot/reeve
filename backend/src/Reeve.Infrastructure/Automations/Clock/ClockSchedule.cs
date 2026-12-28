@@ -10,6 +10,8 @@ internal abstract class ClockSchedule
 {
     public abstract DateTimeOffset? NextAfter(DateTimeOffset after, HomeClock home);
 
+    public virtual bool WaitsForLocation(HomeClock home) => false;
+
     public static bool IsScheduled(string triggerTypeId) =>
         triggerTypeId.Equals(BuiltInTriggerTypes.Cron, StringComparison.OrdinalIgnoreCase)
         || triggerTypeId.Equals(BuiltInTriggerTypes.Sun, StringComparison.OrdinalIgnoreCase);
@@ -38,6 +40,8 @@ internal abstract class ClockSchedule
 
     private sealed class SunSchedule(bool atSunset, int offsetMinutes) : ClockSchedule
     {
+        public override bool WaitsForLocation(HomeClock home) => home.Latitude is null || home.Longitude is null;
+
         public override DateTimeOffset? NextAfter(DateTimeOffset after, HomeClock home)
         {
             if (home.Latitude is not { } latitude || home.Longitude is not { } longitude)
