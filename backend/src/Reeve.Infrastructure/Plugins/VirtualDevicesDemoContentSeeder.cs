@@ -13,6 +13,7 @@ using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData.DemoContent;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
@@ -39,6 +40,8 @@ internal sealed partial class VirtualDevicesDemoContentSeeder(
     IDemoWorkloadPreflight workloadPreflight,
     Runtime.IPluginRuntimeState runtimeState,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
+    IWorkloadSessionTerminator sessionTerminator,
+    TimeProvider time,
     ILogger<VirtualDevicesDemoContentSeeder> logger) : IDemoContentSeeder
 {
     private const string VirtualDevicesPluginTypeId = VirtualDevicesRelease.PluginTypeId;
@@ -51,13 +54,15 @@ internal sealed partial class VirtualDevicesDemoContentSeeder(
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private static readonly TimeSpan SyncTimeout = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan SyncTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan SyncPollInterval = TimeSpan.FromMilliseconds(500);
 
     internal static readonly TimeSpan DefaultWorkloadHealthTimeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan WorkloadHealthPollInterval = TimeSpan.FromSeconds(2);
 
     internal TimeSpan WorkloadHealthTimeout { get; init; } = DefaultWorkloadHealthTimeout;
+
+    private const int NamedMissingDevices = 5;
 
     public async Task<DemoSeedResult> SeedAsync(DemoContentTarget target, CancellationToken cancellationToken)
     {
@@ -80,6 +85,12 @@ internal sealed partial class VirtualDevicesDemoContentSeeder(
             return DemoSeedResult.SimulatorUnavailable(simulatorFailure);
         }
 
+        var (catalogue, catalogueFailure) = await ReadCatalogueAsync(instance.Id, cancellationToken);
+        if (catalogueFailure is not null)
+        {
+            return DemoSeedResult.SimulatorUnavailable(catalogueFailure);
+        }
+
         var (plugin, pluginFailure) = await AcquirePluginAsync(instance, cancellationToken);
         if (pluginFailure is not null)
         {
@@ -98,15 +109,18 @@ internal sealed partial class VirtualDevicesDemoContentSeeder(
             }
         }
 
-        var deviceIds = await WaitForSyncedDevicesAsync(instance.Id, cancellationToken);
-        if (deviceIds.Count == 0)
+        var expected = catalogue.Select(d => d.SourceId).Distinct(StringComparer.Ordinal).ToList();
+        var deviceIds = await WaitForSyncedDevicesAsync(instance.Id, expected, cancellationToken);
+        var missing = expected.Where(id => !deviceIds.ContainsKey(id)).ToList();
+        if (missing.Count > 0)
         {
-            logger.LogWarning("No virtual devices synced into the database within {Timeout}s; skipping demo content.", SyncTimeout.TotalSeconds);
-            return DemoSeedResult.NoDevicesSynced();
+            var arrived = expected.Count - missing.Count;
+            var detail = DescribeMissingDevices(arrived, expected.Count, missing);
+            logger.LogWarning("Skipping demo content: {Reason}", detail);
+            return DemoSeedResult.DevicesMissing(arrived, detail);
         }
 
-        var rooms = await FetchSimulatorRoomsAsync(instance.Id, cancellationToken);
-        await contentBuilder.BuildAsync(target, deviceIds, rooms, cancellationToken);
+        await contentBuilder.BuildAsync(target, deviceIds, RoomsOf(catalogue), cancellationToken);
 
         return DemoSeedResult.Seeded(deviceIds.Count);
     }
@@ -387,60 +401,105 @@ internal sealed partial class VirtualDevicesDemoContentSeeder(
     {
         OperationCanceledException => $"The virtual-devices simulator at {endpoint} did not answer within {timeout.TotalSeconds:0} s. "
             + "Check that the backend can reach plugin workloads (a network policy may be dropping the traffic).",
+        JsonException => $"The virtual-devices simulator at {endpoint} answered with a device list which could not be read: {exception.Message}",
         HttpRequestException { StatusCode: { } status } => $"The virtual-devices simulator at {endpoint} answered {(int)status} {status}.",
         HttpRequestException { InnerException: SocketException socket } => $"The virtual-devices simulator at {endpoint} could not be reached: {socket.Message}",
         _ => $"The virtual-devices simulator at {endpoint} could not be reached: {exception.Message}",
     };
 
-    private async Task<IReadOnlyDictionary<string, Guid>> WaitForSyncedDevicesAsync(Guid instanceId, CancellationToken cancellationToken)
+    internal async Task<IReadOnlyDictionary<string, Guid>> WaitForSyncedDevicesAsync(
+        Guid instanceId, IReadOnlyCollection<string> expected, CancellationToken cancellationToken)
     {
-        var deadline = DateTimeOffset.UtcNow + SyncTimeout;
-        var previousCount = -1;
+        var deadline = time.GetUtcNow() + SyncTimeout;
+        var snapshotRequested = false;
         while (true)
         {
-            var devices = await dbContext.LogicalDevices
-                .AsNoTracking()
-                .Where(d => d.Sources.Any(s => s.PluginInstanceId == instanceId))
-                .Select(d => new { d.Id, ExternalId = d.Sources.First(s => s.PluginInstanceId == instanceId).ExternalId })
-                .ToListAsync(cancellationToken);
-
-            if (HasDeviceCountSettled(devices.Count, previousCount, DateTimeOffset.UtcNow >= deadline))
+            var devices = await ReadSyncedDevicesAsync(instanceId, cancellationToken);
+            if (expected.All(devices.ContainsKey) || time.GetUtcNow() >= deadline)
             {
-                return devices.ToDictionary(d => d.ExternalId, d => d.Id, StringComparer.Ordinal);
+                return devices;
             }
 
-            previousCount = devices.Count;
-            await Task.Delay(SyncPollInterval, cancellationToken);
+            if (!snapshotRequested)
+            {
+                await RequestFreshSnapshotAsync(instanceId, cancellationToken);
+                snapshotRequested = true;
+            }
+
+            await Task.Delay(SyncPollInterval, time, cancellationToken);
         }
     }
 
-    internal static bool HasDeviceCountSettled(int currentCount, int previousCount, bool deadlineReached) =>
-        (currentCount > 0 && currentCount == previousCount) || deadlineReached;
-
-    private async Task<IReadOnlyDictionary<string, string>> FetchSimulatorRoomsAsync(Guid instanceId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyDictionary<string, Guid>> ReadSyncedDevicesAsync(Guid instanceId, CancellationToken cancellationToken)
     {
+        var sources = await dbContext.LogicalDevices
+            .AsNoTracking()
+            .SelectMany(
+                d => d.Sources.Where(s => s.PluginInstanceId == instanceId),
+                (d, s) => new { d.Id, s.ExternalId })
+            .ToListAsync(cancellationToken);
+        return sources.ToDictionary(s => s.ExternalId, s => s.Id, StringComparer.Ordinal);
+    }
+
+    private async Task RequestFreshSnapshotAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        var workloadInstanceIds = await workloadsDbContext.WorkloadInstances
+            .AsNoTracking()
+            .Where(instance => instance.GroupInstanceId == instanceId)
+            .Select(instance => instance.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var workloadInstanceId in workloadInstanceIds)
+        {
+            try
+            {
+                await sessionTerminator.TerminateAsync(
+                    workloadInstanceId, "reeve: demo content needs a fresh device snapshot, reconnect", cancellationToken);
+            }
+            catch (Exception ex) when (IsNotCallerCancellation(ex, cancellationToken))
+            {
+                logger.LogInformation(ex, "Asking the virtual-devices simulator to resend its devices failed; waiting for what it sends on its own.");
+            }
+        }
+    }
+
+    internal static string DescribeMissingDevices(int arrived, int expected, IReadOnlyCollection<string> missing)
+    {
+        var named = string.Join(", ", missing.Order(StringComparer.Ordinal).Take(NamedMissingDevices));
+        var rest = missing.Count > NamedMissingDevices ? $" and {missing.Count - NamedMissingDevices} more" : string.Empty;
+        return $"Only {arrived} of {expected} virtual devices arrived within {SyncTimeout.TotalMinutes:0} minutes, "
+            + $"so no demo content was built. Missing: {named}{rest}. It can be started again.";
+    }
+
+    private async Task<(IReadOnlyCollection<SimulatorDevice> Devices, string? Failure)> ReadCatalogueAsync(
+        Guid instanceId, CancellationToken cancellationToken)
+    {
+        var baseUrl = await ResolveBaseUrlAsync(instanceId, cancellationToken);
+        if (baseUrl is null)
+        {
+            return ([], "The virtual-devices simulator has no address: the plugin instance has no simulator workload.");
+        }
+
+        var endpoint = Endpoint(baseUrl, "api/devices");
         try
         {
-            var baseUrl = await ResolveBaseUrlAsync(instanceId, cancellationToken);
-            if (baseUrl is null)
-            {
-                logger.LogWarning("Could not resolve a virtual-devices simulator base URL for instance {InstanceId} to fetch room metadata; devices stay unassigned.", instanceId);
-                return new Dictionary<string, string>(StringComparer.Ordinal);
-            }
-
-            var devices = await CreateClient().GetFromJsonAsync<IReadOnlyCollection<SimulatorDevice>>(Endpoint(baseUrl, "api/devices"), JsonOptions, cancellationToken)
-                ?? [];
-            return devices
-                .Where(d => !string.IsNullOrWhiteSpace(d.SourceId) && !string.IsNullOrWhiteSpace(d.Room))
-                .GroupBy(d => d.SourceId, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First().Room!, StringComparer.Ordinal);
+            var devices = await CreateClient().GetFromJsonAsync<IReadOnlyCollection<SimulatorDevice>>(endpoint, JsonOptions, cancellationToken) ?? [];
+            var named = devices.Where(d => !string.IsNullOrWhiteSpace(d.SourceId)).ToList();
+            return named.Count > 0
+                ? (named, null)
+                : ([], $"The virtual-devices simulator at {endpoint} lists no devices.");
         }
         catch (Exception ex) when (IsNotCallerCancellation(ex, cancellationToken))
         {
-            logger.LogWarning(ex, "Could not fetch room metadata from the virtual-devices simulator.");
-            return new Dictionary<string, string>(StringComparer.Ordinal);
+            logger.LogWarning(ex, "Could not read the device list of the virtual-devices simulator at {Endpoint}.", endpoint);
+            return ([], DescribeSimulatorFailure(ex, endpoint, SimulatorCallTimeout));
         }
     }
+
+    private static Dictionary<string, string> RoomsOf(IReadOnlyCollection<SimulatorDevice> catalogue) =>
+        catalogue
+            .Where(d => !string.IsNullOrWhiteSpace(d.Room))
+            .GroupBy(d => d.SourceId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Room!, StringComparer.Ordinal);
 
     private HttpClient CreateClient()
     {

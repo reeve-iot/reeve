@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Persistence.SeedData.DemoContent;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Testing;
@@ -562,18 +563,6 @@ public sealed class VirtualDevicesFirstRunInstallTests
         return indexes;
     }
 
-    [Theory]
-    [InlineData(0, -1, false, false)]
-    [InlineData(3, -1, false, false)]
-    [InlineData(7, 3, false, false)]
-    [InlineData(3, 3, false, true)]
-    [InlineData(0, 0, false, false)]
-    [InlineData(2, 5, true, true)]
-    public void HasDeviceCountSettled_stops_only_on_a_stable_nonzero_count_or_the_deadline(int current, int previous, bool deadline, bool expected)
-    {
-        VirtualDevicesDemoContentSeeder.HasDeviceCountSettled(current, previous, deadline).Should().Be(expected);
-    }
-
     private static (VirtualDevicesDemoContentSeeder Seeder, Guid InstanceId, (string SourceId, string Type, string Room)[] Catalog) ArrangeReachableSeeder(
         ReeveDbContext dbContext, IInputPlugin? plugin,
         IPluginInstanceManager? pluginManager = null,
@@ -662,6 +651,8 @@ public sealed class VirtualDevicesFirstRunInstallTests
             preflight ?? PassingPreflight(),
             runtimeState ?? EmptyRuntimeState(),
             Reeve.Application.Versioning.HostRuntimeVersion.Current,
+            Substitute.For<IWorkloadSessionTerminator>(),
+            TimeProvider.System,
             NullLogger<VirtualDevicesDemoContentSeeder>.Instance)
         {
             SimulatorCallTimeout = simulatorCallTimeout ?? VirtualDevicesDemoContentSeeder.DefaultSimulatorCallTimeout,

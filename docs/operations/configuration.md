@@ -675,7 +675,10 @@ lease](../architecture/plugins.md#a-pooled-plugins-connection-lease-is-answered-
 First-run onboarding can install the virtual-devices plugin and seed demo content. The seeder runs as the built-in
 administrator, installs the latest non-yanked release, and runs the provider's workload preflight first, so a
 workload that cannot come up (a missing StorageClass whose volume would never bind, for example) is refused with a
-reason instead of being left Pending. The run goes on after the request that started it. The stop of its replica
+reason instead of being left Pending. Content is built only when every device the simulator lists is in Reeve. For a
+missing one, the run reconnects the simulator's session so that it sends its devices again, which also brings back a
+device removed in Reeve. A run which still misses one after 5 minutes builds nothing, names what is missing and can be
+started again. The run goes on after the request that started it. The stop of its replica
 fails it, and a new run reuses what the last one left. A simulator call is bounded, so a network policy that drops traffic
 fails the step instead of holding it, and a failure returns a reason and never crashes start-up.
 
