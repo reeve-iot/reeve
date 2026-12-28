@@ -31,15 +31,16 @@ Assistant](coming-from-home-assistant.md).
 
 ## Which devices work?
 
-Zigbee through Zigbee2MQTT, Z-Wave, Matter, Bluetooth, ESPHome, HomeKit accessories, cameras with ONVIF or an RTSP
-stream, and brands such as Philips Hue, Shelly, Sonoff, TP-Link, WLED, WiZ, Sonos, Samsung, FRITZ!Box and LG. Devices
-that announce themselves over MQTT, as Tasmota does, work too. See [which plugins there
+Zigbee through Zigbee2MQTT, Z-Wave, Matter, Bluetooth, ESPHome, HomeKit accessories on Wi-Fi or Ethernet, cameras
+with ONVIF or an RTSP stream, and brands such as Philips Hue, Shelly, Sonoff, TP-Link, WLED, WiZ, Sonos, Samsung,
+FRITZ!Box and LG. Devices that announce themselves over MQTT, as Tasmota does, work too. See [which plugins there
 are](plugins.md#which-plugins-there-are).
 
 ## Can I use Z-Wave devices?
 
-Yes, with the **Z-Wave** plugin and a Z-Wave stick on the machine that runs Reeve. If another program already runs your
-Z-Wave network, its devices can join over MQTT instead. See [bring devices over
+Yes, with the **Z-Wave (zwave-js)** plugin and a Z-Wave USB stick on the machine that runs Reeve. The plugin controls
+switches, door locks and thermostats, and reads sensors and meters. If another program already runs your Z-Wave network,
+its devices can join over MQTT instead. See [bring devices over
 MQTT](coming-from-home-assistant.md#bring-devices-over-mqtt).
 
 ## How many devices can it handle?

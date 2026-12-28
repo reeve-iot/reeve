@@ -14,14 +14,14 @@ Reeve, and what the things you know are called here.
   Synology.** Each has a plugin of its own that talks to the device over your home network.
 - **TVs, speakers and receivers.** Android TV, Apple TV, LG, Samsung, Google Cast, Sonos, and Denon and Marantz have
   plugins too.
-- **HomeKit accessories.** Install the **HomeKit Device** plugin, and remove the accessory from its other controller
-  first, because it accepts one pairing.
+- **HomeKit accessories on Wi-Fi or Ethernet.** Install the **HomeKit Device** plugin, and remove the accessory from its
+  other controller first, because it accepts one pairing. You need its setup code.
 - **Appliances and vacuums.** **Home Connect**, **LG ThinQ** and **Roborock** use the account you already have with the
   maker.
 - **Tasmota and others** that announce themselves over MQTT. Install the **Home Assistant MQTT Discovery** plugin.
 - **Cameras and Frigate.** Add each camera with the **ONVIF Camera** or the **RTSP Camera** plugin. Reolink and UniFi
   Protect have plugins of their own. If you run Frigate, the **Frigate detections** plugin brings what it recognises to
-  that camera. [Cameras](cameras.md) shows how.
+  that camera. [Cameras](cameras.md) shows the steps for RTSP and Frigate.
 - **Midea air conditioners and a UPS on a NUT server.** Install the **Midea Air Conditioner** or the **NUT UPS** plugin.
   Both talk to the device over your home network.
 - **Matter.** Install the **Matter** plugin, then [add the devices with the Android

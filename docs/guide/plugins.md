@@ -41,9 +41,10 @@ You need a pool before you can install anything. The [first steps](first-steps.m
 | Messages to you | ntfy, Discord Webhook, Notifications (webhook and email) |
 
 The lamps, switches, meters, TVs and cameras in this list are reached directly over your home network, without the
-maker's cloud. Home Connect and LG ThinQ work through the cloud of the maker, and Roborock needs a Roborock account. The
-**Marketplace** tab shows the current list, and a plugin's own page says which models it works with. A device without a
-plugin of its own can often join over MQTT: see how to [bring devices over
+maker's cloud. Home Connect and LG ThinQ work through the cloud of the maker. Roborock needs a Roborock account and its
+cloud, although most vacuums are controlled over the home network. The **Marketplace** tab shows the current list, and a
+plugin's own page says which models it works with. A device without a plugin of its own can often join over MQTT: see how
+to [bring devices over
 MQTT](coming-from-home-assistant.md#bring-devices-over-mqtt).
 
 ## Plugins that need Python
