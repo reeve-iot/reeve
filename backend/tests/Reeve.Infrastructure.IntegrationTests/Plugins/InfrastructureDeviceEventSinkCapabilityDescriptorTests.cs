@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.Building;
+using Reeve.Tests.Shared;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -877,7 +878,7 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
     }
 
     private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IDeviceRealtimeNotifier notifier)

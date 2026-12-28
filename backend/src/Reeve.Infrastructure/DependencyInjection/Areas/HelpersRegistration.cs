@@ -52,6 +52,7 @@ public static partial class ServiceCollectionExtensions
 
 
         services.AddSingleton<Reeve.Infrastructure.Helpers.HelperTypedTreeCache>();
+        services.AddSingleton<Reeve.Infrastructure.Helpers.HelperEvaluationContextBuilder>();
         services.AddSingleton<IHelperEvaluator, HelperEvaluator>();
         services.AddBackendSiloService<IHelperEvaluator>();
 

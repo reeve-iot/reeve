@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
@@ -35,7 +36,7 @@ public sealed class HelperEvaluatorResultTypeTests : IAsyncLifetime
             new FixedClock(Now),
             Options.Create(new HelpersOptions()),
             HelperTestGraphs.Empty(),
-            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluator>.Instance);
+            new HelperTypedTreeCache(), HelperContexts.Builder(_services.GetRequiredService<IServiceScopeFactory>(), new FixedClock(Now), HomeConfigs.Default), NullLogger<HelperEvaluator>.Instance);
         return ValueTask.CompletedTask;
     }
 

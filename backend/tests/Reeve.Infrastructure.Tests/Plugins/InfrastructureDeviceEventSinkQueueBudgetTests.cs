@@ -804,6 +804,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         var clock = Substitute.For<ISystemClock>();
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TelemetryLastValues>();
+        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(
             "Host=localhost;Database=unused;Username=unused;Password=unused"));
         var runtime = Substitute.For<IPluginDeviceRuntimeService>();

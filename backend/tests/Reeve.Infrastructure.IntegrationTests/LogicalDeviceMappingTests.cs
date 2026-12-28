@@ -4,6 +4,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -244,7 +245,7 @@ public sealed class LogicalDeviceMappingTests
             [pluginInstanceId] = ("esphome", "bt-esp"),
         };
 
-        var dto = device.ToDto(_now, new AutomationFreshnessOptions(), pluginsById);
+        var dto = device.ToDto(_now, new AutomationFreshnessOptions(), UnwrittenDeviceStates.None, pluginsById);
 
         var mappedSource = dto.Sources.Single();
         mappedSource.PluginInstanceId.Should().Be(pluginInstanceId);
@@ -258,7 +259,7 @@ public sealed class LogicalDeviceMappingTests
         var source = new DeviceSource(Guid.NewGuid(), "ext-1", "Light", "v1", _now);
         var device = new LogicalDevice(Guid.NewGuid(), "Light", "Bulb", null, source, _now);
 
-        var dto = device.ToDto(_now, new AutomationFreshnessOptions(), new Dictionary<Guid, (string, string)>());
+        var dto = device.ToDto(_now, new AutomationFreshnessOptions(), UnwrittenDeviceStates.None, new Dictionary<Guid, (string, string)>());
 
         var mappedSource = dto.Sources.Single();
         mappedSource.PluginTypeId.Should().BeNull();

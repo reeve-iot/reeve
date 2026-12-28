@@ -1,6 +1,7 @@
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Devices;
 
@@ -8,6 +9,7 @@ internal static class LogicalDeviceMapping
 {
     public static LogicalDeviceDto ToDto(this LogicalDevice aggregate, DateTimeOffset now,
         AutomationFreshnessOptions freshness,
+        UnwrittenDeviceStates unwritten,
         IReadOnlyDictionary<Guid, (string TypeId, string Name)>? pluginsById = null)
     {
         return new LogicalDeviceDto(
@@ -17,7 +19,7 @@ internal static class LogicalDeviceMapping
             aggregate.RoomId,
             (Reeve.Contracts.Devices.FailoverPolicy)aggregate.FailoverPolicy,
             aggregate.ActiveSourceId,
-            aggregate.Sources.OrderBy(s => s.Priority).Select(s => s.ToDto(now, freshness, aggregate.FreshnessTtlSecondsOverride, pluginsById)).ToList(),
+            aggregate.Sources.OrderBy(s => s.Priority).Select(s => s.ToDto(now, freshness, aggregate.Id, unwritten, aggregate.FreshnessTtlSecondsOverride, pluginsById)).ToList(),
             aggregate.UpdatedAtUtc
         )
         {
@@ -29,6 +31,8 @@ internal static class LogicalDeviceMapping
 
     public static DeviceSourceDto ToDto(this DeviceSource source, DateTimeOffset now,
         AutomationFreshnessOptions freshness,
+        Guid logicalDeviceId,
+        UnwrittenDeviceStates unwritten,
         int? freshnessTtlOverride,
         IReadOnlyDictionary<Guid, (string TypeId, string Name)>? pluginsById = null)
     {
@@ -40,6 +44,11 @@ internal static class LogicalDeviceMapping
         }
         var staleTtl = DeviceFreshnessLabel.ResolveTtl(source.DeviceType, freshness, freshnessTtlOverride);
         var lastHeardAtUtc = source.CurrentState?.LastSeenAtUtc ?? source.LastSeenAtUtc;
+        if (unwritten.TryGet(source.Id, logicalDeviceId, out var row) && row.CapturedAtUtc > lastHeardAtUtc)
+        {
+            lastHeardAtUtc = row.CapturedAtUtc;
+        }
+
         var presentedHealth = SourceHealthPresentation.Compute(source.Health, lastHeardAtUtc, now, staleTtl);
         return new DeviceSourceDto(
             source.Id,

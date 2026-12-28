@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Users;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Household;
 
@@ -94,7 +95,7 @@ public sealed class RoomNamesIgnoreCaseTests
     }
 
     private static HouseholdService CreateService(ReeveDbContext db) =>
-        new(db, Substitute.For<IAuthorizationService>(), new TestClock(Now), Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller());
+        new(db, Substitute.For<IAuthorizationService>(), new TestClock(Now), Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(db), TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates());
 
     private sealed class CLocaleDatabase : IAsyncDisposable
     {

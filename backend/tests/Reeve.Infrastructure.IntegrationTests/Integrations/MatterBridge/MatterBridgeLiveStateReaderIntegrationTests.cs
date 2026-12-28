@@ -7,6 +7,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Infrastructure.IntegrationTests.Integrations.MatterBridge;
@@ -50,7 +51,9 @@ public sealed class MatterBridgeLiveStateReaderIntegrationTests
             TestDbContextFactory.ConnectionStringForTestDatabase(database),
             TestDbContextFactory.ConnectionStringForTestDatabase($"matter_reader_replica_{Guid.NewGuid():N}"));
         await using var scope = provider.CreateAsyncScope();
-        var reader = new EfMatterBridgeLiveStateReader(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>());
+        var reader = new EfMatterBridgeLiveStateReader(
+            scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
+            new FakeLiveDeviceStates(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()));
 
         var probe = (await reader.ProbeAsync([deviceId], CancellationToken.None)).Should().ContainKey(deviceId).WhoseValue;
         probe.SourceId.Should().Be(activeSourceId);
@@ -86,7 +89,9 @@ public sealed class MatterBridgeLiveStateReaderIntegrationTests
             TestDbContextFactory.ConnectionStringForTestDatabase(database),
             TestDbContextFactory.ConnectionStringForTestDatabase($"matter_reader_replica_{Guid.NewGuid():N}"));
         await using var scope = provider.CreateAsyncScope();
-        var reader = new EfMatterBridgeLiveStateReader(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>());
+        var reader = new EfMatterBridgeLiveStateReader(
+            scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
+            new FakeLiveDeviceStates(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()));
 
         var probe = (await reader.ProbeAsync([deviceId], CancellationToken.None)).Should().ContainKey(deviceId).WhoseValue;
         probe.Online.Should().BeFalse();
@@ -120,7 +125,9 @@ public sealed class MatterBridgeLiveStateReaderIntegrationTests
             TestDbContextFactory.ConnectionStringForTestDatabase(primaryName),
             TestDbContextFactory.ConnectionStringForTestDatabase(replicaName));
         await using var scope = provider.CreateAsyncScope();
-        var reader = new EfMatterBridgeLiveStateReader(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>());
+        var reader = new EfMatterBridgeLiveStateReader(
+            scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
+            new FakeLiveDeviceStates(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()));
 
         (await reader.ProbeAsync([deviceId], CancellationToken.None)).Should().ContainKey(deviceId);
         (await reader.ReadAsync([deviceId], CancellationToken.None)).Should().ContainKey(deviceId);
@@ -161,7 +168,9 @@ public sealed class MatterBridgeLiveStateReaderIntegrationTests
             TestDbContextFactory.ConnectionStringForTestDatabase(primaryName),
             TestDbContextFactory.ConnectionStringForTestDatabase(replicaName));
         await using var scope = provider.CreateAsyncScope();
-        var reader = new EfMatterBridgeLiveStateReader(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>());
+        var reader = new EfMatterBridgeLiveStateReader(
+            scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
+            new FakeLiveDeviceStates(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>()));
 
         var content = await reader.ReadSnapshotContentAsync([labelled, otherLabelled, unlabelled], CancellationToken.None);
 

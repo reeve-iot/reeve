@@ -1,0 +1,70 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Cluster;
+
+namespace Reeve.Tests.Shared;
+
+internal static class HelperContexts
+{
+    public static HelperEvaluationContextBuilder Builder(
+        IServiceScopeFactory scopes,
+        ISystemClock clock,
+        IFeatureConfig<HomeConfig>? homeConfig = null,
+        ILiveDeviceStates? liveStates = null)
+    {
+        var devices = new StoredDeviceView(scopes);
+        return new HelperEvaluationContextBuilder(
+            clock, homeConfig ?? HomeConfigs.Default, devices, IngestViews(scopes, clock, devices),
+            liveStates ?? new FakeLiveDeviceStates(scopes));
+    }
+
+    public static DeviceIngestViewCache IngestViews(IServiceScopeFactory scopes, ISystemClock clock) =>
+        IngestViews(scopes, clock, new StoredDeviceView(scopes));
+
+    private static DeviceIngestViewCache IngestViews(
+        IServiceScopeFactory scopes, ISystemClock clock, IConfigView<DeviceState> devices) => new(
+        async (id, cancellationToken) =>
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await DeviceIngestView.LoadAsync(
+                scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, cancellationToken);
+        },
+        clock,
+        new FakeClusterBus(),
+        new DeviceIngestViewPending(),
+        devices);
+
+    private sealed class StoredDeviceView(IServiceScopeFactory scopes) : IConfigView<DeviceState>
+    {
+        public event Action? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public DeviceState? TryGet()
+        {
+            using var scope = scopes.CreateScope();
+            var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var devices = database.LogicalDevices.AsNoTracking().Include(device => device.Sources).ToList();
+            return DeviceState.Load([.. devices.Select(device => new DeviceRow(
+                device.Id,
+                device.FriendlyName,
+                device.DeviceType,
+                device.RetiredAtUtc,
+                [.. device.Sources.Select(source => new SourceRow(
+                    source.Id, source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType))],
+                device.FailoverPolicy,
+                device.CriticalCapabilityKeysJson,
+                device.FreshnessTtlSecondsOverride))]);
+        }
+    }
+}

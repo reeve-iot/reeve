@@ -1,10 +1,12 @@
-using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
+using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Generations;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
-using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
 
 namespace Reeve.Infrastructure.Helpers;
@@ -30,33 +32,22 @@ public sealed class HelperExpressionScope
         evaluation(tree, cancellationToken);
 }
 
-public sealed class HelperEvaluationContextBuilder(ISystemClock clock, IFeatureConfig<HomeConfig> homeConfig)
+public sealed class HelperEvaluationContextBuilder(
+    ISystemClock clock,
+    IFeatureConfig<HomeConfig> homeConfig,
+    IConfigView<DeviceState> devices,
+    DeviceIngestViewCache ingestViews,
+    ILiveDeviceStates liveStates)
 {
     public async Task<HelperExpressionScope> BuildAsync(
-        ReeveDbContext dbContext,
         IHelperResolver? helperResolver,
         IReadOnlySet<string> referencedDeviceNames,
         string expressionBody,
         CancellationToken cancellationToken)
     {
-        List<LogicalDevice> devices;
-        if (referencedDeviceNames.Count == 0)
-        {
-            devices = [];
-        }
-        else
-        {
-            devices = await dbContext.LogicalDevices
-                .AsNoTracking()
-                .Where(d => referencedDeviceNames.Contains(d.FriendlyName) && d.RetiredAtUtc == null)
-                .Include(d => d.Sources)
-                .ThenInclude(s => s.CurrentState)
-                .ToListAsync(cancellationToken);
-        }
-
+        var readings = await ReadDevicesAsync(referencedDeviceNames, cancellationToken);
         var utcNow = clock.UtcNow;
         var localNow = TimeZoneInfo.ConvertTime(utcNow, ResolveHomeTimeZone());
-        var readings = HelperDeviceReading.ByLiveName(devices);
 
         var resolver = helperResolver ?? NullHelperResolver.Instance;
         var device = HelperDeviceNamespaces.Device(readings);
@@ -78,6 +69,52 @@ public sealed class HelperEvaluationContextBuilder(ISystemClock clock, IFeatureC
                 .Namespace(raw)
                 .Build();
         });
+    }
+
+    private async Task<IReadOnlyDictionary<string, HelperDeviceReading>> ReadDevicesAsync(
+        IReadOnlySet<string> names, CancellationToken cancellationToken)
+    {
+        var readings = new Dictionary<string, HelperDeviceReading>(StringComparer.Ordinal);
+        if (names.Count == 0)
+        {
+            return readings;
+        }
+
+        var state = devices.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Devices));
+        var named = new List<(string Name, DeviceIngestView View)>();
+        foreach (var group in state.Devices.Values
+            .Where(record => record.RetiredAtUtc is null && names.Contains(record.FriendlyName))
+            .GroupBy(record => record.FriendlyName, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1))
+        {
+            if (await ingestViews.GetAsync(group.Single().Id, cancellationToken) is { } view)
+            {
+                named.Add((group.Key, view));
+            }
+        }
+
+        var held = await liveStates.ReadAsync(
+            [.. named.Select(device => new AskedDevice(device.View.Id, [.. device.View.Sources.Select(source => source.Id)]))],
+            cancellationToken);
+        foreach (var (name, view) in named)
+        {
+            readings[name] = ReadingOf(view, held[view.Id]);
+        }
+
+        return readings;
+    }
+
+    private static HelperDeviceReading ReadingOf(DeviceIngestView view, DeviceReading reading)
+    {
+        var active = reading.Sources.FirstOrDefault(source => source.SourceId == view.ActiveSourceId);
+        using var typedState = active?.TypedStateJson is { } typed ? JsonDocument.Parse(typed) : null;
+        using var rawPayload = active?.RawPayloadJson is { } raw ? JsonDocument.Parse(raw) : null;
+
+        return HelperDeviceReading.From(
+            view.Sources.Select(source => source.Descriptor),
+            CanonicalDeviceStateReader.ReadTypedState(typedState, view.ActiveDescriptor),
+            view.ActiveDescriptor,
+            rawPayload?.RootElement.Clone());
     }
 
     internal static IReadOnlyCollection<HelperPath> HelperPathsIn(string expressionBody)

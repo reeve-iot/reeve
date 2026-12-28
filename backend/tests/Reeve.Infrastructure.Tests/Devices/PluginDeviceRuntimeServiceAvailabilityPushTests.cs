@@ -10,6 +10,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 using LogicalDeviceChangedEvent = Reeve.Contracts.Devices.LogicalDeviceChangedEvent;
 using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
@@ -226,7 +227,7 @@ public sealed class PluginDeviceRuntimeServiceAvailabilityPushTests
         clock.UtcNow.Returns(Start.AddMinutes(5));
         return new PluginDeviceRuntimeService(
             db, clock, logical ?? Substitute.For<ILogicalDeviceRealtimeNotifier>(), _availability,
-            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
+            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock), new FakeLiveDeviceStates());
     }
 
     private static ReeveDbContext CreateDbContext() =>

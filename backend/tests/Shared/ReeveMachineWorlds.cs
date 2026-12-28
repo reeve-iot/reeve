@@ -323,6 +323,7 @@ internal static class ReeveMachineWorlds
         services.AddSingleton(effects.Devices);
         services.AddSingleton(effects.CameraAccess);
         services.AddSingleton(effects.CameraOrigins);
+        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
         services.AddSingleton<IOptions<ApplicationOptions>>(Options.Create(new ApplicationOptions { BaseUrl = effects.BaseUrl }));
         services.AddHttpClient("workflow-http-request").ConfigurePrimaryHttpMessageHandler(_ => new StubHandler(effects));
         services.AddSingleton<IScriptWorkflowStarter>(effects.Starter);

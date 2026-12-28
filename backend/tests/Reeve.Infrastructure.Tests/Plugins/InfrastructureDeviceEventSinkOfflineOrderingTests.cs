@@ -190,6 +190,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
             var services = new ServiceCollection();
             Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
             services.AddGateAnnouncementFakes();
+            services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
             services.AddSingleton<ISystemClock>(Clock);
             services.AddSingleton<TelemetryLastValues>();
             services.AddSingleton(Runtime);

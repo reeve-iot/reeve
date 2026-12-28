@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -383,6 +384,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
                 scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>(),
                 scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>(),
                 Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.AutomationFreshnessOptions()),
+                new FakeLiveDeviceStates(),
                 Substitute.For<ILogger<PluginInstanceOutage>>());
             (await outage.RecordSessionAbsentAsync(instanceId, clock.UtcNow, CancellationToken.None)).Should().HaveCount(1);
         }

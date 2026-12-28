@@ -440,8 +440,10 @@ A workflow chain that triggers itself (A triggers B triggers A) is refused, and 
 A helper is named persistent state, standalone or attached to a logical device, never a device source. Its slug is
 immutable. `${helper.*}` resolves one segment as a standalone helper and two as a live device's helper. An expression
 can name a device only by a friendly name unique among live devices, so a device rename wakes every helper registered
-against the old name. Attached helpers cascade away with their device. Helper writes ride the device event sink as
-synthetic events, which is how ordinary state-change triggers fire on them.
+against the old name. Each replica also wakes, once its own configuration has reloaded, the helpers whose device name
+resolves differently, so an evaluation that ran before the reload is repeated. Attached helpers cascade away with their
+device. Helper writes ride the device event sink as synthetic events, which is how ordinary state-change triggers fire
+on them.
 
 A write that changes a helper's expression is checked for cycles under a transaction-scoped advisory lock that reads the
 whole graph, so a helper another replica committed meanwhile is visible. A cycle is refused with 422 naming the path.

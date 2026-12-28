@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Household;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Household;
 
@@ -80,5 +81,6 @@ public sealed class HomeLocationVisibilityTests
     private HouseholdService Service() => new(
         dbContext, authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
         Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), HomeConfigs.Over(dbContext),
-        Substitute.For<ICurrentUserAccessor>());
+        Substitute.For<ICurrentUserAccessor>(),
+        new FakeLiveDeviceStates());
 }

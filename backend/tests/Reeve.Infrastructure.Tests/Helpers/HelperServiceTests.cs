@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
@@ -44,7 +45,7 @@ public sealed class HelperServiceTests : IAsyncDisposable
             ExpressionDependencyWalker.Instance,
             requests ?? new RecordingHelperRequests(),
             treeCache ?? new HelperTypedTreeCache(),
-                HomeConfigs.Default);
+                HelperContexts.Builder(_scopeFactory, _clock, HomeConfigs.Default));
     }
 
     private readonly string _dbName = Guid.NewGuid().ToString();

@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Tests.Devices;
 
@@ -116,7 +117,7 @@ public sealed class LogicalDeviceTilePreferencesMappingTests
         var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, source, now);
         device.SetBasicTilePreferences(new BasicTilePreferences("brightness", ["temperature", "humidity"], BasicTileVisibility.Shown), now.AddSeconds(1));
 
-        var dto = device.ToDto(now, new AutomationFreshnessOptions());
+        var dto = device.ToDto(now, new AutomationFreshnessOptions(), UnwrittenDeviceStates.None);
 
         dto.BasicTilePreferences.Should().BeEquivalentTo(new Reeve.Contracts.Devices.BasicTilePreferencesDto(
             "brightness", Reeve.Contracts.Devices.BasicTileStateLineDto.FromKeys(["temperature", "humidity"]),

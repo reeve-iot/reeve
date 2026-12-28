@@ -49,7 +49,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
         var sources = await DeviceRows.AddDeviceAsync(
             ConnectionString, device, new StoredState(DeviceRows.Typed(18, DeviceRows.Start), """{"t": 18}""", DeviceRows.Start, 7), null);
 
-        var reading = await Grain().ReadAsync();
+        var reading = await Grain().ReadAsync([]);
 
         var held = reading.Sources.Should().ContainSingle().Which;
         held.SourceId.Should().Be(sources[0]);
@@ -81,7 +81,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
             ConnectionString, device, new StoredState(DeviceRows.Typed(18, DeviceRows.Start), ObservedAtUtc: DeviceRows.Start, Version: 3)))[0];
 
         var older = (await Grain().ReportAsync([Report(source, 19, DeviceRows.Start.AddSeconds(-1))]))[0];
-        var unchanged = (await Grain().ReadAsync()).Sources[0];
+        var unchanged = (await Grain().ReadAsync([])).Sources[0];
         var equal = (await Grain().ReportAsync([Report(source, 20, DeviceRows.Start)]))[0];
         var withoutReported = (await Grain().ReportAsync([Report(source, 21)]))[0];
         var withoutHeld = (await Grain().ReportAsync([Report(source, 22, DeviceRows.Start.AddDays(-1))]))[0];
@@ -98,7 +98,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
     {
         await DeviceRows.AddDeviceAsync(ConnectionString, device, [null]);
         var stranger = (await DeviceRows.AddDeviceAsync(ConnectionString, Guid.NewGuid(), [null]))[0];
-        await Grain().ReadAsync();
+        await Grain().ReadAsync([]);
         var added = await DeviceRows.AddSourceAsync(ConnectionString, device, new StoredState(Version: 4));
 
         var answers = await Grain().ReportAsync([Report(stranger, 20), Report(added, 21)]);
@@ -160,9 +160,9 @@ public sealed class DeviceGrainTests : IAsyncLifetime
         await Grain().AcceptedAsync(older);
         time.Advance(TimeSpan.FromMilliseconds(1999));
 
-        var held = (await Grain().ReadAsync()).Commands;
+        var held = (await Grain().ReadAsync([])).Commands;
         time.Advance(TimeSpan.FromMilliseconds(1));
-        var forgotten = (await Grain().ReadAsync()).Commands;
+        var forgotten = (await Grain().ReadAsync([])).Commands;
 
         held.Should().Equal(newer, older);
         forgotten.Should().BeEmpty();
@@ -209,7 +209,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
 
         await Grain().ResetAsync();
         var stored = (await DeviceRows.ReadAsync(ConnectionString, source))!;
-        var reread = (await Grain().ReadAsync()).Sources.Should().ContainSingle().Which;
+        var reread = (await Grain().ReadAsync([])).Sources.Should().ContainSingle().Which;
 
         stored.Version.Should().Be(Leap + 1);
         reread.StateVersion.Should().Be(Leap + 1 + Leap);
@@ -245,7 +245,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
         await remote.AttachAsync(run);
         var answers = await remote.ReportAsync([Report(source, 21), Report(source, 22)]);
         await remote.AcceptedAsync(command);
-        var reading = await remote.ReadAsync();
+        var reading = await remote.ReadAsync([]);
         var lastBefore = ((DeviceReportAnswer.Accepted)answers[1]).StateVersion;
         await using var feeds = new PoolStateFeeds(Guid.NewGuid(), TimeProvider.System, NullLogger.Instance);
         var received = Channel.CreateUnbounded<TypedDeviceSnapshot>();
@@ -260,7 +260,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
             {
                 try
                 {
-                    await after.ReadAsync();
+                    await after.ReadAsync([]);
                     return true;
                 }
                 catch (Exception)
@@ -292,7 +292,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
                 ConnectionString, id, new StoredState(DeviceRows.Typed(temperature, DeviceRows.Start)));
         }
 
-        var readings = await Task.WhenAll(devices.Select(seeded => cluster.Silos[0].Grains.GetGrain<IDeviceGrain>(seeded.Id).ReadAsync()));
+        var readings = await Task.WhenAll(devices.Select(seeded => cluster.Silos[0].Grains.GetGrain<IDeviceGrain>(seeded.Id).ReadAsync([])));
 
         readings.Select(reading => DeviceRows.TemperatureOf(reading.Sources.Single().TypedStateJson!))
             .Should().Equal(devices.Select(seeded => seeded.Temperature));

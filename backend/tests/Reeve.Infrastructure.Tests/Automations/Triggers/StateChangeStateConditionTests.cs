@@ -9,6 +9,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Infrastructure.Plugins;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Infrastructure.Tests.Automations.Triggers;
@@ -216,6 +217,10 @@ public sealed class StateChangeStateConditionTests
             scope.ServiceProvider.Returns(provider);
             var scopeFactory = Substitute.For<IServiceScopeFactory>();
             scopeFactory.CreateScope().Returns(scope);
+
+            provider.GetService(typeof(DeviceIngestViewCache)).Returns(Reeve.Tests.Shared.HelperContexts.IngestViews(scopeFactory, Substitute.For<Reeve.Application.Abstractions.ISystemClock>()));
+            provider.GetService(typeof(Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates))
+                .Returns(new Reeve.Tests.Shared.FakeLiveDeviceStates(scopeFactory));
 
             return new World(db, scopeFactory);
         }

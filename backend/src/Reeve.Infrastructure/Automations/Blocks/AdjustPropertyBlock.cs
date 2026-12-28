@@ -38,8 +38,8 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
             throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
                 $"Minimum {low} is above Maximum {high} for property '{target.Key}'; a given bound only narrows the range the device declares."));
 
-        var command = await RecentCommandedValue.ReadAsync(
-            target, context, cancellationToken, target.Key == LampLight.TemperatureKey ? LampLight.ColorKey : null);
+        var command = RecentCommandedValue.Of(
+            reading.Commands, target.Key, target.Key == LampLight.TemperatureKey ? LampLight.ColorKey : null);
         var start = StartOf(target, reading, command, initial, Declares(reading.Device, LampLight.ColorKey));
         var current = start.Value
             ?? throw new InvalidOperationException($"Device '{target.DeviceId}' holds no value for property '{target.Key}'.");

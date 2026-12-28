@@ -19,6 +19,6 @@ internal sealed record WaitingRun(
     [property: Id(3)] Guid OwnerId);
 
 [GenerateSerializer, Immutable, Alias("reeve.device.AcceptedDeviceCommand")]
-internal sealed record AcceptedDeviceCommand(
+public sealed record AcceptedDeviceCommand(
     [property: Id(0)] string PayloadJson,
     [property: Id(1)] DateTimeOffset IssuedAtUtc);

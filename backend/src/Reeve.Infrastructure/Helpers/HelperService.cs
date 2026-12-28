@@ -44,7 +44,7 @@ public sealed partial class HelperService : IHelperService
     private readonly IExpressionDependencyWalker _dependencyWalker;
     private readonly IHelperEvaluationRequests _evaluationRequests;
     private readonly HelperTypedTreeCache _treeCache;
-    private readonly IFeatureConfig<HomeConfig> _homeConfig;
+    private readonly HelperEvaluationContextBuilder _contextBuilder;
 
     public HelperService(
         IServiceScopeFactory scopeFactory,
@@ -54,7 +54,7 @@ public sealed partial class HelperService : IHelperService
         IExpressionDependencyWalker dependencyWalker,
         IHelperEvaluationRequests evaluationRequests,
         HelperTypedTreeCache treeCache,
-        IFeatureConfig<HomeConfig> homeConfig)
+        HelperEvaluationContextBuilder contextBuilder)
     {
         this.scopeFactory = scopeFactory;
         this.stateFeed = stateFeed;
@@ -63,7 +63,7 @@ public sealed partial class HelperService : IHelperService
         _dependencyWalker = dependencyWalker;
         _evaluationRequests = evaluationRequests;
         _treeCache = treeCache;
-        _homeConfig = homeConfig;
+        _contextBuilder = contextBuilder;
     }
 
     public async Task<HelperDto> CreateAsync(HelperCreateInput input, CancellationToken cancellationToken)
@@ -728,8 +728,8 @@ public sealed partial class HelperService : IHelperService
         IReadOnlySet<string> dependencies,
         CancellationToken cancellationToken)
     {
-        var expressionScope = await new HelperEvaluationContextBuilder(clock, _homeConfig)
-            .BuildAsync(dbContext, scope.ServiceProvider.GetService<IHelperResolver>(), HelperDependencyKeys.DeviceNames(dependencies), expressionBody, cancellationToken)
+        var expressionScope = await _contextBuilder
+            .BuildAsync(scope.ServiceProvider.GetService<IHelperResolver>(), HelperDependencyKeys.DeviceNames(dependencies), expressionBody, cancellationToken)
             .ConfigureAwait(false);
         var typed = ExpressionTyper.Type(expressionBody, expressionScope.Typing);
         if (typed.Tree is null)

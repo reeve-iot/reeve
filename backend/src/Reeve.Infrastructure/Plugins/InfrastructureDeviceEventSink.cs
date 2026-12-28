@@ -12,6 +12,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Devices.ModelChanges;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Application.Onboarding;
 using Reeve.Contracts;
@@ -463,7 +464,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
             if (gated.Applied is { } applied)
             {
-                await PublishCapabilityDescriptorAsync(dbContext, discovery.RealtimeNotifier, effectiveRegistration, applied.Descriptor, discovery.Now, cancellationToken);
+                await PublishCapabilityDescriptorAsync(dbContext, discovery.Services.GetRequiredService<ILiveDeviceStates>(), discovery.RealtimeNotifier, effectiveRegistration, applied.Descriptor, discovery.Now, cancellationToken);
             }
 
             return gated;
@@ -654,7 +655,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 _sources.CacheRehomedSource(effectiveResolution);
                 await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, rehome.OldPreviousAvailability, rehome.TargetPreviousAvailability, DeferLogicalDevicePush, cancellationToken);
             }
-            await PublishCapabilityDescriptorAsync(dbContext, realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
+            await PublishCapabilityDescriptorAsync(dbContext, scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>(), realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
         }
         finally
         {
@@ -664,6 +665,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private async Task PublishCapabilityDescriptorAsync(
         ReeveDbContext dbContext,
+        ILiveDeviceStates liveStates,
         IDeviceRealtimeNotifier realtimeNotifier,
         PluginDeviceRuntimeResolution resolution,
         CapabilityAvailabilityDescriptor descriptor,
@@ -671,12 +673,13 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         CancellationToken cancellationToken)
     {
         var logicalDevice = await dbContext.LogicalDevices
+            .AsNoTracking()
             .Include(d => d.Sources)
             .ThenInclude(s => s.CurrentState)
             .Include(d => d.ChannelLabels)
             .SingleOrDefaultAsync(d => d.Id == resolution.LogicalDeviceId, cancellationToken);
         if (logicalDevice == null) return;
-        await dbContext.Entry(logicalDevice).ReloadAsync(cancellationToken);
+        await liveStates.ShowLiveAsync(logicalDevice, cancellationToken);
 
         var activeState = logicalDevice.CurrentState?.RawPayloadJson?.RootElement.Clone();
         var logicalDescriptor = logicalDevice.ActiveSourceId == resolution.DeviceSourceId
@@ -692,10 +695,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             ? null
             : CanonicalDeviceStateMap.Build(reportingCanonicalState, descriptor);
 
-        var committedLastSeen = await dbContext.DeviceCurrentStates.AsNoTracking()
-            .Where(state => state.DeviceSourceId == resolution.DeviceSourceId)
-            .Select(state => (DateTimeOffset?)state.LastSeenAtUtc)
-            .SingleOrDefaultAsync(cancellationToken);
+        var reportingLastSeen = reportingSource?.CurrentState?.LastSeenAtUtc;
 
         var stateBytes = (activeState?.GetRawText().Length ?? 0) + (reportingSourceState?.GetRawText().Length ?? 0);
         _realtimePushes.Enqueue(PushStateChanged(realtimeNotifier,
@@ -703,7 +703,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 logicalDevice.Id,
                 activeState,
                 now,
-                committedLastSeen ?? now,
+                reportingLastSeen ?? now,
                 ComputeFreshness(logicalDevice.Availability, now, logicalDevice.CurrentState?.LastSeenAtUtc, DeviceFreshnessLabel.ResolveTtl(logicalDevice.DeviceType, freshness, logicalDevice.FreshnessTtlSecondsOverride)),
                 logicalDevice.DeviceType,
                 AvailabilityDescriptor: CriticalCapabilityOverrides.Apply(
@@ -712,7 +712,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 CanonicalState: canonicalStateMap)
             {
                 DeviceSourceId = resolution.DeviceSourceId,
-                Silent = DeviceFreshnessLabel.IsSilent(logicalDevice.DeviceType, committedLastSeen ?? now, now, freshness),
+                Silent = DeviceFreshnessLabel.IsSilent(logicalDevice.DeviceType, reportingLastSeen ?? now, now, freshness),
                 SourceAvailabilityDescriptor = descriptor,
                 SourceCanonicalState = reportingCanonicalStateMap,
                 SourceState = reportingSourceState,
@@ -1413,6 +1413,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
             if (logicalDevice != null)
             {
+                await services.GetRequiredService<ILiveDeviceStates>().ShowLiveAsync(logicalDevice, cancellationToken);
                 var projection = CanonicalLiveStateProjection.From(logicalDevice);
                 if (projection is not null)
                 {

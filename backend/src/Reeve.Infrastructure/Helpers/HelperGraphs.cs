@@ -6,14 +6,28 @@ using Reeve.Infrastructure.Helpers.Reconciling;
 
 namespace Reeve.Infrastructure.Helpers;
 
-public sealed class HelperGraphs(
-    IConfigView<HelperState> helpers,
-    IConfigView<DeviceState> devices,
-    IHelperEvaluationRequests requests,
-    ILogger<HelperGraphs> logger)
+public sealed class HelperGraphs
 {
+    private readonly IConfigView<HelperState> helpers;
+    private readonly IConfigView<DeviceState> devices;
+    private readonly IHelperEvaluationRequests requests;
+    private readonly ILogger<HelperGraphs> logger;
     private readonly Lock gate = new();
     private Built? last;
+
+    public HelperGraphs(
+        IConfigView<HelperState> helpers,
+        IConfigView<DeviceState> devices,
+        IHelperEvaluationRequests requests,
+        ILogger<HelperGraphs> logger)
+    {
+        this.helpers = helpers;
+        this.devices = devices;
+        this.requests = requests;
+        this.logger = logger;
+        devices.Changed += () => _ = TryGet();
+        _ = TryGet();
+    }
 
     public HelperGraph? TryGet()
     {
@@ -39,9 +53,11 @@ public sealed class HelperGraphs(
             if (previousCycles.Any(old => string.Equals(signature, string.Join("|", old.NodeKeys.Order(StringComparer.Ordinal)), StringComparison.Ordinal))) continue;
             logger.LogWarning("Helper dependency cycle detected: {Cycle}", signature);
         }
-        foreach (var released in previousCycles.SelectMany(cycle => cycle.HelperIds).Distinct()
-                     .Where(id => !graph.IsCycleMember(id) && graph.ContainsHelper(id)))
-            _ = requests.RequestAsync(released);
+        var released = previousCycles.SelectMany(cycle => cycle.HelperIds)
+            .Where(id => !graph.IsCycleMember(id) && graph.ContainsHelper(id));
+        var resolvedDifferently = previous is null ? [] : graph.DependentsResolvingDifferentlyThanIn(previous);
+        foreach (var helperId in released.Union(resolvedDifferently))
+            _ = requests.RequestAsync(helperId);
     }
 
     private sealed record Built(HelperState Helpers, DeviceState Devices, HelperGraph Graph)

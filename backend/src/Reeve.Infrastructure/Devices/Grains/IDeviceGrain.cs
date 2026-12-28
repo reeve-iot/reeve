@@ -5,21 +5,21 @@ namespace Reeve.Infrastructure.Devices.Grains;
 [Alias("reeve.device.IDeviceGrain")]
 internal interface IDeviceGrain : IGrainWithGuidKey
 {
-    [Alias("Report")]
+    [Alias("Report"), ResponseTimeout("00:00:02")]
     Task<DeviceReportAnswer[]> ReportAsync(DeviceReport[] reports);
 
-    [Alias("Accepted")]
+    [Alias("Accepted"), ResponseTimeout("00:00:02")]
     Task AcceptedAsync(AcceptedDeviceCommand command);
 
-    [Alias("Read")]
-    Task<DeviceReading> ReadAsync();
+    [Alias("Read"), ResponseTimeout("00:00:02")]
+    Task<DeviceReading> ReadAsync(Guid[] sourceIds);
 
-    [Alias("Attach")]
+    [Alias("Attach"), ResponseTimeout("00:00:02")]
     Task<HeldSourceState[]> AttachAsync(WaitingRun run);
 
-    [Alias("Detach")]
+    [Alias("Detach"), ResponseTimeout("00:00:02")]
     Task DetachAsync(Guid executionId, long waitSequence);
 
-    [Alias("Reset")]
+    [Alias("Reset"), ResponseTimeout("00:00:02")]
     Task ResetAsync();
 }

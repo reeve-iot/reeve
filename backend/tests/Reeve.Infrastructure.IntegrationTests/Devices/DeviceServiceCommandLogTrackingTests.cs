@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
@@ -176,7 +177,7 @@ public sealed class DeviceServiceCommandLogTrackingTests
         var accessor = Substitute.For<ICurrentUserAccessor>();
         var service = new DeviceService(dbContext, clock, manager, Substitute.For<IDeviceRealtimeNotifier>(), TestDomainMetrics.Create(),
             Substitute.For<IAuditWriter>(), authorization, accessor, TestAccessContexts.Create(dbContext, authorization, accessor),
-            Substitute.For<ICameraPtzQuietWindow>(), NullLogger<DeviceService>.Instance, TestSessionLoss.None());
+            Substitute.For<ICameraPtzQuietWindow>(), NullLogger<DeviceService>.Instance, TestSessionLoss.None(), new FakeLiveDeviceStates());
         return new Home(service, user.Id, deviceId);
     }
 

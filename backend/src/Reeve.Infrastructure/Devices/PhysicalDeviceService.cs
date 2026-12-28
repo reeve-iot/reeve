@@ -8,6 +8,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Devices;
 
@@ -19,6 +20,7 @@ public sealed class PhysicalDeviceService(
     DeviceAccessContextProvider accessContexts,
     IPluginInstanceManager plugins,
     SessionLossReader sessionLoss,
+    ILiveDeviceStates liveStates,
     Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IPhysicalDeviceService
 {
     private readonly AutomationFreshnessOptions freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
@@ -41,7 +43,9 @@ public sealed class PhysicalDeviceService(
             query = query.Where(d => deviceIdsWithOverrides.Contains(d.Id));
         }
 
+        var unwritten = liveStates.Unwritten();
         var devices = await query.ToListAsync(cancellationToken);
+        unwritten.ShowOn(devices);
         var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
 
         var principal = currentUserAccessor.Principal;
@@ -89,6 +93,8 @@ public sealed class PhysicalDeviceService(
         {
             throw new DeviceNotFoundException(deviceSourceId);
         }
+
+        await liveStates.ShowLiveAsync(device, cancellationToken);
 
         var recentCommands = await dbContext.DeviceCommandLogs
             .AsNoTracking()

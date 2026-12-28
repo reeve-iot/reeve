@@ -10,6 +10,7 @@ using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Devices;
@@ -19,7 +20,10 @@ using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
-internal sealed record PropertyReading(LogicalDevice Device, IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> State);
+internal sealed record PropertyReading(
+    LogicalDevice Device,
+    IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> State,
+    IReadOnlyList<AcceptedDeviceCommand> Commands);
 
 internal static class PropertyBlockTargets
 {
@@ -73,6 +77,8 @@ internal static class PropertyBlockTargets
         if (device.ActiveSourceId is null)
             throw Offline(target.DeviceId);
 
+        var live = await context.Services.GetRequiredService<ILiveDeviceStates>().ShowLiveAsync(device, cancellationToken);
+
         if (!CanonicalDeviceStateReader.TryRead(device, out var state))
             throw new InvalidOperationException(
                 $"Device '{target.DeviceId}' has no canonical state. Use the raw device-property block to read a vendor property.");
@@ -94,7 +100,8 @@ internal static class PropertyBlockTargets
         }
 
         return new PropertyReading(device, CanonicalDeviceStateMap.Build(state,
-            DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson)));
+            DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson)),
+            live.Commands);
     }
 
     public static async Task<DeviceCommandResponse> SendAsync(

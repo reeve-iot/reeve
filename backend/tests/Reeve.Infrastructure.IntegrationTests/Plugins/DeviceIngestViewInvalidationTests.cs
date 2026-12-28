@@ -11,6 +11,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -33,7 +34,8 @@ public sealed class DeviceIngestViewInvalidationTests
             new NoOpLogicalDeviceRealtimeNotifier(),
             new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
-            rig.Cache);
+            rig.Cache,
+            new FakeLiveDeviceStates());
         await runtime.RecordSourceHealthAsync(
             rig.DeviceId, rig.SourceId, ContractSourceHealth.Offline, Start.AddSeconds(1));
 
@@ -102,7 +104,7 @@ public sealed class DeviceIngestViewInvalidationTests
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
     }
 
     private static async Task<Rig> ArrangeAsync()
