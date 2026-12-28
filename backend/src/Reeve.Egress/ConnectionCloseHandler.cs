@@ -12,11 +12,15 @@ internal sealed class ConnectionCloseHandler : HttpMessageHandler
 
     public ConnectionCloseHandler(Func<SocketsHttpHandler> build, Func<SocketsHttpHandler, HttpMessageHandler> transport)
     {
-        pooled = new HttpMessageInvoker(transport(build()));
+        var reused = build();
         var unpooled = build();
         unpooled.PooledConnectionLifetime = TimeSpan.Zero;
+        Sockets = [reused, unpooled];
+        pooled = new HttpMessageInvoker(transport(reused));
         singleUse = new HttpMessageInvoker(transport(unpooled));
     }
+
+    internal IReadOnlyList<SocketsHttpHandler> Sockets { get; }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
         For(request).SendAsync(request, cancellationToken);

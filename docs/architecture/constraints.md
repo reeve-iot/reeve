@@ -22,7 +22,8 @@ to a local copy of either is an error.
 redirect handler (including the rule that keeps a GitLab request inside its project), the recorded-path redaction,
 certificate pinning, the check of a certificate against the operator's listed roots, the record of a rejected
 certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves over HTTP/3
-(`TcpHttpVersionHandler`), and the helper that builds client TLS options without session resumption (`OutboundTls`).
+(`TcpHttpVersionHandler`), the handler that sends a request with `Connection: close` over a connection that is not reused
+(`ConnectionCloseHandler`), and the helper that builds client TLS options without session resumption (`OutboundTls`).
 The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
 `Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
 (`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.PluginHost.Protocol`, `Reeve.PluginHost.Grains`, `Reeve.Egress` and `Reeve.PluginPackaging`; `Reeve.Infrastructure`
