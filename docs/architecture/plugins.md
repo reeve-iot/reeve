@@ -3926,7 +3926,7 @@ backend of the same version string.
 ### What a pool request answers
 
 `IPluginPoolService` answers these requests besides the assignment, and `PluginPoolsController` reaches them at
-`api/plugins/pools` behind the policy `integrations.manage`. A pool is a Reeve application of the built-in type
+`api/plugins/pools`. Reading needs `integrations.view` or `integrations.manage`, every write `integrations.manage`. A pool is a Reeve application of the built-in type
 `plugin-pool` ([applications](applications.md)): the pool row names its application (`ApplicationId`), and the
 application's workload runs the pool process. Deploying a pool checks the capability `PluginInstall` and then the
 permission `IntegrationsManage`, as the assignment does, and the application's deploy checks `workloads.approve`.

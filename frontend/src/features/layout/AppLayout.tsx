@@ -325,7 +325,7 @@ export function AppLayout() {
   useDeepLinkConsumesCriticalLanding(POST_AUTH_LANDING_PATH)
 
   const permissions = useMemo(() => user?.permissions ?? [], [user?.permissions])
-  const canManageIntegrations = permissions.includes('integrations.manage')
+  const canOpenPluginViews = permissions.includes('integrations.manage')
   const canSeeSystem = canSeeSystemPage(permissions)
   const attention = useAttention({ enabled: canSeeSystem })
   const wideLayout = useMediaQuery((theme) => theme.breakpoints.up('lg'))
@@ -334,7 +334,7 @@ export function AppLayout() {
   const pluginNavQuery = useQuery({
     queryKey: queryKeys.pluginNavigation,
     queryFn: ({ signal }) => apiClient.plugins.getNavigation(signal),
-    enabled: canManageIntegrations,
+    enabled: canOpenPluginViews,
     staleTime: 60_000,
   })
   const pluginNavEntries = useMemo(() => pluginNavQuery.data ?? [], [pluginNavQuery.data])

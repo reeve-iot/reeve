@@ -13,6 +13,7 @@ public static class PermissionCodes
     public const string IntegrationsManage = "integrations.manage";
     public const string SecretsBind = "secrets.bind";
     public const string IntegrationsRead = "integrations.read";
+    public const string IntegrationsView = "integrations.view";
     public const string AuditView = "audit.view";
     public const string AutomationsManage = "automations.manage";
     public const string ScenesManage = "scenes.manage";
@@ -65,6 +66,7 @@ public static class PermissionCodes
         IntegrationsManage,
         SecretsBind,
         IntegrationsRead,
+        IntegrationsView,
         AuditView,
         AutomationsManage,
         ScenesManage,
@@ -94,4 +96,6 @@ public static class PermissionCodes
         CamerasMediaManage,
         BabyMonitorManage,
     ];
+
+    public static readonly IReadOnlyList<string> IntegrationViewers = [IntegrationsView, IntegrationsManage];
 }

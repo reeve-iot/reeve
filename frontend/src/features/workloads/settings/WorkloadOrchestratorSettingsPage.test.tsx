@@ -23,7 +23,7 @@ const KUBERNETES_URL = 'ws://reeve-workloads.svc.cluster.local:80'
 const DOCKER_URL = 'ws://127.0.0.1:8080'
 const MANUAL_URL = 'wss://reeve.example/ws'
 
-type Providers = WorkloadSettingsResponse['workloadProviders']['providers']
+type Providers = NonNullable<WorkloadSettingsResponse['workloadProviders']>['providers']
 
 function defaultProviders(): Providers {
   return {

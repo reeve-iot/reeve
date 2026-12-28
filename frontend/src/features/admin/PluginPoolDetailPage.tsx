@@ -21,7 +21,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { AlertList } from '../alerts/AlertList'
 import { useAlerts } from '../alerts/useAlerts'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { WorkloadLogsPanel } from '../workloads/deployment/WorkloadLogsPanel'
 import { workloadQueryKeys } from '../workloads/queryKeys'
 import type { PluginPoolDetailsResponse, PluginPoolResponse } from '../../contracts/generated/plugins'
@@ -112,7 +112,7 @@ function PoolPageActions({ actions }: { actions: PoolActionSet }) {
   )
 }
 
-function PoolHeader({ pool, actions }: { pool: PluginPoolResponse; actions: PoolActionSet }) {
+function PoolHeader({ pool, actions }: { pool: PluginPoolResponse; actions: PoolActionSet | null }) {
   return (
     <>
       <PageHeader
@@ -124,7 +124,7 @@ function PoolHeader({ pool, actions }: { pool: PluginPoolResponse; actions: Pool
             <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : 'Not connected'} color={pool.connected ? 'success' : 'warning'} />
           </Stack>
         }
-        primaryAction={<PoolPageActions actions={actions} />}
+        primaryAction={actions ? <PoolPageActions actions={actions} /> : undefined}
       />
       <Box sx={{ mt: 1 }}>
         <PoolState pool={pool} />
@@ -154,7 +154,7 @@ function PoolAlerts({ alerts, failed }: ReturnType<typeof usePoolAlerts>) {
   )
 }
 
-function PoolFigures({ details, openAlerts }: { details: PluginPoolDetailsResponse; openAlerts: number | undefined }) {
+function PoolFigures({ details, openAlerts }: { details: PluginPoolDetailsResponse; openAlerts: number | undefined | null }) {
   const builds = replicaBuilds(details)
   return (
     <>
@@ -162,7 +162,7 @@ function PoolFigures({ details, openAlerts }: { details: PluginPoolDetailsRespon
         <Figure label="Replicas" value={replicaFigure(details)} />
         <Figure label="Instances" value={instanceFigure(details)} />
         <Figure label="Version" value={builds.join(', ') || (details.pool.build ?? UNKNOWN)} />
-        <Figure label="Open alerts" value={openAlerts === undefined ? UNKNOWN : String(openAlerts)} />
+        {openAlerts === null ? null : <Figure label="Open alerts" value={openAlerts === undefined ? UNKNOWN : String(openAlerts)} />}
       </Box>
       {builds.length > 1 && (
         <Alert severity="warning" sx={{ mt: 2 }}>The replicas of this pool run different builds: {builds.join(', ')}.</Alert>
@@ -204,7 +204,7 @@ function useReplicaChoice({ pool, replicas }: PluginPoolDetailsResponse) {
   return { chosen, choose, options }
 }
 
-function PoolDeployment({ details }: { details: PluginPoolDetailsResponse }) {
+function PoolDeployment({ details, canManage }: { details: PluginPoolDetailsResponse; canManage: boolean }) {
   const { pool } = details
   const choice = useReplicaChoice(details)
   const poolApplications = usePluginPoolApplications(true)
@@ -226,7 +226,7 @@ function PoolDeployment({ details }: { details: PluginPoolDetailsResponse }) {
             The pool's deployment could not be read: {poolApplications.error.message}
           </Alert>
         )}
-        <PoolApplicationSection pool={pool} application={application} applicationsLoaded={poolApplications.loaded} />
+        <PoolApplicationSection pool={pool} application={application} applicationsLoaded={poolApplications.loaded} canManage={canManage} />
         {detailQuery.error && (
           <Alert severity="error" role="alert" sx={{ mt: 1.5 }}>
             The state of the deployment could not be read: {detailQuery.error.message}
@@ -234,7 +234,7 @@ function PoolDeployment({ details }: { details: PluginPoolDetailsResponse }) {
         )}
         {detailQuery.data && <WorkloadCause instance={detailQuery.data.instance} />}
       </PoolSection>
-      {workloadInstanceId !== undefined && (
+      {canManage && workloadInstanceId !== undefined && (
         <PoolSection title="Logs">
           {choice && (
             <TextField
@@ -270,19 +270,20 @@ function PoolPageContent({ details }: { details: PluginPoolDetailsResponse }) {
   const poolActions = usePoolActions({ onDeleted: () => navigate(LIST_PATH) })
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const poolAlerts = usePoolAlerts(pool.id)
+  const canManage = usePermissions().includes('integrations.manage')
 
   return (
     <>
-      <PoolHeader pool={pool} actions={poolActions.actionsOf(pool)} />
+      <PoolHeader pool={pool} actions={canManage ? poolActions.actionsOf(pool) : null} />
       {!pluginInstallOn && <CapabilitySwitchedOffNotice sx={{ mt: 2 }} />}
       {poolActions.defaultError && (
         <Alert severity="error" role="alert" sx={{ mt: 2 }}>{poolActions.defaultError.message}</Alert>
       )}
       {poolActions.spreadResultOf(pool.id)}
       <PoolAlerts {...poolAlerts} />
-      <PoolFigures details={details} openAlerts={poolAlerts.alerts?.length} />
+      <PoolFigures details={details} openAlerts={canManage ? poolAlerts.alerts?.length : null} />
       <PoolReplicaList details={details} />
-      <PoolDeployment key={pool.id} details={details} />
+      <PoolDeployment key={pool.id} details={details} canManage={canManage} />
       {poolActions.dialogs}
     </>
   )
@@ -290,16 +291,16 @@ function PoolPageContent({ details }: { details: PluginPoolDetailsResponse }) {
 
 export function PluginPoolDetailPage() {
   const id = useParams<{ id: string }>().id ?? ''
-  const canManage = usePermissions().includes('integrations.manage')
+  const canView = useCanViewIntegrations()
   const detailsQuery = useQuery({
     queryKey: queryKeys.pluginPoolDetails(id),
     queryFn: ({ signal }) => apiClient.pluginPools.details(id, signal),
-    enabled: canManage && id !== '',
+    enabled: canView && id !== '',
     refetchInterval: 10_000,
     retry: false,
   })
 
-  if (!canManage) {
+  if (!canView) {
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="warning" role="alert">

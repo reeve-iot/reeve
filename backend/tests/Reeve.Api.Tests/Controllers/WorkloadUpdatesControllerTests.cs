@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Api.Controllers;
+using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
@@ -39,7 +40,7 @@ public sealed class WorkloadUpdatesControllerTests
     private readonly Reeve.Application.Plugins.IPluginMarketplaceService marketplace = Substitute.For<Reeve.Application.Plugins.IPluginMarketplaceService>();
     private readonly IWorkloadInstanceRepository workloadInstances = Substitute.For<IWorkloadInstanceRepository>();
 
-    private WorkloadUpdatesController CreateController(Guid? user = null) =>
+    private WorkloadUpdatesController CreateController(Guid? user = null, string held = PermissionCodes.IntegrationsManage) =>
         new(readService, intentRepository, abandonService, reviewService, parkStore, marketplace, capabilities, workloadInstances, NullLogger<WorkloadUpdatesController>.Instance)
         {
             ControllerContext = new ControllerContext
@@ -48,21 +49,10 @@ public sealed class WorkloadUpdatesControllerTests
                 {
                     User = user is { } id
                         ? new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())], "test"))
-                        : new ClaimsPrincipal(new ClaimsIdentity()),
+                        : new ClaimsPrincipal(new ClaimsIdentity([new Claim(Reeve.Contracts.AuthenticationConstants.PermissionsClaim, held)])),
                 },
             },
         };
-
-    [Fact]
-    public void Controller_is_gated_on_the_integrations_manage_policy()
-    {
-        var policies = typeof(WorkloadUpdatesController)
-            .GetCustomAttributes<AuthorizeAttribute>(inherit: false)
-            .Select(a => a.Policy)
-            .ToList();
-
-        policies.Should().ContainSingle().Which.Should().Be(PermissionCodes.IntegrationsManage);
-    }
 
     [Fact]
     public void No_action_relaxes_the_gate_with_allow_anonymous_or_a_weaker_policy()
@@ -270,6 +260,37 @@ public sealed class WorkloadUpdatesControllerTests
         response.CurrentStageStatus!.State.Should().Be("Working");
         response.CurrentStageStatus.Detail.Should().Be(workingDetail);
         response.CohortSize.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(PermissionCodes.IntegrationsView, false)]
+    [InlineData(PermissionCodes.IntegrationsManage, true)]
+    public async Task Intent_carries_the_failure_evidence_and_text_only_to_a_manager(string held, bool carried)
+    {
+        var intentId = Guid.NewGuid();
+        readService.GetIntentAsync(intentId, Arg.Any<CancellationToken>())
+            .Returns(new WorkloadUpdateIntentResponse
+            {
+                Id = intentId,
+                GroupInstanceId = InstanceId,
+                ToVersion = ToVersion,
+                Phase = "RolledBack",
+                Direction = "RollingBack",
+                Outcome = "RolledBack",
+                IsTerminal = true,
+                Error = "broker.local refused",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                PhaseEnteredAtUtc = DateTimeOffset.UtcNow,
+                Evidence = new WorkloadUpdateEvidenceResponse { ToVersion = ToVersion, CapturedAtUtc = DateTimeOffset.UtcNow },
+            });
+
+        var result = await CreateController(held: held).Intent(intentId, CancellationToken.None);
+
+        var response = result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<WorkloadUpdateIntentDetailResponse>().Which;
+        response.Outcome.Should().Be("RolledBack");
+        (response.Evidence is not null).Should().Be(carried);
+        response.Error.Should().Be(carried ? "broker.local refused" : WithheldText.Marker);
     }
 
     [Fact]

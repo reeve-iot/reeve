@@ -41,7 +41,39 @@ Some codes are held by Administrator only, by design, and no other seeded role l
 | `cameras.media.manage` | Turns the media plane's WebRTC, fMP4 and transcoding rungs off for the whole household |
 
 `egress.view` goes to Administrator and Power User. `integrations.read` browses the marketplace but never
-installs; installing still requires `integrations.manage`. 
+installs; installing still requires `integrations.manage`.
+
+`integrations.view` is the read-only view of plugins, plugin pools, repositories, trusted keys, applications,
+workloads, publisher indexes and the Matter bridge. It is the one read code that is optional next to its write
+code: every one of those reads accepts `integrations.view` or `integrations.manage`, and the marketplace also
+accepts `integrations.read`, so a role with `integrations.manage` alone loses nothing. Only Administrator holds it
+by default. One authorization policy and one service-level check decide it.
+
+Every write stays on `integrations.manage`, and so does a read that starts work, reaches outside or shows more
+than a viewer needs: workload logs, session diagnostics and artifacts, plugin views and diagnostics, plugins' own
+HTTP routes, repository credentials, discovery, update, reload and removal previews, configuration and action
+flows, and the Matter bridge identity. A viewer's plugin instances carry no views, actions or navigation entries.
+
+Text written by a plugin, a workload, a provider or an exception can name hosts, settings and secret references, so
+a viewer who does not hold `integrations.manage` reads none of it: they get states, cause codes, timestamps and
+counts. Where the presence of a text is itself the state, such as a failed sync, the viewer gets the fixed text
+`(details withheld)`.
+
+| Response | Left out or withheld |
+|---|---|
+| Plugin instance | Configuration values, hosts taken from the configuration, health messages, the reason a secret is awaited, actions, views; the reasons of a refused package, a required host upgrade and a failed deletion are withheld |
+| Plugin pool details | Instance health and fault messages |
+| Plugin operation | The failure reason is withheld |
+| System status | Plugin fault, health and secret-wait messages, workload and volume messages, handshake failure details |
+| Workload instance | Resolved parameters, state, status, event, degradation and volume messages, the observed image |
+| Workload update | Step and stage messages and the evidence; errors and the reason of the point of no return are withheld |
+| Workload orchestrator and gateway status | Provider entries and selection (`workloads.approve` holders get them), handshake failure details |
+| Repository and publisher index | The last sync error is withheld |
+| Matter bridge status | Pairing code and QR payload, the health message, pre-flight details, the labels of paired controllers |
+| `WorkloadStatusChanged` | The state message, for every receiver |
+
+Names that people chose, such as instance, pool, device and scene names, and what a manifest declares are shown.
+The Matter bridge's device and scene lists hold only what the caller may access.
 
 ## Boot-time seeding and default grants
 
@@ -298,7 +330,7 @@ without it.
 `AdminUpdatesHub` admits any signed-in user but adds the connection only to the groups of permissions it
 holds; alert pushes carry an id, and the client refetches its own filtered view. Membership is decided at
 connect and rechecked against the replica's access state in memory when it has loaded an access change and every
-60 s, so a user who loses `integrations.manage` leaves the group once the replica has loaded the change. A
+60 s, so a user who loses a permission leaves its group once the replica has loaded the change. A
 PAT connection is bounded by the permission codes its claims carried at connect and is closed once the token
 stops being live.
 

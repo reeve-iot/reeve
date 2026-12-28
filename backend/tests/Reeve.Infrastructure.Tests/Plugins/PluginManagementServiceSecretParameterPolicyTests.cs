@@ -13,6 +13,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Secrets;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Tests.Authorization;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -364,7 +365,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
         IWorkloadLifecycleService? lifecycle = null,
         IReadOnlyCollection<string>? requestedHosts = null,
         bool factoryLoaded = true,
-        Reeve.Application.Workloads.IWorkloadProviderSwitchGate? switchGate = null)
+        Reeve.Application.Workloads.IWorkloadProviderSwitchGate? switchGate = null, string? held = null)
     {
         var factory = Substitute.For<IPluginFactory>();
         factory.RequestedHosts.Returns(requestedHosts ?? Array.Empty<string>());
@@ -403,7 +404,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>(),
             auditWriter ?? Substitute.For<IAuditWriter>(),
             settings,
-            Substitute.For<IAuthorizationService>(),
+            held is null ? PermissionHolder.Unrestricted() : PermissionHolder.Of(held),
             clock,
             new StaticOptionsMonitor<PluginsOptions>(new()),
             HostModuleStore.ConsentStore(db),

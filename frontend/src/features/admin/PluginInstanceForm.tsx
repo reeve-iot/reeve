@@ -42,7 +42,7 @@ export function PluginInstanceForm({ pluginType, existingInstance, initialConfig
   const [config, setConfig] = useState<Record<string, string>>(() =>
     getInitialConfig(
       pluginType.configurationSchema,
-      existingInstance?.config,
+      existingInstance?.config ?? undefined,
       existingInstance ? undefined : initialConfigOverrides,
     ),
   )

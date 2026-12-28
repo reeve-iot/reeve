@@ -27,7 +27,8 @@ error code `invalid`. Both share the workload group id space, and the id names t
 
 ## Deploying
 
-The API lives under `api/applications` and needs `integrations.manage`. A plugin pool is deployed, deleted and updated
+The API lives under `api/applications`. Reading needs `integrations.view` or `integrations.manage`; previews and
+every write need `integrations.manage`. A plugin pool is deployed, deleted and updated
 through `api/plugins/pools` only ([plugin pools](#plugin-pools)); the routes below answer it in the list, preview it,
 and start and stop it, and refuse to deploy, update or remove it with `409 invalid`.
 

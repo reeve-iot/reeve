@@ -365,7 +365,11 @@ const routes: RouteObject[] = [
           },
           {
             path: 'admin/plugins/:instanceId/view/:viewId',
-            element: <LazyPage><LazyPluginViewPage /></LazyPage>,
+            element: (
+              <RequirePermission anyOf={['integrations.manage']} redirectTo="/app/admin/plugins">
+                <LazyPage><LazyPluginViewPage /></LazyPage>
+              </RequirePermission>
+            ),
           },
           {
             path: 'admin/plugins',

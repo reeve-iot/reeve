@@ -208,9 +208,9 @@ public sealed class SensitiveOverrideNormalisationTests
             "all-whitespace override normalises to null; column must be NULL (schema fallback path)");
 
         var fetched = await service.GetInstanceAsync(adminId, created.Id, CancellationToken.None);
-        fetched.Config["SmtpPassword"].Should().Be("***",
+        fetched.Config.Should().ContainKey("SmtpPassword").WhoseValue.Should().Be("***",
             "GET must mask SmtpPassword — schema fallback on the read path (NULL column)");
-        fetched.Config["FcmServiceAccountJson"].Should().Be("***",
+        fetched.Config.Should().ContainKey("FcmServiceAccountJson").WhoseValue.Should().Be("***",
             "GET must mask FcmServiceAccountJson — schema fallback on the read path (NULL column)");
     }
 
@@ -263,9 +263,9 @@ public sealed class SensitiveOverrideNormalisationTests
             "column records the instance names; the live schema contributes its own sensitive fields");
 
         var fetched = await service.GetInstanceAsync(adminId, created.Id, CancellationToken.None);
-        fetched.Config["SmtpPassword"].Should().Be("***",
+        fetched.Config.Should().ContainKey("SmtpPassword").WhoseValue.Should().Be("***",
             "GET must mask SmtpPassword — it is in the non-null per-instance column");
-        fetched.Config["FcmServiceAccountJson"].Should().Be("***",
+        fetched.Config.Should().ContainKey("FcmServiceAccountJson").WhoseValue.Should().Be("***",
             "schema-sensitive FcmServiceAccountJson is masked even when omitted from instance names");
     }
 

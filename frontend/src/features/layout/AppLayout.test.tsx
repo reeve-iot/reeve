@@ -521,6 +521,7 @@ describe('nav tab config permission codes ⊆ PermissionCodes', () => {
     'permissions.view',
     'integrations.manage',
     'integrations.read',
+    'integrations.view',
     'audit.view',
     'automations.manage',
     'scenes.manage',

@@ -186,3 +186,13 @@ describe('WorkloadInstancePanel — feature degradations', () => {
     expect(screen.queryByTestId('workload-degradations-zwave')).not.toBeInTheDocument()
   })
 })
+
+describe('WorkloadInstancePanel for a user who only views integrations', () => {
+  it('shows the instance without logs, commands or relocation', () => {
+    wrap(<WorkloadInstancePanel instance={instance('kubernetes')} canManage={false} canApprove />)
+
+    expect(screen.getByTestId('workload-instance-panel-zwave')).toBeInTheDocument()
+    expect(screen.queryByText(/logs/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /restart|relocate|rotate/i })).not.toBeInTheDocument()
+  })
+})

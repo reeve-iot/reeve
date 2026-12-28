@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
+using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Cluster;
@@ -19,7 +20,8 @@ using WorkloadProviderProbeResult = Reeve.Contracts.Workloads.WorkloadProviderPr
 
 namespace Reeve.Api.Controllers;
 
-/// <summary>Global workload-orchestrator settings. Reads need IntegrationsManage; mutations (including
+/// <summary>Global workload-orchestrator settings. Reading them and the gateway status accepts IntegrationsView or
+/// IntegrationsManage, the gateway settings need IntegrationsManage; mutations (including
 /// the probe, which can reach live infrastructure) need the more privileged WorkloadsApprove.</summary>
 [ApiController]
 [Route("api/integrations/workload-orchestrator")]
@@ -44,7 +46,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
 
     /// <summary>Returns both records (secrets masked), the effective provider, and the provider catalog.</summary>
     [HttpGet]
-    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
     [ProducesResponseType<WorkloadSettingsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -170,7 +172,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
         var providers = providersFeature.TryGet() ?? new WorkloadProvidersConfig();
         var orchestrator = orchestratorFeature.TryGet() ?? new WorkloadOrchestratorConfig();
 
-        return new WorkloadSettingsResponse
+        var response = new WorkloadSettingsResponse
         {
             EffectiveProvider = library.EffectiveProvider,
             AutoDetected = library.AutoDetected,
@@ -183,6 +185,9 @@ public sealed partial class WorkloadOrchestratorSettingsController(
             ReconciliationPaused = library.Settings.ReconciliationPaused,
             Managed = await managedState.ReadAsync(cancellationToken),
         };
+        return MayManageIntegrations || User.HasClaim(AuthenticationConstants.PermissionsClaim, PermissionCodes.WorkloadsApprove)
+            ? response
+            : response with { WorkloadProviders = null, WorkloadOrchestrator = null, Managed = null };
     }
 
     private async Task EnforceConsentAsync(CancellationToken cancellationToken)
@@ -274,7 +279,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
     /// <summary>Aggregate gateway-status panel; read-only, so it never returns 404/500 — an idle system
     /// reports empty lists and zero counts instead.</summary>
     [HttpGet("gateway-status")]
-    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
     [ProducesResponseType<WorkloadGatewayStatusResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -300,7 +305,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
             {
                 InstanceId = f.InstanceId,
                 LastAttemptState = f.LastAttemptState.ToString(),
-                LastAttemptDetail = f.LastAttemptDetail,
+                LastAttemptDetail = MayManageIntegrations ? f.LastAttemptDetail : null,
                 LastAttemptAtUtc = f.LastAttemptAtUtc,
                 LastDisconnectCause = f.LastDisconnectCause.ToString(),
                 LastDisconnectAtUtc = f.LastDisconnectAtUtc,

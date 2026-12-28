@@ -25,7 +25,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import type { PluginMarketplaceSearchParams, PluginMarketplaceSort } from '../../contracts/pluginMarketplaceContracts'
 import { pluginSignatureChip, pluginSignatureChipHref } from './pluginSignatureChip'
@@ -46,7 +46,8 @@ const SORT_OPTIONS: { value: PluginMarketplaceSort; label: string }[] = [
 export function PluginMarketplacePage() {
   const navigate = useNavigate()
   const permissions = usePermissions()
-  const canBrowse = permissions.includes('integrations.read') || permissions.includes('integrations.manage')
+  const canView = useCanViewIntegrations()
+  const canBrowse = canView || permissions.includes('integrations.read')
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const poolList = usePluginPoolList(canManage)
@@ -91,7 +92,7 @@ export function PluginMarketplacePage() {
       <Box sx={{ p: 3 }}>
         <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
         <Alert severity="warning" role="alert">
-          The plugin marketplace requires the integrations.read or integrations.manage permission.
+          The plugin marketplace requires the integrations.read, integrations.view or integrations.manage permission.
         </Alert>
       </Box>
     )

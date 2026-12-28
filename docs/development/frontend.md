@@ -605,7 +605,7 @@ Unit rules in the meter form mirror the backend. Offer only properties that can 
 Permission checks are mirrored client-side only to avoid dead clicks (disable and explain). The server enforces them.
 
 - `workloads.approve` gates revealing a manual-mode token, widening a host or device path, the provider test, force-adopt, retained-volume purge, execute-relocate, and the update escape.
-- `integrations.manage` gates observe-only and the lifecycle commands.
+- `integrations.manage` gates observe-only and the lifecycle commands. Pages over plugins, pools, workloads and the Matter bridge open with `useCanViewIntegrations` (`integrations.view` or `integrations.manage`), offer actions only with `useCanManageIntegrations`, and send no request a viewer is refused.
 - Consent and preflight steps fail closed. Loading, error, a blocked preview or no provider never advances. The preview fetch has no silent retry.
 - The install path re-derives the privilege profile and refuses an unacknowledged privileged deployment. A transient failure of a disclosure panel must not strand the operator on the last step.
 - Render privileges from backend severity tokens with Reeve-authored copy. Author prose is length-capped, quoted, attributed and kept apart from privilege lines.

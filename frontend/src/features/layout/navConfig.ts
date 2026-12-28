@@ -20,6 +20,7 @@ import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined'
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined'
 import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined'
 
+import { INTEGRATION_VIEW_PERMISSIONS } from '../auth/authStore'
 import { SYSTEM_VIEW_PERMISSIONS } from '../system/systemTabs'
 import type { NavigationGroup, NavigationItem } from './pluginNav'
 
@@ -172,7 +173,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         to: '/app/admin/plugins',
         label: 'Plugins',
-        requiredPermissions: ['integrations.manage'],
+        requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
         icon: createElement(ExtensionOutlinedIcon, { fontSize: 'small' }),
         matchPaths: [
           '/app/admin/plugins',
@@ -187,7 +188,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         to: '/app/admin/resource-indexes',
         label: 'Publisher indexes',
-        requiredPermissions: ['integrations.manage'],
+        requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
         icon: createElement(HubOutlinedIcon, { fontSize: 'small' }),
         matchPaths: ['/app/admin/resource-indexes'],
         basicHidden: true,
@@ -201,7 +202,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         to: '/app/admin/matter-bridge',
         label: 'Matter bridge',
-        requiredPermissions: ['integrations.manage'],
+        requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
         icon: createElement(HubOutlinedIcon, { fontSize: 'small' }),
         matchPaths: ['/app/admin/matter-bridge'],
         basicHidden: true,
@@ -237,7 +238,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         to: '/app/admin/integrations/workload-orchestrator',
         label: 'Workloads',
-        requiredPermissions: ['integrations.manage'],
+        requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
         icon: createElement(StorageOutlinedIcon, { fontSize: 'small' }),
         matchPaths: ['/app/admin/integrations/workload-orchestrator'],
         basicHidden: true,

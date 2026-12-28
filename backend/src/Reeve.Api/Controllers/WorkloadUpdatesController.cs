@@ -1,8 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
+using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Permissions;
 using Reeve.Workloads.Abstractions;
@@ -14,11 +16,12 @@ using WorkloadUpdateParkedResponse = Reeve.Contracts.Workloads.WorkloadUpdatePar
 
 namespace Reeve.Api.Controllers;
 
-/// <summary>Operator-facing workload-update endpoints. All require <see cref="PermissionCodes.IntegrationsManage"/>;
+/// <summary>Operator-facing workload-update endpoints. Reads accept <see cref="PermissionCodes.IntegrationsView"/> or
+/// <see cref="PermissionCodes.IntegrationsManage"/>; the preview requires <see cref="PermissionCodes.IntegrationsManage"/>;
 /// abandon additionally requires <see cref="PermissionCodes.WorkloadsApprove"/>, since ASP.NET Core requires BOTH when a method-level <c>[Authorize]</c> sits under a controller-level one.</summary>
 [ApiController]
 [Route("api/workloads/updates")]
-[Authorize(Policy = PermissionCodes.IntegrationsManage)]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed class WorkloadUpdatesController(
     IWorkloadUpdateReadService readService,
     IWorkloadUpdateIntentRepository intentRepository,
@@ -36,6 +39,7 @@ public sealed class WorkloadUpdatesController(
     /// <summary>Builds the read-only privilege diff preview for an update candidate; stages no intent.
     /// A blocked diff returns 200 with <c>ok=false</c>; an unknown plugin instance returns 404.</summary>
     [HttpGet("preview")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadUpdateDiffResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -75,7 +79,7 @@ public sealed class WorkloadUpdatesController(
         }
 
         var result = await readService.GetStatusAsync(pluginInstanceId, cancellationToken: cancellationToken);
-        return Ok(result);
+        return Ok(ShownToCaller(result));
     }
 
     /// <summary>Returns one update intent's detail and its current stage status/detail. Unknown id returns 404.</summary>
@@ -95,7 +99,7 @@ public sealed class WorkloadUpdatesController(
         }
 
         var intent = await intentRepository.GetByIdAsync(intentId, cancellationToken);
-        return Ok(new WorkloadUpdateIntentDetailResponse
+        return Ok(ShownToCaller(new WorkloadUpdateIntentDetailResponse
         {
             Id = result.Id,
             GroupInstanceId = result.GroupInstanceId,
@@ -119,8 +123,29 @@ public sealed class WorkloadUpdatesController(
             PointOfNoReturn = result.PointOfNoReturn,
             CurrentStageStatus = ReadCurrentStageStatus(intent, result.CurrentStage),
             CohortSize = intent?.CohortSize,
-        });
+        }));
     }
+
+    private WorkloadUpdateStatusResponse ShownToCaller(WorkloadUpdateStatusResponse status) =>
+        MayManageIntegrations
+            ? status
+            : status with
+            {
+                Intents = [.. status.Intents.Select(intent => intent with { Error = WithheldText.Of(intent.Error), WalkFault = WithheldText.Of(intent.WalkFault) })],
+            };
+
+    private WorkloadUpdateIntentDetailResponse ShownToCaller(WorkloadUpdateIntentDetailResponse detail) =>
+        MayManageIntegrations
+            ? detail
+            : detail with
+            {
+                Error = WithheldText.Of(detail.Error),
+                WalkFault = WithheldText.Of(detail.WalkFault),
+                Steps = [.. detail.Steps.Select(step => step with { Message = null })],
+                Evidence = null,
+                PointOfNoReturn = detail.PointOfNoReturn is { } point ? point with { Reason = WithheldText.Marker } : null,
+                CurrentStageStatus = detail.CurrentStageStatus is { } stage ? stage with { Detail = null } : null,
+            };
 
     private static WorkloadUpdateStageStatusDto? ReadCurrentStageStatus(
         Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent? intent,
@@ -168,6 +193,7 @@ public sealed class WorkloadUpdatesController(
     /// no return, an abandon of a walk that has been failing for a minute is recorded (200, with the library's message)
     /// and the walk ends the update where it stands; a younger fault answers 409 with the time from which an abandon is taken.</summary>
     [HttpPost("{intentId:guid}/abandon")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
     [ProducesResponseType<WorkloadUpdateAbandonResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]

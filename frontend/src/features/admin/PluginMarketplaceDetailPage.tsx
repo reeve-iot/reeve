@@ -43,7 +43,7 @@ import {
   manifestRequestedPermissions,
   type PluginManifest,
 } from '../../contracts/pluginRepositoryContracts'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ANOMALY_CODE_LABELS, deviceTypeChoiceText, hostHoldText, pythonHoldText } from './pluginAnomalyLabels'
 import { confirmationAnomaliesOf, reportInstallOutcome } from './pluginInstallOutcome'
@@ -314,7 +314,8 @@ export function PluginMarketplaceDetailPage() {
   const changeTitle = changeTitleOf(canManage, pluginInstallOn)
   const installTitle = canChange ? (poolList.installBlockedReason ?? changeTitle) : changeTitle
   const canViewRuns = permissions.includes('audit.view')
-  const operationOf = usePluginOperations(canManage)
+  const canView = useCanViewIntegrations()
+  const operationOf = usePluginOperations(canView)
 
   const detailQuery = useQuery({
     queryKey: queryKeys.pluginMarketplaceDetail(repositoryId),

@@ -61,6 +61,7 @@ public static class ReeveAuthorizationPolicies
         AddAnyPermissionPolicy("ScenesView", PermissionCodes.ScenesManage, PermissionCodes.ScenesControl);
 
         AddPermissionPolicy(AuthorizationPolicies.IntegrationsManage, PermissionCodes.IntegrationsManage);
+        AddAnyPermissionPolicy(AuthorizationPolicies.IntegrationsView, [.. PermissionCodes.IntegrationViewers]);
         AddPermissionPolicy(PermissionCodes.SecretsBind, PermissionCodes.SecretsBind);
         AddPermissionPolicy(PermissionCodes.UsersManage, PermissionCodes.UsersManage);
         AddPermissionPolicy(PermissionCodes.HomeManage, PermissionCodes.HomeManage);

@@ -10,6 +10,8 @@ public static class AdminHubGroups
 {
     public static string Permission(string code) => $"perm:{code}";
 
+    public const string IntegrationViewers = "integration_viewers";
+
     public static string User(Guid userId) => $"alerts_user:{userId}";
 
     public static string SceneUser(Guid userId) => $"alerts_user_scenes:{userId}";

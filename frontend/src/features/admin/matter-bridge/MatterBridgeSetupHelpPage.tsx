@@ -13,7 +13,7 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
-import { useIsCapabilityOn } from '../../auth/authStore'
+import { useCanManageIntegrations, useIsCapabilityOn } from '../../auth/authStore'
 import { MatterBridgeShell } from './shared'
 
 interface EcosystemGuide {
@@ -64,9 +64,11 @@ const ECOSYSTEM_GUIDES: EcosystemGuide[] = [
 export function MatterBridgeSetupHelpPage() {
   const queryClient = useQueryClient()
   const pairingOn = useIsCapabilityOn('matterPairing')
+  const canManage = useCanManageIntegrations()
   const identityQuery = useQuery({
     queryKey: queryKeys.matterBridge.identity,
     queryFn: ({ signal }) => apiClient.matterBridge.getIdentity(signal),
+    enabled: canManage,
   })
 
   const [selected, setSelected] = useState<string | null>(null)
@@ -93,64 +95,66 @@ export function MatterBridgeSetupHelpPage() {
       title="Setup help"
       subtitle="Pairing steps and hub requirements for each ecosystem."
     >
-      <Card elevation={1} sx={{ borderRadius: 2 }}>
-        <CardContent sx={{ p: 3 }}>
-          <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
-            Bridge identity
-          </Typography>
-          <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-            Choose which household identity the bridge acts as.
-          </Typography>
+      {canManage ? (
+        <Card elevation={1} sx={{ borderRadius: 2 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+              Bridge identity
+            </Typography>
+            <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
+              Choose which household identity the bridge acts as.
+            </Typography>
 
-          {pairingOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
+            {pairingOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
 
-          {identityQuery.error ? (
-            <Alert severity="error" role="alert">{identityQuery.error.message}</Alert>
-          ) : (
-            <Stack spacing={2}>
-              <TextField
-                select
-                label="Bridge identity"
-                size="small"
-                value={effectiveSelected}
-                disabled={!pairingOn}
-                onChange={(event) => setSelected(event.target.value)}
-                sx={{ maxWidth: 420 }}
-                helperText="The bridge projects devices visible to this identity and runs every inbound command as it."
-              >
-                {candidates.map((candidate) => (
-                  <MenuItem key={candidate.userId} value={candidate.userId}>
-                    {candidate.displayName} ({candidate.userName})
-                    {candidate.isBuiltInAdministrator ? ' — admin' : ''}
-                  </MenuItem>
-                ))}
-              </TextField>
-
-              {identityQuery.data?.securityConsequence && (
-                <Alert severity="warning" data-testid="matter-security-consequence">
-                  <Typography variant="body2" sx={{ fontWeight: 600 }}>Accepted security consequence</Typography>
-                  <Typography variant="body2">{identityQuery.data.securityConsequence}</Typography>
-                </Alert>
-              )}
-
-              {updateIdentityMutation.isError && (
-                <Alert severity="error">{(updateIdentityMutation.error as Error).message}</Alert>
-              )}
-
-              <Box>
-                <Button
-                  variant="contained"
-                  disabled={!pairingOn || !dirty || !effectiveSelected || updateIdentityMutation.isPending}
-                  title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                  onClick={() => effectiveSelected && updateIdentityMutation.mutate(effectiveSelected)}
+            {identityQuery.error ? (
+              <Alert severity="error" role="alert">{identityQuery.error.message}</Alert>
+            ) : (
+              <Stack spacing={2}>
+                <TextField
+                  select
+                  label="Bridge identity"
+                  size="small"
+                  value={effectiveSelected}
+                  disabled={!pairingOn}
+                  onChange={(event) => setSelected(event.target.value)}
+                  sx={{ maxWidth: 420 }}
+                  helperText="The bridge projects devices visible to this identity and runs every inbound command as it."
                 >
-                  {updateIdentityMutation.isPending ? 'Saving…' : 'Save bridge identity'}
-                </Button>
-              </Box>
-            </Stack>
-          )}
-        </CardContent>
-      </Card>
+                  {candidates.map((candidate) => (
+                    <MenuItem key={candidate.userId} value={candidate.userId}>
+                      {candidate.displayName} ({candidate.userName})
+                      {candidate.isBuiltInAdministrator ? ' — admin' : ''}
+                    </MenuItem>
+                  ))}
+                </TextField>
+
+                {identityQuery.data?.securityConsequence && (
+                  <Alert severity="warning" data-testid="matter-security-consequence">
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>Accepted security consequence</Typography>
+                    <Typography variant="body2">{identityQuery.data.securityConsequence}</Typography>
+                  </Alert>
+                )}
+
+                {updateIdentityMutation.isError && (
+                  <Alert severity="error">{(updateIdentityMutation.error as Error).message}</Alert>
+                )}
+
+                <Box>
+                  <Button
+                    variant="contained"
+                    disabled={!pairingOn || !dirty || !effectiveSelected || updateIdentityMutation.isPending}
+                    title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+                    onClick={() => effectiveSelected && updateIdentityMutation.mutate(effectiveSelected)}
+                  >
+                    {updateIdentityMutation.isPending ? 'Saving…' : 'Save bridge identity'}
+                  </Button>
+                </Box>
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card elevation={1} sx={{ borderRadius: 2 }}>
         <CardContent sx={{ p: 3 }}>

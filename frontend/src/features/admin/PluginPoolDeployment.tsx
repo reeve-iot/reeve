@@ -445,14 +445,52 @@ function PoolStartStopButton({
   )
 }
 
+function PoolActions({
+  poolName,
+  running,
+  busy,
+  onStart,
+  onStop,
+  hasSettings,
+  settingsShown,
+  onToggleSettings,
+}: {
+  poolName: string
+  running: boolean
+  busy: boolean
+  onStart: () => void
+  onStop: () => void
+  hasSettings: boolean
+  settingsShown: boolean
+  onToggleSettings: () => void
+}) {
+  return (
+    <>
+      <PoolStartStopButton poolName={poolName} running={running} busy={busy} onClick={running ? onStop : onStart} />
+      {hasSettings ? (
+        <Button
+          size="small"
+          onClick={onToggleSettings}
+          aria-expanded={settingsShown}
+          aria-label={`Settings of ${poolName}`}
+        >
+          {settingsShown ? 'Hide settings' : 'Settings'}
+        </Button>
+      ) : null}
+    </>
+  )
+}
+
 export function PoolApplicationSection({
   pool,
   application,
   applicationsLoaded,
+  canManage,
 }: {
   pool: PluginPoolResponse
   application: Application | null
   applicationsLoaded: boolean
+  canManage: boolean
 }) {
   const invalidate = useInvalidatePools()
   const [showSettings, setShowSettings] = useState(false)
@@ -502,21 +540,17 @@ export function PoolApplicationSection({
         <Typography variant="body2" color="textSecondary">
           {application.version ? `Version ${application.version}` : 'Reeve has no record of the version it runs.'}
         </Typography>
-        <PoolStartStopButton
-          poolName={pool.name}
-          running={application.enabled}
-          busy={enabledMutation.isPending || updating}
-          onClick={() => (application.enabled ? setConfirmingStop(true) : enabledMutation.mutate(application))}
-        />
-        {workload ? (
-          <Button
-            size="small"
-            onClick={() => setShowSettings((shown) => !shown)}
-            aria-expanded={showSettings}
-            aria-label={`Settings of ${pool.name}`}
-          >
-            {showSettings ? 'Hide settings' : 'Settings'}
-          </Button>
+        {canManage ? (
+          <PoolActions
+            poolName={pool.name}
+            running={application.enabled}
+            busy={enabledMutation.isPending || updating}
+            onStart={() => enabledMutation.mutate(application)}
+            onStop={() => setConfirmingStop(true)}
+            hasSettings={workload !== undefined}
+            settingsShown={showSettings}
+            onToggleSettings={() => setShowSettings((shown) => !shown)}
+          />
         ) : null}
       </Stack>
       <ConfirmDialog

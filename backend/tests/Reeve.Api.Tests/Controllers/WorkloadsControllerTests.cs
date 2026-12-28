@@ -61,12 +61,16 @@ public sealed class WorkloadsControllerTests
 
     private IDeploymentCapabilities capabilities = Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All;
 
-    private WorkloadsController CreateController()
+    private WorkloadsController CreateController(string held = Reeve.Domain.Permissions.PermissionCodes.IntegrationsManage)
     {
         var controller = new WorkloadsController(repository, providerRegistry, operations, parameterEdit, referenceRolloutService, providerSwitch, intentProvider, tokenService, artifactService, sessionDiagnosticsReader, gatewaySettings, deploymentContextSource, volumeStatusReader, volumeResizeService, resourceLimitsService, authorizationService,
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IPinnedNetworkDriftReader>(), capabilities);
         var identity = new System.Security.Claims.ClaimsIdentity(
-            new[] { new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, ActorUserId.ToString()) },
+            new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, ActorUserId.ToString()),
+                new System.Security.Claims.Claim(Reeve.Contracts.AuthenticationConstants.PermissionsClaim, held),
+            },
             authenticationType: "test");
         controller.ControllerContext = new ControllerContext
         {
@@ -194,36 +198,12 @@ public sealed class WorkloadsControllerTests
     }
 
     [Fact]
-    public void Controller_is_gated_on_the_integrations_manage_policy()
-    {
-        var policies = typeof(WorkloadsController)
-            .GetCustomAttributes<AuthorizeAttribute>(inherit: false)
-            .Select(a => a.Policy)
-            .ToList();
-
-        policies.Should().ContainSingle().Which.Should().Be(PermissionCodes.IntegrationsManage);
-    }
-
-    [Fact]
     public void No_controller_action_relaxes_the_gate_with_allow_anonymous()
     {
         typeof(WorkloadsController)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .SelectMany(m => m.GetCustomAttributes<AllowAnonymousAttribute>(inherit: false))
             .Should().BeEmpty();
-    }
-
-    [Fact]
-    public void No_command_action_overrides_the_controller_gate_with_a_weaker_policy()
-    {
-        var actionPolicies = typeof(WorkloadsController)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .SelectMany(m => m.GetCustomAttributes<AuthorizeAttribute>(inherit: false))
-            .Select(a => a.Policy)
-            .Where(p => p is not null)
-            .ToList();
-
-        actionPolicies.Where(p => p != PermissionCodes.IntegrationsManage).Should().BeEmpty();
     }
 
     [Fact]
@@ -366,6 +346,46 @@ public sealed class WorkloadsControllerTests
         body.Status.Should().BeNull();
         body.Instance.State.Should().Be(nameof(WorkloadInstanceState.Healthy));
         body.RecentEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_viewer_gets_the_events_and_status_of_an_instance_without_their_texts()
+    {
+        var instance = Instance(WorkloadInstanceState.Failed);
+        repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
+        var provider = Substitute.For<IWorkloadProvider>();
+        provider.GetStatusAsync(Arg.Any<WorkloadRef>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadStatus
+            {
+                Phase = WorkloadProviderPhase.Failed,
+                ProviderReady = false,
+                RestartCount = 5,
+                Message = "pull from registry.local failed",
+                ObservedImage = "registry.local/broker",
+                RecentEvents =
+                [
+                    new WorkloadProviderEvent
+                    {
+                        AtUtc = Now,
+                        Reason = "BackOff",
+                        Message = "node-1.local is full",
+                        Severity = WorkloadEventSeverity.Warning,
+                    },
+                ],
+            });
+        providerRegistry.TryResolve(KubernetesProvider.Id).Returns(provider);
+
+        var result = await CreateController(Reeve.Domain.Permissions.PermissionCodes.IntegrationsView)
+            .Get(instance.Id, CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<WorkloadInstanceDetailResponse>().Subject;
+        body.Status!.RestartCount.Should().Be(5);
+        body.Status.Message.Should().BeNull();
+        body.Status.ObservedImage.Should().BeNull();
+        var recorded = body.RecentEvents.Should().ContainSingle().Which;
+        recorded.Reason.Should().Be("BackOff");
+        recorded.Message.Should().BeEmpty();
     }
 
     [Fact]
@@ -575,6 +595,30 @@ public sealed class WorkloadsControllerTests
         summary.ResolvedParameters.Should().ContainKey("logLevel").WhoseValue.Should().Be("debug");
         summary.ResolvedParameters.Should().ContainKey("apiPassword").WhoseValue.Should().Be(MaskedSecret);
         summary.ResolvedParameters["apiPassword"].Should().NotBe("s3cr3t");
+    }
+
+    [Fact]
+    public async Task A_viewer_gets_an_instance_without_its_parameter_values()
+    {
+        var instance = Instance(WorkloadInstanceState.Healthy);
+        instance.SetResolvedParameters(
+            new Dictionary<string, string?> { ["broker"] = "mqtt.example.test", ["apiPassword"] = "s3cr3t" }, Now);
+        instance.TransitionTo(WorkloadInstanceState.Degraded, WorkloadStateReason.HealthObserved, "mqtt.example.test refused the connection", Now);
+        repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
+        deploymentContextSource
+            .GetForGroupAsync(instance.GroupId, Arg.Any<CancellationToken>())
+            .Returns(DeploymentContextWithPasswordParam(instance.WorkloadId));
+
+        var result = await CreateController(Reeve.Domain.Permissions.PermissionCodes.IntegrationsView)
+            .Get(instance.Id, CancellationToken.None);
+
+        var summary = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<WorkloadInstanceDetailResponse>().Subject
+            .Instance;
+        summary.Id.Should().Be(instance.Id);
+        summary.State.Should().Be(nameof(WorkloadInstanceState.Degraded));
+        summary.ResolvedParameters.Should().BeEmpty();
+        summary.StateMessage.Should().BeNull();
     }
 
     [Fact]

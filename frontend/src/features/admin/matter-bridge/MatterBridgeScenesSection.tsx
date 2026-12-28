@@ -11,9 +11,11 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import type { MatterBridgeExposableScene } from '../../../contracts/generated/plugins'
+import { useCanManageIntegrations } from '../../auth/authStore'
 
 export function MatterBridgeScenesSection() {
   const queryClient = useQueryClient()
+  const canManage = useCanManageIntegrations()
   const scenesQuery = useQuery({
     queryKey: queryKeys.matterBridge.scenes,
     queryFn: ({ signal }) => apiClient.matterBridge.getScenes(signal),
@@ -71,7 +73,7 @@ export function MatterBridgeScenesSection() {
                 </Stack>
                 <Switch
                   checked={scene.isExposed}
-                  disabled={exposureMutation.isPending}
+                  disabled={!canManage || exposureMutation.isPending}
                   slotProps={{ input: { 'aria-label': `Export scene ${scene.name}` } }}
                   onChange={(event) =>
                     exposureMutation.mutate({ id: scene.sceneId, isExposed: event.target.checked })

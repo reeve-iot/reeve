@@ -82,14 +82,21 @@ public sealed record SystemStatusBox(string Id, string State, string Fact, objec
     public IReadOnlyList<AlertDto>? Alerts { get; init; }
 }
 
-public sealed record SystemPluginFault(string ReplicaId, Guid InstanceId, string PluginTypeId, string Message)
+public sealed record SystemPluginFault(
+    string ReplicaId,
+    Guid InstanceId,
+    string PluginTypeId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Message)
 {
     /// <summary>The pool supervisor's state of a pooled instance: Starting, Running, Stopping, BackingOff, Refused or Unknown. Left out
     /// for an instance no supervisor drives.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SupervisorState { get; init; }
 }
-public sealed record SystemPluginSecretWait(string ReplicaId, Guid InstanceId, string Reason);
+public sealed record SystemPluginSecretWait(
+    string ReplicaId,
+    Guid InstanceId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason);
 /// <summary>An enabled instance whose fleet-wide health is Degraded, NotConfigured, Unhealthy or Faulted for a reason no load
 /// fault or secret wait names. Cause is Plugin, Workload, Session or Pool; ReplicaId is set only when the plugin's report decided.</summary>
 public sealed record SystemPluginHealthIssue(string? ReplicaId, Guid InstanceId, string HealthStatus, string? Message, string Cause)

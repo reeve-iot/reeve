@@ -32,7 +32,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
 import { apiClient } from '../../../lib/api'
 import { ApiError, isFeatureManagedCode } from '../../../lib/apiErrors'
-import { hasPermission, useIsCapabilityOn, useIsFeatureManaged, usePermissions } from '../../auth/authStore'
+import { hasPermission, useCanManageIntegrations, useCanViewIntegrations, useIsCapabilityOn, useIsFeatureManaged, usePermissions } from '../../auth/authStore'
 import { ManagedFeatureNotice } from '../../../components/ManagedFeatureNotice'
 import { featureKeys } from '../../../contracts/featureKeys'
 import { IntegrationsPageShell } from '../../admin/integrations/shared'
@@ -167,6 +167,32 @@ const PROVIDER_SECTION_HELP: Partial<Record<WorkloadProvider, ReactNode>> = {
     'Reeve deploys nothing — you run each sidecar by hand from a rendered artifact, and it connects back to the external gateway URL you configure.',
 }
 
+function configuredSettings(response: WorkloadSettingsResponse) {
+  const { workloadOrchestrator, workloadProviders } = response
+  return workloadOrchestrator && workloadProviders
+    ? settingsFromResponse({ workloadOrchestrator, workloadProviders })
+    : null
+}
+
+function ProviderSummaryCard({ response }: { response: WorkloadSettingsResponse }) {
+  return (
+    <Card elevation={1} sx={{ borderRadius: 2 }} data-testid="provider-summary">
+      <CardContent sx={{ p: 3 }}>
+        <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+          Provider configuration
+        </Typography>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+          <Typography variant="body2" color="textSecondary">
+            Effective provider:
+          </Typography>
+          <Chip size="small" color="primary" label={providerLabel(response.effectiveProvider, response.providers)} />
+          {response.reconciliationPaused ? <Chip size="small" color="warning" label="Reconciliation paused" /> : null}
+        </Stack>
+      </CardContent>
+    </Card>
+  )
+}
+
 function initialDraft(writableSettings: Parameters<typeof draftFromSettings>[0] | null): SettingsDraft | null {
   return writableSettings ? draftFromSettings(writableSettings) : null
 }
@@ -179,16 +205,59 @@ function mergeSavedSection(base: SettingsDraft, fresh: SettingsDraft, section: S
   return { ...base, [section]: fresh[section] }
 }
 
+function readSettings(response: WorkloadSettingsResponse | undefined) {
+  const configured = response ? configuredSettings(response) : null
+  const parse = configured ? workloadOrchestratorSettingsWritableSchema.safeParse(configured) : null
+  return {
+    configured,
+    writableSettings: parse?.success ? parse.data : null,
+    parseError:
+      parse && !parse.success
+        ? new Error('The orchestrator settings could not be read (unexpected shape). Reload, or check the server version.')
+        : null,
+  }
+}
+
+function OrchestratorPanels({
+  response,
+  canManage,
+  canApprove,
+}: {
+  response: WorkloadSettingsResponse
+  canManage: boolean
+  canApprove: boolean
+}) {
+  return (
+    <>
+      {canManage || canApprove ? (
+        <ProviderProbePanel provider={response.effectiveProvider} providers={response.providers} canApprove={canApprove} />
+      ) : null}
+
+      <RetainedDataPanel canApprove={canApprove} canManage={canManage} />
+
+      <GatewayStatusPanel />
+
+      {canManage ? (
+        <>
+          <AdoptWorkloadCard canApprove={canApprove} />
+          {providerHasOrphanCheck(response.effectiveProvider) && <WorkloadOrphansCard />}
+        </>
+      ) : null}
+    </>
+  )
+}
+
 export default function WorkloadOrchestratorSettingsPage() {
   const permissions = usePermissions()
-  const canManage = hasPermission('integrations.manage', permissions)
+  const canView = useCanViewIntegrations()
+  const canManage = useCanManageIntegrations()
   const canApprove = hasPermission('workloads.approve', permissions)
   const queryClient = useQueryClient()
 
   const settingsQuery = useQuery({
     queryKey: workloadQueryKeys.orchestratorSettings,
     queryFn: ({ signal }) => apiClient.workloads.orchestratorSettings.get(signal),
-    enabled: canManage,
+    enabled: canView,
   })
 
   const [draft, setDraft] = useState<SettingsDraft | null>(null)
@@ -203,12 +272,7 @@ export default function WorkloadOrchestratorSettingsPage() {
   }
 
   const response = settingsQuery.data
-  const writableParse = response ? workloadOrchestratorSettingsWritableSchema.safeParse(settingsFromResponse(response)) : null
-  const writableSettings = writableParse?.success ? writableParse.data : null
-  const settingsParseError =
-    writableParse && !writableParse.success
-      ? new Error('The orchestrator settings could not be read (unexpected shape). Reload, or check the server version.')
-      : null
+  const { configured, writableSettings, parseError: settingsParseError } = readSettings(response)
 
   const effectiveDraft: SettingsDraft | null =
     draft ?? initialDraft(writableSettings)
@@ -223,7 +287,7 @@ export default function WorkloadOrchestratorSettingsPage() {
   function acceptSaved(saved: WorkloadSettingsResponse, section: SectionKey) {
     queryClient.setQueryData(workloadQueryKeys.orchestratorSettings, saved)
     void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.orchestratorSettings })
-    const reparsed = workloadOrchestratorSettingsWritableSchema.safeParse(settingsFromResponse(saved))
+    const reparsed = workloadOrchestratorSettingsWritableSchema.safeParse(configuredSettings(saved))
     if (!reparsed.success) {
       return
     }
@@ -275,6 +339,7 @@ export default function WorkloadOrchestratorSettingsPage() {
     onError: (error) => setFailure(failureFrom('pause', error)),
   })
 
+  const savingProvider = providerMutation.isPending ? providerMutation.variables : null
   const loadError = (settingsQuery.error instanceof Error ? settingsQuery.error : null) ?? settingsParseError
 
   return (
@@ -282,14 +347,16 @@ export default function WorkloadOrchestratorSettingsPage() {
       title="Workload orchestrator"
       subtitle="How Reeve deploys containerized workloads, and retained volumes."
       error={loadError}
-      canManage={canManage}
+      canManage={canView}
+      requirement="The current role includes neither the integrations.view nor the integrations.manage permission."
     >
       {settingsQuery.isLoading ? (
         <Typography variant="body2" color="textSecondary">
           Loading orchestrator settings…
         </Typography>
-      ) : effectiveDraft && response ? (
+      ) : response && (effectiveDraft || !configured) ? (
         <>
+          {effectiveDraft ? (
           <ProviderConfigCard
             draft={effectiveDraft}
             providers={response.providers}
@@ -306,22 +373,17 @@ export default function WorkloadOrchestratorSettingsPage() {
             onSaveSelection={() => selectionMutation.mutate()}
             selectionSaving={selectionMutation.isPending}
             onSaveProvider={(provider) => providerMutation.mutate(provider)}
-            savingProvider={providerMutation.isPending ? providerMutation.variables : null}
+            savingProvider={savingProvider}
             failure={failure}
             managed={response.managed ?? null}
             providersManaged={providersFlagged || !!response.managed?.providers}
             selectionManaged={orchestratorFlagged || !!response.managed?.orchestrator}
           />
+          ) : (
+            <ProviderSummaryCard response={response} />
+          )}
 
-          <ProviderProbePanel provider={response.effectiveProvider} providers={response.providers} canApprove={canApprove} />
-
-          <RetainedDataPanel canApprove={canApprove} />
-
-          <GatewayStatusPanel />
-
-          <AdoptWorkloadCard canApprove={canApprove} />
-
-          {providerHasOrphanCheck(response.effectiveProvider) && <WorkloadOrphansCard />}
+          <OrchestratorPanels response={response} canManage={canManage} canApprove={canApprove} />
         </>
       ) : null}
     </IntegrationsPageShell>

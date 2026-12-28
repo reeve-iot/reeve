@@ -8,7 +8,7 @@ import Typography from '@mui/material/Typography'
 import { PageHeader } from '../../../components/PageHeader'
 import { PageTabs } from '../../layout/PageTabs'
 import { MATTER_BRIDGE_TABS } from '../../layout/pageTabsConfig'
-import { usePermissions } from '../../auth/authStore'
+import { useCanViewIntegrations } from '../../auth/authStore'
 import { useMatterBridgeApplication } from './matterBridgeApplication'
 
 export function MatterBridgeShell({
@@ -22,18 +22,17 @@ export function MatterBridgeShell({
   children: ReactNode
   deploymentShown?: boolean
 }) {
-  const permissions = usePermissions()
-  const canManage = permissions.includes('integrations.manage')
-  const bridge = useMatterBridgeApplication(canManage)
+  const canView = useCanViewIntegrations()
+  const bridge = useMatterBridgeApplication(canView)
   const notDeployed = !bridge.isLoading && !bridge.error && bridge.application === null
 
-  if (!canManage) {
+  if (!canView) {
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="warning" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Matter bridge settings are restricted</Typography>
           <Typography variant="body2" color="textSecondary">
-            The current role does not include the integrations.manage permission.
+            The current role includes neither the integrations.view nor the integrations.manage permission.
           </Typography>
         </Alert>
       </Box>

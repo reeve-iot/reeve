@@ -9,7 +9,7 @@ public interface ISecretFormConfigurationProvider
 
 public static class ManagedDirectoryConfiguration
 {
-    public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(30);
 
     public static ManagedDirectoryState AddManagedDirectory(this ConfigurationManager configuration)
         => configuration.AddManagedDirectory(TimeProvider.System);
