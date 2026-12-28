@@ -152,9 +152,11 @@ public sealed class WorkflowBundleSecretsTests
 
         var result = await rig.Bundles.ImportBundleAsync(rig.UserId, zip, request);
         var a = result.Workflows.Single(w => w.WorkflowName == "Mutual A").WorkflowId;
-        var exportedZip = await rig.Bundles.ExportBundleAsync(rig.UserId, [a], []);
+        var b = result.Workflows.Single(w => w.WorkflowName == "Mutual B").WorkflowId;
+        var exportedZip = await rig.Bundles.ExportBundleAsync(rig.UserId, [a, b], []);
 
         NameOf((await rig.Workflows.GetWorkflowAsync(rig.UserId, a)).DefinitionJson, "call").Should().Be("Hand over");
+        NameOf((await rig.Workflows.GetWorkflowAsync(rig.UserId, b)).DefinitionJson, "call").Should().Be("Hand back");
         using var archive = new ZipArchive(new MemoryStream(exportedZip));
         var names = archive.Entries.Where(e => e.FullName.StartsWith("workflows/", StringComparison.Ordinal)).Select(entry =>
         {

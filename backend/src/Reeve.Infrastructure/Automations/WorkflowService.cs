@@ -172,7 +172,11 @@ public sealed class WorkflowService(
 
         var callerFindings = await ReadCalleePolicyFindingsAsync(workflowId, request.DefinitionJson, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<CompilationDiagnostic> shown =
-            [.. result.Diagnostics, .. calledPolicy, .. callerFindings.Where(finding => !result.Diagnostics.Any(held => SameSite(held, finding)))];
+            [
+                .. result.Diagnostics.Select(held => WithMessageOf(held, callerFindings)),
+                .. calledPolicy,
+                .. callerFindings.Where(finding => !result.Diagnostics.Any(held => SameSite(held, finding)))
+            ];
         return new UpdateWorkflowResponse(result.Workflow, cascade, outcome, result.VersionId, result.VersionNumber,
             CompilationDiagnosticResponses.From(shown));
     }
@@ -234,6 +238,9 @@ public sealed class WorkflowService(
 
     private static IReadOnlyList<CanvasPathSegment> CanvasPathOf(MachineNodePath site) =>
         [.. site.Segments.Zip(site.Segments.Skip(1), (parent, child) => new CanvasPathSegment(parent.NodeId, child.Branch!))];
+
+    private static CompilationDiagnostic WithMessageOf(CompilationDiagnostic held, IReadOnlyList<CompilationDiagnostic> findings) =>
+        findings.FirstOrDefault(finding => SameSite(held, finding)) is { } named ? held with { Message = named.Message } : held;
 
     private static bool SameSite(CompilationDiagnostic held, CompilationDiagnostic finding) =>
         held.RuleId == finding.RuleId && held.NodeId == finding.NodeId
