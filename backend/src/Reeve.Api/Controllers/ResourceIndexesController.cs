@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Application.Authorization;
 using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
@@ -18,7 +19,10 @@ public sealed class ResourceIndexesController(
     [HttpGet]
     [ProducesResponseType<IReadOnlyCollection<ResourceIndexDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyCollection<ResourceIndexDto>>> GetIndexes(CancellationToken cancellationToken)
-        => Ok(await indexService.GetIndexesAsync(cancellationToken));
+        => Ok((await indexService.GetIndexesAsync(cancellationToken)).Select(ShownToCaller).ToArray());
+
+    private ResourceIndexDto ShownToCaller(ResourceIndexDto index) =>
+        MayManageIntegrations ? index : index with { LastSyncError = WithheldText.Of(index.LastSyncError) };
 
     [HttpPost]
     [Authorize(Policy = PermissionCodes.IntegrationsManage)]

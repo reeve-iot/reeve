@@ -118,6 +118,21 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
     private async Task<SignatureStatus> StatusOfAsync(string pluginTypeId) =>
         (await db.PluginInstallations.AsNoTracking().SingleAsync(i => i.PluginTypeId == pluginTypeId)).SignatureStatus;
 
+    [Theory]
+    [InlineData(PermissionCodes.IntegrationsView, Reeve.Application.Authorization.WithheldText.Marker)]
+    [InlineData(PermissionCodes.IntegrationsManage, "git.local refused the token")]
+    public async Task Why_a_repository_did_not_sync_is_told_only_to_a_manager(string held, string shown)
+    {
+        var repositoryId = SeedRepositoryWithInstalledPlugin("acme.unsynced");
+        (await db.PluginRepositories.SingleAsync(repository => repository.Id == repositoryId))
+            .MarkSyncError("git.local refused the token", DateTimeOffset.UnixEpoch);
+        await db.SaveChangesAsync();
+
+        var listed = await CreateService(authorization: PermissionHolder.Of(held)).ListRepositoriesAsync(actorId, default);
+
+        listed.Should().ContainSingle().Which.LastSyncError.Should().Be(shown);
+    }
+
     [Fact]
     public async Task A_viewer_reads_keys_repositories_and_releases_and_changes_none_of_them()
     {

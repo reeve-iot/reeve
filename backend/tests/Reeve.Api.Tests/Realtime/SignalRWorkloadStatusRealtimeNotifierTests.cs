@@ -49,7 +49,7 @@ public class SignalRWorkloadStatusRealtimeNotifierTests
                 ((WorkloadStatusChangedEvent)args[0]!).WorkloadId == "zwave-js" &&
                 ((WorkloadStatusChangedEvent)args[0]!).State == "PendingConfiguration" &&
                 ((WorkloadStatusChangedEvent)args[0]!).StateReason == "ConfigRequired" &&
-                ((WorkloadStatusChangedEvent)args[0]!).StateMessage == "configuration required"),
+                ((WorkloadStatusChangedEvent)args[0]!).StateMessage == null),
             Arg.Any<CancellationToken>());
     }
 

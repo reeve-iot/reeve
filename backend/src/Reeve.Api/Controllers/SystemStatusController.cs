@@ -84,7 +84,7 @@ public sealed class SystemStatusController(
             ? await ReadSeverityByKindAsync(viewer, cancellationToken) : new Dictionary<string, AlertKindSeverities>(StringComparer.Ordinal);
         var ownFacts = SystemStatusDecisions.OwnFactSeverities(boxes, ownFactBoxes, attentionByKind, severityByKind);
         var statusLine = SystemStatusDecisions.WithIncomplete(SystemStatusDecisions.StatusLine(alertTally, ownFacts), incompleteReplicas, boxes);
-        var shown = MayManageIntegrations ? boxes : [.. boxes.Select(SystemStatusDecisions.WithoutSecretReferences)];
+        var shown = MayManageIntegrations ? boxes : [.. boxes.Select(SystemStatusDecisions.WithoutFreeText)];
         return await BuildResponseAsync(boxIds, statusLine, incompleteReplicas, shown, cancellationToken);
     }
 

@@ -30,7 +30,6 @@ public sealed class SignalRWorkloadStatusRealtimeNotifier(
             WorkloadId = instance.WorkloadId,
             State = instance.State.ToString(),
             StateReason = instance.StateReason.ToString(),
-            StateMessage = instance.StateMessage,
         };
 
         try

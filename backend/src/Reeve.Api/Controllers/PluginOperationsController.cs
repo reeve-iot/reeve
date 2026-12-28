@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Application.Authorization;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Operations;
@@ -18,8 +19,11 @@ public sealed class PluginOperationsController(IPluginOperations operations) : R
     public async Task<ActionResult<IReadOnlyList<PluginOperationDto>>> List(CancellationToken cancellationToken)
     {
         var latest = await operations.LatestPerTypeAsync(cancellationToken);
-        return Ok(latest.Select(ToDto).ToList());
+        return Ok(latest.Select(operation => ShownToCaller(ToDto(operation))).ToList());
     }
+
+    private PluginOperationDto ShownToCaller(PluginOperationDto operation) =>
+        MayManageIntegrations ? operation : operation with { Reason = WithheldText.Of(operation.Reason) };
 
     private static PluginOperationDto ToDto(PluginOperation operation) =>
         new(

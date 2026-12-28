@@ -158,8 +158,8 @@ public sealed class WorkloadsController(
         return Ok(new WorkloadInstanceDetailResponse
         {
             Instance = ShownToCaller(ToSummary(instance, MaskProfileFor(maskResolution, instance), KindOf(context, instance))),
-            Status = status,
-            RecentEvents = ToRecentEvents(providerStatus),
+            Status = ShownToCaller(status),
+            RecentEvents = ShownToCaller(ToRecentEvents(providerStatus)),
             ReservedParameters = ProjectReservedParameters(context, instance),
         });
     }
@@ -266,12 +266,12 @@ public sealed class WorkloadsController(
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
         }
 
-        return Ok(new WorkloadVolumeStatusResponse
+        return Ok(ShownToCaller(new WorkloadVolumeStatusResponse
         {
             ProviderAvailable = result.ProviderApplicable,
             Volumes = result.Volumes,
             Message = result.Message,
-        });
+        }));
     }
 
     /// <summary>Requests an upward resize of a declared volume. Records the new desired size for the reconciler
@@ -1002,7 +1002,25 @@ public sealed class WorkloadsController(
     };
 
     private WorkloadInstanceSummary ShownToCaller(WorkloadInstanceSummary summary) =>
-        MayManageIntegrations ? summary : summary with { ResolvedParameters = new Dictionary<string, string?>() };
+        MayManageIntegrations
+            ? summary
+            : summary with
+            {
+                ResolvedParameters = new Dictionary<string, string?>(),
+                StateMessage = null,
+                Degradations = [.. summary.Degradations.Select(degradation => degradation with { Message = string.Empty })],
+            };
+
+    private WorkloadVolumeStatusResponse ShownToCaller(WorkloadVolumeStatusResponse status) =>
+        MayManageIntegrations
+            ? status
+            : status with { Message = null, Volumes = [.. status.Volumes.Select(volume => volume with { ResizeMessage = null })] };
+
+    private WorkloadStatusSnapshot? ShownToCaller(WorkloadStatusSnapshot? status) =>
+        MayManageIntegrations || status is null ? status : status with { Message = null, ObservedImage = null };
+
+    private WorkloadEventDto[] ShownToCaller(WorkloadEventDto[] events) =>
+        MayManageIntegrations ? events : [.. events.Select(recorded => recorded with { Message = string.Empty })];
 
     private static IReadOnlyDictionary<string, string?> MaskResolvedParameters(
         IReadOnlyDictionary<string, string?> resolved, WorkloadParamMaskProfile maskProfile)

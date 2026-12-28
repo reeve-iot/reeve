@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Api.Controllers;
+using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
@@ -264,7 +265,7 @@ public sealed class WorkloadUpdatesControllerTests
     [Theory]
     [InlineData(PermissionCodes.IntegrationsView, false)]
     [InlineData(PermissionCodes.IntegrationsManage, true)]
-    public async Task Intent_carries_the_failure_evidence_only_to_a_manager(string held, bool carried)
+    public async Task Intent_carries_the_failure_evidence_and_text_only_to_a_manager(string held, bool carried)
     {
         var intentId = Guid.NewGuid();
         readService.GetIntentAsync(intentId, Arg.Any<CancellationToken>())
@@ -277,6 +278,7 @@ public sealed class WorkloadUpdatesControllerTests
                 Direction = "RollingBack",
                 Outcome = "RolledBack",
                 IsTerminal = true,
+                Error = "broker.local refused",
                 CreatedAtUtc = DateTimeOffset.UtcNow,
                 PhaseEnteredAtUtc = DateTimeOffset.UtcNow,
                 Evidence = new WorkloadUpdateEvidenceResponse { ToVersion = ToVersion, CapturedAtUtc = DateTimeOffset.UtcNow },
@@ -288,6 +290,7 @@ public sealed class WorkloadUpdatesControllerTests
             .Which.Value.Should().BeOfType<WorkloadUpdateIntentDetailResponse>().Which;
         response.Outcome.Should().Be("RolledBack");
         (response.Evidence is not null).Should().Be(carried);
+        response.Error.Should().Be(carried ? "broker.local refused" : WithheldText.Marker);
     }
 
     [Fact]

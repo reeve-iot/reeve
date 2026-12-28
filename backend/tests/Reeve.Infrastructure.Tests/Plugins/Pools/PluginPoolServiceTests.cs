@@ -1399,6 +1399,41 @@ public sealed class PluginPoolServiceTests : IDisposable
         instance.ReplicaKey.Should().Be(details.Replicas.Should().ContainSingle().Which.Key);
     }
 
+    [Theory]
+    [InlineData(PermissionCodes.IntegrationsView, null, null)]
+    [InlineData(PermissionCodes.IntegrationsManage, "Connected to broker.local:1883.", "ref:vault:app#KEY is unknown.")]
+    public async Task The_text_a_plugin_wrote_about_an_instance_of_a_pool_is_shown_only_to_a_manager(
+        string held, string? health, string? fault)
+    {
+        var running = Guid.NewGuid();
+        var failed = Guid.NewGuid();
+        db.PluginInstances.Add(new PluginInstance(running, TypeId, "Hall", true, Now));
+        db.PluginInstances.Add(new PluginInstance(failed, TypeId, "Yard", true, Now));
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
+        await db.SaveChangesAsync();
+        PermissionHolder.Grant(authz, held);
+        clientRoster.Connect("edge");
+        supervisors.ObserveAsync(default!, default).ReturnsForAnyArgs(new PoolObserved(
+            "1.0.0",
+            [
+                new ObservedInstance(running, 1, new InstanceState.Running(
+                    [], new InstanceBuild(TypeId, "sha", null, 1), ReadOnlyMemory<byte>.Empty,
+                    new InstanceHealth(InstanceHealthStatus.Degraded, "Connected to broker.local:1883.", Now), 1)),
+                new ObservedInstance(failed, 1, new InstanceState.Failed(
+                    new Fault(Reeve.PluginHost.Grains.Supervision.InstanceFaults.StartFailed, "ref:vault:app#KEY is unknown.", new Dictionary<string, string>()))),
+            ],
+            new ObservationStamp(Guid.NewGuid(), 1, 1)));
+
+        var details = await Sut().GetDetailsAsync(actor, "edge").WaitAsync(HangGuard);
+
+        var shownRunning = details.Instances.Single(instance => instance.InstanceId == running);
+        var shownFailed = details.Instances.Single(instance => instance.InstanceId == failed);
+        shownRunning.HealthStatus.Should().Be(nameof(InstanceHealthStatus.Degraded));
+        shownRunning.HealthMessage.Should().Be(health);
+        shownFailed.FaultCode.Should().Be(Reeve.PluginHost.Grains.Supervision.InstanceFaults.StartFailed);
+        shownFailed.FaultMessage.Should().Be(fault);
+    }
+
     [Fact]
     public async Task The_details_of_a_pool_that_is_not_connected_and_has_an_unreadable_membership_still_name_its_instances()
     {

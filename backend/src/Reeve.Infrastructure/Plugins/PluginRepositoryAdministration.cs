@@ -37,7 +37,7 @@ internal sealed partial class PluginRepositoryAdministration(
 
     public async Task<IReadOnlyCollection<PluginRepositoryDto>> ListRepositoriesAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
+        var access = await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
 
         var repos = await db.PluginRepositories
             .AsNoTracking()
@@ -46,7 +46,7 @@ internal sealed partial class PluginRepositoryAdministration(
 
         var trustedKeys = await trustedKeysSource.ReadAsync(cancellationToken);
 
-        return repos.Select(r => MapRepoToDto(r, trustedKeys)).ToArray();
+        return repos.Select(r => ShownTo(access, MapRepoToDto(r, trustedKeys))).ToArray();
     }
 
     public async Task<PluginRepositoryDto> AddRepositoryAsync(Guid actorUserId, AddPluginRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
@@ -250,6 +250,9 @@ internal sealed partial class PluginRepositoryAdministration(
         if (!hostPolicy.IsHostAllowed(host))
             throw new ArgumentException($"GitLab host '{host}' is not on the allowlist (Repositories:AllowedHosts).", nameof(slug));
     }
+
+    private static PluginRepositoryDto ShownTo(IntegrationAccess access, PluginRepositoryDto repository) =>
+        access == IntegrationAccess.Manage ? repository : repository with { LastSyncError = WithheldText.Of(repository.LastSyncError) };
 
     private static PluginRepositoryDto MapRepoToDto(
         PluginRepository repo, TrustedKeysConfig trusted) =>

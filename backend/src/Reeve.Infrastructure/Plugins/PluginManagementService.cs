@@ -245,7 +245,10 @@ public sealed partial class PluginManagementService(
 
     public async Task<IReadOnlyCollection<PluginNavEntryResponse>> GetNavigationEntriesAsync(Guid actorUserId, CancellationToken ct)
     {
-        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, ct);
+        if (await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, ct) != IntegrationAccess.Manage)
+        {
+            return [];
+        }
 
         var enabledInstances = await dbContext.PluginInstances
             .OperatorVisible()
@@ -345,19 +348,19 @@ public sealed partial class PluginManagementService(
     private static PluginInstanceResponse ShownTo(IntegrationAccess access, PluginInstanceResponse instance) => access switch
     {
         IntegrationAccess.Manage => instance,
-        _ when instance.WaitingForSecret => WithoutValues(instance) with
+        _ => instance with
         {
+            Config = null,
+            ConfigHosts = null,
+            SecretWaitReason = null,
             HealthMessage = null,
             ReplicaHealthMessage = null,
+            InstanceActions = null,
+            Views = null,
+            HostUpgradeReason = WithheldText.Of(instance.HostUpgradeReason),
+            ArtifactRejectedReason = WithheldText.Of(instance.ArtifactRejectedReason),
+            DeletionCause = WithheldText.Of(instance.DeletionCause),
         },
-        _ => WithoutValues(instance),
-    };
-
-    private static PluginInstanceResponse WithoutValues(PluginInstanceResponse instance) => instance with
-    {
-        Config = null,
-        ConfigHosts = null,
-        SecretWaitReason = null,
     };
 
     private async Task<IReadOnlyCollection<PluginInstanceConfigHostDto>> ResolveConfigHostsAsync(

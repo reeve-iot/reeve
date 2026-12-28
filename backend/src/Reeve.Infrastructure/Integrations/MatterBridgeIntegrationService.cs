@@ -55,7 +55,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
         var options = await LoadOptionsAsync(cancellationToken);
         var status = await BuildStatusAsync(options, cancellationToken);
-        return access == IntegrationAccess.Manage ? status : WithoutPairingCode(status);
+        return access == IntegrationAccess.Manage ? status : ShownToViewer(status);
     }
 
     public async Task<MatterBridgeStatusResponse> UpdateConfigAsync(Guid actorUserId, UpdateMatterBridgeConfigRequest request, CancellationToken cancellationToken = default)
@@ -492,10 +492,15 @@ public sealed partial class MatterBridgeIntegrationService(
         return [.. devices.Where(device => accessible.Contains(device.Id))];
     }
 
-    private static MatterBridgeStatusResponse WithoutPairingCode(MatterBridgeStatusResponse status) =>
-        status.Commissioning is null
-            ? status
-            : status with { Commissioning = status.Commissioning with { QrCodePayload = null, ManualPairingCode = null } };
+    private static MatterBridgeStatusResponse ShownToViewer(MatterBridgeStatusResponse status) => status with
+    {
+        HealthMessage = null,
+        Commissioning = status.Commissioning is { } commissioning
+            ? commissioning with { QrCodePayload = null, ManualPairingCode = null }
+            : null,
+        Fabrics = [.. status.Fabrics.Select(fabric => fabric with { Label = null })],
+        Preflight = [.. status.Preflight.Select(item => item with { Detail = null })],
+    };
 
     private async Task<MatterBridgeOptions> LoadOptionsAsync(CancellationToken cancellationToken)
     {

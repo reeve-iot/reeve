@@ -1061,6 +1061,31 @@ public sealed class MatterBridgeIntegrationServiceTests
         status.Commissioning.ManualPairingCode.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(PermissionCodes.IntegrationsView, false)]
+    [InlineData(PermissionCodes.IntegrationsManage, true)]
+    public async Task The_label_a_paired_controller_wrote_is_shown_only_to_a_manager(string held, bool shown)
+    {
+        var h = Build();
+        PermissionHolder.Grant(h.Authz, held);
+        SeedAdmin(h.Db);
+        h.Host.LastCommissioningState.Returns(new MatterBridgeCommissioningState(
+            Commissioned: true, WindowOpen: false, VendorId: 0xFFF1, ProductId: 0x8001,
+            QrCodePayload: null, ManualPairingCode: null));
+        h.Host.LastFabricList.Returns(new MatterBridgeFabricList(
+            [new MatterBridgeFabricDescriptor(1, 0x1349, "1", "Kitchen hub at 192.168.1.20")]));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Fabrics.Should().ContainSingle().Which.Label.Should().Be(shown ? "Kitchen hub at 192.168.1.20" : null);
+        status.Preflight.Should().NotBeEmpty();
+        status.Preflight.Any(item => item.Detail is not null).Should().Be(shown);
+        if (!shown)
+        {
+            status.HealthMessage.Should().BeNull();
+        }
+    }
+
     [Fact]
     public async Task A_viewer_sees_of_the_bridged_devices_and_scenes_only_those_it_may_access()
     {

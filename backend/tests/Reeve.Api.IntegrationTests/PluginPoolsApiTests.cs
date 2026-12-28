@@ -3,24 +3,30 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginPackaging.Declarations;
+using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Grains.PoolCluster;
 using Reeve.PluginHost.Protocol.Messages;
@@ -182,6 +188,7 @@ public sealed class PluginPoolsApiTests : IDisposable
 
         (await client.GetAsync("/api/plugins/pools/unplaced")).StatusCode.Should().Be(HttpStatusCode.OK);
         TestAuthHandler.ExcludedPermissions.Add("integrations.manage");
+        TestAuthHandler.ExcludedPermissions.Add("integrations.view");
         (await client.GetAsync("/api/plugins/pools/unplaced")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
@@ -251,10 +258,11 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task A_user_without_integrations_manage_is_refused()
+    public async Task A_user_with_neither_integrations_code_is_refused()
     {
         await ArrangeAdministratorAsync();
         TestAuthHandler.ExcludedPermissions.Add("integrations.manage");
+        TestAuthHandler.ExcludedPermissions.Add("integrations.view");
 
         var responses = new[]
         {
@@ -266,6 +274,111 @@ public sealed class PluginPoolsApiTests : IDisposable
         };
 
         responses.Select(r => r.StatusCode).Should().AllBeEquivalentTo(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_holder_of_only_integrations_view_reads_without_values_or_plugin_text_and_writes_nothing()
+    {
+        const string host = "broker.viewer-test.lan";
+        const string reference = "ref:vault:app/broker#PASSWORD";
+        const string health = $"Connected to {host}:1883. {reference} is not available.";
+        const string typeId = "acme-viewer-fixture";
+        await ArrangeAdministratorAsync();
+        var managerId = TestAuthHandler.UserId;
+        var poolId = NewPoolId();
+        (await DeployPoolAsync(poolId, "Garage")).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var local = await factory.CreatePluginInstanceAsync("acme-local-fixture", "Broker");
+        await factory.AddPluginConfigAsync(local, new Dictionary<string, string> { ["Host"] = host });
+
+        var pooled = Guid.NewGuid();
+        var roster = Substitute.For<IPoolClientRoster>();
+        roster.Connected().Returns([new ConnectedPool(poolId, Substitute.For<Orleans.IClusterClient>())]);
+        var supervisors = Substitute.For<IPoolSupervisors>();
+        supervisors.ObserveAsync(default!, default).ReturnsForAnyArgs(new PoolObserved(
+            "1.0.0",
+            [
+                new ObservedInstance(pooled, 1, new InstanceState.Running(
+                    [], new InstanceBuild(typeId, "sha", null, 1), ReadOnlyMemory<byte>.Empty,
+                    new InstanceHealth(InstanceHealthStatus.Degraded, health, DateTimeOffset.UtcNow), 1)),
+            ],
+            new ObservationStamp(Guid.NewGuid(), 1, 1)));
+        var activations = Substitute.For<IPoolActivations>();
+        activations.ReadAsync(default!, default!, default)
+            .ReturnsForAnyArgs(new Dictionary<Guid, IReadOnlyList<Orleans.Runtime.SiloAddress>>());
+
+        using var observed = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IPluginHealthView>(new UnhealthyInstances(health));
+            services.AddSingleton(new PoolRuntimeReader(
+                () => roster, () => supervisors, activations, TimeProvider.System, NullLogger<PoolRuntimeReader>.Instance));
+        }));
+        using var reader = observed.CreateClient();
+        observed.Services.GetRequiredService<PluginRegistry>().Register(
+            observed.Services.GetRequiredService<PooledPluginFactories>().Create(
+                typeId, "1.0.0", new PluginBuildRef.InDirectory("viewer-fixture.dll"),
+                new PluginDeclaration(
+                    PluginDeclarationSchema.Current,
+                    new PluginFactoryDescriptor("Viewer fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
+                    new PluginPartsDescriptor([], []))),
+            "1.0.0");
+        (await reader.PutAsync($"/api/plugins/pools/{poolId}/types/{typeId}", null)).IsSuccessStatusCode.Should().BeTrue();
+        await factory.CreatePluginInstanceAsync(typeId, "Pooled", isEnabled: true, pooled);
+
+        async Task<string[]> ReadAllAsync() =>
+        [
+            await reader.GetStringAsync("/api/plugins/instances"),
+            await reader.GetStringAsync($"/api/plugins/instances/{local}"),
+            await reader.GetStringAsync($"/api/plugins/pools/{poolId}"),
+            await reader.GetStringAsync("/api/system/status"),
+        ];
+
+        TestAuthHandler.UserId = managerId;
+        var managed = await ReadAllAsync();
+
+        TestAuthHandler.UserId = await ViewerAsync();
+        foreach (var permission in PermissionCodes.All.Where(code => code != PermissionCodes.IntegrationsView))
+            TestAuthHandler.ExcludedPermissions.Add(permission);
+        var viewed = await ReadAllAsync();
+        var refused = new[]
+        {
+            await reader.PostAsJsonAsync("/api/plugins/instances", new CreatePluginInstanceRequest(
+                "acme-local-fixture", "Second", false, new Dictionary<string, string>())),
+            await reader.DeleteAsync($"/api/plugins/instances/{local}"),
+            await reader.PostAsJsonAsync("/api/plugins/pools", new PluginPoolDeployRequest { Id = NewPoolId(), Name = "Shed" }),
+            await reader.PatchAsJsonAsync($"/api/plugins/pools/{poolId}", new PluginPoolUpdateRequest(0)),
+            await reader.DeleteAsync($"/api/plugins/pools/{poolId}"),
+            await reader.PostAsync($"/api/plugins/pools/{poolId}/token", null),
+        };
+
+        managed.Should().AllSatisfy(body => body.Should().Contain(reference));
+        managed[0].Should().Contain($"\"Host\":\"{host}\"");
+        viewed.Should().AllSatisfy(body => body.Should().NotContain(host).And.NotContain(reference));
+        viewed[0].Should().Contain("\"Unhealthy\"");
+        viewed[2].Should().Contain("\"Degraded\"");
+        refused.Select(response => response.StatusCode).Should().AllBeEquivalentTo(HttpStatusCode.Forbidden);
+    }
+
+    private async Task<Guid> ViewerAsync()
+    {
+        var roleId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            db.Roles.Add(new Role(roleId, $"integrations-view-only-{roleId:N}", "test role", isSystem: false));
+            db.RolePermissions.Add(new RolePermission(roleId, SeedIds.PermissionIntegrationsViewId));
+            await db.SaveAllAsync();
+        }
+
+        return await factory.CreateUserAsync($"view-only-{roleId:N}", roleId);
+    }
+
+    private sealed class UnhealthyInstances(string message) : IPluginHealthView
+    {
+        public Task<IReadOnlyDictionary<Guid, ComposedPluginHealth>> ReadAsync(
+            IReadOnlyCollection<PluginInstance> instances, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, ComposedPluginHealth>>(instances.ToDictionary(
+                instance => instance.Id, _ => new ComposedPluginHealth(PluginHealthStatus.Unhealthy, message, "replica")));
     }
 
     [Fact]

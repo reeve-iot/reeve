@@ -349,6 +349,46 @@ public sealed class WorkloadsControllerTests
     }
 
     [Fact]
+    public async Task A_viewer_gets_the_events_and_status_of_an_instance_without_their_texts()
+    {
+        var instance = Instance(WorkloadInstanceState.Failed);
+        repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
+        var provider = Substitute.For<IWorkloadProvider>();
+        provider.GetStatusAsync(Arg.Any<WorkloadRef>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadStatus
+            {
+                Phase = WorkloadProviderPhase.Failed,
+                ProviderReady = false,
+                RestartCount = 5,
+                Message = "pull from registry.local failed",
+                ObservedImage = "registry.local/broker",
+                RecentEvents =
+                [
+                    new WorkloadProviderEvent
+                    {
+                        AtUtc = Now,
+                        Reason = "BackOff",
+                        Message = "node-1.local is full",
+                        Severity = WorkloadEventSeverity.Warning,
+                    },
+                ],
+            });
+        providerRegistry.TryResolve(KubernetesProvider.Id).Returns(provider);
+
+        var result = await CreateController(Reeve.Domain.Permissions.PermissionCodes.IntegrationsView)
+            .Get(instance.Id, CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<WorkloadInstanceDetailResponse>().Subject;
+        body.Status!.RestartCount.Should().Be(5);
+        body.Status.Message.Should().BeNull();
+        body.Status.ObservedImage.Should().BeNull();
+        var recorded = body.RecentEvents.Should().ContainSingle().Which;
+        recorded.Reason.Should().Be("BackOff");
+        recorded.Message.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Get_projects_provider_recent_events_for_the_deployment_tab()
     {
         var instance = Instance(WorkloadInstanceState.Failed);
@@ -563,6 +603,7 @@ public sealed class WorkloadsControllerTests
         var instance = Instance(WorkloadInstanceState.Healthy);
         instance.SetResolvedParameters(
             new Dictionary<string, string?> { ["broker"] = "mqtt.example.test", ["apiPassword"] = "s3cr3t" }, Now);
+        instance.TransitionTo(WorkloadInstanceState.Degraded, WorkloadStateReason.HealthObserved, "mqtt.example.test refused the connection", Now);
         repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
         deploymentContextSource
             .GetForGroupAsync(instance.GroupId, Arg.Any<CancellationToken>())
@@ -575,8 +616,9 @@ public sealed class WorkloadsControllerTests
             .Value.Should().BeOfType<WorkloadInstanceDetailResponse>().Subject
             .Instance;
         summary.Id.Should().Be(instance.Id);
-        summary.State.Should().Be(nameof(WorkloadInstanceState.Healthy));
+        summary.State.Should().Be(nameof(WorkloadInstanceState.Degraded));
         summary.ResolvedParameters.Should().BeEmpty();
+        summary.StateMessage.Should().BeNull();
     }
 
     [Fact]

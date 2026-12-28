@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
 using Reeve.Contracts;
@@ -15,7 +16,8 @@ using WorkloadUpdateParkedResponse = Reeve.Contracts.Workloads.WorkloadUpdatePar
 
 namespace Reeve.Api.Controllers;
 
-/// <summary>Operator-facing workload-update endpoints. All require <see cref="PermissionCodes.IntegrationsManage"/>;
+/// <summary>Operator-facing workload-update endpoints. Reads accept <see cref="PermissionCodes.IntegrationsView"/> or
+/// <see cref="PermissionCodes.IntegrationsManage"/>; the preview requires <see cref="PermissionCodes.IntegrationsManage"/>;
 /// abandon additionally requires <see cref="PermissionCodes.WorkloadsApprove"/>, since ASP.NET Core requires BOTH when a method-level <c>[Authorize]</c> sits under a controller-level one.</summary>
 [ApiController]
 [Route("api/workloads/updates")]
@@ -77,7 +79,7 @@ public sealed class WorkloadUpdatesController(
         }
 
         var result = await readService.GetStatusAsync(pluginInstanceId, cancellationToken: cancellationToken);
-        return Ok(result);
+        return Ok(ShownToCaller(result));
     }
 
     /// <summary>Returns one update intent's detail and its current stage status/detail. Unknown id returns 404.</summary>
@@ -97,7 +99,7 @@ public sealed class WorkloadUpdatesController(
         }
 
         var intent = await intentRepository.GetByIdAsync(intentId, cancellationToken);
-        return Ok(new WorkloadUpdateIntentDetailResponse
+        return Ok(ShownToCaller(new WorkloadUpdateIntentDetailResponse
         {
             Id = result.Id,
             GroupInstanceId = result.GroupInstanceId,
@@ -117,12 +119,33 @@ public sealed class WorkloadUpdatesController(
             FromDigests = result.FromDigests,
             ToDigests = result.ToDigests,
             Steps = result.Steps,
-            Evidence = MayManageIntegrations ? result.Evidence : null,
+            Evidence = result.Evidence,
             PointOfNoReturn = result.PointOfNoReturn,
             CurrentStageStatus = ReadCurrentStageStatus(intent, result.CurrentStage),
             CohortSize = intent?.CohortSize,
-        });
+        }));
     }
+
+    private WorkloadUpdateStatusResponse ShownToCaller(WorkloadUpdateStatusResponse status) =>
+        MayManageIntegrations
+            ? status
+            : status with
+            {
+                Intents = [.. status.Intents.Select(intent => intent with { Error = WithheldText.Of(intent.Error), WalkFault = WithheldText.Of(intent.WalkFault) })],
+            };
+
+    private WorkloadUpdateIntentDetailResponse ShownToCaller(WorkloadUpdateIntentDetailResponse detail) =>
+        MayManageIntegrations
+            ? detail
+            : detail with
+            {
+                Error = WithheldText.Of(detail.Error),
+                WalkFault = WithheldText.Of(detail.WalkFault),
+                Steps = [.. detail.Steps.Select(step => step with { Message = null })],
+                Evidence = null,
+                PointOfNoReturn = detail.PointOfNoReturn is { } point ? point with { Reason = WithheldText.Marker } : null,
+                CurrentStageStatus = detail.CurrentStageStatus is { } stage ? stage with { Detail = null } : null,
+            };
 
     private static WorkloadUpdateStageStatusDto? ReadCurrentStageStatus(
         Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent? intent,

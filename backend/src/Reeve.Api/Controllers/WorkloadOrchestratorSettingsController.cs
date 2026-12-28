@@ -20,7 +20,8 @@ using WorkloadProviderProbeResult = Reeve.Contracts.Workloads.WorkloadProviderPr
 
 namespace Reeve.Api.Controllers;
 
-/// <summary>Global workload-orchestrator settings. Reads need IntegrationsManage; mutations (including
+/// <summary>Global workload-orchestrator settings. Reading them and the gateway status accepts IntegrationsView or
+/// IntegrationsManage, the gateway settings need IntegrationsManage; mutations (including
 /// the probe, which can reach live infrastructure) need the more privileged WorkloadsApprove.</summary>
 [ApiController]
 [Route("api/integrations/workload-orchestrator")]
@@ -304,7 +305,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
             {
                 InstanceId = f.InstanceId,
                 LastAttemptState = f.LastAttemptState.ToString(),
-                LastAttemptDetail = f.LastAttemptDetail,
+                LastAttemptDetail = MayManageIntegrations ? f.LastAttemptDetail : null,
                 LastAttemptAtUtc = f.LastAttemptAtUtc,
                 LastDisconnectCause = f.LastDisconnectCause.ToString(),
                 LastDisconnectAtUtc = f.LastDisconnectAtUtc,

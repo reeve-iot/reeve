@@ -82,7 +82,7 @@ public sealed class WorkloadRetainedVolumesController(
     }
 
     /// <summary>Marks the row handled so it stops being listed as active or offered for restore.
-    /// Non-destructive, so it rides the class-level authorization gate. 404 if unknown or already inactive.</summary>
+    /// Non-destructive; requires <c>integrations.manage</c>. 404 if unknown or already inactive.</summary>
     [HttpPost("{id:guid}/reattach")]
     [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

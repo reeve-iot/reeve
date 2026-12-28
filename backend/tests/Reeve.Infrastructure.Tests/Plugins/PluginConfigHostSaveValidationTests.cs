@@ -6,7 +6,9 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Application.Authorization;
 using Reeve.Domain.Permissions;
+using NSubstitute;
 using Policy = Reeve.Infrastructure.Tests.Plugins.PluginManagementServiceSecretParameterPolicyTests;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -203,6 +205,42 @@ public sealed class PluginConfigHostSaveValidationTests
         }
 
         managed.Config.Should().ContainKey("BrokerUrl").WhoseValue.Should().Be("mqtts://broker.local");
+    }
+
+    [Theory]
+    [InlineData(PluginHealthStatus.Faulted, "The value ref:vault:app/adapter#API_KEY is not available.")]
+    [InlineData(PluginHealthStatus.Unhealthy, "Workload 'broker' is Failed: ref:vault:app/adapter#API_KEY is missing.")]
+    [InlineData(PluginHealthStatus.Healthy, "Connected to broker.local:1883.")]
+    public async Task A_viewer_gets_no_text_about_an_instance_although_this_replica_waits_for_nothing(
+        PluginHealthStatus status, string message)
+    {
+        await using var db = Policy.CreateDb();
+        var instanceId = await Policy.SeedInstanceAsync(db, enabled: true);
+        var instances = Substitute.For<IPluginInstanceManager>();
+        var (manager, _, _) = Policy.CreateService(db, instances: instances);
+        var (viewer, _, _) = Policy.CreateService(db, instances: instances, held: PermissionCodes.IntegrationsView);
+        instances.GetHealth(instanceId).Returns(new PluginHealthReport(status, message, DateTimeOffset.UnixEpoch));
+        instances.GetHostUpgradeRequired(instanceId).Returns("It needs a newer host.");
+        instances.GetArtifactRejected(instanceId).Returns("broker.local refused the artifact");
+
+        var read = await viewer.GetInstanceAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
+        var listed = (await viewer.GetInstancesAsync(Guid.NewGuid(), CancellationToken.None)).Single();
+        var managed = await manager.GetInstanceAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
+
+        foreach (var shown in new[] { read, listed })
+        {
+            shown.HealthStatus.Should().Be(status.ToString());
+            shown.WaitingForSecret.Should().BeFalse();
+            shown.HealthMessage.Should().BeNull();
+            shown.ReplicaHealthMessage.Should().BeNull();
+            shown.HostUpgradeReason.Should().Be(WithheldText.Marker);
+            shown.ArtifactRejectedReason.Should().Be(WithheldText.Marker);
+            shown.Views.Should().BeNull();
+            shown.InstanceActions.Should().BeNull();
+        }
+
+        managed.HealthMessage.Should().Be(message);
+        managed.HostUpgradeReason.Should().Be("It needs a newer host.");
     }
 
     [Fact]

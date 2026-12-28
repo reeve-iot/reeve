@@ -82,7 +82,11 @@ public sealed record SystemStatusBox(string Id, string State, string Fact, objec
     public IReadOnlyList<AlertDto>? Alerts { get; init; }
 }
 
-public sealed record SystemPluginFault(string ReplicaId, Guid InstanceId, string PluginTypeId, string Message)
+public sealed record SystemPluginFault(
+    string ReplicaId,
+    Guid InstanceId,
+    string PluginTypeId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Message)
 {
     /// <summary>The pool supervisor's state of a pooled instance: Starting, Running, Stopping, BackingOff, Refused or Unknown. Left out
     /// for an instance no supervisor drives.</summary>

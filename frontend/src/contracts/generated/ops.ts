@@ -278,7 +278,7 @@ export const systemPluginFaultSchema = z.object({
   replicaId: z.string(),
   instanceId: guidSchema,
   pluginTypeId: z.string(),
-  message: z.string(),
+  message: z.string().nullable().optional(),
   supervisorState: z.string().nullable().optional(),
 })
 export type SystemPluginFault = z.infer<typeof systemPluginFaultSchema>
