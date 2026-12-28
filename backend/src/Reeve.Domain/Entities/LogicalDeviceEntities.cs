@@ -201,6 +201,12 @@ public sealed class LogicalDevice
 
     private LogicalDevice() { }
 
+    public static string DetachedName(string friendlyName)
+    {
+        const string suffix = " (detached)";
+        return BoundedText.Cap(friendlyName, MaxFriendlyNameLength - suffix.Length) + suffix;
+    }
+
     public LogicalDevice(Guid id, string deviceType, string friendlyName, Guid? roomId, DeviceSource primarySource, DateTimeOffset createdAtUtc, bool friendlyNameUserSet = false)
     {
         Id = id == Guid.Empty ? throw new ArgumentException("Id is required.", nameof(id)) : id;
