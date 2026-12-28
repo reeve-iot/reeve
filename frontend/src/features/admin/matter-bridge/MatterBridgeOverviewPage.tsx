@@ -52,6 +52,21 @@ function parseIntOrNull(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
+function SaveSettingsRow({ pairingOn, saving }: { pairingOn: boolean; saving: boolean }) {
+  return (
+    <Stack direction="row" spacing={1}>
+      <Button
+        type="submit"
+        variant="contained"
+        disabled={!pairingOn || saving}
+        title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+      >
+        {saving ? 'Saving…' : 'Save bridge settings'}
+      </Button>
+    </Stack>
+  )
+}
+
 export function MatterBridgeOverviewPage() {
   const queryClient = useQueryClient()
   const pairingOn = useIsCapabilityOn('matterPairing')
@@ -341,18 +356,7 @@ export function MatterBridgeOverviewPage() {
                 )}
                 {saveMutation.isSuccess && <Alert severity="success">Bridge settings saved.</Alert>}
 
-                {canManage ? (
-                  <Stack direction="row" spacing={1}>
-                    <Button
-                      type="submit"
-                      variant="contained"
-                      disabled={!pairingOn || saveMutation.isPending}
-                      title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                    >
-                      {saveMutation.isPending ? 'Saving…' : 'Save bridge settings'}
-                    </Button>
-                  </Stack>
-                ) : null}
+                {canManage ? <SaveSettingsRow pairingOn={pairingOn} saving={saveMutation.isPending} /> : null}
               </Stack>
             </Box>
           )}

@@ -582,6 +582,17 @@ export function PluginsPage() {
     setFormMode(next)
   }
 
+  function submitInstanceForm(mode: InstanceFormMode, data: Parameters<InstanceFormPanelProps['onSubmit']>[0]) {
+    if (mode.kind === 'create') {
+      createMutation.mutate({
+        pluginTypeId: mode.pluginType.pluginTypeId,
+        ...data,
+      })
+    } else {
+      updateMutation.mutate({ instanceId: mode.instance.id, payload: data })
+    }
+  }
+
   const deleteMutation = useMutation({
     mutationFn: ({ id }: { id: string; displayName: string }) => apiClient.plugins.deleteInstance(id),
     onSuccess: (answer, { displayName }) => {
@@ -727,6 +738,10 @@ export function PluginsPage() {
     )
   }
 
+  const adding = canManage
+    ? { ofType: handleAddInstance, browseTypes: () => setActiveTab('types') }
+    : { ofType: null, browseTypes: null }
+
   return (
     <Stack spacing={3} sx={{ p: 3 }}>
       <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
@@ -760,7 +775,7 @@ export function PluginsPage() {
               filteredTypes,
               operationOf,
               pluginInstallOn,
-              onAddInstance: canManage ? handleAddInstance : null,
+              onAddInstance: adding.ofType,
             })
           : null}
 
@@ -772,23 +787,14 @@ export function PluginsPage() {
                     createError: createMutation.error,
                     updateError: updateMutation.error,
                     onCancel: () => openForm(null),
-                    onSubmit: (data) => {
-                      if (formMode.kind === 'create') {
-                        createMutation.mutate({
-                          pluginTypeId: formMode.pluginType.pluginTypeId,
-                          ...data,
-                        })
-                      } else {
-                        updateMutation.mutate({ instanceId: formMode.instance.id, payload: data })
-                      }
-                    },
+                    onSubmit: (data) => submitInstanceForm(formMode, data),
                   })
                 : null,
               instances,
               loadError: instancesQuery.error,
               addDisabled: types.length === 0 || !pluginInstallOn,
               pluginInstallOn,
-              onAdd: canManage ? () => setActiveTab('types') : null,
+              onAdd: adding.browseTypes,
               renderInstance: (instance) =>
                 renderInstanceCard(instance, {
                   operation: operationOf(instance.pluginTypeId),

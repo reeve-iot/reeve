@@ -71,18 +71,29 @@ export function SingletonApplicationDeploymentCard({ app }: { app: SingletonAppl
           </Alert>
         ) : application ? (
           <Deployed app={app} application={application} type={type} canManage={canManage} />
-        ) : type ? (
-          canManage ? <Deploy app={app} type={type} /> : <NotDeployed app={app} />
         ) : (
-          <Alert severity="warning">This build of Reeve cannot deploy the {app.title}.</Alert>
+          <Undeployed app={app} type={type} canManage={canManage} />
         )}
       </CardContent>
     </Card>
   )
 }
 
-function NotDeployed({ app }: { app: SingletonApplication }) {
-  return (
+function Undeployed({
+  app,
+  type,
+  canManage,
+}: {
+  app: SingletonApplication
+  type: ApplicationType | null
+  canManage: boolean
+}) {
+  if (!type) {
+    return <Alert severity="warning">This build of Reeve cannot deploy the {app.title}.</Alert>
+  }
+  return canManage ? (
+    <Deploy app={app} type={type} />
+  ) : (
     <Typography variant="h6" sx={{ fontWeight: 600 }}>
       The {app.labels.subject} is not deployed
     </Typography>

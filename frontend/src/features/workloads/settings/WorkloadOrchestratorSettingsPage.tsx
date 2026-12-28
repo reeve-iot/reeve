@@ -205,6 +205,48 @@ function mergeSavedSection(base: SettingsDraft, fresh: SettingsDraft, section: S
   return { ...base, [section]: fresh[section] }
 }
 
+function readSettings(response: WorkloadSettingsResponse | undefined) {
+  const configured = response ? configuredSettings(response) : null
+  const parse = configured ? workloadOrchestratorSettingsWritableSchema.safeParse(configured) : null
+  return {
+    configured,
+    writableSettings: parse?.success ? parse.data : null,
+    parseError:
+      parse && !parse.success
+        ? new Error('The orchestrator settings could not be read (unexpected shape). Reload, or check the server version.')
+        : null,
+  }
+}
+
+function OrchestratorPanels({
+  response,
+  canManage,
+  canApprove,
+}: {
+  response: WorkloadSettingsResponse
+  canManage: boolean
+  canApprove: boolean
+}) {
+  return (
+    <>
+      {canManage || canApprove ? (
+        <ProviderProbePanel provider={response.effectiveProvider} providers={response.providers} canApprove={canApprove} />
+      ) : null}
+
+      <RetainedDataPanel canApprove={canApprove} canManage={canManage} />
+
+      <GatewayStatusPanel />
+
+      {canManage ? (
+        <>
+          <AdoptWorkloadCard canApprove={canApprove} />
+          {providerHasOrphanCheck(response.effectiveProvider) && <WorkloadOrphansCard />}
+        </>
+      ) : null}
+    </>
+  )
+}
+
 export default function WorkloadOrchestratorSettingsPage() {
   const permissions = usePermissions()
   const canView = useCanViewIntegrations()
@@ -230,13 +272,7 @@ export default function WorkloadOrchestratorSettingsPage() {
   }
 
   const response = settingsQuery.data
-  const configured = response ? configuredSettings(response) : null
-  const writableParse = configured ? workloadOrchestratorSettingsWritableSchema.safeParse(configured) : null
-  const writableSettings = writableParse?.success ? writableParse.data : null
-  const settingsParseError =
-    writableParse && !writableParse.success
-      ? new Error('The orchestrator settings could not be read (unexpected shape). Reload, or check the server version.')
-      : null
+  const { configured, writableSettings, parseError: settingsParseError } = readSettings(response)
 
   const effectiveDraft: SettingsDraft | null =
     draft ?? initialDraft(writableSettings)
@@ -303,6 +339,7 @@ export default function WorkloadOrchestratorSettingsPage() {
     onError: (error) => setFailure(failureFrom('pause', error)),
   })
 
+  const savingProvider = providerMutation.isPending ? providerMutation.variables : null
   const loadError = (settingsQuery.error instanceof Error ? settingsQuery.error : null) ?? settingsParseError
 
   return (
@@ -336,7 +373,7 @@ export default function WorkloadOrchestratorSettingsPage() {
             onSaveSelection={() => selectionMutation.mutate()}
             selectionSaving={selectionMutation.isPending}
             onSaveProvider={(provider) => providerMutation.mutate(provider)}
-            savingProvider={providerMutation.isPending ? providerMutation.variables : null}
+            savingProvider={savingProvider}
             failure={failure}
             managed={response.managed ?? null}
             providersManaged={providersFlagged || !!response.managed?.providers}
@@ -346,17 +383,7 @@ export default function WorkloadOrchestratorSettingsPage() {
             <ProviderSummaryCard response={response} />
           )}
 
-          {canManage || canApprove ? (
-            <ProviderProbePanel provider={response.effectiveProvider} providers={response.providers} canApprove={canApprove} />
-          ) : null}
-
-          <RetainedDataPanel canApprove={canApprove} canManage={canManage} />
-
-          <GatewayStatusPanel />
-
-          {canManage ? <AdoptWorkloadCard canApprove={canApprove} /> : null}
-
-          {canManage && providerHasOrphanCheck(response.effectiveProvider) && <WorkloadOrphansCard />}
+          <OrchestratorPanels response={response} canManage={canManage} canApprove={canApprove} />
         </>
       ) : null}
     </IntegrationsPageShell>

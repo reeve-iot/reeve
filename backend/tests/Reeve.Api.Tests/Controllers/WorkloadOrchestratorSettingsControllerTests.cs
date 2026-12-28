@@ -251,8 +251,9 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
             .Get(CancellationToken.None);
 
         var body = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<WorkloadSettingsResponse>().Subject;
-        body.WorkloadProviders.Providers[KubernetesProvider.Id].GetProperty("kubeconfig").GetString().Should().Be("***");
-        body.WorkloadProviders.Providers[KubernetesProvider.Id].GetProperty("namespace").GetString().Should().Be("reeve");
+        var masked = body.WorkloadProviders.Should().BeOfType<WorkloadProvidersConfig>().Subject;
+        masked.Providers[KubernetesProvider.Id].GetProperty("kubeconfig").GetString().Should().Be("***");
+        masked.Providers[KubernetesProvider.Id].GetProperty("namespace").GetString().Should().Be("reeve");
         body.WorkloadOrchestrator.Should().BeSameAs(selection);
     }
 
@@ -410,7 +411,7 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
             .Get(CancellationToken.None);
 
         var body = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<WorkloadSettingsResponse>().Subject;
-        body.WorkloadProviders.Providers.Should().BeEmpty();
+        body.WorkloadProviders.Should().BeOfType<WorkloadProvidersConfig>().Which.Providers.Should().BeEmpty();
         body.WorkloadOrchestrator.Should().BeEquivalentTo(new WorkloadOrchestratorConfig());
         body.ReconciliationPaused.Should().BeFalse();
     }

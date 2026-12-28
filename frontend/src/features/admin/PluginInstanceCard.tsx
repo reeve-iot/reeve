@@ -189,6 +189,112 @@ function renderStatusBadges(instance: PluginInstanceResponse, canManage: boolean
   )
 }
 
+function ActionRow({ children }: { children: React.ReactNode }) {
+  return (
+    <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+      {children}
+    </Stack>
+  )
+}
+
+function DeploymentButton({ onClick }: { onClick: () => void }) {
+  return <Button variant="outlined" size="small" onClick={onClick}>Deployment</Button>
+}
+
+type ManagerHandlers = Pick<
+  PluginInstanceCardProps,
+  | 'onToggleEnabled'
+  | 'onEdit'
+  | 'onEditConfiguration'
+  | 'onResync'
+  | 'onReload'
+  | 'onDiagnostics'
+  | 'onDownloadDiagnostics'
+  | 'onDeployment'
+  | 'onView'
+  | 'onDelete'
+>
+
+function ManagerActions({
+  instance,
+  pluginType,
+  handlers,
+}: {
+  instance: PluginInstanceResponse
+  pluginType: PluginTypeResponse | undefined
+  handlers: ManagerHandlers
+}) {
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null)
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const closeMenu = () => setMenuAnchor(null)
+  const runAndClose = (fn: () => void) => () => { closeMenu(); fn() }
+
+  return (
+    <>
+      <ActionRow>
+        <Tooltip title={pluginInstallOn ? '' : CAPABILITY_SWITCHED_OFF_TITLE}>
+          <FormControlLabel
+            control={<Switch size="small" checked={instance.isEnabled} disabled={!pluginInstallOn} onChange={(e) => handlers.onToggleEnabled(e.target.checked)} />}
+            label={<Typography variant="body2">{instance.isEnabled ? 'Enabled' : 'Disabled'}</Typography>}
+          />
+        </Tooltip>
+        <Button variant="outlined" size="small" onClick={handlers.onEdit} disabled={!pluginType}>Edit</Button>
+        {pluginType?.supportsConfigFlow ? (
+          <Button variant="outlined" size="small" onClick={handlers.onEditConfiguration}>Edit configuration</Button>
+        ) : null}
+        <DeploymentButton onClick={handlers.onDeployment} />
+        <InstanceActionButtons instance={instance} />
+        {(instance.views ?? []).map((view) => (
+          <Button key={view.viewId} variant="outlined" size="small" onClick={() => handlers.onView?.(view.viewId)}>
+            {view.label}
+          </Button>
+        ))}
+        <IconButton
+          size="small"
+          aria-label={`More actions for ${instance.displayName}`}
+          aria-haspopup="menu"
+          aria-expanded={menuAnchor !== null}
+          onClick={(e) => setMenuAnchor(e.currentTarget)}
+        >
+          <MoreVertIcon fontSize="small" />
+        </IconButton>
+      </ActionRow>
+
+      <Menu anchorEl={menuAnchor} open={menuAnchor !== null} onClose={closeMenu}>
+        <MenuItem onClick={runAndClose(handlers.onResync)}>Resync</MenuItem>
+        <MenuItem onClick={runAndClose(handlers.onReload)}>Reload</MenuItem>
+        <MenuItem onClick={runAndClose(handlers.onDiagnostics)}>Diagnostics</MenuItem>
+        <MenuItem onClick={runAndClose(handlers.onDownloadDiagnostics)}>Download diagnostics</MenuItem>
+        <Divider />
+        <MenuItem
+          onClick={runAndClose(handlers.onDelete)}
+          disabled={!pluginInstallOn}
+          title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+          sx={{ color: 'errorText.main' }}
+        >
+          Delete
+        </MenuItem>
+      </Menu>
+
+      <Accordion disableGutters elevation={0} sx={{ '&:before': { display: 'none' } }} slotProps={{ transition: { unmountOnExit: true } }}>
+        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+          <Typography variant="body2">What this plugin can access</Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <PluginAccessPanel
+            pluginTypeId={instance.pluginTypeId}
+            canManage
+            configFields={pluginType?.configurationSchema}
+          />
+          {(pluginType?.requestedHosts ?? []).some(isConfigHostToken) ? (
+            <PluginInstanceReachableHosts instanceId={instance.id} configFields={pluginType?.configurationSchema} />
+          ) : null}
+        </AccordionDetails>
+      </Accordion>
+    </>
+  )
+}
+
 export interface PluginInstanceCardProps {
   instance: PluginInstanceResponse
   pluginType: PluginTypeResponse | undefined
@@ -208,10 +314,7 @@ export interface PluginInstanceCardProps {
 }
 
 export function PluginInstanceCard({ instance, pluginType, canManage, workloadHealth, children, ...handlers }: PluginInstanceCardProps) {
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null)
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
-  const closeMenu = () => setMenuAnchor(null)
-  const runAndClose = (fn: () => void) => () => { closeMenu(); fn() }
 
   if (instance.deletingSinceUtc) {
     return renderDeletingCard(instance, pluginInstallOn, canManage ? handlers.onDelete : null, children, canManage)
@@ -252,76 +355,13 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
 
         {children}
 
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-          {canManage ? (
-            <>
-              <Tooltip title={pluginInstallOn ? '' : CAPABILITY_SWITCHED_OFF_TITLE}>
-                <FormControlLabel
-                  control={<Switch size="small" checked={instance.isEnabled} disabled={!pluginInstallOn} onChange={(e) => handlers.onToggleEnabled(e.target.checked)} />}
-                  label={<Typography variant="body2">{instance.isEnabled ? 'Enabled' : 'Disabled'}</Typography>}
-                />
-              </Tooltip>
-              <Button variant="outlined" size="small" onClick={handlers.onEdit} disabled={!pluginType}>Edit</Button>
-              {pluginType?.supportsConfigFlow ? (
-                <Button variant="outlined" size="small" onClick={handlers.onEditConfiguration}>Edit configuration</Button>
-              ) : null}
-            </>
-          ) : null}
-          <Button variant="outlined" size="small" onClick={handlers.onDeployment}>Deployment</Button>
-          {canManage ? <InstanceActionButtons instance={instance} /> : null}
-          {(canManage ? instance.views ?? [] : []).map((view) => (
-            <Button key={view.viewId} variant="outlined" size="small" onClick={() => handlers.onView?.(view.viewId)}>
-              {view.label}
-            </Button>
-          ))}
-          {canManage ? (
-            <IconButton
-              size="small"
-              aria-label={`More actions for ${instance.displayName}`}
-              aria-haspopup="menu"
-              aria-expanded={menuAnchor !== null}
-              onClick={(e) => setMenuAnchor(e.currentTarget)}
-            >
-              <MoreVertIcon fontSize="small" />
-            </IconButton>
-          ) : null}
-        </Stack>
-
         {canManage ? (
-          <>
-            <Menu anchorEl={menuAnchor} open={menuAnchor !== null} onClose={closeMenu}>
-              <MenuItem onClick={runAndClose(handlers.onResync)}>Resync</MenuItem>
-              <MenuItem onClick={runAndClose(handlers.onReload)}>Reload</MenuItem>
-              <MenuItem onClick={runAndClose(handlers.onDiagnostics)}>Diagnostics</MenuItem>
-              <MenuItem onClick={runAndClose(handlers.onDownloadDiagnostics)}>Download diagnostics</MenuItem>
-              <Divider />
-              <MenuItem
-                onClick={runAndClose(handlers.onDelete)}
-                disabled={!pluginInstallOn}
-                title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                sx={{ color: 'errorText.main' }}
-              >
-                Delete
-              </MenuItem>
-            </Menu>
-
-            <Accordion disableGutters elevation={0} sx={{ '&:before': { display: 'none' } }} slotProps={{ transition: { unmountOnExit: true } }}>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Typography variant="body2">What this plugin can access</Typography>
-              </AccordionSummary>
-              <AccordionDetails>
-                <PluginAccessPanel
-                  pluginTypeId={instance.pluginTypeId}
-                  canManage={canManage}
-                  configFields={pluginType?.configurationSchema}
-                />
-                {(pluginType?.requestedHosts ?? []).some(isConfigHostToken) ? (
-                  <PluginInstanceReachableHosts instanceId={instance.id} configFields={pluginType?.configurationSchema} />
-                ) : null}
-              </AccordionDetails>
-            </Accordion>
-          </>
-        ) : null}
+          <ManagerActions instance={instance} pluginType={pluginType} handlers={handlers} />
+        ) : (
+          <ActionRow>
+            <DeploymentButton onClick={handlers.onDeployment} />
+          </ActionRow>
+        )}
       </Stack>
     </Paper>
   )
