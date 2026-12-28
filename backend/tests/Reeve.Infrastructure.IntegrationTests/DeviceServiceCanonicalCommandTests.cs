@@ -1273,6 +1273,46 @@ public sealed class DeviceServiceCanonicalCommandTests
         dbContext.DeviceCommandLogs.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Adjusting_twice_before_the_device_reports_builds_on_the_logged_command()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(Adjusting_twice_before_the_device_reports_builds_on_the_logged_command));
+        var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
+        var (service, plugin, user, deviceId, _) = Arrange(dbContext, clock, deviceType: "Light",
+            descriptor: new CapabilityAvailabilityDescriptor(DeviceType.Light,
+                [new CapabilityAvailability("light.brightness", CapabilityKind.Number, true, "Brightness", Min: 0, Max: 100)]),
+            supportsTypedCommands: true,
+            typedState: new Reeve.Contracts.Devices.Canonical.LightDevice(
+                Guid.NewGuid(), "0x00124b0022aa55bb", "Test Device", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch,
+                IsOn: true, Brightness: 40));
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(ReeveDbContext)).Returns(dbContext);
+        services.GetService(typeof(ISystemClock)).Returns(clock);
+        services.GetService(typeof(Reeve.Application.Devices.IDeviceService)).Returns(service);
+        services.GetService(typeof(IAuthorizationService))
+            .Returns(new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock));
+        var context = new ReeveWorkflow.Abstractions.WorkflowBlockContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            UserId = user.Id,
+            Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            Services = services,
+            Types = new Dictionary<string, ReeveWorkflow.Abstractions.ClosedPortType>(),
+        };
+        var inputs = new Dictionary<string, object?>
+        {
+            ["Target"] = new Reeve.Application.Automations.PropertyRef(deviceId, "light.brightness"),
+            ["Delta"] = 5d,
+        };
+        var block = new Reeve.Infrastructure.Automations.Blocks.AdjustPropertyBlock();
+
+        await block.ExecuteAsync(inputs, context, CancellationToken.None);
+        clock.UtcNow += TimeSpan.FromMilliseconds(500);
+        await block.ExecuteAsync(inputs, context, CancellationToken.None);
+
+        plugin.ReceivedCommands.Select(sent => sent.Command.Values.Single().NumberValue).Should().Equal(45, 50);
+    }
+
     private static (DeviceService Service, RecordingInputPlugin Plugin, User User, Guid DeviceId, Guid InstanceId) Arrange(
         ReeveDbContext dbContext,
         TestClock clock,

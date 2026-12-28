@@ -2,17 +2,24 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Authorization;
 using Reeve.Application.Automations;
+using Reeve.Application.Devices;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
+using Reeve.PluginAbstractions.Devices;
 using ReeveWorkflow.Abstractions;
+using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
+using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
+
+internal sealed record PropertyReading(LogicalDevice Device, IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> State);
 
 internal static class PropertyBlockTargets
 {
@@ -47,6 +54,10 @@ internal static class PropertyBlockTargets
     }
 
     public static async Task<IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>> ReadStateAsync(
+        PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+        (await ReadDeviceAsync(target, context, cancellationToken)).State;
+
+    public static async Task<PropertyReading> ReadDeviceAsync(
         PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         var db = context.Services.GetRequiredService<ReeveDbContext>();
@@ -82,8 +93,35 @@ internal static class PropertyBlockTargets
             throw refusal is null ? new InvalidOperationException(detail) : new DeviceTargetException(refusal.Code, detail);
         }
 
-        return CanonicalDeviceStateMap.Build(state,
-            DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson));
+        return new PropertyReading(device, CanonicalDeviceStateMap.Build(state,
+            DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson)));
+    }
+
+    public static async Task<DeviceCommandResponse> SendAsync(
+        PropertyRef target, DeviceType deviceType, DeviceCommandValue command, WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
+        var request = new CanonicalDeviceCommandRequest(deviceType, [command]);
+        var deviceService = context.Services.GetRequiredService<IDeviceService>();
+        DeviceCommandResponse result;
+        try
+        {
+            result = await deviceService.SendCanonicalCommandAsync(context.UserId, target.DeviceId, request, cancellationToken);
+        }
+        catch (InvalidDeviceCommandException refusal) when (refusal.Code is not null)
+        {
+            throw new DeviceTargetException(refusal.Code, refusal.Message, refusal);
+        }
+        catch (DeviceAccessDeniedException)
+        {
+            if (!await OwnerCanViewAsync(target.DeviceId, context, cancellationToken))
+                throw NotFound(target.DeviceId);
+            throw;
+        }
+
+        return string.Equals(result.Status, CommandExecutionStatus.Failed.ToString(), StringComparison.OrdinalIgnoreCase)
+            ? throw new InvalidOperationException($"Failed to set property '{target.Key}': {result.FailureReason}")
+            : result;
     }
 
     public static bool TryReadValue(

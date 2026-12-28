@@ -33,4 +33,8 @@ public sealed record DeviceEventLogResponse(
     /// <summary>What the camera heard, as the classifier named it (camera.soundDetected). Mirrors
     /// <see cref="DeviceEventPayload.SoundClass"/>.</summary>
     public string? SoundClass { get; init; }
+
+    /// <summary>How far a dial turned, positive clockwise (dial.rotated). Mirrors
+    /// <see cref="DeviceEventPayload.Steps"/>.</summary>
+    public int? Steps { get; init; }
 }

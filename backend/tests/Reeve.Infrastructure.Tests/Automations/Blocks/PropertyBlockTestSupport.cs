@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Automations;
 using Reeve.Contracts;
@@ -72,7 +73,8 @@ internal static class PropertyBlockTestSupport
         IDeviceService? deviceService = null,
         IWorkflowBlockExpressions? expressions = null,
         IReadOnlyDictionary<string, ClosedPortType>? types = null,
-        Guid[]? hiddenFromOwner = null)
+        Guid[]? hiddenFromOwner = null,
+        ISystemClock? clock = null)
     {
         var services = Substitute.For<IServiceProvider>();
         services.GetService(typeof(ReeveDbContext)).Returns(db);
@@ -80,6 +82,8 @@ internal static class PropertyBlockTestSupport
         services.GetService(typeof(IAuthorizationService)).Returns(authorization);
         if (deviceService is not null)
             services.GetService(typeof(IDeviceService)).Returns(deviceService);
+        if (clock is not null)
+            services.GetService(typeof(ISystemClock)).Returns(clock);
 
         var context = new WorkflowBlockContext
         {

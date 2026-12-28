@@ -555,7 +555,7 @@ function buildTabs(
       content: (
         <Stack spacing={3}>
           {typedSurface ? <TypedDeviceSections logicalId={id!} /> : null}
-          <DeviceEventHistorySection deviceId={device.id} />
+          <DeviceEventHistorySection deviceId={device.id} device={page.typed} />
         </Stack>
       ),
     },

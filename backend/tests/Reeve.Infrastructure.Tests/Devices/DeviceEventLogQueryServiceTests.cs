@@ -1,3 +1,4 @@
+using Reeve.Application.Devices;
 using System.Linq.Expressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -69,6 +70,23 @@ public sealed class DeviceEventLogQueryServiceTests : IDisposable
         var result = await _sut.GetRecentEventsAsync(CallerId);
 
         result.Select(e => e.EventType).Should().ContainInOrder("button.doubleClick", "button.hold", "button.singleClick");
+    }
+
+    [Theory]
+    [InlineData(null, "dial.rotated", "dial.rotated")]
+    [InlineData(RotationFilter.Exclude, "button.singleClick")]
+    public async Task Rotations_are_filtered_only_on_request_and_before_the_limit_applies(RotationFilter? rotations, params string[] expected)
+    {
+        var device = Guid.NewGuid();
+        await SeedAsync(
+            Event(device, "button.singleClick", Now),
+            Event(device, "dial.rotated", Now.AddMinutes(1)),
+            Event(device, "dial.rotated", Now.AddMinutes(2)),
+            Event(device, "button.hold", Now.AddMinutes(-1)));
+
+        var result = await _sut.GetRecentEventsAsync(CallerId, limit: 2, rotations: rotations);
+
+        result.Select(e => e.EventType).Should().Equal(rotations == RotationFilter.Exclude ? [.. expected, "button.hold"] : expected);
     }
 
     [Fact]

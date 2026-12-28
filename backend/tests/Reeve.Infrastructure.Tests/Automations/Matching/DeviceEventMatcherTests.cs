@@ -46,7 +46,23 @@ public sealed class DeviceEventMatcherTests
             ["buttonIndex"] = 1,
             ["clickCount"] = 2,
             ["sceneId"] = null,
+            ["steps"] = null,
         });
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(DeviceEventTypeTokens.DialRotated, "2")]
+    public void A_rotation_fires_a_trigger_that_admits_it_and_carries_its_signed_steps(string? eventType, string? buttonIndex)
+    {
+        var config = new Dictionary<string, string>();
+        if (eventType is not null) config["eventType"] = eventType;
+        if (buttonIndex is not null) config["buttonIndex"] = buttonIndex;
+
+        var match = new DeviceEventMatcher(config)
+            .Match(Event(DeviceEventTypeTokens.DialRotated, new DeviceEventPayload(ButtonIndex: 2) { Steps = -3 }))!;
+
+        match.Payload.Should().Contain("steps", -3).And.Contain("buttonIndex", 2);
     }
 
     [Fact]

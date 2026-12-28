@@ -9,9 +9,24 @@ checked against.
 
 ## [1.7.3] - 2026-12-28
 
+Added:
+
+- **An Adjust Property block.** It raises or lowers a number, such as a light's brightness, by a step and keeps it
+  within its range. Adjustments made in quick succession add up, even before the device has reported the first one.
+- **An Adjust Hue block.** It turns a light's colour around the colour wheel by a number of degrees.
+- **Dials on remotes.** A plugin can report that a dial was turned, with the number of steps, positive for clockwise. A
+  device-event trigger has a Rotate event type and a `steps` payload field, and the device page, the tile and the event
+  history show which way and how far. A scene controller can also report the dial last used. A device-event trigger
+  without an event type also fires on rotation.
+
 Changed:
 
 - **Reeve SDK 1.17.1.** The host provides SDK 1.17.1, so a plugin whose manifest requires it installs.
+
+Upgrading from 1.7.2:
+
+- **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
+  ([the full stop](docs/operations/upgrading.md#the-full-stop)).
 
 Fixed:
 

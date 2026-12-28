@@ -15,7 +15,7 @@ import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { getCategoryIcon } from '../deviceCategory'
 import { useDeviceCommandTarget } from '../commandTarget'
-import { DIAL_ROTATED } from '../dial'
+import { DIAL_ROTATED, channelName, signedSteps } from '../dial'
 import {
   buildCapabilityModel,
   getCanonicalChannels,
@@ -48,14 +48,25 @@ function storedRowToEvent(row: DeviceEventLogResponse): DeviceEventOccurredEvent
     deviceId: row.deviceId,
     eventType: row.eventType,
     occurredAtUtc: row.occurredAtUtc,
-    payload: { buttonIndex: row.buttonIndex, clickCount: row.clickCount, sceneId: row.sceneId, raw: row.raw },
+    payload: { buttonIndex: row.buttonIndex, clickCount: row.clickCount, sceneId: row.sceneId, raw: row.raw, steps: row.steps },
   }
 }
 
-function lastEventSeed(device: TypedSceneControllerDevice): DeviceEventOccurredEvent[] {
+function lastPressSeed(device: TypedSceneControllerDevice): DeviceEventOccurredEvent[] {
   const last = device.lastEvent
   if (!last?.occurredAtUtc) return []
   return [{ deviceId: device.id, eventType: EventTypeTokens.Raw, occurredAtUtc: last.occurredAtUtc, payload: { buttonIndex: last.buttonIndex } }]
+}
+
+function lastRotationSeed(device: TypedSceneControllerDevice): DeviceEventOccurredEvent[] {
+  const last = device.lastRotation
+  if (!last?.occurredAtUtc) return []
+  return [{
+    deviceId: device.id,
+    eventType: DIAL_ROTATED,
+    occurredAtUtc: last.occurredAtUtc,
+    payload: { buttonIndex: last.buttonIndex, steps: last.steps },
+  }]
 }
 
 const occurredMs = (event: DeviceEventOccurredEvent) => new Date(event.occurredAtUtc).getTime()
@@ -75,7 +86,15 @@ function neutralActivityLabel(payload: DeviceEventPayload, includeButton: boolea
   return includeButton ? `Button ${payload.buttonIndex + 1} pressed` : 'Button pressed'
 }
 
+function formatRotation(device: TypedSceneControllerDevice, payload: DeviceEventPayload, includeButton: boolean): string {
+  const { steps, buttonIndex } = payload
+  const rotation = steps != null ? `Rotated ${signedSteps(steps)}` : null
+  if (!includeButton || buttonIndex == null) return rotation ?? 'Dial rotated'
+  return `${channelName(device, buttonIndex, 'Dial')} · ${rotation ?? 'Rotated'}`
+}
+
 function formatEventType(
+  device: TypedSceneControllerDevice,
   event: DeviceEventOccurredEvent,
   includeButton = true,
   showExtraInfo = true,
@@ -84,7 +103,7 @@ function formatEventType(
   const btn = includeButton && payload.buttonIndex != null ? ` (button ${payload.buttonIndex + 1})` : ''
   switch (event.eventType) {
     case DIAL_ROTATED:
-      return 'Dial rotated'
+      return formatRotation(device, payload, includeButton)
     case EventTypeTokens.ButtonSingleClick:
       return `Single click${btn}`
     case EventTypeTokens.ButtonDoubleClick:
@@ -106,6 +125,33 @@ function formatEventType(
   }
 }
 
+function BatteryChips({ level, low }: { level: number | null; low: boolean }) {
+  if (level != null) {
+    const percent = formatNumber(level, 'percent')
+    return (
+      <Chip
+        icon={<BatteryStdIcon />}
+        label={`Battery ${percent}`}
+        size="small"
+        color={low ? 'error' : 'default'}
+        variant="outlined"
+        aria-label={`Battery: ${percent}${low ? ' (low)' : ''}`}
+      />
+    )
+  }
+  if (!low) return null
+  return (
+    <Chip
+      icon={<BatteryStdIcon />}
+      label="Battery low"
+      size="small"
+      color="error"
+      variant="outlined"
+      aria-label="Battery low"
+    />
+  )
+}
+
 interface SceneControllerDeviceControlProps {
   device: TypedSceneControllerDevice
   compact?: boolean
@@ -120,14 +166,24 @@ export function SceneControllerDeviceControl({
   const target = useDeviceCommandTarget()
   const eventDeviceId = target.logicalDeviceId ?? device.id
   const [liveEventByButton, setLiveEventByButton] = useState<EventsByBucket>({})
-  const storedEventsQuery = useQuery({
-    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT),
-    queryFn: ({ signal }) => apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT }, signal),
+  const pressesQuery = useQuery({
+    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT, 'exclude'),
+    queryFn: ({ signal }) =>
+      apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT, rotations: 'exclude' }, signal),
+    enabled: !compact,
+  })
+  const rotationsQuery = useQuery({
+    queryKey: queryKeys.deviceEvents(eventDeviceId, STORED_EVENT_COUNT, 'latestPerButton'),
+    queryFn: ({ signal }) =>
+      apiClient.events.list({ deviceId: eventDeviceId, limit: STORED_EVENT_COUNT, rotations: 'latestPerButton' }, signal),
     enabled: !compact,
   })
   const storedEvents = useMemo(
-    () => (compact ? lastEventSeed(device) : (storedEventsQuery.data ?? []).map(storedRowToEvent)),
-    [compact, device, storedEventsQuery.data],
+    () =>
+      compact
+        ? [...lastPressSeed(device), ...lastRotationSeed(device)]
+        : [...(pressesQuery.data ?? []), ...(rotationsQuery.data ?? [])].map(storedRowToEvent),
+    [compact, device, pressesQuery.data, rotationsQuery.data],
   )
   const lastEventByButton = useMemo(
     () =>
@@ -137,7 +193,7 @@ export function SceneControllerDeviceControl({
       ),
     [liveEventByButton, storedEvents],
   )
-  const noEventLabel = !compact && storedEventsQuery.isPending ? '' : 'No recent events'
+  const noEventLabel = !compact && (pressesQuery.isPending || rotationsQuery.isPending) ? '' : 'No recent events'
   const [, rerender] = useReducer((count: number) => count + 1, 0)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -171,38 +227,17 @@ export function SceneControllerDeviceControl({
   const batteryLowEntry = getCapability(model, 'scenecontroller.batteryLow')
   const batteryLevel = numberValue(batteryLevelEntry)
   const batteryLow = toggleValue(batteryLowEntry) ?? false
-  const showBattery = batteryLevelEntry !== undefined
+
+  const lastUsedDial = numberValue(getCapability(model, 'scenecontroller.lastUsedDial'))
+  const lastUsedDialChip = lastUsedDial != null && (
+    <Chip label={`Last used dial: ${lastUsedDial}`} size="small" variant="outlined" />
+  )
 
   const buttonsEntry = getCapability(model, 'scenecontroller.channels')
   const buttons = getCanonicalChannels(buttonsEntry, null)
 
-  const showLevelChip = showBattery && batteryLevel != null
-  const showLowOnlyChip = batteryLevel == null && batteryLowEntry !== undefined && batteryLow
-  const hasBatteryChip = showLevelChip || showLowOnlyChip
-  const batteryChips = (
-    <>
-      {showLevelChip && (
-        <Chip
-          icon={<BatteryStdIcon />}
-          label={`Battery ${formatNumber(batteryLevel as number, 'percent')}`}
-          size="small"
-          color={batteryLow ? 'error' : 'default'}
-          variant="outlined"
-          aria-label={`Battery: ${formatNumber(batteryLevel as number, 'percent')}${batteryLow ? ' (low)' : ''}`}
-        />
-      )}
-      {showLowOnlyChip && (
-        <Chip
-          icon={<BatteryStdIcon />}
-          label="Battery low"
-          size="small"
-          color="error"
-          variant="outlined"
-          aria-label="Battery low"
-        />
-      )}
-    </>
-  )
+  const hasBatteryChip = batteryLevel != null || batteryLow
+  const batteryChips = <BatteryChips level={batteryLevel} low={batteryLow} />
 
   if (compact) {
     return (
@@ -211,18 +246,20 @@ export function SceneControllerDeviceControl({
           {getCategoryIcon('SceneController', { fontSize: 'small' })}
         </Box>
         <Typography variant="caption" color="textSecondary">
-          {latestEvent ? formatEventType(latestEvent, true, showExtraInfo) : noEventLabel}
+          {latestEvent ? formatEventType(device, latestEvent, true, showExtraInfo) : noEventLabel}
         </Typography>
         {hasBatteryChip && batteryChips}
+        {lastUsedDialChip}
       </Box>
     )
   }
 
   return (
     <Stack spacing={2}>
-      {hasBatteryChip && (
+      {(hasBatteryChip || lastUsedDial != null) && (
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
           {batteryChips}
+          {lastUsedDialChip}
         </Stack>
       )}
 
@@ -273,7 +310,7 @@ export function SceneControllerDeviceControl({
                         {button.label || `Button ${button.index + 1}`}
                       </Typography>
                       <Typography variant="caption" color="textSecondary">
-                        {evt ? formatEventType(evt, false, showExtraInfo) : noEventLabel}
+                        {evt ? formatEventType(device, evt, false, showExtraInfo) : noEventLabel}
                       </Typography>
                     </Box>
                   </Box>
@@ -314,7 +351,7 @@ export function SceneControllerDeviceControl({
             {latestEvent ? (
               <>
                 <Chip
-                  label={formatEventType(latestEvent, true, showExtraInfo)}
+                  label={formatEventType(device, latestEvent, true, showExtraInfo)}
                   color="primary"
                   variant="filled"
                   sx={{ fontWeight: 700, mt: 0.5 }}

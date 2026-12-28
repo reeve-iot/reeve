@@ -25,9 +25,22 @@ export function channelAtomOfTerm(term: string): ChannelAtom | null {
 
 export const SET_PROPERTY_BLOCK_ID = 'SetProperty'
 export const GET_PROPERTY_BLOCK_ID = 'GetProperty'
+export const ADJUST_PROPERTY_BLOCK_ID = 'AdjustProperty'
 export const WAIT_FOR_PROPERTY_BLOCK_ID = 'WaitForProperty'
 
-const PROPERTY_BLOCK_IDS: ReadonlySet<string> = new Set([SET_PROPERTY_BLOCK_ID, GET_PROPERTY_BLOCK_ID, WAIT_FOR_PROPERTY_BLOCK_ID])
+const PROPERTY_BLOCK_IDS: ReadonlySet<string> = new Set([
+  SET_PROPERTY_BLOCK_ID, GET_PROPERTY_BLOCK_ID, WAIT_FOR_PROPERTY_BLOCK_ID, ADJUST_PROPERTY_BLOCK_ID,
+])
+
+const WRITING_PROPERTY_BLOCK_IDS: ReadonlySet<string> = new Set([SET_PROPERTY_BLOCK_ID, ADJUST_PROPERTY_BLOCK_ID])
+
+export function writesProperty(blockTypeId: string): boolean {
+  return WRITING_PROPERTY_BLOCK_IDS.has(blockTypeId)
+}
+
+export function fixedPropertyArgumentOfBlock(blockTypeId: string): PropertyArgument | undefined {
+  return blockTypeId === ADJUST_PROPERTY_BLOCK_ID ? 'Number' : undefined
+}
 
 export function isPropertyBlock(blockTypeId: string): boolean {
   return PROPERTY_BLOCK_IDS.has(blockTypeId)

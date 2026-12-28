@@ -23,6 +23,7 @@ public sealed class DeviceEventLogQueryService(
         Guid userId,
         Guid? deviceId = null,
         int limit = DefaultLimit,
+        RotationFilter? rotations = null,
         CancellationToken cancellationToken = default)
     {
         var effectiveLimit = limit <= 0 ? DefaultLimit : Math.Min(limit, MaxLimit);
@@ -44,6 +45,16 @@ public sealed class DeviceEventLogQueryService(
         {
             query = query.Where(e => e.LogicalDeviceId == id);
         }
+        query = rotations switch
+        {
+            null => query,
+            RotationFilter.Exclude => query.Where(e => e.EventType != DeviceEventTypeTokens.DialRotated),
+            RotationFilter.LatestPerButton => query
+                .Where(e => e.EventType == DeviceEventTypeTokens.DialRotated)
+                .GroupBy(e => new { e.LogicalDeviceId, e.ButtonIndex })
+                .Select(g => g.OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.Id).First()),
+            _ => throw new ArgumentOutOfRangeException(nameof(rotations), rotations, null),
+        };
 
         var rows = await query
             .OrderByDescending(e => e.OccurredAtUtc)
@@ -67,6 +78,7 @@ public sealed class DeviceEventLogQueryService(
                 Plate = e.Plate,
                 PlateScore = e.PlateScore,
                 SoundClass = e.SoundClass,
+                Steps = e.Steps,
             })
             .ToListAsync(cancellationToken);
 

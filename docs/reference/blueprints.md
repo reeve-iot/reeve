@@ -96,7 +96,7 @@ The allowed kinds of a `capability` input are not authored. The schema validator
 consumes the input's key in the blueprint's `definitionJson` and serialises them as `capabilityKinds`
 (`RequiredCapabilityKinds`). A `SetDeviceState` node whose `CanonicalCapabilityKey` is `{{input.X}}` gives the one
 kind of its `Kind`. A `SetProperty`, `GetProperty` or `WaitForProperty` node gives every kind that maps to its
-`typeArguments` `T`:
+`typeArguments` `T`, and an `AdjustProperty` node gives the kinds of `Number`:
 
 | `T` | Kinds |
 |---|---|

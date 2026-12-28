@@ -23,7 +23,7 @@ Access is inherited. A source is visible exactly when its logical device is. The
 
 `PUT api/logical-devices/{id}/average-temperature-exclusion` with `{ "exclude": true|false }` keeps a device out of the room and home average temperature, or puts it back. It needs `devices.manage`. A body without `exclude` is a `400`. `exclude: true` is also a `400` for a device none of whose sources declares a Number capability ending in `.temperature` or `.currentTemperature`; `exclude: false` is always accepted. The flag starts true for a `WaterHeater` (its reading is the tank) and false for every other type, and is returned as `excludeFromAverageTemperature`, omitted when false.
 
-The typed device summary carries `lastEvent` (time and button) for scene controllers, taken from the last 90 days.
+The typed device summary carries, for scene controllers and from the last 90 days, `lastEvent` (time and button of the newest press or scene event) and `lastRotation` (time, button and steps of the newest dial rotation).
 
 ## Canonical vocabulary
 
@@ -105,7 +105,7 @@ A canonical command refused for its target answers `400` with an `errorCode`.
 
 When no single source can take the command, the code comes from the closest source, in the order `controllability-lost`, `value-domain-changed`, `kind-changed`, `capability.missing`, `channel.missing`. A capability whose kind changed is not refused for that reason alone.
 
-Workflow device blocks surface the same codes. `SetProperty` raises `DeviceTargetException` carrying the code, which also leads the node's error message (`device.channel.missing: …`). A refusal with no code stays `InvalidDeviceCommandException`. `GetProperty` and `WaitForProperty` read the active source and never raise `device.target.unsupported-by-source`. All three raise `device.not-found` for an id that names no device. A read is refused up front only when no source of the device is still awaiting its description and none declares the key.
+Workflow device blocks surface the same codes. `AdjustProperty` and `AdjustHue` read as `GetProperty` does and write as `SetProperty` does. `SetProperty` raises `DeviceTargetException` carrying the code, which also leads the node's error message (`device.channel.missing: …`). A refusal with no code stays `InvalidDeviceCommandException`. `GetProperty` and `WaitForProperty` read the active source and never raise `device.target.unsupported-by-source`. All three raise `device.not-found` for an id that names no device. A read is refused up front only when no source of the device is still awaiting its description and none declares the key.
 
 ### Unmapped properties
 
@@ -113,7 +113,14 @@ An unmapped vendor property is neither promoted into the typed model nor dropped
 
 ### Momentary events
 
-Button presses and scene-controller activations carry no persisted state. They flow on the event channel readable from `GET /api/events`, limited to the caller's accessible devices. Declared channels, including a scene controller's buttons, come from the descriptor.
+Button presses, dial rotations and scene-controller activations carry no persisted state. A dial is a channel of a scene
+controller. `dial.rotated` names it by its button index and carries `steps`, positive for clockwise. The read-only
+`scenecontroller.lastUsedDial` is the one value a remote does keep: the position of the dial last turned or pressed,
+counted from 1 among the dials in the order of the channel list. It works in triggers, conditions and history like any
+number. It is stored a moment after the event is delivered, so an automation that reacts to `dial.rotated` picks the
+dial by the event's button index, not by a condition on this value.
+
+`GET /api/events` takes `rotations=exclude` to leave `dial.rotated` out and `rotations=latestPerButton` to return only the newest `dial.rotated` of each button index of each device. The events flow on the event channel readable from `GET /api/events`, limited to the caller's accessible devices. Declared channels, including a scene controller's buttons and dials, come from the descriptor.
 
 ## Per-source surface
 
@@ -260,7 +267,7 @@ An automation that has an open Error finding is disabled, and so is one whose bo
 |---|---|---|
 | State-change trigger or condition; workflow `GetProperty`, `WaitForProperty` | State read | the capability, or the `{path}.channels` list that names the channel |
 | Device-event trigger with `buttonIndex` | Button event | `scenecontroller.channels`; nothing is raised while no source declares that list |
-| Scene action; workflow `SetProperty` | Write | as a state read, and the capability and channel must be controllable |
+| Scene action; workflow `SetProperty`, `AdjustProperty`, `AdjustHue` | Write | as a state read, and the capability and channel must be controllable |
 | Device channel label | Channel label | the channel, raising `device.channel.labels-orphaned` |
 | Baby-monitor profile camera; utility meter with a vendor metric name | Device | the whole device: only retirement affects it |
 | Utility meter with a canonical key | State read | as a state read, with the meter's unit as the expected unit |

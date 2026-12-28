@@ -1,15 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
-using Reeve.Application.Devices;
-using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Domain.Entities;
-using Reeve.PluginAbstractions.Devices;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Expressions;
-using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Automations.Blocks;
 
@@ -26,27 +20,7 @@ public sealed class SetPropertyBlock : IWorkflowBlockPlugin
         var command = CommandValue(entry, value);
 
         var deviceType = await PropertyBlockTargets.ReadDeviceTypeAsync(target, context, cancellationToken);
-        var request = new CanonicalDeviceCommandRequest(deviceType, [command]);
-
-        var deviceService = context.Services.GetRequiredService<IDeviceService>();
-        DeviceCommandResponse result;
-        try
-        {
-            result = await deviceService.SendCanonicalCommandAsync(context.UserId, target.DeviceId, request, cancellationToken);
-        }
-        catch (InvalidDeviceCommandException refusal) when (refusal.Code is not null)
-        {
-            throw new DeviceTargetException(refusal.Code, refusal.Message, refusal);
-        }
-        catch (DeviceAccessDeniedException)
-        {
-            if (!await PropertyBlockTargets.OwnerCanViewAsync(target.DeviceId, context, cancellationToken))
-                throw PropertyBlockTargets.NotFound(target.DeviceId);
-            throw;
-        }
-
-        if (string.Equals(result.Status, CommandExecutionStatus.Failed.ToString(), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"Failed to set property '{target.Key}': {result.FailureReason}");
+        var result = await PropertyBlockTargets.SendAsync(target, deviceType, command, context, cancellationToken);
 
         return new Dictionary<string, object?>
         {

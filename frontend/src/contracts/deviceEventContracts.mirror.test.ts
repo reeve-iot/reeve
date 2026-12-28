@@ -42,6 +42,7 @@ describe('device event contract mirror', () => {
         'plate',
         'plateScore',
         'soundClass',
+        'steps',
       ],
     ],
   ] as const)('mirrors every %s member, and no invented ones', (_type, schema, members) => {

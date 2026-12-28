@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using NpgsqlTypes;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Analytics;
@@ -1771,7 +1772,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.PlateScore);
 
             builder.Property(entity => entity.SoundClass).HasMaxLength(64);
+            builder.Property(entity => entity.Steps);
             builder.HasIndex(entity => new { entity.LogicalDeviceId, entity.OccurredAtUtc });
+            builder.HasIndex(entity => new { entity.LogicalDeviceId, entity.OccurredAtUtc }, "ix_device_event_logs_device_presses")
+                .IsDescending(false, true)
+                .HasFilter($"\"EventType\" <> '{DeviceEventTypeTokens.DialRotated}'");
             builder.IsHypertable(entity => entity.OccurredAtUtc)
                 .WithMigrateData(true)
                 .WithRetentionPolicy(dropAfter: "90 days");
