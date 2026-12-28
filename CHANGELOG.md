@@ -16,8 +16,8 @@ Added:
 
 Changed:
 
-- **A changed secret file needs a restart.** Files named by an `X_FILE` setting are read when Reeve starts, as the database
-  password and the signing key already were. This now includes `Plugins:GitHubToken`.
+- **A changed secret file needs a restart.** The file of `Plugins:GitHubToken` is read when Reeve starts, as those of the
+  database password and the signing key already were. The secret files of declared workload settings are still read again.
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
 
