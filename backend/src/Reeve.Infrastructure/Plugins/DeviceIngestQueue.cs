@@ -360,7 +360,7 @@ internal sealed class DeviceIngestQueue
         {
             var newest = group.MaxBy(x => x.Sequence)!;
             var source = group.Key;
-            if (counts)
+            if (counts && !outcome.IsUnanswered(source))
             {
                 poisonFailures[source] = poisonFailures.GetValueOrDefault(source) + 1;
                 if (poisonFailures[source] > MaxPoisonStateRetries)

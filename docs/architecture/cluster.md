@@ -540,11 +540,13 @@ a push could say "online" for a source that went offline in between.
 
 A grain that does not answer fails only its own device. The newest update of each of its sources goes back to its slot
 in the queue, the rest of the batch is stored, and the next pass follows after a second. This never counts toward the
-limit after which an update is dropped as poison. It happens for some seconds after another replica died. The repeated update carries the
+limit after which an update is dropped as poison. It happens for some seconds after another replica died. Until the cluster has
+noticed the loss, such a device holds every pass it is in for the response timeout, so the other devices of that plugin
+instance are late by a few seconds as well. The repeated update carries the
 state only, so the telemetry of the first attempt is not stored; a report the grain took without the answer arriving in
 time is taken again and shows no change, so its state event and its trigger are missing.
 
-An availability report reads the held state before it stores the health. When the read fails nothing has changed, and
+An availability report reads the held state before it stores the health. When the read fails the health has not changed, and
 the plugin's next availability report is taken in full. A location report asks the grain before it stores the location:
 when the grain does not answer, the request fails and the phone sends the report again. Only the first report of a phone
 has stored something by then, its device and its location, because the grain has to find the device.

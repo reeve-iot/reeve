@@ -201,7 +201,7 @@ public sealed class LocationService(
         if (answers is not [DeviceReportAnswer.Accepted])
         {
             throw new InvalidOperationException(
-                $"The presence state of device {device.Id} was not accepted, so the location report was not stored. Send it again.");
+                $"The presence state of device {device.Id} was not accepted, so the presence did not change. Send the location report again.");
         }
     }
 

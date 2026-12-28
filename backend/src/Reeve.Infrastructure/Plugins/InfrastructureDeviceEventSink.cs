@@ -1367,15 +1367,15 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var runtimeService = services.GetRequiredService<IPluginDeviceRuntimeService>();
         var now = services.GetRequiredService<ISystemClock>().UtcNow;
 
+        if (!online)
+        {
+            await StopMotionRepeaterAsync(deviceSourceId);
+        }
+
         var logicalResolution = await _sources.ResolveOwnedSourceAsync(runtimeService, deviceSourceId, cancellationToken);
         if (logicalResolution == null)
         {
             _health.ForgetOffline(_sources.CanonicalSourceKey(deviceSourceId));
-            if (!online)
-            {
-                await StopMotionRepeaterAsync(deviceSourceId);
-            }
-
             return;
         }
 
@@ -1386,7 +1386,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (!online)
         {
             _health.MarkOffline(deviceSourceId, now);
-            await StopMotionRepeaterAsync(deviceSourceId);
         }
 
         var healthResult = await _health.RecordSourceHealthIfChangedAsync(
