@@ -69,6 +69,32 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         push.State!.Value.GetProperty("level").GetInt32().Should().Be(70);
     }
 
+    [Fact]
+    public async Task A_repeated_report_of_a_warm_device_sends_no_statement_and_changes_no_row()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+        await using var provider = Services(notifier);
+        await using var sink = InfrastructureDeviceEventSinkCanonicalStateTests.CreateSink(
+            provider, device.PluginInstanceId, world.Clock, notifier);
+        async Task ReportAsync()
+        {
+            await sink.DeviceStateChangedAsync(
+                device.ExternalId, TestLamps.Light(brightness: 70), rawVendorPayload: null, CancellationToken.None);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        await ReportAsync();
+        await ReportAsync();
+        var row = await world.RowAsync(device.SourceId);
+        var statements = world.Commands.Count;
+
+        await ReportAsync();
+
+        world.Commands.Count.Should().Be(statements);
+        (await world.RowAsync(device.SourceId)).Should().Be(row);
+    }
+
     private ServiceProvider Services(IDeviceRealtimeNotifier notifier) =>
         world.InvalidatingServices(services =>
         {

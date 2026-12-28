@@ -333,6 +333,24 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
         stored.DescriptorJson.Should().Be(descriptor);
     }
 
+    [Fact]
+    public async Task A_row_older_than_what_was_last_heard_is_stored_and_the_last_seen_stays()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState()))[0];
+        var heard = DeviceRows.Start.AddHours(1);
+        await database.DeviceCurrentStates.Where(state => state.DeviceSourceId == source)
+            .ExecuteUpdateAsync(set => set.SetProperty(state => state.LastSeenAtUtc, heard));
+        var captured = DeviceRows.Start.AddMinutes(1);
+        writer.Offer(Row(source, 2, 20) with { CapturedAtUtc = captured }, changed: true);
+
+        await PassAsync(Window);
+
+        var stored = await StoredAsync(source);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!), stored.CapturedAtUtc).Should().Be((2L, 20d, captured));
+        (await database.DeviceCurrentStates.AsNoTracking().SingleAsync(state => state.DeviceSourceId == source)).LastSeenAtUtc
+            .Should().Be(heard);
+    }
+
     private DeviceStateRow Row(Guid source, long version, double temperature) => new(
         source, device, null, DeviceRows.Typed(temperature, DeviceRows.Start), DeviceRows.Start, null, version);
 

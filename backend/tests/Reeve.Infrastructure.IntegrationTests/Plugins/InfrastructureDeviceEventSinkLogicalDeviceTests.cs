@@ -257,6 +257,15 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
             Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == oldId), Arg.Any<CancellationToken>());
         await notifier.Received().NotifyLogicalDeviceChangedAsync(
             Arg.Is<LogicalDeviceChangedEvent>(item => item.LogicalDeviceId == targetId), Arg.Any<CancellationToken>());
+        var lastSeen = await verifyDb.DeviceCurrentStates.AsNoTracking()
+            .Where(state => verifyDb.DeviceSources.Any(source => source.Id == state.DeviceSourceId && source.ExternalId == sourceId))
+            .Select(state => state.LastSeenAtUtc)
+            .SingleAsync();
+        notifier.ReceivedCalls()
+            .Select(call => call.GetArguments()[0])
+            .OfType<LogicalDeviceChangedEvent>()
+            .Last(item => item.LogicalDeviceId == targetId)
+            .Snapshot.Sources.Single().LastSeenAtUtc.Should().Be(lastSeen);
     }
 
     [Fact]
@@ -416,6 +425,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
         };
         await sink.DeviceStateChangedAsync(sourceId, "{}", CancellationToken.None);
         await committed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Devices.Grains.SharedDeviceSilo.FlushAsync();
     }
 
     [Fact]

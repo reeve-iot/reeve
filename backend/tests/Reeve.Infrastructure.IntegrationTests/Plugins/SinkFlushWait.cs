@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -29,5 +30,7 @@ internal static class SinkFlushWait
 
             await Task.Delay(PollInterval);
         }
+
+        await SharedDeviceSilo.FlushAsync();
     }
 }

@@ -182,6 +182,8 @@ public sealed class PooledInstancesAcrossReplicasTests(ClusterAcceptanceFactory 
             await rig.Probe.WaitForLineAsync("late-reported");
             var reported = DateTimeOffset.UtcNow;
             (await PoolHostArrangement.RawStateOfAsync(survivor.Services, deviceId)).Should().NotContain("late", "no replica could take the report");
+            (await PoolHostArrangement.HeldRawStatesOfAsync(survivor.Services, deviceId))
+                .Should().NotContain(state => state.Contains("late"), "no replica could take the report");
             await PoolHostArrangement.ReturnToPoolAsync(survivor);
 
             await WaitStoredAsync(survivor, deviceId, "late");

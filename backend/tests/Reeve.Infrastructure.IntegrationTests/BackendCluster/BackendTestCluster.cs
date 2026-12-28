@@ -59,7 +59,9 @@ internal sealed class BackendTestCluster : IAsyncDisposable
 
     public static async Task<BackendTestCluster> StartAsync(int siloCount, SiloSetup setup)
     {
-        var database = await TestDbContextFactory.CreateAsync();
+        var database = setup.PinnedStore
+            ? await TestDbContextFactory.CreatePinnedAsync()
+            : await TestDbContextFactory.CreateAsync();
         var store = new NpgsqlConnectionStringBuilder(OrleansDatabaseOptions.InSchema(database.Database.GetConnectionString()!))
         {
             Pooling = true,
@@ -238,6 +240,8 @@ internal sealed record SiloSetup
     public bool ProductionMembership { get; init; }
 
     public bool DrainsBeforeStop { get; init; }
+
+    public bool PinnedStore { get; init; }
 
     public string? StoreConnectionString { get; init; }
 }
