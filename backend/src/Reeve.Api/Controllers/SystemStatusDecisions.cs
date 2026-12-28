@@ -30,6 +30,37 @@ internal static class SystemStatusDecisions
 
     public static bool IncludeHostCa(IReadOnlySet<string> permissions) => permissions.Contains(PermissionCodes.IntegrationsManage);
 
+    public static SystemStatusBox WithoutFreeText(SystemStatusBox box) => box.Detail switch
+    {
+        SystemPluginsDetail plugins => box with { Detail = WithoutFreeText(plugins) },
+        SystemWorkloadsDetail workloads => box with { Detail = WithoutFreeText(workloads) },
+        SystemGatewayDetail gateway => box with
+        {
+            Detail = gateway with { RecentHandshakeFailures = [.. gateway.RecentHandshakeFailures.Select(failure => failure with { LastAttemptDetail = null })] },
+        },
+        _ => box,
+    };
+
+    private static SystemPluginsDetail WithoutFreeText(SystemPluginsDetail detail) => detail with
+    {
+        Faults = [.. detail.Faults.Select(fault => fault with { Message = null })],
+        WaitingForSecrets = [.. detail.WaitingForSecrets.Select(wait => wait with { Reason = null })],
+        Unhealthy = detail.Unhealthy?.Select(issue => issue with { Message = null }).ToArray(),
+    };
+
+    private static SystemWorkloadsDetail WithoutFreeText(SystemWorkloadsDetail detail) => detail with
+    {
+        Workloads = [.. detail.Workloads.Select(workload => workload with { StateMessage = null })],
+        Volumes =
+        [
+            .. detail.Volumes.Select(workload => workload with
+            {
+                Message = null,
+                Volumes = [.. workload.Volumes.Select(volume => volume with { ResizeMessage = null })],
+            }),
+        ],
+    };
+
     public static bool IncludeProviderCa(IReadOnlySet<string> permissions) => permissions.Contains(PermissionCodes.SecretsBind);
 
     public static string VersionState(Fleet fleet) => BuildsOf(fleet).Length > 1 ? AttentionValue : "Ok";

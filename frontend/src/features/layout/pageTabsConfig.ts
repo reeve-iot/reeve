@@ -1,34 +1,35 @@
+import { INTEGRATION_VIEW_PERMISSIONS } from '../auth/authStore'
 import type { PageTabDescriptor } from './PageTabs'
 
 export const PLUGIN_TABS: PageTabDescriptor[] = [
   {
     label: 'Installed',
     to: '/app/admin/plugins',
-    requiredPermissions: ['integrations.manage'],
+    requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
   },
   {
     label: 'Marketplace',
     to: '/app/admin/plugin-marketplace',
     matchPaths: ['/app/admin/plugin-marketplace'],
-    requiredPermissions: ['integrations.read', 'integrations.manage'],
+    requiredPermissions: ['integrations.read', ...INTEGRATION_VIEW_PERMISSIONS],
   },
   {
     label: 'Repositories',
     to: '/app/admin/plugin-repositories',
     matchPaths: ['/app/admin/plugin-repositories'],
-    requiredPermissions: ['integrations.manage'],
+    requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
   },
   {
     label: 'Trusted keys',
     to: '/app/admin/plugin-trusted-keys',
     matchPaths: ['/app/admin/plugin-trusted-keys'],
-    requiredPermissions: ['integrations.manage'],
+    requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
   },
   {
     label: 'Pools',
     to: '/app/admin/plugin-pools',
     matchPaths: ['/app/admin/plugin-pools'],
-    requiredPermissions: ['integrations.manage'],
+    requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
   },
 ]
 
@@ -37,25 +38,25 @@ export const MATTER_BRIDGE_TABS: PageTabDescriptor[] = [
     label: 'Overview',
     to: '/app/admin/matter-bridge',
     matchPaths: ['/app/admin/matter-bridge'],
-    requiredPermissions: ['integrations.manage'],
+    requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
   },
   {
     label: 'Devices',
     to: '/app/admin/matter-bridge/devices',
     matchPaths: ['/app/admin/matter-bridge/devices'],
-    requiredPermissions: ['integrations.manage'],
+    requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
   },
   {
     label: 'Ecosystems',
     to: '/app/admin/matter-bridge/ecosystems',
     matchPaths: ['/app/admin/matter-bridge/ecosystems'],
-    requiredPermissions: ['integrations.manage'],
+    requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
   },
   {
     label: 'Setup help',
     to: '/app/admin/matter-bridge/setup',
     matchPaths: ['/app/admin/matter-bridge/setup'],
-    requiredPermissions: ['integrations.manage'],
+    requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
   },
 ]
 

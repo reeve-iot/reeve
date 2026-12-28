@@ -57,7 +57,7 @@ describe('WorkloadUpdateBanner — parked-update seam', () => {
     stubInstanceLookup()
     const onReviewUpdate = vi.fn()
 
-    wrap(<WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={onReviewUpdate} />)
+    wrap(<WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={onReviewUpdate} canManage />)
 
     const banner = await screen.findByTestId('workload-update-parked-banner')
     expect(banner).toHaveTextContent(/review.*approve/i)
@@ -80,7 +80,7 @@ describe('WorkloadUpdateBanner — parked-update seam', () => {
     vi.spyOn(apiClient.plugins, 'getInstance').mockReturnValue(new Promise(() => {}) as never)
     const onReviewUpdate = vi.fn()
 
-    wrap(<WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={onReviewUpdate} />)
+    wrap(<WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={onReviewUpdate} canManage />)
 
     await screen.findByTestId('workload-update-parked-banner')
     expect(screen.getByRole('button', { name: /review/i })).toBeDisabled()
@@ -92,7 +92,7 @@ describe('WorkloadUpdateBanner — parked-update seam', () => {
     vi.spyOn(apiClient.workloads.updates, 'list').mockResolvedValue(NO_ACTIVE)
 
     const { container } = wrap(
-      <WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={vi.fn()} />,
+      <WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={vi.fn()} canManage />,
     )
 
     await waitFor(() => {
@@ -116,7 +116,7 @@ describe('WorkloadUpdateBanner — parked-update seam', () => {
       const { container } = render(
         <AppThemeProvider>
           <QueryClientProvider client={qc}>
-            <WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={vi.fn()} />
+            <WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={vi.fn()} canManage />
           </QueryClientProvider>
         </AppThemeProvider>,
       )
@@ -159,7 +159,7 @@ describe('WorkloadUpdateBanner — parked-update seam', () => {
     stubInstanceLookup()
     const onReviewUpdate = vi.fn()
 
-    wrap(<WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={onReviewUpdate} />)
+    wrap(<WorkloadUpdateBanner moduleInstanceId={MODULE_INSTANCE_ID} onReviewUpdate={onReviewUpdate} canManage />)
 
     const banner = await screen.findByTestId('workload-update-active-banner')
     expect(banner).toHaveTextContent(/in progress/i)

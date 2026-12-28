@@ -84,7 +84,8 @@ public sealed class PluginsController(
     }
 
     /// <summary>Aggregated, plugin-contributed sidebar navigation entries for the user's enabled, live plugin
-    /// instances. <c>integrations.manage</c> is enforced inside the service; missing entries never error.</summary>
+    /// instances. <c>integrations.view</c> or <c>integrations.manage</c> is enforced inside the service; only <c>integrations.manage</c>
+    /// receives entries, and missing entries never error.</summary>
     [HttpGet("navigation")]
     [ProducesResponseType<IReadOnlyCollection<PluginNavEntryResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]

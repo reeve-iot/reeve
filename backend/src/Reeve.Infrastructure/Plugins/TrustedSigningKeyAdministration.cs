@@ -25,7 +25,7 @@ internal sealed class TrustedSigningKeyAdministration(
     public async Task<IReadOnlyCollection<TrustedSigningKeyDto>> ListTrustedSigningKeysAsync(
         Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
 
         if (trustedKeysConfig.IsManaged)
             return ManagedTrustedKeys.ToListing(await trustedKeysSource.ReadAsync(cancellationToken));

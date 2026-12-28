@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Contracts;
 using Reeve.Contracts.Applications;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Applications;
@@ -9,7 +10,7 @@ namespace Reeve.Api.Controllers;
 /// <summary>Applications: workload groups Reeve ships and the operator deploys, starts, stops and removes.</summary>
 [ApiController]
 [Route("api/applications")]
-[Authorize(Policy = PermissionCodes.IntegrationsManage)]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed class ApplicationsController(IWorkloadApplicationService applications) : ReeveControllerBase
 {
     /// <summary>The application types this build can deploy.</summary>
@@ -33,6 +34,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
     /// <summary>What deploying an application of <paramref name="typeId"/> with the proposed values would require.
     /// A deployment that cannot be previewed is still 200, with <c>consent.ok</c> false.</summary>
     [HttpPost("types/{typeId}/preview")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<ApplicationPreviewResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -43,6 +45,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
     /// <summary>Deploys an application of <paramref name="typeId"/>. The request is the operator's consent to what
     /// the preview listed, so it answers 409 when the requirements changed since.</summary>
     [HttpPost("types/{typeId}/deploy")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
     [ProducesResponseType<ApplicationDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -62,6 +65,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
     /// <summary>What updating the application to the version this build has would require with the proposed values.
     /// An update whose consent cannot be previewed is still 200, with <c>consent.ok</c> false.</summary>
     [HttpPost("{id:guid}/update/preview")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<ApplicationUpdatePreviewResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -73,6 +77,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
     /// consent to what the update preview listed, so it answers 409 when the requirements changed since. The update
     /// runs as a workload update, read through <c>api/workloads/updates</c>.</summary>
     [HttpPost("{id:guid}/update")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
     [ProducesResponseType<ApplicationDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -90,6 +95,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
 
     /// <summary>Starts or stops an application. A stopped application keeps its workloads and their data, held.</summary>
     [HttpPut("{id:guid}/enabled")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<ApplicationDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -105,6 +111,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
     /// <summary>Removes an application and tears its workloads down. Their volumes are kept unless
     /// <paramref name="purgeData"/> is set.</summary>
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

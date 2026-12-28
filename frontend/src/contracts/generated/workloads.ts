@@ -650,8 +650,8 @@ export const workloadSettingsResponseSchema = z.object({
   effectiveProvider: workloadProviderSchema,
   autoDetected: z.boolean(),
   providers: z.array(workloadProviderInfoSchema),
-  workloadProviders: workloadProvidersConfigSchema,
-  workloadOrchestrator: workloadOrchestratorConfigSchema,
+  workloadProviders: workloadProvidersConfigSchema.nullable().optional(),
+  workloadOrchestrator: workloadOrchestratorConfigSchema.nullable().optional(),
   reconciliationPaused: z.boolean(),
   managed: workloadManagedStateSchema.nullable().optional(),
 })

@@ -578,7 +578,7 @@ Removing a repository deletes its cached release metadata but **uninstalls nothi
 installed from it. It retires the auto-update subscriptions that follow it, parked approvals included, and audits
 each as `plugin.autoupdate.unsubscribed` with `reason: repository_removed`; the same holds when an index stops
 listing a repository it owns or the index itself is removed. Choosing an auto-update mode for a plugin whose
-repository is gone answers 400 until the plugin is installed again from a repository. Browsing the marketplace needs `integrations.read`; installing, updating and
+repository is gone answers 400 until the plugin is installed again from a repository. Browsing the marketplace needs `integrations.read`, `integrations.view` or `integrations.manage`; installing, updating and
 subscribing need `integrations.manage`, checked in the service rather than the controller.
 
 ## Audit trail

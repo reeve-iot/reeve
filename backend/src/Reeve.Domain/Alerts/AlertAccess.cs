@@ -7,7 +7,7 @@ public static class AlertAccess
     public static IReadOnlyCollection<string> RealtimePermissionCodes { get; } = AlertKindCatalog.All.Values
         .Select(kind => kind.ViewPermission)
         .Append(PermissionCodes.HomeManage)
-        .Append(PermissionCodes.IntegrationsManage)
+        .Concat(PermissionCodes.IntegrationViewers)
         .Distinct(StringComparer.Ordinal)
         .Order(StringComparer.Ordinal)
         .ToArray();

@@ -19,7 +19,7 @@ import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { ManagedFeatureNotice } from '../../components/ManagedFeatureNotice'
 import { featureKeys } from '../../contracts/featureKeys'
-import { useIsFeatureManaged, usePermissions } from '../auth/authStore'
+import { useCanViewIntegrations, useIsFeatureManaged, usePermissions } from '../auth/authStore'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
 import { validateSigningKey } from './pluginSigningKey'
@@ -28,6 +28,7 @@ import { Timestamp } from '../../lib/Timestamp'
 export function PluginTrustedKeysPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
+  const canView = useCanViewIntegrations()
   const managed = useIsFeatureManaged(featureKeys.trustedKeys)
   const queryClient = useQueryClient()
 
@@ -39,7 +40,7 @@ export function PluginTrustedKeysPage() {
   const keysQuery = useQuery({
     queryKey: queryKeys.pluginTrustedKeys,
     queryFn: ({ signal }) => apiClient.pluginTrustedKeys.list(signal),
-    enabled: canManage,
+    enabled: canView,
   })
 
   const invalidate = () => {
@@ -84,14 +85,14 @@ export function PluginTrustedKeysPage() {
     trustMutation.mutate()
   }
 
-  if (!canManage) {
+  if (!canView) {
     return (
       <Box sx={{ p: 3 }}>
         <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
         <Alert severity="warning" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Trusted key management is restricted</Typography>
           <Typography variant="body2" color="textSecondary">
-            The current role does not include integrations.manage permission.
+            The current role includes neither the integrations.view nor the integrations.manage permission.
           </Typography>
         </Alert>
       </Box>
@@ -121,7 +122,7 @@ export function PluginTrustedKeysPage() {
         {managed ? <ManagedFeatureNotice /> : null}
       </Box>
 
-      {managed ? null : (
+      {managed || !canManage ? null : (
       <Paper sx={{ p: 2, mb: 3 }}>
         <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5 }}>Trust a key</Typography>
         <Stack spacing={1.5}>
@@ -233,7 +234,7 @@ export function PluginTrustedKeysPage() {
                       {declared ? (
                         <Chip size="small" variant="outlined" label="Declared by the deployment" />
                       ) : (
-                        key.isActive && !managed && (
+                        key.isActive && !managed && canManage && (
                           <Button
                             size="small"
                             color="error"

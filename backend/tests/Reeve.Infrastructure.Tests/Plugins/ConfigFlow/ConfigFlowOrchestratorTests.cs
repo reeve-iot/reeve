@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Infrastructure.Tests.Authorization;
 using Reeve.Application.Auditing;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
@@ -1207,6 +1208,22 @@ public sealed partial class ConfigFlowOrchestratorTests
         state.ActionFlowInstanceId.Should().Be(instanceId);
         state.ActionId.Should().Be("commission");
         state.IsOptionsFlow.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("options")]
+    [InlineData("action")]
+    public async Task A_viewer_cannot_start_a_flow_on_an_instance(string flow)
+    {
+        var store = new ConfigFlowDialogs();
+        var orchestrator = BuildOrchestrator(store, BuildRegistry(new ActionFlowFactory()),
+            authorization: PermissionHolder.Of(Reeve.Domain.Permissions.PermissionCodes.IntegrationsView));
+
+        Func<Task> act = flow == "options"
+            ? () => orchestrator.StartOptionsFlowAsync(TestUserId, Guid.NewGuid(), CancellationToken.None)
+            : () => orchestrator.StartActionFlowAsync(TestUserId, Guid.NewGuid(), "commission", CancellationToken.None);
+
+        await act.Should().ThrowAsync<UnauthorizedAccessException>();
     }
 
     [Fact]

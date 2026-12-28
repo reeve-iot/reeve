@@ -170,9 +170,9 @@ public sealed class SensitiveSetSemanticsTests
             "an empty override must leave SensitiveFieldNamesJson NULL (symmetric with null override)");
 
         var resp = await service.GetInstanceAsync(adminId, created.Id, CancellationToken.None);
-        resp.Config["SmtpPassword"].Should().Be("***",
+        resp.Config.Should().ContainKey("SmtpPassword").WhoseValue.Should().Be("***",
             "GET continues to mask SmtpPassword; now backed by ciphertext on disk, not plaintext");
-        resp.Config["SmtpHost"].Should().Be("smtp.example.com");
+        resp.Config.Should().ContainKey("SmtpHost").WhoseValue.Should().Be("smtp.example.com");
     }
 
     [Fact]
@@ -275,9 +275,9 @@ public sealed class SensitiveSetSemanticsTests
 
         var service = scope.ServiceProvider.GetRequiredService<IPluginManagementService>();
         var fetched = await service.GetInstanceAsync(adminId, instanceId, CancellationToken.None);
-        fetched.Config["SmtpPassword"].Should().Be("***",
+        fetched.Config.Should().ContainKey("SmtpPassword").WhoseValue.Should().Be("***",
             "a row with NULL SensitiveFieldNamesJson must still mask via the factory schema");
-        fetched.Config["SmtpHost"].Should().Be("smtp.flat.example");
+        fetched.Config.Should().ContainKey("SmtpHost").WhoseValue.Should().Be("smtp.flat.example");
     }
 
     [Fact]

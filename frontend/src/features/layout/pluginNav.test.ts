@@ -27,7 +27,7 @@ describe('buildPluginNavGroup', () => {
     const item = group!.items[0]
     expect(item.to).toBe('/app/admin/plugins/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/view/status')
     expect(item.label).toBe('Matter')
-    expect(item.requiredPermissions).toEqual(['integrations.manage'])
+    expect(buildPluginNavGroup([matterEntry], ['integrations.view'])).toBeNull()
     expect(item.matchPaths).toEqual([item.to])
     expect(item.icon).toBeTruthy()
   })

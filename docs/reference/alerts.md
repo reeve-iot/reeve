@@ -414,7 +414,7 @@ An automation or workflow alert with no eligible creator (the object is deleted,
 
 `GET /api/system/status` returns summaries only for the boxes the caller may view.
 
-- Cluster state and replica logs need `home.manage`. Plugin, workload, gateway and build status and workload trusted CAs need `integrations.manage`. Key-ring posture and provider CA bundles need `secrets.bind`.
+- Cluster state and replica logs need `home.manage`. Plugin, workload, gateway and build status need `integrations.view` or `integrations.manage`, and workload trusted CAs need `integrations.manage`. Key-ring posture and provider CA bundles need `secrets.bind`.
 - The cluster box lists the active replicas of the backend cluster with their build. A replica that did not answer is named and makes the box need attention. The version box needs attention while the replicas run different builds.
 - The automations, devices and egress boxes list up to ten alerts that need attention, each shaped like an item of `GET /api/alerts`, with `detail` left empty.
 - `GET /api/system/replicas/{replicaId}/logs` asks the named active replica for a bounded tail of its log, and answers 404 `REPLICA_NOT_RUNNING` for any other id and 503 `REPLICA_NO_ANSWER` when it does not answer. While `Managed:Capabilities:DiagnosticLogs` is `false`, it answers `409 capability_switched_off`.

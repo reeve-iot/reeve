@@ -88,7 +88,7 @@ Every save route needs `workloads.approve` and answers with the whole settings d
 
 | Method | Path | What it does |
 |---|---|---|
-| `GET` | `/api/integrations/workload-orchestrator` | Returns `workloadProviders`, `workloadOrchestrator` and `reconciliationPaused`. Needs `integrations.manage` |
+| `GET` | `/api/integrations/workload-orchestrator` | Returns `workloadProviders`, `workloadOrchestrator` and `reconciliationPaused`. Needs `integrations.view` or `integrations.manage`; `workloadProviders` and `workloadOrchestrator` are present only with `integrations.manage` or `workloads.approve` |
 | `PUT` | `/api/integrations/workload-orchestrator/providers/{provider}` | Replaces one provider's entry, gateway URL included. The body is the bare entry. A provider that is not compiled into the build answers `400` |
 | `PUT` | `/api/integrations/workload-orchestrator/selection` | Replaces the selected provider and the registry mirrors |
 | `PUT` | `/api/integrations/workload-orchestrator/reconciliation-paused` | `{ "paused": true }` or `false`, the global pause |

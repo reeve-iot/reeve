@@ -25,7 +25,8 @@ export interface NavigationGroup {
 }
 
 export const PLUGIN_NAV_GROUP_LABEL = 'Plugins'
-const PLUGIN_NAV_PERMISSION = 'integrations.manage'
+
+const PLUGIN_VIEW_PERMISSIONS = ['integrations.manage']
 
 function resolveNavIcon(icon: string | null | undefined): React.ReactNode {
   switch (icon) {
@@ -60,7 +61,7 @@ export function buildPluginNavGroup(
     return {
       to,
       label: entry.label,
-      requiredPermissions: [PLUGIN_NAV_PERMISSION],
+      requiredPermissions: PLUGIN_VIEW_PERMISSIONS,
       matchPaths: [to],
       icon: resolveNavIcon(entry.icon),
       basicHidden: true,

@@ -61,6 +61,7 @@ public sealed class SystemStatusApiTests : IDisposable
         TestAuthHandler.UserId = adminId;
         TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.HomeManage);
         TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.IntegrationsManage);
+        TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.IntegrationsView);
 
         var response = await client.GetAsync("/api/system/status");
 
@@ -122,6 +123,7 @@ public sealed class SystemStatusApiTests : IDisposable
     public async Task Status_does_not_add_a_gateway_box_when_integrations_permission_is_missing()
     {
         TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.IntegrationsManage);
+        TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.IntegrationsView);
 
         var response = await client.GetAsync("/api/system/status");
 

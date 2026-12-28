@@ -31,7 +31,7 @@ import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { ApiError } from '../../lib/http'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import type { AddPluginRepositoryRequest } from '../../contracts/generated/plugins'
 import type { PluginRepositoryProvider } from '../../contracts/pluginRepositoryContracts'
 import { PageTabs } from '../layout/PageTabs'
@@ -187,12 +187,13 @@ export function PluginRepositoriesPage() {
   const navigate = useNavigate()
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
+  const canView = useCanViewIntegrations()
   const customRepositoriesOn = useIsCapabilityOn('customRepositories')
 
   const reposQuery = useQuery({
     queryKey: queryKeys.pluginRepositories,
     queryFn: ({ signal }) => apiClient.pluginRepositories.list(signal),
-    enabled: canManage,
+    enabled: canView,
   })
 
   const [addOpen, setAddOpen] = useState(false)
@@ -218,14 +219,14 @@ export function PluginRepositoriesPage() {
     },
   })
 
-  if (!canManage) {
+  if (!canView) {
     return (
       <Box sx={{ p: 3 }}>
         <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
         <Alert severity="warning" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Plugin repository management is restricted</Typography>
           <Typography variant="body2" color="textSecondary">
-            The current role does not include integrations.manage permission.
+            The current role includes neither the integrations.view nor the integrations.manage permission.
           </Typography>
         </Alert>
       </Box>
@@ -279,7 +280,7 @@ export function PluginRepositoriesPage() {
           title="Plugin repositories"
           subtitle="GitHub-backed sources for community plugins."
           help="Sync runs every 6 hours. A failed sync is tried again after 5 minutes."
-          primaryAction={
+          primaryAction={canManage ? (
             <Button
               variant="contained"
               startIcon={<AddIcon />}
@@ -289,7 +290,7 @@ export function PluginRepositoriesPage() {
             >
               Add repository
             </Button>
-          }
+          ) : undefined}
         />
       </Box>
 
@@ -362,18 +363,20 @@ export function PluginRepositoriesPage() {
                     </TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                        <Tooltip title="Sync now">
-                          <span>
-                            <IconButton
-                              size="small"
-                              aria-label={`sync ${repo.slug}`}
-                              onClick={() => syncMutation.mutate(repo.id)}
-                              disabled={syncMutation.isPending || (!customRepositoriesOn && !repo.ownerIndexId)}
-                            >
-                              <SyncIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
+                        {canManage ? (
+                          <Tooltip title="Sync now">
+                            <span>
+                              <IconButton
+                                size="small"
+                                aria-label={`sync ${repo.slug}`}
+                                onClick={() => syncMutation.mutate(repo.id)}
+                                disabled={syncMutation.isPending || (!customRepositoriesOn && !repo.ownerIndexId)}
+                              >
+                                <SyncIcon fontSize="small" />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        ) : null}
                         <Tooltip title="Open releases">
                           <IconButton
                             size="small"
@@ -383,19 +386,21 @@ export function PluginRepositoriesPage() {
                             <LaunchIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
-                        <Tooltip title={repo.ownerIndexId ? 'Managed by a resource index — remove it from the index instead' : 'Delete'}>
-                          <span>
-                            <IconButton
-                              size="small"
-                              color="error"
-                              aria-label={`delete ${repo.slug}`}
-                              disabled={Boolean(repo.ownerIndexId) || !customRepositoriesOn}
-                              onClick={() => setDeleteId(repo.id)}
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
+                        {canManage ? (
+                          <Tooltip title={repo.ownerIndexId ? 'Managed by a resource index — remove it from the index instead' : 'Delete'}>
+                            <span>
+                              <IconButton
+                                size="small"
+                                color="error"
+                                aria-label={`delete ${repo.slug}`}
+                                disabled={Boolean(repo.ownerIndexId) || !customRepositoriesOn}
+                                onClick={() => setDeleteId(repo.id)}
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        ) : null}
                       </Stack>
                     </TableCell>
                   </TableRow>
@@ -406,7 +411,7 @@ export function PluginRepositoriesPage() {
         </TableContainer>
       )}
 
-      <AddRepoDialog open={addOpen} onClose={() => setAddOpen(false)} />
+      {canManage ? <AddRepoDialog open={addOpen} onClose={() => setAddOpen(false)} /> : null}
 
       <Dialog open={Boolean(deleteId)} onClose={() => setDeleteId(null)}>
         <DialogTitle>Remove plugin repository?</DialogTitle>

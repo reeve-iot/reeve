@@ -54,12 +54,14 @@ export function IntegrationsPageShell({
   subtitle,
   error,
   canManage,
+  requirement = 'The current role does not include integrations.manage permission.',
   children,
 }: {
   title: string
   subtitle?: ReactNode
   error?: Error | null
   canManage: boolean
+  requirement?: string
   children: ReactNode
 }) {
   if (error) {
@@ -79,7 +81,7 @@ export function IntegrationsPageShell({
         <Alert severity="warning" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Integration settings are restricted</Typography>
           <Typography variant="body2" color="textSecondary">
-            The current role does not include integrations.manage permission.
+            {requirement}
           </Typography>
         </Alert>
       </Box>

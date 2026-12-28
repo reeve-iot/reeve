@@ -9,7 +9,8 @@ using Reeve.Infrastructure.Plugins.Operations;
 namespace Reeve.Api.Controllers;
 
 /// <summary>GitHub-backed plugin distribution, mounted under <c>/api/plugins</c> to stay coherent
-/// with <see cref="PluginsController"/>. Every endpoint requires <c>integrations.manage</c>.</summary>
+/// with <see cref="PluginsController"/>. Lists accept <c>integrations.view</c> or <c>integrations.manage</c>; everything else requires
+/// <c>integrations.manage</c>.</summary>
 [ApiController]
 [Route("api/plugins/repositories")]
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
