@@ -5,7 +5,7 @@ import type { DeviceEventOccurredEvent } from '../../contracts/generated/devices
 import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { formatTimestamp } from '../../lib/formatDate'
 import { queryKeys } from '../../lib/queryKeys'
-import { DIAL_ROTATED, declaredChannelLabel, signedSteps } from '../devices/dial'
+import { DIAL_ROTATED, channelName, signedSteps } from '../devices/dial'
 
 export const NO_PRESSES_LABEL = 'No recent presses'
 
@@ -26,13 +26,12 @@ export function describeLastPress(
 }
 
 function describeSubject(device: Pick<TypedDeviceSummary, 'availabilityDescriptor'>, press: LastPress): string {
-  const label = press.buttonIndex === null ? undefined : declaredChannelLabel(device, press.buttonIndex)
   if (press.kind === 'rotation') {
-    const dial = label ?? (press.buttonIndex === null ? 'Dial' : `Dial ${press.buttonIndex + 1}`)
+    const dial = press.buttonIndex === null ? 'Dial' : channelName(device, press.buttonIndex, 'Dial')
     return press.steps === null ? `${dial} rotated` : `${dial} rotated ${signedSteps(press.steps)}`
   }
   if (press.buttonIndex === null) return 'Pressed'
-  return `${label ?? `Button ${press.buttonIndex + 1}`} pressed`
+  return `${channelName(device, press.buttonIndex, 'Button')} pressed`
 }
 
 function newer(a: LastPress | null, b: LastPress | null): LastPress | null {

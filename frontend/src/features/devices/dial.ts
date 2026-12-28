@@ -13,6 +13,10 @@ export function declaredChannelLabel(device: ChannelLabelSource | undefined, ind
   return label !== undefined && label !== null && label.trim() !== '' ? label : undefined
 }
 
+export function channelName(device: ChannelLabelSource | undefined, index: number, fallback: 'Button' | 'Dial'): string {
+  return declaredChannelLabel(device, index) ?? `${fallback} ${index + 1}`
+}
+
 export function signedSteps(steps: number): string {
   return steps > 0 ? `+${steps}` : String(steps)
 }

@@ -15,7 +15,7 @@ import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { getCategoryIcon } from '../deviceCategory'
 import { useDeviceCommandTarget } from '../commandTarget'
-import { DIAL_ROTATED, declaredChannelLabel, signedSteps } from '../dial'
+import { DIAL_ROTATED, channelName, signedSteps } from '../dial'
 import {
   buildCapabilityModel,
   getCanonicalChannels,
@@ -86,6 +86,13 @@ function neutralActivityLabel(payload: DeviceEventPayload, includeButton: boolea
   return includeButton ? `Button ${payload.buttonIndex + 1} pressed` : 'Button pressed'
 }
 
+function formatRotation(device: TypedSceneControllerDevice, payload: DeviceEventPayload, includeButton: boolean): string {
+  const { steps, buttonIndex } = payload
+  const rotation = steps != null ? `Rotated ${signedSteps(steps)}` : null
+  if (!includeButton || buttonIndex == null) return rotation ?? 'Dial rotated'
+  return `${channelName(device, buttonIndex, 'Dial')} · ${rotation ?? 'Rotated'}`
+}
+
 function formatEventType(
   device: TypedSceneControllerDevice,
   event: DeviceEventOccurredEvent,
@@ -95,11 +102,8 @@ function formatEventType(
   const { payload } = event
   const btn = includeButton && payload.buttonIndex != null ? ` (button ${payload.buttonIndex + 1})` : ''
   switch (event.eventType) {
-    case DIAL_ROTATED: {
-      const rotation = payload.steps != null ? `Rotated ${signedSteps(payload.steps)}` : 'Rotated'
-      if (!includeButton || payload.buttonIndex == null) return payload.steps != null ? rotation : 'Dial rotated'
-      return `${declaredChannelLabel(device, payload.buttonIndex) ?? `Dial ${payload.buttonIndex + 1}`} · ${rotation}`
-    }
+    case DIAL_ROTATED:
+      return formatRotation(device, payload, includeButton)
     case EventTypeTokens.ButtonSingleClick:
       return `Single click${btn}`
     case EventTypeTokens.ButtonDoubleClick:
@@ -119,6 +123,33 @@ function formatEventType(
     default:
       return showExtraInfo ? event.eventType : neutralActivityLabel(payload, includeButton)
   }
+}
+
+function BatteryChips({ level, low }: { level: number | null; low: boolean }) {
+  if (level != null) {
+    const percent = formatNumber(level, 'percent')
+    return (
+      <Chip
+        icon={<BatteryStdIcon />}
+        label={`Battery ${percent}`}
+        size="small"
+        color={low ? 'error' : 'default'}
+        variant="outlined"
+        aria-label={`Battery: ${percent}${low ? ' (low)' : ''}`}
+      />
+    )
+  }
+  if (!low) return null
+  return (
+    <Chip
+      icon={<BatteryStdIcon />}
+      label="Battery low"
+      size="small"
+      color="error"
+      variant="outlined"
+      aria-label="Battery low"
+    />
+  )
 }
 
 interface SceneControllerDeviceControlProps {
@@ -196,7 +227,6 @@ export function SceneControllerDeviceControl({
   const batteryLowEntry = getCapability(model, 'scenecontroller.batteryLow')
   const batteryLevel = numberValue(batteryLevelEntry)
   const batteryLow = toggleValue(batteryLowEntry) ?? false
-  const showBattery = batteryLevelEntry !== undefined
 
   const lastUsedDial = numberValue(getCapability(model, 'scenecontroller.lastUsedDial'))
   const lastUsedDialChip = lastUsedDial != null && (
@@ -206,33 +236,8 @@ export function SceneControllerDeviceControl({
   const buttonsEntry = getCapability(model, 'scenecontroller.channels')
   const buttons = getCanonicalChannels(buttonsEntry, null)
 
-  const showLevelChip = showBattery && batteryLevel != null
-  const showLowOnlyChip = batteryLevel == null && batteryLowEntry !== undefined && batteryLow
-  const hasBatteryChip = showLevelChip || showLowOnlyChip
-  const batteryChips = (
-    <>
-      {showLevelChip && (
-        <Chip
-          icon={<BatteryStdIcon />}
-          label={`Battery ${formatNumber(batteryLevel as number, 'percent')}`}
-          size="small"
-          color={batteryLow ? 'error' : 'default'}
-          variant="outlined"
-          aria-label={`Battery: ${formatNumber(batteryLevel as number, 'percent')}${batteryLow ? ' (low)' : ''}`}
-        />
-      )}
-      {showLowOnlyChip && (
-        <Chip
-          icon={<BatteryStdIcon />}
-          label="Battery low"
-          size="small"
-          color="error"
-          variant="outlined"
-          aria-label="Battery low"
-        />
-      )}
-    </>
-  )
+  const hasBatteryChip = batteryLevel != null || batteryLow
+  const batteryChips = <BatteryChips level={batteryLevel} low={batteryLow} />
 
   if (compact) {
     return (

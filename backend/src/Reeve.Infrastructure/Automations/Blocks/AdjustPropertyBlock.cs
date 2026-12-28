@@ -45,7 +45,7 @@ public sealed class AdjustPropertyBlock : IWorkflowBlockPlugin
             ?? throw new InvalidOperationException($"Device '{target.DeviceId}' holds no value for property '{target.Key}'.");
         var next = Clamp(current + delta, low, high);
 
-        if (start.Held is not { } held || !next.Equals(held))
+        if (start.Held is not { } held || next.CompareTo(held) != 0)
             await PropertyBlockTargets.SendAsync(
                 target, deviceType, DeviceCommandValue.Number(target.Key, next), context, cancellationToken);
 
