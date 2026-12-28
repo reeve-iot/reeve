@@ -892,6 +892,7 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         services.AddScoped(sp => new ReeveDbContext(
             new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
         services.AddSingleton<ISystemClock>(clock);
+        services.AddSingleton(clock.AsTimeProvider());
         services.AddSingleton(notifier);
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());

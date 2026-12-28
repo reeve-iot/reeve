@@ -491,6 +491,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
             options.UseNpgsql(connectionString).UseTimescaleDb().WithIngestViewCaching(sp);
         });
         services.AddSingleton<ISystemClock>(clock);
+        services.AddSingleton(clock.AsTimeProvider());
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton(notifier);
         if (onboarding is not null) services.AddSingleton(onboarding);

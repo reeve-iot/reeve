@@ -771,7 +771,8 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
 
         List<DeviceStateWrite?> published;
         lock (writes) { published = writes.Where(w => w.Snapshot.LogicalDeviceId == deviceId).Select(w => w.Write).ToList(); }
-        published.Select(w => w!.Version).Should().Equal(1, 2, 3);
+        var first = published[0]!.Version;
+        published.Select(w => w!.Version).Should().Equal(first, first + 1, first + 2);
         published[0]!.Replaced.Should().BeNull("the first report replaced no row");
         published[1]!.Replaced!("light.isOn").Should().Be((true, "false"));
         published[2]!.Replaced!("light.isOn").Should().Be((true, "true"),

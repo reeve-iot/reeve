@@ -10,6 +10,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 
@@ -24,7 +25,11 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
     public async Task A_device_deleted_mid_batch_costs_only_its_own_later_update()
     {
         await using var harness = await Harness.CreateAsync();
-        harness.Hook.Mutation = db => DeleteAsync(db, harness.XId);
+        harness.Hook.Mutation = async db =>
+        {
+            await DeleteAsync(db, harness.XId);
+            await harness.ResetGrainAsync(harness.XId);
+        };
 
         await harness.RunBatchAsync();
 
@@ -40,7 +45,11 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
     public async Task A_device_merged_away_mid_batch_is_not_published_under_its_old_id_and_its_sources_follow_the_target()
     {
         await using var harness = await Harness.CreateAsync();
-        harness.Hook.Mutation = db => MergeAsync(db, harness.TargetId, harness.XId);
+        harness.Hook.Mutation = async db =>
+        {
+            await MergeAsync(db, harness.TargetId, harness.XId);
+            await harness.ResetGrainAsync(harness.XId);
+        };
 
         await harness.RunBatchAsync();
 
@@ -130,6 +139,9 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
         {
             lock (pushes) pushes.Clear();
         }
+
+        public Task ResetGrainAsync(Guid logicalDeviceId) =>
+            provider.GetRequiredService<ILiveDeviceStates>().ResetAsync([logicalDeviceId]);
 
         public static async Task<Harness> CreateAsync()
         {
