@@ -31,8 +31,8 @@ Assistant](coming-from-home-assistant.md).
 
 ## Which devices work?
 
-Zigbee through Zigbee2MQTT, Z-Wave, Matter, Bluetooth, ESPHome, HomeKit accessories on Wi-Fi or Ethernet, cameras
-with ONVIF or an RTSP stream, and brands such as Philips Hue, Shelly, Sonoff, TP-Link, WLED, WiZ, Sonos, Samsung,
+Zigbee through Zigbee2MQTT or directly, Z-Wave, Matter, Bluetooth, ESPHome, HomeKit accessories on Wi-Fi or Ethernet,
+cameras with ONVIF or an RTSP stream, and brands such as Philips Hue, Shelly, Sonoff, TP-Link, Tuya, WLED, WiZ, Sonos, Samsung,
 FRITZ!Box and LG. Devices that announce themselves over MQTT, as Tasmota does, work too. See [which plugins there
 are](plugins.md#which-plugins-there-are).
 

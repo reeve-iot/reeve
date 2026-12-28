@@ -514,7 +514,7 @@ redacted JSON.
 
 ### Protocols
 
-Zigbee (through the Zigbee2MQTT plugin, or a plugin built on another Zigbee stack), Matter as a controller, Thread,
+Zigbee (through the Zigbee2MQTT plugin, or directly through the ZHA plugin), Matter as a controller, Thread,
 Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi and notification services, outbound
 webhooks included, and the brands in the [catalogue](integrations.md#catalogue), such as Philips Hue, Shelly and Sonoff.
 Protocol plugins live in their own repositories. MQTT plugins work with the broker you already run:

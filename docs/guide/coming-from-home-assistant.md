@@ -9,9 +9,12 @@ Reeve, and what the things you know are called here.
 
 - **Zigbee2MQTT.** Install the **Zigbee2MQTT** plugin and enter the address of the broker you already have. Your devices
   appear by themselves and stay paired as they are.
+- **ZHA.** The **Zigbee (ZHA)** plugin runs the Zigbee stick without MQTT. It starts a network of its own, so you pair your devices
+  again. [What the coordinator needs](https://github.com/reeve-iot/reeve-plugin-zha/blob/main/docs/operations/README.md#the-network-key)
+  is on the page of the plugin.
 - **ESPHome.** Install the **ESPHome** plugin. Your devices keep their firmware.
-- **Philips Hue, Shelly, Sonoff, TP-Link Kasa and Tapo, Meross, Broadlink, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box,
-  Synology.** Each has a plugin of its own that talks to the device over your home network. [What you
+- **Philips Hue, Shelly, Sonoff, TP-Link Kasa and Tapo, Tuya, Meross, Broadlink, WLED, WiZ, BleBox, HomeWizard,
+  FRITZ!Box, Synology.** Each has a plugin of its own that talks to the device over your home network. [What you
   need](what-you-need.md#for-your-devices) says which of them ask for a key or an account.
 - **TVs, speakers and receivers.** Android TV, Apple TV, LG, Samsung, Google Cast, Sonos, and Denon and Marantz have
   plugins too.

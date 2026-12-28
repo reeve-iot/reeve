@@ -19,14 +19,14 @@ You need a pool before you can install anything. The [first steps](first-steps.m
 
 | For | Plugins |
 |---|---|
-| Zigbee | Zigbee2MQTT |
+| Zigbee | Zigbee2MQTT, Zigbee (ZHA) |
 | Matter and Thread | Matter |
 | Z-Wave | Z-Wave (zwave-js) |
 | Bluetooth | Bluetooth LE |
 | HomeKit accessories | HomeKit Device |
 | ESPHome | ESPHome |
 | Lamps and LED strips | Philips Hue, WiZ, WLED |
-| Switches, plugs, dimmers and blinds | Shelly, Sonoff, BleBox, Meross, TP-Link Kasa, TP-Link Tapo |
+| Switches, plugs, dimmers and blinds | Shelly, Sonoff, BleBox, Meross, TP-Link Kasa, TP-Link Tapo, Tuya |
 | Infrared and radio remotes | Broadlink |
 | Heating and the smart home of a FRITZ!Box | FRITZ!SmartHome |
 | Air conditioning | Midea Air Conditioner |
