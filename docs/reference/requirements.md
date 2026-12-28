@@ -284,8 +284,9 @@ into a subtype input fails to compile with `port-type-mismatch`. A device of ano
 
 **`Property<T>`.** A parameter, port or literal of type `Property<T>` names one canonical property of one device as
 `{ "deviceId": "<uuid>", "key": "<canonical key>" }`. `T` is `Boolean`, `Number`, `String` or `Collection<String>`,
-decided by the key. Colour keys, channel lists and scene-controller button keys cannot be targeted. Three blocks take a
-`Property<T>` target: `SetProperty` sends the canonical command for the key, `GetProperty` reads the active source's
+decided by the key. Colour keys, channel lists and scene-controller button keys cannot be targeted. Four blocks take a
+`Property<T>` target: `SetProperty` sends the canonical command for the key, `AdjustProperty` raises or
+lowers a number within its range, `GetProperty` reads the active source's
 state and fails when there is no value, and `WaitForProperty` finishes `satisfied` at once, or parks the run until a
 state report satisfies the predicate or `TimeoutSeconds` (default 300) ends it as `timed_out`.
 

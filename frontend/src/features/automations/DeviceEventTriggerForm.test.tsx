@@ -108,6 +108,7 @@ describe('DeviceEventTriggerForm', () => {
       'Triple click',
       'Hold',
       'Release',
+      'Rotate',
       'Scene',
       'Raw',
     ])

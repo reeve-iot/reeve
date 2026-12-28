@@ -280,6 +280,7 @@ public sealed class WorkflowReferenceDefinitionReaderTests
     [InlineData("SetProperty", DeviceReferenceKind.Write)]
     [InlineData("GetProperty", DeviceReferenceKind.StateRead)]
     [InlineData("WaitForProperty", DeviceReferenceKind.StateRead)]
+    [InlineData("AdjustProperty", DeviceReferenceKind.Write)]
     public void A_property_blocks_literal_target_is_a_configured_reference_of_the_node(string block, DeviceReferenceKind kind)
     {
         var workflowId = Guid.NewGuid();
@@ -288,6 +289,18 @@ public sealed class WorkflowReferenceDefinitionReaderTests
         WorkflowReferenceDefinitionReader.Read(workflowId, json).Should().ContainSingle().Which.Should().Match<DeviceReference>(reference =>
             reference.ObjectType == "workflow" && reference.ObjectId == workflowId && reference.Reference == "node:step:outlet.channels[3].isOn"
             && reference.DeviceId == Outlet && reference.CapabilityKey == "outlet.channels[3].isOn" && reference.Kind == kind);
+    }
+
+    [Fact]
+    public void An_adjusted_hue_is_a_write_of_the_configured_lights_colour()
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            nodes = new[] { new { id = "step", blockTypeId = "AdjustHue", configuration = new { Light = Outlet.ToString("D"), Delta = 30 } } },
+        });
+
+        WorkflowReferenceDefinitionReader.Read(Guid.NewGuid(), json).Should().ContainSingle().Which.Should().Match<DeviceReference>(reference =>
+            reference.DeviceId == Outlet && reference.CapabilityKey == "light.color" && reference.Kind == DeviceReferenceKind.Write);
     }
 
     [Fact]

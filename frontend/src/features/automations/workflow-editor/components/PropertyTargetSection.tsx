@@ -6,7 +6,7 @@ import type { WorkflowEdge, WorkflowNode } from '@reeve-iot/workflow-core'
 import { useWorkflowEditorStore } from '../store/workflowEditorStore'
 import { typedDevicesQueryOptions } from '../../../devices/typedDevicesQuery'
 import { PropertyTargetPicker } from '../../PropertyTargetPicker'
-import { SET_PROPERTY_BLOCK_ID, argumentInWords, readPropertyRef, type ChannelAtom, type PropertyArgument } from '../../propertyTargets'
+import { argumentInWords, fixedPropertyArgumentOfBlock, readPropertyRef, writesProperty, type ChannelAtom, type PropertyArgument } from '../../propertyTargets'
 
 const TARGET_INPUT = 'Target'
 const TYPE_PARAMETER = 'T'
@@ -22,7 +22,8 @@ export function PropertyTargetSection({ node }: { node: WorkflowNode }) {
   return (
     <PropertyLiteralInput
       node={node} input={TARGET_INPUT} label="Target" testIdPrefix="property-target" sectionTestId="property-target-section"
-      controllableOnly={node.blockTypeId === SET_PROPERTY_BLOCK_ID}
+      controllableOnly={writesProperty(node.blockTypeId)}
+      fixedArgument={fixedPropertyArgumentOfBlock(node.blockTypeId)}
     />
   )
 }

@@ -60,8 +60,8 @@ internal static class WorkflowReferenceDefinitionReader
         if (config is not null && devicePortMappings.Length == 0 && TryGuid(config, scanned.DevicePort, out var deviceId))
         {
             var reference = new WorkflowNodeRef(at, node.Id);
-            if (keyPortMappings.Length == 0 && config.TryGetValue(ScannedWorkflowBlocks.KeyPort, out var keyElement)
-                && keyElement.ValueKind == JsonValueKind.String && StoredJsonString.Read(keyElement) is { Length: > 0 } key)
+            var key = scanned.FixedKey ?? (keyPortMappings.Length == 0 ? ConfiguredKey(config) : null);
+            if (key is { Length: > 0 })
                 result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(reference, key)), deviceId, key, null, null,
                     write ? DeviceReferenceKind.Write : DeviceReferenceKind.StateRead,
                     write ? LiteralValue(node, canvas, key) : null));
@@ -70,6 +70,11 @@ internal static class WorkflowReferenceDefinitionReader
                     DeviceReferenceKind.Device));
         }
     }
+
+    private static string? ConfiguredKey(IReadOnlyDictionary<string, JsonElement> config) =>
+        config.TryGetValue(ScannedWorkflowBlocks.KeyPort, out var element) && element.ValueKind == JsonValueKind.String
+            ? StoredJsonString.Read(element)
+            : null;
 
     private static void VisitSubWorkflowArguments(WorkflowNodeDefinition node, WorkflowDefinition canvas, CanvasPath at, Guid workflowId,
         List<DeviceReference> result)

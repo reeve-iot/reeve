@@ -14,6 +14,7 @@ public sealed class BlockConfigPortParityTests
         ["HttpRequest.Headers"] = "a Collection<String> of field lines; the library took its field away and no field type holds a list",
         ["SetProperty.Target"] = "a Property<$T> object has no field type; the editor's target picker writes a literal mapping",
         ["SetProperty.Value"] = "a $T value has no field type; its literal is a literal mapping",
+        ["AdjustProperty.Target"] = "a Property<Number> object has no field type; the editor's target picker writes a literal mapping",
         ["GetProperty.Target"] = "a Property<$T> object has no field type; the editor's target picker writes a literal mapping",
         ["WaitForProperty.Target"] = "a Property<$T> object has no field type; the editor's target picker writes a literal mapping",
     };

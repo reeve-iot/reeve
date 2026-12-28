@@ -521,6 +521,20 @@ The framework stamps every write with its own clock, so you do not have to order
   is not running, or before it subscribed, is dropped and the next one arrives, whenever you subscribe. See [the state feed of a pooled plugin](../operations/running-multiple-replicas.md#the-state-feed-of-a-pooled-plugin).
 - The typed snapshot pushed to consumers of the state feed is a flat camelCase property map whose key names are a frozen contract: `state` for gang index 0 and `state_l{index+1}` beyond it, following the Zigbee2MQTT convention. Nothing type-checks them, so a rename breaks every consumer silently. Unmapped properties fill the gaps, re-typed to their declared JSON value kind and never overwriting a key a typed arm already set.
 
+### Reporting dials
+
+A dial or scroll wheel is one channel of a scene controller, not a device type or channel type of its own. Declare it in
+`DiscoveredSceneControllerDevice.Channels` like a button, with a label such as "Dial 1" and `dial.rotated`
+(`DeviceEventTypeTokens.DialRotated`) among its event types. Keep its number stable, because automations name it.
+
+While it turns, send `dial.rotated` through `DeviceEvents.DeviceEventOccurredAsync` with the channel number as
+`ButtonIndex` and, as `Steps`, how far it moved since the previous event of that dial: positive for clockwise, negative
+for counter-clockwise. Send it as the dial turns, not only when it stops, and send nothing when it did not move.
+
+To expose the dial last used, declare `DiscoveredSceneControllerDevice.LastUsedDial` as a read-only numeric feature and
+report `SceneControllerDevice.LastUsedDial` on every turn or push of a dial: the position of that dial, counted from 1
+among the channels that are dials, in the order of the channel list. Leave it null until a dial has been used.
+
 ### Reporting camera motion
 
 Motion on a camera is an event, not a state, and the host decides when a stretch of it starts and ends. Send `camera.motionDetected` (`DeviceEventTypeTokens.CameraMotionDetected`) through `DeviceEvents.DeviceEventOccurredAsync` when motion starts and again at least every `CameraMotionReporting.RepeatEvery` (2 s) while it lasts. When it ends, or when you can no longer tell (your detector stopped, your broker dropped, you are shutting down), stop sending. There is no "cleared" event. The camera's motion ends `CameraMotionReporting.Hold` (6 s) after the last heartbeat from any source, which tolerates two lost repeats.

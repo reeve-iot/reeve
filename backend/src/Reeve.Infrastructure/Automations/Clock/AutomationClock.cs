@@ -83,6 +83,11 @@ internal sealed partial class AutomationClock(
     {
         try
         {
+            if (page.WaitsForLocation)
+            {
+                await marks.TryAdvanceAsync(trigger.Id, now, cancellationToken);
+            }
+
             if (page.Due is { } due && await marks.TryAdvanceAsync(trigger.Id, due, cancellationToken)
                 && !await TryStartAsync(trigger, due, cancellationToken))
             {

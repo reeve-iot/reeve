@@ -12,13 +12,29 @@ Added:
 - **A plugin is told before its instance is deleted.** It can then release what it set up outside Reeve, such as a
   pairing or a sign-in, and the delete dialog says what that is. The delete waits up to 15 seconds for the plugin. The
   page says when the plugin could not do it, or cannot be told because it is not running.
+- **An Adjust Property block.** It raises or lowers a number, such as a light's brightness, by a step and keeps it
+  within its range. Adjustments made in quick succession add up, even before the device has reported the first one.
+- **An Adjust Hue block.** It turns a light's colour around the colour wheel by a number of degrees.
+- **Dials on remotes.** A plugin can report that a dial was turned, with the number of steps, positive for clockwise. A
+  device-event trigger has a Rotate event type and a `steps` payload field, and the device page, the tile and the event
+  history show which way and how far. A scene controller can also report the dial last used. A device-event trigger
+  without an event type also fires on rotation.
 
 Changed:
 
 - **Reeve SDK 1.17.1.** The host provides SDK 1.17.1, so a plugin whose manifest requires it installs.
 
+Upgrading from 1.7.2:
+
+- **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
+  ([the full stop](docs/operations/upgrading.md#the-full-stop)).
+
 Fixed:
 
+- **Deleting several plugin instances at once no longer fails with a conflict.** A delete could collide in the database
+  with recording the instance's devices as offline or with a health report of a shared device, answer 409 and leave the
+  instance to be deleted again. Merging, detaching and regrouping devices had the same collision.
+- **An instance shows why its workload is still deploying.** The reason was only visible once the workload had failed.
 - **A workload frame for a plugin instance that is not running is logged as a warning again**, not as an error.
 - **A dial rotation is not a button press.** The Matter bridge does not forward one, and a remote does not show it as its
   last press.
@@ -27,6 +43,13 @@ Fixed:
   the cluster after about 30 seconds.
 - **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
   that filled half the screen and stayed in place, so the other controls fit under it.
+- **Setting the home location no longer reports missed sun triggers.** Automations on sunrise or sunset were reported as
+  not run for a day on which the home had no location yet.
+- **A pod the cluster refuses to create is reported with its reason.** With Pod Security, an exceeded quota or a
+  rejecting admission webhook, a Kubernetes Deployment workload stayed deploying until it stalled. It is now `Degraded`
+  with "Kubernetes refused to create the pod: …" and recovers by itself once the cluster accepts the pod. The chart
+  grants the permission this needs. Without the chart, grant the backend's service account `list` on `replicasets`
+  (`apps`) in the workload namespace; without it the message names the missing permission.
 
 ## [1.7.2] - 2026-12-27
 

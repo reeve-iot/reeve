@@ -211,6 +211,26 @@ public sealed class PluginHealthViewTests
     }
 
     [Theory]
+    [InlineData(WorkloadInstanceState.Deploying)]
+    [InlineData(WorkloadInstanceState.Switching)]
+    public async Task A_workload_still_coming_up_shows_why_and_leaves_the_status(WorkloadInstanceState state)
+    {
+        var row = Workload(WorkloadInstanceState.Deploying);
+        if (state == WorkloadInstanceState.Switching)
+            row.TransitionTo(WorkloadInstanceState.Healthy, WorkloadStateReason.HealthLost, null, Now);
+        row.TransitionTo(state, WorkloadStateReason.Provisioning,
+            "Apply failed: pods \"simulator\" is forbidden: violates PodSecurity.", Now);
+        Rows(row);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Status.Should().Be(PluginHealthStatus.Healthy);
+        health.Message.Should().Be(
+            $"Workload 'simulator' is {state}: Apply failed: pods \"simulator\" is forbidden: violates PodSecurity. Plugin: Ready.");
+    }
+
+    [Theory]
     [InlineData(WorkloadInstanceState.Deploying, PluginHealthStatus.Healthy)]
     [InlineData(WorkloadInstanceState.Switching, PluginHealthStatus.Healthy)]
     [InlineData(WorkloadInstanceState.PendingConfiguration, PluginHealthStatus.NotConfigured)]

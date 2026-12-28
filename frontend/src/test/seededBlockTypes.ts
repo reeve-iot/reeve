@@ -55,6 +55,19 @@ export const SEEDED_BLOCK_TYPES: WorkflowBlockTypeResponse[] = [
     typeParameters: [{ name: 'T', constraints: [] }],
   }),
   makeBlockType({
+    blockTypeId: 'AdjustProperty',
+    displayName: 'Adjust Property',
+    category: 'Devices',
+    inputs: [
+      { name: 'Target', displayName: 'Property', type: 'Property<Number>', isRequired: true },
+      { name: 'Delta', displayName: 'Delta', type: 'Number', isRequired: true },
+      { name: 'Minimum', displayName: 'Minimum', type: 'Number?', isRequired: false },
+      { name: 'Maximum', displayName: 'Maximum', type: 'Number?', isRequired: false },
+      { name: 'InitialValue', displayName: 'Initial value', type: 'Number?', isRequired: false },
+    ],
+    outputs: [{ name: 'Value', displayName: 'Value', type: 'Number', isRequired: false }],
+  }),
+  makeBlockType({
     blockTypeId: 'WaitForProperty',
     displayName: 'Wait For Property',
     category: 'Devices',

@@ -75,7 +75,8 @@ public sealed class DeviceEventEdgePublisher(
                 @event.Payload.EventId,
                 @event.Payload.Plate,
                 @event.Payload.PlateScore,
-                @event.Payload.SoundClass));
+                @event.Payload.SoundClass,
+                @event.Payload.Steps));
             await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
