@@ -146,7 +146,7 @@ public sealed class VirtualDevicesDemoContentSeederSyncTests : IDisposable
         return device;
     }
 
-    private Task<DemoSeedResult> SeedAsync(VirtualDevicesDemoContentSeeder seeder) =>
+    private static Task<DemoSeedResult> SeedAsync(VirtualDevicesDemoContentSeeder seeder) =>
         seeder.SeedAsync(new DemoContentTarget(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), false), CancellationToken.None);
 
     private VirtualDevicesDemoContentSeeder Seeder(IHttpClientFactory? http = null)

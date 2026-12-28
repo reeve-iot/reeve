@@ -495,7 +495,7 @@ internal sealed partial class VirtualDevicesDemoContentSeeder(
         }
     }
 
-    private static IReadOnlyDictionary<string, string> RoomsOf(IReadOnlyCollection<SimulatorDevice> catalogue) =>
+    private static Dictionary<string, string> RoomsOf(IReadOnlyCollection<SimulatorDevice> catalogue) =>
         catalogue
             .Where(d => !string.IsNullOrWhiteSpace(d.Room))
             .GroupBy(d => d.SourceId, StringComparer.Ordinal)
