@@ -81,7 +81,7 @@ public sealed class PluginOperation
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         Enter(PluginOperationPhase.Failed, now);
         ReasonCode = reasonCode;
-        Reason = reason.Length <= ReasonLength ? reason : reason[..ReasonLength];
+        Reason = BoundedText.Cap(reason, ReasonLength);
         FinishedUtc = now;
     }
 

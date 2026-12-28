@@ -11,6 +11,8 @@ Fixed:
 
 - **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be
   followed by another on the same connection, which the device had already closed.
+- **A long refusal of a command is kept.** A plugin's reason of more than 500 characters no longer loses the command's
+  outcome: the command is recorded as failed with the start of the reason.
 
 ## [1.7.4] - 2026-12-28
 

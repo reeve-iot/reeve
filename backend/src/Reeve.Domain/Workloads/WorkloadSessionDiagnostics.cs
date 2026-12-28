@@ -101,7 +101,6 @@ public sealed class WorkloadSessionDiagnostics
             return null;
         }
 
-        var trimmed = detail.Trim();
-        return trimmed.Length > MaxDetailLength ? trimmed[..MaxDetailLength] : trimmed;
+        return BoundedText.Cap(detail.Trim(), MaxDetailLength);
     }
 }

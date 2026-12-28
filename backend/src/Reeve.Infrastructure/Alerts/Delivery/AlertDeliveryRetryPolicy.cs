@@ -1,3 +1,5 @@
+using Reeve.Domain;
+
 namespace Reeve.Infrastructure.Alerts.Delivery;
 
 public static class AlertDeliveryRetryPolicy
@@ -20,6 +22,6 @@ public static class AlertDeliveryRetryPolicy
     {
         ArgumentNullException.ThrowIfNull(exception);
         var value = $"{exception.GetType().Name}: {exception.Message}";
-        return value.Length <= 2000 ? value : value[..2000];
+        return BoundedText.Cap(value, 2000);
     }
 }

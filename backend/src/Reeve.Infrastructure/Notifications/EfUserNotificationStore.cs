@@ -8,6 +8,7 @@ using Reeve.Domain.Alerts;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Delivery;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Domain;
 
 namespace Reeve.Infrastructure.Notifications;
 
@@ -28,9 +29,9 @@ public sealed class EfUserNotificationStore(IServiceScopeFactory scopes, INotifi
         var notification = new UserNotificationRow
         {
             UserId = userId,
-            Title = AlertDeliveryText.Cap(title, AlertDeliveryText.TitleLimit),
-            Message = AlertDeliveryText.Cap(message, AlertDeliveryText.MessageLimit),
-            Level = AlertDeliveryText.Cap(level, LevelLimit),
+            Title = BoundedText.Cap(title, AlertDeliveryText.TitleLimit),
+            Message = BoundedText.Cap(message, AlertDeliveryText.MessageLimit),
+            Level = BoundedText.Cap(level, LevelLimit),
             CameraMediaJson = cameraMedia is null ? null : JsonSerializer.Serialize(cameraMedia, JsonSerializerOptions.Web),
         };
         db.UserNotifications.Add(notification);

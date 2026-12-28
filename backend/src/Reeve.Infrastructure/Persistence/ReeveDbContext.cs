@@ -704,7 +704,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasIndex(entity => entity.DeviceSourceId);
             builder.Property(entity => entity.CommandName).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.PayloadJson).HasColumnType(JsonbColumnType);
-            builder.Property(entity => entity.FailureReason).HasMaxLength(500);
+            builder.Property(entity => entity.FailureReason).HasMaxLength(DeviceCommandLog.MaxFailureReasonLength);
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.HasOne(entity => entity.LogicalDevice)
                 .WithMany()
