@@ -10,6 +10,7 @@ using Reeve.Application.Devices;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -45,7 +46,12 @@ public sealed class PluginReloadAuditTests
         pluginInstanceManager.GetHealthSnapshot(Arg.Any<Guid>())
             .Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Unknown, null, null, 0, null, null, null));
         pluginInstanceManager.IsInstanceRunning(Arg.Any<Guid>()).Returns(true);
+        ActorHolds(PermissionCodes.IntegrationsManage);
     }
+
+    private void ActorHolds(params string[] codes) =>
+        authorizationService.GetPermissionCodesAsync(actorUserId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyCollection<string>>(codes));
 
     private (PluginManagementService Service, ReeveDbContext DbContext) CreateService(string testName)
     {
