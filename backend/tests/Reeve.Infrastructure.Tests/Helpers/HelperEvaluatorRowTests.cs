@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,6 +7,8 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -97,6 +100,53 @@ public sealed class HelperEvaluatorRowTests
         gate.SetResult();
         await Task.WhenAll(evaluations);
         running.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task A_helper_evaluated_on_a_lagging_view_is_requested_again_when_the_view_reloads()
+    {
+        var deviceId = Guid.NewGuid();
+        await using (var db = Open())
+        {
+            var source = new DeviceSource(Guid.NewGuid(), "ext-kitchen", "Sensor", "1.0", Now);
+            db.LogicalDevices.Add(new LogicalDevice(deviceId, "Sensor", "pantry", null, source, Now));
+            db.DeviceCurrentStates.Add(new DeviceCurrentState(source.Id, JsonDocument.Parse("""{"v":1}"""), Now, Now));
+            await db.SaveChangesAsync();
+        }
+
+        var id = await SeedAsync("""jsonPath(${deviceRaw.kitchen}, "$.v", "Int")""");
+        var services = Services();
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+        var view = new FakeConfigView<DeviceState>(
+            DeviceState.Load([new DeviceRow(deviceId, "kitchen", "Sensor", null, [])]));
+        var requests = new RecordingHelperRequests();
+        var graphs = new HelperGraphs(
+            new FakeConfigView<HelperState>(HelperTestGraphs.StateOf((id, "derived", ["deviceRaw:kitchen"]))),
+            view, requests, NullLogger<HelperGraphs>.Instance);
+        var clock = new TestClock(Now);
+        var evaluator = new HelperEvaluator(
+            scopes,
+            _feed,
+            clock,
+            Options.Create(new HelpersOptions()),
+            graphs,
+            new HelperTypedTreeCache(),
+            new HelperEvaluationContextBuilder(
+                clock, HomeConfigs.Default, view, HelperContexts.IngestViews(scopes, clock), new FakeLiveDeviceStates(scopes)),
+            NullLogger<HelperEvaluator>.Instance);
+
+        await evaluator.EvaluateAsync(id, CancellationToken.None);
+
+        var lagging = await ReadAsync(id);
+        lagging.ValueJson.Should().Be("1");
+        lagging.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.Ok);
+        requests.Requested.Should().BeEmpty();
+
+        view.Publish(DeviceState.Load([new DeviceRow(deviceId, "pantry", "Sensor", null, [])]));
+
+        requests.Requested.Should().Equal(id);
+        await evaluator.EvaluateAsync(id, CancellationToken.None);
+        (await ReadAsync(id)).LastEvaluationStatus.Should().Be(HelperEvaluationStatus.UnresolvedReference);
     }
 
     private async Task DeleteAsync(Guid id)

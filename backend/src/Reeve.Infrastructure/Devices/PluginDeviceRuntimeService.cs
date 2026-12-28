@@ -81,11 +81,13 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         DeviceAvailability? previousAvailability;
         bool createdLogicalDevice, createdDeviceSource;
         var baseNow = now;
+        UnwrittenDeviceStates unwritten;
         for (var attempt = 0; ; attempt++)
         {
             now = baseNow;
             createdLogicalDevice = false;
             createdDeviceSource = false;
+            unwritten = liveStates.Unwritten();
 
             var found = await dbContext.LogicalDevices
                 .Include(d => d.Sources)
@@ -152,7 +154,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
         }
 
-        await NotifyChangedAsync(aggregate, previousAvailability, deferPush, cancellationToken);
+        await NotifyChangedAsync(aggregate, unwritten, previousAvailability, deferPush, cancellationToken);
 
         if (!string.Equals(previousFriendlyName, aggregate.FriendlyName, StringComparison.Ordinal))
         {
@@ -367,6 +369,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         Action<Func<CancellationToken, Task>>? deferPush = null,
         CancellationToken cancellationToken = default)
     {
+        var unwritten = liveStates.Unwritten();
         var aggregate = await dbContext.LogicalDevices
             .Include(d => d.Sources)
                 .ThenInclude(s => s.CurrentState)
@@ -384,7 +387,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         {
             RecordHealth(aggregate, sourceId, (DomainSourceHealth)health, now);
             await dbContext.SaveChangesAsync(cancellationToken);
-            await NotifyChangedAsync(aggregate, previousAvailability, deferPush, cancellationToken);
+            await NotifyChangedAsync(aggregate, unwritten, previousAvailability, deferPush, cancellationToken);
         }
         catch (InvalidLogicalDeviceOperationDomainException ex)
         {
@@ -429,21 +432,23 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         };
         foreach (var (id, previous) in previousById)
         {
+            var unwritten = liveStates.Unwritten();
             var aggregate = await dbContext.LogicalDevices.Include(device => device.Sources)
                 .ThenInclude(source => source.CurrentState).SingleOrDefaultAsync(device => device.Id == id, cancellationToken);
-            if (aggregate is not null) await NotifyChangedAsync(aggregate, previous, deferPush, cancellationToken);
+            if (aggregate is not null) await NotifyChangedAsync(aggregate, unwritten, previous, deferPush, cancellationToken);
         }
     }
 
     private async Task NotifyChangedAsync(
         LogicalDevice aggregate,
+        UnwrittenDeviceStates unwritten,
         DeviceAvailability? previousAvailability,
         Action<Func<CancellationToken, Task>>? deferPush,
         CancellationToken cancellationToken)
     {
         try
         {
-            var changed = new LogicalDeviceChangedEvent(aggregate.Id, aggregate.ToDto(clock.UtcNow, freshness, liveStates.Unwritten()));
+            var changed = new LogicalDeviceChangedEvent(aggregate.Id, aggregate.ToDto(clock.UtcNow, freshness, unwritten));
             await PushAsync(ct => notifier.NotifyLogicalDeviceChangedAsync(changed, ct));
             if (previousAvailability is { } previous && previous != aggregate.Availability)
             {

@@ -6,6 +6,7 @@ using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.IntegrationTests.Plugins;
 using Reeve.Infrastructure.Plugins;
@@ -19,7 +20,8 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
     [Fact]
     public async Task An_availability_change_publishes_the_state_and_version_only_the_grain_holds()
     {
-        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        var device = await world.SeedAsync(
+            TestLamps.Light(brightness: 10), TestLamps.Descriptor(), health: SourceHealth.Offline);
         var version = await world.ReportAsync(device, TestLamps.Light(brightness: 70));
         var published = new List<(double? Brightness, InfrastructureTypedDeviceStateFeed.CanonicalStateStamp Stamp)>();
         var feed = new InfrastructureTypedDeviceStateFeed(Substitute.For<Microsoft.Extensions.Logging.ILogger<InfrastructureTypedDeviceStateFeed>>());
@@ -34,7 +36,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         await using (var sink = InfrastructureDeviceEventSinkCanonicalStateTests.CreateSink(
             provider, device.PluginInstanceId, world.Clock, notifier, typedFeed: feed))
         {
-            await sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None);
+            await sink.DeviceAvailabilityChangedAsync(device.ExternalId, true, CancellationToken.None);
             await sink.WaitForSinkFlushAsync();
         }
 

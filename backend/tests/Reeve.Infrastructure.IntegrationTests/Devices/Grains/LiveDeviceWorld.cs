@@ -123,7 +123,8 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         CanonicalContracts.CanonicalDevice stored,
         CapabilityAvailabilityDescriptor? descriptor = null,
         string? raw = null,
-        string? name = null)
+        string? name = null,
+        SourceHealth health = SourceHealth.Online)
     {
         var seeded = new SeededDevice(
             Guid.NewGuid(), Guid.Empty, Guid.NewGuid(), Guid.NewGuid().ToString("N"), name ?? $"Device-{Guid.NewGuid():N}");
@@ -132,7 +133,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         var type = stored.Type.ToString();
         var source = new DeviceSource(seeded.PluginInstanceId, seeded.ExternalId, type, "1.0", DeviceRows.Start);
         var device = new LogicalDevice(seeded.DeviceId, type, seeded.Name, null, source, DeviceRows.Start);
-        device.RecordSourceHealth(source.Id, SourceHealth.Online, DeviceRows.Start);
+        device.RecordSourceHealth(source.Id, health, DeviceRows.Start);
         database.LogicalDevices.Add(device);
         database.DeviceCurrentStates.Add(new DeviceCurrentState(
             source.Id,

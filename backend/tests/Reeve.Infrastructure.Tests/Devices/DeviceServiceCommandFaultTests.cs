@@ -232,7 +232,10 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
             capabilityDescriptorJson: JsonSerializer.SerializeToDocument(
                 new CapabilityAvailabilityDescriptor(
                     Reeve.Contracts.Devices.Canonical.DeviceType.Switch,
-                    [new CapabilityAvailability("switch.isOn", CapabilityKind.Toggle, true, "Power")]),
+                    [new CapabilityAvailability("switch.channels", CapabilityKind.Channel, true, "Channels")
+                    {
+                        Channels = [new ChannelDeclaration(0, null, "Main")],
+                    }]),
                 CapabilityDescriptorSerialization.Options)));
         await _db.SaveChangesAsync();
         _plugin.SupportsTypedCommands.Returns(true);
@@ -240,7 +243,7 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
 
     private Task<DeviceCommandResponse> SwitchOnAsync() =>
         CreateService().SendCanonicalCommandAsync(_userId, _deviceId,
-            new CanonicalDeviceCommandRequest(Reeve.Contracts.Devices.Canonical.DeviceType.Switch, [DeviceCommandValue.Toggle("switch.isOn", true)]));
+            new CanonicalDeviceCommandRequest(Reeve.Contracts.Devices.Canonical.DeviceType.Switch, [DeviceCommandValue.Toggle("switch.channels[0].isOn", true)]));
 
     private void PluginFailsWith(Exception exception) =>
         _plugin.SendDeviceCommandAsync(Arg.Any<string>(), Arg.Any<DeviceCommand>(), Arg.Any<CancellationToken>())

@@ -138,6 +138,143 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
     }
 
+    [Fact]
+    public async Task The_logical_device_read_shows_when_a_row_only_the_writer_has_was_seen()
+    {
+        var device = await SeedAsync();
+        world.Offer(device, TestLamps.Light(brightness: 70), 100);
+        await using var database = world.Database();
+
+        var read = await LogicalDevices(database, new NoOpLogicalDeviceRealtimeNotifier()).GetByIdAsync(device.DeviceId);
+
+        read.Sources.Should().ContainSingle().Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
+    }
+
+    [Fact]
+    public async Task A_source_rename_pushes_when_a_row_only_the_writer_has_was_seen()
+    {
+        var device = await SeedAsync();
+        world.Offer(device, TestLamps.Light(brightness: 70), 100);
+        var (notifier, pushed) = CapturingNotifier();
+        await using var database = world.Database();
+
+        await LogicalDevices(database, notifier).RenameSourceAsync(device.SourceId, "Left lamp");
+
+        pushed.Should().ContainSingle().Which.Snapshot.Sources.Should().ContainSingle()
+            .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
+    }
+
+    [Fact]
+    public async Task A_detach_pushes_when_the_source_that_stays_was_last_heard_although_its_row_is_stored_meanwhile()
+    {
+        var device = await SeedAsync();
+        var second = await DeviceRows.AddSourceAsync(
+            world.ConnectionString, device.DeviceId,
+            new StoredState(LiveDeviceWorld.Json(TestLamps.Light(brightness: 20))));
+        world.Offer(device, TestLamps.Light(brightness: 70), 100);
+        var (notifier, pushed) = CapturingNotifier();
+        var flush = new FlushBeforeSave(world.Writer);
+        await using var database = world.Database(flush);
+
+        await LogicalDevices(database, notifier).DetachSourceAsync(device.DeviceId, second);
+
+        flush.Flushed.Should().BeTrue();
+        pushed.Should().ContainSingle(change => change.LogicalDeviceId == device.DeviceId)
+            .Which.Snapshot.Sources.Should().ContainSingle()
+            .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
+    }
+
+    [Fact]
+    public async Task A_health_change_pushes_when_the_source_was_last_heard_although_its_row_is_stored_meanwhile()
+    {
+        var device = await SeedAsync();
+        world.Offer(device, TestLamps.Light(brightness: 70), 100);
+        var (notifier, pushed) = CapturingNotifier();
+        var flush = new FlushBeforeSave(world.Writer);
+        await using var services = world.InvalidatingServices();
+        await using var database = world.Database(flush);
+        var runtime = new PluginDeviceRuntimeService(
+            database, world.Clock, notifier, Substitute.For<IDeviceRealtimeNotifier>(),
+            NullLogger<PluginDeviceRuntimeService>.Instance, world.IngestViews(services), world.States);
+
+        await runtime.RecordSourceHealthAsync(
+            device.DeviceId, device.SourceId, Reeve.Contracts.Devices.SourceHealth.Offline);
+
+        flush.Flushed.Should().BeTrue();
+        pushed.Should().ContainSingle().Which.Snapshot.Sources.Should().ContainSingle()
+            .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
+    }
+
+    [Fact]
+    public async Task An_instance_outage_pushes_when_a_row_only_the_writer_has_was_seen()
+    {
+        var device = await SeedAsync();
+        world.Offer(device, TestLamps.Light(brightness: 70), 100);
+        var (notifier, pushed) = CapturingNotifier();
+        await using var services = world.InvalidatingServices();
+        await using var database = world.Database();
+        var outage = new PluginInstanceOutage(
+            database, Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(), world.Clock, notifier,
+            Substitute.For<IDeviceRealtimeNotifier>(), world.IngestViews(services),
+            Options.Create(new AutomationFreshnessOptions()), world.States, NullLogger<PluginInstanceOutage>.Instance);
+
+        await outage.RecordAsync(device.PluginInstanceId, CancellationToken.None);
+
+        pushed.Should().ContainSingle().Which.Snapshot.Sources.Should().ContainSingle()
+            .Which.LastSeenAtUtc.Should().Be(LiveDeviceWorld.ReportedAt);
+    }
+
+    private static (ILogicalDeviceRealtimeNotifier Notifier, List<LogicalDeviceChangedEvent> Pushed) CapturingNotifier()
+    {
+        var pushed = new List<LogicalDeviceChangedEvent>();
+        var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
+        notifier.NotifyLogicalDeviceChangedAsync(Arg.Do<LogicalDeviceChangedEvent>(pushed.Add), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        return (notifier, pushed);
+    }
+
+    private LogicalDeviceService LogicalDevices(ReeveDbContext database, ILogicalDeviceRealtimeNotifier notifier)
+    {
+        var accessor = Substitute.For<ICurrentUserAccessor>();
+        accessor.UserId.Returns(Guid.NewGuid());
+        accessor.Principal.Returns((ClaimsPrincipal?)null);
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.GetEffectiveDeviceAccessAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => new EffectiveDeviceAccessResponse(call.ArgAt<Guid>(1), true, true, "test", null));
+        authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyCollection<string>>(["devices.view", "devices.control", "devices.manage"]));
+        return new LogicalDeviceService(
+            database,
+            Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(),
+            Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelJobSignal>(),
+            world.Clock,
+            notifier,
+            NullLogger<LogicalDeviceService>.Instance,
+            accessor,
+            authorization,
+            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
+            Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
+            new NoWorkflowDraftRewrites(),
+            world.States);
+    }
+
+    private sealed class FlushBeforeSave(DeviceStateWriter writer) : SaveChangesInterceptor
+    {
+        public bool Flushed { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Flushed)
+            {
+                Flushed = true;
+                await writer.FlushAsync(cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
     private Task<SeededDevice> SeedAsync() =>
         world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
 

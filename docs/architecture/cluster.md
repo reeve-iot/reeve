@@ -491,6 +491,9 @@ typed state, the captured and the observed instant and the state version. It als
 property of the device, and the commands the device accepted in the last two seconds. It prefers the replica of its first
 caller (`[PreferLocalPlacement]`), stays there, and calls no other grain.
 
+A call to the grain gives up after 2 s, so a replica that died does not hold a command answer, a change to a device or a
+source's lock for half a minute. A reset that takes longer still finishes on the grain; only the caller stops waiting.
+
 - **Activation** reads the sources of the device and their stored state in one query. The commands and the waiting runs
   are not stored with the state, so an activation starts without them.
 - **`Report`** takes several reports in order and answers each: accepted, with the new version, the typed state it
