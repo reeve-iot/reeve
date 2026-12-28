@@ -22,14 +22,17 @@ public sealed class ArtifactFileWriterTests
 
         foreach (var operation in operations)
         {
-            (await operation.Should().ThrowAsync<PluginFilesUnreadableException>())
-                .Which.Message.Should().Contain("temporary directory").And.Contain("No space left on device");
+            var refusal = (await operation.Should().ThrowAsync<PluginFilesUnreadableException>()).Which;
+            refusal.Message.Should().Contain("temporary directory").And.NotContain(FullDisk.FilePath);
+            refusal.InnerException.Should().BeOfType<IOException>().Which.Message.Should().Contain(FullDisk.FilePath);
         }
     }
 
     private sealed class FullDisk : MemoryStream
     {
-        private static IOException Full() => new("No space left on device");
+        public const string FilePath = "scratch/build.artifact";
+
+        private static IOException Full() => new($"No space left on device : '{FilePath}'");
 
         public override void Write(ReadOnlySpan<byte> buffer) => throw Full();
 

@@ -78,5 +78,5 @@ internal sealed class ArtifactFileWriter(Stream file) : Stream
     }
 
     private static PluginFilesUnreadableException Unwritable(IOException exception) =>
-        new($"The backend's temporary directory cannot take the plugin's artifact: {exception.Message.TrimEnd('.')}.");
+        new("The backend's temporary directory cannot take the plugin's artifact. The backend's log names the cause.", exception);
 }

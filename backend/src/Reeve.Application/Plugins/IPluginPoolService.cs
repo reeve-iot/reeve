@@ -65,7 +65,7 @@ public sealed class PoolAssignmentRefusedException(string code, string message) 
     public string Code { get; } = code;
 }
 
-public sealed class PluginFilesUnreadableException(string message) : Exception(message)
+public sealed class PluginFilesUnreadableException(string message, Exception? innerException = null) : Exception(message, innerException)
 {
     public const string Code = "plugin_files_unreadable";
 }
