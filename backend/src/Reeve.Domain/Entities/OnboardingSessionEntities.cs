@@ -183,7 +183,7 @@ public sealed class OnboardingSession
         }
 
         FailureKind = OnboardingFailureKind.Terminal;
-        FailureReason = Truncate(string.IsNullOrWhiteSpace(reason) ? "Onboarding failed." : reason.Trim());
+        FailureReason = BoundedText.Cap(string.IsNullOrWhiteSpace(reason) ? "Onboarding failed." : reason.Trim(), MaxFailureReasonLength);
         CompletedAtUtc = nowUtc;
         LastActivityAtUtc = nowUtc;
         Version++;
@@ -218,7 +218,7 @@ public sealed class OnboardingSession
 
         Status = OnboardingSessionStatus.Failed;
         FailureKind = kind;
-        FailureReason = Truncate(string.IsNullOrWhiteSpace(reason) ? "Onboarding failed." : reason.Trim());
+        FailureReason = BoundedText.Cap(string.IsNullOrWhiteSpace(reason) ? "Onboarding failed." : reason.Trim(), MaxFailureReasonLength);
         CompletedAtUtc = nowUtc;
         LastActivityAtUtc = nowUtc;
         Version++;
@@ -257,9 +257,6 @@ public sealed class OnboardingSession
                 $"{operation} requires status {expected} but the session is {Status}.");
         }
     }
-
-    private static string Truncate(string value) =>
-        value.Length > MaxFailureReasonLength ? value[..MaxFailureReasonLength] : value;
 
     public override string ToString()
     {

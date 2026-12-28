@@ -17,14 +17,11 @@ public sealed class TelemetrySample
         RecordedAtUtc = recordedAtUtc;
         MetricName = NormalizeRequired(metricName, nameof(metricName));
         NumericValue = numericValue;
-        TextValue = Truncate(NormalizeOptional(textValue));
+        TextValue = NormalizeOptional(textValue) is { } text ? BoundedText.Cap(text, MaxTextValueLength) : null;
         BoolValue = boolValue;
         Unit = NormalizeOptional(unit);
         Quality = NormalizeOptional(quality);
     }
-
-    private static string? Truncate(string? value) =>
-        value is { Length: > MaxTextValueLength } ? value[..MaxTextValueLength] : value;
 
     public Guid Id { get; private set; }
 

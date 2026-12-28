@@ -229,6 +229,8 @@ public sealed class DeviceCurrentState
 
 public sealed class DeviceCommandLog
 {
+    public const int MaxFailureReasonLength = 500;
+
     private DeviceCommandLog()
     {
     }
@@ -271,7 +273,7 @@ public sealed class DeviceCommandLog
     {
         Status = status;
         CompletedAtUtc = completedAtUtc;
-        FailureReason = NormalizeOptional(failureReason);
+        FailureReason = NormalizeOptional(failureReason) is { } reason ? BoundedText.Cap(reason, MaxFailureReasonLength) : null;
     }
 
     private static string NormalizeRequired(string value, string paramName)

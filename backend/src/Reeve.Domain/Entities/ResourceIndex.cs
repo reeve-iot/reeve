@@ -82,7 +82,7 @@ public sealed class ResourceIndex
     public void MarkSyncError(string error, DateTimeOffset syncedAtUtc)
     {
         LastSyncedAtUtc = syncedAtUtc;
-        LastSyncError = string.IsNullOrWhiteSpace(error) ? "unknown error" : (error.Length > 2000 ? error[..2000] : error);
+        LastSyncError = string.IsNullOrWhiteSpace(error) ? "unknown error" : BoundedText.Cap(error, 2000);
     }
 
     private static string NormalizeRequired(string value, string paramName)

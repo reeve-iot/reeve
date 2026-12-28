@@ -134,7 +134,7 @@ public sealed class PluginRepository
         LastSyncedAtUtc = syncedAtUtc;
         LastSyncError = string.IsNullOrWhiteSpace(error)
             ? "unknown error"
-            : error.Length > 2000 ? error[..2000] : error;
+            : BoundedText.Cap(error, 2000);
     }
 
     public void SetEnabled(bool enabled)

@@ -85,6 +85,28 @@ public sealed class DeviceServiceCommandLogTrackingTests
         response.Status.Should().Be(nameof(CommandExecutionStatus.Accepted));
     }
 
+    [Theory]
+    [InlineData(CommandPath.Raw, true)]
+    [InlineData(CommandPath.Raw, false)]
+    [InlineData(CommandPath.Canonical, true)]
+    [InlineData(CommandPath.Canonical, false)]
+    public async Task A_command_refused_with_a_reason_longer_than_its_column_is_stored_as_failed_with_the_cut_reason(
+        CommandPath path, bool refusedAsInvalid)
+    {
+        using var dbContext = TestDbContextFactory.Create($"command_log_long_reason_{path}_{refusedAsInvalid}");
+        var reason = new string('a', 600);
+        var home = Arrange(dbContext, supportsTypedCommands: true, () => Task.FromException(refusedAsInvalid
+            ? new InvalidDeviceCommandException(reason)
+            : new InvalidOperationException(reason)));
+
+        var thrown = await Record.ExceptionAsync(() => SendAsync(home, path));
+
+        (thrown?.GetType()).Should().Be(refusedAsInvalid ? typeof(InvalidDeviceCommandException) : null);
+        var stored = await dbContext.DeviceCommandLogs.AsNoTracking().SingleAsync();
+        stored.Status.Should().Be(CommandExecutionStatus.Failed);
+        stored.FailureReason.Should().Be(new string('a', DeviceCommandLog.MaxFailureReasonLength));
+    }
+
     private static async Task SendCommandsAsync(Home home, CommandPath path, Type? expectedException)
     {
         for (var sent = 0; sent < CommandCount; sent++)
