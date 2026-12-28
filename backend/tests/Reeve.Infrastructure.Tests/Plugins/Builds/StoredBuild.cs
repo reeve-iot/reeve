@@ -91,15 +91,42 @@ internal sealed class CountingStore : IPluginArtifactStore
 
     public byte[]? Corrupted { get; set; }
 
+    public byte[]? WrittenBeforeFailing { get; set; }
+
+    public Exception? CopyFailure { get; set; }
+
+    public int Puts { get; private set; }
+
     public long MaxArtifactBytes => inner.MaxArtifactBytes;
 
-    public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default) => inner.PutAsync(digest, content, cancellationToken);
+    public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default)
+    {
+        Puts++;
+        return inner.PutAsync(digest, content, cancellationToken);
+    }
 
-    public async Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default)
+    public async Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref reads);
         await Hold.WaitAsync(cancellationToken);
-        return Corrupted ?? await inner.GetAsync(digest, cancellationToken);
+        if (CopyFailure is { } failure)
+        {
+            throw failure;
+        }
+
+        if (WrittenBeforeFailing is { } partial)
+        {
+            await destination.WriteAsync(partial, cancellationToken);
+            throw new IOException("The connection to the store broke.");
+        }
+
+        if (Corrupted is { } corrupted)
+        {
+            await destination.WriteAsync(corrupted, cancellationToken);
+            return true;
+        }
+
+        return await inner.CopyToAsync(digest, destination, cancellationToken);
     }
 
     public Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default) =>
@@ -112,8 +139,13 @@ internal sealed class ScriptedRelease : IRecordedRelease
 {
     public byte[]? Content { get; set; }
 
-    public Task<byte[]> DownloadAsync(PluginBuildRef.Artifact artifact, CancellationToken cancellationToken) =>
-        Content is { } content
+    public int Downloads { get; private set; }
+
+    public Task<byte[]> DownloadAsync(PluginBuildRef.Artifact artifact, CancellationToken cancellationToken)
+    {
+        Downloads++;
+        return Content is { } content
             ? Task.FromResult(content)
             : Task.FromException<byte[]>(new PluginInstallFailedException("release_not_found", "The release is gone."));
+    }
 }

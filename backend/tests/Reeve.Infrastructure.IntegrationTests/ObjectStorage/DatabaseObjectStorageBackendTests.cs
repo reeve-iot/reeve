@@ -2,6 +2,7 @@ using System.Text;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.ObjectStorage;
@@ -201,6 +202,81 @@ public sealed class DatabaseObjectStorageBackendTests
         using var ms = new MemoryStream();
         await read!.CopyToAsync(ms);
         ms.ToArray().Should().BeEquivalentTo(payload);
+    }
+
+    [Fact]
+    public async Task CopyTo_writes_a_payload_of_several_megabytes_to_the_destination()
+    {
+        using var db = await TestDbContextFactory.CreateAsync(nameof(CopyTo_writes_a_payload_of_several_megabytes_to_the_destination));
+        var (backend, _, _) = CreateSut(db, TestDbContextFactory.DataProtectionProvider);
+        var payload = new byte[3 * 1024 * 1024];
+        new Random(4321).NextBytes(payload);
+        await using (var source = new MemoryStream(payload, writable: false))
+        {
+            await backend.WriteAsync("test-plugin", "blob/3m", source, payload.Length, sensitive: false, CancellationToken.None);
+        }
+
+        using var destination = new MemoryStream();
+        var found = await backend.CopyToAsync("test-plugin", "blob/3m", destination, CancellationToken.None);
+
+        found.Should().BeTrue();
+        destination.ToArray().Should().Equal(payload);
+    }
+
+    [Fact]
+    public async Task CopyTo_writes_a_sensitive_object_as_plaintext()
+    {
+        using var db = await TestDbContextFactory.CreateAsync(nameof(CopyTo_writes_a_sensitive_object_as_plaintext));
+        var (backend, _, _) = CreateSut(db, TestDbContextFactory.DataProtectionProvider);
+        var plaintext = Encoding.UTF8.GetBytes("secret-payload-12345");
+        await using (var source = new MemoryStream(plaintext, writable: false))
+        {
+            await backend.WriteAsync("test-plugin", "secret/k", source, plaintext.Length, sensitive: true, CancellationToken.None);
+        }
+
+        using var destination = new MemoryStream();
+        await backend.CopyToAsync("test-plugin", "secret/k", destination, CancellationToken.None);
+
+        destination.ToArray().Should().Equal(plaintext);
+    }
+
+    [Fact]
+    public async Task CopyTo_of_a_missing_key_returns_false_and_writes_nothing()
+    {
+        using var db = await TestDbContextFactory.CreateAsync(nameof(CopyTo_of_a_missing_key_returns_false_and_writes_nothing));
+        var (backend, _, _) = CreateSut(db, TestDbContextFactory.DataProtectionProvider);
+
+        using var destination = new MemoryStream();
+        var found = await backend.CopyToAsync("test-plugin", "missing", destination, CancellationToken.None);
+
+        found.Should().BeFalse();
+        destination.Length.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CopyTo_inside_the_callers_transaction_sees_the_uncommitted_object()
+    {
+        const string database = nameof(CopyTo_inside_the_callers_transaction_sees_the_uncommitted_object);
+        using var db = await TestDbContextFactory.CreateAsync(database);
+        await using var services = new ServiceCollection()
+            .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
+            .BuildServiceProvider();
+        var backend = new DatabaseObjectStorageBackend(
+            db,
+            services.GetRequiredService<IServiceScopeFactory>(),
+            new ObjectStorageEncryptor(TestDbContextFactory.DataProtectionProvider),
+            BackendCapReader.CreateForTests());
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using (var source = new MemoryStream(new byte[] { 1, 2, 3 }))
+        {
+            await backend.WriteAsync("test-plugin", "uncommitted", source, 3, sensitive: false, CancellationToken.None);
+        }
+
+        using var destination = new MemoryStream();
+        var found = await backend.CopyToAsync("test-plugin", "uncommitted", destination, CancellationToken.None);
+
+        found.Should().BeTrue();
+        destination.ToArray().Should().Equal(1, 2, 3);
     }
 
     [Fact]

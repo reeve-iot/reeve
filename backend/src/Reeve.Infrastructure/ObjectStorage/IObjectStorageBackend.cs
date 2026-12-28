@@ -12,6 +12,12 @@ internal interface IObjectStorageBackend
 
     Task<Stream?> OpenReadAsync(string ns, string key, CancellationToken ct);
 
+    async Task<bool> CopyToAsync(string ns, string key, Stream destination, CancellationToken ct)
+    {
+        var source = await OpenReadAsync(ns, key, ct).ConfigureAwait(false);
+        return await OpenedObjectCopy.CopyAsync(source, destination, ct).ConfigureAwait(false);
+    }
+
     Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct);
 
     Task<bool> DeleteAsync(string ns, string key, CancellationToken ct);

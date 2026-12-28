@@ -367,8 +367,8 @@ public sealed class PluginArtifactRetentionPostgresTests
         public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default)
             => inner.PutAsync(digest, content, cancellationToken);
 
-        public Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default)
-            => inner.GetAsync(digest, cancellationToken);
+        public Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default)
+            => inner.CopyToAsync(digest, destination, cancellationToken);
 
         public async Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default)
         {
@@ -390,8 +390,8 @@ public sealed class PluginArtifactRetentionPostgresTests
         public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default)
             => inner.PutAsync(digest, content, cancellationToken);
 
-        public Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default)
-            => inner.GetAsync(digest, cancellationToken);
+        public Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default)
+            => inner.CopyToAsync(digest, destination, cancellationToken);
 
         public Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default)
             => inner.GetLastWrittenUtcAsync(digest, cancellationToken);

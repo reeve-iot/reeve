@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Data;
+using System.Data.Common;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,6 +82,37 @@ internal sealed class DatabaseObjectStorageBackend : IObjectStorageBackend
 
         var plaintext = row.Sensitive ? _encryptor.Decrypt(row.Data) : row.Data;
         return new MemoryStream(plaintext, writable: false);
+    }
+
+    public async Task<bool> CopyToAsync(string ns, string key, Stream destination, CancellationToken ct)
+    {
+        ObjectStorageKeyValidator.ValidateNamespace(ns);
+        ObjectStorageKeyValidator.ValidateKey(key);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        await using var scope = OwnScope();
+        var db = ContextOf(scope);
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var command = db.ObjectStorageObjects
+                .AsNoTracking()
+                .Where(e => e.Namespace == ns && e.Key == key)
+                .Select(e => new { e.Sensitive, e.Data })
+                .CreateDbCommand();
+            await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            await CopyDataAsync(reader, destination, ct).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
     }
 
     public async Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct)
@@ -182,6 +215,19 @@ internal sealed class DatabaseObjectStorageBackend : IObjectStorageBackend
 
     private ReeveDbContext ContextOf(AsyncServiceScope? own) =>
         own?.ServiceProvider.GetRequiredService<ReeveDbContext>() ?? _callerContext;
+
+    private async Task CopyDataAsync(DbDataReader reader, Stream destination, CancellationToken ct)
+    {
+        if (await reader.GetFieldValueAsync<bool>(0, ct).ConfigureAwait(false))
+        {
+            var blob = await reader.GetFieldValueAsync<byte[]>(1, ct).ConfigureAwait(false);
+            await destination.WriteAsync(_encryptor.Decrypt(blob), ct).ConfigureAwait(false);
+            return;
+        }
+
+        await using var data = reader.GetStream(1);
+        await data.CopyToAsync(destination, ct).ConfigureAwait(false);
+    }
 
     private static async Task<byte[]> ReadCappedAsync(Stream source, long? sizeHint, long cap, CancellationToken ct)
     {

@@ -363,8 +363,8 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
             order.Add("artifact-put");
         }
 
-        public Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default)
-            => inner.GetAsync(digest, cancellationToken);
+        public Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default)
+            => inner.CopyToAsync(digest, destination, cancellationToken);
 
         public Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default)
             => inner.GetLastWrittenUtcAsync(digest, cancellationToken);

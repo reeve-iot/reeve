@@ -104,6 +104,51 @@ is what the limit counts, was between 434 and 552 MiB in the samples, about half
 measured stack set no limit. Devices and their traffic add to that, so leave some room above these figures. Disk use is
 dominated by telemetry history and its retention; see [History and retention](configuration.md#history-and-retention).
 
+### Less memory for the backend
+
+Two settings of the .NET runtime lower what the backend holds. Reeve leaves both at the defaults
+of ASP.NET Core, which favour throughput, because the better choice depends on the machine:
+
+| Variable | Effect |
+|---|---|
+| `DOTNET_gcServer=0` | Uses the workstation garbage collector. It has an effect from two processors up: with one, as under the chart's default limit of 1 CPU, .NET uses it anyway. The Compose stack sets no processor limit, so there it counts |
+| `DOTNET_TieredPGO=0` | Leaves out the profile-guided recompilation of hot code. It has an effect on any number of processors |
+
+Measured on a new installation of 1.7.4 without plugins, as memory the system cannot take back:
+
+| Processors | Setting | Idle | Peak under API requests | Processor time per request |
+|---|---|---|---|---|
+| 4 | none | 242 MB | 341 MB | 2.46 ms |
+| 4 | both | 207 MB | 242 MB | 2.52 ms |
+| 1 | none | 247 MB | not measured | not measured |
+| 1 | `DOTNET_TieredPGO=0` | 224 MB | not measured | not measured |
+
+These are single short runs on a fast x64 machine with an empty database. A home with many devices may pay more
+processor time for the smaller footprint, so compare both on your own machine.
+
+On Helm:
+
+```yaml
+backend:
+  extraEnv:
+    - name: DOTNET_gcServer
+      value: "0"
+    - name: DOTNET_TieredPGO
+      value: "0"
+```
+
+On Compose, in an override file of your own that you pass last with `-f`, on every backend service:
+
+```yaml
+services:
+  backend:
+    environment:
+      DOTNET_gcServer: "0"
+      DOTNET_TieredPGO: "0"
+```
+
+A change restarts the backend. The variables reach the backend only; a plugin pool keeps its own environment.
+
 ## Database
 
 - PostgreSQL 18 or newer with the TimescaleDB extension.
