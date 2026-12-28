@@ -570,7 +570,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         db.ChangeTracker.Clear();
         var row = await LoadSingleSourceCurrentStateAsync(db, deviceId);
         row.RawPayloadJson!.RootElement.GetProperty("color_temp_k").GetInt32().Should().Be(4000,
-            "the DB-conditional upsert rejects the older cross-replica write; the row keeps the newer value");
+            "the grain refuses the older report of another replica; the row keeps the newer value");
         row.SourceObservedAtUtc.Should().Be(tNewer, "the stored source observed-at stays the newer value");
         row.StateVersion.Should().Be(firstVersion, "a refused older report leaves the persisted version unchanged");
     }
@@ -773,7 +773,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         lock (writes) { published = writes.Where(w => w.Snapshot.LogicalDeviceId == deviceId).Select(w => w.Write).ToList(); }
         var first = published[0]!.Version;
         published.Select(w => w!.Version).Should().Equal(first, first + 1, first + 2);
-        published[0]!.Replaced.Should().BeNull("the first report replaced no row");
+        published[0]!.Replaced.Should().BeNull("the first report replaced no state");
         published[1]!.Replaced!("light.isOn").Should().Be((true, "false"));
         published[2]!.Replaced!("light.isOn").Should().Be((true, "true"),
             "an equal observed-at re-report is accepted and replaces the row it repeats");

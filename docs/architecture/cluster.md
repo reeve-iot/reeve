@@ -531,7 +531,7 @@ the row it loaded, and a condition or a helper sees no value.
 
 The event sink of a plugin instance and `LocationService`, which reports the presence of a phone. Nothing else writes the
 state columns of the current-state row; the device model gate writes the descriptor and the last-seen time into the same
-row, with one statement that also creates it.
+row, with one statement that also creates it, without a state and with version 0.
 
 The sink takes a batch in three steps. It prepares every update, health included, sends one report per device to all
 grains of the batch in parallel, and then derives telemetry, state events and pushes from the answers. It holds the locks
@@ -545,6 +545,10 @@ noticed the loss, such a device holds every pass it is in for the response timeo
 instance are late by a few seconds as well. The repeated update carries the
 state only, so the telemetry of the first attempt is not stored; a report the grain took without the answer arriving in
 time is taken again and shows no change, so its state event and its trigger are missing.
+
+When the history of a batch cannot be stored, all its updates go back to their slots. Their states are held by then, so
+the repeat shows no change: the pushes to the feeds were sent the first time, but the telemetry and the state events of
+that batch are missing.
 
 An availability report reads the held state before it stores the health. When the read fails the health has not changed, and
 the plugin's next availability report is taken in full. A location report asks the grain before it stores the location:

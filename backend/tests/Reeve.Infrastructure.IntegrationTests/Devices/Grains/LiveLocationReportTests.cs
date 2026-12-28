@@ -70,7 +70,7 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
     }
 
     [Fact]
-    public async Task A_phone_whose_grain_does_not_answer_leaves_nothing_behind_and_the_retry_stores_and_announces()
+    public async Task A_known_phone_whose_grain_does_not_answer_leaves_nothing_behind_and_the_retry_stores_and_announces()
     {
         var userId = await world.SeedMemberAsync();
         var home = HomeConfigs.Of(HomeConfigGroup.Unset with
@@ -129,6 +129,39 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
         (await check.UserLocations.AsNoTracking().CountAsync(location => location.UserId == userId)).Should().Be(2);
         (await PresenceEventsAsync(check, source.DeviceId)).Should().Equal("away", "home");
         published.Should().ContainSingle().Which.Should().Contain("home");
+    }
+
+    [Fact]
+    public async Task The_first_report_of_a_phone_whose_grain_does_not_answer_leaves_its_device_and_the_repeat_sets_the_presence()
+    {
+        var userId = await world.SeedMemberAsync();
+        var home = HomeConfigs.Of(HomeConfigGroup.Unset with
+        {
+            Latitude = HomeLatitude, Longitude = 19, RadiusMeters = 100,
+        });
+        var cluster = Substitute.For<IBackendCluster>();
+        cluster.Grains.Returns(_ => throw new InvalidOperationException("no grain answers"));
+        var request = Request(HomeLatitude, DeviceRows.Start);
+        await using (var database = world.Database())
+        {
+            var act = () => Service(database, userId, home, new GrainDeviceStates(cluster, world.Writer))
+                .UpdateLocationAsync(userId, null, request);
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("no grain answers");
+        }
+
+        await using var check = world.Database();
+        var source = await SourceAsync(check, userId);
+        (await PresenceEventsAsync(check, source.DeviceId)).Should().BeEmpty();
+
+        await using (var database = world.Database())
+        {
+            await Service(database, userId, home, world.States).UpdateLocationAsync(userId, null, request);
+        }
+
+        (await SourceAsync(check, userId)).Should().Be(source);
+        (await PresenceEventsAsync(check, source.DeviceId)).Should().Equal("home");
+        Presence((await world.HeldAsync(source.DeviceId, source.SourceId)).RawPayloadJson).Should().Be("home");
     }
 
     private static UpdateUserLocationRequest Request(double latitude, DateTimeOffset at) =>

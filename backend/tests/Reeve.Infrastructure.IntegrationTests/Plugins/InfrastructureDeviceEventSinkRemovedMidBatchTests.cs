@@ -22,7 +22,7 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
     private static readonly DateTimeOffset At = new(2026, 9, 17, 9, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task A_device_deleted_mid_batch_costs_only_its_own_later_update()
+    public async Task A_device_deleted_while_its_batch_is_prepared_costs_only_its_own_updates()
     {
         await using var harness = await Harness.CreateAsync();
         harness.Hook.Mutation = async db =>
@@ -33,7 +33,7 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
 
         await harness.RunBatchAsync();
 
-        harness.Hook.Mutated.Should().BeTrue("the hook removed X between its two sources' updates");
+        harness.Hook.Mutated.Should().BeTrue("the hook removed X before its grain was asked");
         harness.Pushes.Should().Contain(e => e.DeviceId == harness.CId,
             "an unrelated device's push must survive another device being deleted mid-batch");
         harness.Pushes.Should().NotContain(e => e.DeviceId == harness.XId && e.DeviceSourceId == harness.XbSourceId,
@@ -42,7 +42,7 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
     }
 
     [Fact]
-    public async Task A_device_merged_away_mid_batch_is_not_published_under_its_old_id_and_its_sources_follow_the_target()
+    public async Task A_device_merged_away_while_its_batch_is_prepared_is_not_published_under_its_old_id_and_its_sources_follow_the_target()
     {
         await using var harness = await Harness.CreateAsync();
         harness.Hook.Mutation = async db =>
