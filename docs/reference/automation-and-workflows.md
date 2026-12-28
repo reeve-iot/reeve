@@ -265,7 +265,7 @@ in the seconds between its due time and its start skips that occurrence.
 | `StateChange` | A device capability transition (`Any → Y` or `X → Y`), or a helper change. `Any → Y` compares with an **operator**: `eq` (default), `ne`, `gt`, `gte`, `lt`, `lte`. |
 | `Cron` | A schedule, evaluated in the **household time zone** (an unset or unknown zone degrades to UTC). A non-string expression is validated at save. |
 | `Sun` | Sunrise or sunset with an optional `offsetMinutes` (a whole number, negative for before), from **household coordinates**. |
-| `DeviceEvent` | A momentary device event such as a button press. |
+| `DeviceEvent` | A momentary device event such as a button press or a dial rotation. |
 | `Webhook` | An inbound HTTP request (see [Webhook triggers](#webhook-triggers)). |
 | `GeofenceEnter` / `GeofenceLeave` | A monitored geofence crossing. |
 | `CameraObjectDetected` | A camera recognised an object (`camera.objectDetected`). Optional filters: object class, zone, confidence floor, and a cluster-wide minimum interval between fires. |
@@ -345,6 +345,15 @@ camera whose plugin reports no motion at all (an RTSP-only camera) can only use 
 
 A `DeviceEvent` trigger with no event type on a camera whose plugin reports motion also fires on each motion edge. Set
 its event type, or use `CameraMotion`.
+
+A dial of a remote sends `dial.rotated` while it turns, about twice a second, so one turn fires a `DeviceEvent` trigger
+several times. `buttonIndex` names the dial and `steps` says how far it turned since the previous event, positive for
+clockwise. A trigger with no event type also fires on rotation; set its event type to leave rotation out.
+
+The event is delivered at once, while the value of `scenecontroller.lastUsedDial` is stored a moment later. An
+automation therefore picks the dial by the event's `buttonIndex` and does not combine a `dial.rotated` trigger with a
+condition on `lastUsedDial`. Give such an automation the run mode `Queued` with a queue size: `Single` skips the turns
+that arrive while a run is going, and a full queue drops them.
 
 ### How a fire becomes a run
 
@@ -440,7 +449,8 @@ gives `Collection<String>`. A channel member key (`switch.channels[N].isOn`) giv
 the type's `<path>.channels`. A `Color` key, a `Channel` list, a scene controller's member key and any other key give
 no `T`.
 
-`SetProperty`, `GetProperty` and `WaitForProperty` (category `Devices`) take `Target: Property<$T>`. `Target` has no
+`SetProperty`, `GetProperty` and `WaitForProperty` (category `Devices`) take `Target: Property<$T>`, and
+`AdjustProperty` takes `Target: Property<Number>`, so it has no `T`. `Target` has no
 configuration field, since an object has no field type. Its literal is a mapping on an incoming edge keyed by the input
 name, and a root node gets it on the edge from `__workflow_input__`. The `Value` of `SetProperty` is a literal or an
 expression under `Value` in the node's configuration, which its panel writes, or a mapping on an incoming edge. The node carries
@@ -454,7 +464,34 @@ without a whole object, and shows a saved key the picker no longer offers as sto
 |---|---|
 | `SetProperty` | Builds the canonical command of the key's kind from `Value` and sends it as a direct command is sent. A device the owner may view but not control keeps the access refusal. A failed command fails the node. Idempotent. |
 | `GetProperty` | Reads the active source's canonical state as the CLR type of `T`. Fails with `device.capability.missing` or `device.channel.missing` when no source declares the key, and with a failure without a code when the state holds no value for it (a `Number` that is not finite is no value). Idempotent. |
+| `AdjustProperty` | Adds `Delta` to a number property, or to `InitialValue` when the property holds no value, keeps the result between `Minimum` and `Maximum`, sends it as `SetProperty` does and returns it as `Value`. It fails as `GetProperty` and `SetProperty` do. Not idempotent ([details](#adjusting-a-property)). |
 | `WaitForProperty` | Reads as `GetProperty` does. If the state holds a value, it evaluates `Predicate` over `value`. `true` ends the node `satisfied` with that value and no park. Otherwise it parks (below). Not idempotent. |
+
+#### Adjusting a property
+
+A device reports a change after it has made it, and a light that fades reports levels in between. `AdjustProperty`
+therefore adds `Delta` to the value last commanded for that device and key, when a command carrying it was accepted
+less than 2 seconds ago, and to the stored state otherwise. The device's command log holds these commands, so those of
+every origin and every replica count. A command that failed, timed out or was refused does not count, and neither does
+a raw-property write. Without either value it starts from the optional `InitialValue`, as for the colour temperature of
+a lamp that is showing a colour, and without that the node fails.
+
+A lamp showing a colour does not show the `light.colorTemperature` it stores. For that key the lamp counts as showing a
+colour when a `light.color` command was accepted less than 2 seconds ago and no temperature command after it, or, with
+neither, when `light.colorMode` reports a mode other than `color_temp` and `white`. The block then starts from
+`InitialValue` when it is given and from the stored value otherwise, and always sends the result, also at the end of the
+range, so that the lamp turns white. A lamp that declares `light.color` and reports no `light.colorMode` may be showing
+a colour too: with no recent light command the block starts from the stored value, or from `InitialValue` when there is
+none, and always sends the result.
+
+The result stays in the range the device declares for the key. `Minimum` and `Maximum` can only narrow that range, never
+widen it, and a side with neither has no limit. When nothing is left between the two ends, such as `Minimum` above
+`Maximum`, the node fails. When the result equals the stored value it started from, the node succeeds and sends
+nothing, except in the colour lamp cases above. A result that equals a commanded value is sent again, so that the next adjustment within 2 seconds starts from
+it too.
+
+Two runs, or a run and a restart, that adjust the same property at the same moment may both start from the older value,
+so one adjustment is lost.
 
 A target that names no device, a device hidden from the run's owner, or a device with no source at all fails the
 property blocks with `device.not-found`. The code leads the node's error message and lands in `_error.code`. A device
@@ -504,6 +541,21 @@ finding. A collapse moves both.
 The simple automation wizard's action step emits a `SetProperty` node with a literal `Target` and `Value` and
 `typeArguments` taken from the picked key's catalogue kind.
 
+#### Turning a light's colour
+
+`AdjustHue` (category `Devices`) takes `Light: LightDevice`, `Delta: Number` in degrees and an optional
+`Saturation: Number` from 0 to 100. It adds `Delta` to the light's hue, wraps the result into 0 to 360, sends the new
+colour to `light.color` and returns the hue as `Hue`. It starts from the colour last commanded for the light when a
+command carrying it was accepted less than 2 seconds ago and no `light.colorTemperature` command was accepted after it,
+otherwise from the reported colour. It starts from hue 0 and saturation 100 when there is neither, after such a colour
+temperature command, and when `light.colorMode` reports `color_temp` or `white`, where the reported colour is the tint
+of the white. Without `Saturation` the light keeps its own; a saturation under 1, a white or
+grey light, becomes 100. The command keeps the colour model of the colour it started from. With no colour it takes hue
+and saturation when `light.colorMode` declares `hs`, xy when it declares `xy`, and RGB otherwise. When it started from the reported colour and neither the hue nor the saturation changes, as with a
+`Delta` of 0 or 360, the node succeeds and sends nothing. A light without a
+`light.color` it may write fails with the same codes as a `SetProperty` on a missing or read-only capability. Not
+idempotent.
+
 ### Device subtypes
 
 Reeve registers one port type per device type except `Unknown` (`LightDevice`, `OutletDevice`,
@@ -542,7 +594,7 @@ channel input except another channel of its list.
 `IsIdempotent` matters when the engine retries only idempotent blocks: it gates a node that says nothing about retries
 itself. A read is idempotent. So is a write that sets an absolute target state: `SetProperty`, `SetHelperValue` and
 `ActivateScene` land in the same place however often they run. Anything that toggles, appends, sends or spends is not:
-`IncrementHelper`, both notification blocks, `HttpRequest` (the method is an input, so it may be a POST),
+`AdjustProperty`, `AdjustHue`, `IncrementHelper`, both notification blocks, `HttpRequest` (the method is an input, so it may be a POST),
 `SetRawDeviceProperty` (the host does not know what the vendor key means), `CSharpScript` and `SubWorkflow`. Every
 container answers `false`, because a retry re-runs its whole body. A node's own retry setting beats the factory's
 answer.

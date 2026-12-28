@@ -146,8 +146,6 @@ public static partial class BlueprintInputSchemaValidator
         }
     }
 
-    private static readonly HashSet<string> PropertyBlocks = new(StringComparer.Ordinal) { "SetProperty", "GetProperty", "WaitForProperty" };
-
     private static (string InputName, IReadOnlyList<CapabilityKind> Kinds, string? DeviceText)? ReadConsumer(
         JsonElement node, IReadOnlyDictionary<string, (string KeyInput, string DeviceText)> targetKeys)
     {
@@ -165,17 +163,27 @@ public static partial class BlueprintInputSchemaValidator
             return PlaceholderInput(keyEl.GetString()) is { } inputName ? (inputName, [ReadNodeKind(cfg)], null) : null;
         }
 
-        if (!PropertyBlocks.Contains(blockTypeId)
-            || !node.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.String
-            || !targetKeys.TryGetValue(idEl.GetString()!, out var targetInput)
-            || !node.TryGetProperty("typeArguments", out var typeArgs) || typeArgs.ValueKind != JsonValueKind.Object
-            || !typeArgs.TryGetProperty("T", out var termEl) || termEl.ValueKind != JsonValueKind.String)
+        if (!node.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.String
+            || !targetKeys.TryGetValue(idEl.GetString()!, out var targetInput))
             return null;
 
-        var term = termEl.GetString();
+        var term = blockTypeId switch
+        {
+            "AdjustProperty" => PropertyTargets.NumberTerm,
+            "SetProperty" or "GetProperty" or "WaitForProperty" => TypeArgumentT(node),
+            _ => null,
+        };
+        if (term is null)
+            return null;
         CapabilityKind[] kinds = [.. Enum.GetValues<CapabilityKind>().Where(k => PropertyTargets.TermOf(k) == term)];
         return kinds.Length > 0 ? (targetInput.KeyInput, kinds, targetInput.DeviceText) : null;
     }
+
+    private static string? TypeArgumentT(JsonElement node) =>
+        node.TryGetProperty("typeArguments", out var typeArgs) && typeArgs.ValueKind == JsonValueKind.Object
+        && typeArgs.TryGetProperty("T", out var term) && term.ValueKind == JsonValueKind.String
+            ? term.GetString()
+            : null;
 
     private static Dictionary<string, (string KeyInput, string DeviceText)> TargetKeyPlaceholders(JsonElement definition)
     {

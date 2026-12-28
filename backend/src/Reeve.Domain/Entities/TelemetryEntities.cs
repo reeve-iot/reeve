@@ -129,7 +129,8 @@ public sealed class DeviceEventLog
         string? eventId = null,
         string? plate = null,
         double? plateScore = null,
-        string? soundClass = null)
+        string? soundClass = null,
+        int? steps = null)
     {
         Id = id == Guid.Empty ? throw new ArgumentException("Device event id is required.", nameof(id)) : id;
         LogicalDeviceId = logicalDeviceId == Guid.Empty ? throw new ArgumentException("Logical device id is required.", nameof(logicalDeviceId)) : logicalDeviceId;
@@ -147,6 +148,7 @@ public sealed class DeviceEventLog
         Plate = NormalizeOptional(plate);
         PlateScore = plateScore;
         SoundClass = NormalizeOptional(soundClass);
+        Steps = steps;
     }
 
     public Guid Id { get; private set; }
@@ -180,6 +182,8 @@ public sealed class DeviceEventLog
     public double? PlateScore { get; private set; }
 
     public string? SoundClass { get; private set; }
+
+    public int? Steps { get; private set; }
 
     private static string NormalizeRequired(string value, string paramName)
     {

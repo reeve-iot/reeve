@@ -32,6 +32,7 @@ internal sealed class DeviceEventMatcher(IReadOnlyDictionary<string, string> con
             ["buttonIndex"] = report.Payload.ButtonIndex,
             ["clickCount"] = report.Payload.ClickCount,
             ["sceneId"] = report.Payload.SceneId,
+            ["steps"] = report.Payload.Steps,
         });
     }
 }

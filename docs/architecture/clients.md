@@ -194,7 +194,7 @@ Offer an inline quick action only for an unambiguous power toggle or a ranged nu
 ### Tile wording
 
 - A number on a Start tile carries the capability's label in sentence case ("Soil moisture 100 %") unless it is the category's primary reading: the first of its headline readings, and temperature for a Sensor. Toggles and enums are not labelled. A Diagnostic capability is not a headline reading.
-- The typed device summary carries `lastEvent` (time and button) for scene controllers, read from persisted device events bounded to 90 days. The tile says "Button 1 pressed · 5 min ago" or "No recent presses" and takes a live press from the realtime device event.
+- The typed device summary carries `lastEvent` (time and button of the last press) and `lastRotation` (time, button and steps) for scene controllers, read from persisted device events bounded to 90 days. The tile says "Button 1 pressed · 5 min ago", "Dial 2 rotated +3 · 5 min ago" or "No recent presses" and takes a live event from the realtime device event. The tile shows whichever of the two is newer.
 - `isUnlabelledChannel` treats a blank label, a bare generic word (`state`, `channel`, `gang`, `ch`) or `state` with a gang token (`State L2`, `state_l1`) as unlabelled. Such a channel reads "Channel N" by its 1-based position, in the lists, device pages, Basic drawer and Recent activity. A name a person plausibly types ("Switch 3") must never match. The host keeps no per-protocol driver strings.
 - `vacuum.fanSpeed` is labelled "Cleaning mode" when its declared options carry cleaning-method semantics (`vacuum`, `mop`, `vacuum_then_mop`, `deep_clean`). A label the plugin chose wins. Otherwise "Fan speed" stays.
 

@@ -70,7 +70,9 @@ calls and variable resolution.
 editor's
 autocomplete offers exactly those leaves. A trigger type that declares nothing gets `id` and `firedAt` and no other
 leaves. That applies to `Cron`, `Sun`, `Webhook`, `StateChange` and the two geofence triggers. Only `DeviceEvent` and the
-four camera types declare a schema, so `${trigger.deviceId}` does not resolve on a `StateChange` trigger. The four
+four camera types declare a schema, so `${trigger.deviceId}` does not resolve on a `StateChange` trigger. `DeviceEvent`
+declares `deviceId`, `eventType`, `eventId`, `buttonIndex`, `clickCount`, `sceneId` and `steps`; `steps` is the signed
+number a dial turned, positive for clockwise, and is null on every event but `dial.rotated`. The four
 camera trigger types declare:
 
 | Trigger type | Fields on top of `id` / `firedAt` |

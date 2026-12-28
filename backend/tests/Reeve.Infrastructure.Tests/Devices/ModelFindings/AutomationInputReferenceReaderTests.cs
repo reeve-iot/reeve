@@ -374,6 +374,20 @@ public sealed class AutomationInputReferenceReaderTests
             reference.Kind == DeviceReferenceKind.Device && reference.CapabilityKey == null && reference.DeviceId == Lamp);
     }
 
+    [Fact]
+    public void An_input_wired_into_a_hue_blocks_light_port_names_the_light_and_writes_its_colour()
+    {
+        var definition = Json(Canvas0(
+            [Node("in", "WorkflowInput"), Node("hue", "AdjustHue")],
+            Edge("in", "hue", ("lamp", "Light"))));
+
+        var references = Read(Values(("lamp", Lamp.ToString())), Parameters(("lamp", "LightDevice")), definition);
+
+        references.Should().Contain(reference => reference.CapabilityKey == null && reference.Kind == DeviceReferenceKind.Device && reference.DeviceId == Lamp);
+        references.Should().ContainSingle(reference => reference.CapabilityKey == "light.color")
+            .Which.Kind.Should().Be(DeviceReferenceKind.Write);
+    }
+
     private static readonly Guid Callee = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
 
     private static string Handing(string toInput = "Target") => Json(Canvas0(

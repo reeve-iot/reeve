@@ -18,6 +18,7 @@ const EVENT_TYPE_OPTIONS: ReadonlyArray<{ token: string; label: string }> = [
   { token: 'button.tripleClick', label: 'Triple click' },
   { token: 'button.hold', label: 'Hold' },
   { token: 'button.release', label: 'Release' },
+  { token: 'dial.rotated', label: 'Rotate' },
   { token: 'sceneController.scene', label: 'Scene' },
   { token: 'raw', label: 'Raw' },
 ]
@@ -90,7 +91,7 @@ export function DeviceEventTriggerForm({ configurationJson, onChange, disabled }
   return (
     <Stack spacing={2}>
       <Typography variant="caption" sx={{ fontWeight: 600 }} color="textSecondary">
-        Trigger on a device event (button click, scene activation)
+        Trigger on a device event (button click, dial rotation, scene activation)
       </Typography>
 
       <FormControl fullWidth size="small" disabled={disabled || devicesQuery.isLoading}>

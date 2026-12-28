@@ -104,7 +104,9 @@ internal static class WorkflowInputWalk
             }
 
             var devices = WalkDevices(view, node, devicePort, deviceInputs, values);
-            var keys = WalkKeys(view, node, deviceOnly, keyInputs, values);
+            var keys = scanned.FixedKey is { } fixedKey
+                ? [new WalkedKey(fixedKey, null)]
+                : WalkKeys(view, node, deviceOnly, keyInputs, values);
 
             onBlock(new BlockUse(view, node, isWrite, deviceOnly, devices, keys, own, []));
         }

@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Xunit;
 
@@ -98,6 +99,15 @@ public sealed class WorkflowDraftDefinitionRewriteTests
     {
         WorkflowDraftDefinitionRewrite.Rewrite(Definition(Node("n1", block, $$"""{"Device":"{{Other}}"}""")), Plan()).Should().BeNull();
         WorkflowDraftDefinitionRewrite.Rewrite(Definition(Node("n1", block, $$"""{"Device":"{{Old}}"}""")), Plan(retire: false)).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_hue_block_moves_to_the_light_its_own_is_merged_into()
+    {
+        var rewritten = WorkflowDraftDefinitionRewrite.Rewrite(Definition(Node("n1", "AdjustHue", $$"""{"Light":"{{Old}}","Delta":30}""")),
+            new MergeReferenceMap(Old, New));
+
+        ConfigOf(rewritten!)["Light"]!.GetValue<string>().Should().Be(New.ToString());
     }
 
     [Fact]
