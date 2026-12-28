@@ -194,8 +194,8 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
             services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
             services.AddSingleton(_gate);
             services.AddSingleton(Substitute.For<ICameraPtzQuietWindow>());
-            services.AddDbContext<ReeveDbContext>(options => options
-                .UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused"));
+            var database = Guid.NewGuid().ToString();
+            services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
             _views = new DeviceIngestViewCache(
                 (_, _) => Task.FromResult<DeviceIngestView?>(CameraView()),
                 Clock,

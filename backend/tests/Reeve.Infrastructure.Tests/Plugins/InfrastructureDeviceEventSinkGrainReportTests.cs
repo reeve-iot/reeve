@@ -55,7 +55,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         rig.CallsFor(silent.DeviceId).Should().Be(2);
         rig.CallsFor(other.DeviceId).Should().Be(1);
         rig.Published.Select(published => published.DeviceId).Should().Equal(other.DeviceId, silent.DeviceId);
-        rig.LiveStates.HeldState(silent.DeviceId, silent.SourceId)!.TypedStateJson.Should().Contain("one");
+        Preset(rig.LiveStates.HeldState(silent.DeviceId, silent.SourceId)!.TypedStateJson).Should().Be("one");
     }
 
     [Fact]
@@ -106,16 +106,21 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         var silent = rig.Add("silent");
         rig.Add("measuring", deviceType: "Sensor");
         const int failures = 8;
+        const int rejectedPasses = 4;
         rig.Silence(silent.DeviceId, failures);
 
-        await rig.BatchAsync(() =>
-        [
-            rig.ReportAsync("silent", "one"),
-            rig.Sink.DeviceStateChangedAsync("measuring", """{"temperature":21}""", CancellationToken.None),
-        ]);
+        Task Measure() => rig.Sink.DeviceStateChangedAsync("measuring", """{"temperature":21}""", CancellationToken.None);
+
+        await rig.BatchAsync(() => [rig.ReportAsync("silent", "one"), Measure()]);
         for (var pass = 1; pass <= failures; pass++)
         {
-            await rig.Clock.AdvanceOnceCreatedAsync(pass, DeviceIngestQueue.FailedPassRetryDelay);
+            await rig.Clock.WaitForTimersAsync(pass);
+            if (pass < rejectedPasses)
+            {
+                await Measure();
+            }
+
+            rig.Clock.Advance(DeviceIngestQueue.FailedPassRetryDelay);
         }
 
         await rig.DrainAsync();
@@ -140,7 +145,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
 
         var calls = rig.LiveStates.ReportCalls;
         calls.Should().HaveCount(2);
-        calls[1].Reports.Should().ContainSingle().Which.TypedStateJson.Should().Contain("two").And.NotContain("one");
+        Preset(calls[1].Reports.Should().ContainSingle().Which.TypedStateJson).Should().Be("two");
     }
 
     [Fact]
@@ -159,7 +164,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         await rig.Clock.AdvanceOnceCreatedAsync(1, DeviceIngestQueue.FailedPassRetryDelay);
         await Spin.UntilAsync(() => rig.CallsFor(silent.DeviceId) == 2 && rig.CallsFor(measuring.DeviceId) == 2);
 
-        rig.LiveStates.HeldState(silent.DeviceId, silent.SourceId)!.TypedStateJson.Should().Contain("one");
+        Preset(rig.LiveStates.HeldState(silent.DeviceId, silent.SourceId)!.TypedStateJson).Should().Be("one");
         rig.Sink.DroppedUpdateCount.Should().Be(0);
     }
 
@@ -199,26 +204,35 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
     {
         await using var rig = new Rig();
         var camera = rig.Add("camera");
-        await rig.SeedRowAsync(camera);
+        var backup = rig.Add("camera-backup", deviceId: camera.DeviceId);
+        await rig.SeedRowAsync(camera, backup);
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var statePublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.LiveStates.Answering = _ => held.Task;
-        var online = new ConcurrentQueue<bool>();
+        rig.BeforeOfflineWrite = statePublished.Task;
+        var published = new ConcurrentQueue<(string SourceId, bool Online)>();
         rig.TypedFeed.Subscribe((snapshot, _) =>
         {
-            online.Enqueue(snapshot.Online);
+            published.Enqueue((snapshot.SourceId, snapshot.Online));
+            statePublished.TrySetResult();
             return Task.CompletedTask;
         });
 
         await rig.ReportAsync("camera", "one");
         await Spin.UntilAsync(() => rig.LiveStates.ReportCalls.Length == 1);
         var offline = rig.Sink.DeviceAvailabilityChangedAsync("camera", online: false, CancellationToken.None);
-        var finishedEarly = offline.IsCompleted;
+
+        offline.IsCompleted.Should().BeFalse();
+        rig.HealthWrites.Should().Equal(ContractSourceHealth.Online);
+        rig.Sink.OfflineReportCount.Should().Be(0);
+        published.Should().BeEmpty();
+
         held.SetResult();
         await offline.WaitAsync(Bound);
         await rig.DrainAsync();
 
-        finishedEarly.Should().BeFalse();
-        online.Should().Equal(true, false);
+        rig.HealthWrites.Should().Equal(ContractSourceHealth.Online, ContractSourceHealth.Offline);
+        published.Should().Equal(("camera", true), ("camera-backup", true));
     }
 
     [Fact]
@@ -273,11 +287,11 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
     {
         await using var rig = new Rig();
         var camera = rig.Add("camera");
-        await rig.SeedRowAsync(camera);
-        var online = new ConcurrentQueue<bool>();
+        await rig.SeedRowAsync(camera, rig.Add("camera-backup", deviceId: camera.DeviceId));
+        var published = new ConcurrentQueue<(string SourceId, bool Online)>();
         rig.TypedFeed.Subscribe((snapshot, _) =>
         {
-            online.Enqueue(snapshot.Online);
+            published.Enqueue((snapshot.SourceId, snapshot.Online));
             return Task.CompletedTask;
         });
         rig.LiveStates.Failure = new TimeoutException("no grain answers");
@@ -288,7 +302,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         await rig.DrainAsync();
         rig.HealthWrites.Should().BeEmpty();
         rig.Sink.OfflineReportCount.Should().Be(0);
-        online.Should().BeEmpty();
+        published.Should().BeEmpty();
 
         rig.LiveStates.Failure = null;
         await act();
@@ -296,7 +310,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
 
         rig.HealthWrites.Should().Equal(ContractSourceHealth.Offline);
         rig.Sink.OfflineReportCount.Should().Be(1);
-        online.Should().Equal(false);
+        published.Should().Equal(("camera-backup", true));
     }
 
     [Fact]
@@ -330,7 +344,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         }
 
         BeatsOf(camera.DeviceId).Should().Be(1);
-        rig.HealthWrites.Should().BeEmpty();
+        rig.HealthWrites.Should().NotContain(ContractSourceHealth.Offline);
         rig.Sink.OfflineReportCount.Should().Be(0);
     }
 
@@ -407,6 +421,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         private readonly ConcurrentDictionary<Guid, int> silences = new();
         private readonly ConcurrentQueue<Publish> published = new();
         private readonly ConcurrentQueue<ContractSourceHealth> healthWrites = new();
+        private readonly ConcurrentDictionary<Guid, bool> seededDevices = new();
         private readonly Guid instanceId = Guid.NewGuid();
         private readonly TestClock systemClock = new(T0);
         private readonly ServiceProvider provider;
@@ -460,6 +475,16 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 {
                     var health = call.ArgAt<ContractSourceHealth>(2);
                     healthWrites.Enqueue(health);
+                    if (health == ContractSourceHealth.Offline && BeforeOfflineWrite is { } allowed)
+                    {
+                        await allowed.WaitAsync(Bound);
+                    }
+
+                    if (!seededDevices.ContainsKey(call.ArgAt<Guid>(0)))
+                    {
+                        return;
+                    }
+
                     await using var scope = provider.CreateAsyncScope();
                     var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
                     var device = await db.LogicalDevices.Include(found => found.Sources)
@@ -486,6 +511,8 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 Substitute.For<ILogger<InfrastructureDeviceEventSink>>(),
                 timeProvider: Clock);
         }
+
+        public Task? BeforeOfflineWrite { get; set; }
 
         public TimerCountingTimeProvider Clock { get; } = new(T0);
 
@@ -532,19 +559,29 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
             };
         }
 
-        public async Task SeedRowAsync(SeededSource seeded)
+        public async Task SeedRowAsync(SeededSource seeded, SeededSource? backup = null)
         {
             await using var scope = provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             var device = new LogicalDevice(seeded.DeviceId, seeded.DeviceType, seeded.ExternalId, null, seeded.Entity, T0);
-            device.RecordSourceHealth(seeded.SourceId, SourceHealth.Online, T0);
+            if (backup is not null)
+            {
+                device.AttachSource(backup.Entity, T0);
+            }
+
             db.LogicalDevices.Add(device);
-            db.DeviceCurrentStates.Add(new DeviceCurrentState(
-                seeded.SourceId, null, T0, T0,
-                System.Text.Json.JsonDocument.Parse(
-                    System.Text.Json.JsonSerializer.Serialize(
-                        State(seeded.ExternalId, "seeded", null), System.Text.Json.JsonSerializerOptions.Web))));
+            foreach (var source in device.Sources)
+            {
+                device.RecordSourceHealth(source.Id, SourceHealth.Online, T0);
+                db.DeviceCurrentStates.Add(new DeviceCurrentState(
+                    source.Id, null, T0, T0,
+                    System.Text.Json.JsonDocument.Parse(
+                        System.Text.Json.JsonSerializer.Serialize(
+                            State(source.ExternalId, "seeded", null), System.Text.Json.JsonSerializerOptions.Web))));
+            }
+
             await db.SaveChangesAsync();
+            seededDevices[seeded.DeviceId] = true;
         }
 
         public Task ReportAsync(string externalId, string preset, bool? motion = null) =>
