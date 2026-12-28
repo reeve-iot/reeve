@@ -5,6 +5,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
+using Reeve.Domain;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -67,7 +68,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         var externalId = NormalizeRequired(request.ExternalId, nameof(request.ExternalId));
         _ = NormalizeRequired(request.SourceUniqueKey, nameof(request.SourceUniqueKey));
         var deviceType = NormalizeRequired(request.DeviceType, nameof(request.DeviceType));
-        var friendlyName = NormalizeRequired(request.FriendlyName, nameof(request.FriendlyName));
+        var friendlyName = BoundedText.Cap(NormalizeRequired(request.FriendlyName, nameof(request.FriendlyName)), LogicalDevice.MaxFriendlyNameLength);
         var firmwareVersion = NormalizeOptional(request.FirmwareVersion);
 
         LogicalDevice aggregate;

@@ -195,6 +195,8 @@ public sealed class DeviceSource : IFailoverCandidate
 
 public sealed class LogicalDevice
 {
+    public const int MaxFriendlyNameLength = 200;
+
     private readonly List<DeviceSource> sources = [];
 
     private LogicalDevice() { }
