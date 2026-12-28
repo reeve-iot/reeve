@@ -90,8 +90,8 @@ stores no video.
 Assistant and any other Matter controller over your own network, with no cloud account to create for Reeve.
 
 **Protocols and brands.** Zigbee, Z-Wave, Matter, Thread, Bluetooth Low Energy, ESPHome, HomeKit accessories, Home
-Assistant MQTT discovery, ONVIF, Cast, DLNA, UniFi, Philips Hue, Shelly, Sonoff, TP-Link Kasa and Tapo, Meross, WLED,
-WiZ, Android TV, Apple TV, Samsung and LG TVs, Sonos, Home Connect, Roborock, FRITZ!Box, Synology and notification
+Assistant MQTT discovery, ONVIF, Cast, DLNA, UniFi, Philips Hue, Shelly, Sonoff, TP-Link Kasa and Tapo, Tuya, Meross,
+WLED, WiZ, Android TV, Apple TV, Samsung and LG TVs, Sonos, Home Connect, Roborock, FRITZ!Box, Synology and notification
 services (webhook, email and push) are all connected by plugins. The [list](docs/guide/plugins.md#which-plugins-there-are)
 has them all.
 
