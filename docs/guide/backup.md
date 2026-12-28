@@ -13,7 +13,9 @@ This page sets up a nightly backup and tests it, which takes about ten minutes. 
 | The database | Made by the script below | Everything you see in the panel: devices, rooms, automations, people, history, and the installed plugins with their settings |
 | `.env` | `reeve/deploy/.env` | Your settings, such as the address |
 | The secrets directory | `reeve/deploy/secrets/` | The passwords that Reeve made during installation |
-| Plugin data on disk | Docker volumes whose name starts with `reeve-` | Pairings of Matter and Bluetooth devices, if you use those plugins or the Matter bridge |
+| Plugin data on disk | Docker volumes whose name starts with `reeve-` | Pairings of Matter and Bluetooth devices and the device list of **Zigbee (ZHA)**, if you use those plugins or the Matter bridge |
+
+With **Zigbee (ZHA)**, also keep a copy of the network key you entered. The network itself is in the stick.
 
 Zigbee2MQTT and your MQTT broker are programs of their own. Back up their folders too, so that you don't have to pair
 your Zigbee devices again.
@@ -33,7 +35,7 @@ tar czf backups/settings.tar.gz .env secrets
 The first command writes a file such as `backups/reeve-20261223-030000.sql.gz`. Reeve keeps running meanwhile. The
 second one packs the settings and passwords.
 
-If you use Matter or Bluetooth, save their volumes as well:
+If you use Matter, Bluetooth or **Zigbee (ZHA)**, save their volumes as well:
 
 ```bash
 for v in $(docker volume ls -q --filter name=reeve-); do

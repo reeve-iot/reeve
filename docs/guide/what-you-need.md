@@ -23,7 +23,7 @@ What you need depends on what you own. If you already run a smart home, most of 
 
 | You have | You also need |
 |---|---|
-| Zigbee devices | A Zigbee stick with [Zigbee2MQTT](https://www.zigbee2mqtt.io/) and an MQTT broker such as Mosquitto. The **Zigbee (ZHA)** plugin runs the stick itself and needs neither |
+| Zigbee devices | A Zigbee stick with [Zigbee2MQTT](https://www.zigbee2mqtt.io/) and an MQTT broker such as Mosquitto. The **Zigbee (ZHA)** plugin runs a stick with a Silicon Labs or Texas Instruments chip itself and needs neither |
 | Z-Wave switches, locks, thermostats, sensors and meters | A Z-Wave USB stick in the machine |
 | HomeKit accessories on Wi-Fi or Ethernet | The setup code of the accessory, which must not be paired with another app |
 | Philips Hue lamps | A Hue Bridge, the square one or the Pro |

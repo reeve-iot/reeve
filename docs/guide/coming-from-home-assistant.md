@@ -9,8 +9,8 @@ Reeve, and what the things you know are called here.
 
 - **Zigbee2MQTT.** Install the **Zigbee2MQTT** plugin and enter the address of the broker you already have. Your devices
   appear by themselves and stay paired as they are.
-- **ZHA.** The **Zigbee (ZHA)** plugin runs the Zigbee stick without MQTT. It starts a network of its own, so you pair
-  your devices again. The [page of the plugin](https://github.com/reeve-iot/reeve-plugin-zha/blob/main/docs/operations/README.md#the-network-key)
+- **ZHA.** The **Zigbee (ZHA)** plugin runs a Zigbee stick with a Silicon Labs or Texas Instruments chip, without MQTT.
+  It starts a network of its own, so you pair your devices again. The [page of the plugin](https://github.com/reeve-iot/reeve-plugin-zha/blob/main/docs/operations/README.md#the-network-key)
   says what to do with a stick that already runs a network.
 - **ESPHome.** Install the **ESPHome** plugin. Your devices keep their firmware.
 - **Philips Hue, Shelly, Sonoff, TP-Link Kasa and Tapo, Tuya, Meross, Broadlink, WLED, WiZ, BleBox, HomeWizard,

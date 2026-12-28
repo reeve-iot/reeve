@@ -31,7 +31,8 @@ Matter devices can be added straight from the phone. On the **Devices** tab, tap
 new device over Bluetooth and passes it on to Reeve. You need the **Matter** plugin, Google Play services on the phone,
 and an account that may add devices, such as an administrator's.
 
-You pair Zigbee devices in Zigbee2MQTT, and they turn up in the app too.
+You pair Zigbee devices in Zigbee2MQTT, or with **Add a Zigbee device** of the **Zigbee (ZHA)** plugin, and they turn up
+in the app too.
 
 ## Widgets and shortcuts
 
