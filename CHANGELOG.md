@@ -7,6 +7,8 @@ checked against.
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-28
+
 Added:
 
 - **An Adjust Property block.** It raises or lowers a number, such as a light's brightness, by a step and keeps it
