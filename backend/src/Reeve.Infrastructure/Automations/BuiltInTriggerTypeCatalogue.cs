@@ -164,19 +164,20 @@ public static class BuiltInTriggerTypeCatalogue
         new TriggerTypeInfo(
             BuiltInTriggerTypes.DeviceEvent,
             "Device Event Trigger",
-            "Triggers when a scene controller or button device emits a stateless event (click, hold, scene activation).",
+            "Triggers when a scene controller or button device emits a stateless event (click, hold, dial rotation, scene activation).",
             [
                 new PluginConfigField("deviceId", "Device ID", PluginConfigFieldType.Text, true, false, null, "The unique ID of the scene controller or button device to observe."),
-                new PluginConfigField("eventType", "Event Type", PluginConfigFieldType.Text, false, false, null, "The event type token (e.g. 'button.singleClick', 'button.hold', 'sceneController.scene'). Leave empty to fire on any event from this device."),
-                new PluginConfigField("buttonIndex", "Button Index", PluginConfigFieldType.Text, false, false, null, "Optional 0-based button index filter. Leave empty to fire on any button."),
+                new PluginConfigField("eventType", "Event Type", PluginConfigFieldType.Text, false, false, null, "The event type token (e.g. 'button.singleClick', 'button.hold', 'dial.rotated', 'sceneController.scene'). Leave empty to fire on any event from this device, dial rotation included."),
+                new PluginConfigField("buttonIndex", "Button Index", PluginConfigFieldType.Text, false, false, null, "Optional 0-based button or dial index filter. Leave empty to fire on any button or dial."),
             ],
             [
                 new TriggerPayloadField("deviceId", StringFieldType, "The logical device that emitted the event."),
                 new TriggerPayloadField("eventType", StringFieldType, "The event token, e.g. button.singleClick or sceneController.scene."),
                 new TriggerPayloadField("eventId", StringFieldType, "The producer's identifier for this event, when it reports one."),
-                new TriggerPayloadField("buttonIndex", "Number", "0-based button index on a multi-button device."),
+                new TriggerPayloadField("buttonIndex", "Number", "0-based button or dial index on a multi-button device."),
                 new TriggerPayloadField("clickCount", "Number", "Number of clicks in the gesture, when the device reports one."),
                 new TriggerPayloadField("sceneId", StringFieldType, "Scene identifier for a sceneController.scene event."),
+                new TriggerPayloadField("steps", "Number", "Signed number of steps a dial turned, positive clockwise. Set only on dial.rotated."),
             ]),
         new TriggerTypeInfo(
             BuiltInTriggerTypes.Cron,

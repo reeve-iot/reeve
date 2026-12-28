@@ -448,12 +448,15 @@ public sealed class DeviceServiceTests
         var newest = clock.UtcNow.AddMinutes(-5);
         dbContext.DeviceEventLogs.Add(new DeviceEventLog(Guid.NewGuid(), remoteId, clock.UtcNow.AddHours(-2), "button", 0, 1, null, null));
         dbContext.DeviceEventLogs.Add(new DeviceEventLog(Guid.NewGuid(), remoteId, newest, "button", 2, 1, null, null));
+        var turned = newest.AddMinutes(1);
+        dbContext.DeviceEventLogs.Add(new DeviceEventLog(Guid.NewGuid(), remoteId, turned, "dial.rotated", 2, null, null, null, steps: -3));
         dbContext.DeviceEventLogs.Add(new DeviceEventLog(Guid.NewGuid(), lampId, newest, "button", 1, 1, null, null));
         await dbContext.SaveChangesAsync();
 
         var summaries = await service.GetTypedDevicesAsync(user.Id);
 
         summaries.Single(item => item.Id == remoteId).LastEvent.Should().Be(new Reeve.Contracts.DeviceLastEventResponse(newest, 2));
+        summaries.Single(item => item.Id == remoteId).LastRotation.Should().Be(new Reeve.Contracts.DeviceLastRotationResponse(turned, 2, -3));
         summaries.Single(item => item.Id == unpressedId).LastEvent.Should().BeNull();
         summaries.Single(item => item.Id == lampId).LastEvent.Should().BeNull();
     }

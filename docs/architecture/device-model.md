@@ -62,6 +62,10 @@ not Offline as Offline and sets `OfflineByHost` on it. The instance's next succe
 sources to Online. Any health report, discovery or state update from the driver clears the mark first, so the host never
 overwrites what the driver itself reported. A source held over a Degraded comes back Online.
 
+Recording and lifting take the model gate's locks on the sources and their devices before they write a row. A delete of
+the instance, a removal of a device or of one of its sources, a detach and a merge take the same locks, so each runs
+either before or after them.
+
 A state report from a running owner records the source Online, clears the mark and, when that changes the device's
 availability, sends the same availability change as a driver's availability report, so open browsers and phones leave
 the Offline reading without a refetch. The outage's own writes send theirs when they commit. The runtime service sends
@@ -165,7 +169,7 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
 `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `SceneController`, `MediaPlayer`, `AlarmControlPanel`,
 `Unknown`, `Camera`, `Chime`, `Appliance`, `AirPurifier`, `EvCharger`, in ordinal order.
 
-- `SceneController` is stateless. `Unknown` is the absence of a classification.
+- `SceneController` is stateless except for `lastUsedDial`, the dial last turned or pressed. `Unknown` is the absence of a classification.
 - Smoke and carbon monoxide share one record.
 - A `Chime` plays a sound once and keeps no on/off state. `chime.command` is a write-only command with the single token
   `play`, so it has no state to restore and a scene never captures it; `chime.sound` and `chime.enabled` are settings.
@@ -238,9 +242,12 @@ Canonical enum tokens are lowercase and carry no vendor vocabulary. For example,
 is `{open, close, stop}`. Tokens avoid a bare `on`/`off`; the canonical spellings are `system_off`, `stay_off` and
 `stopped`. Alternative spellings are accepted inbound through a closed alias table.
 
-A colour value is sRGB-canonical: red, green and blue are always populated. Hue/saturation and CIE coordinates are carried
-only when the vendor reports them natively, with a marker recording which representation the driver treated as
-authoritative. All colour-space conversion lives in the plugin.
+A colour value is sRGB-canonical: red, green and blue are always populated. Hue/saturation and CIE coordinates are
+optional, with a marker recording which representation is authoritative. A reported value carries them when the vendor
+reports them natively. A command carries what its sender worked in: the web colour controls can send hue and saturation
+beside the RGB they give, and the `AdjustHue` block always does, under the marker of the colour it started from and
+without CIE coordinates. Vendor colour spaces are converted in the plugin; between RGB and hue/saturation the clients and
+`AdjustHue` convert too.
 
 Ranges declared on the record are the type's bounds: percent 0-100, link quality 0-255, kelvin 1000-12000, an angle 0-360.
 Open-ended measurements (temperature, power, energy, illuminance, pressure) carry a unit and no range. Per-instance bounds
@@ -441,10 +448,11 @@ written as telemetry.
 
 ## Momentary events
 
-Button presses and scene-controller activations carry no persisted state. They flow on a dedicated device-event channel and
-are readable from a read-only history endpoint scoped to the caller's accessible devices. A scene-controller button is a
-channel that exists only so each physical button is addressable and nameable. It has no value, so do not look for it in
-canonical state. A picker that offers only channels with canonical state is right for commands and wrong for a naming
+Button presses, dial rotations and scene-controller activations carry no persisted state. They flow on a dedicated
+device-event channel and are readable from a read-only history endpoint scoped to the caller's accessible devices. A
+scene-controller button or dial is a channel that exists only so each physical control is addressable and nameable. It
+has no value, so do not look for it in canonical state. The exception on a scene controller is the device-level
+`scenecontroller.lastUsedDial`, which is state. A picker that offers only channels with canonical state is right for commands and wrong for a naming
 panel, which must reach every declared channel.
 
 A device event goes to its viewers in one call. A replica that has not loaded the access rules yet sends nothing. A removed device has no access
@@ -554,6 +562,11 @@ Re-home, collapse, renumber and redescribe run in one gate transaction under adv
 revalidation and workflow advisory locks first, then device rows, then automation rows, each ascending by id. Every path
 that records a source event takes the gate's locks before it locks a logical-device row. The gate never commits the
 transaction it was handed. A new writer of several workflow or automation rows must take them ascending.
+
+The gate's locks also lock every source row of the devices they cover, ascending by id, and are therefore taken before
+any device row. A health or discovery write saves its source row and then its device row without the gate; this order
+keeps a removal, detach, merge, delete, re-home or collapse that rewrites the other sources of the device from
+deadlocking with it.
 
 - Row locks are `NO KEY UPDATE`, so a scan's finding insert does not wait.
 - Plans are revalidated under the lock. An automation that gained a reference since the plan was built keeps it and is

@@ -21,6 +21,15 @@ public static class CommandValueDomain
 
     public static string? NumberViolation(string key, double number, CanonicalCapabilityDescriptor catalogEntry, CapabilityAvailability instance)
     {
+        var (effectiveMin, effectiveMax) = NumberRange(catalogEntry, instance);
+
+        if (effectiveMin is double min && number < min) return $"Value {number} for capability '{key}' is below the minimum of {min}.";
+        if (effectiveMax is double max && number > max) return $"Value {number} for capability '{key}' is above the maximum of {max}.";
+        return null;
+    }
+
+    public static (double? Min, double? Max) NumberRange(CanonicalCapabilityDescriptor catalogEntry, CapabilityAvailability instance)
+    {
         var effectiveMin = (catalogEntry.Min, instance.Min) switch
         {
             (double c, double i) => Math.Max(c, i),
@@ -35,10 +44,7 @@ public static class CommandValueDomain
             (null, double i) => i,
             _ => (double?)null,
         };
-
-        if (effectiveMin is double min && number < min) return $"Value {number} for capability '{key}' is below the minimum of {min}.";
-        if (effectiveMax is double max && number > max) return $"Value {number} for capability '{key}' is above the maximum of {max}.";
-        return null;
+        return (effectiveMin, effectiveMax);
     }
 
     public static bool Fits(DeviceCommandValue value, CanonicalCapabilityDescriptor? catalogEntry, CapabilityAvailability instance)

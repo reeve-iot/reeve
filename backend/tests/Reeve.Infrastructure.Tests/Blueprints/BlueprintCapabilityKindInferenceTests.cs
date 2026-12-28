@@ -109,6 +109,13 @@ public sealed class BlueprintCapabilityKindInferenceTests
         sel.RequiredCapabilityKinds.Should().BeEquivalentTo(kinds);
     }
 
+    [Fact]
+    public void CapabilitySelector_NamedByAnAdjustedPropertyTargetKey_AdmitsNumbers()
+    {
+        var sel = ParseChannelSelector(PropertyBlueprint("AdjustProperty", term: null));
+        sel.RequiredCapabilityKinds.Should().BeEquivalentTo([CapabilityKind.Number]);
+    }
+
     [Theory]
     [InlineData("SetProperty", null)]
     [InlineData("SetProperty", "Int")]

@@ -380,7 +380,7 @@ where they are not (the list ends with it):
    that cannot read the fleet reads its own live report (an instance it does not run is no report).
 2. **Workload state**, folded across the instance's workloads, which leaves a suspended workload out: `Failed` makes it Unhealthy with the redeploy route in the message; `Degraded`, `VersionSkew` and
    `Unknown` Degraded; `PendingConfiguration` and `AdoptionPending` NotConfigured; every workload suspended Degraded.
-   `Deploying` and `Switching` add their name to the message only.
+   `Deploying` and `Switching` leave the status as it is and add their name and the workload's state message to the message.
 3. **The adapter session**: a session the installed manifest owes and that reads absent
    makes it Unhealthy and marks it session-lost, unless a session workload is deploying, switching, waiting for its
    parameters or adoption, suspended or terminating, or no replica reports the instance at all within two minutes

@@ -13,6 +13,10 @@ Reeve, and what the things you know are called here.
 - **Philips Hue, Shelly, Sonoff, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box, LG TVs, Synology.** Each has a plugin of its
   own that talks to the device over your home network. Most of them use the same device library as Home Assistant.
 - **Tasmota and others** that announce themselves over MQTT. Install the **Home Assistant MQTT Discovery** plugin.
+- **Cameras and Frigate.** Add each camera with the **RTSP Camera** plugin. If you run Frigate, the **Frigate
+  detections** plugin brings what it recognises to that camera. [Cameras](cameras.md) shows both.
+- **Midea air conditioners and a UPS on a NUT server.** Install the **Midea Air Conditioner** or the **NUT UPS** plugin.
+  Both talk to the device over your home network.
 - **Matter.** Install the **Matter** plugin, then [add the devices with the Android
   app](phone-app.md#add-a-new-device-from-the-phone).
 

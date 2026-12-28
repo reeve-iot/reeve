@@ -1,26 +1,20 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
-import { CapabilityKind } from '../../contracts/capabilityAvailability'
 import type { DeviceEventOccurredEvent } from '../../contracts/generated/devices'
 import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import { formatTimestamp } from '../../lib/formatDate'
 import { queryKeys } from '../../lib/queryKeys'
+import { DIAL_ROTATED, channelName, signedSteps } from '../devices/dial'
 
 export const NO_PRESSES_LABEL = 'No recent presses'
 
 const TICK_MS = 60_000
 
-export interface LastPress {
-  occurredAtUtc: string
-  buttonIndex: number | null
-}
-
-function buttonName(device: Pick<TypedDeviceSummary, 'availabilityDescriptor'>, index: number): string {
-  const declared = device.availabilityDescriptor?.capabilities.find((capability) => capability.key === 'scenecontroller.channels')
-  const label = declared?.kind === CapabilityKind.Channel ? declared.channels?.find((channel) => channel.number === index)?.label : undefined
-  return label !== undefined && label.trim() !== '' ? label : `Button ${index + 1}`
-}
+export type LastPress = { occurredAtUtc: string; buttonIndex: number | null } & (
+  | { kind: 'press' }
+  | { kind: 'rotation'; steps: number | null }
+)
 
 export function describeLastPress(
   device: Pick<TypedDeviceSummary, 'availabilityDescriptor'>,
@@ -28,8 +22,16 @@ export function describeLastPress(
   now: number,
 ): string {
   if (press === null) return NO_PRESSES_LABEL
-  const subject = press.buttonIndex === null ? 'Pressed' : `${buttonName(device, press.buttonIndex)} pressed`
-  return `${subject} · ${formatTimestamp(press.occurredAtUtc, { now })}`
+  return `${describeSubject(device, press)} · ${formatTimestamp(press.occurredAtUtc, { now })}`
+}
+
+function describeSubject(device: Pick<TypedDeviceSummary, 'availabilityDescriptor'>, press: LastPress): string {
+  if (press.kind === 'rotation') {
+    const dial = press.buttonIndex === null ? 'Dial' : channelName(device, press.buttonIndex, 'Dial')
+    return press.steps === null ? `${dial} rotated` : `${dial} rotated ${signedSteps(press.steps)}`
+  }
+  if (press.buttonIndex === null) return 'Pressed'
+  return `${channelName(device, press.buttonIndex, 'Button')} pressed`
 }
 
 function newer(a: LastPress | null, b: LastPress | null): LastPress | null {
@@ -46,12 +48,18 @@ export function useLastPress(device: TypedDeviceSummary, enabled: boolean): stri
   useEffect(() => {
     if (!enabled) return
     const handler = (event: Event) => {
-      const { occurredAtUtc, payload } = (event as CustomEvent<DeviceEventOccurredEvent>).detail
-      const press = { occurredAtUtc, buttonIndex: payload.buttonIndex ?? null }
+      const { occurredAtUtc, eventType, payload } = (event as CustomEvent<DeviceEventOccurredEvent>).detail
+      const buttonIndex = payload.buttonIndex ?? null
+      const press: LastPress = eventType === DIAL_ROTATED
+        ? { kind: 'rotation', occurredAtUtc, buttonIndex, steps: payload.steps ?? null }
+        : { kind: 'press', occurredAtUtc, buttonIndex }
       setLive((previous) => newer(previous, press))
       setNow(Date.now())
+      const recorded = press.kind === 'rotation'
+        ? { lastRotation: { occurredAtUtc, buttonIndex, steps: press.steps } }
+        : { lastEvent: { occurredAtUtc, buttonIndex } }
       queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-        current?.map((entry) => (entry.id === deviceId ? { ...entry, lastEvent: press } : entry)),
+        current?.map((entry) => (entry.id === deviceId ? { ...entry, ...recorded } : entry)),
       )
     }
     window.addEventListener(`reeve:deviceEvent:${deviceId}`, handler)
@@ -63,7 +71,22 @@ export function useLastPress(device: TypedDeviceSummary, enabled: boolean): stri
   }, [enabled, deviceId, queryClient])
 
   if (!enabled) return undefined
-  const recorded = device.lastEvent
-  const stored = recorded?.occurredAtUtc ? { occurredAtUtc: recorded.occurredAtUtc, buttonIndex: recorded.buttonIndex ?? null } : null
-  return describeLastPress(device, newer(stored, live), now)
+  return describeLastPress(device, newer(newer(storedPress(device), storedRotation(device)), live), now)
+}
+
+function storedPress({ lastEvent }: TypedDeviceSummary): LastPress | null {
+  return lastEvent?.occurredAtUtc
+    ? { kind: 'press', occurredAtUtc: lastEvent.occurredAtUtc, buttonIndex: lastEvent.buttonIndex ?? null }
+    : null
+}
+
+function storedRotation({ lastRotation }: TypedDeviceSummary): LastPress | null {
+  return lastRotation?.occurredAtUtc
+    ? {
+        kind: 'rotation',
+        occurredAtUtc: lastRotation.occurredAtUtc,
+        buttonIndex: lastRotation.buttonIndex ?? null,
+        steps: lastRotation.steps ?? null,
+      }
+    : null
 }

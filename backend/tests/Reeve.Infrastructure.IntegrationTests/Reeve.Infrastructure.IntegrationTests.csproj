@@ -62,6 +62,7 @@
     <Compile Include="..\Shared\FakeReplicaRequests.cs" Link="Shared\FakeReplicaRequests.cs" />
     <Compile Include="..\Shared\DirectRepositorySyncs.cs" Link="Shared\DirectRepositorySyncs.cs" />
     <Compile Include="..\Shared\SiloPorts.cs" Link="Shared\SiloPorts.cs" />
+    <Compile Include="..\Shared\TcpLink.cs" Link="Shared\TcpLink.cs" />
     <Compile Include="..\Shared\ClusterComposition.cs" Link="Shared\ClusterComposition.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
     <Compile Include="..\Shared\OidcConfigFromStore.cs" Link="Shared\OidcConfigFromStore.cs" />

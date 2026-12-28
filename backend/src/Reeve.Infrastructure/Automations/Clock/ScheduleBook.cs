@@ -3,6 +3,10 @@ namespace Reeve.Infrastructure.Automations.Clock;
 internal sealed record SchedulePage(DateTimeOffset? Due, DateTimeOffset? Missed, DateTimeOffset? Next)
 {
     public static SchedulePage Empty { get; } = new(null, null, null);
+
+    public static SchedulePage WaitingForLocation { get; } = Empty with { WaitsForLocation = true };
+
+    public bool WaitsForLocation { get; private init; }
 }
 
 internal static class ScheduleBook
@@ -17,6 +21,11 @@ internal static class ScheduleBook
 
     public static SchedulePage Open(ClockSchedule schedule, DateTimeOffset startPoint, DateTimeOffset now, HomeClock home)
     {
+        if (schedule.WaitsForLocation(home))
+        {
+            return SchedulePage.WaitingForLocation;
+        }
+
         var next = schedule.NextAfter(now, home);
         if (startPoint >= now)
         {

@@ -327,6 +327,7 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "scenecontroller.batteryLevel": "powerSource.batPercentRemaining",
     "scenecontroller.batteryLow": "powerSource.batChargeLevel",
     "scenecontroller.channels": "STRUCTURAL_ONLY",
+    "scenecontroller.lastUsedDial": "NOT_EXPORTED",
   },
   Chime: {
     "chime.command": "COMMAND_ONLY",

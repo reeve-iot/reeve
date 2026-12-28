@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
+using Reeve.Application.Devices.ModelChanges;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
@@ -32,6 +33,7 @@ public interface IPluginInstanceOutage
 
 public sealed partial class PluginInstanceOutage(
     ReeveDbContext dbContext,
+    IDeviceModelGate modelGate,
     ISystemClock clock,
     ILogicalDeviceRealtimeNotifier notifier,
     IDeviceRealtimeNotifier availabilityNotifier,
@@ -90,17 +92,18 @@ public sealed partial class PluginInstanceOutage(
         List<Guid> changedSourceIds;
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            var candidates = await dbContext.DeviceSources.Where(affected).Where(notSeenSince).Where(seenInSession).Where(listed)
-                .Select(s => new { s.Id, LogicalDeviceId = EF.Property<Guid?>(s, "LogicalDeviceId") })
-                .ToListAsync(cancellationToken);
-            var sourceIds = candidates.Select(c => c.Id).ToList();
-            deviceIds = candidates.Where(c => c.LogicalDeviceId != null).Select(c => c.LogicalDeviceId!.Value).Distinct().ToList();
+            var candidates = dbContext.DeviceSources.Where(affected).Where(notSeenSince).Where(seenInSession).Where(listed)
+                .Where(s => !requireDisabled || dbContext.PluginInstances.Any(i => i.Id == instanceId && !i.IsEnabled));
+            var sourceIds = await candidates.Select(s => s.Id).ToListAsync(cancellationToken);
             if (sourceIds.Count == 0)
                 return [];
+            await modelGate.LockForModelChangeAsync(sourceIds, [], cancellationToken);
+            deviceIds = await dbContext.DeviceSources
+                .Where(s => sourceIds.Contains(s.Id) && EF.Property<Guid?>(s, "LogicalDeviceId") != null)
+                .Select(s => EF.Property<Guid>(s, "LogicalDeviceId")).Distinct().ToListAsync(cancellationToken);
 
-            var updated = await dbContext.DeviceSources.Where(affected).Where(notSeenSince).Where(seenInSession).Where(listed)
+            var updated = await candidates
                 .Where(s => sourceIds.Contains(s.Id))
-                .Where(s => !requireDisabled || dbContext.PluginInstances.Any(i => i.Id == instanceId && !i.IsEnabled))
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(p => p.Health, health)
                     .SetProperty(p => p.OfflineByHost, record), cancellationToken);

@@ -3718,7 +3718,7 @@ describe('a reading that is not the device\'s main quantity is named', () => {
 })
 
 describe('a button or scene tile says its last press', () => {
-  function remote(lastEvent?: Record<string, unknown>): TypedDeviceSummary {
+  function remote(lastEvent?: Record<string, unknown>, lastRotation?: Record<string, unknown>): TypedDeviceSummary {
     return buildDevice({
       deviceType: 'SceneController',
       availabilityDescriptor: {
@@ -3727,6 +3727,7 @@ describe('a button or scene tile says its last press', () => {
       },
       canonicalState: {},
       lastEvent,
+      lastRotation,
     })
   }
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
@@ -3770,6 +3771,46 @@ describe('a button or scene tile says its last press', () => {
       )
     })
     await waitFor(() => expect(line()).toBe('Movie pressed · just now'))
+  })
+
+  it('says which way and how far a dial turned from the stored rotation', () => {
+    renderTile(remote(undefined, { occurredAtUtc: minutesAgo(5), buttonIndex: 0, steps: -2 }))
+    expect(line()).toBe('Movie rotated -2 · 5 min ago')
+  })
+
+  it.each([
+    [2, 5, 'Movie pressed · 2 min ago'],
+    [5, 2, 'Movie rotated +1 · 2 min ago'],
+  ])('shows whichever of the press and the rotation is newer', (pressed, turned, expected) => {
+    renderTile(remote(
+      { occurredAtUtc: minutesAgo(pressed), buttonIndex: 0 },
+      { occurredAtUtc: minutesAgo(turned), buttonIndex: 0, steps: 1 },
+    ))
+    expect(line()).toBe(expected)
+  })
+
+  it('takes the type and steps of a rotation that arrives while the tile is on screen', async () => {
+    renderTile(remote())
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
+          detail: { deviceId: DEVICE_ID, eventType: 'dial.rotated', payload: { buttonIndex: 3, steps: 3 }, occurredAtUtc: new Date().toISOString() },
+        }),
+      )
+    })
+    await waitFor(() => expect(line()).toBe('Dial 4 rotated +3 · just now'))
+  })
+
+  it('does not take a dial rotation for a press', () => {
+    renderTile(remote({ occurredAtUtc: minutesAgo(5), buttonIndex: 0 }))
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(`reeve:deviceEvent:${DEVICE_ID}`, {
+          detail: { deviceId: DEVICE_ID, eventType: 'dial.rotated', payload: { buttonIndex: 0, steps: 1 }, occurredAtUtc: new Date().toISOString() },
+        }),
+      )
+    })
+    expect(line()).toBe('Movie rotated +1 · just now')
   })
 })
 

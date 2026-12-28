@@ -18,6 +18,8 @@ using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Xunit;
@@ -300,6 +302,21 @@ public sealed class PluginDataFrameRouterTests
         logger.Entries.Should().NotContain(e => e.Level == LogLevel.Error);
         logger.Entries.Where(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Trace)
             .Should().HaveCount(1, "the mute holds for the Warning as it does for the Error");
+    }
+
+    [Fact]
+    public async Task A_dispatch_failure_caused_by_the_plugin_instance_not_running_is_logged_at_Warning()
+    {
+        var notRunning = new PoolFailures().Map(new PoolCallException(PluginCallCodes.InstanceUnknown, "The instance is not running."), "pool");
+        var throwing = Substitute.For<IAdapterTelemetryIngestor>();
+        throwing.When(i => i.IngestDeviceStateAsync(Arg.Any<DeviceStateMessage>(), Arg.Any<CancellationToken>()))
+            .Do(_ => throw notRunning);
+        var (sink, _, _, _, logger, _) = Build(ingestor: throwing);
+
+        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+
+        logger.Entries.Should().ContainSingle(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Warning);
+        logger.Entries.Should().NotContain(e => e.Level == LogLevel.Error);
     }
 
     [Fact]

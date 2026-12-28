@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Compilation;
@@ -107,6 +108,19 @@ public sealed class ReeveWorkflowNodeValidatorTests : IDisposable
 
         (await Validate(WorkflowValidationPhase.Publish,
             Node("set", "SetProperty", ("Target", TargetJson(lamp, "light.brightness"), "Property<Number>")))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_adjusted_property_must_hold_a_number()
+    {
+        var lamp = _devices.Add(DeviceType.Light);
+        var target = new AdjustPropertyBlockFactory().Inputs.Single(port => port.Name == "Target").Type.ToString();
+
+        var findings = await Validate(WorkflowValidationPhase.Publish,
+            Node("up", "AdjustProperty", ("Target", TargetJson(lamp, "light.brightness"), target)),
+            Node("wrong", "AdjustProperty", ("Target", TargetJson(lamp, "light.isOn"), target)));
+
+        findings.Select(f => (f.NodeId, f.Port, f.Code)).Should().Equal(("wrong", "Target", "property.type-mismatch"));
     }
 
     [Fact]

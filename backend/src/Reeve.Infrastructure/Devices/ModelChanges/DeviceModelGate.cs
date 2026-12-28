@@ -50,8 +50,7 @@ public sealed class DeviceModelGate(
             : await db.LogicalDevices.AsNoTracking()
                 .Where(device => device.Sources.Any(item => sources.Contains(item.Id)))
                 .Select(device => device.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var deviceId in owners.Concat(deviceIds).Distinct().Order())
-            await LockDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        await LockDevicesAndTheirSourceRowsAsync(owners.Concat(deviceIds), cancellationToken).ConfigureAwait(false);
     }
 
     public async Task RecordSourceRemovedInTransactionAsync(Guid deviceId, Guid sourceId, CancellationToken cancellationToken)
@@ -169,9 +168,18 @@ public sealed class DeviceModelGate(
     private async Task LockDevicesAsync(Guid deviceId, Guid? candidateId, IReadOnlyList<CollapseResolvedSource> replaced,
         CancellationToken cancellationToken)
     {
-        foreach (var id in new[] { deviceId }.Concat(candidateId is { } candidate ? [candidate] : [])
-                     .Concat(replaced.Select(item => item.Source.DeviceId)).Distinct().Order())
+        await LockDevicesAndTheirSourceRowsAsync(new[] { deviceId }.Concat(candidateId is { } candidate ? [candidate] : [])
+            .Concat(replaced.Select(item => item.Source.DeviceId)), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task LockDevicesAndTheirSourceRowsAsync(IEnumerable<Guid> deviceIds, CancellationToken cancellationToken)
+    {
+        var devices = deviceIds.Distinct().Order().ToArray();
+        foreach (var id in devices)
             await LockDeviceAsync(id, cancellationToken).ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync(
+            $"""SELECT 1 FROM core.device_sources WHERE "LogicalDeviceId" = ANY({devices}) ORDER BY "Id" FOR NO KEY UPDATE""",
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> IsBridgedAsync(ModelChangePathResult path, GateSnapshot snapshot, CancellationToken cancellationToken) =>
@@ -391,8 +399,8 @@ public sealed class DeviceModelGate(
             .Where(device => device.Sources.Any(item => item.Id == sourceId))
             .Select(device => (Guid?)device.Id).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (ownerId is not { } owner) return null;
-        foreach (var id in replaced.Select(item => item.Source.DeviceId).Append(owner).Distinct().Order())
-            await LockDeviceAsync(id, cancellationToken).ConfigureAwait(false);
+        await LockDevicesAndTheirSourceRowsAsync(replaced.Select(item => item.Source.DeviceId).Append(owner), cancellationToken)
+            .ConfigureAwait(false);
         var rawJson = await db.DeviceCurrentStates.AsNoTracking().Where(state => state.DeviceSourceId == sourceId)
             .Select(state => state.CapabilityDescriptorJson).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (DeviceProjection.DeserializeAvailabilityDescriptor(rawJson) is not { } descriptor) return null;

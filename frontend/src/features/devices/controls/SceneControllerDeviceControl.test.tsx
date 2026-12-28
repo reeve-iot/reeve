@@ -118,6 +118,7 @@ describe('sceneControllerDeviceSchema', () => {
 
 let storedEvents: Record<string, unknown>[] = []
 let requestedEventsUrl: URL | null = null
+let requestedRotations: (string | null)[] = []
 
 function storedPress(buttonIndex: number | null, eventType: string, occurredAtUtc: string, id: string) {
   return { id, deviceId: '22222222-2222-4222-8222-222222222222', eventType, buttonIndex, occurredAtUtc }
@@ -127,10 +128,14 @@ describe('SceneControllerDeviceControl', () => {
   beforeEach(() => {
     storedEvents = []
     requestedEventsUrl = null
+    requestedRotations = []
     server.use(
       http.get('/api/events', ({ request }) => {
         requestedEventsUrl = new URL(request.url)
-        return HttpResponse.json(storedEvents)
+        const rotations = requestedEventsUrl.searchParams.get('rotations')
+        requestedRotations.push(rotations)
+        return HttpResponse.json(storedEvents.filter((row) =>
+          rotations === null || (row.eventType === 'dial.rotated') === (rotations === 'latestPerButton')))
       }),
     )
   })
@@ -192,6 +197,82 @@ describe('SceneControllerDeviceControl', () => {
     })
   })
 
+  describe('dial', () => {
+    const rotate = (steps: number) =>
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent(`reeve:deviceEvent:${mockDevice.id}`, {
+            detail: {
+              deviceId: mockDevice.id,
+              eventType: 'dial.rotated',
+              payload: { buttonIndex: 2, steps },
+              occurredAtUtc: new Date().toISOString(),
+            },
+          }),
+        )
+      })
+
+    it('says how far the dial turned under its own channel', () => {
+      render(<SceneControllerDeviceControl device={sceneDevice([channelsCap([{ index: 2, label: 'Dial 1' }])])} />)
+
+      rotate(3)
+
+      expect(screen.getByText('Dial 1')).toBeInTheDocument()
+      expect(screen.getByText('Rotated +3')).toBeInTheDocument()
+    })
+
+    it('names the dial by its channel label where no row carries it', () => {
+      render(<SceneControllerDeviceControl compact device={sceneDevice([channelsCap([{ index: 2, label: 'Dial 1' }])])} />)
+
+      rotate(-2)
+
+      expect(screen.getByText('Dial 1 · Rotated -2')).toBeInTheDocument()
+    })
+
+    it('shows the last rotation of the device', () => {
+      render(
+        <SceneControllerDeviceControl
+          compact
+          device={{
+            ...sceneDevice([channelsCap([{ index: 2, label: 'Dial 1' }])]),
+            lastRotation: { occurredAtUtc: '2026-07-20T18:00:00Z', buttonIndex: 2, steps: 4 },
+          }}
+        />,
+      )
+
+      expect(screen.getByText('Dial 1 · Rotated +4')).toBeInTheDocument()
+    })
+
+    it('reads presses and each button\'s newest rotation apart and shows both', async () => {
+      storedEvents = [
+        storedPress(0, 'button.hold', '2026-07-20T16:00:00Z', '33333333-3333-4333-8333-333333333331'),
+        { ...storedPress(2, 'dial.rotated', '2026-07-20T18:00:00Z', '33333333-3333-4333-8333-333333333332'), steps: -1 },
+      ]
+      render(
+        <SceneControllerDeviceControl
+          device={sceneDevice([channelsCap([{ index: 0, label: 'Top' }, { index: 2, label: 'Dial 1' }])])}
+        />,
+      )
+
+      expect(await screen.findByText('Hold')).toBeInTheDocument()
+      expect(await screen.findByText('Rotated -1')).toBeInTheDocument()
+      expect([...requestedRotations].sort()).toEqual(['exclude', 'latestPerButton'])
+    })
+
+    it('shows the dial last used when the remote reports it', () => {
+      render(
+        <SceneControllerDeviceControl
+          device={sceneDevice(
+            [{ key: 'scenecontroller.lastUsedDial', kind: CapabilityKind.Number, controllable: false, label: 'Last used dial' }],
+            { 'scenecontroller.lastUsedDial': { kind: CapabilityKind.Number, number: 2 } },
+          )}
+        />,
+      )
+
+      expect(screen.getByText('Last used dial: 2')).toBeInTheDocument()
+    })
+  })
+
   describe('per-button tiles (scenecontroller.channels)', () => {
     it('renders channelLabels declarations without channels', () => {
       render(<SceneControllerDeviceControl device={sceneDevice([{
@@ -234,6 +315,18 @@ describe('SceneControllerDeviceControl', () => {
       expect(screen.queryByText('Single click')).toBeNull()
       expect(screen.queryByText('No recent events')).toBeNull()
       expect(requestedEventsUrl?.searchParams.get('deviceId')).toBe(mockDevice.id)
+    })
+
+    it('does not call a dial rotation a press', async () => {
+      storedEvents = [storedPress(0, 'dial.rotated', '2026-07-20T16:00:00Z', '33333333-3333-4333-8333-333333333331')]
+      render(
+        <SceneControllerDeviceControl
+          showExtraInfo={false}
+          device={sceneDevice([channelsCap([{ index: 0, label: 'Top' }])])}
+        />,
+      )
+
+      expect(await screen.findByText('Dial rotated')).toBeInTheDocument()
     })
 
     it('lets a live press replace the stored one for its button', async () => {
