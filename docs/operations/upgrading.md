@@ -706,6 +706,8 @@ Deployment-managed sections (`Managed:*`, see [managed configuration](managed-co
 
 A release without a migration may replace the replicas one after another. Two builds then run side by side until the last old one is gone. A single replica has nothing to roll beside and restarts. The full stop works for these releases too, and is the simpler choice when a short downtime does not matter.
 
+When the new release provides a newer Reeve SDK, wait with every plugin version that needs it until all replicas and [pools](#the-pools-during-a-roll) run the new build, and turn off the automatic update of plugins for that time. A replica of the previous build refuses such a version (`sdk_too_old`), and while it manages a pool, the instances of that plugin in the pool stop. The changelog names the SDK a release provides.
+
 In this page `<fullname>` is the release name, or `<release>-reeve` when the release name does not contain `reeve`.
 
 ### Helm
@@ -744,8 +746,8 @@ Pin the next release only once every backend pod runs the previous one and is re
 A stack with one backend moves to the release you check out. Run this in `deploy/`:
 
 ```bash
-git fetch --depth 1 origin tag v1.7.3
-git checkout v1.7.3
+git fetch --depth 1 origin tag v1.7.4
+git checkout v1.7.4
 docker compose pull
 docker compose up -d --wait
 ```

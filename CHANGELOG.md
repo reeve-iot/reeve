@@ -7,6 +7,8 @@ checked against.
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-28
+
 Added:
 
 - **A plugin is told before its instance is deleted.** It can then release what it set up outside Reeve, such as a
@@ -16,6 +18,14 @@ Added:
 Changed:
 
 - **Reeve SDK 1.17.2.** The host provides SDK 1.17.2, so a plugin whose manifest requires it installs.
+
+Upgrading from 1.7.3:
+
+- **No full stop.** This release has no database migration, so the replicas may be replaced
+  [one at a time](docs/operations/upgrading.md#upgrading-one-replica-at-a-time). Until every replica and every plugin pool
+  runs this release, install no plugin version that needs SDK 1.17.2, turn off the automatic update of plugins, and delete
+  no plugin instance: a replica of 1.7.3 refuses such a version, which stops its instances, and does not tell the plugin
+  of a delete.
 
 ## [1.7.3] - 2026-12-28
 
