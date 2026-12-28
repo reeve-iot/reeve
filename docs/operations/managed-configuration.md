@@ -16,7 +16,7 @@ This page covers how it works and the settings of every managed feature. Workloa
 | `Managed:Directory` | unset | Directory of `*.json` files. Files load in name order and a later file wins on the same key. Comments and trailing commas are allowed |
 
 - The files rank above the command-line arguments and below the resolved-secret source and `appsettings.override.json`.
-- The directory is polled once a second, so an edit applies without a restart (unless a section below says otherwise).
+- The directory is read again every 30 seconds, so an edit applies without a restart (unless a section below says otherwise). Kubernetes itself can take a minute or more to bring a changed ConfigMap into the pod.
 - A directory that is set but missing or unreadable, or a file that is not a JSON object, stops the start and names the path.
 - Every replica reads its own copy of the directory.
 
