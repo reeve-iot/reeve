@@ -449,10 +449,12 @@ export function PoolApplicationSection({
   pool,
   application,
   applicationsLoaded,
+  canManage,
 }: {
   pool: PluginPoolResponse
   application: Application | null
   applicationsLoaded: boolean
+  canManage: boolean
 }) {
   const invalidate = useInvalidatePools()
   const [showSettings, setShowSettings] = useState(false)
@@ -502,21 +504,25 @@ export function PoolApplicationSection({
         <Typography variant="body2" color="textSecondary">
           {application.version ? `Version ${application.version}` : 'Reeve has no record of the version it runs.'}
         </Typography>
-        <PoolStartStopButton
-          poolName={pool.name}
-          running={application.enabled}
-          busy={enabledMutation.isPending || updating}
-          onClick={() => (application.enabled ? setConfirmingStop(true) : enabledMutation.mutate(application))}
-        />
-        {workload ? (
-          <Button
-            size="small"
-            onClick={() => setShowSettings((shown) => !shown)}
-            aria-expanded={showSettings}
-            aria-label={`Settings of ${pool.name}`}
-          >
-            {showSettings ? 'Hide settings' : 'Settings'}
-          </Button>
+        {canManage ? (
+          <>
+            <PoolStartStopButton
+              poolName={pool.name}
+              running={application.enabled}
+              busy={enabledMutation.isPending || updating}
+              onClick={() => (application.enabled ? setConfirmingStop(true) : enabledMutation.mutate(application))}
+            />
+            {workload ? (
+              <Button
+                size="small"
+                onClick={() => setShowSettings((shown) => !shown)}
+                aria-expanded={showSettings}
+                aria-label={`Settings of ${pool.name}`}
+              >
+                {showSettings ? 'Hide settings' : 'Settings'}
+              </Button>
+            ) : null}
+          </>
         ) : null}
       </Stack>
       <ConfirmDialog

@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { useAuthStore } from '../auth/authStore'
+import { useCanViewIntegrations } from '../auth/authStore'
 
 export function usePluginInstances() {
-  const canRead = useAuthStore((state) => state.user?.permissions.includes('integrations.manage') ?? false)
+  const canRead = useCanViewIntegrations()
   const { data } = useQuery({
     queryKey: queryKeys.pluginInstances,
     queryFn: ({ signal }) => apiClient.plugins.getInstances(signal),

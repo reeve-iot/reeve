@@ -14,7 +14,7 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { hasPermission, useCanManageIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
@@ -53,6 +53,7 @@ export function SingletonApplicationDeploymentCard({ app }: { app: SingletonAppl
   const { type, application, isLoading, error } = useSingletonApplication(app.typeId)
   useApplicationsRealtimeSync()
   const operationsOn = useIsCapabilityOn('workloadOperations')
+  const canManage = useCanManageIntegrations()
   const subject = app.labels.subject
 
   return (
@@ -69,14 +70,22 @@ export function SingletonApplicationDeploymentCard({ app }: { app: SingletonAppl
             {errorMessage(error, `The ${subject} deployment could not be read.`)}
           </Alert>
         ) : application ? (
-          <Deployed app={app} application={application} type={type} />
+          <Deployed app={app} application={application} type={type} canManage={canManage} />
         ) : type ? (
-          <Deploy app={app} type={type} />
+          canManage ? <Deploy app={app} type={type} /> : <NotDeployed app={app} />
         ) : (
           <Alert severity="warning">This build of Reeve cannot deploy the {app.title}.</Alert>
         )}
       </CardContent>
     </Card>
+  )
+}
+
+function NotDeployed({ app }: { app: SingletonApplication }) {
+  return (
+    <Typography variant="h6" sx={{ fontWeight: 600 }}>
+      The {app.labels.subject} is not deployed
+    </Typography>
   )
 }
 
@@ -240,10 +249,12 @@ function Deployed({
   app,
   application,
   type,
+  canManage,
 }: {
   app: SingletonApplication
   application: Application
   type: ApplicationType | null
+  canManage: boolean
 }) {
   const invalidate = useInvalidateApplications(app.statusKey)
   const { subject, testId } = app.labels
@@ -293,78 +304,82 @@ function Deployed({
         </Stack>
       </Stack>
 
-      <Stack direction="row" spacing={1}>
-        <Button
-          variant="outlined"
-          onClick={() => enabledMutation.mutate()}
-          disabled={!operationsOn || enabledMutation.isPending || updating}
-          title={switchedOffTitle}
-          data-testid={`${testId}-toggle`}
-        >
-          {application.enabled ? `Stop the ${subject}` : `Start the ${subject}`}
-        </Button>
-        <Button
-          color="error"
-          disabled={!operationsOn || updating}
-          title={switchedOffTitle}
-          onClick={() => {
-            setPurgeData(false)
-            setConfirmRemove(true)
-          }}
-          data-testid={`${testId}-remove`}
-        >
-          Remove the {subject}
-        </Button>
-      </Stack>
-      {enabledMutation.error ? (
-        <Alert severity="error" role="alert">
-          {errorMessage(enabledMutation.error, `The ${subject} could not be started or stopped.`)}
-        </Alert>
-      ) : null}
+      {canManage ? (
+        <>
+          <Stack direction="row" spacing={1}>
+            <Button
+              variant="outlined"
+              onClick={() => enabledMutation.mutate()}
+              disabled={!operationsOn || enabledMutation.isPending || updating}
+              title={switchedOffTitle}
+              data-testid={`${testId}-toggle`}
+            >
+              {application.enabled ? `Stop the ${subject}` : `Start the ${subject}`}
+            </Button>
+            <Button
+              color="error"
+              disabled={!operationsOn || updating}
+              title={switchedOffTitle}
+              onClick={() => {
+                setPurgeData(false)
+                setConfirmRemove(true)
+              }}
+              data-testid={`${testId}-remove`}
+            >
+              Remove the {subject}
+            </Button>
+          </Stack>
+          {enabledMutation.error ? (
+            <Alert severity="error" role="alert">
+              {errorMessage(enabledMutation.error, `The ${subject} could not be started or stopped.`)}
+            </Alert>
+          ) : null}
 
-      <ApplicationUpdate
-        application={application}
-        type={type}
-        workloadId={app.workloadId}
-        labels={app.labels}
-        onChanged={invalidate}
-      />
-
-      {application.workloads.map((workload) => (
-        <Box key={workload.workloadInstanceId}>
-          <Divider sx={{ mb: 2 }} />
-          <ApplicationWorkloadSettings
-            workload={workload}
-            manifestJson={manifestJson}
+          <ApplicationUpdate
+            application={application}
+            type={type}
+            workloadId={app.workloadId}
             labels={app.labels}
             onChanged={invalidate}
           />
-        </Box>
-      ))}
 
-      <ConfirmDialog
-        open={confirmRemove}
-        title={`Remove the ${app.title}?`}
-        message={app.removeMessage}
-        confirmLabel="Remove"
-        onConfirm={() => removeMutation.mutate()}
-        onCancel={() => {
-          removeMutation.reset()
-          setPurgeData(false)
-          setConfirmRemove(false)
-        }}
-        busy={removeMutation.isPending}
-      >
-        <FormControlLabel
-          control={<Checkbox checked={purgeData} onChange={(event) => setPurgeData(event.target.checked)} />}
-          label={app.purgeLabel}
-        />
-        {removeMutation.error ? (
-          <Alert severity="error" role="alert">
-            {errorMessage(removeMutation.error, `The ${subject} could not be removed.`)}
-          </Alert>
-        ) : null}
-      </ConfirmDialog>
+          {application.workloads.map((workload) => (
+            <Box key={workload.workloadInstanceId}>
+              <Divider sx={{ mb: 2 }} />
+              <ApplicationWorkloadSettings
+                workload={workload}
+                manifestJson={manifestJson}
+                labels={app.labels}
+                onChanged={invalidate}
+              />
+            </Box>
+          ))}
+
+          <ConfirmDialog
+            open={confirmRemove}
+            title={`Remove the ${app.title}?`}
+            message={app.removeMessage}
+            confirmLabel="Remove"
+            onConfirm={() => removeMutation.mutate()}
+            onCancel={() => {
+              removeMutation.reset()
+              setPurgeData(false)
+              setConfirmRemove(false)
+            }}
+            busy={removeMutation.isPending}
+          >
+            <FormControlLabel
+              control={<Checkbox checked={purgeData} onChange={(event) => setPurgeData(event.target.checked)} />}
+              label={app.purgeLabel}
+            />
+            {removeMutation.error ? (
+              <Alert severity="error" role="alert">
+                {errorMessage(removeMutation.error, `The ${subject} could not be removed.`)}
+              </Alert>
+            ) : null}
+          </ConfirmDialog>
+        </>
+      ) : null}
     </Stack>
   )
 }

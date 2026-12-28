@@ -11,9 +11,11 @@ import { queryKeys } from '../../../../lib/queryKeys'
 import { PluginDiagnosticsRenderer } from '../diagnostics/PluginDiagnosticsView'
 import { InstanceActionButtons } from '../../InstanceActionButtons'
 import { PageHeader } from '../../../../components/PageHeader'
+import { usePermissions } from '../../../auth/authStore'
 
 export function PluginViewPage() {
   const { instanceId, viewId } = useParams<{ instanceId: string; viewId: string }>()
+  const canManage = usePermissions().includes('integrations.manage')
 
   const viewQuery = useQuery({
     queryKey: instanceId && viewId ? queryKeys.pluginView(instanceId, viewId) : ['plugin-view', 'missing'],
@@ -75,7 +77,7 @@ export function PluginViewPage() {
           </Typography>
         )}
 
-        {instance ? <InstanceActionButtons instance={instance} /> : null}
+        {instance && canManage ? <InstanceActionButtons instance={instance} /> : null}
       </Stack>
     </Box>
   )

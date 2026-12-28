@@ -16,7 +16,7 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
-import { useIsCapabilityOn } from '../../auth/authStore'
+import { useCanManageIntegrations, useIsCapabilityOn } from '../../auth/authStore'
 import { getHealthTone } from '../../ui/statusTone'
 import { formatIntegrationHealth } from '../integrations/helpers'
 import type { MatterBridgeStatusResponse } from '../../../contracts/generated/plugins'
@@ -55,6 +55,8 @@ function parseIntOrNull(value: string): number | null {
 export function MatterBridgeOverviewPage() {
   const queryClient = useQueryClient()
   const pairingOn = useIsCapabilityOn('matterPairing')
+  const canManage = useCanManageIntegrations()
+  const writable = pairingOn && canManage
   const statusQuery = useQuery({
     queryKey: queryKeys.matterBridge.status,
     queryFn: ({ signal }) => apiClient.matterBridge.getStatus(signal),
@@ -63,7 +65,7 @@ export function MatterBridgeOverviewPage() {
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
   const config: ConfigDraft | null =
     draft ?? (statusQuery.data ? draftFromStatus(statusQuery.data) : null)
-  const fieldsLocked = !pairingOn || !config?.enabled
+  const fieldsLocked = !writable || !config?.enabled
 
   function update(updater: (current: ConfigDraft) => ConfigDraft) {
     saveMutation.reset()
@@ -253,7 +255,7 @@ export function MatterBridgeOverviewPage() {
                   control={
                     <Checkbox
                       checked={config.enabled}
-                      disabled={!pairingOn}
+                      disabled={!writable}
                       onChange={(event) => update((current) => ({ ...current, enabled: event.target.checked }))}
                     />
                   }
@@ -339,16 +341,18 @@ export function MatterBridgeOverviewPage() {
                 )}
                 {saveMutation.isSuccess && <Alert severity="success">Bridge settings saved.</Alert>}
 
-                <Stack direction="row" spacing={1}>
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    disabled={!pairingOn || saveMutation.isPending}
-                    title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                  >
-                    {saveMutation.isPending ? 'Saving…' : 'Save bridge settings'}
-                  </Button>
-                </Stack>
+                {canManage ? (
+                  <Stack direction="row" spacing={1}>
+                    <Button
+                      type="submit"
+                      variant="contained"
+                      disabled={!pairingOn || saveMutation.isPending}
+                      title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+                    >
+                      {saveMutation.isPending ? 'Saving…' : 'Save bridge settings'}
+                    </Button>
+                  </Stack>
+                ) : null}
               </Stack>
             </Box>
           )}

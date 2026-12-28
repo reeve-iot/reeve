@@ -24,7 +24,7 @@ import { queryKeys } from '../../lib/queryKeys'
 import { PageHeader } from '../../components/PageHeader'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import type { PluginPoolResponse, PluginPoolTypeResponse } from '../../contracts/generated/plugins'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
 import { DeployPoolDialog, PoolApplicationSection, PoolsUpdateSection } from './PluginPoolDeployment'
@@ -141,7 +141,7 @@ function PoolTypes({
   noTargetTitle: string
   writeTitle: string | undefined
   actionLabel: 'Move' | 'Assign'
-  onAct: (type: PluginPoolTypeResponse) => void
+  onAct: ((type: PluginPoolTypeResponse) => void) | null
 }) {
   if (types.length === 0) return null
   return (
@@ -160,16 +160,18 @@ function PoolTypes({
                   <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>Runs on {type.python}</Typography>
                 )}
               </Box>
-              <Button
-                size="small"
-                variant="outlined"
-                disabled={!canChange || !hasTarget}
-                title={writeTitle ?? (hasTarget ? undefined : noTargetTitle)}
-                aria-label={`${actionLabel} ${typeName}`}
-                onClick={() => onAct(type)}
-              >
-                {actionLabel}
-              </Button>
+              {onAct ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!canChange || !hasTarget}
+                  title={writeTitle ?? (hasTarget ? undefined : noTargetTitle)}
+                  aria-label={`${actionLabel} ${typeName}`}
+                  onClick={() => onAct(type)}
+                >
+                  {actionLabel}
+                </Button>
+              ) : null}
             </Stack>
             {type.pythonRefusal && <Alert severity="warning" sx={{ mt: 1 }}>{type.pythonRefusal}</Alert>}
             <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', m: 0, mt: 0.5, p: 0, pl: 2 }}>
@@ -218,6 +220,7 @@ function PoolActionButtons({ actions }: { actions: PoolActionSet }) {
 export function PluginPoolsPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
+  const canView = useCanViewIntegrations()
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const canChange = pluginInstallOn
   const queryClient = useQueryClient()
@@ -228,18 +231,18 @@ export function PluginPoolsPage() {
   const poolsQuery = useQuery({
     queryKey: queryKeys.pluginPools,
     queryFn: ({ signal }) => apiClient.pluginPools.list(signal),
-    enabled: canManage,
+    enabled: canView,
     refetchInterval: 10_000,
   })
 
   const unplacedQuery = useQuery({
     queryKey: queryKeys.pluginPoolsUnplaced,
     queryFn: ({ signal }) => apiClient.pluginPools.listUnplaced(signal),
-    enabled: canManage,
+    enabled: canView,
     refetchInterval: 10_000,
   })
 
-  const poolApplications = usePluginPoolApplications(canManage)
+  const poolApplications = usePluginPoolApplications(canView)
 
   const markStale = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools, refetchType: 'none' })
@@ -255,14 +258,14 @@ export function PluginPoolsPage() {
     setDeployOpen(false)
   }
 
-  if (!canManage) {
+  if (!canView) {
     return (
       <Box sx={{ p: 3 }}>
         <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
         <Alert severity="warning" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Plugin pool management is restricted</Typography>
           <Typography variant="body2" color="textSecondary">
-            The current role does not include integrations.manage permission.
+            The current role includes neither the integrations.view nor the integrations.manage permission.
           </Typography>
         </Alert>
       </Box>
@@ -282,7 +285,7 @@ export function PluginPoolsPage() {
       <PageHeader
         title="Pools"
         subtitle="Plugin hosts that Reeve deploys and that run plugin types."
-        primaryAction={
+        primaryAction={canManage ? (
           <Button
             variant="contained"
             size="small"
@@ -293,7 +296,7 @@ export function PluginPoolsPage() {
           >
             Deploy pool
           </Button>
-        }
+        ) : undefined}
       />
 
       {!pluginInstallOn && <CapabilitySwitchedOffNotice sx={{ my: 2 }} />}
@@ -304,7 +307,7 @@ export function PluginPoolsPage() {
         <Alert severity="info" sx={{ my: 2 }} data-testid="pools-no-default-notice">{NO_DEFAULT_TEXT}</Alert>
       )}
 
-      <PoolsUpdateSection applications={poolApplications.applications} />
+      {canManage ? <PoolsUpdateSection applications={poolApplications.applications} /> : null}
 
       {poolsQuery.isLoading && (
         <Box sx={{ display: 'flex', justifyContent: 'center' }}><CircularProgress /></Box>
@@ -337,7 +340,7 @@ export function PluginPoolsPage() {
             noTargetTitle={NO_POOL_TITLE}
             writeTitle={writeTitle}
             actionLabel="Assign"
-            onAct={(type) => setMoving({ type, pool: null })}
+            onAct={canManage ? (type) => setMoving({ type, pool: null }) : null}
           />
         </Paper>
       )}
@@ -364,13 +367,14 @@ export function PluginPoolsPage() {
                 <PoolState pool={pool} />
                 <PoolReplicas pool={pool} />
               </Box>
-              <PoolActionButtons actions={poolActions.actionsOf(pool)} />
+              {canManage ? <PoolActionButtons actions={poolActions.actionsOf(pool)} /> : null}
             </Stack>
             {poolActions.spreadResultOf(pool.id)}
             <PoolApplicationSection
               pool={pool}
               application={poolApplications.applications.find((candidate) => candidate.id === pool.applicationId) ?? null}
               applicationsLoaded={poolApplications.loaded}
+              canManage={canManage}
             />
             <PoolTypes
               poolId={pool.id}
@@ -380,7 +384,7 @@ export function PluginPoolsPage() {
               noTargetTitle={NO_OTHER_POOL_TITLE}
               writeTitle={writeTitle}
               actionLabel="Move"
-              onAct={(type) => setMoving({ type, pool })}
+              onAct={canManage ? (type) => setMoving({ type, pool }) : null}
             />
           </Paper>
         ))}
@@ -401,12 +405,14 @@ export function PluginPoolsPage() {
         />
       )}
 
-      <DeployPoolDialog
-        open={deployOpen}
-        type={poolApplications.type}
-        onClose={() => setDeployOpen(false)}
-        onDeployed={handleDeployed}
-      />
+      {canManage ? (
+        <DeployPoolDialog
+          open={deployOpen}
+          type={poolApplications.type}
+          onClose={() => setDeployOpen(false)}
+          onDeployed={handleDeployed}
+        />
+      ) : null}
 
       {poolActions.dialogs}
     </Box>

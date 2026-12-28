@@ -1,7 +1,7 @@
 import type { AlertBox } from '../../contracts/alertContracts'
 
 export const SYSTEM_VIEW_PERMISSIONS = [
-  'home.manage', 'integrations.manage', 'secrets.bind', 'automations.manage', 'devices.manage', 'egress.view',
+  'home.manage', 'integrations.view', 'integrations.manage', 'secrets.bind', 'automations.manage', 'devices.manage', 'egress.view',
 ] as const
 
 export interface SystemTab {
@@ -18,7 +18,7 @@ export const SYSTEM_TABS: readonly SystemTab[] = [
   { id: 'overview', label: 'Overview', path: '', permissions: SYSTEM_VIEW_PERMISSIONS },
   { id: 'alerts', label: 'Alerts', path: 'alerts', permissions: SYSTEM_VIEW_PERMISSIONS },
   { id: 'cluster', label: 'Cluster', path: 'cluster', permissions: ['home.manage'], area: 'Cluster' },
-  { id: 'plugins', label: 'Plugins & workloads', path: 'plugins', permissions: ['integrations.manage'], area: 'PluginsAndWorkloads' },
+  { id: 'plugins', label: 'Plugins & workloads', path: 'plugins', permissions: ['integrations.view', 'integrations.manage'], area: 'PluginsAndWorkloads' },
   { id: 'automations', label: 'Automations & devices', path: 'automations', permissions: ['automations.manage', 'devices.manage'], area: 'AutomationsAndDevices' },
   { id: 'security', label: 'Security', path: 'security', permissions: ['secrets.bind', 'integrations.manage', 'egress.view', 'home.manage'], area: 'Security' },
 ]

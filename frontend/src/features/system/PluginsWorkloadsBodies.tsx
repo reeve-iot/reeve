@@ -12,6 +12,7 @@ import { alertsOfFault, alertsOfSecretWait, alertsOfVolumesAwaitingDecision, fir
 import { NativeAlertMarks } from './NativeAlertMarks'
 import { supervisorStateLabel } from './supervisorStates'
 import { usePluginInstances } from './usePluginNames'
+import { useCanManageIntegrations } from '../auth/authStore'
 import { Timestamp } from '../../lib/Timestamp'
 
 type PluginsDetail = z.infer<typeof systemPluginsDetailSchema>
@@ -19,11 +20,14 @@ type WorkloadsDetail = z.infer<typeof systemWorkloadsDetailSchema>
 type GatewayDetail = z.infer<typeof systemGatewayDetailSchema>
 type VolumeStatus = z.infer<typeof workloadVolumeStatusSchema>
 
+const PLUGINS_PATH = '/app/admin/plugins'
 const LIST_SX = { listStyle: 'none', m: 0, p: 0 } as const
 const ITEM_SX = { alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: 0.25 } as const
 
 export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; alerts?: readonly Alert[] }) {
   const { nameOf } = usePluginInstances()
+  const canManage = useCanManageIntegrations()
+  const diagnosticsLink = (instanceId: string) => (canManage ? `/app/admin/plugins/${instanceId}/diagnostics` : PLUGINS_PATH)
   const fresh = firstComeMarks()
   return (
     <Stack spacing={1.5}>
@@ -31,7 +35,7 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
         <Stack component="ul" spacing={0.75} sx={LIST_SX} aria-label="Faulted plugin instances">
           {detail.faults.map((fault) => (
             <Stack key={`${fault.replicaId}-${fault.instanceId}`} component="li" direction="row" sx={ITEM_SX}>
-              <Link component={RouterLink} variant="body2" to={`/app/admin/plugins/${fault.instanceId}/diagnostics`} sx={{ fontWeight: 600 }}>{nameOf(fault.instanceId)}</Link>
+              <Link component={RouterLink} variant="body2" to={diagnosticsLink(fault.instanceId)} sx={{ fontWeight: 600 }}>{nameOf(fault.instanceId)}</Link>
               <Chip size="small" color="error" variant="outlined" label="Faulted" />
               <SupervisorStateChip state={fault.supervisorState} />
               <Typography variant="body2" color="textSecondary">on {fault.replicaId}</Typography>
@@ -45,7 +49,7 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
         <Stack component="ul" spacing={0.75} sx={LIST_SX} aria-label="Unhealthy plugin instances">
           {(detail.unhealthy ?? []).map((issue) => (
             <Stack key={issue.instanceId} component="li" direction="row" sx={ITEM_SX}>
-              <Link component={RouterLink} variant="body2" to={unhealthyLink(issue)} sx={{ fontWeight: 600 }}>{nameOf(issue.instanceId)}</Link>
+              <Link component={RouterLink} variant="body2" to={unhealthyLink(issue, diagnosticsLink)} sx={{ fontWeight: 600 }}>{nameOf(issue.instanceId)}</Link>
               <Chip size="small" color={issue.healthStatus === 'Degraded' || issue.healthStatus === 'NotConfigured' ? 'warning' : 'error'} variant="outlined" label={issue.healthStatus} />
               <SupervisorStateChip state={issue.supervisorState} />
               {issue.message ? <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{issue.message}</Typography> : null}
@@ -57,7 +61,7 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
         <Stack component="ul" spacing={0.75} sx={LIST_SX} aria-label="Plugin instances waiting for a secret">
           {detail.waitingForSecrets.map((wait) => (
             <Stack key={`${wait.replicaId}-${wait.instanceId}`} component="li" direction="row" sx={ITEM_SX}>
-              <Link component={RouterLink} variant="body2" to={`/app/admin/plugins/${wait.instanceId}/diagnostics`} sx={{ fontWeight: 600 }}>{nameOf(wait.instanceId)}</Link>
+              <Link component={RouterLink} variant="body2" to={diagnosticsLink(wait.instanceId)} sx={{ fontWeight: 600 }}>{nameOf(wait.instanceId)}</Link>
               <Chip size="small" color="warning" variant="outlined" label="Waiting for a secret" />
               <Typography variant="body2" color="textSecondary">on {wait.replicaId}</Typography>
               <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{wait.reason}</Typography>
@@ -74,10 +78,11 @@ function SupervisorStateChip({ state }: { state?: string | null }) {
   return state ? <Chip size="small" variant="outlined" label={supervisorStateLabel(state)} data-testid="supervisor-state" /> : null
 }
 
-function unhealthyLink(issue: { cause: string; instanceId: string }): string {
+function unhealthyLink(issue: { cause: string; instanceId: string }, diagnosticsLink: (instanceId: string) => string): string {
   if (issue.cause === 'Pool') return '/app/admin/plugin-pools'
-  const page = issue.cause === 'Workload' || issue.cause === 'Session' ? 'deployment' : 'diagnostics'
-  return `/app/admin/plugins/${issue.instanceId}/${page}`
+  return issue.cause === 'Workload' || issue.cause === 'Session'
+    ? `/app/admin/plugins/${issue.instanceId}/deployment`
+    : diagnosticsLink(issue.instanceId)
 }
 
 function VolumeRow({ volume }: { volume: VolumeStatus }) {

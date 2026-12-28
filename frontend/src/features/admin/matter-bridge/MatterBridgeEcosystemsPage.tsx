@@ -23,7 +23,7 @@ import type {
   MatterBridgeStatusResponse,
 } from '../../../contracts/generated/plugins'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../../components/CapabilitySwitchedOffNotice'
-import { useIsCapabilityOn } from '../../auth/authStore'
+import { useCanManageIntegrations, useIsCapabilityOn } from '../../auth/authStore'
 import { MatterBridgeShell } from './shared'
 import { formatHexId } from './format'
 
@@ -196,7 +196,7 @@ function CommissioningPanel({ commissioning }: { commissioning: MatterBridgeComm
   )
 }
 
-function FabricList({ fabrics }: { fabrics: MatterBridgeFabricResponse[] }) {
+function FabricList({ fabrics, canManage }: { fabrics: MatterBridgeFabricResponse[]; canManage: boolean }) {
   const queryClient = useQueryClient()
   const pairingOn = useIsCapabilityOn('matterPairing')
   const removeMutation = useMutation({
@@ -242,16 +242,18 @@ function FabricList({ fabrics }: { fabrics: MatterBridgeFabricResponse[] }) {
                     VID {formatHexId(fabric.rootVendorId)} · node {fabric.nodeId}
                   </Typography>
                 </Box>
-                <Button
-                  variant="outlined"
-                  color="error"
-                  size="small"
-                  disabled={!pairingOn || removeMutation.isPending}
-                  title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                  onClick={() => removeMutation.mutate(fabric.fabricIndex)}
-                >
-                  Unpair
-                </Button>
+                {canManage ? (
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    size="small"
+                    disabled={!pairingOn || removeMutation.isPending}
+                    title={pairingOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+                    onClick={() => removeMutation.mutate(fabric.fabricIndex)}
+                  >
+                    Unpair
+                  </Button>
+                ) : null}
               </Box>
             ))}
           </Stack>
@@ -275,6 +277,7 @@ function commissioningPollInterval(status: MatterBridgeStatusResponse | undefine
 
 export function MatterBridgeEcosystemsPage() {
   const pairingOn = useIsCapabilityOn('matterPairing')
+  const canManage = useCanManageIntegrations()
   const statusQuery = useQuery({
     queryKey: queryKeys.matterBridge.status,
     queryFn: ({ signal }) => apiClient.matterBridge.getStatus(signal),
@@ -291,8 +294,8 @@ export function MatterBridgeEcosystemsPage() {
         <Alert severity="error" role="alert">{statusQuery.error.message}</Alert>
       ) : (
         <>
-          <CommissioningPanel commissioning={statusQuery.data?.commissioning} />
-          <FabricList fabrics={statusQuery.data?.fabrics ?? []} />
+          {canManage ? <CommissioningPanel commissioning={statusQuery.data?.commissioning} /> : null}
+          <FabricList fabrics={statusQuery.data?.fabrics ?? []} canManage={canManage} />
         </>
       )}
     </MatterBridgeShell>
