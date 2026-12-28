@@ -8,6 +8,7 @@ using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
@@ -130,6 +131,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
             device.Sources.First(s => s.Id == device.ActiveSourceId).CurrentState!.Update(
                 JsonDocument.Parse("{}"), _factory.Clock.UtcNow, _factory.Clock.UtcNow, SensorJson(friendlyName, celsius));
             await db.SaveChangesAsync();
+            await _factory.Services.GetRequiredService<ILiveDeviceStates>().ResetAsync([deviceId]);
         }
     }
 
@@ -147,6 +149,7 @@ public sealed class DependencyTrackingApiTests : IAsyncLifetime, IDisposable
             var doc = JsonDocument.Parse(stateJson);
             existing.Update(doc, _factory.Clock.UtcNow, _factory.Clock.UtcNow);
             await db.SaveChangesAsync();
+            await _factory.Services.GetRequiredService<ILiveDeviceStates>().ResetAsync([deviceId]);
         }
 
         await _factory.WaitForDeviceNameAsync(deviceId, friendlyName);
