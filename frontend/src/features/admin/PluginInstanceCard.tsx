@@ -51,11 +51,18 @@ function InstancePendingApprovalBadge({ pluginTypeId }: { pluginTypeId: string }
   return <PendingApprovalBadge version={data.pendingApprovalVersion} />
 }
 
+function deleteFailureText(cause: string, canManage: boolean): string {
+  return canManage
+    ? `The last delete attempt failed: ${cause} Finish the delete before using it again.`
+    : 'The last delete attempt failed.'
+}
+
 function renderDeletingCard(
   instance: PluginInstanceResponse,
   pluginInstallOn: boolean,
   onDelete: (() => void) | null,
   children: React.ReactNode,
+  canManage: boolean,
 ) {
   return (
     <Paper variant="outlined" role="group" aria-label={`Plugin instance ${instance.displayName}`} sx={{ p: 2, borderRadius: 1.5 }}>
@@ -69,7 +76,7 @@ function renderDeletingCard(
         </Box>
         <Alert severity={instance.deletionCause ? 'warning' : 'info'}>
           {instance.deletionCause
-            ? `The last delete attempt failed: ${instance.deletionCause} Finish the delete before using it again.`
+            ? deleteFailureText(instance.deletionCause, canManage)
             : instance.isEnabled
               ? 'Deleting… The plugin is undoing what it set up outside Reeve. If this does not finish within a minute, retry the delete.'
               : 'Deleting… The instance is disabled. If this does not finish, retry the delete.'}
@@ -135,7 +142,7 @@ function renderHealthBadges(instance: PluginInstanceResponse, workloadHealth: Pl
   )
 }
 
-function renderStatusBadges(instance: PluginInstanceResponse) {
+function renderStatusBadges(instance: PluginInstanceResponse, canManage: boolean) {
   return (
     <>
     <Chip
@@ -152,7 +159,7 @@ function renderStatusBadges(instance: PluginInstanceResponse) {
     {instance.isEnabled ? <InstancePendingApprovalBadge pluginTypeId={instance.pluginTypeId} /> : null}
     {instance.hostUpgradeReason ? (
       <Tooltip
-        title={`${instance.hostUpgradeReason} Upgrade the backend.`}
+        title={canManage ? `${instance.hostUpgradeReason} Upgrade the backend.` : 'This backend is too old to run the package.'}
         placement="top"
       >
         <Chip
@@ -165,7 +172,9 @@ function renderStatusBadges(instance: PluginInstanceResponse) {
     ) : null}
     {!instance.hostUpgradeReason && instance.artifactRejectedReason ? (
       <Tooltip
-        title={`${instance.artifactRejectedReason}. Install a different version, or remove the conflict it names.`}
+        title={canManage
+          ? `${instance.artifactRejectedReason}. Install a different version, or remove the conflict it names.`
+          : 'This backend refused the package.'}
         placement="top"
       >
         <Chip
@@ -205,7 +214,7 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
   const runAndClose = (fn: () => void) => () => { closeMenu(); fn() }
 
   if (instance.deletingSinceUtc) {
-    return renderDeletingCard(instance, pluginInstallOn, canManage ? handlers.onDelete : null, children)
+    return renderDeletingCard(instance, pluginInstallOn, canManage ? handlers.onDelete : null, children, canManage)
   }
 
   return (
@@ -221,7 +230,7 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
           </Box>
           <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', maxWidth: '100%' }}>
             {renderHealthBadges(instance, workloadHealth)}
-            {renderStatusBadges(instance)}
+            {renderStatusBadges(instance, canManage)}
           </Stack>
         </Box>
 

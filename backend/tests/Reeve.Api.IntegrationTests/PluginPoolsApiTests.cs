@@ -322,14 +322,20 @@ public sealed class PluginPoolsApiTests : IDisposable
                     new PluginFactoryDescriptor("Viewer fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),
                     new PluginPartsDescriptor([], []))),
             "1.0.0");
-        (await reader.PutAsync($"/api/plugins/pools/{poolId}/types/{typeId}", null)).IsSuccessStatusCode.Should().BeTrue();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            db.PluginPoolAssignments.Add(new PluginPoolAssignment(typeId, poolId, DateTimeOffset.UtcNow));
+            await db.SaveAllAsync();
+        }
+
         await factory.CreatePluginInstanceAsync(typeId, "Pooled", isEnabled: true, pooled);
 
         async Task<string[]> ReadAllAsync() =>
         [
             await reader.GetStringAsync("/api/plugins/instances"),
             await reader.GetStringAsync($"/api/plugins/instances/{local}"),
-            await reader.GetStringAsync($"/api/plugins/pools/{poolId}"),
+            await reader.GetStringAsync($"/api/plugins/pools/{poolId}/details"),
             await reader.GetStringAsync("/api/system/status"),
         ];
 
@@ -356,6 +362,7 @@ public sealed class PluginPoolsApiTests : IDisposable
         viewed.Should().AllSatisfy(body => body.Should().NotContain(host).And.NotContain(reference));
         viewed[0].Should().Contain("\"Unhealthy\"");
         viewed[2].Should().Contain("\"Degraded\"");
+        viewed[3].Should().Contain(pooled.ToString()).And.Contain("\"Unhealthy\"");
         refused.Select(response => response.StatusCode).Should().AllBeEquivalentTo(HttpStatusCode.Forbidden);
     }
 
