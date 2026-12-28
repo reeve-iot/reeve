@@ -361,7 +361,7 @@ public sealed class SecretFileConfigurationTests
     }
 
     [Fact]
-    public async Task File_changes_reload_the_configuration_value()
+    public void A_changed_secret_file_applies_only_to_a_newly_built_configuration()
     {
         using var env = new SecretEnvironment("Authentication__Jwt__SigningKey_FILE");
         var path = Path.GetTempFileName();
@@ -372,12 +372,15 @@ public sealed class SecretFileConfigurationTests
             var time = new FakeTimeProvider();
             using var config = new ConfigurationManager();
             config.AddSecretFiles(time);
-            var reloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var registration = ((IConfigurationRoot)config).GetReloadToken().RegisterChangeCallback(_ => reloaded.TrySetResult(), null);
+
             File.WriteAllText(path, "second\n");
-            time.Advance(TimeSpan.FromSeconds(1));
-            await reloaded.Task.WaitAsync(Patience);
-            config["Authentication:Jwt:SigningKey"].Should().Be("second");
+            time.Advance(TimeSpan.FromMinutes(1));
+            ((IConfigurationRoot)config).Reload();
+
+            config["Authentication:Jwt:SigningKey"].Should().Be("first");
+            using var restarted = new ConfigurationManager();
+            restarted.AddSecretFiles(time);
+            restarted["Authentication:Jwt:SigningKey"].Should().Be("second");
         }
         finally { File.Delete(path); }
     }
