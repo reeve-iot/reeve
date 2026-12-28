@@ -38,7 +38,8 @@ Each ecosystem joins as its own fabric. The fabric and credential state lives on
 
 ## Requirements
 
-- An account with the `integrations.manage` permission.
+- An account with the `integrations.manage` permission. `integrations.view` shows the bridge read-only, without the
+  pairing code and QR payload.
 - The `matter-pairing` switch on to change the bridge's configuration or identity, open a commissioning window, remove a
   fabric or rotate the code, and the `workload-operations` switch on to deploy, stop, start, update or remove the bridge
   ([capability switches](managed-configuration.md#capability-switches)).

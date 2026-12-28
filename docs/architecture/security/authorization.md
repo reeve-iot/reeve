@@ -41,7 +41,30 @@ Some codes are held by Administrator only, by design, and no other seeded role l
 | `cameras.media.manage` | Turns the media plane's WebRTC, fMP4 and transcoding rungs off for the whole household |
 
 `egress.view` goes to Administrator and Power User. `integrations.read` browses the marketplace but never
-installs; installing still requires `integrations.manage`. 
+installs; installing still requires `integrations.manage`.
+
+`integrations.view` is the read-only view of plugins, plugin pools, repositories, trusted keys, applications,
+workloads, publisher indexes and the Matter bridge. It is the one read code that is optional next to its write
+code: every one of those reads accepts `integrations.view` or `integrations.manage`, and the marketplace also
+accepts `integrations.read`, so a role with `integrations.manage` alone loses nothing. Only Administrator holds it
+by default. One authorization policy and one service-level check decide it.
+
+Every write stays on `integrations.manage`, and so does a read that starts work, reaches outside or shows more
+than a viewer needs: workload logs, session diagnostics and artifacts, plugin diagnostics, plugins' own HTTP
+routes, repository credentials, discovery, update, reload and removal previews, configuration and action flows,
+and the Matter bridge identity.
+
+Inside an allowed response a viewer who does not hold `integrations.manage` gets no value rather than a stand-in:
+
+| Response | Left out |
+|---|---|
+| Plugin instance | Configuration values, hosts taken from the configuration, the reason a secret is awaited |
+| Workload instance | Resolved parameters; update evidence |
+| Workload orchestrator settings | Provider entries and selection (`workloads.approve` holders get them) |
+| Matter bridge status | Pairing code and QR payload |
+
+The Matter bridge's device and scene lists hold only what the caller may access. Plugin views and free-text health
+and state messages are written by plugins and providers and are shown as they are.
 
 ## Boot-time seeding and default grants
 
@@ -298,7 +321,7 @@ without it.
 `AdminUpdatesHub` admits any signed-in user but adds the connection only to the groups of permissions it
 holds; alert pushes carry an id, and the client refetches its own filtered view. Membership is decided at
 connect and rechecked against the replica's access state in memory when it has loaded an access change and every
-60 s, so a user who loses `integrations.manage` leaves the group once the replica has loaded the change. A
+60 s, so a user who loses a permission leaves its group once the replica has loaded the change. A
 PAT connection is bounded by the permission codes its claims carried at connect and is closed once the token
 stops being live.
 

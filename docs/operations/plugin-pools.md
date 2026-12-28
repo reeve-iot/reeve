@@ -62,7 +62,8 @@ pool](../architecture/plugins.md#the-connection-of-a-pool).
 Plugins need a pool to run in, so deploy one on a fresh install before you install the first plugin from a repository.
 After a [quick start](deployment.md) Reeve finds its workload provider by itself, Docker or Kubernetes, and nothing has
 to be set for it. Switch the menu to **Advanced** and open **Extensions > Plugins > Pools** (`/app/admin/plugin-pools`).
-The tab needs the permission `integrations.manage`. Every change of a pool needs the capability `PluginInstall` as
+The tab needs the permission `integrations.view` or `integrations.manage`. Every change of a pool needs
+`integrations.manage` and the capability `PluginInstall` as
 well, and deploying a pool also needs the permission `workloads.approve` ([what a pool request
 answers](../architecture/plugins.md#what-a-pool-request-answers)). While the capability is off, a leaked token cannot
 be replaced from the panel. Commands and
@@ -128,7 +129,8 @@ types to it and delete the old row ([upgrading](upgrading.md#plugin-pools-are-re
 
 ## The page of one pool
 
-The name of a pool on the Pools tab opens its page (`/app/admin/plugin-pools/<id>`), which needs `integrations.manage`.
+The name of a pool on the Pools tab opens its page (`/app/admin/plugin-pools/<id>`), which needs `integrations.view` or
+`integrations.manage`; the open alerts, the logs and the actions need `integrations.manage`.
 It shows the pool's open alerts, how many replicas are active of the configured count, the instances by state and the
 build the replicas run, with a note when they run different builds. Each replica is listed with its host name, its
 state, when it started, and under it the instances that run on it with their state, health and fault. An instance whose

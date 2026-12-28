@@ -339,7 +339,8 @@ stops the replica.
 
 `workloads.approve` gates approving any privileged deployment, changing provider settings,
 force-adoption, switching a workload to the Manual provider, revealing or rotating a workload token, and
-the dangerous global toggles. Ordinary reads and workload commands run on `integrations.manage`. The
+the dangerous global toggles. Ordinary reads run on `integrations.view` or `integrations.manage`, workload commands and logs on
+`integrations.manage`. The
 plugin side requests `workloads.deploy` for a `deployment` section and `workloads.command` for the command
 facade bound to its own instance. "Can manage integrations" must not imply "can cause root-equivalent code
 execution on a node".
