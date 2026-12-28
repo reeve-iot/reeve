@@ -275,7 +275,7 @@ in the seconds between its due time and its start skips that occurrence.
 
 | Rule | Detail |
 |---|---|
-| Coordinates gate sun triggers | A sun trigger has no firing time while the home has no location (`latitude` and `longitude` are `null`; `0, 0` is a real place). The one-minute maintenance pass raises `home.location_missing` with the count of enabled automations whose sun triggers wait. |
+| Coordinates gate sun triggers | A sun trigger has no firing time while the home has no location (`latitude` and `longitude` are `null`; `0, 0` is a real place). Setting the location later does not run or report the events before it. The one-minute maintenance pass raises `home.location_missing` with the count of enabled automations whose sun triggers wait. |
 | One subject per state-change trigger | Exactly one of a device id or a helper id. A device form must supply the **canonical** capability key; a vendor-only key is rejected. Switching the subject in the automation form clears the other one. |
 | A state-change trigger needs a target value | `toValue` is required and a blank string counts as missing. The form marks the field required and refuses the save while it, or the device, capability or helper, is empty. |
 | A comparison fires on the crossing | `Any → Y` fires when the comparison starts holding and stays quiet while it keeps holding. `lt 20` fires at 19.9 and not again at 19.8. It fires a second time only after the value leaves the predicate and re-enters. |

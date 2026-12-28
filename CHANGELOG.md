@@ -7,13 +7,22 @@ checked against.
 
 ## [Unreleased]
 
+Changed:
+
+- **Reeve SDK 1.17.1.** The host provides SDK 1.17.1, so a plugin whose manifest requires it installs.
+
 Fixed:
 
+- **A workload frame for a plugin instance that is not running is logged as a warning again**, not as an error.
+- **A dial rotation is not a button press.** The Matter bridge does not forward one, and a remote does not show it as its
+  last press.
 - **A replica that loses the database no longer disturbs the others.** After a replica joined or left, new plugin
   instances could fail to show as running on every replica until the cut-off one was back. The others now take it out of
   the cluster after about 30 seconds.
 - **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
   that filled half the screen and stayed in place, so the other controls fit under it.
+- **Setting the home location no longer reports missed sun triggers.** Automations on sunrise or sunset were reported as
+  not run for a day on which the home had no location yet.
 - **A pod the cluster refuses to create is reported with its reason.** With Pod Security, an exceeded quota or a
   rejecting admission webhook, a Kubernetes Deployment workload stayed deploying until it stalled. It is now `Degraded`
   with "Kubernetes refused to create the pod: …" and recovers by itself once the cluster accepts the pod. The chart

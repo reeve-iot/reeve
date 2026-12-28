@@ -15,6 +15,7 @@ import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { getCategoryIcon } from '../deviceCategory'
 import { useDeviceCommandTarget } from '../commandTarget'
+import { DIAL_ROTATED } from '../dial'
 import {
   buildCapabilityModel,
   getCanonicalChannels,
@@ -82,6 +83,8 @@ function formatEventType(
   const { payload } = event
   const btn = includeButton && payload.buttonIndex != null ? ` (button ${payload.buttonIndex + 1})` : ''
   switch (event.eventType) {
+    case DIAL_ROTATED:
+      return 'Dial rotated'
     case EventTypeTokens.ButtonSingleClick:
       return `Single click${btn}`
     case EventTypeTokens.ButtonDoubleClick:
