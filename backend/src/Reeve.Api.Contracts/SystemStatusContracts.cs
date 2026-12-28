@@ -89,7 +89,10 @@ public sealed record SystemPluginFault(string ReplicaId, Guid InstanceId, string
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SupervisorState { get; init; }
 }
-public sealed record SystemPluginSecretWait(string ReplicaId, Guid InstanceId, string Reason);
+public sealed record SystemPluginSecretWait(
+    string ReplicaId,
+    Guid InstanceId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason);
 /// <summary>An enabled instance whose fleet-wide health is Degraded, NotConfigured, Unhealthy or Faulted for a reason no load
 /// fault or secret wait names. Cause is Plugin, Workload, Session or Pool; ReplicaId is set only when the plugin's report decided.</summary>
 public sealed record SystemPluginHealthIssue(string? ReplicaId, Guid InstanceId, string HealthStatus, string? Message, string Cause)

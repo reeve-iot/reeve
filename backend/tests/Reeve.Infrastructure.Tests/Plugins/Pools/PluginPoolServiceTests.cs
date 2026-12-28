@@ -13,6 +13,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
+using Reeve.Infrastructure.Tests.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
@@ -126,6 +127,32 @@ public sealed class PluginPoolServiceTests : IDisposable
         auditServices.Dispose();
         db.Dispose();
         File.Delete(assemblyPath);
+    }
+
+    [Fact]
+    public async Task A_viewer_reads_the_pools_and_changes_none_of_them()
+    {
+        PublishPool("edge");
+        PermissionHolder.Grant(authz, PermissionCodes.IntegrationsView);
+
+        (await Sut().ListAsync(actor).WaitAsync(HangGuard)).Should().ContainSingle().Which.Id.Should().Be("edge");
+        (await Sut().GetDetailsAsync(actor, "edge").WaitAsync(HangGuard)).Should().NotBeNull();
+        await Sut().ListUnplacedAsync(actor).WaitAsync(HangGuard);
+        Func<Task>[] writes =
+        [
+            () => DeployAsync(Sut(), "garage", "Garage"),
+            () => Sut().SpreadAsync(actor, "edge"),
+            () => Sut().RotateTokenAsync(actor, "edge"),
+            () => Sut().DeleteAsync(actor, "edge"),
+            () => Sut().SetDefaultAsync(actor, "edge"),
+            () => Sut().ClearDefaultAsync(actor, "edge"),
+        ];
+        foreach (var write in writes)
+        {
+            await write.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+
+        db.PluginPools.AsNoTracking().Should().ContainSingle();
     }
 
     [Fact]
@@ -1927,8 +1954,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     [Fact]
     public async Task A_caller_without_the_permission_is_refused_before_anything_is_read()
     {
-        authz.EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new UnauthorizedAccessException("no")));
+        PermissionHolder.Grant(authz);
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();

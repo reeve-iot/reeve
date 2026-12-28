@@ -6,6 +6,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Domain.Permissions;
 using Policy = Reeve.Infrastructure.Tests.Plugins.PluginManagementServiceSecretParameterPolicyTests;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -172,5 +173,58 @@ public sealed class PluginConfigHostSaveValidationTests
         var read = await service.GetInstanceAsync(Guid.NewGuid(), created.Id, CancellationToken.None);
 
         read.ConfigHosts.Should().Equal(new PluginInstanceConfigHostDto("BrokerUrl", "broker.local", 8883));
+    }
+
+    [Fact]
+    public async Task A_viewer_reads_an_instance_without_its_configuration_values_and_a_manager_keeps_them()
+    {
+        await using var db = Policy.CreateDb();
+        var (manager, _, _) = Policy.CreateService(db, Schema, requestedHosts: Hosts);
+        var created = await manager.CreateInstanceAsync(Guid.NewGuid(),
+            new CreatePluginInstanceRequest(Policy.TypeId, "Camera", false, new Dictionary<string, string>
+            {
+                ["OnvifHost"] = "192.168.1.20",
+                ["BrokerUrl"] = "mqtts://broker.local",
+            }),
+            CancellationToken.None);
+        var (viewer, _, _) = Policy.CreateService(
+            db, Schema, requestedHosts: Hosts, held: PermissionCodes.IntegrationsView);
+
+        var read = await viewer.GetInstanceAsync(Guid.NewGuid(), created.Id, CancellationToken.None);
+        var listed = (await viewer.GetInstancesAsync(Guid.NewGuid(), CancellationToken.None)).Single();
+        var managed = await manager.GetInstanceAsync(Guid.NewGuid(), created.Id, CancellationToken.None);
+
+        foreach (var shown in new[] { read, listed })
+        {
+            shown.DisplayName.Should().Be("Camera");
+            shown.HealthStatus.Should().Be(managed.HealthStatus);
+            shown.Config.Should().BeNull();
+            shown.ConfigHosts.Should().BeNull();
+        }
+
+        managed.Config.Should().ContainKey("BrokerUrl").WhoseValue.Should().Be("mqtts://broker.local");
+    }
+
+    [Fact]
+    public async Task A_viewer_cannot_create_change_or_delete_an_instance()
+    {
+        await using var db = Policy.CreateDb();
+        var (viewer, _, _) = Policy.CreateService(db, held: PermissionCodes.IntegrationsView);
+        Func<Task>[] writes =
+        [
+            () => viewer.CreateInstanceAsync(Guid.NewGuid(),
+                new CreatePluginInstanceRequest(Policy.TypeId, "Camera", false, new Dictionary<string, string>()), CancellationToken.None),
+            () => viewer.UpdateInstanceAsync(Guid.NewGuid(), Guid.NewGuid(),
+                new UpdatePluginInstanceRequest("Camera", null, new Dictionary<string, string>()), CancellationToken.None),
+            () => viewer.DeleteInstanceAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None),
+            () => viewer.ReloadInstanceAsync(Guid.NewGuid(), Guid.NewGuid(), CancellationToken.None),
+        ];
+
+        foreach (var write in writes)
+        {
+            await write.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+
+        db.PluginInstances.Should().BeEmpty();
     }
 }

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
+using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -29,7 +30,7 @@ namespace Reeve.Api.Controllers;
 /// the session-plane <c>WorkloadCommand</c> RPC; provider-settings/approve live on <see cref="WorkloadOrchestratorSettingsController"/>.</summary>
 [ApiController]
 [Route("api/workloads")]
-[Authorize(Policy = PermissionCodes.IntegrationsManage)]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed class WorkloadsController(
     IWorkloadInstanceRepository repository,
     IWorkloadProviderRegistry providerRegistry,
@@ -108,6 +109,7 @@ public sealed class WorkloadsController(
                         : WorkloadParamMaskResolution.MaskAll,
                     i),
                 KindOf(contextByPlugin.GetValueOrDefault(i.GroupInstanceId), i)))
+            .Select(ShownToCaller)
             .ToArray();
 
         var pluginHealth = instances
@@ -155,7 +157,7 @@ public sealed class WorkloadsController(
 
         return Ok(new WorkloadInstanceDetailResponse
         {
-            Instance = ToSummary(instance, MaskProfileFor(maskResolution, instance), KindOf(context, instance)),
+            Instance = ShownToCaller(ToSummary(instance, MaskProfileFor(maskResolution, instance), KindOf(context, instance))),
             Status = status,
             RecentEvents = ToRecentEvents(providerStatus),
             ReservedParameters = ProjectReservedParameters(context, instance),
@@ -165,6 +167,7 @@ public sealed class WorkloadsController(
     /// <summary>Returns pending password-reference rollout statuses for one instance, without resolving or
     /// exposing secret values. Requires the instance-view permission.</summary>
     [HttpGet("{id:guid}/references/pending")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadReferenceRolloutPendingResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<WorkloadReferenceRolloutPendingResponse>> GetPendingReferenceRollouts(
@@ -189,6 +192,7 @@ public sealed class WorkloadsController(
     /// a well-formed empty set with <c>providerAvailable = false</c> (HTTP 200, never 500). 404 if unknown.</summary>
     [NoResponseCompression]
     [HttpGet("{id:guid}/logs")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadLogsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -273,6 +277,7 @@ public sealed class WorkloadsController(
     /// <summary>Requests an upward resize of a declared volume. Records the new desired size for the reconciler
     /// to apply — never touches a live PVC directly. A shrink or invalid size is 400; a non-Kubernetes instance is 409.</summary>
     [HttpPut("{id:guid}/volumes/{volumeId}/size")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadVolumeResizeResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -357,6 +362,7 @@ public sealed class WorkloadsController(
     /// <summary>Sets the operator's resource overrides. A null or blank axis clears it and the manifest's
     /// declaration applies again. Recreates the workload on the next reconcile.</summary>
     [HttpPut("{id:guid}/resources")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadResourcesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -402,6 +408,7 @@ public sealed class WorkloadsController(
 
     /// <summary>Restarts the workload (reconciler re-applies): moves to Deploying, then reconciles.</summary>
     [HttpPost("{id:guid}/restart")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadInstanceCommandResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -415,6 +422,7 @@ public sealed class WorkloadsController(
 
     /// <summary>Forces a fresh apply even without spec drift: moves to Deploying, then reconciles.</summary>
     [HttpPost("{id:guid}/redeploy")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadInstanceCommandResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -436,6 +444,7 @@ public sealed class WorkloadsController(
     /// <summary>Triggers an on-demand scan run for a scan-per-node workload: the sole setter of the pending
     /// scan-run marker, refusing when one is already in-flight or pending.</summary>
     [HttpPost("{id:guid}/scan")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadInstanceCommandResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -450,6 +459,7 @@ public sealed class WorkloadsController(
 
     /// <summary>Pauses the workload: moves to Suspended, then reconciles.</summary>
     [HttpPost("{id:guid}/pause")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadInstanceCommandResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -463,6 +473,7 @@ public sealed class WorkloadsController(
 
     /// <summary>Resumes a suspended workload: moves from Suspended back to Deploying, then reconciles.</summary>
     [HttpPost("{id:guid}/resume")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadInstanceCommandResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -477,6 +488,7 @@ public sealed class WorkloadsController(
     /// <summary>Sets the per-workload observe-only flag: <c>true</c> stops the reconciler correcting drift for
     /// THIS instance (without pausing it or touching siblings); <c>false</c> resumes normal reconciliation.</summary>
     [HttpPost("{id:guid}/observe-only")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadInstanceCommandResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -494,6 +506,7 @@ public sealed class WorkloadsController(
     /// <summary>Edits a live instance's install-time parameters. Widening a resolved host/device path or the
     /// network attachment additionally requires <see cref="PermissionCodes.WorkloadsApprove"/> (403 without it).</summary>
     [HttpPut("{id:guid}/parameters")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -568,6 +581,7 @@ public sealed class WorkloadsController(
     /// <summary>Approves the provider's current unpinned password references for this instance, then lets the
     /// ordinary reconcile path apply them. Requires the same permission as editing instance parameters.</summary>
     [HttpPost("{id:guid}/references/approve")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ApproveCurrentSecretReferences(Guid id, CancellationToken cancellationToken)
@@ -597,6 +611,7 @@ public sealed class WorkloadsController(
     /// <summary>Atomically revokes the active tokens and mints a new one, returning the raw token EXACTLY ONCE
     /// (never logged). Requires <see cref="PermissionCodes.WorkloadsApprove"/> — a live credential is privileged.</summary>
     [HttpPost("{id:guid}/rotate-token")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadTokenRotateResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -637,6 +652,7 @@ public sealed class WorkloadsController(
     /// <summary>Switches the instance from its managed provider to MANUAL — disowning the running workload WITHOUT
     /// deleting its runtime/data. Escalates authority, so it requires <see cref="PermissionCodes.WorkloadsApprove"/>.</summary>
     [HttpPost("{id:guid}/switch-to-manual")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadInstanceCommandResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -698,6 +714,7 @@ public sealed class WorkloadsController(
     /// gateway token left out (external-secret mode). Rendering never issues a credential.</summary>
     [NoResponseCompression]
     [HttpGet("{id:guid}/artifacts")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadArtifactResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -714,6 +731,7 @@ public sealed class WorkloadsController(
     /// <see cref="PermissionCodes.WorkloadsApprove"/>; tokens issued earlier stay valid until the token is rotated.</summary>
     [NoResponseCompression]
     [HttpPost("{id:guid}/artifacts/reveal")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadArtifactResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -784,6 +802,7 @@ public sealed class WorkloadsController(
     /// <summary>Returns the manual-mode gateway session-diagnostics: last connection-attempt outcome, last disconnect
     /// cause, and a copy-paste curl probe with a placeholder token — the real token is never revealed here.</summary>
     [HttpGet("{id:guid}/session-diagnostics")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadSessionDiagnosticsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -981,6 +1000,9 @@ public sealed class WorkloadsController(
         LastHealthyAtUtc = instance.LastHealthyAtUtc,
         ResolvedParameters = MaskResolvedParameters(instance.GetResolvedParameters(), maskProfile),
     };
+
+    private WorkloadInstanceSummary ShownToCaller(WorkloadInstanceSummary summary) =>
+        MayManageIntegrations ? summary : summary with { ResolvedParameters = new Dictionary<string, string?>() };
 
     private static IReadOnlyDictionary<string, string?> MaskResolvedParameters(
         IReadOnlyDictionary<string, string?> resolved, WorkloadParamMaskProfile maskProfile)

@@ -385,6 +385,7 @@ public sealed partial class ReeveDatabaseInitializer(
         new(SeedIds.PermissionRolesManageId, PermissionCodes.RolesManage, "Manage roles", "Allows managing roles."),
         new(SeedIds.PermissionPermissionsViewId, PermissionCodes.PermissionsView, "View permissions", "Allows viewing available permissions."),
         new(SeedIds.PermissionIntegrationsManageId, PermissionCodes.IntegrationsManage, "Manage integrations", "Allows configuring integrations."),
+        new(SeedIds.PermissionIntegrationsViewId, PermissionCodes.IntegrationsView, "View integrations", "Allows seeing plugins, plugin pools, repositories, workloads and the Matter bridge without changing them."),
         new(SeedIds.PermissionSecretsBindId, PermissionCodes.SecretsBind, "Manage stored secrets", "Allows inventorying and revealing stored plugin and workload secrets, and binding eligible plugin fields to configured providers. Grant only to trusted operators."),
         new(SeedIds.PermissionIntegrationsReadId, PermissionCodes.IntegrationsRead, "Browse marketplace", "Allows browsing the plugin marketplace (read-only). Installing still requires Manage integrations."),
         new(SeedIds.PermissionAuditViewId, PermissionCodes.AuditView, "View audit log", "Allows viewing audit entries."),

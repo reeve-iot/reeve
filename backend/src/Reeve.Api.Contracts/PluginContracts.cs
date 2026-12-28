@@ -64,7 +64,8 @@ public enum PluginInstanceActionKind
 }
 
 /// <summary>Operator-facing view of a configured plugin instance. <c>LoadedAssemblySha256</c> is read from the running
-/// instance when the response is built — never persisted.</summary>
+/// instance when the response is built — never persisted. <c>Config</c> is left out for a caller who may only view
+/// integrations.</summary>
 public sealed record PluginInstanceResponse(
     Guid Id,
     string PluginTypeId,
@@ -75,7 +76,8 @@ public sealed record PluginInstanceResponse(
     DateTimeOffset? LastSuccessfulCheckAtUtc,
     string? HealthMessage,
     DateTimeOffset CreatedAtUtc,
-    IReadOnlyDictionary<string, string> Config,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyDictionary<string, string>? Config,
     PluginSignatureStatusDto SignatureStatus = PluginSignatureStatusDto.Unknown,
     string? LoadedAssemblySha256 = null,
     IReadOnlyCollection<PluginInstanceActionDescriptor>? InstanceActions = null,

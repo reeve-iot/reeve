@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Infrastructure.Tests.Authorization;
 using Reeve.Application.Authorization;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Plugins;
@@ -40,11 +41,9 @@ public sealed class PluginViewServiceTests
         Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginViewService>.Instance;
 
     [Fact]
-    public async Task BuildAsync_enforces_integrations_manage_permission()
+    public async Task BuildAsync_refuses_a_caller_without_an_integrations_code()
     {
-        var authz = Substitute.For<IAuthorizationService>();
-        authz.EnsurePermissionAsync(UserId, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>())
-            .Returns(_ => throw new UnauthorizedAccessException("denied"));
+        var authz = PermissionHolder.Of();
         var manager = Substitute.For<IPluginInstanceManager>();
         var sut = CreateService(manager, authz);
 

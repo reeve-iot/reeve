@@ -8,7 +8,7 @@ namespace Reeve.Api.Controllers;
 
 [ApiController]
 [Route("api/plugins/operations")]
-[Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed class PluginOperationsController(IPluginOperations operations) : ReeveControllerBase
 {
     /// <summary>The latest install, update or uninstall of every plugin type that had one.</summary>

@@ -34,24 +34,10 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
     private static readonly Guid ActorId = Guid.Parse("33333333-3333-4333-8333-333333333333");
 
     [Fact]
-    public void Get_requires_integrations_manage()
-    {
-        PolicyOn(nameof(WorkloadOrchestratorSettingsController.Get))
-            .Should().Be(PermissionCodes.IntegrationsManage);
-    }
-
-    [Fact]
     public void Test_requires_workloads_approve()
     {
         PolicyOn(nameof(WorkloadOrchestratorSettingsController.Test))
             .Should().Be(PermissionCodes.WorkloadsApprove);
-    }
-
-    [Fact]
-    public void GatewayStatus_requires_integrations_manage()
-    {
-        PolicyOn(nameof(WorkloadOrchestratorSettingsController.GatewayStatus))
-            .Should().Be(PermissionCodes.IntegrationsManage);
     }
 
     [Fact]
@@ -268,6 +254,34 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         body.WorkloadProviders.Providers[KubernetesProvider.Id].GetProperty("kubeconfig").GetString().Should().Be("***");
         body.WorkloadProviders.Providers[KubernetesProvider.Id].GetProperty("namespace").GetString().Should().Be("reeve");
         body.WorkloadOrchestrator.Should().BeSameAs(selection);
+    }
+
+    [Theory]
+    [InlineData(PermissionCodes.IntegrationsView, false)]
+    [InlineData(PermissionCodes.IntegrationsManage, true)]
+    [InlineData(PermissionCodes.WorkloadsApprove, true)]
+    public async Task Get_carries_the_provider_values_only_to_those_who_may_change_workloads(string held, bool carried)
+    {
+        var service = Substitute.For<IWorkloadOrchestratorSettingsService>();
+        service.GetAsync(Arg.Any<CancellationToken>()).Returns(SampleResponse());
+        var stored = new WorkloadProvidersConfig { Providers = Entries("""{"namespace":"reeve"}""") };
+        var selection = new WorkloadOrchestratorConfig { Provider = KubernetesProvider.Id };
+
+        var managed = Substitute.For<Reeve.Infrastructure.Workloads.ManagedState.IWorkloadManagedStateReader>();
+        managed.ReadAsync(Arg.Any<CancellationToken>()).Returns(new WorkloadManagedState
+        {
+            Orchestrator = new WorkloadManagedFeatureState { Feature = "workload-orchestrator" },
+        });
+
+        var result = await CreateController(
+                service, providers: FeatureOf(stored), orchestrator: FeatureOf(selection), managedState: managed, held: held)
+            .Get(CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<WorkloadSettingsResponse>().Subject;
+        body.EffectiveProvider.Should().Be(ManualProvider.Id);
+        (body.WorkloadProviders is not null).Should().Be(carried);
+        (body.WorkloadOrchestrator is not null).Should().Be(carried);
+        (body.Managed is not null).Should().Be(carried);
     }
 
     [Fact]
@@ -623,12 +637,17 @@ public sealed class WorkloadOrchestratorSettingsControllerTests
         Reeve.Application.Configuration.IFeatureConfig<WorkloadProvidersConfig>? providers = null,
         Reeve.Application.Configuration.IFeatureConfig<WorkloadOrchestratorConfig>? orchestrator = null,
         Reeve.Infrastructure.Workloads.ManagedState.IWorkloadManagedStateReader? managedState = null,
-        Microsoft.Extensions.Logging.ILogger<WorkloadOrchestratorSettingsController>? logger = null)
+        Microsoft.Extensions.Logging.ILogger<WorkloadOrchestratorSettingsController>? logger = null,
+        string held = PermissionCodes.IntegrationsManage)
     {
         var httpContext = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(
-                new[] { new Claim(ClaimTypes.NameIdentifier, ActorId.ToString()) }, "test")),
+                new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, ActorId.ToString()),
+                    new Claim(Reeve.Contracts.AuthenticationConstants.PermissionsClaim, held),
+                }, "test")),
             RequestServices = new ServiceCollection().BuildServiceProvider(),
         };
 

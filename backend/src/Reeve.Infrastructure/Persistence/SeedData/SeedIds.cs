@@ -59,6 +59,7 @@ public static class SeedIds
     public static readonly Guid PermissionCamerasMediaViewId = Guid.Parse("cae5a001-0000-4000-8000-000000000001");
     public static readonly Guid PermissionCamerasMediaManageId = Guid.Parse("cae5a002-0000-4000-8000-000000000001");
     public static readonly Guid PermissionBabyMonitorManageId = Guid.Parse("babe0001-0000-4000-8000-000000000001");
+    public static readonly Guid PermissionIntegrationsViewId = Guid.Parse("16e90001-0000-4000-8000-000000000001");
     public static readonly Guid PermissionScenesControlId = Guid.Parse("5ce4e001-0000-4000-8000-000000000001");
     public static readonly Guid PermissionLocationsViewId = Guid.Parse("10c47100-0000-4000-8000-000000000001");
 }

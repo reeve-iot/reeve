@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
+using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -16,7 +17,7 @@ namespace Reeve.Api.Controllers;
 /// candidates; bare <c>GET</c> lists all. Purge is destructive, so it escalates past the class-level authorization.</summary>
 [ApiController]
 [Route("api/workloads/retained-volumes")]
-[Authorize(Policy = PermissionCodes.IntegrationsManage)]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed class WorkloadRetainedVolumesController(
     IRetainedVolumeService retainedVolumeService, IWorkloadProviderRegistry providerRegistry, IDeploymentCapabilities deploymentCapabilities)
     : ReeveControllerBase
@@ -47,6 +48,7 @@ public sealed class WorkloadRetainedVolumesController(
     /// <summary>Purge PHYSICALLY frees the volume's storage — destructive, so it escalates to
     /// <see cref="PermissionCodes.WorkloadsApprove"/>. Fail-closed: 409 if claimed or unfreeable, 404 if already gone.</summary>
     [HttpPost("{id:guid}/purge")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
     [ProducesResponseType<RetainedVolumePurgeResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -82,6 +84,7 @@ public sealed class WorkloadRetainedVolumesController(
     /// <summary>Marks the row handled so it stops being listed as active or offered for restore.
     /// Non-destructive, so it rides the class-level authorization gate. 404 if unknown or already inactive.</summary>
     [HttpPost("{id:guid}/reattach")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]

@@ -30,6 +30,10 @@ internal static class SystemStatusDecisions
 
     public static bool IncludeHostCa(IReadOnlySet<string> permissions) => permissions.Contains(PermissionCodes.IntegrationsManage);
 
+    public static SystemStatusBox WithoutSecretReferences(SystemStatusBox box) => box.Detail is SystemPluginsDetail detail
+        ? box with { Detail = detail with { WaitingForSecrets = [.. detail.WaitingForSecrets.Select(wait => wait with { Reason = null })] } }
+        : box;
+
     public static bool IncludeProviderCa(IReadOnlySet<string> permissions) => permissions.Contains(PermissionCodes.SecretsBind);
 
     public static string VersionState(Fleet fleet) => BuildsOf(fleet).Length > 1 ? AttentionValue : "Ok";

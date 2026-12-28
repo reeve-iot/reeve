@@ -296,7 +296,7 @@ export type SystemPluginHealthIssue = z.infer<typeof systemPluginHealthIssueSche
 export const systemPluginSecretWaitSchema = z.object({
   replicaId: z.string(),
   instanceId: guidSchema,
-  reason: z.string(),
+  reason: z.string().nullable().optional(),
 })
 export type SystemPluginSecretWait = z.infer<typeof systemPluginSecretWaitSchema>
 

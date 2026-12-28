@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Tests.Authorization;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -33,11 +34,31 @@ public sealed class PluginMarketplaceServiceDbTests : IDisposable
 
     public void Dispose() => db.Dispose();
 
-    private PluginMarketplaceService Service(Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null)
+    [Theory]
+    [InlineData(PermissionCodes.IntegrationsRead)]
+    [InlineData(PermissionCodes.IntegrationsView)]
+    [InlineData(PermissionCodes.IntegrationsManage)]
+    public async Task Each_code_that_browses_the_marketplace_reads_a_subscription(string held)
     {
-        var authz = Substitute.For<IAuthorizationService>();
-        authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyCollection<string>>(new[] { PermissionCodes.IntegrationsManage }));
+        var subscription = await Service(held: held).GetAutoUpdateSubscriptionAsync(Guid.NewGuid(), "acme.none", default);
+
+        subscription.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_viewer_cannot_subscribe_a_plugin_to_updates()
+    {
+        var act = () => Service(held: PermissionCodes.IntegrationsView)
+            .SetAutoUpdateModeAsync(Guid.NewGuid(), "acme.none", "Off", default);
+
+        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+    }
+
+    private PluginMarketplaceService Service(
+        Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null,
+        string held = PermissionCodes.IntegrationsManage)
+    {
+        var authz = PermissionHolder.Of(held);
         var audit = Substitute.For<IAuditWriter>();
         audit.WriteAsync(Arg.Any<Reeve.Application.Auditing.AuditEntry>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);

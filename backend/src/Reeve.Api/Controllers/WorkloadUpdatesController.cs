@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
+using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Permissions;
 using Reeve.Workloads.Abstractions;
@@ -18,7 +19,7 @@ namespace Reeve.Api.Controllers;
 /// abandon additionally requires <see cref="PermissionCodes.WorkloadsApprove"/>, since ASP.NET Core requires BOTH when a method-level <c>[Authorize]</c> sits under a controller-level one.</summary>
 [ApiController]
 [Route("api/workloads/updates")]
-[Authorize(Policy = PermissionCodes.IntegrationsManage)]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed class WorkloadUpdatesController(
     IWorkloadUpdateReadService readService,
     IWorkloadUpdateIntentRepository intentRepository,
@@ -36,6 +37,7 @@ public sealed class WorkloadUpdatesController(
     /// <summary>Builds the read-only privilege diff preview for an update candidate; stages no intent.
     /// A blocked diff returns 200 with <c>ok=false</c>; an unknown plugin instance returns 404.</summary>
     [HttpGet("preview")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<WorkloadUpdateDiffResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -115,7 +117,7 @@ public sealed class WorkloadUpdatesController(
             FromDigests = result.FromDigests,
             ToDigests = result.ToDigests,
             Steps = result.Steps,
-            Evidence = result.Evidence,
+            Evidence = MayManageIntegrations ? result.Evidence : null,
             PointOfNoReturn = result.PointOfNoReturn,
             CurrentStageStatus = ReadCurrentStageStatus(intent, result.CurrentStage),
             CohortSize = intent?.CohortSize,
@@ -168,6 +170,7 @@ public sealed class WorkloadUpdatesController(
     /// no return, an abandon of a walk that has been failing for a minute is recorded (200, with the library's message)
     /// and the walk ends the update where it stands; a younger fault answers 409 with the time from which an abandon is taken.</summary>
     [HttpPost("{intentId:guid}/abandon")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
     [ProducesResponseType<WorkloadUpdateAbandonResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]

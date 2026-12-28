@@ -8,7 +8,7 @@ namespace Reeve.Api.Controllers;
 
 [ApiController]
 [Route("api/resource-indexes")]
-[Authorize(Policy = PermissionCodes.IntegrationsManage)]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed class ResourceIndexesController(
     IResourceIndexService indexService,
     IHostApplicationLifetime hostLifetime) : ReeveControllerBase
@@ -21,6 +21,7 @@ public sealed class ResourceIndexesController(
         => Ok(await indexService.GetIndexesAsync(cancellationToken));
 
     [HttpPost]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<ResourceIndexDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ResourceIndexDto>> AddIndex([FromBody] AddResourceIndexRequest request, CancellationToken cancellationToken)
@@ -38,6 +39,7 @@ public sealed class ResourceIndexesController(
     }
 
     [HttpPatch("{id:guid}")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType<ResourceIndexDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -59,6 +61,7 @@ public sealed class ResourceIndexesController(
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -77,6 +80,7 @@ public sealed class ResourceIndexesController(
     }
 
     [HttpPost("{id:guid}/sync")]
+    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SyncIndex(Guid id)

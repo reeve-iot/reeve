@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
+using Reeve.Contracts;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Cluster;
@@ -44,7 +45,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
 
     /// <summary>Returns both records (secrets masked), the effective provider, and the provider catalog.</summary>
     [HttpGet]
-    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
     [ProducesResponseType<WorkloadSettingsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -170,7 +171,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
         var providers = providersFeature.TryGet() ?? new WorkloadProvidersConfig();
         var orchestrator = orchestratorFeature.TryGet() ?? new WorkloadOrchestratorConfig();
 
-        return new WorkloadSettingsResponse
+        var response = new WorkloadSettingsResponse
         {
             EffectiveProvider = library.EffectiveProvider,
             AutoDetected = library.AutoDetected,
@@ -183,6 +184,9 @@ public sealed partial class WorkloadOrchestratorSettingsController(
             ReconciliationPaused = library.Settings.ReconciliationPaused,
             Managed = await managedState.ReadAsync(cancellationToken),
         };
+        return MayManageIntegrations || User.HasClaim(AuthenticationConstants.PermissionsClaim, PermissionCodes.WorkloadsApprove)
+            ? response
+            : response with { WorkloadProviders = null, WorkloadOrchestrator = null, Managed = null };
     }
 
     private async Task EnforceConsentAsync(CancellationToken cancellationToken)
@@ -274,7 +278,7 @@ public sealed partial class WorkloadOrchestratorSettingsController(
     /// <summary>Aggregate gateway-status panel; read-only, so it never returns 404/500 — an idle system
     /// reports empty lists and zero counts instead.</summary>
     [HttpGet("gateway-status")]
-    [Authorize(Policy = PermissionCodes.IntegrationsManage)]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
     [ProducesResponseType<WorkloadGatewayStatusResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]

@@ -5,7 +5,6 @@ using Reeve.Api.Hubs;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Entities;
-using Reeve.Domain.Permissions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -36,7 +35,7 @@ public sealed class SignalRWorkloadStatusRealtimeNotifier(
 
         try
         {
-            await hubContext.Clients.Group(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage))
+            await hubContext.Clients.Group(AdminHubGroups.IntegrationViewers)
                 .SendAsync(AdminUpdatesHub.WorkloadStatusChangedMethod, payload, cancellationToken)
                 .ConfigureAwait(false);
         }

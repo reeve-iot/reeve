@@ -14,7 +14,7 @@ namespace Reeve.Api.Controllers;
 
 [ApiController]
 [Route("api/plugins/pools")]
-[Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed partial class PluginPoolsController(
     IPluginPoolService poolService, ILogger<PluginPoolsController> logger) : ReeveControllerBase
 {
@@ -39,6 +39,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpPost]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType<PluginPoolResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -58,6 +59,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpPatch("{id}")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -78,6 +80,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpPost("{id}/spread")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType<PluginPoolSpreadResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -95,6 +98,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpPost("{id}/token")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -113,6 +117,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -159,6 +164,7 @@ public sealed partial class PluginPoolsController(
     /// <summary>What bringing every plugin pool to the manifest this build has would require, or 204 when the pools
     /// run it already. Reeve starts the update on its own when <c>automatic</c> is true.</summary>
     [HttpGet("update")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType<PluginPoolsUpdatePreviewResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -172,6 +178,7 @@ public sealed partial class PluginPoolsController(
     /// <summary>Starts updating every plugin pool together. The request is the operator's consent to what the preview
     /// listed for each pool, so it answers 409 when the pools or their requirements changed since.</summary>
     [HttpPost("update")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
     [ProducesResponseType<PluginPoolsUpdateStartedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -195,6 +202,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpPost("{id}/default")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -213,6 +221,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpDelete("{id}/default")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -231,6 +240,7 @@ public sealed partial class PluginPoolsController(
     }
 
     [HttpPut("{id}/types/{pluginTypeId}")]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

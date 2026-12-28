@@ -26,6 +26,7 @@ public sealed class SystemStatusDecisionsTests
 
     [Theory]
     [InlineData(PermissionCodes.HomeManage, new[] { "cluster", "delivery", "certificates" })]
+    [InlineData(PermissionCodes.IntegrationsView, new[] { "plugins", "workloads", "gateway", "version" })]
     [InlineData(PermissionCodes.IntegrationsManage, new[] { "plugins", "workloads", "gateway", "version", "certificates" })]
     [InlineData(PermissionCodes.SecretsBind, new[] { "security", "secrets", "certificates" })]
     [InlineData(PermissionCodes.AutomationsManage, new[] { "automations" })]
@@ -35,6 +36,19 @@ public sealed class SystemStatusDecisionsTests
     {
         SystemStatusBoxAccess.Filter(new HashSet<string>([permission], StringComparer.Ordinal))
             .Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
+    public void A_secret_wait_loses_its_reason_and_nothing_else()
+    {
+        var wait = new SystemPluginSecretWait("reeve-1", Guid.NewGuid(), "vault:home/broker is missing");
+        var box = new SystemStatusBox("plugins", "Attention", "1 waiting", new SystemPluginsDetail([], [wait]));
+
+        var shown = SystemStatusDecisions.WithoutSecretReferences(box);
+
+        shown.State.Should().Be("Attention");
+        shown.Detail.Should().BeOfType<SystemPluginsDetail>().Which.WaitingForSecrets
+            .Should().Equal(wait with { Reason = null });
     }
 
     [Fact]

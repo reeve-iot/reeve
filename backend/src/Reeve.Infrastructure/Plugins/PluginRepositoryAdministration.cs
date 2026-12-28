@@ -37,7 +37,7 @@ internal sealed partial class PluginRepositoryAdministration(
 
     public async Task<IReadOnlyCollection<PluginRepositoryDto>> ListRepositoriesAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
 
         var repos = await db.PluginRepositories
             .AsNoTracking()
@@ -164,7 +164,7 @@ internal sealed partial class PluginRepositoryAdministration(
 
     public async Task<IReadOnlyCollection<PluginRepositoryReleaseDto>> ListReleasesAsync(Guid actorUserId, Guid repositoryId, IHostRuntimeVersion hostRuntime, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
 
         var releases = await db.PluginRepositoryReleases
             .AsNoTracking()

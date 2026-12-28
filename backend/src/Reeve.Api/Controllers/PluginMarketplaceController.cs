@@ -9,7 +9,7 @@ using Reeve.Infrastructure.Plugins.Operations;
 namespace Reeve.Api.Controllers;
 
 /// <summary>Cross-repository marketplace surface, mounted alongside <see cref="PluginRepositoriesController"/>.
-/// Browsing needs <c>integrations.read</c>; installing needs <c>integrations.manage</c>, delegated there.</summary>
+/// Browsing needs <c>integrations.read</c>, <c>integrations.view</c> or <c>integrations.manage</c>; installing needs <c>integrations.manage</c>, delegated there.</summary>
 [ApiController]
 [Route("api/plugins/marketplace")]
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
@@ -81,7 +81,7 @@ public sealed class PluginMarketplaceController(
 }
 
 /// <summary>Per-instance auto-update subscription. Mutation requires <c>integrations.manage</c>; reads
-/// accept either <c>integrations.read</c> or <c>integrations.manage</c>.</summary>
+/// accept <c>integrations.read</c>, <c>integrations.view</c> or <c>integrations.manage</c>.</summary>
 [ApiController]
 [Route("api/plugins")]
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]

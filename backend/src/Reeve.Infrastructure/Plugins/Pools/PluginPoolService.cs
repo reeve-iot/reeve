@@ -470,7 +470,7 @@ public sealed partial class PluginPoolService(
 
     public async Task<IReadOnlyList<PluginPoolView>> ListAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
         var rows = await db.PluginPools.AsNoTracking()
             .Select(pool => new { pool.Id, pool.Name, pool.RequiredProcesses, pool.Replicas, pool.IsDefault, pool.ApplicationId })
             .ToListAsync(cancellationToken);
@@ -490,7 +490,7 @@ public sealed partial class PluginPoolService(
     public async Task<PluginPoolDetailsView> GetDetailsAsync(
         Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         var types = TypesOf((await TypesByPoolAsync(cancellationToken)).Placed, row.Id);
         var table = await ReadMembershipAsync(row.Id, cancellationToken);
@@ -504,7 +504,7 @@ public sealed partial class PluginPoolService(
 
     public async Task<IReadOnlyList<PluginPoolTypeView>> ListUnplacedAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
         return [.. (await TypesByPoolAsync(cancellationToken)).Unplaced.Select(type => type.View)];
     }
 

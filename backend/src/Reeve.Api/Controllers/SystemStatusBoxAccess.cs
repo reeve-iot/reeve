@@ -9,10 +9,10 @@ internal static class SystemStatusBoxAccess
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["cluster"] = [PermissionCodes.HomeManage],
-            ["plugins"] = [PermissionCodes.IntegrationsManage],
-            ["workloads"] = [PermissionCodes.IntegrationsManage],
-            ["gateway"] = [PermissionCodes.IntegrationsManage],
-            ["version"] = [PermissionCodes.IntegrationsManage],
+            ["plugins"] = [.. PermissionCodes.IntegrationViewers],
+            ["workloads"] = [.. PermissionCodes.IntegrationViewers],
+            ["gateway"] = [.. PermissionCodes.IntegrationViewers],
+            ["version"] = [.. PermissionCodes.IntegrationViewers],
             ["security"] = [PermissionCodes.SecretsBind],
             ["secrets"] = [PermissionCodes.SecretsBind],
             ["certificates"] = [PermissionCodes.IntegrationsManage, PermissionCodes.SecretsBind],

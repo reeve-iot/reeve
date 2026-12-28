@@ -7,6 +7,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Tests.Authorization;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -14,7 +16,6 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -117,12 +118,39 @@ public sealed class TrustedSigningKeyServiceTests : IDisposable
     private async Task<SignatureStatus> StatusOfAsync(string pluginTypeId) =>
         (await db.PluginInstallations.AsNoTracking().SingleAsync(i => i.PluginTypeId == pluginTypeId)).SignatureStatus;
 
-    private PluginRepositoryService CreateService(
-        bool managed = false, Exception? permissionFailure = null, ITrustedKeysSource? source = null)
+    [Fact]
+    public async Task A_viewer_reads_keys_repositories_and_releases_and_changes_none_of_them()
     {
-        var authz = Substitute.For<IAuthorizationService>();
-        authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(permissionFailure is null ? Task.CompletedTask : Task.FromException(permissionFailure));
+        var repositoryId = SeedRepositoryWithInstalledPlugin("acme.viewed");
+        var viewer = CreateService(authorization: PermissionHolder.Of(PermissionCodes.IntegrationsView));
+
+        (await viewer.ListTrustedSigningKeysAsync(actorId, default)).Should().BeEmpty();
+        (await viewer.ListRepositoriesAsync(actorId, default)).Should().ContainSingle().Which.Id.Should().Be(repositoryId);
+        (await viewer.ListReleasesAsync(actorId, repositoryId, default)).Should().ContainSingle();
+        Func<Task>[] writes =
+        [
+            () => viewer.TrustSigningKeyAsync(actorId, new TrustSigningKeyRequest(publicKeyBase64, "reeve"), default),
+            () => viewer.RevokeTrustedSigningKeyAsync(actorId, Guid.NewGuid(), default),
+            () => viewer.DeleteRepositoryAsync(actorId, repositoryId),
+            () => viewer.SyncRepositoryAsync(actorId, repositoryId),
+            () => viewer.SetSigningKeyAsync(actorId, repositoryId, new SetPluginRepositorySigningKeyRequest(publicKeyBase64, "reeve")),
+        ];
+        foreach (var write in writes)
+        {
+            await write.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+
+        db.PluginRepositories.Should().ContainSingle();
+    }
+
+    private PluginRepositoryService CreateService(
+        bool managed = false, Exception? permissionFailure = null, ITrustedKeysSource? source = null,
+        IAuthorizationService? authorization = null)
+    {
+        var authz = authorization ?? Substitute.For<IAuthorizationService>();
+        if (authorization is null)
+            authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(permissionFailure is null ? Task.CompletedTask : Task.FromException(permissionFailure));
         var pluginsOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
         var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();

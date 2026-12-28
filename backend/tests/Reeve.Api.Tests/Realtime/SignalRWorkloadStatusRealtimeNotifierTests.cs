@@ -35,7 +35,7 @@ public class SignalRWorkloadStatusRealtimeNotifierTests
 
         await notifier.NotifyStatusChangedAsync(instance);
 
-        clients.Received(1).Group(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage));
+        clients.Received(1).Group(AdminHubGroups.IntegrationViewers);
         clients.DidNotReceive().Client(Arg.Any<string>());
 
         await proxy.Received(1).SendCoreAsync(
