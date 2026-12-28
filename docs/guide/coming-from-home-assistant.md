@@ -11,7 +11,8 @@ Reeve, and what the things you know are called here.
   appear by themselves and stay paired as they are.
 - **ESPHome.** Install the **ESPHome** plugin. Your devices keep their firmware.
 - **Philips Hue, Shelly, Sonoff, TP-Link Kasa and Tapo, Meross, Broadlink, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box,
-  Synology.** Each has a plugin of its own that talks to the device over your home network.
+  Synology.** Each has a plugin of its own that talks to the device over your home network. [What you
+  need](what-you-need.md#for-your-devices) says which of them ask for a key or an account.
 - **TVs, speakers and receivers.** Android TV, Apple TV, LG, Samsung, Google Cast, Sonos, and Denon and Marantz have
   plugins too.
 - **HomeKit accessories on Wi-Fi or Ethernet.** Install the **HomeKit Device** plugin, and remove the accessory from its
