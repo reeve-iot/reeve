@@ -468,7 +468,7 @@ install is recorded, so a failed write leaves no record and no install.
 
 A replica that has to read a build, to serve its files to a pool, to compare it with its declaration or to check its
 signature, unpacks the stored artifact into a directory of its own below the system's temporary directory
-(`reeve-plugin-builds-*`). It is a cache: a build nobody opens for a day is dropped, the directory goes when the backend
+(`reeve-plugin-builds-*`). While it unpacks, the artifact itself lies there too. It is a cache: a build nobody opens for a day is dropped, the directory goes when the backend
 stops, and deleting it costs one more unpack.
 
 When object storage has no copy, or one that does not hash to its digest, the replica downloads the recorded release

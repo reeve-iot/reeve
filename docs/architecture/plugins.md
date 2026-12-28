@@ -4142,7 +4142,8 @@ is refused after the type's builds are listed once more.
 
 A replica whose loaded builds do not match the digest looks up the installation record of the type, only for the pool the
 type is assigned to, and opens the recorded artifact through `IPluginBuilds`. The artifact comes from object storage, or
-from the recorded release when storage has no usable copy, which puts it back. Its bytes must hash to the recorded digest before
+from the recorded release when storage has no usable copy, which puts it back. A stored artifact is copied to a temporary file and
+unpacked from there, so a replica never holds it in memory. Its bytes must hash to the recorded digest before
 they are unpacked, the archive passes the same path and size checks as an install, and the entry assembly must hash to the
 value the manifest declares. Under `Plugins:RequireSignature` only an installation recorded as `Verified` is served this
 way. Callers that ask at the same time share one unpack. The files are unpacked into a directory of the process below the
