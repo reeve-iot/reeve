@@ -546,8 +546,8 @@ public sealed class PluginManagementServiceTests
 
         var result = await service.CreateInstanceAsync(actorUserId, request, CancellationToken.None);
 
-        result.Config["apiKey"].Should().Be("***");
-        result.Config["host"].Should().Be("localhost");
+        result.Config.Should().ContainKey("apiKey").WhoseValue.Should().Be("***");
+        result.Config.Should().ContainKey("host").WhoseValue.Should().Be("localhost");
     }
 
     [Fact]
@@ -748,7 +748,7 @@ public sealed class PluginManagementServiceTests
             new UpdatePluginInstanceRequest("Pin", false, new Dictionary<string, string> { ["host"] = "h2", ["pin"] = "***" }),
             CancellationToken.None);
 
-        created.Config["pin"].Should().Be("***");
+        created.Config.Should().ContainKey("pin").WhoseValue.Should().Be("***");
         var key = created.Id.ToString("N");
         var row = await dbContext.IntegrationSettings.AsNoTracking()
             .SingleAsync(setting => setting.IntegrationKey == key && setting.SettingKey == "settings");
@@ -807,7 +807,7 @@ public sealed class PluginManagementServiceTests
 
         var (unloaded, db2) = CreateService(testName, freshDatabase: false);
         var read = await unloaded.GetInstanceAsync(actorUserId, created.Id, CancellationToken.None);
-        read.Config["apiKey"].Should().Be("***");
+        read.Config.Should().ContainKey("apiKey").WhoseValue.Should().Be("***");
         await unloaded.UpdateInstanceAsync(actorUserId, created.Id,
             new UpdatePluginInstanceRequest("Secure", false, new Dictionary<string, string>(read.Config) { ["host"] = "h2" }),
             CancellationToken.None);
@@ -851,7 +851,7 @@ public sealed class PluginManagementServiceTests
         var persistedSetting = await db.IntegrationSettings.AsNoTracking()
             .SingleAsync(row => row.IntegrationKey == instanceId.ToString("N") && row.SettingKey == "settings");
 
-        read.Config["Password"].Should().Be("***");
+        read.Config.Should().ContainKey("Password").WhoseValue.Should().Be("***");
         persistedSetting.ValueJson.Should().NotContain("edited-password");
     }
 
