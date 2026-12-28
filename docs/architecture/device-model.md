@@ -62,6 +62,10 @@ not Offline as Offline and sets `OfflineByHost` on it. The instance's next succe
 sources to Online. Any health report, discovery or state update from the driver clears the mark first, so the host never
 overwrites what the driver itself reported. A source held over a Degraded comes back Online.
 
+Recording and lifting take the model gate's locks on the sources and their devices before they write a row. A delete of
+the instance, a removal of a device or of one of its sources, a detach and a merge take the same locks, so each runs
+either before or after them.
+
 A state report from a running owner records the source Online, clears the mark and, when that changes the device's
 availability, sends the same availability change as a driver's availability report, so open browsers and phones leave
 the Offline reading without a refetch. The outage's own writes send theirs when they commit. The runtime service sends
@@ -554,6 +558,11 @@ Re-home, collapse, renumber and redescribe run in one gate transaction under adv
 revalidation and workflow advisory locks first, then device rows, then automation rows, each ascending by id. Every path
 that records a source event takes the gate's locks before it locks a logical-device row. The gate never commits the
 transaction it was handed. A new writer of several workflow or automation rows must take them ascending.
+
+The gate's locks also lock every source row of the devices they cover, ascending by id, and are therefore taken before
+any device row. A health or discovery write saves its source row and then its device row without the gate; this order
+keeps a removal, detach, merge, delete, re-home or collapse that rewrites the other sources of the device from
+deadlocking with it.
 
 - Row locks are `NO KEY UPDATE`, so a scan's finding insert does not wait.
 - Plans are revalidated under the lock. An automation that gained a reference since the plan was built keeps it and is

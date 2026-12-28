@@ -433,6 +433,7 @@ The Role grants exactly what the provider uses:
 | Resource | Verbs | Used for |
 |---|---|---|
 | Deployments, DaemonSets | create, patch, get, list, delete | One controller per plugin workload, written by server-side apply |
+| ReplicaSets | list | Reading why the cluster refused to create a Deployment's pod |
 | Pods, pods/log | get, list, watch | Status, health, log tailing, event-driven reconcile on the workload-instance label |
 | Jobs | create, patch, get, list, delete | One per Ready node for per-node scans; leftovers are reaped |
 | Services | create, patch, get, list, delete | The metrics port and the gateway and adapter endpoints |

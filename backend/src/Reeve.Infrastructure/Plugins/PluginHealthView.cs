@@ -318,7 +318,7 @@ public static class PluginHealthComposition
             WorkloadInstanceState.Degraded or WorkloadInstanceState.VersionSkew or WorkloadInstanceState.Unknown => $"Workload '{workload.WorkloadId}' is {workload.State}{detail}.",
             WorkloadInstanceState.PendingConfiguration => $"Workload '{workload.WorkloadId}' waits for its required parameters{detail}.",
             WorkloadInstanceState.AdoptionPending => $"Workload '{workload.WorkloadId}' waits for its adoption to be confirmed{detail}.",
-            WorkloadInstanceState.Deploying or WorkloadInstanceState.Switching => $"Workload '{workload.WorkloadId}' is {workload.State}.",
+            WorkloadInstanceState.Deploying or WorkloadInstanceState.Switching => $"Workload '{workload.WorkloadId}' is {workload.State}{detail}.",
             _ => null,
         };
     }

@@ -7,7 +7,7 @@ checked against.
 
 ## [Unreleased]
 
-## [1.7.3] - 2026-12-27
+## [1.7.3] - 2026-12-28
 
 Changed:
 
@@ -15,6 +15,10 @@ Changed:
 
 Fixed:
 
+- **Deleting several plugin instances at once no longer fails with a conflict.** A delete could collide in the database
+  with recording the instance's devices as offline or with a health report of a shared device, answer 409 and leave the
+  instance to be deleted again. Merging, detaching and regrouping devices had the same collision.
+- **An instance shows why its workload is still deploying.** The reason was only visible once the workload had failed.
 - **A workload frame for a plugin instance that is not running is logged as a warning again**, not as an error.
 - **A dial rotation is not a button press.** The Matter bridge does not forward one, and a remote does not show it as its
   last press.
@@ -23,6 +27,13 @@ Fixed:
   the cluster after about 30 seconds.
 - **The light sheet in the Android app scrolls as a whole.** Brightness is a horizontal slider instead of a large block
   that filled half the screen and stayed in place, so the other controls fit under it.
+- **Setting the home location no longer reports missed sun triggers.** Automations on sunrise or sunset were reported as
+  not run for a day on which the home had no location yet.
+- **A pod the cluster refuses to create is reported with its reason.** With Pod Security, an exceeded quota or a
+  rejecting admission webhook, a Kubernetes Deployment workload stayed deploying until it stalled. It is now `Degraded`
+  with "Kubernetes refused to create the pod: …" and recovers by itself once the cluster accepts the pod. The chart
+  grants the permission this needs. Without the chart, grant the backend's service account `list` on `replicasets`
+  (`apps`) in the workload namespace; without it the message names the missing permission.
 
 ## [1.7.2] - 2026-12-27
 

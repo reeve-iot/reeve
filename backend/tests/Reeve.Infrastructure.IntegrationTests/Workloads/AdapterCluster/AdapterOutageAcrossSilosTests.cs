@@ -13,6 +13,7 @@ using Reeve.Infrastructure.BackendCluster.Singletons;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
+using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
@@ -150,6 +151,7 @@ public sealed class AdapterOutageAcrossSilosTests : IAsyncLifetime
         services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddSingleton(Options.Create(new AutomationFreshnessOptions()));
+        GateTestKit.AddGate(services);
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
 
         AddInstalledAdapter(services);

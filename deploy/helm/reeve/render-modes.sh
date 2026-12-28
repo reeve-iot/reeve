@@ -532,6 +532,8 @@ echo "$WL_RBAC" | awk '/resources: \["resourcequotas", "limitranges"\]/{getline;
 
 echo "$WL_RBAC" | grep -Eq 'resources: \["deployments", ?"daemonsets"\]' && ok "apps rule names deployments+daemonsets (no statefulsets)" || bad "apps rule should name exactly deployments+daemonsets"
 echo "$WL_RBAC" | awk '/resources: \["deployments", ?"daemonsets"\]/{getline; print}' | grep -Eq '"get".*"list".*"create".*"patch".*"delete"' && ok "apps rule verbs = get/list/create/patch/delete" || bad "apps rule verbs should be get/list/create/patch/delete"
+echo "$WL_RBAC" | grep -B1 'resources: \["replicasets"\]' | grep -q 'apiGroups: \["apps"\]' && ok "replicasets rule is in the apps group" || bad "replicasets should be granted in its own apps rule"
+echo "$WL_RBAC" | awk '/resources: \["replicasets"\]/{getline; print}' | grep -q '^ *verbs: \["list"\]$' && ok "replicasets is list-only" || bad "replicasets should be list-only"
 echo "$WL_RBAC" | grep -E '^ *(- )?resources:' | grep -q 'statefulsets' && bad "statefulsets grant should be TRIMMED (unused)" || ok "no statefulsets grant (trimmed — unused)"
 for res in services secrets persistentvolumeclaims events configmaps resourcequotas nodes; do
   echo "$WL_RBAC" | awk "/resources: \[.*\"$res\"/{getline; print}" | grep -q '"watch"' \
@@ -620,7 +622,7 @@ awk '/resources: \["network-attachment-definitions"\]/{getline; print}' <<<"$NAD
 awk '/resources: \["network-attachment-definitions"\]/{getline; print}' <<<"$NAD_ROLE" | grep -Eq '"create"|"patch"|"update"|"delete"|"watch"' && bad "(r) NAD rule must carry NO write/watch verb (create/patch are not granted)" || ok "(r) NAD rule carries no write or watch verb (no writes are granted)"
 
 NAD_ROLE_RULES="$(nrules "$NAD_ROLE")"
-[[ "$NAD_ROLE_RULES" -eq 11 ]] && ok "(r) namespaced Role has exactly 11 rules (10 + the one network-attachment-definitions grant)" || bad "(r) namespaced Role should have exactly 11 rules, found $NAD_ROLE_RULES"
+[[ "$NAD_ROLE_RULES" -eq 12 ]] && ok "(r) namespaced Role has exactly 12 rules (11 + the one network-attachment-definitions grant)" || bad "(r) namespaced Role should have exactly 12 rules, found $NAD_ROLE_RULES"
 for res in jobs pods pods/log; do
   n="$(printf '%s\n' "$NAD_ROLE" | grep -cE "^ *resources: \[\"$res\"\]$")"
   [[ "$n" -eq 1 ]] && ok "(r) exactly one $res rule (the probe Job adds no batch/pods grant)" || bad "(r) expected exactly one $res rule, found $n — the probe Job needs no extra batch/pods grant"
