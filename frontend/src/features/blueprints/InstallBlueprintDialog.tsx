@@ -135,12 +135,13 @@ export function InstallBlueprintDialog({
                 outcome={installed.outcome}
                 versionNumber={installed.versionNumber}
                 diagnostics={installed.diagnostics}
+                workflowId={installed.workflowId}
               />
             </Box>
           )}
           {installed.droppedSecrets.length > 0 && (
             <Box sx={{ mb: 2 }}>
-              <DroppedSecretsNotice drops={installed.droppedSecrets} />
+              <DroppedSecretsNotice drops={installed.droppedSecrets} workflowId={installed.workflowId} />
             </Box>
           )}
           <Button

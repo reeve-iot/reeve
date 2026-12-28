@@ -139,6 +139,33 @@ public sealed class WorkflowBundleSecretsTests
     }
 
     [Fact]
+    public async Task A_block_name_survives_a_bundle_whose_calls_are_pointed_at_the_copies_and_its_export()
+    {
+        using var rig = await ImportSecretsRig.CreateAsync(nameof(A_block_name_survives_a_bundle_whose_calls_are_pointed_at_the_copies_and_its_export));
+        var (sourceA, sourceB) = (Guid.NewGuid(), Guid.NewGuid());
+        var workflows = new Dictionary<string, WorkflowExportDto>
+        {
+            ["a"] = Export("Mutual A", Named(HttpDefinition(null, callee: sourceB.ToString()), "call", "Hand over")),
+            ["b"] = Export("Mutual B", Named(HttpDefinition(null, callee: sourceA.ToString()), "call", "Hand back")),
+        };
+        var (zip, request) = Bundle(workflows, [Item("a", sourceA), Item("b", sourceB)]);
+
+        var result = await rig.Bundles.ImportBundleAsync(rig.UserId, zip, request);
+        var a = result.Workflows.Single(w => w.WorkflowName == "Mutual A").WorkflowId;
+        var exportedZip = await rig.Bundles.ExportBundleAsync(rig.UserId, [a], []);
+
+        NameOf((await rig.Workflows.GetWorkflowAsync(rig.UserId, a)).DefinitionJson, "call").Should().Be("Hand over");
+        using var archive = new ZipArchive(new MemoryStream(exportedZip));
+        var names = archive.Entries.Where(e => e.FullName.StartsWith("workflows/", StringComparison.Ordinal)).Select(entry =>
+        {
+            using var reader = new StreamReader(entry.Open());
+            var exported = JsonSerializer.Deserialize<WorkflowExportDto>(reader.ReadToEnd(), Reeve.Contracts.Serialization.JsonSerializerOptionsDefaults.CanonicalWire)!;
+            return NameOf(exported.DefinitionJson, "call");
+        });
+        names.Should().BeEquivalentTo(["Hand over", "Hand back"]);
+    }
+
+    [Fact]
     public async Task A_bundle_export_shows_stars_for_a_protected_entry_and_the_reference_as_written()
     {
         using var rig = await ImportSecretsRig.CreateAsync(nameof(A_bundle_export_shows_stars_for_a_protected_entry_and_the_reference_as_written));

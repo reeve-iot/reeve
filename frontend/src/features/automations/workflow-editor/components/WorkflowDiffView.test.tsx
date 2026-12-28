@@ -258,7 +258,7 @@ describe('WorkflowDiffView', () => {
 
     render(<WorkflowDiffView workflowId={WORKFLOW_ID} versionA={1} versionB={2} blockTypes={[]} isOpen onClose={vi.fn()} />)
 
-    await waitFor(() => expect(screen.getAllByText(/Modified: n1.../)).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByText("Modified: n1")).toHaveLength(2))
     expect(errorSpy.mock.calls.some((call) => String(call[0]).includes('same key'))).toBe(false)
   })
 
@@ -275,7 +275,7 @@ describe('WorkflowDiffView', () => {
     render(<WorkflowDiffView workflowId={WORKFLOW_ID} versionA={1} versionB={2} blockTypes={[]} isOpen onClose={vi.fn()} />)
 
     await waitFor(() => {
-      expect(screen.getAllByText(/Modified: n1.../)).toHaveLength(2)
+      expect(screen.getAllByText("Modified: n1")).toHaveLength(2)
     })
     expect(screen.getByText('block type')).toBeInTheDocument()
     expect(screen.getByText('1 config — Then of container-1')).toBeInTheDocument()
@@ -293,5 +293,54 @@ describe('WorkflowDiffView', () => {
 
     expect(await screen.findByText('1 connection added')).toBeInTheDocument()
     expect(screen.getByText('1 connection removed')).toBeInTheDocument()
+  })
+})
+
+describe('WorkflowDiffView — naming blocks', () => {
+  const blockTypes = [
+    { blockTypeId: 'Delay', displayName: 'Delay', inputs: [], outputs: [], subCanvasNames: [] },
+    { blockTypeId: 'ForLoop', displayName: 'For Loop', inputs: [], outputs: [], subCanvasNames: ['Body'] },
+  ] as never
+  const placed = (id: string, blockTypeId: string, extra: object = {}) =>
+    ({ id, blockTypeId, position: { x: 0, y: 0 }, configuration: {}, ...extra })
+  const definitionJson = JSON.stringify({
+    nodes: [
+      placed('loop', 'ForLoop', {
+        displayName: 'Every room',
+        subCanvases: { Body: { nodes: [placed('inner', 'Delay', { displayName: 'Settle' })], edges: [] } },
+      }),
+      placed('plain', 'Delay'),
+    ],
+    edges: [],
+  })
+  const body = [{ nodeId: 'loop', subCanvas: 'Body' }]
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    queryClient.clear()
+  })
+
+  it('shows names, and the type where there is none', async () => {
+    vi.spyOn(api.workflows, 'getVersion').mockResolvedValue({
+      definitionJson, inputParametersJson: '[]', outputParametersJson: '[]',
+    } as WorkflowVersionResponse)
+    vi.spyOn(api.workflows, 'diffVersions').mockResolvedValue({
+      addedNodes: [{ id: 'plain', blockTypeId: 'Delay', name: '', canvasPath: [] }],
+      removedNodes: [{ id: 'inner', blockTypeId: 'Delay', name: 'Settle', canvasPath: body }],
+      modifiedNodes: [node({ id: 'inner', canvasPath: body }), node({ id: 'plain' })],
+      addedEdges: [],
+      removedEdges: [],
+      parameterChanges: { added: [], removed: [], modified: [] },
+      modifiedCanvases: [canvas({ canvasPath: body, changedFields: ['nodes'] })],
+      outputParameterChanges: { added: [], removed: [], modified: [] },
+    })
+
+    render(<WorkflowDiffView workflowId="wf" versionA={1} versionB={2} blockTypes={blockTypes} isOpen onClose={vi.fn()} />)
+
+    expect(await screen.findByText('Added: Delay')).toBeInTheDocument()
+    expect(screen.getByText('Removed: Settle')).toBeInTheDocument()
+    expect(screen.getByText('Modified: Settle')).toBeInTheDocument()
+    expect(screen.getByText('Modified: Delay')).toBeInTheDocument()
+    expect(screen.getByText('Canvas changed: Body of Every room')).toBeInTheDocument()
   })
 })

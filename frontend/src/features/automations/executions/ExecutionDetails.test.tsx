@@ -397,3 +397,70 @@ describe('ExecutionDetails — a run that ends while the page is open', () => {
     expect(getExecution).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('ExecutionDetails — named blocks', () => {
+  const placed = (id: string, blockTypeId: string, displayName?: string, subCanvases?: object) =>
+    ({ id, blockTypeId, displayName, subCanvases })
+  const definition = (...nodes: object[]) => ({ definitionJson: JSON.stringify({ nodes, edges: [] }) }) as never
+
+  beforeEach(() => {
+    vi.spyOn(apiClient.workflows, 'list').mockResolvedValue([{ id: 'wf-2', name: 'Night lights' }] as never)
+    vi.spyOn(apiClient.workflows, 'get').mockImplementation((id) => Promise.resolve(id === 'wf-1'
+      ? definition(
+        placed('lamp', 'Lamp', 'Porch lamp'),
+        placed('call', 'SubWorkflow', 'Hand over'),
+        placed('loop', 'ForLoop', 'Every room', {
+          Body: { nodes: [placed('fan', 'Fan', 'Hall fan'), placed('twin', 'Lamp', 'Left')] },
+        }),
+        placed('other', 'ForLoop', undefined, { Body: { nodes: [placed('twin', 'Lamp', 'Right')] } }),
+      )
+      : definition(placed('lamp', 'Lamp', 'Garden lamp'))))
+  })
+
+  const inCall = callStack(['call', 'wf-2'])
+
+  it('names steps by the definition of the workflow that ran them, keeping the type', async () => {
+    await open({
+      steps: [
+        step(0, 'Lamp'),
+        step(1, 'Fan'),
+        step(2, 'Lamp', { id: 'called', callStackJson: inCall }),
+        step(3, 'SubWorkflow', { nodeId: 'call' }),
+        step(4, 'Lamp', { id: 'twin', nodeId: 'twin' }),
+        step(5, 'Lamp', { id: 'gone', nodeId: 'gone' }),
+      ],
+    }, /Steps/)
+
+    expect(await screen.findByText('Porch lamp')).toHaveTextContent('Lamp')
+    expect(screen.getByText('Hall fan')).toHaveTextContent('Fan')
+    expect(await screen.findByText('Garden lamp')).toHaveTextContent('Lamp')
+    expect(screen.getByRole('group', { name: 'Called workflow: Night lights (call block Hand over)' })).toBeInTheDocument()
+    expect(screen.queryByText('Left')).not.toBeInTheDocument()
+    expect(screen.queryByText('Right')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Lamp', { selector: 'p' })).toHaveLength(2)
+  })
+
+  it('names log groups and the call block of a log line', async () => {
+    const user = await open({
+      entries: [
+        logEntry('first', { nodeId: 'lamp', blockTypeId: 'Lamp' }),
+        logEntry('second', { nodeId: 'lamp', blockTypeId: 'Lamp', callStackJson: inCall }),
+      ],
+    }, /Logs/)
+
+    expect(await screen.findByRole('button', { name: /Node: Porch lamp/ })).toHaveTextContent('Lamp')
+    expect(await screen.findByRole('button', { name: /Node: Garden lamp/ })).toHaveTextContent('Called workflow: Night lights')
+    await user.click(screen.getByRole('button', { name: 'Show details' }))
+    expect(screen.getByText(/\(call block: Hand over\)/, { selector: 'pre div' })).toBeInTheDocument()
+  })
+
+  it('reads as without names when the workflow cannot be read', async () => {
+    const get = vi.spyOn(apiClient.workflows, 'get').mockRejectedValue(new Error('not found'))
+
+    await open({ steps: [step(0, 'Lamp')] }, /Steps/)
+
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    expect(screen.getByText('Lamp', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})

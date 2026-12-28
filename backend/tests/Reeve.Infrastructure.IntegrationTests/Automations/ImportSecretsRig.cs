@@ -83,6 +83,17 @@ internal sealed class ImportSecretsRig : IDisposable
         return SeededWorkflow.WellFormed(new JsonObject { ["nodes"] = nodes, ["edges"] = edges }.ToJsonString());
     }
 
+    public static string Named(string definitionJson, string nodeId, string name)
+    {
+        var definition = JsonNode.Parse(definitionJson)!;
+        definition["nodes"]!.AsArray().OfType<JsonObject>().Single(n => (string?)n["id"] == nodeId)["displayName"] = name;
+        return definition.ToJsonString();
+    }
+
+    public static string? NameOf(string? definitionJson, string nodeId) =>
+        (string?)JsonNode.Parse(definitionJson!)!["nodes"]!.AsArray()
+            .OfType<JsonObject>().Single(n => (string?)n["id"] == nodeId)["displayName"];
+
     public static WorkflowExportDto Export(string name, string definitionJson) => new(
         SchemaVersion: "1.0", ExportedAtUtc: Now, Name: name, Description: null,
         DefinitionJson: definitionJson, InputParametersJson: null, OutputParametersJson: null);

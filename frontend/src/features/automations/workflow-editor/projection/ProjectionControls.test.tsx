@@ -363,3 +363,23 @@ describe('the expression projection control', () => {
     expect(screen.getByTestId('projection-expression-term')).toHaveTextContent('Number')
   })
 })
+
+describe('the expression projection control over named blocks', () => {
+  it('lists a source by its name, and an unnamed one by its id', async () => {
+    seedWorkflowEditorStore({
+      nodes: [
+        { id: 'parse', blockTypeId: 'ParseJson', displayName: 'Read the meter', position: { x: 0, y: 0 }, configuration: {} },
+        { id: 'other', blockTypeId: 'ParseJson', position: { x: 0, y: 0 }, configuration: {} },
+      ],
+    })
+    const user = setupUser()
+    render(<ExpressionHarness onWrite={vi.fn()} outputs={[
+      { sourceNodeId: 'parse', name: 'Value', type: 'Json?' }, { sourceNodeId: 'other', name: 'Value', type: 'Json?' },
+    ]} />)
+
+    await user.click(screen.getByRole('combobox', { name: 'Json output' }))
+
+    expect(screen.getByRole('option', { name: 'Read the meter.Value' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'other.Value' })).toBeInTheDocument()
+  })
+})

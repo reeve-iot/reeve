@@ -23,9 +23,12 @@ export function canvasStackToPath(canvasStack: readonly Pick<CanvasFrame, 'paren
   return canvasStack.map((frame) => ({ nodeId: frame.parentNodeId, subCanvas: frame.subCanvasName }))
 }
 
-export function describeCanvasPath(path: readonly WorkflowDiffCanvasStep[]): string {
+export function describeCanvasPath(
+  path: readonly WorkflowDiffCanvasStep[],
+  containerName: (ancestors: readonly WorkflowDiffCanvasStep[], nodeId: string) => string | undefined = () => undefined,
+): string {
   if (path.length === 0) return 'the main canvas'
-  return path.map((step) => `${step.subCanvas} of ${step.nodeId}`).join(' → ')
+  return path.map((step, i) => `${step.subCanvas} of ${containerName(path.slice(0, i), step.nodeId) ?? step.nodeId}`).join(' → ')
 }
 
 export function computeCanvasDiffHighlights(

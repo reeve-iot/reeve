@@ -6,6 +6,7 @@ import {
   createPortTypeResolver,
   draftAnalysisFreshness,
   parseDynamicPorts,
+  visibleNodeName,
 } from '@reeve-iot/workflow-core'
 import type {
   BlockTypeDescriptor, CanvasFrame, CanvasPathSegment, DraftAnalysis, DraftAnalysisDiagnostic, DraftAnalysisIndex,
@@ -20,6 +21,7 @@ export interface UpstreamOutput {
 export interface UpstreamNode {
   readonly id: string
   readonly label: string
+  readonly typeName?: string
   readonly referenceable: boolean
   readonly outputs: readonly UpstreamOutput[]
 }
@@ -88,7 +90,10 @@ export function upstreamNodes(input: UpstreamNodesInput): UpstreamNode[] {
         ?? boundTypeArgument(node, declared.find((p) => p.name === name)?.type)
       return type ? { name, type } : { name }
     })
-    return [{ id: node.id, label: blockType.displayName, referenceable: isReferenceableNodeId(node.id), outputs }]
+    return [{
+      id: node.id, label: visibleNodeName(node, blockTypes), typeName: blockType.displayName,
+      referenceable: isReferenceableNodeId(node.id), outputs,
+    }]
   })
 }
 
@@ -130,7 +135,7 @@ export function previousReadProblem(body: string, upstream: readonly UpstreamNod
   for (const [, nodeRef = '', outputRef = ''] of body.matchAll(PREVIOUS_READ)) {
     const node = upstream.find((n) => n.id === nodeRef)
     if (!node) {
-      const named = upstream.some((n) => n.label === nodeRef)
+      const named = upstream.some((n) => n.label === nodeRef || n.typeName === nodeRef)
       return named
         ? `'${nodeRef}' is the block's name, not its id: pick its value from Insert value`
         : `'${nodeRef}' is not a block wired before this one: wire it before this block so it has run`

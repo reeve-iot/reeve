@@ -22,11 +22,12 @@ import { useQuery } from '@tanstack/react-query'
 import { useStore } from 'zustand'
 import { api } from '../../../../lib/api'
 import { queryKeys } from '../../../../lib/queryKeys'
-import { readStoredDefinitionText } from '@reeve-iot/workflow-core'
+import { readStoredDefinitionText, visibleNodeName } from '@reeve-iot/workflow-core'
 import { WorkflowCanvas } from './WorkflowCanvas'
 import { LoadedDocumentFaultNotice } from './LoadedDocumentFaultNotice'
 import { createWorkflowEditorStore, useEditorPortTypes, WorkflowEditorStoreContext } from '../store/workflowEditorStore'
 import { readStoredParameters } from '../library/storedParameters'
+import { readStoredBlocks, storedBlockAt, type StoredBlock } from '../utils/storedBlocks'
 import { summariseNodeChanges, summariseCanvasChanges } from './workflowDiffSummary'
 import {
   canvasPathKey,
@@ -37,6 +38,7 @@ import {
 } from './workflowDiffKeys'
 import type {
   WorkflowBlockTypeResponse,
+  WorkflowDiffCanvasStep,
   WorkflowDiffModifiedNode,
   WorkflowDiffNode,
   WorkflowDiffResponse,
@@ -51,6 +53,17 @@ interface WorkflowDiffViewProps {
   blockTypes: WorkflowBlockTypeResponse[]
   isOpen: boolean
   onClose: () => void
+}
+
+function visibleStoredName(
+  versions: readonly StoredBlock[][],
+  canvasPath: readonly WorkflowDiffCanvasStep[],
+  id: string,
+  blockTypes: WorkflowBlockTypeResponse[],
+): string | undefined {
+  const path = canvasPath.map((step) => ({ nodeId: step.nodeId, branchName: step.subCanvas }))
+  const block = versions.map((blocks) => storedBlockAt(blocks, path, id)).find((found) => found !== undefined)
+  return block === undefined ? undefined : visibleNodeName(block, blockTypes)
 }
 
 const DiffCanvas: React.FC<{
@@ -121,6 +134,16 @@ export const WorkflowDiffView: React.FC<WorkflowDiffViewProps> = ({
 
   const isLoading = isDiffLoading || isALoading || isBLoading
 
+  const blocksA = useMemo(() => readStoredBlocks(vA?.definitionJson), [vA?.definitionJson])
+  const blocksB = useMemo(() => readStoredBlocks(vB?.definitionJson), [vB?.definitionJson])
+
+  const nameOfType = (blockTypeId: string) =>
+    blockTypes.find((type) => type.blockTypeId === blockTypeId)?.displayName ?? blockTypeId
+  const describePath = (versions: StoredBlock[][], canvasPath: readonly WorkflowDiffCanvasStep[]) =>
+    describeCanvasPath(canvasPath, (ancestors, nodeId) => visibleStoredName(versions, ancestors, nodeId, blockTypes))
+  const modifiedName = (n: WorkflowDiffModifiedNode) =>
+    visibleStoredName([blocksB, blocksA], n.canvasPath, n.id, blockTypes) ?? n.id
+
   const hasNoChanges = !!diff &&
     diff.addedNodes.length === 0 && diff.removedNodes.length === 0 && diff.modifiedNodes.length === 0 &&
     diff.addedEdges.length === 0 && diff.removedEdges.length === 0 &&
@@ -173,8 +196,8 @@ export const WorkflowDiffView: React.FC<WorkflowDiffViewProps> = ({
                       <ListItem key={diffItemKey(n.canvasPath, n.id)}>
                         <ListItemIcon><AddCircleIcon color="success" /></ListItemIcon>
                         <ListItemText
-                          primary={`Added: ${n.name}`}
-                          secondary={n.canvasPath.length > 0 ? `${n.blockTypeId} — ${describeCanvasPath(n.canvasPath)}` : n.blockTypeId}
+                          primary={`Added: ${n.name || nameOfType(n.blockTypeId)}`}
+                          secondary={n.canvasPath.length > 0 ? `${n.blockTypeId} — ${describePath([blocksB], n.canvasPath)}` : n.blockTypeId}
                         />
                       </ListItem>
                     ))}
@@ -182,8 +205,8 @@ export const WorkflowDiffView: React.FC<WorkflowDiffViewProps> = ({
                       <ListItem key={diffItemKey(n.canvasPath, n.id)}>
                         <ListItemIcon><RemoveCircleIcon color="error" /></ListItemIcon>
                         <ListItemText
-                          primary={`Removed: ${n.name}`}
-                          secondary={n.canvasPath.length > 0 ? `${n.blockTypeId} — ${describeCanvasPath(n.canvasPath)}` : n.blockTypeId}
+                          primary={`Removed: ${n.name || nameOfType(n.blockTypeId)}`}
+                          secondary={n.canvasPath.length > 0 ? `${n.blockTypeId} — ${describePath([blocksA], n.canvasPath)}` : n.blockTypeId}
                         />
                       </ListItem>
                     ))}
@@ -191,8 +214,8 @@ export const WorkflowDiffView: React.FC<WorkflowDiffViewProps> = ({
                       <ListItem key={diffItemKey(n.canvasPath, n.id)}>
                         <ListItemIcon><EditIcon color="warning" /></ListItemIcon>
                         <ListItemText
-                          primary={`Modified: ${n.id.substring(0, 8)}...`}
-                          secondary={n.canvasPath.length > 0 ? `${summariseNodeChanges(n)} — ${describeCanvasPath(n.canvasPath)}` : summariseNodeChanges(n)}
+                          primary={`Modified: ${modifiedName(n)}`}
+                          secondary={n.canvasPath.length > 0 ? `${summariseNodeChanges(n)} — ${describePath([blocksB, blocksA], n.canvasPath)}` : summariseNodeChanges(n)}
                         />
                       </ListItem>
                     ))}
@@ -210,7 +233,7 @@ export const WorkflowDiffView: React.FC<WorkflowDiffViewProps> = ({
                       <ListItem key={`canvas:${canvasPathKey(c.canvasPath)}`}>
                         <ListItemIcon><EditIcon color="warning" /></ListItemIcon>
                         <ListItemText
-                          primary={`Canvas changed: ${describeCanvasPath(c.canvasPath)}`}
+                          primary={`Canvas changed: ${describePath([blocksB, blocksA], c.canvasPath)}`}
                           secondary={summariseCanvasChanges(c)}
                         />
                       </ListItem>

@@ -6,6 +6,8 @@ import { Link as RouterLink } from 'react-router-dom'
 import type { MissingReferenceResponse } from '../../contracts/generated/automations'
 import { describeRemovedTargets } from '../../lib/missingReferences'
 import { findingEditorRoute } from '../alerts/findingLinks'
+import { useStoredBlocks } from './useStoredBlocks'
+import { agreedBlockName } from './workflow-editor/utils/storedBlocks'
 
 function workflowNodeId(reference: string): string | null {
   const match = /^node:([^:#]+)/.exec(reference)
@@ -17,7 +19,12 @@ function workflowNodeId(reference: string): string | null {
   }
 }
 
-function describePlace(location: string, triggerIds: readonly string[], inputLabels: Readonly<Record<string, string>>): string {
+function describePlace(
+  location: string,
+  triggerIds: readonly string[],
+  inputLabels: Readonly<Record<string, string>>,
+  blockName: (nodeId: string) => string,
+): string {
   const separator = location.indexOf(':')
   const place = separator < 0 ? location : location.slice(0, separator)
   const key = separator < 0 ? '' : location.slice(separator + 1)
@@ -30,7 +37,7 @@ function describePlace(location: string, triggerIds: readonly string[], inputLab
       return `Input “${inputLabels[key] ?? key}”`
     case 'workflow': {
       const node = workflowNodeId(key)
-      return node === null ? 'A block of the workflow' : `Workflow block “${node}”`
+      return node === null ? 'A block of the workflow' : `Workflow block “${blockName(node)}”`
     }
     default:
       return location
@@ -46,13 +53,15 @@ interface MissingReferenceListProps {
 
 export function MissingReferenceList({ references, triggerIds, inputLabels = {}, workflowId }: MissingReferenceListProps) {
   const inWorkflow = references.some((reference) => reference.location.startsWith('workflow:'))
+  const blocksOf = useStoredBlocks(inWorkflow ? [workflowId] : [])
+  const blockName = (nodeId: string) => agreedBlockName(blocksOf(workflowId), nodeId) ?? nodeId
   return (
     <Alert severity="warning" data-testid="automation-missing-references">
       <AlertTitle>Refers to {describeRemovedTargets(references)}</AlertTitle>
       <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
         {references.map((reference) => (
           <li key={`${reference.location}|${reference.kind}|${reference.targetId}`}>
-            {describePlace(reference.location, triggerIds, inputLabels)}: removed {reference.kind === 'helper' ? 'helper' : 'device'}
+            {describePlace(reference.location, triggerIds, inputLabels, blockName)}: removed {reference.kind === 'helper' ? 'helper' : 'device'}
           </li>
         ))}
       </Box>

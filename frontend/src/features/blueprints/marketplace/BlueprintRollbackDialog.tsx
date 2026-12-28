@@ -137,9 +137,10 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
               outcome={unpublished.outcome}
               versionNumber={unpublished.versionNumber}
               diagnostics={unpublished.diagnostics}
+              workflowId={unpublished.workflowId}
             />
           ))}
-          {unpublished && <DroppedSecretsNotice drops={unpublished.droppedSecrets} />}
+          {unpublished && <DroppedSecretsNotice drops={unpublished.droppedSecrets} workflowId={unpublished.workflowId} />}
         </Stack>
       </DialogContent>
       <DialogActions>

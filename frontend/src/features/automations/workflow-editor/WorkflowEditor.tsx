@@ -50,6 +50,7 @@ import { FindingsPanel } from './components/FindingsPanel'
 import type { CompileProblem, FindingsPanelProps } from './components/FindingsPanel'
 import { describeNodePort, describeWorkflowParameter } from './utils/problemPortLabel'
 import { blockLabel, canvasLabel, describeCanvas, labelOfBlockId } from './utils/blockLabels'
+import { agreedBlockName, readStoredBlocks } from './utils/storedBlocks'
 import { problemText, type ProblemToWord } from './utils/problemText'
 import { LoadedDocumentFaultNotice } from './components/LoadedDocumentFaultNotice'
 import {
@@ -533,6 +534,8 @@ function problemLabel(
 }
 
 function absentBlockLabelOf(workflow: WorkflowResponse | undefined, blockId: string, blockTypes: BlockTypes): string {
+  const own = agreedBlockName(readStoredBlocks(workflow?.definitionJson), blockId)
+  if (own !== undefined) return own
   const typeId = storedBlockTypeId(workflow?.definitionJson, blockId)
   const typeName = typeId === null ? null : blockTypes.find((type) => type.blockTypeId === typeId)?.displayName ?? typeId
   return typeName === null ? `Block '${blockId}'` : `${typeName} block`

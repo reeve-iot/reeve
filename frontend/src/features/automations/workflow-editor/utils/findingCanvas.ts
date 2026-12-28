@@ -1,4 +1,6 @@
+import { visibleNodeName } from '@reeve-iot/workflow-core'
 import type { BlockTypeDescriptor, CanvasFrame, CanvasPathSegment, WorkflowEdge, WorkflowNode } from '@reeve-iot/workflow-core'
+import { ownBlockName, readStoredBlocks, storedBlocksOfId } from './storedBlocks'
 
 export function openCanvasPath(canvasStack: readonly CanvasFrame[]): CanvasPathSegment[] {
   return canvasStack.map((frame) => ({ nodeId: frame.parentNodeId, branchName: frame.subCanvasName }))
@@ -51,10 +53,10 @@ export function canvasOpening(
     if (!container) return { opens: false, reason: `the canvas holds no block '${step.nodeId}'` }
     const blockType = blockTypes.find((type) => type.blockTypeId === container.blockTypeId)
     if (!blockType) {
-      return { opens: false, reason: `block '${step.nodeId}' is of type '${container.blockTypeId}', which the block catalogue does not have` }
+      return { opens: false, reason: `block '${ownBlockName(container) ?? step.nodeId}' is of type '${container.blockTypeId}', which the block catalogue does not have` }
     }
     if (!(blockType.subCanvasNames ?? []).includes(step.branchName)) {
-      return { opens: false, reason: `'${blockType.displayName}' declares no branch '${step.branchName}'` }
+      return { opens: false, reason: `'${visibleNodeName(container, blockTypes)}' declares no branch '${step.branchName}'` }
     }
     nodes = container.subCanvases?.[step.branchName]?.nodes ?? []
   }
@@ -109,20 +111,5 @@ export function findingBlockId(reference: string, knownIds: readonly string[] = 
 }
 
 export function storedBlockTypeId(definitionJson: string | null | undefined, nodeId: string): string | null {
-  const find = (value: unknown): string | null => {
-    if (!Array.isArray(value)) return null
-    for (const node of value as Array<{ id?: unknown; blockTypeId?: unknown; subCanvases?: Record<string, { nodes?: unknown }> }>) {
-      if (node?.id === nodeId) return typeof node.blockTypeId === 'string' ? node.blockTypeId : null
-      for (const branch of Object.values(node?.subCanvases ?? {})) {
-        const inner = find(branch?.nodes)
-        if (inner) return inner
-      }
-    }
-    return null
-  }
-  try {
-    return find((JSON.parse(definitionJson ?? '') as { nodes?: unknown } | null)?.nodes)
-  } catch {
-    return null
-  }
+  return storedBlocksOfId(readStoredBlocks(definitionJson), nodeId)[0]?.blockTypeId ?? null
 }

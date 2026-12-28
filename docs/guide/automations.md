@@ -54,6 +54,10 @@ The hall light has to come on, wait, and go off. That is a workflow, and you dra
    **Single**, new motion is ignored while the light is on.
 9. Choose **Save and publish workflow**, the first button in the toolbar.
 
+You can name a block: click it and fill in **Block name**, for example `Hall light off`. The name then stands on the
+block and shows when you open a run to see how each block went, which helps when a workflow has several blocks of one
+kind.
+
 > **Note:** An automation always runs the version you published last. You can save a draft at any time, and the house
 > carries on as before until you publish it.
 

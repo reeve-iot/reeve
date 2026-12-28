@@ -141,6 +141,25 @@ public sealed class WorkflowImportSecretsTests
     }
 
     [Fact]
+    public async Task A_block_name_survives_save_publish_reopen_export_and_import()
+    {
+        using var rig = await ImportSecretsRig.CreateAsync(nameof(A_block_name_survives_save_publish_reopen_export_and_import));
+        var definition = HttpDefinition(null);
+        var created = await rig.Workflows.CreateWorkflowAsync(rig.UserId, new CreateWorkflowRequest("Source", null, definition, null, null));
+        await rig.Workflows.UpdateWorkflowAsync(rig.UserId, created.Workflow.Id, new UpdateWorkflowRequest(
+            "Source", null, Named(definition, "http1", "Ask the meter"), null, null, AutoPublish: false));
+
+        await rig.Workflows.PublishWorkflowAsync(rig.UserId, created.Workflow.Id);
+        var reopened = await rig.Workflows.GetWorkflowAsync(rig.UserId, created.Workflow.Id);
+        var exported = await rig.Workflows.ExportWorkflowAsync(rig.UserId, created.Workflow.Id);
+        var answer = await rig.Workflows.ImportWorkflowAsync(rig.UserId, new WorkflowImportRequest(exported, "Copy", null, null, null));
+        var copy = await rig.Workflows.GetWorkflowAsync(rig.UserId, answer.Workflow.Id);
+
+        foreach (var text in new[] { reopened.DefinitionJson, exported.DefinitionJson, copy.DefinitionJson })
+            NameOf(text, "http1").Should().Be("Ask the meter");
+    }
+
+    [Fact]
     public async Task The_folder_key_of_the_host_metadata_keeps_its_case_through_an_import_and_a_later_read()
     {
         using var rig = await ImportSecretsRig.CreateAsync(nameof(The_folder_key_of_the_host_metadata_keeps_its_case_through_an_import_and_a_later_read));

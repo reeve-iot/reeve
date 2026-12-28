@@ -3,6 +3,7 @@ import { Box, CircularProgress, IconButton, Tooltip, Typography } from '@mui/mat
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import type { ConfigFieldContext } from '@reeve-iot/workflow-mui'
 import { fieldValueText } from './fieldValueText'
+import { ownBlockName } from '../utils/storedBlocks'
 import { CSharpCodeEditorDialog } from '../components/CSharpCodeEditorDialog'
 import type { ScriptCompletionData } from '../components/csharpCompletions'
 
@@ -11,7 +12,7 @@ const LazyCSharpCodeEditor = lazy(() => import('../components/CSharpCodeEditor')
 export function CodeField({
   context, completion,
 }: { context: ConfigFieldContext; completion: ScriptCompletionData }) {
-  const { field, value, onChange, blockType } = context
+  const { node, field, value, onChange, blockType } = context
   const [dialogOpen, setDialogOpen] = useState(false)
   const displayValue = fieldValueText(value) ?? field.defaultValue ?? ''
 
@@ -52,7 +53,7 @@ export function CodeField({
         value={displayValue}
         onChange={(next) => { onChange(next) }}
         onClose={() => { setDialogOpen(false) }}
-        blockDisplayName={blockType.displayName}
+        blockDisplayName={ownBlockName(node) ?? blockType.displayName}
         completion={completion}
       />
     </Box>

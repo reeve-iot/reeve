@@ -1,6 +1,7 @@
 import {
   WORKFLOW_INPUT_NODE_ID,
   WORKFLOW_OUTPUT_NODE_ID,
+  visibleNodeName,
   type BlockTypeDescriptor,
   type CanvasPathSegment,
   type WorkflowNode,
@@ -9,10 +10,6 @@ import { canvasNodesAt, canvasPathOfNode } from './findingCanvas'
 
 type Nodes = readonly WorkflowNode[]
 type BlockTypes = readonly BlockTypeDescriptor[]
-
-export function blockTypeName(node: WorkflowNode, blockTypes: BlockTypes): string {
-  return blockTypes.find((type) => type.blockTypeId === node.blockTypeId)?.displayName ?? node.blockTypeId
-}
 
 export function blockLabel(
   nodeId: string | null,
@@ -26,10 +23,11 @@ export function blockLabel(
   const canvasNodes = canvasNodesAt(rootNodes, canvasPath) ?? []
   const node = canvasNodes.find((n) => n.id === nodeId)
   if (!node) return 'Unknown block'
-  const sameType = canvasNodes.filter((n) => n.blockTypeId === node.blockTypeId)
-  if (sameType.length <= 1) return blockTypeName(node, blockTypes)
-  const ordinal = sameType.findIndex((n) => n.id === nodeId) + 1
-  return `${blockTypeName(node, blockTypes)} (${ordinal} of ${sameType.length})`
+  const name = visibleNodeName(node, blockTypes)
+  const sameName = canvasNodes.filter((n) => visibleNodeName(n, blockTypes) === name)
+  if (sameName.length <= 1) return name
+  const ordinal = sameName.findIndex((n) => n.id === nodeId) + 1
+  return `${name} (${ordinal} of ${sameName.length})`
 }
 
 export function describeCanvas(canvasPath: readonly CanvasPathSegment[], rootNodes: Nodes, blockTypes: BlockTypes): string {

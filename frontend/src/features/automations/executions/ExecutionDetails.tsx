@@ -121,7 +121,7 @@ function ExecutionDetailView({ query: executionQuery }: ExecutionDetailViewProps
               <ToggleButton value="errors" color="error">Errors only</ToggleButton>
             </ToggleButtonGroup>
           </Box>
-          <ExecutionStepsView steps={execution.steps ?? []} filter={stepsFilter} severalAttempts={hasSeveralAttempts(execution)} />
+          <ExecutionStepsView workflowId={execution.workflowId} steps={execution.steps ?? []} filter={stepsFilter} severalAttempts={hasSeveralAttempts(execution)} />
         </>
       )}
 
@@ -146,7 +146,7 @@ function ExecutionDetailView({ query: executionQuery }: ExecutionDetailViewProps
             </ToggleButtonGroup>
           </Box>
 
-          <ExecutionLogsView entries={filteredEntries} severalAttempts={hasSeveralAttempts(execution)} />
+          <ExecutionLogsView workflowId={execution.workflowId} entries={filteredEntries} severalAttempts={hasSeveralAttempts(execution)} />
         </>
       )}
     </Box>

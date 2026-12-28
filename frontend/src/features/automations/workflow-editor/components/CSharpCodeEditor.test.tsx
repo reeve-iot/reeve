@@ -118,6 +118,20 @@ describe('CSharpCodeEditor integration in NodeConfigPanel', () => {
     ).toBeInTheDocument()
   })
 
+  it.each([
+    ['Sum the meters', 'Sum the meters — C# script'],
+    [undefined, 'C# Script — C# script'],
+  ])('titles the expanded editor of a block named %s', async (displayName, title) => {
+    const state = makeStoreWithCodeField()
+    seedWorkflowEditorStore({ ...state, nodes: state.nodes.map((node) => ({ ...node, displayName })) })
+    const user = setupUser()
+    render(<NodeConfigPanel />)
+
+    await user.click(screen.getByRole('button', { name: /expand c# code editor/i }))
+
+    expect(await screen.findByText(title)).toBeInTheDocument()
+  })
+
   it('opens the editor dialog when the Expand button is clicked', async () => {
     const user = setupUser()
     render(<NodeConfigPanel />)

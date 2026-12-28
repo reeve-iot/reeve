@@ -35,15 +35,18 @@ import type {
 import { readWorkflowSaveRefusal } from './workflowSaveAnswer'
 import { CompilationDiagnosticList, WorkflowSaveAnswerSummary } from './WorkflowSaveAnswerSummary'
 import { DroppedSecretsNotice } from './DroppedSecretsNotice'
+import { readStoredBlocks } from './workflow-editor/utils/storedBlocks'
 
 type Step = 'input' | 'mapping' | 'bundle-mapping' | 'result' | 'done'
 
-function ImportRefusal({ error, fallback }: { error: unknown; fallback: string }) {
+function ImportRefusal({ error, fallback, definitionJson }: { error: unknown; fallback: string; definitionJson?: string }) {
   const refusal = readWorkflowSaveRefusal(error)
   return (
     <Alert severity="error">
       {refusal.detail || fallback}
-      {refusal.kind === 'doesNotCompile' && <CompilationDiagnosticList diagnostics={refusal.diagnostics} />}
+      {refusal.kind === 'doesNotCompile' && (
+        <CompilationDiagnosticList diagnostics={refusal.diagnostics} blocks={readStoredBlocks(definitionJson)} />
+      )}
     </Alert>
   )
 }
@@ -324,7 +327,7 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
             />
 
             {parseError && <Alert severity="error">{parseError}</Alert>}
-            {validateMutation.isError && <ImportRefusal error={validateMutation.error} fallback="Validation failed" />}
+            {validateMutation.isError && <ImportRefusal error={validateMutation.error} fallback="Validation failed" definitionJson={parsedDto?.definitionJson} />}
             {validateBundleMutation.isError && (
               <ImportRefusal error={validateBundleMutation.error} fallback="Validation failed" />
             )}
@@ -447,7 +450,7 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
             )}
 
             {importMutation.isError && step === 'mapping' && (
-              <ImportRefusal error={importMutation.error} fallback="Import failed" />
+              <ImportRefusal error={importMutation.error} fallback="Import failed" definitionJson={parsedDto?.definitionJson} />
             )}
           </Stack>
         )}
@@ -600,8 +603,9 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
                   outcome={entry.outcome}
                   versionNumber={entry.versionNumber}
                   diagnostics={entry.diagnostics}
+                  workflowId={entry.key}
                 />
-                <DroppedSecretsNotice drops={entry.droppedSecrets} workflowName={importedAnswers.entries.length > 1 ? entry.title : null} />
+                <DroppedSecretsNotice drops={entry.droppedSecrets} workflowId={entry.key} workflowName={importedAnswers.entries.length > 1 ? entry.title : null} />
               </Stack>
             ))}
           </Stack>
