@@ -260,7 +260,7 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
           ) : null}
           <Button variant="outlined" size="small" onClick={handlers.onDeployment}>Deployment</Button>
           {canManage ? <InstanceActionButtons instance={instance} /> : null}
-          {(instance.views ?? []).map((view) => (
+          {(canManage ? instance.views ?? [] : []).map((view) => (
             <Button key={view.viewId} variant="outlined" size="small" onClick={() => handlers.onView?.(view.viewId)}>
               {view.label}
             </Button>

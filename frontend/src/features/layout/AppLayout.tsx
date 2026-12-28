@@ -27,7 +27,7 @@ import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { BELOW_OVERLAYS_TOAST_SX } from '../../lib/toastLayer'
 import type { ClientFeatureFlags } from '../../contracts/generated/identity'
-import { useAuthStore, INTEGRATION_VIEW_PERMISSIONS } from '../auth/authStore'
+import { useAuthStore } from '../auth/authStore'
 import { endSession } from '../auth/endSession'
 import { filterNavByMode, mergePluginNavGroup, type NavigationItem } from './pluginNav'
 import { dashboardItem, navigationGroups } from './navConfig'
@@ -325,7 +325,7 @@ export function AppLayout() {
   useDeepLinkConsumesCriticalLanding(POST_AUTH_LANDING_PATH)
 
   const permissions = useMemo(() => user?.permissions ?? [], [user?.permissions])
-  const canViewIntegrations = INTEGRATION_VIEW_PERMISSIONS.some((code) => permissions.includes(code))
+  const canOpenPluginViews = permissions.includes('integrations.manage')
   const canSeeSystem = canSeeSystemPage(permissions)
   const attention = useAttention({ enabled: canSeeSystem })
   const wideLayout = useMediaQuery((theme) => theme.breakpoints.up('lg'))
@@ -334,7 +334,7 @@ export function AppLayout() {
   const pluginNavQuery = useQuery({
     queryKey: queryKeys.pluginNavigation,
     queryFn: ({ signal }) => apiClient.plugins.getNavigation(signal),
-    enabled: canViewIntegrations,
+    enabled: canOpenPluginViews,
     staleTime: 60_000,
   })
   const pluginNavEntries = useMemo(() => pluginNavQuery.data ?? [], [pluginNavQuery.data])

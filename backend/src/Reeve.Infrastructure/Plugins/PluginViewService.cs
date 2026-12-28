@@ -23,7 +23,7 @@ public sealed class PluginViewService(
         string viewId,
         CancellationToken cancellationToken)
     {
-        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
 
         var plugin = pluginInstanceManager.GetPlugin(instanceId);
         if (PluginCapabilities.Of<IPluginViewProvider>(plugin) is not { } viewProvider)

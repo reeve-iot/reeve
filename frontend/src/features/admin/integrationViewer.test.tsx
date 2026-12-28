@@ -13,6 +13,8 @@ const manageOnlyPaths = [
   '/discovery',
   '/logs',
   '/update',
+  '/views/',
+  '/plugins/navigation',
 ]
 
 let requests: { method: string; path: string }[] = []
@@ -80,6 +82,13 @@ describe('a user who only views integrations', () => {
       expect((await screen.findAllByRole('link', { name }, { timeout: 60_000 })).length).toBeGreaterThan(0)
     }
     expect(screen.queryByRole('link', { name: 'OIDC' })).not.toBeInTheDocument()
+  })
+
+  it('is sent from a plugin view to the instances without asking the plugin for it', async () => {
+    await renderApp({ path: '/app/admin/plugins/11111111-1111-4111-8111-111111111111/view/status', user: viewer })
+
+    expect(await screen.findByText('My Zigbee Bridge', {}, { timeout: 60_000 })).toBeInTheDocument()
+    expect(refused()).toEqual([])
   })
 
   it('sees the plugin instances without any way to change them', async () => {

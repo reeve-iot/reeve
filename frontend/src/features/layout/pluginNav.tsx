@@ -5,7 +5,6 @@ import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined'
 import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined'
 import type { PluginNavEntryResponse } from '../../contracts/generated/plugins'
 import type { ClientFeatureFlags } from '../../contracts/generated/identity'
-import { INTEGRATION_VIEW_PERMISSIONS } from '../auth/authStore'
 
 export interface NavigationItem {
   to: string
@@ -26,6 +25,8 @@ export interface NavigationGroup {
 }
 
 export const PLUGIN_NAV_GROUP_LABEL = 'Plugins'
+
+const PLUGIN_VIEW_PERMISSIONS = ['integrations.manage']
 
 function resolveNavIcon(icon: string | null | undefined): React.ReactNode {
   switch (icon) {
@@ -60,7 +61,7 @@ export function buildPluginNavGroup(
     return {
       to,
       label: entry.label,
-      requiredPermissions: INTEGRATION_VIEW_PERMISSIONS,
+      requiredPermissions: PLUGIN_VIEW_PERMISSIONS,
       matchPaths: [to],
       icon: resolveNavIcon(entry.icon),
       basicHidden: true,

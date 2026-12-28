@@ -84,7 +84,8 @@ public sealed class PluginsController(
     }
 
     /// <summary>Aggregated, plugin-contributed sidebar navigation entries for the user's enabled, live plugin
-    /// instances. <c>integrations.view</c> or <c>integrations.manage</c> is enforced inside the service; missing entries never error.</summary>
+    /// instances. <c>integrations.view</c> or <c>integrations.manage</c> is enforced inside the service; only <c>integrations.manage</c>
+    /// receives entries, and missing entries never error.</summary>
     [HttpGet("navigation")]
     [ProducesResponseType<IReadOnlyCollection<PluginNavEntryResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -587,7 +588,7 @@ public sealed class PluginsController(
         }
     }
 
-    /// <summary>Server-driven content for one plugin view. Requires <c>integrations.view</c> or <c>integrations.manage</c> (enforced in
+    /// <summary>Server-driven content for one plugin view. Requires <c>integrations.manage</c> (enforced in
     /// <see cref="PluginViewService"/>) and a 3-second build budget; a timeout or unknown/opted-out view yields 404.</summary>
     [NoResponseCompression]
     [HttpGet("instances/{id:guid}/views/{viewId}")]

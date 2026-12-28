@@ -40,10 +40,12 @@ public sealed class PluginViewServiceTests
     private static readonly Microsoft.Extensions.Logging.ILogger<PluginViewService> NullLogger =
         Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginViewService>.Instance;
 
-    [Fact]
-    public async Task BuildAsync_refuses_a_caller_without_an_integrations_code()
+    [Theory]
+    [InlineData()]
+    [InlineData(PermissionCodes.IntegrationsView)]
+    public async Task BuildAsync_runs_no_plugin_code_for_a_caller_who_cannot_manage_integrations(params string[] held)
     {
-        var authz = PermissionHolder.Of();
+        var authz = PermissionHolder.Of(held);
         var manager = Substitute.For<IPluginInstanceManager>();
         var sut = CreateService(manager, authz);
 
