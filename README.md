@@ -47,8 +47,9 @@ anything of your own.
   you want to go back.
 - Everybody signs in with their own account and sees what you've given them, down to one device at certain hours of the
   day.
-- Zigbee, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers work together with Philips Hue, Shelly, Sonoff,
-  WLED, WiZ and other brands. Tasmota and other devices that use Home Assistant's MQTT discovery join them.
+- Zigbee, Z-Wave, Matter, Thread, Bluetooth, ESPHome, cameras, TVs and speakers work together with Philips Hue, Shelly,
+  Sonoff, TP-Link, WLED, WiZ and other brands. Tasmota and other devices that use Home Assistant's MQTT discovery join
+  them.
 - Put in the prices from your contract, and Reeve shows what you spend on electricity, gas, water and heat.
 
 Reeve is free and open source, and there's nothing to sign up for. It runs at home, so it keeps going when the internet
@@ -88,8 +89,9 @@ stores no video.
 **Your home in other apps.** A local Matter bridge shows Reeve's devices to Apple Home, Google Home, Alexa, Home
 Assistant and any other Matter controller over your own network, with no cloud account to create for Reeve.
 
-**Protocols and brands.** Zigbee, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast,
-DLNA, UniFi, Philips Hue, Shelly, Sonoff, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box, LG webOS, Synology and notification
+**Protocols and brands.** Zigbee, Z-Wave, Matter, Thread, Bluetooth Low Energy, ESPHome, HomeKit accessories, Home
+Assistant MQTT discovery, ONVIF, Cast, DLNA, UniFi, Philips Hue, Shelly, Sonoff, TP-Link Kasa and Tapo, Meross, WLED,
+WiZ, Android TV, Apple TV, Samsung and LG TVs, Sonos, Home Connect, Roborock, FRITZ!Box, Synology and notification
 services (webhook, email and push) are all connected by plugins. The [list](docs/guide/plugins.md#which-plugins-there-are)
 has them all.
 
@@ -205,7 +207,8 @@ kit](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-testkit.md). A
 declaration](docs/development/plugin-authoring.md#the-declaration) and
 [compatibility](docs/development/plugin-authoring.md#compatibility-is-enforced)). The official plugins are the
 `reeve-iot/reeve-plugin-*` repositories and the plugins in
-[reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins), and the official plugin index is
+[reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) and
+[reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins), and the official plugin index is
 [reeve-iot/reeve-index](https://github.com/reeve-iot/reeve-index).
 
 A plugin declares what it needs (permissions, device types, outbound hosts) and the operator grants it. Read [plugin

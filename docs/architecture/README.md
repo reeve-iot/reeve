@@ -36,8 +36,13 @@ version every plugin manifest declares, and the plugin index.
 | [reeve-pipeline](https://github.com/reeve-iot/reeve-pipeline) | library (NuGet) | ordered stages with compensation, walked from a durable journal (the plugin update pipeline) |
 | [reeve-advisory-locks](https://github.com/reeve-iot/reeve-advisory-locks) | library (NuGet) | typed PostgreSQL advisory locks for EF Core and Npgsql |
 | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) | plugins | lightweight plugins, each released independently as an OCI artefact |
+| [reeve-python-plugins](https://github.com/reeve-iot/reeve-python-plugins) | plugins | plugins in Python, most of them ports of Home Assistant integrations, each released independently |
 | [reeve-plugin-matter](https://github.com/reeve-iot/reeve-plugin-matter) | plugin | the Matter controller and Thread commissioning |
 | [reeve-plugin-bt](https://github.com/reeve-iot/reeve-plugin-bt) | plugin | Bluetooth Low Energy (plugin plus sidecar that owns the radio) |
+| [reeve-plugin-z-wave](https://github.com/reeve-iot/reeve-plugin-z-wave) | plugin | Z-Wave (plugin plus sidecar that owns the controller) |
+| [reeve-plugin-sonoff](https://github.com/reeve-iot/reeve-plugin-sonoff) | plugin | Sonoff and other eWeLink devices over the local network, in Rust |
+| [reeve-plugin-kasa](https://github.com/reeve-iot/reeve-plugin-kasa) | plugin | TP-Link Kasa devices over the local network, in Rust |
+| [reeve-plugin-tapo](https://github.com/reeve-iot/reeve-plugin-tapo) | plugin | TP-Link Tapo devices over the local network, in Rust |
 | [reeve-plugin-discovery-host](https://github.com/reeve-iot/reeve-plugin-discovery-host) | plugin | network and USB discovery beyond mDNS (SSDP, USB, DHCP) |
 | [reeve-plugin-virtual-devices](https://github.com/reeve-iot/reeve-plugin-virtual-devices) | plugin | a household of simulated devices for demos and end-to-end tests |
 | [reeve-index](https://github.com/reeve-iot/reeve-index) | catalogue | the official discovery index of plugins, widgets and blueprints |

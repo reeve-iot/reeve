@@ -10,11 +10,18 @@ Reeve, and what the things you know are called here.
 - **Zigbee2MQTT.** Install the **Zigbee2MQTT** plugin and enter the address of the broker you already have. Your devices
   appear by themselves and stay paired as they are.
 - **ESPHome.** Install the **ESPHome** plugin. Your devices keep their firmware.
-- **Philips Hue, Shelly, Sonoff, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box, LG TVs, Synology.** Each has a plugin of its
-  own that talks to the device over your home network. Most of them use the same device library as Home Assistant.
+- **Philips Hue, Shelly, Sonoff, TP-Link Kasa and Tapo, Meross, Broadlink, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box,
+  Synology.** Each has a plugin of its own that talks to the device over your home network.
+- **TVs, speakers and receivers.** Android TV, Apple TV, LG, Samsung, Google Cast, Sonos, and Denon and Marantz have
+  plugins too.
+- **HomeKit accessories.** Install the **HomeKit Device** plugin, and remove the accessory from its other controller
+  first, because it accepts one pairing.
+- **Appliances and vacuums.** **Home Connect**, **LG ThinQ** and **Roborock** use the account you already have with the
+  maker.
 - **Tasmota and others** that announce themselves over MQTT. Install the **Home Assistant MQTT Discovery** plugin.
-- **Cameras and Frigate.** Add each camera with the **RTSP Camera** plugin. If you run Frigate, the **Frigate
-  detections** plugin brings what it recognises to that camera. [Cameras](cameras.md) shows both.
+- **Cameras and Frigate.** Add each camera with the **ONVIF Camera** or the **RTSP Camera** plugin. Reolink and UniFi
+  Protect have plugins of their own. If you run Frigate, the **Frigate detections** plugin brings what it recognises to
+  that camera. [Cameras](cameras.md) shows how.
 - **Midea air conditioners and a UPS on a NUT server.** Install the **Midea Air Conditioner** or the **NUT UPS** plugin.
   Both talk to the device over your home network.
 - **Matter.** Install the **Matter** plugin, then [add the devices with the Android
