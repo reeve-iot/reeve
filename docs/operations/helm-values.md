@@ -358,7 +358,7 @@ cluster database role password (`postgresql.clusterStore.password`) each take ex
 | `value` | The secret inline. Use at least 32 random bytes for the signing keys, for example `openssl rand -base64 64` |
 | `existingSecret` | A Secret you created, as `{ name: ..., key: ... }` |
 | `externalSecret` | An External Secrets Operator resource: `storeRef` and `remoteRef`, for example `{storeRef: {name: vault, kind: ClusterSecretStore}, remoteRef: {key: reeve/jwt-signing-key, property: value}}` |
-| `file` | A path already mounted into the backend container through `backend.extraVolumes` and `backend.extraVolumeMounts`, such as a CSI secret volume. Reeve waits for the file at start and reloads it when it changes |
+| `file` | A path already mounted into the backend container through `backend.extraVolumes` and `backend.extraVolumeMounts`, such as a CSI secret volume. Reeve waits for the file at start and reads it only then, so a changed file needs a restart |
 | `ref` | A reference to a secret provider, see [Secrets from a provider](#secrets-from-a-provider) |
 
 ```yaml

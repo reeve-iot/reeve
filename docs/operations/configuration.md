@@ -45,9 +45,9 @@ provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in `M
 | What counts as operator input | Environment variables, command-line values, mounted key-per-file values, user secrets, and `_REF` forms in JSON configuration. Literal JSON defaults do not count |
 | An `_REF` or `_FILE` variable for a setting not in the list | Ignored with a start-up warning naming the variable, never its value |
 | Names exempt from that warning | The whole `SecretProviders__*` tree and any name ending in `__File` or `__Ref` (double underscore). A mistyped `X__File` is therefore not warned about: the secret-source convention uses a single underscore |
-| A file source | Waited for under one shared start-up deadline, `REEVE_SECRET_FILE_TIMEOUT_SECONDS` (default 120, clamped to 1-3600). It must become non-empty after dropping at most one trailing LF or CRLF. Files are checked for changes once a second |
+| A file source | Waited for under one shared start-up deadline, `REEVE_SECRET_FILE_TIMEOUT_SECONDS` (default 120, clamped to 1-3600). It must become non-empty after dropping at most one trailing LF or CRLF. The files are read only at start |
 | A reference source | Resolved before the host listens. Transient provider outages are retried for at most `REEVE_SECRET_REF_TIMEOUT_SECONDS` (default 240, clamped to 1-3600); then the process exits naming the setting, the provider and the failure kind. A bad reference, an access denial or a TLS certificate failure stops at once. Retry logs name the setting and provider, never the value. Keep the start-up probe budget longer than this timeout; the chart refuses values that break that relationship |
-| Picking up a change | A setting read only at start (the database connection strings, the JWT and metrics setup) keeps its first value until a restart. Monitor-backed settings reload in place: a changed `_FILE` source of `Plugins:GitHubToken` applies live. A changed `_REF` source always needs a restart, because start-up-resolved settings are not part of the periodic reference refresh |
+| Picking up a change | A setting read only at start (the database connection strings, the JWT and metrics setup) keeps its first value until a restart. A changed `_FILE` or `_REF` source of any of these settings needs a restart too: both are resolved once, when the host starts |
 
 Reference syntax and provider setup are in [external secret providers](#external-secret-providers) below.
 
@@ -472,7 +472,7 @@ in `*.json` files in a directory and point `Managed:Directory` at it. The chart 
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Managed:Directory` | unset | A directory of `*.json` files with `Managed:<Feature>` sections. They rank above the command-line arguments and below `appsettings.override.json`. The directory is polled once a second. A directory that is set but missing or unreadable stops the start |
+| `Managed:Directory` | unset | A directory of `*.json` files with `Managed:<Feature>` sections. They rank above the command-line arguments and below `appsettings.override.json`. The directory is read again every 30 seconds. A directory that is set but missing or unreadable stops the start |
 
 ## Outbound network control
 
@@ -1202,7 +1202,7 @@ Each chart-managed secret takes exactly one source; two set at once fail the ren
 | `existingSecret` | An existing Kubernetes Secret, either as a name (with `existingSecretKey` naming the key) or as `{name: ..., key: ...}`. |
 | `existingSecretKey` | Key inside a Secret named by the string form of `existingSecret`. |
 | `externalSecret` | `{storeRef: {name, kind}, remoteRef: {key, property}}`. The chart renders an External Secrets Operator `ExternalSecret`. |
-| `file` | A path already mounted into the backend through `backend.extraVolumes` and `backend.extraVolumeMounts` (for example a CSI secret volume, read-only). The backend waits for the file at start and reloads it when it changes. |
+| `file` | A path already mounted into the backend through `backend.extraVolumes` and `backend.extraVolumeMounts` (for example a CSI secret volume, read-only). The backend waits for the file at start and reads it only then, so a changed file needs a restart. |
 | `ref` | A secret-provider reference, `<provider id>:<path>#<field>`, resolved by the backend before it starts listening (see `secretProviders`). |
 
 The chart never puts a secret value into a container environment variable: Secret-backed sources are mounted
