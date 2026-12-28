@@ -69,6 +69,8 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
             provider.GetService(typeof(ICameraMotionGate)).Returns(Gate);
             provider.GetService(typeof(IBabyMonitorListeningIngest)).Returns(Listening);
             provider.GetService(typeof(DeviceIngestViewCache)).Returns(ingestViews);
+            provider.GetService(typeof(Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates))
+                .Returns(new Reeve.Tests.Shared.FakeLiveDeviceStates());
             provider.GetService(typeof(ReeveDbContext)).Returns(_ =>
             {
                 HistoryWrites++;

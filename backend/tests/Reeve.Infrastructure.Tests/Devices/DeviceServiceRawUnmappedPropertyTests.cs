@@ -21,6 +21,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
 using LightDevice = Reeve.Contracts.Devices.Canonical.LightDevice;
 using UnmappedPropertyValueType = Reeve.Contracts.Devices.Canonical.UnmappedPropertyValueType;
 
@@ -98,7 +99,8 @@ public sealed class DeviceServiceRawUnmappedPropertyTests : IDisposable
             accessContexts: TestAccessContexts.Create(db, authorization, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: TestSessionLoss.None());
+            sessionLoss: TestSessionLoss.None(),
+            liveStates: new FakeLiveDeviceStates());
     }
 
     private async Task SeedControllerAsync()

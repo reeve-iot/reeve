@@ -1,6 +1,9 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Helpers;
 using ReeveWorkflow.Core.Expressions;
+using Reeve.Tests.Shared;
+using NSubstitute;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Reeve.Infrastructure.IntegrationTests.Clock;
 
@@ -14,12 +17,9 @@ public sealed class ClockRepresentativesTests
     public async Task Helper_evaluation_now_interpolation_reads_injected_clock()
     {
         var clock = new TestClock(FixedInstant);
-        var builder = new HelperEvaluationContextBuilder(clock, HomeConfigs.Default);
-
-        await using var db = await TestDbContextFactory.CreateAsync();
+        var builder = HelperContexts.Builder(Substitute.For<IServiceScopeFactory>(), clock);
 
         var context = await builder.BuildAsync(
-            db,
             helperResolver: null,
             referencedDeviceNames: new HashSet<string>(StringComparer.Ordinal),
             expressionBody: "${now.epoch}",

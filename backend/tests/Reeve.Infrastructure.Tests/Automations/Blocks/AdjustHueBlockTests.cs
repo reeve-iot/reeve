@@ -13,6 +13,8 @@ using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Devices;
 using Xunit;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Tests.Shared;
 using static Reeve.Infrastructure.Tests.Automations.Blocks.PropertyBlockTestSupport;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
@@ -28,6 +30,8 @@ public sealed class AdjustHueBlockTests
     private readonly IDeviceService deviceService = Substitute.For<IDeviceService>();
     private readonly List<ColorValue> sent = [];
     private readonly ReeveDbContext db = CreateDb();
+    private readonly FakeLiveDeviceStates liveStates = new();
+    private readonly List<AcceptedDeviceCommand> accepted = [];
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
 
     public AdjustHueBlockTests()
@@ -62,13 +66,9 @@ public sealed class AdjustHueBlockTests
 
     private void Log(DeviceCommandValue command, TimeSpan ago)
     {
-        var at = Now - ago;
-        var entry = new DeviceCommandLog(Guid.NewGuid(), deviceId, null, command.Key,
-            JsonSerializer.Serialize(new[] { command }, JsonSerializerOptions.Web),
-            CommandExecutionStatus.Pending, at);
-        entry.Complete(CommandExecutionStatus.Accepted, at, null);
-        db.DeviceCommandLogs.Add(entry);
-        db.SaveChanges();
+        accepted.Add(new AcceptedDeviceCommand(
+            JsonSerializer.Serialize(new[] { command }, JsonSerializerOptions.Web), Now - ago));
+        liveStates.Command(deviceId, [.. accepted]);
     }
 
     private static ColorValue Hs(double hue, double saturation) =>
@@ -82,7 +82,7 @@ public sealed class AdjustHueBlockTests
             ["Delta"] = delta,
             ["Saturation"] = saturation,
         };
-        var outputs = await new AdjustHueBlock().ExecuteAsync(inputs, Context(db, deviceService, clock: clock), CancellationToken.None);
+        var outputs = await new AdjustHueBlock().ExecuteAsync(inputs, Context(db, deviceService, clock: clock, liveStates: liveStates), CancellationToken.None);
         return outputs["Hue"];
     }
 
@@ -212,15 +212,6 @@ public sealed class AdjustHueBlockTests
         Log(Hs(200, 100), TimeSpan.FromSeconds(1));
 
         (await Turn(10)).Should().Be(210d);
-    }
-
-    [Fact]
-    public async Task A_colour_commanded_two_seconds_ago_gives_way_to_the_report()
-    {
-        Light(Hs(0, 100), "hs");
-        Log(Hs(200, 100), TimeSpan.FromSeconds(2));
-
-        (await Turn(10)).Should().Be(10d);
     }
 
     [Fact]

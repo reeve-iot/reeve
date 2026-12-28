@@ -4,6 +4,7 @@ using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge;
@@ -25,7 +26,7 @@ internal sealed record MatterBridgeSnapshotContent(
 
 internal sealed record MatterBridgeLiveStateProbe(Guid SourceId, long Version, bool Online);
 
-internal sealed class EfMatterBridgeLiveStateReader(IServiceScopeFactory scopeFactory) : IMatterBridgeLiveStateReader
+internal sealed class EfMatterBridgeLiveStateReader(IServiceScopeFactory scopeFactory, ILiveDeviceStates liveStates) : IMatterBridgeLiveStateReader
 {
     public async Task<IReadOnlyDictionary<Guid, MatterBridgeLiveStateProbe>> ProbeAsync(
         IReadOnlyCollection<Guid> logicalDeviceIds, CancellationToken ct)
@@ -37,23 +38,17 @@ internal sealed class EfMatterBridgeLiveStateReader(IServiceScopeFactory scopeFa
             .Where(device => logicalDeviceIds.Contains(device.Id))
             .Include(device => device.Sources)
             .ToListAsync(ct).ConfigureAwait(false);
-        var activeSources = devices
-            .Select(device => (Device: device, Source: device.Sources.FirstOrDefault(source => source.Id == device.ActiveSourceId)))
-            .Where(pair => pair.Source is not null)
-            .ToDictionary(pair => pair.Device.Id, pair => pair.Source!);
-        var sourceIds = activeSources.Values.Select(source => source.Id).ToArray();
-        var versions = sourceIds.Length == 0
-            ? new Dictionary<Guid, long>()
-            : await db.DeviceCurrentStates.AsNoTracking()
-                .Where(state => sourceIds.Contains(state.DeviceSourceId))
-                .Select(state => new { state.DeviceSourceId, state.StateVersion })
-                .ToDictionaryAsync(state => state.DeviceSourceId, state => state.StateVersion, ct).ConfigureAwait(false);
-        return devices.ToDictionary(device => device.Id, device => activeSources.TryGetValue(device.Id, out var source)
-            ? new MatterBridgeLiveStateProbe(
-                source.Id,
-                versions.GetValueOrDefault(source.Id),
-                Domain.Entities.ActiveSourceSelection.AvailabilityOf(source.Health) == Domain.Entities.DeviceAvailability.Online)
-            : new MatterBridgeLiveStateProbe(Guid.Empty, 0, false));
+        var readings = await liveStates.ReadAsync([.. devices.Select(device => device.AsAsked())], ct).ConfigureAwait(false);
+        return devices.ToDictionary(device => device.Id, device =>
+        {
+            var source = device.Sources.FirstOrDefault(candidate => candidate.Id == device.ActiveSourceId);
+            return source is null
+                ? new MatterBridgeLiveStateProbe(Guid.Empty, 0, false)
+                : new MatterBridgeLiveStateProbe(
+                    source.Id,
+                    readings[device.Id].Sources.FirstOrDefault(state => state.SourceId == source.Id)?.StateVersion ?? 0,
+                    Domain.Entities.ActiveSourceSelection.AvailabilityOf(source.Health) == Domain.Entities.DeviceAvailability.Online);
+        });
     }
 
     public async Task<IReadOnlyDictionary<Guid, MatterBridgeSnapshotContent>> ReadSnapshotContentAsync(
@@ -67,6 +62,7 @@ internal sealed class EfMatterBridgeLiveStateReader(IServiceScopeFactory scopeFa
             .Include(device => device.ChannelLabels)
             .AsSplitQuery()
             .ToListAsync(ct).ConfigureAwait(false);
+        await liveStates.ShowLiveAsync(devices, ct).ConfigureAwait(false);
         var labels = (await db.DeviceAreaLabels.AsNoTracking()
                 .Where(label => logicalDeviceIds.Contains(label.LogicalDeviceId))
                 .ToListAsync(ct).ConfigureAwait(false))
@@ -107,6 +103,7 @@ internal sealed class EfMatterBridgeLiveStateReader(IServiceScopeFactory scopeFa
         var devices = await db.LogicalDevices.AsNoTracking().Where(device => logicalDeviceIds.Contains(device.Id))
             .Include(device => device.Sources).ThenInclude(source => source.CurrentState)
             .ToListAsync(ct).ConfigureAwait(false);
+        await liveStates.ShowLiveAsync(devices, ct).ConfigureAwait(false);
         var result = new Dictionary<Guid, MatterBridgeLiveState>();
         foreach (var device in devices)
         {

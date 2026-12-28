@@ -497,6 +497,8 @@ caller (`[PreferLocalPlacement]`), stays there, and calls no other grain.
   replaced and the runs that wait on a property it carries; older than the held state; or not a source of this device. A
   report is older only when both instants are known and its own is the earlier one. For a source it does not know, the
   grain reads the sources of the device once more.
+- **`Read`** takes the sources the caller expects and answers the held state of each source and the accepted commands.
+  When one of the named sources is unknown to the grain, it reads the sources of the device once more, as `Report` does.
 - **The state version** goes up by one with each accepted report. An activation, and a source learned later, continue at
   the stored version plus 2^20. A version therefore does not go back when a replica is lost with states it had not
   stored, which matters to the [plugin pools](plugins.md) and the Matter bridge: they drop a state whose version is not
@@ -505,6 +507,27 @@ caller (`[PreferLocalPlacement]`), stays there, and calls no other grain.
 - **`Attach` and `Detach`** name a run and its wait sequence. A later wait of the run replaces an earlier one, and a
   detach removes only the wait it names. `Attach` answers with the held state.
 - **`Reset`** has the replica's writer store everything it holds and deactivates the grain, also when that write fails.
+
+#### Who asks the grain
+
+Code that decides something from the current state asks the grain, through `ILiveDeviceStates`: the property blocks, the
+state conditions of triggers, helper expressions, the Matter bridge, camera media access, the availability and
+descriptor handling of the plugin event sink, the read of one device, raw property commands and presence reports. A list
+of many devices reads PostgreSQL and lays over it the rows this replica's writer has not stored yet; it asks no grain,
+so a change another replica holds appears in it once that replica has stored it.
+
+An accepted typed command is reported to the grain after its log entry is saved; when that report fails, the command
+stays accepted and a warning is logged. A read the grain does not answer fails the operation that asked. Nothing falls
+back to the stored row.
+
+Plugin reports do not reach the grain yet: they are written to PostgreSQL directly, and the states that
+`ILiveDeviceStates` answers come from those rows. Only the accepted commands come from the grain.
+
+**Reset follows the commit.** When a change removes a device, or deletes or moves one of its sources, the grain of the
+device that lost it is reset after the transaction commits, or after the save when there is no transaction. A rollback
+resets nothing, and a reset that fails is logged as a warning while the change stays. A source that moves within the
+writer's window loses its last state that was not stored: the row is refused because the source no longer belongs to the
+device.
 
 #### States are stored later
 

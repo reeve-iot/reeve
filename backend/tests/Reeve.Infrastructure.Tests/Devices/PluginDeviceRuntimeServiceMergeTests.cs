@@ -10,6 +10,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 using DomainMergeMatchKind = Reeve.Domain.Entities.MergeMatchKind;
 using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
@@ -31,7 +32,7 @@ public sealed class PluginDeviceRuntimeServiceMergeTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(now);
         var notifier = Substitute.For<ILogicalDeviceRealtimeNotifier>();
-        return new PluginDeviceRuntimeService(db, clock, notifier, new NoOpDeviceRealtimeNotifier(), logger ?? NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
+        return new PluginDeviceRuntimeService(db, clock, notifier, new NoOpDeviceRealtimeNotifier(), logger ?? NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock), new FakeLiveDeviceStates());
     }
 
     private static PluginDeviceRuntimeDiscoveryRequest BuildRequest(Guid instanceId, string externalId, string friendlyName) =>

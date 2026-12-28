@@ -16,6 +16,8 @@ using Reeve.PluginAbstractions.Devices;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Model;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Tests.Shared;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
@@ -74,12 +76,15 @@ internal static class PropertyBlockTestSupport
         IWorkflowBlockExpressions? expressions = null,
         IReadOnlyDictionary<string, ClosedPortType>? types = null,
         Guid[]? hiddenFromOwner = null,
-        ISystemClock? clock = null)
+        ISystemClock? clock = null,
+        ILiveDeviceStates? liveStates = null)
     {
         var services = Substitute.For<IServiceProvider>();
         services.GetService(typeof(ReeveDbContext)).Returns(db);
         var authorization = OwnerAccess(hiddenFromOwner ?? []);
         services.GetService(typeof(IAuthorizationService)).Returns(authorization);
+        var states = liveStates ?? new FakeLiveDeviceStates();
+        services.GetService(typeof(ILiveDeviceStates)).Returns(states);
         if (deviceService is not null)
             services.GetService(typeof(IDeviceService)).Returns(deviceService);
         if (clock is not null)

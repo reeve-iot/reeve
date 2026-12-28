@@ -18,6 +18,8 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.Tests.Devices;
@@ -185,7 +187,7 @@ public sealed class VacuumSelectAreasCommandTests
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
 
         return (service, plugin, deviceId);
     }

@@ -52,12 +52,17 @@ internal sealed partial class DeviceGrain(
         return Task.CompletedTask;
     }
 
-    public Task<DeviceReading> ReadAsync()
+    public async Task<DeviceReading> ReadAsync(Guid[] sourceIds)
     {
+        if (sourceIds.Any(sourceId => !sources.ContainsKey(sourceId)))
+        {
+            await LearnSourcesAsync(CancellationToken.None);
+        }
+
         ForgetExpiredCommands();
-        return Task.FromResult(new DeviceReading(
+        return new DeviceReading(
             HeldStates(),
-            [.. commands.Select(held => held.Command).OrderByDescending(command => command.IssuedAtUtc)]));
+            [.. commands.Select(held => held.Command).OrderByDescending(command => command.IssuedAtUtc)]);
     }
 
     public Task<HeldSourceState[]> AttachAsync(WaitingRun run)

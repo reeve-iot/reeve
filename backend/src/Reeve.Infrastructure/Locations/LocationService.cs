@@ -17,6 +17,7 @@ using Reeve.Application.Devices;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Locations;
 
@@ -29,6 +30,7 @@ public sealed class LocationService(
     ISystemClock systemClock,
     IFeatureConfig<HomeConfig> homeConfig,
     ILogger<LocationService> logger,
+    ILiveDeviceStates liveStates,
     ReeveReadDbContext? readDbContext = null) : ILocationService
 {
     private const string PresenceKey = "presence";
@@ -149,19 +151,24 @@ public sealed class LocationService(
 
         var stateJson = presenceValue is null ? null : JsonSerializer.Serialize(new { presence = presenceValue });
 
-        var stateDoc = stateJson is null
-            ? logicalDevice.CurrentState?.RawPayloadJson
-            : JsonDocument.Parse(stateJson);
+        var held = stateJson is null && !createdInThisReport
+            ? await ReadHeldActiveStateAsync(logicalDevice, cancellationToken)
+            : null;
+        var stateDoc = stateJson is not null
+            ? JsonDocument.Parse(stateJson)
+            : held is null
+                ? logicalDevice.CurrentState?.RawPayloadJson
+                : held.RawPayloadJson is { } rawPayload ? JsonDocument.Parse(rawPayload) : null;
 
         if (logicalDevice.CurrentState == null)
         {
             var activeSource = logicalDevice.Sources.First(s => s.Id == logicalDevice.ActiveSourceId);
-            var newState = new DeviceCurrentState(activeSource.Id, stateDoc, now, now);
+            var newState = new DeviceCurrentState(activeSource.Id, stateDoc, held?.CapturedAtUtc ?? now, now);
             dbContext.DeviceCurrentStates.Add(newState);
         }
         else
         {
-            var capturedAtUtc = stateJson is null ? logicalDevice.CurrentState.CapturedAtUtc : now;
+            var capturedAtUtc = stateJson is null ? held?.CapturedAtUtc ?? logicalDevice.CurrentState.CapturedAtUtc : now;
             logicalDevice.CurrentState.Update(stateDoc, capturedAtUtc, now);
         }
 
@@ -195,6 +202,12 @@ public sealed class LocationService(
         }
 
         return (notifications, createdInThisReport);
+    }
+
+    private async Task<HeldSourceState?> ReadHeldActiveStateAsync(LogicalDevice device, CancellationToken cancellationToken)
+    {
+        var reading = await liveStates.ReadAsync([device.AsAsked()], cancellationToken);
+        return reading[device.Id].Sources.FirstOrDefault(state => state.SourceId == device.ActiveSourceId);
     }
 
     private async Task<(LogicalDevice Device, bool CreatedInThisReport)> ResolveReporterDeviceAsync(

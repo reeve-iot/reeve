@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Tests.Shared;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.IntegrationTests.Cameras;
@@ -173,7 +174,7 @@ public sealed class CameraMediaAccessTests
         var accessContexts = TestAccessContexts.CreateOverStateLoadedNow(dbContext,
             authz, accessor);
 
-        return new CameraMediaAccess(dbContext, accessContexts, clock);
+        return new CameraMediaAccess(dbContext, accessContexts, clock, new FakeLiveDeviceStates());
     }
 
     private static string DevicesScope(params Guid[] deviceIds) =>

@@ -1,12 +1,14 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
@@ -52,8 +54,7 @@ public sealed class HelperExpressionPreviewServiceTests : IDisposable
     private HelperExpressionPreviewService Preview()
         => new(
             db,
-            Substitute.For<ISystemClock>(),
-            HomeConfigs.Default,
+            HelperContexts.Builder(Substitute.For<IServiceScopeFactory>(), Substitute.For<ISystemClock>(), HomeConfigs.Default),
             ExpressionDependencyWalker.Instance,
             NullLogger<HelperExpressionPreviewService>.Instance);
 }

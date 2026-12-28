@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -117,12 +116,11 @@ internal sealed partial class DeviceStateWriter : IAfterSiloStop, IDisposable
         }
     }
 
-    public bool TryGetUnwritten(Guid sourceId, Guid logicalDeviceId, [NotNullWhen(true)] out DeviceStateRow? row)
+    public UnwrittenDeviceStates Unwritten()
     {
         lock (gate)
         {
-            row = entries.TryGetValue((sourceId, logicalDeviceId), out var entry) ? entry.Held ?? entry.InFlight : null;
-            return row is not null;
+            return new UnwrittenDeviceStates(entries.Values.Select(entry => entry.Held ?? entry.InFlight).OfType<DeviceStateRow>());
         }
     }
 

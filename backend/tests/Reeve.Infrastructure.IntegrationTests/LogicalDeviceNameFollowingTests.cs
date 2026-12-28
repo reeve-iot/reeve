@@ -11,6 +11,7 @@ using Reeve.Contracts.Devices;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -138,7 +139,7 @@ public sealed class LogicalDeviceNameFollowingTests
         ReeveDbContext dbContext, string externalId, string reportedName, string? sourceKey = null, bool isFallback = false) =>
         new PluginDeviceRuntimeService(
                 dbContext, _clock, new NoOpLogicalDeviceRealtimeNotifier(), new NoOpDeviceRealtimeNotifier(),
-                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock))
+                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock), new FakeLiveDeviceStates())
             .SyncDiscoveredDeviceAsync(
                 new PluginDeviceRuntimeDiscoveryRequest(_pluginInstanceId, externalId, sourceKey ?? externalId, "Light", reportedName, null)
                 {
@@ -157,5 +158,5 @@ public sealed class LogicalDeviceNameFollowingTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
 }

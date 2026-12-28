@@ -9,6 +9,7 @@ using Reeve.Domain;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Devices.Grains;
 
 using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
@@ -27,6 +28,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     private readonly ILogger<PluginDeviceRuntimeService> logger;
     private readonly AutomationFreshnessOptions freshness;
     private readonly Plugins.DeviceIngestViewCache ingestViews;
+    private readonly ILiveDeviceStates liveStates;
 
     public PluginDeviceRuntimeService(
         ReeveDbContext dbContext,
@@ -35,9 +37,11 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         IDeviceRealtimeNotifier availabilityNotifier,
         ILogger<PluginDeviceRuntimeService> logger,
         Plugins.DeviceIngestViewCache ingestViews,
+        ILiveDeviceStates liveStates,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
         this.ingestViews = ingestViews;
+        this.liveStates = liveStates;
         this.dbContext = dbContext;
         this.clock = clock;
         this.notifier = notifier;
@@ -439,7 +443,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
     {
         try
         {
-            var changed = new LogicalDeviceChangedEvent(aggregate.Id, aggregate.ToDto(clock.UtcNow, freshness));
+            var changed = new LogicalDeviceChangedEvent(aggregate.Id, aggregate.ToDto(clock.UtcNow, freshness, liveStates.Unwritten()));
             await PushAsync(ct => notifier.NotifyLogicalDeviceChangedAsync(changed, ct));
             if (previousAvailability is { } previous && previous != aggregate.Availability)
             {

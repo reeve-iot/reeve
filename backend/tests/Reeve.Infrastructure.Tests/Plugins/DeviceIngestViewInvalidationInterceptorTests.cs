@@ -4,11 +4,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
 using Xunit;
+using Reeve.Tests.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -18,6 +21,7 @@ public sealed class DeviceIngestViewInvalidationInterceptorTests : IDisposable
 
     private readonly FakeClusterBus _bus = new();
     private readonly DeviceIngestViewPending _pending = new();
+    private readonly FakeLiveDeviceStates _liveStates = new();
     private readonly Dictionary<Guid, DeviceIngestView> _rows = new();
     private readonly List<Guid> _reads = [];
     private readonly DeviceIngestViewCache _cache;
@@ -38,7 +42,7 @@ public sealed class DeviceIngestViewInvalidationInterceptorTests : IDisposable
             _bus,
             _pending,
 new FakeDeviceView());
-        _interceptor = new DeviceIngestViewInvalidationInterceptor(_pending, () => _cache);
+        _interceptor = new DeviceIngestViewInvalidationInterceptor(_pending, () => _cache, () => _liveStates, NullLogger<DeviceIngestViewInvalidationInterceptor>.Instance);
     }
 
     [Fact]
@@ -361,6 +365,118 @@ new FakeDeviceView());
         await _interceptor.SavingChangesAsync(ContextData(), default);
         await _interceptor.TransactionRolledBackAsync(null!, TransactionEndData());
 
+        await AssertRereadOnceAsync(device.Id);
+    }
+
+    [Fact]
+    public async Task A_deleted_device_is_reset_after_the_save()
+    {
+        var (device, _) = await TrackCachedAsync();
+
+        _db.LogicalDevices.Remove(device);
+        await SaveAsync();
+
+        _liveStates.Resets.Should().ContainSingle().Which.Should().Equal(device.Id);
+    }
+
+    [Fact]
+    public async Task A_deleted_source_resets_the_device_that_held_it()
+    {
+        var (device, source) = await TrackCachedAsync();
+
+        _db.Remove(source);
+        await SaveAsync();
+
+        _liveStates.Resets.Should().ContainSingle().Which.Should().Equal(device.Id);
+    }
+
+    [Fact]
+    public async Task A_moved_source_resets_only_the_device_it_left()
+    {
+        var (first, moved) = await TrackCachedAsync();
+        var (second, _) = await TrackCachedAsync();
+
+        AttachNew(first, "spare", Now.AddMinutes(1));
+        first.DetachSource(moved.Id, Now.AddMinutes(2));
+        second.AttachSource(moved, Now.AddMinutes(2));
+        await SaveAsync();
+
+        _liveStates.Resets.Should().ContainSingle().Which.Should().Equal(first.Id);
+    }
+
+    [Fact]
+    public async Task A_device_removal_resets_the_removed_device()
+    {
+        var (device, _) = await TrackCachedAsync();
+
+        await LogicalDeviceRemoval.RemoveAsync(_db, device, default);
+        await SaveAsync();
+
+        _liveStates.Resets.Should().ContainSingle().Which.Should().Equal(device.Id);
+    }
+
+    [Fact]
+    public async Task A_health_descriptor_label_or_added_source_change_resets_nothing()
+    {
+        var (device, source) = await TrackCachedAsync();
+
+        device.RecordSourceHealth(source.Id, SourceHealth.Offline, Now.AddMinutes(1));
+        device.RenameSource(source.Id, "ceiling", Now.AddMinutes(2));
+        AttachNew(device, "spare", Now.AddMinutes(3));
+        _db.DeviceChannelLabels.Add(new DeviceChannelLabel(Guid.NewGuid(), device.Id, "switch", 1, "Left"));
+        _db.DeviceCurrentStates.Add(new DeviceCurrentState(
+            source.Id, null, Now, Now, capabilityDescriptorJson: JsonDocument.Parse("""{"capabilities":[]}""")));
+        await SaveAsync();
+
+        _liveStates.Resets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_reset_inside_a_transaction_waits_for_the_commit_and_names_every_device_at_once()
+    {
+        var (first, _) = await TrackCachedAsync();
+        var (second, _) = await TrackCachedAsync();
+
+        _db.LogicalDevices.Remove(first);
+        await _interceptor.SavingChangesAsync(ContextData(), default);
+        _db.ChangeTracker.AcceptAllChanges();
+        _db.LogicalDevices.Remove(second);
+        await _interceptor.SavingChangesAsync(ContextData(), default);
+        _liveStates.Resets.Should().BeEmpty();
+
+        await _interceptor.TransactionCommittedAsync(null!, TransactionEndData());
+
+        _liveStates.Resets.Should().ContainSingle().Which.Should().BeEquivalentTo(new[] { first.Id, second.Id });
+    }
+
+    [Fact]
+    public async Task A_rolled_back_or_failed_change_resets_nothing()
+    {
+        var (first, _) = await TrackCachedAsync();
+        var (second, _) = await TrackCachedAsync();
+
+        _db.LogicalDevices.Remove(first);
+        await _interceptor.SavingChangesAsync(ContextData(), default);
+        await _interceptor.TransactionRolledBackAsync(null!, TransactionEndData());
+        _db.ChangeTracker.AcceptAllChanges();
+        _db.LogicalDevices.Remove(second);
+        await _interceptor.SavingChangesAsync(ContextData(), default);
+        await _interceptor.SaveChangesFailedAsync(ErrorData());
+        await _interceptor.TransactionCommittedAsync(null!, TransactionEndData());
+
+        _liveStates.Resets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_reset_that_fails_does_not_fail_the_save()
+    {
+        var (device, _) = await TrackCachedAsync();
+        _liveStates.Failure = new InvalidOperationException("no silo");
+
+        _db.LogicalDevices.Remove(device);
+        var save = SaveAsync;
+
+        await save.Should().NotThrowAsync();
         await AssertRereadOnceAsync(device.Id);
     }
 

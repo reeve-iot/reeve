@@ -18,6 +18,8 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Devices;
 
@@ -41,6 +43,9 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
     private readonly IInputPlugin _plugin = Substitute.For<IInputPlugin>();
     private readonly Guid _instanceId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
+    private readonly FakeLiveDeviceStates _liveStates = new();
+    private readonly Microsoft.Extensions.Logging.ILogger<DeviceService> _logger =
+        Substitute.For<Microsoft.Extensions.Logging.ILogger<DeviceService>>();
     private Guid _deviceId;
 
     public DeviceServiceCommandFaultTests()
@@ -66,8 +71,9 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(_db, authorizationService, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance,
-            sessionLoss: TestSessionLoss.None());
+            logger: _logger,
+            sessionLoss: TestSessionLoss.None(),
+            liveStates: _liveStates);
     }
 
     private async Task SeedControllableDeviceAsync()
@@ -199,6 +205,83 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
 
         response.Status.Should().Be(CommandExecutionStatus.Failed.ToString());
         response.FailureReason.Should().Be("The closure is latched. Nothing was sent.");
+    }
+
+    [Fact]
+    public async Task An_accepted_command_stays_accepted_and_is_logged_when_it_cannot_be_reported()
+    {
+        await SeedSwitchableDeviceAsync();
+        _liveStates.Failure = new InvalidOperationException("no silo");
+
+        var response = await SwitchOnAsync();
+
+        response.Status.Should().Be(CommandExecutionStatus.Accepted.ToString());
+        var log = await _db.DeviceCommandLogs.AsNoTracking().SingleAsync(l => l.LogicalDeviceId == _deviceId);
+        log.Status.Should().Be(CommandExecutionStatus.Accepted);
+        _logger.ReceivedCalls()
+            .Where(call => call.GetArguments() is [Microsoft.Extensions.Logging.LogLevel.Warning, ..])
+            .Should().ContainSingle();
+    }
+
+    private async Task SeedSwitchableDeviceAsync()
+    {
+        await SeedControllableDeviceAsync();
+        var device = await _db.LogicalDevices.Include(d => d.Sources).SingleAsync(d => d.Id == _deviceId);
+        _db.DeviceCurrentStates.Add(new DeviceCurrentState(
+            device.Sources.Single().Id, null, Now, Now,
+            capabilityDescriptorJson: JsonSerializer.SerializeToDocument(
+                new CapabilityAvailabilityDescriptor(
+                    Reeve.Contracts.Devices.Canonical.DeviceType.Switch,
+                    [new CapabilityAvailability("switch.isOn", CapabilityKind.Toggle, true, "Power")]),
+                CapabilityDescriptorSerialization.Options)));
+        await _db.SaveChangesAsync();
+        _plugin.SupportsTypedCommands.Returns(true);
+    }
+
+    private Task<DeviceCommandResponse> SwitchOnAsync() =>
+        CreateService().SendCanonicalCommandAsync(_userId, _deviceId,
+            new CanonicalDeviceCommandRequest(Reeve.Contracts.Devices.Canonical.DeviceType.Switch, [DeviceCommandValue.Toggle("switch.isOn", true)]));
+
+    private void PluginFailsWith(Exception exception) =>
+        _plugin.SendDeviceCommandAsync(Arg.Any<string>(), Arg.Any<DeviceCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(exception));
+
+    [Fact]
+    public async Task An_accepted_command_is_reported_with_its_logged_payload_and_issue_time()
+    {
+        await SeedSwitchableDeviceAsync();
+
+        await SwitchOnAsync();
+
+        var log = await _db.DeviceCommandLogs.AsNoTracking().SingleAsync(l => l.LogicalDeviceId == _deviceId);
+        var reported = _liveStates.Accepted.Should().ContainSingle().Which;
+        reported.LogicalDeviceId.Should().Be(_deviceId);
+        reported.Command.PayloadJson.Should().Be(log.PayloadJson);
+        reported.Command.IssuedAtUtc.Should().Be(log.CreatedAtUtc);
+    }
+
+    [Fact]
+    public async Task A_command_the_plugin_refuses_is_not_reported()
+    {
+        await SeedSwitchableDeviceAsync();
+        PluginFailsWith(new InvalidOperationException("vendor rejected the command"));
+
+        var response = await SwitchOnAsync();
+
+        response.Status.Should().Be(CommandExecutionStatus.Failed.ToString());
+        _liveStates.Accepted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_command_that_times_out_is_not_reported()
+    {
+        await SeedSwitchableDeviceAsync();
+        PluginFailsWith(new TimeoutException("The adapter did not respond."));
+
+        var act = async () => await SwitchOnAsync();
+
+        await act.Should().ThrowAsync<DeviceCommandTimeoutException>();
+        _liveStates.Accepted.Should().BeEmpty();
     }
 
     [Fact]

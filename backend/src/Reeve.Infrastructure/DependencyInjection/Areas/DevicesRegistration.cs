@@ -145,7 +145,9 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
             new Reeve.Infrastructure.Plugins.DeviceIngestViewInvalidationInterceptor(
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceIngestViewPending>(),
-                () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>()));
+                () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>(),
+                () => sp.GetRequiredService<ILiveDeviceStates>(),
+                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.DeviceIngestViewInvalidationInterceptor>>()));
         services.AddScoped<ILogicalDeviceService, LogicalDeviceService>();
         services.AddSingleton<IInstanceSourceReader, EfInstanceSourceReader>();
         services.AddSingleton<ISourceRemovalNotifier>(sp => new SourceRemovalNotifier(
@@ -156,6 +158,9 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
         services.AddScoped<IDeviceHistoryStore, DeviceHistoryStore>();
         services.AddDeviceStateWriter();
+        services.AddSingleton<GrainDeviceStates>();
+        services.AddSingleton<StoredDeviceStates>();
+        services.AddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<StoredDeviceStates>());
     }
 
     private static void RegisterRealtimeFallbacks(IServiceCollection services)

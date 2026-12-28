@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 using NSubstitute;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
@@ -322,7 +323,7 @@ public sealed class HelperCycleDetectionTests
             new TestClock(Now),
             Options.Create(new HelpersOptions()),
             graph.Graphs,
-            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluator>.Instance);
+            new HelperTypedTreeCache(), HelperContexts.Builder(provider.GetRequiredService<IServiceScopeFactory>(), new TestClock(Now), HomeConfigs.Default), NullLogger<HelperEvaluator>.Instance);
 
         await evaluator.EvaluateAsync(a, CancellationToken.None);
         await evaluator.EvaluateAsync(outside, CancellationToken.None);
@@ -380,7 +381,7 @@ public sealed class HelperCycleDetectionTests
             services.GetRequiredService<IServiceScopeFactory>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new TestClock(Now), Options.Create(new HelpersOptions()), graph.Graphs,
-            new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluator>.Instance);
+            new HelperTypedTreeCache(), HelperContexts.Builder(services.GetRequiredService<IServiceScopeFactory>(), new TestClock(Now), HomeConfigs.Default), NullLogger<HelperEvaluator>.Instance);
 
         for (var tick = 0; tick < 25; tick++)
             await evaluator.EvaluateAsync(ids[0], CancellationToken.None);

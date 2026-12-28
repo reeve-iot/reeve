@@ -143,13 +143,13 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
 
         var flush = () => writer.FlushAsync(CancellationToken.None);
         await flush.Should().ThrowAsync<Exception>();
-        var held = writer.TryGetUnwritten(source, device, out var row);
+        var held = writer.Unwritten().TryGet(source, device, out var row);
         writes.Fail = false;
         await writer.FlushAsync(CancellationToken.None);
 
         held.Should().BeTrue();
         row!.StateVersion.Should().Be(2);
-        writer.TryGetUnwritten(source, device, out _).Should().BeFalse();
+        writer.Unwritten().TryGet(source, device, out _).Should().BeFalse();
         (await StoredAsync(source)).Version.Should().Be(2);
     }
 
@@ -162,7 +162,7 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
         time.Advance(Window);
         var pass = writer.Writing;
         await writes.Reached.WaitAsync(Generous);
-        var inFlight = writer.TryGetUnwritten(source, device, out var held) ? held.StateVersion : 0;
+        var inFlight = writer.Unwritten().TryGet(source, device, out var held) ? held.StateVersion : 0;
         writer.Offer(Row(source, 3, 21), changed: false);
 
         var flush = writer.FlushAsync(CancellationToken.None);
@@ -234,7 +234,7 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
         await PassAsync(Window);
 
         (await DeviceRows.ReadAsync(ConnectionString, source)).Should().BeNull();
-        writer.TryGetUnwritten(source, device, out _).Should().BeFalse();
+        writer.Unwritten().TryGet(source, device, out _).Should().BeFalse();
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
 
         (await StoredAsync(sources[1])).Version.Should().Be(2);
         (await DeviceRows.ReadAsync(ConnectionString, sources[0])).Should().BeNull();
-        writer.TryGetUnwritten(sources[0], device, out _).Should().BeFalse();
+        writer.Unwritten().TryGet(sources[0], device, out _).Should().BeFalse();
         logs.Count(LogLevel.Warning, $"source {sources[0]} of device {device} was dropped").Should().Be(1);
     }
 
@@ -279,7 +279,7 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
         writer.Offer(Row(sources[2], 2, 40), changed: true);
         writes.FailAfter = 2;
         await PassAsync(Window);
-        var held = sources.Select(source => writer.TryGetUnwritten(source, device, out _)).ToArray();
+        var held = sources.Select(source => writer.Unwritten().TryGet(source, device, out _)).ToArray();
 
         writes.FailAfter = int.MaxValue;
         await PassAsync(Window);

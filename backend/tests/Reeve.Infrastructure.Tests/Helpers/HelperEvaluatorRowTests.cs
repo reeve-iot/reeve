@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
 using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
@@ -137,7 +138,7 @@ public sealed class HelperEvaluatorRowTests
         Options.Create(options ?? new HelpersOptions()),
         graphs,
         new HelperTypedTreeCache(),
-        HomeConfigs.Default,
+        HelperContexts.Builder(scopes, new TestClock(Now), HomeConfigs.Default),
         NullLogger<HelperEvaluator>.Instance);
 
     private sealed class RecordingResolver : IHelperResolver

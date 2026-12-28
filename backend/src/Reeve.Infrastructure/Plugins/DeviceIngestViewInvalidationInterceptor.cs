@@ -2,22 +2,33 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterceptor, IDbTransactionInterceptor
+public sealed partial class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterceptor, IDbTransactionInterceptor
 {
     private const string LogicalDeviceIdColumn = "LogicalDeviceId";
 
     private readonly DeviceIngestViewPending pending;
     private readonly Func<DeviceIngestViewCache> cache;
 
-    public DeviceIngestViewInvalidationInterceptor(DeviceIngestViewPending pending, Func<DeviceIngestViewCache> cache)
+    private readonly Func<ILiveDeviceStates> liveStates;
+    private readonly ILogger<DeviceIngestViewInvalidationInterceptor> logger;
+
+    public DeviceIngestViewInvalidationInterceptor(
+        DeviceIngestViewPending pending,
+        Func<DeviceIngestViewCache> cache,
+        Func<ILiveDeviceStates> liveStates,
+        ILogger<DeviceIngestViewInvalidationInterceptor> logger)
     {
         this.pending = pending;
         this.cache = cache;
+        this.liveStates = liveStates;
+        this.logger = logger;
     }
 
     public InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
@@ -37,68 +48,73 @@ public sealed class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterc
 
     public int SavedChanges(SaveChangesCompletedEventData eventData, int result)
     {
-        FlushUnlessInTransaction(eventData.Context);
+        if (!InTransaction(eventData.Context))
+        {
+            _ = ResetAsync(Invalidate(eventData.Context));
+        }
+
         return result;
     }
 
-    public ValueTask<int> SavedChangesAsync(
+    public async ValueTask<int> SavedChangesAsync(
         SaveChangesCompletedEventData eventData,
         int result,
         CancellationToken cancellationToken = default)
     {
-        FlushUnlessInTransaction(eventData.Context);
-        return ValueTask.FromResult(result);
+        if (!InTransaction(eventData.Context))
+        {
+            await ResetAsync(Invalidate(eventData.Context));
+        }
+
+        return result;
     }
 
-    public void SaveChangesFailed(DbContextErrorEventData eventData) => FlushUnlessInTransaction(eventData.Context);
+    public void SaveChangesFailed(DbContextErrorEventData eventData) => DropUnlessInTransaction(eventData.Context);
 
     public Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken cancellationToken = default)
     {
-        FlushUnlessInTransaction(eventData.Context);
+        DropUnlessInTransaction(eventData.Context);
         return Task.CompletedTask;
     }
 
-    public void SaveChangesCanceled(DbContextEventData eventData) => FlushUnlessInTransaction(eventData.Context);
+    public void SaveChangesCanceled(DbContextEventData eventData) => DropUnlessInTransaction(eventData.Context);
 
     public Task SaveChangesCanceledAsync(DbContextEventData eventData, CancellationToken cancellationToken = default)
     {
-        FlushUnlessInTransaction(eventData.Context);
+        DropUnlessInTransaction(eventData.Context);
         return Task.CompletedTask;
     }
 
     public void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData) =>
-        Flush(eventData.Context);
+        _ = ResetAsync(Invalidate(eventData.Context));
 
     public Task TransactionCommittedAsync(
         DbTransaction transaction,
         TransactionEndEventData eventData,
-        CancellationToken cancellationToken = default)
-    {
-        Flush(eventData.Context);
-        return Task.CompletedTask;
-    }
+        CancellationToken cancellationToken = default) =>
+        ResetAsync(Invalidate(eventData.Context));
 
     public void TransactionFailed(DbTransaction transaction, TransactionErrorEventData eventData) =>
-        Flush(eventData.Context);
+        Invalidate(eventData.Context);
 
     public Task TransactionFailedAsync(
         DbTransaction transaction,
         TransactionErrorEventData eventData,
         CancellationToken cancellationToken = default)
     {
-        Flush(eventData.Context);
+        Invalidate(eventData.Context);
         return Task.CompletedTask;
     }
 
     public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData) =>
-        Flush(eventData.Context);
+        Invalidate(eventData.Context);
 
     public Task TransactionRolledBackAsync(
         DbTransaction transaction,
         TransactionEndEventData eventData,
         CancellationToken cancellationToken = default)
     {
-        Flush(eventData.Context);
+        Invalidate(eventData.Context);
         return Task.CompletedTask;
     }
 
@@ -172,6 +188,11 @@ public sealed class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterc
 
     private void CollectLogicalDevice(ReeveDbContext db, EntityEntry entry, LogicalDevice device)
     {
+        if (entry.State == EntityState.Deleted)
+        {
+            pending.AddReset(db, device.Id);
+        }
+
         if (CarriedFieldChanged(entry, LogicalDeviceStructureFields))
         {
             pending.AddLocal(db, device.Id);
@@ -185,6 +206,14 @@ public sealed class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterc
 
     private void CollectSource(ReeveDbContext db, EntityEntry entry, DeviceSource source)
     {
+        var owner = entry.Property(LogicalDeviceIdColumn);
+        var left = entry.State == EntityState.Deleted
+            || (IsModified(entry, LogicalDeviceIdColumn) && !Equals(owner.OriginalValue, owner.CurrentValue));
+        if (left && owner.OriginalValue is Guid previous && previous != Guid.Empty)
+        {
+            pending.AddReset(db, previous);
+        }
+
         if (CarriedFieldChanged(entry, SourceStructureFields))
         {
             AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: false);
@@ -288,23 +317,46 @@ public sealed class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterc
         }
     }
 
-    private void FlushUnlessInTransaction(DbContext? context)
+    private static bool InTransaction(DbContext? context) => context?.Database.CurrentTransaction is not null;
+
+    private void DropUnlessInTransaction(DbContext? context)
     {
-        if (context?.Database.CurrentTransaction is null)
+        if (!InTransaction(context))
         {
-            Flush(context);
+            Invalidate(context);
         }
     }
 
-    private void Flush(DbContext? context)
+    private Guid[] Invalidate(DbContext? context)
     {
-        if (context is null || !pending.TryTake(context, out var devices, out var sources, out var localOnly))
+        if (context is null || !pending.TryTake(context, out var devices, out var sources, out var localOnly, out var resets))
         {
-            return;
+            return [];
         }
 
         var shared = cache();
         shared.Invalidate(devices, sources);
         shared.EvictLocal(localOnly);
+        return resets;
     }
+
+    private async Task ResetAsync(Guid[] logicalDeviceIds)
+    {
+        if (logicalDeviceIds.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await liveStates().ResetAsync(logicalDeviceIds);
+        }
+        catch (Exception exception)
+        {
+            LogResetFailed(logger, exception, logicalDeviceIds.Length);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The change is stored, but {Count} device grain(s) could not be reset.")]
+    private static partial void LogResetFailed(ILogger logger, Exception exception, int count);
 }

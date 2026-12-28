@@ -14,6 +14,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 using ContractFailoverPolicy = Reeve.Contracts.Devices.FailoverPolicy;
 using DomainFailoverPolicy = Reeve.Domain.Entities.FailoverPolicy;
 
@@ -99,7 +100,8 @@ public sealed class HiddenDeviceAnswersNotFoundTests : IDisposable
             db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now),
             Substitute.For<ILogicalDeviceRealtimeNotifier>(), NullLogger<LogicalDeviceService>.Instance, accessor, authz,
             Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(),
-            Substitute.For<IWorkflowDraftRewriter>());
+            Substitute.For<IWorkflowDraftRewriter>(),
+            new FakeLiveDeviceStates());
 
         await service.Invoking(s => s.SetFailoverPolicyAsync(hiddenId, ContractFailoverPolicy.Sticky))
             .Should().ThrowAsync<LogicalDeviceNotFoundException>();

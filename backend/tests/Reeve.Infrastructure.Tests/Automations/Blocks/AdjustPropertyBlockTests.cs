@@ -14,6 +14,8 @@ using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Devices;
 using Xunit;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Tests.Shared;
 using static Reeve.Infrastructure.Tests.Automations.Blocks.PropertyBlockTestSupport;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
@@ -30,6 +32,8 @@ public sealed class AdjustPropertyBlockTests
     private readonly MovableClock clock = new();
     private readonly List<double> sent = [];
     private readonly ReeveDbContext db = CreateDb();
+    private readonly FakeLiveDeviceStates liveStates = new();
+    private readonly List<AcceptedDeviceCommand> accepted = [];
 
     public AdjustPropertyBlockTests()
     {
@@ -38,7 +42,7 @@ public sealed class AdjustPropertyBlockTests
             {
                 var value = call.ArgAt<CanonicalDeviceCommandRequest>(2).Values.Single().NumberValue!.Value;
                 sent.Add(value);
-                Log(value, CommandExecutionStatus.Accepted, TimeSpan.Zero);
+                Log(value, TimeSpan.Zero);
                 return new DeviceCommandResponse(Guid.NewGuid(), deviceId, Brightness, CommandExecutionStatus.Accepted.ToString(), null, clock.UtcNow, clock.UtcNow);
             });
     }
@@ -61,16 +65,8 @@ public sealed class AdjustPropertyBlockTests
                 Present("light.colorMode", CapabilityKind.OpenEnum) with { AllowedTokens = ["hs", "color_temp"] },
                 Present(colour ? "light.color" : "light.isOn", colour ? CapabilityKind.Color : CapabilityKind.Toggle)));
 
-    private void LogColour(TimeSpan ago)
-    {
-        var at = clock.UtcNow - ago;
-        var command = DeviceCommandValue.Color("light.color", new ColorValue(255, 0, 0, ColorModel.HueSaturation, Hue: 0, Saturation: 100));
-        var entry = new DeviceCommandLog(Guid.NewGuid(), deviceId, null, command.Key,
-            JsonSerializer.Serialize(new[] { command }, JsonSerializerOptions.Web), CommandExecutionStatus.Pending, at);
-        entry.Complete(CommandExecutionStatus.Accepted, at, null);
-        db.DeviceCommandLogs.Add(entry);
-        db.SaveChanges();
-    }
+    private void LogColour(TimeSpan ago) =>
+        Log(DeviceCommandValue.Color("light.color", new ColorValue(255, 0, 0, ColorModel.HueSaturation, Hue: 0, Saturation: 100)), ago);
 
     [Theory]
     [InlineData(4000, 2700.0, 100, 2800)]
@@ -115,7 +111,7 @@ public sealed class AdjustPropertyBlockTests
     public async Task A_colour_commanded_after_the_temperature_counts_before_the_lamp_reports_it()
     {
         Lamp(6500, "color_temp");
-        Log(3000, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1.5), Temperature);
+        Log(3000, TimeSpan.FromSeconds(1.5), Temperature);
         LogColour(TimeSpan.FromSeconds(0.5));
 
         (await Adjust(100, key: Temperature)).Should().Be(6500d);
@@ -128,7 +124,7 @@ public sealed class AdjustPropertyBlockTests
     {
         Lamp(4000, "hs");
         LogColour(TimeSpan.FromSeconds(1.5));
-        Log(3000, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(0.5), Temperature);
+        Log(3000, TimeSpan.FromSeconds(0.5), Temperature);
 
         (await Adjust(100, key: Temperature, initial: 2700)).Should().Be(3100d);
     }
@@ -143,16 +139,14 @@ public sealed class AdjustPropertyBlockTests
         sent.Should().BeEmpty();
     }
 
-    private void Log(double value, CommandExecutionStatus status, TimeSpan ago, string key = Brightness)
+    private void Log(double value, TimeSpan ago, string key = Brightness) =>
+        Log(DeviceCommandValue.Number(key, value), ago);
+
+    private void Log(DeviceCommandValue command, TimeSpan ago)
     {
-        var at = clock.UtcNow - ago;
-        var entry = new DeviceCommandLog(Guid.NewGuid(), deviceId, null, key,
-            JsonSerializer.Serialize(new[] { DeviceCommandValue.Number(key, value) }, JsonSerializerOptions.Web),
-            CommandExecutionStatus.Pending, at);
-        if (status != CommandExecutionStatus.Pending)
-            entry.Complete(status, at, null);
-        db.DeviceCommandLogs.Add(entry);
-        db.SaveChanges();
+        accepted.Add(new AcceptedDeviceCommand(
+            JsonSerializer.Serialize(new[] { command }, JsonSerializerOptions.Web), clock.UtcNow - ago));
+        liveStates.Command(deviceId, [.. accepted]);
     }
 
     private async Task<object?> Adjust(double delta, double? minimum = null, double? maximum = null, string key = Brightness, double? initial = null)
@@ -164,7 +158,7 @@ public sealed class AdjustPropertyBlockTests
             ["Maximum"] = maximum,
             ["InitialValue"] = initial,
         };
-        var outputs = await new AdjustPropertyBlock().ExecuteAsync(inputs, Context(db, deviceService, clock: clock), CancellationToken.None);
+        var outputs = await new AdjustPropertyBlock().ExecuteAsync(inputs, Context(db, deviceService, clock: clock, liveStates: liveStates), CancellationToken.None);
         return outputs["Value"];
     }
 
@@ -172,7 +166,7 @@ public sealed class AdjustPropertyBlockTests
     public async Task A_command_just_accepted_wins_over_the_state_the_device_has_not_reported_yet()
     {
         Light(stored: 40);
-        Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1));
+        Log(60, TimeSpan.FromSeconds(1));
 
         var value = await Adjust(5);
 
@@ -181,32 +175,11 @@ public sealed class AdjustPropertyBlockTests
     }
 
     [Fact]
-    public async Task A_command_accepted_two_seconds_ago_is_ignored()
-    {
-        Light(stored: 40);
-        Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(2));
-
-        (await Adjust(5)).Should().Be(45d);
-    }
-
-    [Theory]
-    [InlineData(CommandExecutionStatus.Failed)]
-    [InlineData(CommandExecutionStatus.TimedOut)]
-    [InlineData(CommandExecutionStatus.Pending)]
-    public async Task A_command_that_was_not_accepted_is_ignored(CommandExecutionStatus status)
-    {
-        Light(stored: 40);
-        Log(60, status, TimeSpan.FromSeconds(1));
-
-        (await Adjust(5)).Should().Be(45d);
-    }
-
-    [Fact]
     public async Task The_latest_accepted_command_is_the_base()
     {
         Light(stored: 40);
-        Log(80, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1.5));
-        Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(0.5));
+        Log(80, TimeSpan.FromSeconds(1.5));
+        Log(60, TimeSpan.FromSeconds(0.5));
 
         (await Adjust(5)).Should().Be(65d);
     }
@@ -227,8 +200,8 @@ public sealed class AdjustPropertyBlockTests
     public async Task A_newer_command_for_another_key_leaves_the_commanded_value_as_the_base()
     {
         Light(stored: 40);
-        Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1.5));
-        Log(3000, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(0.5), "light.colorTemperature");
+        Log(60, TimeSpan.FromSeconds(1.5));
+        Log(3000, TimeSpan.FromSeconds(0.5), "light.colorTemperature");
 
         (await Adjust(5)).Should().Be(65d);
     }
@@ -237,7 +210,7 @@ public sealed class AdjustPropertyBlockTests
     public async Task Turning_on_at_a_limit_keeps_the_commanded_value_as_the_base()
     {
         Light(stored: 40, max: 100);
-        Log(100, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1));
+        Log(100, TimeSpan.FromSeconds(1));
 
         await Adjust(5);
         clock.UtcNow += TimeSpan.FromSeconds(1.5);
@@ -270,7 +243,7 @@ public sealed class AdjustPropertyBlockTests
     public async Task The_initial_value_gives_way_to_a_commanded_value()
     {
         Light(stored: null);
-        Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1));
+        Log(60, TimeSpan.FromSeconds(1));
 
         (await Adjust(5, initial: 70)).Should().Be(65d);
     }
@@ -390,7 +363,7 @@ public sealed class AdjustPropertyBlockTests
     public async Task An_offline_device_fails_as_offline_even_with_a_recent_command()
     {
         Light();
-        Log(60, CommandExecutionStatus.Accepted, TimeSpan.FromSeconds(1));
+        Log(60, TimeSpan.FromSeconds(1));
         var device = db.LogicalDevices.Include(d => d.Sources).Single(d => d.Id == deviceId);
         device.RecordSourceHealth(device.Sources.Single().Id, Reeve.Domain.Entities.SourceHealth.Offline, Now);
         db.SaveChanges();

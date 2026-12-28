@@ -1,6 +1,6 @@
 namespace Reeve.Infrastructure.Devices.Grains;
 
-internal sealed record DeviceStateRow(
+public sealed record DeviceStateRow(
     Guid SourceId,
     Guid LogicalDeviceId,
     string? RawPayloadJson,

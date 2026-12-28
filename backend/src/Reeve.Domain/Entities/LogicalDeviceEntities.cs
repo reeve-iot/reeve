@@ -143,6 +143,14 @@ public sealed class DeviceSource : IFailoverCandidate
         return source;
     }
 
+    internal void ShowState(
+        System.Text.Json.JsonDocument? rawPayloadJson, System.Text.Json.JsonDocument? typedStateJson,
+        DateTimeOffset capturedAtUtc, DateTimeOffset? sourceObservedAtUtc, long stateVersion)
+    {
+        CurrentState ??= new DeviceCurrentState(Id, null, capturedAtUtc, capturedAtUtc);
+        CurrentState.Show(rawPayloadJson, typedStateJson, capturedAtUtc, sourceObservedAtUtc, stateVersion);
+    }
+
     internal void UpdateHealth(SourceHealth health, DateTimeOffset lastSeenAtUtc)
     {
         Health = health;

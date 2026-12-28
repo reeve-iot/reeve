@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -613,7 +614,7 @@ public sealed class PhysicalDeviceServiceTests
 
         var runtime = new PluginDeviceRuntimeService(
             dbContext, _clock, _notifier, new NoOpDeviceRealtimeNotifier(),
-            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock));
+            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(_clock), new FakeLiveDeviceStates());
         await runtime.SyncDiscoveredDeviceAsync(
             new PluginDeviceRuntimeDiscoveryRequest(
                 pluginInstanceId, "0x00124b0022aa0001", "0x00124b0022aa0001", "Light", "Vendor Renamed", "v1"),
@@ -766,7 +767,7 @@ public sealed class PhysicalDeviceServiceTests
 
         return new PhysicalDeviceService(
             dbContext, _clock, _currentUserAccessor, _authorizationService, accessContexts,
-            _plugins, TestSessionLoss.None());
+            _plugins, TestSessionLoss.None(), new FakeLiveDeviceStates());
     }
 
     private LogicalDeviceService CreateIsolatedWriteService(ReeveDbContext dbContext)
@@ -790,7 +791,7 @@ public sealed class PhysicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
     }
 
     private LogicalDeviceService CreateWriteService(
@@ -806,7 +807,8 @@ public sealed class PhysicalDeviceServiceTests
             _currentUserAccessor,
             _authorizationService,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), _sourceRemovals,
-            new NoWorkflowDraftRewrites());
+            new NoWorkflowDraftRewrites(),
+            new FakeLiveDeviceStates());
 
     private sealed class RecordedSql : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Household;
 
@@ -31,6 +32,7 @@ public sealed class HouseholdService(
     SessionLossReader sessionLoss,
     IFeatureConfig<HomeConfig> homeConfig,
     ICurrentUserAccessor currentUserAccessor,
+    ILiveDeviceStates liveStates,
     IDeviceRealtimeNotifier? realtimeNotifier = null,
     IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IHouseholdService
 {
@@ -309,11 +311,16 @@ public sealed class HouseholdService(
 
         try
         {
+            var unwritten = liveStates.Unwritten();
             var projection = await dbContext.LogicalDevices
                 .AsNoTracking()
                 .Include(entity => entity.Sources)
                 .ThenInclude(source => source.CurrentState)
                 .SingleOrDefaultAsync(entity => entity.Id == device.Id, cancellationToken);
+            if (projection is not null)
+            {
+                unwritten.ShowOn([projection]);
+            }
 
             var currentState = projection?.CurrentState;
             var descriptor = CriticalCapabilityOverrides.Apply(

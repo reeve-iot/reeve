@@ -14,22 +14,33 @@ internal sealed record HelperDeviceReading(
 {
     internal static HelperDeviceReading Of(LogicalDevice device)
     {
+        var active = device.CurrentState;
+        return From(
+            device.Sources.Select(source =>
+                CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(source.CurrentState?.CapabilityDescriptorJson)),
+            CanonicalDeviceStateReader.Read(device),
+            CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(active?.CapabilityDescriptorJson),
+            active?.RawPayloadJson?.RootElement.Clone());
+    }
+
+    internal static HelperDeviceReading From(
+        IEnumerable<CapabilityAvailabilityDescriptor?> sourceDescriptors,
+        CanonicalDeviceState? state,
+        CapabilityAvailabilityDescriptor? activeDescriptor,
+        JsonElement? raw)
+    {
         var declared = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var source in device.Sources)
+        foreach (var descriptor in sourceDescriptors)
         {
-            var descriptor = CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(source.CurrentState?.CapabilityDescriptorJson);
             foreach (var capability in descriptor?.Capabilities ?? [])
                 declared.Add(capability.Key);
         }
 
-        var active = device.CurrentState;
-        var descriptorOfActive = CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(active?.CapabilityDescriptorJson);
-        var state = CanonicalDeviceStateReader.Read(device);
         IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> values = state is null
             ? new Dictionary<string, CanonicalCapabilityStateValue?>()
-            : CanonicalDeviceStateMap.Build(state, descriptorOfActive);
+            : CanonicalDeviceStateMap.Build(state, activeDescriptor);
 
-        return new HelperDeviceReading(declared, values, active?.RawPayloadJson?.RootElement.Clone());
+        return new HelperDeviceReading(declared, values, raw);
     }
 
     internal static IReadOnlyDictionary<string, HelperDeviceReading> ByLiveName(IEnumerable<LogicalDevice> devices) =>

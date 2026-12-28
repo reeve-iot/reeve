@@ -12,7 +12,7 @@ internal interface IDeviceGrain : IGrainWithGuidKey
     Task AcceptedAsync(AcceptedDeviceCommand command);
 
     [Alias("Read")]
-    Task<DeviceReading> ReadAsync();
+    Task<DeviceReading> ReadAsync(Guid[] sourceIds);
 
     [Alias("Attach")]
     Task<HeldSourceState[]> AttachAsync(WaitingRun run);

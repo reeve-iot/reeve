@@ -3,7 +3,7 @@ using Orleans;
 namespace Reeve.Infrastructure.Devices.Grains;
 
 [GenerateSerializer, Immutable, Alias("reeve.device.HeldSourceState")]
-internal sealed record HeldSourceState(
+public sealed record HeldSourceState(
     [property: Id(0)] Guid SourceId,
     [property: Id(1)] string? RawPayloadJson,
     [property: Id(2)] string? TypedStateJson,
@@ -12,6 +12,6 @@ internal sealed record HeldSourceState(
     [property: Id(5)] long StateVersion);
 
 [GenerateSerializer, Immutable, Alias("reeve.device.DeviceReading")]
-internal sealed record DeviceReading(
+public sealed record DeviceReading(
     [property: Id(0)] HeldSourceState[] Sources,
     [property: Id(1)] AcceptedDeviceCommand[] Commands);

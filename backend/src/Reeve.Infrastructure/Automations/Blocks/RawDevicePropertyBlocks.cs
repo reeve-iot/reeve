@@ -7,6 +7,7 @@ using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Devices;
 using ReeveWorkflow.Abstractions;
@@ -34,6 +35,8 @@ internal static class RawDevicePropertyHelper
 
         if (device.ActiveSourceId is null)
             throw PropertyBlockTargets.Offline(deviceId);
+
+        await context.Services.GetRequiredService<ILiveDeviceStates>().ShowLiveAsync(device, cancellationToken);
 
         if (!CanonicalDeviceStateReader.TryRead(device, out var state))
             throw new InvalidOperationException($"Device '{deviceId}' has no canonical state to read raw properties from.");

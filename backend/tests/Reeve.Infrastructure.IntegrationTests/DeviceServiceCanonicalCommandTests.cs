@@ -16,6 +16,8 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.IntegrationTests;
@@ -136,7 +138,7 @@ public sealed class DeviceServiceCanonicalCommandTests
             TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(), authorizationService: scoped, currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(dbContext, realAuthz, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
 
         var outside = await service.Invoking(item => item.SendCanonicalCommandAsync(user.Id, retiredId, LockCommand()))
             .Should().ThrowAsync<InvalidDeviceCommandException>();
@@ -1099,7 +1101,8 @@ public sealed class DeviceServiceCanonicalCommandTests
             accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance,
-            sessionLoss: TestSessionLoss.None());
+            sessionLoss: TestSessionLoss.None(),
+            liveStates: new FakeLiveDeviceStates());
     }
 
     private static (User User, Guid DeviceId, Guid InstanceId) SeedDevice(
@@ -1274,11 +1277,12 @@ public sealed class DeviceServiceCanonicalCommandTests
     }
 
     [Fact]
-    public async Task Adjusting_twice_before_the_device_reports_builds_on_the_logged_command()
+    public async Task Adjusting_twice_before_the_device_reports_builds_on_the_accepted_command()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(Adjusting_twice_before_the_device_reports_builds_on_the_logged_command));
+        using var dbContext = TestDbContextFactory.Create(nameof(Adjusting_twice_before_the_device_reports_builds_on_the_accepted_command));
         var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
-        var (service, plugin, user, deviceId, _) = Arrange(dbContext, clock, deviceType: "Light",
+        var liveStates = new FakeLiveDeviceStates();
+        var (service, plugin, user, deviceId, _) = Arrange(dbContext, clock, liveStates: liveStates, deviceType: "Light",
             descriptor: new CapabilityAvailabilityDescriptor(DeviceType.Light,
                 [new CapabilityAvailability("light.brightness", CapabilityKind.Number, true, "Brightness", Min: 0, Max: 100)]),
             supportsTypedCommands: true,
@@ -1288,6 +1292,7 @@ public sealed class DeviceServiceCanonicalCommandTests
         var services = Substitute.For<IServiceProvider>();
         services.GetService(typeof(ReeveDbContext)).Returns(dbContext);
         services.GetService(typeof(ISystemClock)).Returns(clock);
+        services.GetService(typeof(Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates)).Returns(liveStates);
         services.GetService(typeof(Reeve.Application.Devices.IDeviceService)).Returns(service);
         services.GetService(typeof(IAuthorizationService))
             .Returns(new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock));
@@ -1319,7 +1324,8 @@ public sealed class DeviceServiceCanonicalCommandTests
         string deviceType,
         CapabilityAvailabilityDescriptor descriptor,
         bool supportsTypedCommands,
-        CanonicalDevice? typedState = null)
+        CanonicalDevice? typedState = null,
+        FakeLiveDeviceStates? liveStates = null)
     {
         var notifier = new FakeDeviceRealtimeNotifier();
         var auditWriter = Substitute.For<IAuditWriter>();
@@ -1353,7 +1359,7 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), auditWriter, authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), auditWriter, authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: liveStates ?? new FakeLiveDeviceStates());
         return (service, plugin, user, deviceId, instanceId);
     }
 

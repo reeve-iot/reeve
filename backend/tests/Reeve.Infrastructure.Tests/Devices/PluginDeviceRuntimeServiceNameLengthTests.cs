@@ -8,6 +8,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
 
 namespace Reeve.Infrastructure.Tests.Devices;
@@ -31,7 +32,7 @@ public sealed class PluginDeviceRuntimeServiceNameLengthTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(now);
         var service = new PluginDeviceRuntimeService(db, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(), new NoOpDeviceRealtimeNotifier(),
-            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
+            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock), new FakeLiveDeviceStates());
         var name = new string('a', Limit + extra) + tail;
         var expected = new string('a', extra < 0 ? Limit + extra : Limit);
         var request = new PluginDeviceRuntimeDiscoveryRequest(instanceId, "ext-1", "ext-1", "Light", name, null);

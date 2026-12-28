@@ -21,6 +21,8 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Scenes;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Devices;
+using Reeve.Tests.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
@@ -612,7 +614,7 @@ public sealed class SceneActivationCanonicalCommandTests
                     currentUserAccessor: deviceAccessor,
                     accessContexts: TestAccessContexts.Create(scopedContext, deviceAuthz, deviceAccessor),
                     ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
             });
             services.AddScoped<IDeviceService>(sp => sp.GetRequiredService<DeviceService>());
             services.AddScoped<IPrivilegedDeviceCommandDispatcher>(sp => sp.GetRequiredService<DeviceService>());

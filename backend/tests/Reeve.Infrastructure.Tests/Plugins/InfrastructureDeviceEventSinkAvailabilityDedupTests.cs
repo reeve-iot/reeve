@@ -38,6 +38,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         var services = new ServiceCollection();
         Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
         services.AddGateAnnouncementFakes();
+        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TelemetryLastValues>();
         services.AddSingleton(runtime);
@@ -730,6 +731,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         var services = new ServiceCollection();
         Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
         services.AddGateAnnouncementFakes();
+        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
         if (modelGate is not null) services.AddSingleton(modelGate);
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TelemetryLastValues>();

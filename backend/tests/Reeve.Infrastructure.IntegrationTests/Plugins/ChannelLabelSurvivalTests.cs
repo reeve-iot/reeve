@@ -25,6 +25,7 @@ using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAuthoring.Building;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using Reeve.Workloads.Testing;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
@@ -286,7 +287,7 @@ public sealed class ChannelLabelSurvivalTests
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
     }
 
     private static PluginManagementService CreatePluginManagementService(
