@@ -17,6 +17,14 @@ internal static class CopiedObjectStorageExtensions
         }
 
         var source = await storage.OpenReadAsync(key, ct).ConfigureAwait(false);
+        return await OpenedObjectCopy.CopyAsync(source, destination, ct).ConfigureAwait(false);
+    }
+}
+
+internal static class OpenedObjectCopy
+{
+    public static async Task<bool> CopyAsync(Stream? source, Stream destination, CancellationToken ct)
+    {
         if (source is null)
         {
             return false;

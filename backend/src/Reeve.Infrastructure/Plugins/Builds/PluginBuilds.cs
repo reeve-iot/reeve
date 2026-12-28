@@ -122,6 +122,7 @@ internal sealed partial class PluginBuilds(
             Access = FileAccess.ReadWrite,
             Share = FileShare.None,
             Options = FileOptions.DeleteOnClose | FileOptions.Asynchronous,
+            BufferSize = 0,
         });
         await FetchAsync(artifact, content, cancellationToken).ConfigureAwait(false);
         content.Position = 0;
@@ -163,7 +164,7 @@ internal sealed partial class PluginBuilds(
 
         destination.SetLength(0);
         destination.Position = 0;
-        await destination.WriteAsync(downloaded, cancellationToken).ConfigureAwait(false);
+        await new ArtifactFileWriter(destination).WriteAsync(downloaded, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> CopiedFromStoreAsync(
@@ -171,7 +172,7 @@ internal sealed partial class PluginBuilds(
     {
         try
         {
-            if (await store.CopyToAsync(artifact.ArtifactSha256, destination, cancellationToken).ConfigureAwait(false))
+            if (await store.CopyToAsync(artifact.ArtifactSha256, new ArtifactFileWriter(destination), cancellationToken).ConfigureAwait(false))
             {
                 destination.Position = 0;
                 if (HashesTo(await SHA256.HashDataAsync(destination, cancellationToken).ConfigureAwait(false), artifact.ArtifactSha256))
@@ -182,7 +183,7 @@ internal sealed partial class PluginBuilds(
                 LogStoredDiffers(logger, artifact.PluginTypeId, artifact.Version, artifact.ArtifactSha256);
             }
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not PluginFilesUnreadableException && !cancellationToken.IsCancellationRequested)
         {
             LogStoreUnreadable(logger, artifact.ArtifactSha256, exception);
         }

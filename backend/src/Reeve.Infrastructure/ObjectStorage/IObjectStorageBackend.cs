@@ -15,17 +15,7 @@ internal interface IObjectStorageBackend
     async Task<bool> CopyToAsync(string ns, string key, Stream destination, CancellationToken ct)
     {
         var source = await OpenReadAsync(ns, key, ct).ConfigureAwait(false);
-        if (source is null)
-        {
-            return false;
-        }
-
-        await using (source.ConfigureAwait(false))
-        {
-            await source.CopyToAsync(destination, ct).ConfigureAwait(false);
-        }
-
-        return true;
+        return await OpenedObjectCopy.CopyAsync(source, destination, ct).ConfigureAwait(false);
     }
 
     Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct);

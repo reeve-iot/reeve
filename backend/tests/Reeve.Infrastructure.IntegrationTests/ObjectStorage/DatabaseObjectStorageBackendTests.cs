@@ -2,6 +2,7 @@ using System.Text;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.ObjectStorage;
@@ -255,8 +256,16 @@ public sealed class DatabaseObjectStorageBackendTests
     [Fact]
     public async Task CopyTo_inside_the_callers_transaction_sees_the_uncommitted_object()
     {
-        using var db = await TestDbContextFactory.CreateAsync(nameof(CopyTo_inside_the_callers_transaction_sees_the_uncommitted_object));
-        var (backend, _, _) = CreateSut(db, TestDbContextFactory.DataProtectionProvider);
+        const string database = nameof(CopyTo_inside_the_callers_transaction_sees_the_uncommitted_object);
+        using var db = await TestDbContextFactory.CreateAsync(database);
+        await using var services = new ServiceCollection()
+            .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
+            .BuildServiceProvider();
+        var backend = new DatabaseObjectStorageBackend(
+            db,
+            services.GetRequiredService<IServiceScopeFactory>(),
+            new ObjectStorageEncryptor(TestDbContextFactory.DataProtectionProvider),
+            BackendCapReader.CreateForTests());
         await using var transaction = await db.Database.BeginTransactionAsync();
         await using (var source = new MemoryStream(new byte[] { 1, 2, 3 }))
         {

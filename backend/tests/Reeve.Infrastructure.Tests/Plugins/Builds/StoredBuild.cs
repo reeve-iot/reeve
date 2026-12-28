@@ -93,14 +93,27 @@ internal sealed class CountingStore : IPluginArtifactStore
 
     public byte[]? WrittenBeforeFailing { get; set; }
 
+    public Exception? CopyFailure { get; set; }
+
+    public int Puts { get; private set; }
+
     public long MaxArtifactBytes => inner.MaxArtifactBytes;
 
-    public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default) => inner.PutAsync(digest, content, cancellationToken);
+    public Task PutAsync(string digest, byte[] content, CancellationToken cancellationToken = default)
+    {
+        Puts++;
+        return inner.PutAsync(digest, content, cancellationToken);
+    }
 
     public async Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref reads);
         await Hold.WaitAsync(cancellationToken);
+        if (CopyFailure is { } failure)
+        {
+            throw failure;
+        }
+
         if (WrittenBeforeFailing is { } partial)
         {
             await destination.WriteAsync(partial, cancellationToken);
@@ -126,8 +139,13 @@ internal sealed class ScriptedRelease : IRecordedRelease
 {
     public byte[]? Content { get; set; }
 
-    public Task<byte[]> DownloadAsync(PluginBuildRef.Artifact artifact, CancellationToken cancellationToken) =>
-        Content is { } content
+    public int Downloads { get; private set; }
+
+    public Task<byte[]> DownloadAsync(PluginBuildRef.Artifact artifact, CancellationToken cancellationToken)
+    {
+        Downloads++;
+        return Content is { } content
             ? Task.FromResult(content)
             : Task.FromException<byte[]>(new PluginInstallFailedException("release_not_found", "The release is gone."));
+    }
 }

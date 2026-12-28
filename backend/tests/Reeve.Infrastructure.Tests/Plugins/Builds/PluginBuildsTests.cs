@@ -68,14 +68,30 @@ public sealed class PluginBuildsTests
     public async Task A_store_that_fails_halfway_through_the_copy_leaves_nothing_of_it_in_the_downloaded_build()
     {
         await using var stored = new StoredBuild();
-        stored.Store.WrittenBeforeFailing = new byte[stored.Layer.Length * 2];
-        stored.Release.Content = stored.Layer;
+        var assembly = stored.Artifact with { ArtifactSha256 = stored.Artifact.AssemblySha256 };
+        stored.Store.WrittenBeforeFailing = new byte[stored.EntryBytes.Length * 2];
+        stored.Release.Content = stored.EntryBytes;
 
-        var build = await stored.Builds.OpenAsync(stored.Artifact, CancellationToken.None);
+        var build = await stored.Builds.OpenAsync(assembly, CancellationToken.None);
 
-        build.Files.Files.Should().HaveCount(2);
+        (await File.ReadAllBytesAsync(build.EntryPath)).Should().Equal(stored.EntryBytes);
         stored.Store.WrittenBeforeFailing = null;
-        (await stored.Store.GetAsync(stored.Artifact.ArtifactSha256)).Should().Equal(stored.Layer);
+        (await stored.Store.GetAsync(assembly.ArtifactSha256)).Should().Equal(stored.EntryBytes);
+    }
+
+    [Fact]
+    public async Task A_temporary_directory_that_cannot_take_the_artifact_refuses_the_open_and_leaves_the_stored_object_alone()
+    {
+        await using var stored = new StoredBuild();
+        stored.Store.CopyFailure = new PluginFilesUnreadableException("The temporary directory is full.");
+        stored.Release.Content = stored.Layer;
+        var puts = stored.Store.Puts;
+
+        var refusal = await RefusalOf(stored, stored.Artifact);
+
+        refusal.Message.Should().Contain("The temporary directory is full.");
+        stored.Release.Downloads.Should().Be(0);
+        stored.Store.Puts.Should().Be(puts);
     }
 
     [Fact]

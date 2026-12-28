@@ -3,7 +3,6 @@ using System.Data;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.ObjectStorage;
@@ -96,7 +95,11 @@ internal sealed class DatabaseObjectStorageBackend : IObjectStorageBackend
         await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var command = SelectData(db, ns, key);
+            await using var command = db.ObjectStorageObjects
+                .AsNoTracking()
+                .Where(e => e.Namespace == ns && e.Key == key)
+                .Select(e => new { e.Sensitive, e.Data })
+                .CreateDbCommand();
             await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
             if (!await reader.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -212,25 +215,6 @@ internal sealed class DatabaseObjectStorageBackend : IObjectStorageBackend
 
     private ReeveDbContext ContextOf(AsyncServiceScope? own) =>
         own?.ServiceProvider.GetRequiredService<ReeveDbContext>() ?? _callerContext;
-
-    private static DbCommand SelectData(ReeveDbContext db, string ns, string key)
-    {
-        var command = db.Database.GetDbConnection().CreateCommand();
-        command.CommandText = "select sensitive, data from core.object_storage where namespace = @ns and key = @key";
-        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
-        command.CommandTimeout = db.Database.GetCommandTimeout() ?? command.CommandTimeout;
-        AddParameter(command, "ns", ns);
-        AddParameter(command, "key", key);
-        return command;
-    }
-
-    private static void AddParameter(DbCommand command, string name, string value)
-    {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.Value = value;
-        command.Parameters.Add(parameter);
-    }
 
     private async Task CopyDataAsync(DbDataReader reader, Stream destination, CancellationToken ct)
     {
