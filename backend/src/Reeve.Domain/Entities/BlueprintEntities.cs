@@ -218,7 +218,7 @@ public sealed class BlueprintRepository
     public void MarkSyncError(string error)
     {
         LastSyncStatus = BlueprintSyncStatus.Error;
-        LastSyncError = string.IsNullOrWhiteSpace(error) ? null : error.Length > 2000 ? error[..2000] : error;
+        LastSyncError = string.IsNullOrWhiteSpace(error) ? null : BoundedText.Cap(error, 2000);
         LastFetchedUtc = DateTimeOffset.UtcNow;
     }
 }

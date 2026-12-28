@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Egress;
 
 namespace Reeve.Infrastructure.Cameras;
 
@@ -13,12 +14,12 @@ internal static class CameraProxyClientRegistration
             {
                 client.Timeout = Timeout.InfiniteTimeSpan;
             })
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            .ConfigurePrimaryHttpMessageHandler(() => new ConnectionCloseHandler(() => new SocketsHttpHandler
             {
                 ConnectTimeout = connectTimeout,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(2),
                 AllowAutoRedirect = false,
-            });
+            }));
 
         return services;
     }

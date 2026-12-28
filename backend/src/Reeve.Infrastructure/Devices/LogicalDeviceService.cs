@@ -420,7 +420,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             var newAggregate = new LogicalDevice(
                 newId,
                 detachedSource.DeviceType,
-                $"{aggregate.FriendlyName} (detached)",
+                LogicalDevice.DetachedName(aggregate.FriendlyName),
                 aggregate.RoomId,
                 detachedSource,
                 now,

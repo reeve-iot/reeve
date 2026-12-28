@@ -195,9 +195,17 @@ public sealed class DeviceSource : IFailoverCandidate
 
 public sealed class LogicalDevice
 {
+    public const int MaxFriendlyNameLength = 200;
+
     private readonly List<DeviceSource> sources = [];
 
     private LogicalDevice() { }
+
+    public static string DetachedName(string friendlyName)
+    {
+        const string suffix = " (detached)";
+        return BoundedText.Cap(friendlyName, MaxFriendlyNameLength - suffix.Length) + suffix;
+    }
 
     public LogicalDevice(Guid id, string deviceType, string friendlyName, Guid? roomId, DeviceSource primarySource, DateTimeOffset createdAtUtc, bool friendlyNameUserSet = false)
     {

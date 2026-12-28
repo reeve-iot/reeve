@@ -704,7 +704,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasIndex(entity => entity.DeviceSourceId);
             builder.Property(entity => entity.CommandName).HasMaxLength(100).IsRequired();
             builder.Property(entity => entity.PayloadJson).HasColumnType(JsonbColumnType);
-            builder.Property(entity => entity.FailureReason).HasMaxLength(500);
+            builder.Property(entity => entity.FailureReason).HasMaxLength(DeviceCommandLog.MaxFailureReasonLength);
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.HasOne(entity => entity.LogicalDevice)
                 .WithMany()
@@ -2612,7 +2612,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 "retired_at_utc IS NOT NULL OR (replaced_by_device_id IS NULL AND rehomed_source_id IS NULL)"));
             builder.HasKey(e => e.Id);
             builder.Property(e => e.DeviceType).HasMaxLength(50).IsRequired();
-            builder.Property(e => e.FriendlyName).HasMaxLength(200).IsRequired();
+            builder.Property(e => e.FriendlyName).HasMaxLength(LogicalDevice.MaxFriendlyNameLength).IsRequired();
             builder.Property(e => e.IsFriendlyNameUserSet).HasColumnName("friendly_name_user_set").HasDefaultValue(false);
             builder.Property(e => e.FailoverPolicy).HasConversion<int>();
             builder.Property(e => e.CreatedAtUtc).IsRequired();
@@ -2666,7 +2666,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(e => e.OfflineByHost).HasDefaultValue(false);
             builder.Property(e => e.LastSeenAtUtc).IsRequired();
             builder.Property(e => e.Priority).IsRequired();
-            builder.Property(e => e.ReportedName).HasMaxLength(200);
+            builder.Property(e => e.ReportedName).HasMaxLength(LogicalDevice.MaxFriendlyNameLength);
             builder.Property(e => e.FriendlyName).HasMaxLength(200);
             builder.Ignore(e => e.DisplayName);
             builder.Ignore(e => e.ChannelLabels);

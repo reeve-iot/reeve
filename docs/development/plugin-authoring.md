@@ -188,7 +188,7 @@ The manifest lists the same string:
 
 **Release.** `reeve-plugindev pack` loads each build to check that its factory backs every token with one `Text` or `Password` field, the check the host runs at install ([CLI reference](https://github.com/reeve-iot/reeve-sdk/blob/main/docs/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)). A release that changes its hosts, for example from `"*"` to a token, is held for the owner's approval instead of updating automatically.
 
-Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, allow-listed and logged pipeline. `PluginHttpClientOptions` takes a `Timeout` and `TrustedCertificates`.
+Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, allow-listed and logged pipeline. `PluginHttpClientOptions` takes a `Timeout` and `TrustedCertificates`. A request with `Connection: close` (`request.Headers.ConnectionClose = true`) goes over a new connection that no other request uses; set it for a device that closes its connection after each answer.
 
 ### MQTT: bring your own client
 

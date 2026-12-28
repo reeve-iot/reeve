@@ -10,7 +10,22 @@ public sealed class HostTlsHandlerBuilderFilter(IHostTlsTrust hostTlsTrust, Cert
     {
         next(builder);
         var subsystem = string.IsNullOrEmpty(builder.Name) ? "http-client" : builder.Name;
-        switch (builder.PrimaryHandler)
+        if (builder.PrimaryHandler is ConnectionCloseHandler split)
+        {
+            foreach (var sockets in split.Sockets)
+            {
+                Trust(sockets, subsystem);
+            }
+        }
+        else
+        {
+            Trust(builder.PrimaryHandler, subsystem);
+        }
+    };
+
+    private void Trust(HttpMessageHandler handler, string subsystem)
+    {
+        switch (handler)
         {
             case SocketsHttpHandler { SslOptions: { RemoteCertificateValidationCallback: null, CertificateChainPolicy: null } } sockets:
                 sockets.SslOptions.RemoteCertificateValidationCallback = reporter.Wrap(subsystem, hostTlsTrust.ValidationCallback);
@@ -21,5 +36,5 @@ public sealed class HostTlsHandlerBuilderFilter(IHostTlsTrust hostTlsTrust, Cert
                 classic.ServerCertificateCustomValidationCallback = (request, certificate, chain, errors) => wrapped(request, certificate, chain, errors);
                 break;
         }
-    };
+    }
 }
