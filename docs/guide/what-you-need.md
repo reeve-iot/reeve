@@ -24,13 +24,18 @@ What you need depends on what you own. If you already run a smart home, most of 
 | You have | You also need |
 |---|---|
 | Zigbee devices | A Zigbee stick with [Zigbee2MQTT](https://www.zigbee2mqtt.io/) and an MQTT broker such as Mosquitto |
+| Z-Wave switches, locks, thermostats, sensors and meters | A Z-Wave USB stick in the machine |
+| HomeKit accessories on Wi-Fi or Ethernet | The setup code of the accessory, which must not be paired with another app |
 | Philips Hue lamps | A Hue Bridge, the square one or the Pro |
-| Shelly, Sonoff, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box, LG TVs | Nothing else. A few want something switched on in their own app first, which the page of the plugin tells you |
+| Shelly, Broadlink, WLED, WiZ, BleBox, HomeWizard, FRITZ!Box, TVs, Sonos | Nothing else. A few want something switched on in their own app first, which the page of the plugin tells you |
+| Sonoff and Meross | The key of the device, which the page of the plugin tells you how to get. A Sonoff device in DIY mode needs none |
+| TP-Link Kasa and Tapo | The TP-Link account they were set up with. Kasa devices that ask for a login also need **Third-Party Compatibility** switched on in the app; older ones with older firmware need neither |
+| Home Connect, LG ThinQ and Roborock appliances | The account of the maker. Home Connect also needs an application that you register in its developer portal, and LG ThinQ an access token and the API key from LG's documentation |
 | Tasmota and others that speak MQTT | An MQTT broker |
 | ESPHome devices | Nothing else |
 | Matter devices | IPv6 on your home network; for Matter over Thread also a Thread border router |
 | Bluetooth sensors | A Bluetooth adapter in the machine, or an ESPHome device that works as a Bluetooth proxy |
-| Cameras | An RTSP stream, switched on in the camera |
+| Cameras | ONVIF or an RTSP stream, switched on in the camera |
 
 If you already have an MQTT broker, Reeve connects to that one. One is enough for all your devices.
 

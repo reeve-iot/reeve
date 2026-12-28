@@ -21,29 +21,37 @@ You need a pool before you can install anything. The [first steps](first-steps.m
 |---|---|
 | Zigbee | Zigbee2MQTT |
 | Matter and Thread | Matter |
+| Z-Wave | Z-Wave (zwave-js) |
 | Bluetooth | Bluetooth LE |
+| HomeKit accessories | HomeKit Device |
 | ESPHome | ESPHome |
 | Lamps and LED strips | Philips Hue, WiZ, WLED |
-| Switches, plugs, dimmers and blinds | Shelly, Sonoff, BleBox |
+| Switches, plugs, dimmers and blinds | Shelly, Sonoff, BleBox, Meross, TP-Link Kasa, TP-Link Tapo |
+| Infrared and radio remotes | Broadlink |
 | Heating and the smart home of a FRITZ!Box | FRITZ!SmartHome |
 | Air conditioning | Midea Air Conditioner |
+| Household appliances | Home Connect (Bosch, Siemens, Neff, Gaggenau), LG ThinQ |
+| Robot vacuums | Roborock |
+| 3D printers | Bambu Lab |
 | Electricity, gas and water meters | HomeWizard |
-| TVs and speakers | LG webOS TV, Google Cast, DLNA |
-| Cameras | RTSP Camera, Frigate detections |
+| TVs, speakers and receivers | Android TV and Google TV, Apple TV, LG webOS TV, Samsung Smart TV, Google Cast, Sonos, Denon and Marantz, DLNA |
+| Cameras and doorbells | ONVIF Camera, RTSP Camera, Reolink, UniFi Protect, Frigate detections |
 | Network, storage and power supply | UniFi, Synology NAS, NUT UPS |
 | Tasmota and others that announce themselves over MQTT | Home Assistant MQTT Discovery |
 | Messages to you | ntfy, Discord Webhook, Notifications (webhook and email) |
 
-The lamps, switches, meters and TVs in this list are reached directly over your home network, without the maker's cloud.
-The **Marketplace** tab shows the current list, and a plugin's own page says which models it works with. A device
-without a plugin of its own can often join over MQTT: see how to [bring devices over
+The lamps, switches, meters, TVs and cameras in this list are reached directly over your home network, without the
+maker's cloud. Home Connect and LG ThinQ work through the cloud of the maker. Roborock needs a Roborock account and its
+cloud, although most vacuums are controlled over the home network. The **Marketplace** tab shows the current list, and a
+plugin's own page says which models it works with. A device without a plugin of its own can often join over MQTT: see
+how to [bring devices over
 MQTT](coming-from-home-assistant.md#bring-devices-over-mqtt).
 
 ## Plugins that need Python
 
-BleBox, FRITZ!SmartHome, HomeWizard, LG webOS TV, Philips Hue, Shelly, Synology NAS, WiZ and WLED are written in Python,
-with the same device libraries that Home Assistant uses. They run in a pool that has Python. The pool downloads it by
-itself, and you only choose it once:
+BleBox, FRITZ!SmartHome, HomeWizard, LG webOS TV, Philips Hue, Roborock, Shelly, Synology NAS, WiZ and WLED are written
+in Python, with the same device libraries that Home Assistant uses. They run in a pool that has Python. The pool
+downloads it by itself, and you only choose it once:
 
 - **A new pool.** Under **Advanced settings**, set **Python** to **Recommended**.
 - **A pool you already have.** Open **Extensions > Plugins > Pools** and choose the pool, then **Settings**. Set
