@@ -172,8 +172,7 @@ public sealed class LiveBlockReadTests(LiveDeviceWorld world) : IClassFixture<Li
             if (storedState)
             {
                 services.AddSingleton(world.States);
-                services.AddSingleton<ILiveDeviceStates>(sp =>
-                    new StoredDeviceStates(sp.GetRequiredService<GrainDeviceStates>(), sp.GetRequiredService<IServiceScopeFactory>()));
+                services.AddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<GrainDeviceStates>());
             }
 
             services.AddScoped<IAuthorizationService>(sp => world.Authorization(sp.GetRequiredService<ReeveDbContext>()));

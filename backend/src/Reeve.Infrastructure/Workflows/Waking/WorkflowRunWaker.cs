@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Automations;
@@ -77,13 +78,19 @@ internal sealed partial class WorkflowRunWaker(
         return published;
     }
 
+    public static string[] WakingProperties(IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state) =>
+        [.. state.Where(pair => TryReadWakingValue(pair.Value, out _)).Select(pair => pair.Key)];
+
+    private static bool TryReadWakingValue(CanonicalCapabilityStateValue? held, [NotNullWhen(true)] out object? value) =>
+        PropertyValues.TryToClr(held, out value) && (value is not double number || double.IsFinite(number));
+
     private static Dictionary<string, object> ValuesByKey(
         Guid deviceId, IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state)
     {
         var values = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var (property, held) in state)
         {
-            if (!PropertyValues.TryToClr(held, out var value) || value is double number && !double.IsFinite(number))
+            if (!TryReadWakingValue(held, out var value))
             {
                 continue;
             }

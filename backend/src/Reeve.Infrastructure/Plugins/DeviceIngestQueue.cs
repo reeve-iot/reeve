@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Net.Sockets;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
@@ -198,7 +197,7 @@ internal sealed class DeviceIngestQueue
     }
 
     internal async Task ProcessUpdatesLoopAsync(
-        Func<IReadOnlyCollection<DeviceStateUpdate>, StrongBox<bool>, CancellationToken, Task> processBatch,
+        Func<IReadOnlyCollection<DeviceStateUpdate>, StateBatchOutcome, CancellationToken, Task> processBatch,
         CancellationToken cancellationToken)
     {
         var batcher = new StateUpdateBatcher<QueuedStateUpdate>(
@@ -207,11 +206,14 @@ internal sealed class DeviceIngestQueue
         var failedPasses = new FailedPasses();
         while (!cancellationToken.IsCancellationRequested)
         {
-            var updates = new List<QueuedStateUpdate>();
-            var committed = new StrongBox<bool>();
+            var outcome = new StateBatchOutcome();
             try
             {
-                await ProcessNextStateBatchAsync(batcher, updates, committed, poisonFailures, failedPasses, processBatch, cancellationToken);
+                await ProcessNextStateBatchAsync(batcher, outcome, poisonFailures, failedPasses, processBatch, cancellationToken);
+                if (outcome.Failure is not null)
+                {
+                    await Task.Delay(FailedPassRetryDelay, _timeProvider, cancellationToken);
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -220,7 +222,6 @@ internal sealed class DeviceIngestQueue
             catch (Exception ex)
             {
                 LogFailedPass(failedPasses, ex);
-                ReslotFailedBatch(updates, poisonFailures, ex, committed.Value, cancellationToken);
                 await Task.Delay(FailedPassRetryDelay, _timeProvider, cancellationToken);
             }
         }
@@ -228,13 +229,13 @@ internal sealed class DeviceIngestQueue
 
     private async Task ProcessNextStateBatchAsync(
         StateUpdateBatcher<QueuedStateUpdate> batcher,
-        List<QueuedStateUpdate> updates,
-        StrongBox<bool> committed,
+        StateBatchOutcome outcome,
         Dictionary<string, int> poisonFailures,
         FailedPasses failedPasses,
-        Func<IReadOnlyCollection<DeviceStateUpdate>, StrongBox<bool>, CancellationToken, Task> processBatch,
+        Func<IReadOnlyCollection<DeviceStateUpdate>, StateBatchOutcome, CancellationToken, Task> processBatch,
         CancellationToken cancellationToken)
     {
+        var updates = new List<QueuedStateUpdate>();
         try
         {
             await WaitForStateWorkAsync(cancellationToken);
@@ -245,18 +246,62 @@ internal sealed class DeviceIngestQueue
             metrics?.RecordDeviceIngestBatch(pluginTypeId, updates.Count);
             await processBatch(updates.Select(x => x.StateOnly
                 ? x.Update with { StateOnly = true }
-                : x.Update).ToArray(), committed, cancellationToken);
-            foreach (var item in updates) poisonFailures.Remove(item.Update.DeviceSourceId);
-            if (failedPasses.Count > 0)
-            {
-                InfrastructureDeviceEventSink.LogStateProcessingRecovered(logger, instanceId, failedPasses.Count);
-                failedPasses.Count = 0;
-            }
+                : x.Update).ToArray(), outcome, cancellationToken);
+            SettleEndedBatch(updates, outcome, poisonFailures, failedPasses);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            ReslotFailedBatch(updates, poisonFailures, ex, outcome, cancellationToken);
+            throw;
         }
         finally
         {
             foreach (var item in updates) ReleaseState(item);
             Interlocked.Add(ref _pendingStateUpdates, -updates.Count);
+        }
+    }
+
+    private void SettleEndedBatch(
+        List<QueuedStateUpdate> updates, StateBatchOutcome outcome, Dictionary<string, int> poisonFailures, FailedPasses failedPasses)
+    {
+        ForgetPoisonOfAnswered(updates, outcome, poisonFailures);
+        if (outcome.Failure is { } failure)
+        {
+            LogFailedPass(failedPasses, failure);
+            ReslotUnanswered(updates, outcome);
+        }
+        else if (failedPasses.Count > 0)
+        {
+            InfrastructureDeviceEventSink.LogStateProcessingRecovered(logger, instanceId, failedPasses.Count);
+            failedPasses.Count = 0;
+        }
+    }
+
+    private static void ForgetPoisonOfAnswered(
+        List<QueuedStateUpdate> updates, StateBatchOutcome outcome, Dictionary<string, int> poisonFailures)
+    {
+        foreach (var item in updates)
+        {
+            if (!outcome.IsUnanswered(item.Update.DeviceSourceId)) poisonFailures.Remove(item.Update.DeviceSourceId);
+        }
+    }
+
+    private void ReslotUnanswered(List<QueuedStateUpdate> updates, StateBatchOutcome outcome)
+    {
+        foreach (var group in updates.Where(x => outcome.IsUnanswered(x.Update.DeviceSourceId)).GroupBy(x => x.Update.DeviceSourceId))
+        {
+            ReslotUnlessSuperseded(group.MaxBy(x => x.Sequence)!);
+        }
+    }
+
+    private void ReslotUnlessSuperseded(QueuedStateUpdate newest)
+    {
+        var source = newest.Update.DeviceSourceId;
+        lock (_stateQueueGate)
+        {
+            var newerQueued = _latestStateSequences.TryGetValue(source, out var queued) && queued > newest.Sequence;
+            var newerSlotted = _latestDroppedStates.TryGetValue(source, out var slotted) && slotted.Sequence >= newest.Sequence;
+            if (!newerQueued && !newerSlotted) SlotState(newest);
         }
     }
 
@@ -301,11 +346,13 @@ internal sealed class DeviceIngestQueue
     }
 
     private void ReslotFailedBatch(
-        List<QueuedStateUpdate> failed, Dictionary<string, int> poisonFailures, Exception error, bool committed, CancellationToken stopping)
+        List<QueuedStateUpdate> failed, Dictionary<string, int> poisonFailures, Exception error, StateBatchOutcome outcome,
+        CancellationToken stopping)
     {
-        if (committed)
+        if (outcome.Committed)
         {
-            foreach (var update in failed) poisonFailures.Remove(update.Update.DeviceSourceId);
+            ForgetPoisonOfAnswered(failed, outcome, poisonFailures);
+            ReslotUnanswered(failed, outcome);
             return;
         }
         var counts = !IsTransientStoreFailure(error, stopping);
@@ -323,12 +370,7 @@ internal sealed class DeviceIngestQueue
                     continue;
                 }
             }
-            lock (_stateQueueGate)
-            {
-                var newerQueued = _latestStateSequences.TryGetValue(source, out var queued) && queued > newest.Sequence;
-                var newerSlotted = _latestDroppedStates.TryGetValue(source, out var slotted) && slotted.Sequence >= newest.Sequence;
-                if (!newerQueued && !newerSlotted) SlotState(newest);
-            }
+            ReslotUnlessSuperseded(newest);
         }
     }
 

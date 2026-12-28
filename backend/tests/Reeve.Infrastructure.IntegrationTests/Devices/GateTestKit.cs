@@ -27,7 +27,7 @@ internal static class GateTestKit
         IDeviceRehomeAnnouncer announcer, IDeviceExposureAnnouncer exposureAnnouncer,
         TimeProvider? time = null) =>
         new(db, jobs, signal, Drafts(db), new WorkflowInputDeclarations(db.WorkflowStore()), announcer, exposureAnnouncer,
-            time ?? TimeProvider.System, NullLogger<DeviceModelGate>.Instance);
+            new Reeve.Infrastructure.Plugins.DeviceIngestViewPending(), time ?? TimeProvider.System, NullLogger<DeviceModelGate>.Instance);
 
     public static IWorkflowDraftRewriter Drafts(ReeveDbContext db) =>
         new WorkflowDraftRewriter(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, new WorkflowBlockRegistry([], [], true)));

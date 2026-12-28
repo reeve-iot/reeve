@@ -46,6 +46,10 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
         return readings;
     }
 
+    public Task<IReadOnlyList<DeviceReportAnswer>> ReportAsync(
+        Guid logicalDeviceId, IReadOnlyList<DeviceReport> reports, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public UnwrittenDeviceStates Unwritten()
     {
         ThrowIfTold();

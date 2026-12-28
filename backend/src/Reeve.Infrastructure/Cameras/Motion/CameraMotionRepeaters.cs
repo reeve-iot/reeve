@@ -13,7 +13,7 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
     private readonly Guid _instanceId;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DeviceIngestViewCache _views;
-    private readonly Func<Guid, CancellationToken, Task<bool>> _stillMoves;
+    private readonly Func<Guid, Guid, CancellationToken, Task<bool>> _stillMoves;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly object _gate = new();
@@ -24,7 +24,7 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
         Guid instanceId,
         IServiceScopeFactory scopeFactory,
         DeviceIngestViewCache views,
-        Func<Guid, CancellationToken, Task<bool>> stillMoves,
+        Func<Guid, Guid, CancellationToken, Task<bool>> stillMoves,
         TimeProvider time,
         ILogger logger)
     {
@@ -149,7 +149,7 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
             }
 
             if (view is null || !MotionGateDecision.IsCameraType(view.DeviceType) || IsOffline(view, placement.DeviceSourceId)) return Ends(repeater);
-            if (!await _stillMoves(placement.DeviceSourceId, repeater.Token).ConfigureAwait(false)) return Ends(repeater);
+            if (!await _stillMoves(placement.LogicalDeviceId, placement.DeviceSourceId, repeater.Token).ConfigureAwait(false)) return Ends(repeater);
 
             repeater.Token.ThrowIfCancellationRequested();
             await scope.ServiceProvider.GetRequiredService<ICameraMotionGate>()

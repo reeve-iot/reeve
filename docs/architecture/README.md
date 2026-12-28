@@ -96,8 +96,9 @@ translates the vendor payload into canonical state (a real boolean, a canonical 
 canonical unit) and hands the host that state, the raw payload verbatim, and the per-instance capability
 availability descriptor that says what this device actually exposes ([device model](device-model.md)).
 
-The host writes the source's current-state row, a telemetry sample on a hypertable, and, when the value
-changed and the report is not older than the stored one, a notification to the real-time hub. The hub
+The host reports the state to [the device's grain](cluster.md#the-device-grain), which holds the current one and has it
+stored a moment later. It then writes a telemetry sample on a hypertable and, when the report is not older than the held
+state, sends a notification to the real-time hub. The hub
 delivers it to the subscribers allowed to see that device; each client patches its cached entry and the
 bound tile, drawer or widget re-renders. Above the plugin nothing parses a vendor key or coerces a wire
 value, which is why adding a vendor is a plugin and nothing else.
@@ -151,7 +152,7 @@ security-sensitive ones. Detail: [data](data.md).
 
 Each client holds one hub connection, opened without negotiation, so any replica can take it and no session
 affinity is needed. Replicas are
-interchangeable: nothing correctness-critical lives in one replica's memory, PostgreSQL decides what
+interchangeable: nothing correctness-critical but the last moments of a device's current state lives in one replica's memory, PostgreSQL decides what
 must happen once, a grain of the backend cluster runs work that must run on one replica, and the hints between replicas may be lost. Configuration-derived state is
 reloaded from the database on every replica after a write has committed. A release with a migration needs every replica
 stopped; builds overlap only while a release without one replaces the replicas. Detail: [cluster](cluster.md).

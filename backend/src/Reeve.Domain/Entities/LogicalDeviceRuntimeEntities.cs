@@ -230,6 +230,8 @@ public sealed class DeviceCurrentState
         }
     }
 
+    public void MarkSeen(DateTimeOffset seenAtUtc) => LastSeenAtUtc = seenAtUtc;
+
     public void UpdateCapabilityDescriptor(JsonDocument? capabilityDescriptorJson, DateTimeOffset lastSeenAtUtc)
     {
         if (!ReferenceEquals(CapabilityDescriptorJson, capabilityDescriptorJson))

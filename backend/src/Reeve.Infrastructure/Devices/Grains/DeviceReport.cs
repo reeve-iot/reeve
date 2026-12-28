@@ -3,7 +3,7 @@ using Orleans;
 namespace Reeve.Infrastructure.Devices.Grains;
 
 [GenerateSerializer, Immutable, Alias("reeve.device.DeviceReport")]
-internal sealed record DeviceReport(
+public sealed record DeviceReport(
     [property: Id(0)] Guid SourceId,
     [property: Id(1)] string? RawPayloadJson,
     [property: Id(2)] string? TypedStateJson,
@@ -12,7 +12,7 @@ internal sealed record DeviceReport(
     [property: Id(5)] string[] Properties);
 
 [GenerateSerializer, Immutable, Alias("reeve.device.WaitingRun")]
-internal sealed record WaitingRun(
+public sealed record WaitingRun(
     [property: Id(0)] Guid ExecutionId,
     [property: Id(1)] string Property,
     [property: Id(2)] long WaitSequence,

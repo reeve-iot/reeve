@@ -515,9 +515,9 @@ source's lock for half a minute. A reset that takes longer still finishes on the
 
 Code that decides something from the current state asks the grain, through `ILiveDeviceStates`: the property blocks, the
 state conditions of triggers, helper expressions, the Matter bridge, camera media access, the availability and
-descriptor handling of the plugin event sink, the read of one device, raw property commands and a presence report that
-leaves the presence as it is. A list of many devices reads PostgreSQL and lays over it the rows this replica's writer has
-not stored yet; it asks no grain, so a change another replica holds appears in it once that replica has stored it.
+descriptor handling of the plugin event sink, the motion repeater of a camera, the read of one device, raw property
+commands and a location report that leaves the presence as it is. A list of many devices reads PostgreSQL and lays over
+it the rows this replica's writer has not stored yet; it asks no grain, so a change another replica holds appears in it once that replica has stored it.
 
 Code that needs the descriptor and not the values reads PostgreSQL: the device model gate, the exposure of a device
 without an active source, and the check of a state trigger's capability key when an automation is saved.
@@ -527,8 +527,27 @@ stays accepted and a warning is logged. A read the grain does not answer fails t
 does not stand in for it. When the grain answers but holds no state for a source, a reader that loaded the device keeps
 the row it loaded, and a condition or a helper sees no value.
 
-Plugin reports do not reach the grain yet: they are written to PostgreSQL directly, and the states that
-`ILiveDeviceStates` answers come from those rows. Only the accepted commands come from the grain.
+#### Who reports to the grain
+
+The event sink of a plugin instance and `LocationService`, which reports the presence of a phone. Nothing else writes the
+state columns of the current-state row; the device model gate writes the descriptor and the last-seen time into the same
+row, with one statement that also creates it.
+
+The sink takes a batch in three steps. It prepares every update, health included, sends one report per device to all
+grains of the batch in parallel, and then derives telemetry, state events and pushes from the answers. It holds the locks
+of the batch's sources from the first step until the last, because an availability report takes the same lock: without it
+a push could say "online" for a source that went offline in between.
+
+A grain that does not answer fails only its own device. The newest update of each of its sources goes back to its slot
+in the queue, the rest of the batch is stored, and the next pass follows after a second. This never counts toward the
+limit after which an update is dropped as poison. It happens for some seconds after another replica died. The repeated update carries the
+state only, so the telemetry of the first attempt is not stored; a report the grain took without the answer arriving in
+time is taken again and shows no change, so its state event and its trigger are missing.
+
+An availability report reads the held state before it stores the health. When the read fails nothing has changed, and
+the plugin's next availability report is taken in full. A location report asks the grain before it stores the location:
+when the grain does not answer, the request fails and the phone sends the report again. Only the first report of a phone
+has stored something by then, its device and its location, because the grain has to find the device.
 
 **Reset follows the commit.** When a change removes a device, or deletes or moves one of its sources, the grain of the
 device that lost it is reset after the transaction commits, or after the save when there is no transaction. A rollback
