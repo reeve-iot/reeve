@@ -515,13 +515,17 @@ source's lock for half a minute. A reset that takes longer still finishes on the
 
 Code that decides something from the current state asks the grain, through `ILiveDeviceStates`: the property blocks, the
 state conditions of triggers, helper expressions, the Matter bridge, camera media access, the availability and
-descriptor handling of the plugin event sink, the read of one device, raw property commands and presence reports. A list
-of many devices reads PostgreSQL and lays over it the rows this replica's writer has not stored yet; it asks no grain,
-so a change another replica holds appears in it once that replica has stored it.
+descriptor handling of the plugin event sink, the read of one device, raw property commands and a presence report that
+leaves the presence as it is. A list of many devices reads PostgreSQL and lays over it the rows this replica's writer has
+not stored yet; it asks no grain, so a change another replica holds appears in it once that replica has stored it.
+
+Code that needs the descriptor and not the values reads PostgreSQL: the device model gate, the exposure of a device
+without an active source, and the check of a state trigger's capability key when an automation is saved.
 
 An accepted typed command is reported to the grain after its log entry is saved; when that report fails, the command
-stays accepted and a warning is logged. A read the grain does not answer fails the operation that asked. Nothing falls
-back to the stored row.
+stays accepted and a warning is logged. A read the grain does not answer fails the operation that asked; the stored row
+does not stand in for it. When the grain answers but holds no state for a source, a reader that loaded the device keeps
+the row it loaded, and a condition or a helper sees no value.
 
 Plugin reports do not reach the grain yet: they are written to PostgreSQL directly, and the states that
 `ILiveDeviceStates` answers come from those rows. Only the accepted commands come from the grain.

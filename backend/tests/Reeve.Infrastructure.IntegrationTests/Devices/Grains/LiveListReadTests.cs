@@ -206,6 +206,27 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
     }
 
     [Fact]
+    public async Task A_rehome_pushes_when_a_row_only_the_writer_has_was_seen()
+    {
+        var left = await SeedAsync();
+        var joined = await SeedAsync();
+        world.Offer(left, TestLamps.Light(brightness: 70), 100);
+        world.Offer(joined, TestLamps.Light(brightness: 70), 100);
+        var (notifier, pushed) = CapturingNotifier();
+        await using var services = world.InvalidatingServices();
+        await using var database = world.Database();
+        var runtime = new PluginDeviceRuntimeService(
+            database, world.Clock, notifier, Substitute.For<IDeviceRealtimeNotifier>(),
+            NullLogger<PluginDeviceRuntimeService>.Instance, world.IngestViews(services), world.States);
+
+        await runtime.NotifyRehomedAsync(left.DeviceId, joined.DeviceId, null, null);
+
+        pushed.Select(change => change.LogicalDeviceId).Should().BeEquivalentTo([left.DeviceId, joined.DeviceId]);
+        pushed.SelectMany(change => change.Snapshot.Sources).Should().HaveCount(2)
+            .And.OnlyContain(source => source.LastSeenAtUtc == LiveDeviceWorld.ReportedAt);
+    }
+
+    [Fact]
     public async Task An_instance_outage_pushes_when_a_row_only_the_writer_has_was_seen()
     {
         var device = await SeedAsync();

@@ -114,7 +114,7 @@ public sealed class HelperEvaluatorRowTests
             await db.SaveChangesAsync();
         }
 
-        var id = await SeedAsync("""jsonPath(${deviceRaw.kitchen}, "$.v", "Int")""");
+        var id = await SeedAsync("""jsonPath(${deviceRaw.kitchen}, "$.v", "Number")""");
         var services = Services();
         var scopes = services.GetRequiredService<IServiceScopeFactory>();
         var view = new FakeConfigView<DeviceState>(
@@ -138,8 +138,8 @@ public sealed class HelperEvaluatorRowTests
         await evaluator.EvaluateAsync(id, CancellationToken.None);
 
         var lagging = await ReadAsync(id);
+        lagging.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.Ok, lagging.LastEvaluationDetail);
         lagging.ValueJson.Should().Be("1");
-        lagging.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.Ok);
         requests.Requested.Should().BeEmpty();
 
         view.Publish(DeviceState.Load([new DeviceRow(deviceId, "pantry", "Sensor", null, [])]));
