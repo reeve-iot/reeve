@@ -7,6 +7,13 @@ checked against.
 
 ## [Unreleased]
 
+Added:
+
+- **Blocks can be named.** A name you give a block in the workflow editor stands for its type on the canvas, in
+  findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
+  earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
+  does not work.
+
 Fixed:
 
 - **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be

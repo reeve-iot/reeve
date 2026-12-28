@@ -25,12 +25,25 @@ internal static class CalledRunPolicies
             callee => new MachineCalleeRunPolicy(callee.Value.ExecutionTimeoutSeconds, callee.Value.RetryPolicyJson));
         return [.. MachineCalleeRunPolicies.Find(callerId, definition, policies).Select(refusal => refusal with
         {
-            Message = MessageFor(callees[refusal.CalleeWorkflowId].Name, refusal.Site.NodeId),
+            Message = MessageFor(callees[refusal.CalleeWorkflowId].Name, CallerOf(definition, refusal.Site)),
         })];
     }
 
+    private static string CallerOf(WorkflowDefinition definition, MachineNodePath site)
+    {
+        var canvas = definition;
+        var node = canvas.Nodes.First(candidate => candidate.Id == site.Segments[0].NodeId);
+        foreach (var segment in site.Segments.Skip(1))
+        {
+            canvas = node.SubCanvases![segment.Branch!];
+            node = canvas.Nodes.First(candidate => candidate.Id == segment.NodeId);
+        }
+
+        return node.DisplayName is { Length: > 0 } name ? $"{name} ({node.Id})" : $"Node '{node.Id}'";
+    }
+
     private static string MessageFor(string callee, string callNode) =>
-        $"Node '{callNode}' calls the workflow '{callee}', and a called workflow may not have an execution timeout or a retry policy "
+        $"{callNode} calls the workflow '{callee}', and a called workflow may not have an execution timeout or a retry policy "
         + $"of more than one attempt. Remove the setting from '{callee}', or set 'timeoutSeconds', 'retryCount' and 'retryEnabled' "
         + "on the call node instead.";
 

@@ -30,6 +30,11 @@ under `previous`. A node whose id an expression cannot read (a UUID, a blueprint
 "add the block again". A field that takes only an expression, such as the `Predicate` of `WaitForProperty`, opens in
 Expression mode while it is empty.
 
+A block can be given a name in its panel (*Block name*). The name takes the place of the block type's name on the
+canvas, in the findings and diagnostics, in *Insert value*, in the debugger, in the version comparison and in the run
+history, where the type is shown next to it. A block without a name reads by its type. The name is only a label:
+expressions read a block by its id, which a name does not change, and two blocks may carry the same name.
+
 An open workflow has the address `/app/workflows?edit=<workflow id>`, so a reload or a bookmark opens it again and the
 browser's Back leaves the editor. Leaving with unsaved changes asks first. An address of a workflow that does not exist
 shows the list with a message.
@@ -100,9 +105,10 @@ of one answers 400. A save that publishes, a create or an import stores it as a 
 draft.
 
 Rollback creates a *new* version based on the target, so history is kept, and needs its own permission on top of
-ownership. Diff lists added, removed and modified nodes, added and removed edges, and parameter changes. A background
-service prunes versions past a maximum count and an age threshold, but never the active version, the latest draft,
-versions referenced by recent executions or versions an unfinished run is pinned to, called workflows included.
+ownership. Diff lists added, removed and modified nodes, added and removed edges, and parameter changes. Renaming a
+block writes a new version like any other edit, and the diff does not list it. A background service prunes versions past
+a maximum count and an age threshold, but never the active version, the latest draft, versions referenced by recent
+executions or versions an unfinished run is pinned to, called workflows included.
 
 **A publish disables only the automations it breaks.** Save, Publish of a draft and Rollback compare the input
 parameters the new version declares with those of the version it replaces. Editing inside the graph (configuration,
@@ -1021,7 +1027,8 @@ methods: `JoinDebugSession`, `LeaveDebugSession`, `Step`, `StepInto`, `StepOver`
 Export produces a self-contained document. Import validates it, reports missing block types and references needing
 remapping, then creates the workflow and publishes a version immediately. Internal ids are regenerated and only
 natural keys survive. Device and room mappings are applied before the version is created. Import is **rejected
-outright** when a referenced block type is not installed. Device and room mismatches do not block it.
+outright** when a referenced block type is not installed. Device and room mismatches do not block it. A document with
+a named block is refused with `stored-key-unknown` by a Reeve from before block names.
 
 A document is judged as sent: it is validated as received, the unmapped device, room and `Property<T>` ids are mapped,
 and it is validated again. Nothing is rewritten. This holds at every door (single import, plugin API, bundle,

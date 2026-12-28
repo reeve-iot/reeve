@@ -1,5 +1,7 @@
 import { Alert, AlertTitle, Box, Typography } from '@mui/material'
 import type { DroppedWorkflowSecretResponse } from '../../contracts/generated/automations'
+import { useStoredBlocks } from './useStoredBlocks'
+import { agreedBlockName } from './workflow-editor/utils/storedBlocks'
 
 function describeReason(reason: string): string {
   if (reason === 'masked') return 'the file held only a masked value (***)'
@@ -10,20 +12,24 @@ function describeReason(reason: string): string {
   return reason
 }
 
-function describeSite(drop: DroppedWorkflowSecretResponse): string {
+function describeSite(drop: DroppedWorkflowSecretResponse, blockName: string): string {
   const nested = drop.canvasPath === '' ? '' : ' in a nested canvas'
   const edge = drop.edgeId === null ? '' : ` on the edge '${drop.edgeId}'`
   const kind = drop.input === 'Headers' ? 'header' : 'entry'
-  return `${kind} '${drop.key}' of input '${drop.input}' on block '${drop.nodeId}'${nested}${edge}`
+  return `${kind} '${drop.key}' of input '${drop.input}' on block '${blockName}'${nested}${edge}`
 }
 
 export function DroppedSecretsNotice({
   drops,
   workflowName,
+  workflowId,
 }: {
   drops: readonly DroppedWorkflowSecretResponse[]
   workflowName?: string | null
+  workflowId?: string
 }) {
+  const blocksOf = useStoredBlocks(workflowId !== undefined && drops.length > 0 ? [workflowId] : [])
+  const blockName = (nodeId: string) => agreedBlockName(blocksOf(workflowId ?? ''), nodeId) ?? nodeId
   if (drops.length === 0) return null
   const noun = drops.length === 1 ? 'secret value was' : 'secret values were'
   return (
@@ -33,7 +39,7 @@ export function DroppedSecretsNotice({
         {drops.map((drop, i) => (
           <Typography key={`${drop.nodeId}:${drop.input}:${drop.key}:${drop.edgeId ?? ''}:${i}`} component="li" variant="body2">
             {workflowName ? `${workflowName}: ` : ''}
-            {describeSite(drop)}: {describeReason(drop.reason)}.
+            {describeSite(drop, blockName(drop.nodeId))}: {describeReason(drop.reason)}.
           </Typography>
         ))}
       </Box>

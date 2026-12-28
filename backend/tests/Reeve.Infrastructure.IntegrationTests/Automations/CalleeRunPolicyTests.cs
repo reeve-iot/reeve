@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -114,6 +115,19 @@ public sealed class CalleeRunPolicyTests : IAsyncLifetime
         publishing.Diagnostics.Should().ContainSingle().Which.RuleId.Should().Be(MachineLinkRules.CalleeRunPolicy);
         await publish.Should().ThrowAsync<Exception>().Where(refused => refused.Message.Contains("the workflow 'Callee'"));
         (await CurrentDefinitionAsync(caller)).Should().NotContain(callee.ToString());
+    }
+
+    [Fact]
+    public async Task A_named_call_block_is_named_in_the_finding()
+    {
+        var callee = await SeedAsync("Callee", SeededWorkflow.StartOnly, timeout: 60);
+        var caller = await SeedAsync("Caller", SeededWorkflow.StartOnly);
+        var named = JsonNode.Parse(Calling(callee))!;
+        named["nodes"]!.AsArray().OfType<JsonObject>().Single(n => (string?)n["id"] == "call")["displayName"] = "Night routine";
+
+        var saved = await UpdateAsync(caller, "Caller", named.ToJsonString(), null, null, publish: false);
+
+        saved.Diagnostics.Should().ContainSingle().Which.Message.Should().StartWith("Night routine (call) calls the workflow 'Callee'");
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+import type { CanvasPathSegment } from '@reeve-iot/workflow-core'
 import { z } from 'zod'
 
 const callFrameSchema = z.object({
@@ -41,4 +42,18 @@ export function callBlockId(node: string): string {
 export function callFramesOf(text: string | null | undefined): CallFrame[] {
   const stack = parseCallStack(text)
   return stack?.kind === 'frames' ? stack.frames : []
+}
+
+const CALLEE_ROOT_BRANCH = 'callee'
+
+export function callBlockSite(node: string): { canvasPath: CanvasPathSegment[]; id: string } {
+  const segments = node.split('/').map((segment) => {
+    const branch = segment.lastIndexOf('@')
+    return branch > 0 ? { id: segment.slice(0, branch), branch: segment.slice(branch + 1) } : { id: segment, branch: '' }
+  })
+  const local = segments.slice(Math.max(0, segments.findLastIndex((segment) => segment.branch === CALLEE_ROOT_BRANCH)))
+  return {
+    canvasPath: local.slice(1).map((segment, i) => ({ nodeId: local[i]!.id, branchName: segment.branch })),
+    id: local.at(-1)!.id,
+  }
 }

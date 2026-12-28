@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { WorkflowNode } from '@reeve-iot/workflow-core'
+import type { BlockTypeDescriptor, WorkflowNode } from '@reeve-iot/workflow-core'
 import type { DeviceModelFinding } from '../../../../contracts/alertContracts'
-import { storedBlockTypeId } from './findingCanvas'
+import { canvasOpening, storedBlockTypeId } from './findingCanvas'
 import { groupModelFindingsByBlock } from './modelFindingGroups'
 
 const node = (id: string, subCanvases?: WorkflowNode['subCanvases']) =>
@@ -89,5 +89,22 @@ describe('storedBlockTypeId', () => {
     expect(storedBlockTypeId(stored, 'gone')).toBeNull()
     expect(storedBlockTypeId('not json', 'top')).toBeNull()
     expect(storedBlockTypeId(undefined, 'top')).toBeNull()
+  })
+})
+
+describe('canvasOpening refusals', () => {
+  const type = (blockTypeId: string, displayName: string) =>
+    ({ blockTypeId, displayName, subCanvasNames: ['Then'] }) as unknown as BlockTypeDescriptor
+  const container = (displayName?: string) => ({ ...node('if1'), blockTypeId: 'IfElse', displayName }) as WorkflowNode
+  const reason = (root: WorkflowNode[], types: BlockTypeDescriptor[]) => {
+    const opening = canvasOpening(root, [{ nodeId: 'if1', branchName: 'Else' }], types)
+    return opening.opens ? null : opening.reason
+  }
+
+  it('names the block by its own name, and as before without one', () => {
+    expect(reason([container('Night or day')], [type('IfElse', 'If / Else')])).toBe("'Night or day' declares no branch 'Else'")
+    expect(reason([container()], [type('IfElse', 'If / Else')])).toBe("'If / Else' declares no branch 'Else'")
+    expect(reason([container('Night or day')], [])).toContain("block 'Night or day' is of type 'IfElse'")
+    expect(reason([container()], [])).toContain("block 'if1' is of type 'IfElse'")
   })
 })

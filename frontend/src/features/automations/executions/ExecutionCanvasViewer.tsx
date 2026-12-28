@@ -20,6 +20,7 @@ import { useWorkflowEditorStore } from '../workflow-editor/store/workflowEditorS
 import { WorkflowEditorStoreProvider } from '../workflow-editor/library/PortTypeVocabularyGate'
 import { LoadedDocumentFaultNotice } from '../workflow-editor/components/LoadedDocumentFaultNotice'
 import { readStoredParameters } from '../workflow-editor/library/storedParameters'
+import { agreedBlockName, readStoredBlocks } from '../workflow-editor/utils/storedBlocks'
 import { useExecutionStream } from './useExecutionStream'
 import type { RuntimeHighlight } from './useExecutionStream'
 import type { WorkflowExecutionDetailResponse } from '../../../contracts/automationContracts'
@@ -73,6 +74,12 @@ function ExecutionCanvasViewerInner({ execution }: { execution: WorkflowExecutio
   })
   const [replayIndex, setReplayIndex] = useState(-1)
   const [isPlaying, setIsPlaying] = useState(false)
+
+  const storedBlocks = useMemo(() => readStoredBlocks(workflowQuery.data?.definitionJson), [workflowQuery.data])
+  const describeReplayed = (nodeId: string, nodeType: string) => {
+    const name = agreedBlockName(storedBlocks, nodeId, nodeType)
+    return name === undefined ? nodeType : `${name} · ${nodeType}`
+  }
 
   const stream = useExecutionStream(workflowId, execution.id, isLive)
 
@@ -175,7 +182,7 @@ function ExecutionCanvasViewerInner({ execution }: { execution: WorkflowExecutio
 
             <Typography variant="caption" sx={{ ml: 2, fontFamily: 'monospace' }}>
               Step: {replayIndex + 1} / {steps.length}
-              {replayIndex >= 0 && steps[replayIndex] && ` (${steps[replayIndex].nodeType})`}
+              {replayIndex >= 0 && steps[replayIndex] && ` (${describeReplayed(steps[replayIndex].nodeId, steps[replayIndex].nodeType)})`}
             </Typography>
           </Box>
         )}

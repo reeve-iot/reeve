@@ -172,3 +172,21 @@ describe('expressionFindings', () => {
     expect(findingsOf(analysis)).toEqual([])
   })
 })
+
+describe('upstreamNodes with named blocks', () => {
+  const nodes = [node('a', 'Delay', { displayName: 'Settle' }), node('b', 'Delay'), node('branch', 'IfElse')]
+  const listed = () => upstreamOf('branch', nodes, [edge('a', 'branch'), edge('b', 'branch')])
+
+  it('lists a named block by its name and an unnamed one by its type', () => {
+    expect(listed().map((n) => [n.id, n.label])).toEqual([['a', 'Settle'], ['b', 'Delay']])
+    expect(describePreviousReads('${previous.a.Elapsed} > ${previous.b.Elapsed}', listed()))
+      .toEqual(['Settle → Elapsed', 'Delay → Elapsed'])
+  })
+
+  it('says that a read by the own name or by the type name is not a read by id', () => {
+    const named = listed().filter((n) => n.id === 'a')
+
+    expect(previousReadProblem('${previous.Settle.Elapsed} > 1', named)).toMatch(/block's name, not its id/)
+    expect(previousReadProblem('${previous.Delay.Elapsed} > 1', named)).toMatch(/block's name, not its id/)
+  })
+})

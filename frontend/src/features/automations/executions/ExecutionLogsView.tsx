@@ -14,13 +14,17 @@ import { pluralize } from '../../../lib/plural'
 import { attemptOf } from './attempts'
 import { callFramesOf, parseCallStack } from './callStack'
 import { calledWorkflowLabel, useCalledWorkflowName } from './useCalledWorkflowName'
+import { useExecutionBlockNames } from './useExecutionBlockNames'
 
 interface ExecutionLogsViewProps {
+  workflowId: string
   entries: WorkflowExecutionLogEntryResponse[]
   severalAttempts: boolean
 }
 
 type WorkflowName = (workflowId: string) => string | null
+
+type CallBlockName = ReturnType<typeof useExecutionBlockNames>['callBlockName']
 
 interface LogGroup {
   key: string
@@ -57,9 +61,10 @@ function groupByNode(entries: WorkflowExecutionLogEntryResponse[]): LogGroup[] {
   return [...groups.values()]
 }
 
-export function ExecutionLogsView({ entries, severalAttempts }: ExecutionLogsViewProps) {
+export function ExecutionLogsView({ workflowId, entries, severalAttempts }: ExecutionLogsViewProps) {
   const groups = useMemo(() => groupByNode(entries), [entries])
   const workflowName = useCalledWorkflowName(entries.some((entry) => callFramesOf(entry.callStackJson).length > 0))
+  const { blockName, callBlockName } = useExecutionBlockNames(workflowId, entries)
 
   if (groups.length === 0) {
     return (
@@ -78,7 +83,7 @@ export function ExecutionLogsView({ entries, severalAttempts }: ExecutionLogsVie
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, width: '100%' }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                Node: {group.nodeId}
+                Node: {blockName(group.entries[0]!) ?? group.nodeId}
               </Typography>
               <Chip label={group.blockTypeId} size="small" variant="outlined" sx={{ height: 20, fontSize: '0.65rem' }} />
               {severalAttempts && (
@@ -95,7 +100,13 @@ export function ExecutionLogsView({ entries, severalAttempts }: ExecutionLogsVie
           <AccordionDetails sx={{ p: 0 }}>
             <Box sx={{ bgcolor: 'surface.inset', p: 1 }}>
               {group.entries.map(entry => (
-                <LogEntryItem key={entry.id} entry={entry} workflowName={workflowName} />
+                <LogEntryItem
+                  key={entry.id}
+                  entry={entry}
+                  workflowId={workflowId}
+                  workflowName={workflowName}
+                  callBlockName={callBlockName}
+                />
               ))}
             </Box>
           </AccordionDetails>
@@ -105,7 +116,14 @@ export function ExecutionLogsView({ entries, severalAttempts }: ExecutionLogsVie
   )
 }
 
-function LogEntryItem({ entry, workflowName }: { entry: WorkflowExecutionLogEntryResponse; workflowName: WorkflowName }) {
+interface LogEntryItemProps {
+  entry: WorkflowExecutionLogEntryResponse
+  workflowId: string
+  workflowName: WorkflowName
+  callBlockName: CallBlockName
+}
+
+function LogEntryItem({ entry, workflowId, workflowName, callBlockName }: LogEntryItemProps) {
   const [expanded, setExpanded] = useState(false)
 
   const levelColor = useMemo(() => {
@@ -123,10 +141,12 @@ function LogEntryItem({ entry, workflowName }: { entry: WorkflowExecutionLogEntr
     if (!callStack) return null
     return callStack.kind === 'names'
       ? callStack.names
-      : callStack.frames.map(
-          (frame) => `${calledWorkflowLabel(workflowName(frame.workflowId))} (call block: ${frame.node})`,
-        )
-  }, [callStack, workflowName])
+      : callStack.frames.map((frame, i) => {
+          const caller = i === 0 ? workflowId : callStack.frames[i - 1]!.workflowId
+          const block = callBlockName(caller, frame.node) ?? frame.node
+          return `${calledWorkflowLabel(workflowName(frame.workflowId))} (call block: ${block})`
+        })
+  }, [callStack, workflowId, workflowName, callBlockName])
 
   return (
     <Box sx={{ 

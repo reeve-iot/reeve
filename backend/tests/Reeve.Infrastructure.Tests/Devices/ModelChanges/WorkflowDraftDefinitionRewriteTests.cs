@@ -82,6 +82,23 @@ public sealed class WorkflowDraftDefinitionRewriteTests
         ConfigOf(rewritten!)["DeviceId"]!.GetValue<string>().Should().Be(New.ToString());
     }
 
+    [Fact]
+    public void A_block_keeps_its_name_on_every_canvas_when_its_device_is_moved()
+    {
+        var configuration = $$"""{"DeviceId":"{{Old}}","CanonicalCapabilityKey":"outlet.isOn"}""";
+        static string Named(string node, string name) => node.Insert(1, $"\"displayName\":\"{name}\",");
+        var inner = Definition(Named(Node("inner", "SetDeviceState", configuration), "Hall lamp"));
+
+        var rewritten = WorkflowDraftDefinitionRewrite.Rewrite(
+            Definition(Named(Node("outer", "SetDeviceState", configuration, inner), "Porch lamp")), Plan());
+
+        var outer = JsonNode.Parse(rewritten!)!["nodes"]![0]!;
+        var nested = outer["subCanvases"]!["Body"]!["nodes"]![0]!;
+        nested["configuration"]!["DeviceId"]!.GetValue<string>().Should().Be(New.ToString());
+        outer["displayName"]!.GetValue<string>().Should().Be("Porch lamp");
+        nested["displayName"]!.GetValue<string>().Should().Be("Hall lamp");
+    }
+
     [Theory]
     [InlineData("GetCameraMediaUrl")]
     [InlineData("SendCameraNotification")]

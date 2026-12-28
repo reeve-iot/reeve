@@ -10,7 +10,7 @@ import ErrorIcon from '@mui/icons-material/Error'
 import RemoveCircleIcon from '@mui/icons-material/RemoveCircle'
 import type { WorkflowExecutionStepResponse } from '../../../contracts/automationContracts'
 
-export function ExecutionStepItem({ step }: { step: WorkflowExecutionStepResponse }) {
+export function ExecutionStepItem({ step, blockName }: { step: WorkflowExecutionStepResponse; blockName?: string }) {
   const [expanded, setExpanded] = useState(false)
 
   const statusIcon = useMemo(() => {
@@ -52,7 +52,12 @@ export function ExecutionStepItem({ step }: { step: WorkflowExecutionStepRespons
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         {statusIcon}
         <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>
-          {step.nodeType}
+          {blockName ?? step.nodeType}
+          {blockName !== undefined && (
+            <Typography component="span" variant="caption" color="textSecondary" sx={{ ml: 1 }}>
+              {step.nodeType}
+            </Typography>
+          )}
         </Typography>
         {errorData && (
           <Chip

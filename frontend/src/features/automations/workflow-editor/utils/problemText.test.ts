@@ -58,3 +58,28 @@ describe('problemText', () => {
     expect(text({ ruleId: 'type-parameter-unbound', nodeId: WAIT, message }, [node(WAIT, 'WaitForProperty', { T: 'Number' })])).toBe(message)
   })
 })
+
+describe('problemText with named blocks', () => {
+  const named = (id: string, displayName: string, blockTypeId = 'Compare') => ({ ...node(id, blockTypeId), displayName }) as WorkflowNode
+  const loop = (body: WorkflowNode[]) => ({ ...node('loop', 'Compare'), subCanvases: { Body: { nodes: body, edges: [] } } }) as WorkflowNode
+
+  it('counts only blocks of the same visible name, a named block leaving the count of its type', () => {
+    const root = [named(FIRST, 'Gate'), node(SECOND, 'Compare'), node(HELPER, 'Compare')]
+
+    expect(text({ message: `Node 'Gate' and node 'Compare (${SECOND})' disagree (${FIRST})` }, root))
+      .toBe(`Node 'Gate' and node 'Compare (1 of 2)' disagree (${FIRST})`)
+    expect(text({ message: `node '${FIRST}' and node '${SECOND}'` }, root)).toBe("node 'Gate' and node 'Compare (1 of 2)'")
+  })
+
+  it('counts two blocks that carry one name', () => {
+    expect(text({ message: `Node 'Gate (${SECOND})' has no incoming connection` }, [named(FIRST, 'Gate'), named(SECOND, 'Gate')]))
+      .toBe("Node 'Gate (2 of 2)' has no incoming connection")
+  })
+
+  it('names a block of a sub-canvas and the named container it sits in', () => {
+    const root = [{ ...loop([named(SECOND, 'Gate (inner)')]), displayName: 'Every room' } as WorkflowNode]
+
+    expect(text({ message: `Node 'Gate (inner) (${SECOND} in loop→Body)' has no incoming connection` }, root))
+      .toBe("Node 'Gate (inner) in Body of Every room' has no incoming connection")
+  })
+})

@@ -1,5 +1,5 @@
-import type { BlockTypeDescriptor, WorkflowNode } from '@reeve-iot/workflow-core'
-import { blockTypeName, labelOfBlockId } from './blockLabels'
+import { visibleNodeName, type BlockTypeDescriptor, type WorkflowNode } from '@reeve-iot/workflow-core'
+import { labelOfBlockId } from './blockLabels'
 import { allNodes } from './findingCanvas'
 
 export interface ProblemToWord {
@@ -34,7 +34,7 @@ export function problemText(
     const label = () => labelOf(node.id)
     const id = escaped(node.id)
     const named = message
-      .replace(new RegExp(String.raw`${escaped(blockTypeName(node, blockTypes))} \(${id}(?: in [^)]*)?\)`, 'g'), label)
+      .replace(new RegExp(String.raw`${escaped(visibleNodeName(node, blockTypes))} \(${id}(?: in [^)]*)?\)`, 'g'), label)
       .replace(new RegExp(`(node )'${id}'`, 'gi'), (_, noun: string) => `${noun}'${label()}'`)
     return problem.ruleId !== undefined && RULES_LISTING_IDS.has(problem.ruleId)
       ? named.replace(new RegExp(String.raw`(?<=[:,] )${id}(?=[,.])`, 'g'), label)

@@ -6,6 +6,8 @@ import type { ProjectionFieldsValue } from './ProjectionFields'
 import { readProjectionCall, writeProjectionCall } from './projectionCall'
 import { readProjectionType } from './projectionTypes'
 import { useProjectionAnalysis } from './useProjectionAnalysis'
+import { useWorkflowEditorStore } from '../store/workflowEditorStore'
+import { ownBlockName } from '../utils/storedBlocks'
 
 export interface ExpressionProjectionControlProps {
   nodeId: string
@@ -22,6 +24,11 @@ export function ExpressionProjectionControl(
   { nodeId, portName, jsonOutputs, expressionBody, onExpressionChange, targetType }: ExpressionProjectionControlProps,
 ) {
   const registry = usePortTypes()
+  const nodes = useWorkflowEditorStore((s) => s.nodes)
+  const sourceName = (sourceNodeId: string) => {
+    const source = nodes.find((node) => node.id === sourceNodeId)
+    return (source && ownBlockName(source)) ?? sourceNodeId
+  }
   const analysis = useProjectionAnalysis(nodeId, portName)
   const existing = readProjectionCall(expressionBody)
   const [source, setSource] = useState(() => {
@@ -67,7 +74,7 @@ export function ExpressionProjectionControl(
           >
             {jsonOutputs.map((o) => (
               <MenuItem key={optionKey(o.sourceNodeId, o.name)} value={optionKey(o.sourceNodeId, o.name)}>
-                {o.sourceNodeId}.{o.name}
+                {sourceName(o.sourceNodeId)}.{o.name}
               </MenuItem>
             ))}
           </Select>

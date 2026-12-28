@@ -95,6 +95,27 @@ describe('ExecutionCanvasViewer', () => {
     expect(screen.getByText('Step: 1 / 1 (RootBlock)')).toBeInTheDocument()
   })
 
+  it('names the replayed block and keeps its type', async () => {
+    vi.spyOn(apiClient.workflows, 'get').mockResolvedValue({
+      id: 'wf-1',
+      definitionJson: JSON.stringify({
+        nodes: [{ id: 'n1', blockTypeId: 'RootBlock', displayName: 'Porch lamp', position: { x: 0, y: 0 }, configuration: {} }],
+        edges: [],
+      }),
+    } as never)
+    vi.spyOn(apiClient.workflows, 'getExecutionReplay').mockResolvedValueOnce([
+      { id: 'step1', nodeId: 'n1', nodeType: 'RootBlock', status: 'Succeeded', inputsJson: null, outputsJson: null },
+    ] as never)
+    const user = setupUser()
+
+    render(<ExecutionCanvasViewer execution={{ ...mockExecution, status: 'Succeeded' }} />)
+
+    expect(await screen.findByText('Step: 0 / 1')).toBeInTheDocument()
+    await user.click(screen.getByTestId('SkipNextIcon').closest('button')!)
+
+    expect(screen.getByText('Step: 1 / 1 (Porch lamp · RootBlock)')).toBeInTheDocument()
+  })
+
   it('follows the live events of the opened execution', async () => {
     render(<ExecutionCanvasViewer execution={mockExecution} />)
 

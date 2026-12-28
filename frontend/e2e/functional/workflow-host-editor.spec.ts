@@ -57,6 +57,28 @@ test.describe('Workflow editor host integrations', () => {
     }
   })
 
+  test('a block name is on the block after save and reload', async ({ page }) => {
+    const name = `Named block ${RUN_ID}`
+    await page.goto('/app/workflows')
+    await page.getByTestId('create-workflow-button').click()
+    await page.getByLabel('Workflow name').fill(name)
+    await page.getByRole('button', { name: 'Create workflow', exact: true }).click()
+    await page.getByTestId('palette-category-Control Flow').click()
+    await page.getByTestId('workflow-block-WaitForDuration').click()
+    await connectFromWorkflowStart(page, 'workflow-node-WaitForDuration')
+    const node = page.getByTestId('workflow-canvas').getByTestId('workflow-node-WaitForDuration')
+    await node.locator('> rect').first().click({ force: true })
+    await page.getByTestId('node-config-panel').getByLabel('Block name').fill('Let it settle')
+    await page.getByTestId('node-config-panel').getByTestId('port-value-input-DurationMs').fill('100')
+    const saved = page.waitForResponse(r => /\/api\/workflows\/[\w-]+$/.test(r.url()) && r.request().method() === 'PUT' && r.ok())
+    await page.getByTestId('workflow-editor-save-button').click()
+    await saved
+
+    await page.reload()
+
+    await expect(node).toContainText('Let it settle')
+  })
+
   test('SubWorkflow configuration uses the host workflow picker @smoke', async ({ page, request }) => {
     const api = await newApiContext(request)
     const innerName = `Picker inner ${RUN_ID}`
