@@ -22,8 +22,10 @@ Changed:
 Upgrading from 1.7.3:
 
 - **No full stop.** This release has no database migration, so the replicas may be replaced
-  [one at a time](docs/operations/upgrading.md#upgrading-one-replica-at-a-time). Delete no plugin instance until every
-  replica runs this release: a replica of 1.7.3 does not tell the plugin.
+  [one at a time](docs/operations/upgrading.md#upgrading-one-replica-at-a-time). Until every replica and every plugin pool
+  runs this release, install no plugin version that needs SDK 1.17.2, turn off the automatic update of plugins, and delete
+  no plugin instance: a replica of 1.7.3 refuses such a version, which stops its instances, and does not tell the plugin
+  of a delete.
 
 ## [1.7.3] - 2026-12-28
 
