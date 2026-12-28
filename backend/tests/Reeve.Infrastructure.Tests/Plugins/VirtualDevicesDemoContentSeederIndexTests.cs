@@ -86,7 +86,7 @@ public sealed class VirtualDevicesDemoContentSeederIndexTests : IDisposable
             TestObjectStorageHelpers.CreateProvider(new InMemoryObjectStorageBackend()));
         var seeder = new VirtualDevicesDemoContentSeeder(
             db, null!, null!, null!, indexes, config, new ManagedIndexRows(db, config, materialization, clock),
-            repositories, null!, null!, null!, null!, HostRuntimeVersion.Current,
+            repositories, null!, null!, null!, null!, HostRuntimeVersion.Current, null!, TimeProvider.System,
             NullLogger<VirtualDevicesDemoContentSeeder>.Instance);
         return seeder.SeedAsync(new DemoContentTarget(Guid.NewGuid(), administrator.Id, administrator.Id, false), CancellationToken.None);
     }
