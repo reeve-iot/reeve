@@ -898,7 +898,7 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
 Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, alerts, deployments,
-deliveries and upkeep. Each group is
+deliveries, upkeep and references. Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
@@ -907,7 +907,7 @@ keeps the state it has. A group loads by itself, so two groups can be a moment a
 transaction touched, waits for that at most 5 seconds and sends the names of the groups to the other replicas, which reload
 them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
 within moments. Nothing waits for them, so a client that reaches another replica right after a save can still read the
-earlier state. The alerts, deployments, deliveries and upkeep groups are the exception: their reload and message run
+earlier state. The alerts, deployments, deliveries, upkeep and references groups are the exception: their reload and message run
 beside the writer, which waits for neither.
 
 **What follows a change.** Work that a change leads to (plugin types and instances, the Matter bridge's state,
@@ -974,13 +974,14 @@ changes nothing a group reads and causes no reload. The look-up of the deployed 
 and falls back to the tables for a workload row the state does not know yet. Screens and the actions of a person read the
 tables. The session-outage pass judges from the state and reads the tables once more before it marks a device offline.
 
-**References.** The `References` group holds what the
-[device follow-ups](../reference/automation-and-workflows.md#device-follow-ups) judge and no other group holds: the
-current version and run policy of each workflow, the names of scenes, shared dashboards and automations, the device of
-each scene action, when each shared dashboard was last changed, why an automation is disabled and the open findings of
-the device model. Every replica asks for a run of the step after it has loaded a change of this group, of the devices,
-helpers, automations or installed plugins, or of the home; the step joins the requests. A replica that loads a device
-away stops the automations that name it before it asks, with the name the device had.
+**References.** The `References` group holds what the [device
+follow-ups](../reference/automation-and-workflows.md#device-follow-ups) judge and no other group holds: the current
+version and run policy of each workflow, the names of scenes, shared dashboards and automations, the device of each
+scene action, when each shared dashboard was last changed, why an automation is disabled and the open findings of the
+device model. Every replica asks for a run of the step after it has loaded a change of this group, of the devices,
+helpers, automations or installed plugins, or of the home; the step joins the requests. The state of the devices keeps
+the last name of a device that was removed while the replica runs, so that the alert about a stopped automation can name
+it.
 
 ### Saves are announced after they commit
 

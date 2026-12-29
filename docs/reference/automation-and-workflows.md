@@ -1205,13 +1205,10 @@ removed."; a device whose name is no longer known is given by its id). A device-
 becomes this reason. An automation the operator switched off, or one off for its workflow's inputs, keeps its state.
 Each stop raises one `automation.disabled` alert.
 
-The stop runs from two places:
-
-- **Removal.** After a device is deleted (device removal, plugin uninstall, instance removal, a plugin reporting a
-  device gone, a merge or the retired-device purge), every replica that loads the change stops the running automations
-  that name it, with the device's name.
-- **Maintenance.** The `device-follow-ups` [maintenance step](#device-follow-ups) sweeps every running automation, which
-  also covers an automation that was published, imported or enabled with a reference that was already missing.
+The `device-follow-ups` [maintenance step](#device-follow-ups) makes the stop. It sweeps every running automation after a
+device was deleted (device removal, plugin uninstall, instance removal, a plugin reporting a device gone, a merge or the
+retired-device purge), and after an automation was published, imported or enabled with a reference that was already
+missing. The name of a deleted device is known to a replica that was running when it was deleted.
 
 A fire does not check for removed devices. The automation is normally stopped within seconds of the removal, and a
 replica refuses its fires once it has loaded the stop
@@ -1241,4 +1238,5 @@ judges: a device, a helper, an automation or its triggers, the current version o
 shared dashboard, a finding of the device model, the installed plugins or the home. Device reports, helper values, runs
 and health changes do not run it. A change made directly in the database, past Reeve, is seen with the next change made
 through Reeve or after a restart. An alert that cannot be written does not stop the others; the run fails and is tried
-again.
+again. The alert about a stuck collapse is also raised and cleared by the job itself. If the job cannot clear it, it stays until
+the next run of the step.

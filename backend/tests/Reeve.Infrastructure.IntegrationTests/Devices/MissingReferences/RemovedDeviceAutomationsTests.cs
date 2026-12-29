@@ -1,10 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.Reconciling;
-using Reeve.Infrastructure.Maintenance;
 using NSubstitute;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
@@ -110,36 +106,23 @@ public sealed class RemovedDeviceAutomationsTests
     }
 
     [Fact]
-    public async Task A_replica_that_sees_a_device_go_stops_its_automation_under_the_friendly_name_and_asks_for_the_follow_ups()
+    public async Task A_replica_that_has_not_loaded_the_removal_yet_names_the_device()
     {
         var seeded = await SeedAsync();
-        var maintenance = Substitute.For<IMaintenanceGrain>();
-        var cluster = Substitute.For<IBackendCluster>();
-        cluster.Grains.GetGrain<IMaintenanceGrain>(0).Returns(maintenance);
-        await using var services = new ServiceCollection()
-            .AddLogging()
-            .AddSingleton(cluster)
-            .AddSingleton<DeviceFollowUpsRequest>()
-            .AddScoped(_ => TestDbContextFactory.Create(_database, ensureFresh: false))
-            .AddScoped(provider => new RemovedDeviceAutomations(
-                provider.GetRequiredService<ReeveDbContext>(), provider.GetRequiredService<ReeveDbContext>().WorkflowStore(),
-                Substitute.For<IDeviceModelAlerts>(), new TestClock(Now)))
-            .BuildServiceProvider();
-        var present = DeviceState.Load([new DeviceRow(_removedDevice, "Hall lamp", "Light", null, [])]);
-        var gone = DeviceState.Load([]);
-        var first = RemovedDeviceReaction.Create(services);
-        var second = RemovedDeviceReaction.Create(services);
-        await first(present, CancellationToken.None);
-        await second(present, CancellationToken.None);
-        (await StoredAsync(seeded.Running)).IsEnabled.Should().BeTrue();
 
-        await second(gone, CancellationToken.None);
-        await first(gone, CancellationToken.None);
+        await StopAsync(DevicesBefore());
 
-        var row = await StoredAsync(seeded.Running);
-        row.DisabledReason.Should().Be(AutomationDisabledReasons.DeviceRemoved);
-        row.DisabledDetail.Should().Be("Device 'Hall lamp' was removed.");
-        await maintenance.Received(4).StartNowAsync(DeviceFollowUpsStep.Name);
+        (await StoredAsync(seeded.Running)).DisabledDetail.Should().Be("Device 'Hall lamp' was removed.");
+    }
+
+    [Fact]
+    public async Task A_replica_that_started_after_the_removal_names_the_device_by_its_id()
+    {
+        var seeded = await SeedAsync();
+
+        await StopAsync(DeviceState.Load([]));
+
+        (await StoredAsync(seeded.Running)).DisabledDetail.Should().Be($"Device {_removedDevice:D} was removed.");
     }
 
     private async Task<Seeded> SeedAsync()
@@ -174,11 +157,15 @@ public sealed class RemovedDeviceAutomationsTests
         return automation;
     }
 
-    private async Task<IReadOnlyList<DisabledAutomation>> StopAsync()
+    private DeviceState DevicesBefore() => DeviceState.Load([new DeviceRow(_removedDevice, "Hall lamp", "Light", null, [])]);
+
+    private Task<IReadOnlyList<DisabledAutomation>> StopAsync() => StopAsync(DeviceState.Load([], DevicesBefore()));
+
+    private async Task<IReadOnlyList<DisabledAutomation>> StopAsync(DeviceState devices)
     {
         await using var db = TestDbContextFactory.Create(_database, ensureFresh: false);
-        var sut = new RemovedDeviceAutomations(db, db.WorkflowStore(), Substitute.For<IDeviceModelAlerts>(), new TestClock(Now));
-        return await sut.StopAsync(new Dictionary<Guid, string> { [_removedDevice] = "Hall lamp" }, CancellationToken.None);
+        var sut = new RemovedDeviceAutomations(db, db.WorkflowStore(), Substitute.For<IDeviceModelAlerts>(), new FakeConfigView<DeviceState>(devices), new TestClock(Now));
+        return await sut.StopAsync(CancellationToken.None);
     }
 
     private async Task<Automation> StoredAsync(Guid automationId)

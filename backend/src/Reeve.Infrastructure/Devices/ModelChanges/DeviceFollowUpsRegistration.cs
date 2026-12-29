@@ -15,7 +15,7 @@ public static class DeviceFollowUpsRegistration
     public static IServiceCollection AddDeviceFollowUps(this IServiceCollection services)
     {
         services.AddSingleton<DeviceFollowUpsRequest>();
-        services.AddConfigReaction<DeviceState>(RemovedDeviceReaction.Create);
+        services.AddConfigReaction<DeviceState>(sp => Ask<DeviceState>(sp));
         services.AddConfigReaction<ReferenceState>(sp => Ask<ReferenceState>(sp));
         services.AddConfigReaction<AutomationState>(sp => Ask<AutomationState>(sp));
         services.AddConfigReaction<HelperState>(sp => Ask<HelperState>(sp));

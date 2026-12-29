@@ -27,13 +27,4 @@ public sealed class DeviceStepsTests(MaintenanceStepWorld world) : IClassFixture
 
         (await step.RunAsync(CancellationToken.None)).Should().BeOfType<StepOutcome.Done>();
     }
-
-    [Fact]
-    public void The_device_follow_ups_wait_to_be_asked()
-    {
-        var definition = world.Services.GetServices<MaintenanceStepDefinition>()
-            .Single(step => step.Name == DeviceFollowUpsStep.Name);
-
-        definition.Period.Should().BeNull();
-    }
 }

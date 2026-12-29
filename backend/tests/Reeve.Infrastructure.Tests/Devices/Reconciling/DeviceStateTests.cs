@@ -50,6 +50,23 @@ public sealed class DeviceStateTests
     }
 
     [Fact]
+    public void A_removed_device_is_still_known_by_its_last_name_until_it_returns()
+    {
+        var present = DeviceState.Load([Row(DeviceA, "Door"), Row(DeviceB, "Window")]);
+        var renamed = DeviceState.Load([Row(DeviceA, "Front door"), Row(DeviceB, "Window")], present);
+        var removed = DeviceState.Load([Row(DeviceB, "Window")], renamed);
+        var later = DeviceState.Load([Row(DeviceB, "Skylight")], removed);
+        var returned = DeviceState.Load([Row(DeviceA, "Gate"), Row(DeviceB, "Skylight")], later);
+
+        later.NameOf(DeviceA).Should().BeNull();
+        later.LastNameOf(DeviceA).Should().Be("Front door");
+        later.LastNameOf(DeviceB).Should().Be("Skylight");
+        later.LastNameOf(DeviceC).Should().BeNull();
+        later.DeviceIds.Should().Equal(DeviceB);
+        returned.LastNameOf(DeviceA).Should().Be("Gate");
+    }
+
+    [Fact]
     public void A_device_that_did_not_change_keeps_its_record_object()
     {
         DeviceRow[] Rows(string window) => [Row(DeviceA, "Door", Src(Instance, "lock-1"), Src(Other, "lock-2", priority: 1)), Row(DeviceB, window)];

@@ -110,5 +110,6 @@ public sealed class RemovedDeviceStopPlanTests
         misses.Select(miss => new MissingReference(miss.Automation.Id, miss.Location, MissingReferenceKind.Device, miss.DeviceId))
             .ToLookup(miss => miss.ObjectId);
 
-    private static Dictionary<Guid, string> Names(params (Guid Id, string Name)[] names) => names.ToDictionary(item => item.Id, item => item.Name);
+    private static Func<Guid, string?> Names(params (Guid Id, string Name)[] names) =>
+        names.ToDictionary(item => item.Id, item => item.Name).GetValueOrDefault;
 }
