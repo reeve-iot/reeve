@@ -157,6 +157,8 @@
     <Compile Include="..\Shared\Fakes\FakeConfigView.cs" Link="Shared\Fakes\FakeConfigView.cs" />
     <Compile Include="..\Shared\Fakes\FakeLiveDeviceStates.cs" Link="Shared\Fakes\FakeLiveDeviceStates.cs" />
     <Compile Include="..\Shared\Fakes\HelperContexts.cs" Link="Shared\Fakes\HelperContexts.cs" />
+    <Compile Include="..\Shared\Fakes\FakeLiveHelperValues.cs" Link="Shared\Fakes\FakeLiveHelperValues.cs" />
+    <Compile Include="..\Shared\Fakes\FakeHelperEvaluationResolvers.cs" Link="Shared\Fakes\FakeHelperEvaluationResolvers.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginConfigView.cs" Link="Shared\Fakes\FakePluginConfigView.cs" />
     <Compile Include="..\Shared\Fakes\AmbientContext.cs" Link="Shared\Fakes\AmbientContext.cs" />
     <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />

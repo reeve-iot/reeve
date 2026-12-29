@@ -119,7 +119,8 @@ part. A host that fails to start after its silo joined takes the silo out of the
 
 Work that has to follow the last grain call implements `IAfterSiloStop` in the main container. `BackendSiloHost` calls it
 once the silo has stopped, inside the same 30 s. A call that fails or runs out of time is logged and does not fail the
-stop. The writer of [the device grain](#the-device-grain) stores there what is still left.
+stop. The writers of [the device grain](#the-device-grain) and [the helper grain](#the-helper-grain) store there what is
+still left.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
 times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
@@ -623,6 +624,47 @@ are stored one by one, and the rejected one is dropped with a warning that names
 A replica that stops stores what is left [after its silo has stopped](#start-and-stop). A replica that is lost takes
 with it at most the last 250 ms of changes and the last minute of unchanged reports, or everything since the database
 stopped answering; the next report of the source brings the state up to date. No other mechanism protects a single write.
+
+### The helper grain
+
+`HelperGrain`, one per helper, holds the value, the evaluation status and the version of the value in memory, and runs
+the evaluations of an expression helper ([evaluation](automation.md#evaluation)). It prefers the replica of its first
+caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
+
+- **Activation** is one statement that reads the row and raises its `value_version` by 2^20, so two activations never
+  give the same version. The statement announces no configuration change. A helper without a row is answered as unknown,
+  and the grain ends. The type, the result type and the config are always those of the activation. The name, the
+  attached device, the expression and the debounce come from the [configuration state](#configuration-writes), and from
+  the activation's row while the state does not hold the helper. An activation of an expression helper requests one
+  evaluation, which makes up for one that ran or waited when the previous activation ended.
+- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. A refusal of a value is an answer, not
+  an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
+  and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends
+  with the held value announces nothing, and an evaluation that moves neither the value nor the status stores nothing.
+  The grain announces a change in the same stretch as it takes it, so the changes of a helper keep their order. A
+  listener of the state feed therefore never waits for a helper grain. A grain on a replica that is stopping hands the
+  change of a `Set` or `Increment` back, and the caller's replica announces it, because the stopping one no longer
+  listens. Two changes handed back at nearly the same moment may be announced in either order.
+- **The writer.** `HelperValueWriter`, one per replica, stores changed values together within 250 ms, as
+  [the writer of device states](#states-are-stored-later) does. A row is written only while the helper has the type and
+  result type it was held under and the stored version is lower. A refused row, and a row of a removed helper, is told
+  to the grain, which ends, and its next caller starts it from the stored row.
+- **Reset** follows the commit of a change of the type, the result type or the config, and of a removal, also by the
+  removal of the device. It cancels the running evaluation, has the writer store what it holds and ends the grain. A
+  value accepted between the read of the grain that a type change makes and the reset was announced, and is then refused
+  with a warning.
+- **The end of an activation** cancels the running evaluation and waits until the writer has stored what it holds. An
+  orderly stop therefore loses nothing while the database answers.
+- **A crash** takes with it at most the last 250 ms of helper values, those set by hand included, or everything since
+  the database stopped answering. A run that set such a value goes on. While a dead replica is being noticed, a call to
+  a helper it held fails or waits.
+
+**Who asks it.** The value and increment calls of the API, the blocks and scripts that write a helper, state conditions
+of triggers, helper expressions and the reads of a helper. A list asks the grains of the listed helpers all at once and
+shows the stored value of one that does not answer, so the first list after a start activates every listed helper on
+that replica. An expression asks the grains of the helpers it reads once per evaluation and takes their type and value
+from that answer; a grain that does not answer fails the evaluation. Compiling, saving and starting a run read the types
+from PostgreSQL.
 
 ## Replica identity
 

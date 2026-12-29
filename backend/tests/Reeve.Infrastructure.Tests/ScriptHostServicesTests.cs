@@ -528,7 +528,7 @@ public sealed class ScriptHostServicesTests
     {
         var helperId = Guid.NewGuid();
         _helperService.SetValueAsync(helperId, "true", Arg.Any<CancellationToken>())
-            .Returns(MakeHelperDto(helperId, null));
+            .Returns(new HelperValueChange(helperId, "7", default));
 
         await _sut.SetHelperValueAsync(helperId, "true");
 
@@ -540,7 +540,7 @@ public sealed class ScriptHostServicesTests
     {
         var helperId = Guid.NewGuid();
         _helperService.IncrementAsync(helperId, 5, Arg.Any<CancellationToken>())
-            .Returns(MakeHelperDto(helperId, null));
+            .Returns(new HelperValueChange(helperId, "7", default));
 
         await _sut.IncrementHelperAsync(helperId, 5);
 

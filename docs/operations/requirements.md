@@ -130,8 +130,9 @@ less on a small board.
 Runs that wait on the same device add up. Each report wakes every run that waits on the reported property, also when the
 value is the same. A wake that does not end the wait is three statements and about 1 ms of the database's processor time,
 so fifty runs waiting on a device that reports once a second are 150 statements per second. An evaluation of an expression
-helper that reads only devices is up to three statements; a debounce longer than the time between two reports lowers their
-number.
+helper that reads only devices takes their states from memory and asks PostgreSQL for a device's description only when
+the replica's copy changed or is older than two minutes. A value or status that changed is stored with those of other
+helpers within 250 ms; a debounce longer than the time between two reports lowers the number of evaluations.
 
 ### Less memory for the backend
 

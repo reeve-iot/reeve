@@ -57,6 +57,19 @@ public sealed class HelperGraphsTests
     }
 
     [Fact]
+    public void A_changed_expression_requests_that_helper_after_the_reload()
+    {
+        static HelperState State(Guid changed, Guid kept, string body) => HelperState.Load(
+            [new HelperRow(changed, "changed", null, body), new HelperRow(kept, "kept", null, "1")], []);
+        helpers.Publish(State(first, second, "1"));
+        _ = Graphs();
+
+        helpers.Publish(State(first, second, "2"));
+
+        requests.Requested.Should().Equal(first);
+    }
+
+    [Fact]
     public void Breaking_a_cycle_evaluates_each_surviving_member()
     {
         helpers.Publish(Cyclic());

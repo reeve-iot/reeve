@@ -1,12 +1,14 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
@@ -22,7 +24,7 @@ public sealed class HelperResolverTests : IDisposable
         _services = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database))
             .BuildServiceProvider();
-        _resolver = new HelperResolver(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<HelperResolver>.Instance);
+        _resolver = HelperContexts.Resolver(_services.GetRequiredService<IServiceScopeFactory>());
     }
 
     public void Dispose() => _services.Dispose();
@@ -63,6 +65,41 @@ public sealed class HelperResolverTests : IDisposable
                 db.Entry(device).Property(d => d.RetiredAtUtc).CurrentValue = Now;
         });
         return id;
+    }
+
+    [Fact]
+    public async Task A_name_the_view_knows_is_resolved_without_reading_the_rows()
+    {
+        Helper(HelperType.Number, "stored_name", "4");
+        var id = StoredId("stored_name");
+        var resolver = Over(new FakeConfigView<HelperState>(HelperState.Load([new HelperRow(id, "view_name", null)], [])));
+        var path = new HelperPath(["view_name"]);
+
+        var values = await resolver.ReadAsync([path], CancellationToken.None);
+
+        values[path].Should().Be(4d);
+    }
+
+    [Fact]
+    public async Task A_helper_created_again_under_a_name_the_view_still_holds_is_found_in_its_row()
+    {
+        Helper(HelperType.Number, "h", "4");
+        var resolver = Over(new FakeConfigView<HelperState>(HelperState.Load([new HelperRow(Guid.NewGuid(), "h", null)], [])));
+        var path = new HelperPath(["h"]);
+
+        var values = await resolver.ReadAsync([path], CancellationToken.None);
+
+        values[path].Should().Be(4d);
+    }
+
+    private HelperResolver Over(FakeConfigView<HelperState> view) => HelperContexts.Resolver(
+        _services.GetRequiredService<IServiceScopeFactory>(), helpers: view,
+        devices: new FakeConfigView<DeviceState>(DeviceState.Load([])));
+
+    private Guid StoredId(string name)
+    {
+        using var scope = _services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Helpers.Single(helper => helper.Name == name).Id;
     }
 
     [Theory]

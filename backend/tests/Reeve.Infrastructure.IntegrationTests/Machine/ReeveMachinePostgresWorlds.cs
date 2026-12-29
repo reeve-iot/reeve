@@ -110,7 +110,7 @@ internal static class ReeveMachinePostgresWorlds
         ReeveMachineWorlds.CompileAsync(graph, InDatabase(owner, options));
 
     public static Func<TimeProvider, IHelperResolver> HelpersOver(SeededOwner owner) =>
-        _ => new HelperResolver(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(owner.DatabaseName)), NullLogger<HelperResolver>.Instance);
+        _ => HelperContexts.Resolver(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(owner.DatabaseName)));
 
     public static async Task<RecordedRun> RecordAsync(
         string name, Func<ReeveMachineEffects, MachineWorld> build, bool cut)
@@ -195,5 +195,6 @@ internal sealed class ReeveMachineHelpers(string databaseName, Guid helperId, st
                 ExpressionDependencyWalker.Instance,
                 new NoOpHelperEvaluationRequests(),
                 new HelperTypedTreeCache(),
-                HelperContexts.Builder(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)), provider.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(), HomeConfigs.Default)));
+                HelperContexts.Builder(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)), provider.GetRequiredService<Reeve.Application.Abstractions.ISystemClock>(), HomeConfigs.Default),
+                new FakeLiveHelperValues(new DatabaseScopeFactory(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName)))));
 }

@@ -22,6 +22,9 @@ Changed:
   its push fell from about 45 to 16 ms. [Sizing](docs/operations/requirements.md#device-reports-a-replica-takes) has the
   figures. A replica that dies loses up to the last 250 ms of changes, or everything since the database stopped
   answering, until the next report of the device.
+- **Helpers answer and change faster.** The value of a helper is held in memory, announced at once and stored within
+  250 ms. A replica that dies loses up to the last 250 ms of helper values, those set by hand included, or everything
+  since the database stopped answering; a workflow run that set one goes on.
 - **The backend needs less memory to hand plugin files to a pool.** It no longer holds a plugin's whole artifact in memory
   while it unpacks it. Two settings that lower its memory further on a small machine are described under
   [sizing](docs/operations/requirements.md#less-memory-for-the-backend).

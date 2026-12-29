@@ -235,7 +235,7 @@ With a synchronous PostgreSQL standby a commit waits for the standby before the 
 | Automations | Every event is evaluated once, on the replica that receives it: device and helper changes, location reports and webhook calls. Schedule and sun triggers are started by one clock for the installation, which moves to another replica when its own stops ([what happens when a replica dies](#automations-when-a-replica-dies)). |
 | Egress allowlist | Every replica reloads the allowlist after a committed edit. |
 | Deleting a workflow | Refused while the workflow has an unfinished run. |
-| Expression-derived helpers | The dependency graph comes from the helpers and devices the replica holds in memory. The cycle check on save reads PostgreSQL under a graph-wide advisory lock, so two edits on different replicas cannot save a cycle together. Every helper has one evaluator in the installation, so its evaluations run one at a time and its debounce counts for all replicas together. |
+| Expression-derived helpers | The dependency graph comes from the helpers and devices the replica holds in memory. The cycle check on save reads PostgreSQL under a graph-wide advisory lock, so two edits on different replicas cannot save a cycle together. Every helper has one evaluator in the installation, so its evaluations run one at a time and its debounce counts for all replicas together. That evaluator also holds the value of the helper and stores it within 250 ms; a list shows the held value. |
 | Peer plugin calls | Resolve through the instances that run on the replica and those that run in a pool, each instance once. A call to the second kind goes to the instance in its pool. |
 | Restart of a replica | `POST /api/system/replicas/{id}/restart` with `{"confirm": true}` stops exactly the replica it names and answers 202 once that replica has taken it. Every restart names its replica: read the ids from `GET /api/system/status`. An id no active replica has is a 404 `REPLICA_NOT_RUNNING`. A replica that does not answer within 5 s is a 503 `REPLICA_NO_ANSWER`, and may be stopping all the same, so read the status before you try again. The container runtime starts the replica again. |
 | The workflow debugger | A session lives in the memory of one replica, and any replica answers its commands. A run that loses its replica goes on without its debugger. |
@@ -278,6 +278,10 @@ No trigger belongs to a replica, so nothing has to be moved or registered again.
 | Schedules and sun triggers | The clock starts on another replica within a minute after its replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. It runs what was due in between once, if it is at most 10 minutes old. An older occurrence is not run and raises `automation.schedule_missed` ([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)). |
 | Geofences | The phone sends its next report to another replica. The zone a phone was in is stored, so a crossing that was not stored yet is seen then. |
 | Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
+
+A replica that dies also takes up to the last 250 ms of helper values with it, those set by hand included, or
+everything since the database stopped answering. No report brings them back, and a run that set one goes on. A call to a
+helper it held fails or waits until the loss is noticed.
 
 A run that had started is brought back ([recovery](../architecture/automation.md#recovery)). A fire that still waited in
 the memory of the dead replica is not repeated, and neither is an occurrence whose mark was stored but whose run had not
