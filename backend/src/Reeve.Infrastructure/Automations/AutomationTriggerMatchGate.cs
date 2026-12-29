@@ -134,12 +134,12 @@ public sealed partial class AutomationTriggerMatchGate(
                 "Could not read whether the owner of workflow {WorkflowId} may view the devices of its all-match triggers; "
                 + "those triggers count as not satisfied.",
                 subject.WorkflowId);
-            return onDevices.ToDictionary(sibling => sibling.Id, _ => "could not be checked against the workflow owner's device access");
+            return onDevices.ToDictionary(sibling => sibling.Id, _ => "could not be checked against the automation owner's device access");
         }
 
         return onDevices
             .Where(sibling => !visible.Contains(sibling.Device))
-            .ToDictionary(sibling => sibling.Id, _ => "is on a device the workflow's owner may not view");
+            .ToDictionary(sibling => sibling.Id, _ => "is on a device the automation's owner may not view");
     }
 
     private async Task<(bool Satisfied, string Reason)> EvaluateAsync(

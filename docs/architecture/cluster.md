@@ -636,9 +636,9 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   the [configuration state](#configuration-writes) holds a record of the helper other than the one it held before that
   statement, the grain takes the name, attached device, expression, debounce and config from it, provided the record
   has the type and result type of the activation, which never change. A replica that has reloaded another type or
-  result type requests the helper. That request ends the grain, and the next call starts it from the stored row. An
-  activation of an expression helper requests one evaluation, which makes up for one that ran or waited when the
-  previous activation ended.
+  result type requests the helper. The request ends the grain once the grain's own replica has reloaded, and the next
+  call starts it from the stored row. An activation of an expression helper requests one evaluation, which makes up
+  for one that ran or waited when the previous activation ended.
 - **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. A refusal of a value is an answer, not
   an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
   and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends
@@ -653,8 +653,9 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   to the grain, which ends, and its next caller starts it from the stored row.
 - **Reset** follows the commit of a change of the type, the result type or the config, and of a removal, also by the
   removal of the device. It cancels the running evaluation, has the writer store what it holds and ends the grain. A
-  value accepted between the read of the grain that a type change makes and the reset was announced, and is then refused
-  with a warning. A change whose reset failed holds once the replica has reloaded the configuration.
+  value accepted between the read of the grain that a type change makes and the reset was announced, and is then
+  refused with a warning. A change whose reset failed holds once the grain's replica has reloaded the configuration.
+  An expression helper whose type changed that way is evaluated at the next call to it.
 - **The end of an activation** cancels the running evaluation and waits until the writer has stored what it holds. An
   orderly stop therefore loses nothing while the database answers.
 - **A crash** takes with it at most the last 250 ms of helper values, those set by hand included, or everything since

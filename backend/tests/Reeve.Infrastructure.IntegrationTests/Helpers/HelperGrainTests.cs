@@ -464,6 +464,17 @@ public sealed class HelperGrainTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_record_of_another_type_does_not_lend_its_config_to_the_held_one()
+    {
+        var bounded = await SeedAsync(HelperType.Number, "0");
+        await ReadAsync(cluster.Silos[0], bounded);
+
+        Publish(new HelperRow(bounded, "bounded", null, Type: HelperType.Counter, ConfigJson: """{"max":5}"""));
+
+        (await SetAsync(cluster.Silos[0], bounded, "7")).Type.Should().Be(HelperType.Number);
+    }
+
+    [Fact]
     public async Task A_helper_that_is_only_read_answers_its_new_type_after_the_request_that_follows_a_reload()
     {
         await SetAsync(cluster.Silos[0], helper, "5");
