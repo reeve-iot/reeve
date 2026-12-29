@@ -5,9 +5,11 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Domain.Alerts;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Hosting;
@@ -19,8 +21,6 @@ internal static class WorkflowEnabledPolicy
 {
     internal const bool WhenNoRow = true;
 
-    internal const bool WhenUnreadable = true;
-
     internal static bool Resolve(bool? stored) => stored ?? WhenNoRow;
 
     internal static bool Resolve(IReadOnlyDictionary<Guid, bool> stored, Guid workflowId) =>
@@ -31,17 +31,6 @@ internal static class WorkflowEnabledPolicy
             .Where(state => state.WorkflowId == workflowId)
             .Select(state => (bool?)state.IsEnabled)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-}
-
-internal interface IWorkflowEnabledStates
-{
-    Task<bool?> FindAsync(Guid workflowId, CancellationToken cancellationToken);
-}
-
-internal sealed class EfWorkflowEnabledStates(ReeveDbContext db) : IWorkflowEnabledStates
-{
-    public Task<bool?> FindAsync(Guid workflowId, CancellationToken cancellationToken) =>
-        WorkflowEnabledPolicy.FindAsync(db, workflowId, cancellationToken);
 }
 
 public interface IWorkflowEnabledGate
@@ -256,21 +245,8 @@ internal sealed class WorkflowScriptingStartGate(
     internal const string AlertKind = "workflow.scripting_switched_off";
 }
 
-internal sealed class WorkflowEnabledGate(IServiceScopeFactory scopes, ILogger<WorkflowEnabledGate> logger) : IWorkflowEnabledGate
+internal sealed class WorkflowEnabledGate(IConfigView<WorkflowDefinitionState> workflows) : IWorkflowEnabledGate
 {
-    public async Task<bool> IsEnabledAsync(Guid workflowId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var scope = scopes.CreateAsyncScope();
-            var stored = await scope.ServiceProvider.GetRequiredService<IWorkflowEnabledStates>()
-                .FindAsync(workflowId, cancellationToken).ConfigureAwait(false);
-            return WorkflowEnabledPolicy.Resolve(stored);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Whether workflow {WorkflowId} is enabled could not be read; the start goes ahead.", workflowId);
-            return WorkflowEnabledPolicy.WhenUnreadable;
-        }
-    }
+    public Task<bool> IsEnabledAsync(Guid workflowId, CancellationToken cancellationToken) =>
+        Task.FromResult(workflows.Current.IsEnabled(workflowId));
 }

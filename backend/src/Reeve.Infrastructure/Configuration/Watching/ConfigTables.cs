@@ -10,6 +10,7 @@ using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
+using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Configuration.Watching;
 
@@ -79,6 +80,11 @@ internal sealed partial class ConfigTables
         Of<IntegrationSetting>(ConfigGroup.MediaPlane, e => e.ValueJson),
         Of<WorkloadSettingsRow>(ConfigGroup.Workloads, e => e.Document),
         Of<RuntimeSettingsEntity>(ConfigGroup.Workloads, e => e.Value),
+        Of<Workflow>(
+            ConfigGroup.Workflows, e => e.Name, e => e.CreatedByUserId, e => e.CurrentVersionId, e => e.ImportWarningsJson,
+            e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson, e => e.Mode, e => e.MaxConcurrentRuns, e => e.MaxQueuedRuns,
+            e => e.OverflowBehavior),
+        Of<WorkflowEnabledState>(ConfigGroup.Workflows, e => e.IsEnabled),
     ];
 
     private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);

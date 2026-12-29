@@ -12,7 +12,9 @@ using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;
@@ -99,6 +101,7 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
             collection.AddBackendSiloService<RunSignals>();
             collection.AddSingleton<WorkflowRunCalls>();
             collection.AddBackendSiloService<WorkflowRunCalls>();
+            collection.AddSingleton<IConfigView<WorkflowDefinitionState>>(new StoredWorkflowDefinitions(connectionString));
             collection.AddWorkflowGrains();
             if (siloStore is not null)
             {

@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Plugins.Live;
 using Reeve.Infrastructure.Repositories.Reconciling;
 using Reeve.Infrastructure.Security.Reconciling;
 using Reeve.Infrastructure.Utility.Reconciling;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using Reeve.Infrastructure.Workloads.HostSettings;
 
 namespace Reeve.Infrastructure.Configuration;
@@ -32,5 +33,6 @@ public static class ConfigurationGroups
         .AddSignInConfigGroup()
         .AddObjectStorageConfigGroup()
         .AddMediaPlaneConfigGroup()
-        .AddWorkloadsConfigGroup();
+        .AddWorkloadsConfigGroup()
+        .AddWorkflowsConfigGroup();
 }
