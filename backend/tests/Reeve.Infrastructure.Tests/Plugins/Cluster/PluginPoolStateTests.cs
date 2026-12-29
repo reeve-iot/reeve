@@ -20,6 +20,18 @@ public sealed class PluginPoolStateTests
     }
 
     [Fact]
+    public void Only_a_pool_that_Reeve_deployed_owns_its_token()
+    {
+        var deployed = PluginPool.ForApplication("edge", "Edge", "hash-edge", "protected", Guid.NewGuid(), Now);
+
+        var state = PluginPoolState.Build([deployed, Row("garage", "hash-garage")], null);
+
+        state.OwnerOf("hash-edge").Should().Be("edge");
+        state.OwnerOf("hash-garage").Should().BeNull();
+        state.OwnerOf("hash-unknown").Should().BeNull();
+    }
+
+    [Fact]
     public void No_rows_make_an_empty_state()
     {
         PluginPoolState.Build([], null).TokenHashes.Should().BeEmpty();

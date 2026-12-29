@@ -56,7 +56,9 @@ Changed:
   Repositories, changes of device models and a switch of the file store are no longer looked for every minute; each
   starts when there is work. A device command that got no outcome, because the replica that sent it died, reads as
   timed out after up to about an hour instead of 6 minutes. A replica that alone loses the database is taken out of the
-  cluster after two to two and a half minutes instead of about 30 seconds.
+  cluster after two to two and a half minutes instead of about 30 seconds. The processes of a pool report every 15
+  seconds instead of every 5: a pool with a single process that crashed and returns at a new address is back after about
+  a minute.
 
 Fixed:
 

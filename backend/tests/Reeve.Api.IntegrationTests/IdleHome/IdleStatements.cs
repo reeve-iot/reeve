@@ -4,10 +4,9 @@ internal static class IdleStatements
 {
     private static readonly IReadOnlyList<Known> All =
     [
-        new("update_i_am_alive_time", 320, "every silo of the backend and of a pool says each 5 s that it lives, and a backend a second time over its own connection"),
-        new("FROM OrleansMembershipVersionTable", 640, "every silo looks each 5 s for a silo that fell silent, and every backend each 2 s for the silos of a pool"),
+        new("update_i_am_alive_time", 150, "every silo of the backend says each 5 s and every silo of a pool each 15 s that it lives"),
+        new("FROM OrleansMembershipVersionTable", 180, "every silo of the backend looks each 5 s and every silo of a pool each 15 s for a silo that fell silent, and every backend each 30 s for one that lost the database"),
         new("FROM OrleansRemindersTable", 100, "every backend looks each 5 min for the reminders of its ranges, one statement for each range"),
-        new("FROM integration.plugin_pools AS p WHERE p.token_hash", 170, "a pool proves its token with each alive time and each look"),
         new("FROM automation.", 6, "the clock reads its schedules each minute"),
         new("a.kind = ANY", 6, "the clock compares the alerts about its triggers each minute"),
         new("core.device_model_jobs", 36, "the jobs of a changed device model are looked for each 30 s"),

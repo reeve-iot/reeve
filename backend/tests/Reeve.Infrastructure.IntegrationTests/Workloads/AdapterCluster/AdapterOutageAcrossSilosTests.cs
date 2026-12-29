@@ -177,7 +177,7 @@ public sealed class AdapterOutageAcrossSilosTests : IAsyncLifetime
         new PluginPoolAssignmentState(FrozenDictionary<string, string>.Empty),
         new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),
         new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
-        new PluginPoolState(FrozenDictionary<string, string>.Empty));
+        new PluginPoolState(FrozenDictionary<string, string>.Empty, FrozenDictionary<string, string>.Empty));
 
     private void AddInstalledAdapter(IServiceCollection services)
     {

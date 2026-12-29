@@ -10,7 +10,7 @@ public interface IPoolClusterErasure
     Task EraseAsync(string poolId, CancellationToken cancellationToken);
 }
 
-public sealed class PoolClusterErasure(PoolClusterStores stores, IPoolClientWithdrawal clients) : IPoolClusterErasure
+public sealed class PoolClusterErasure(PoolClusterStores stores, PoolMembershipCopies copies, IPoolClientWithdrawal clients) : IPoolClusterErasure
 {
     private const int MaxConflicts = 5;
 
@@ -18,9 +18,25 @@ public sealed class PoolClusterErasure(PoolClusterStores stores, IPoolClientWith
     {
         var scope = new PoolScope(poolId);
         var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
-        await MarkDeadAsync(poolId, table, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await MarkDeadAsync(poolId, table, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            copies.Changed(poolId);
+        }
+
         await clients.WithdrawAsync(poolId, cancellationToken).ConfigureAwait(false);
-        await table.DeleteMembershipTableEntries(scope.ClusterId).WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await table.DeleteMembershipTableEntries(scope.ClusterId).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            copies.Changed(poolId);
+        }
+
         await stores.PurgeStorageAsync(scope, cancellationToken).ConfigureAwait(false);
     }
 

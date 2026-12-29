@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Orleans.Runtime;
+using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.PluginHost.Grains.PoolCluster;
 
@@ -16,12 +17,12 @@ public static class PoolClusterEndpoints
             .AddEndpointFilter<PoolClusterAuthentication>()
             .AddEndpointFilter<PoolClusterBadRequests>();
 
-        MapMembership(group);
+        MapMembership(group, app.Services.GetRequiredService<PoolMembershipCopies>());
         MapStorage(group);
         group.MapPost(PoolClusterRoutes.Certificate, IssueCertificateAsync).WithName("PoolClusterCertificate");
     }
 
-    private static void MapMembership(RouteGroupBuilder group)
+    private static void MapMembership(RouteGroupBuilder group, PoolMembershipCopies copies)
     {
         Call(group, PoolClusterRoutes.MembershipInitialize, PoolClusterJson.Default.InitializeMembershipRequest, async (scope, request, stores, cancellationToken) =>
         {
@@ -44,23 +45,37 @@ public static class PoolClusterEndpoints
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
             return MembershipDataWire.From(await table.ReadAllOrEmptyAsync(cancellationToken).ConfigureAwait(false));
-        });
+        }).WithMetadata(new PeriodicPoolCall());
         Call(group, PoolClusterRoutes.MembershipInsert, PoolClusterJson.Default.InsertRowRequest, PoolClusterJson.Default.RowWriteResult, async (scope, request, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
-            return new RowWriteResult(await table.InsertRowAsync(request.Entry.ToEntry(), request.Version.ToVersion(), cancellationToken).ConfigureAwait(false));
+            try
+            {
+                return new RowWriteResult(await table.InsertRowAsync(request.Entry.ToEntry(), request.Version.ToVersion(), cancellationToken).ConfigureAwait(false));
+            }
+            finally
+            {
+                copies.Changed(scope.PoolId);
+            }
         });
         Call(group, PoolClusterRoutes.MembershipUpdate, PoolClusterJson.Default.UpdateRowRequest, PoolClusterJson.Default.RowWriteResult, async (scope, request, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
-            return new RowWriteResult(await table.UpdateRowAsync(request.Entry.ToEntry(), request.ETag, request.Version.ToVersion(), cancellationToken).ConfigureAwait(false));
+            try
+            {
+                return new RowWriteResult(await table.UpdateRowAsync(request.Entry.ToEntry(), request.ETag, request.Version.ToVersion(), cancellationToken).ConfigureAwait(false));
+            }
+            finally
+            {
+                copies.Changed(scope.PoolId);
+            }
         });
         Call(group, PoolClusterRoutes.MembershipIAmAlive, PoolClusterJson.Default.IAmAliveRequest, async (scope, request, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
             await table.UpdateIAmAliveAsync(request.ToEntry(), cancellationToken).ConfigureAwait(false);
             return Results.NoContent();
-        });
+        }).WithMetadata(new PeriodicPoolCall());
     }
 
     private static void MapStorage(RouteGroupBuilder group)
@@ -102,14 +117,14 @@ public static class PoolClusterEndpoints
         return Results.Json(new PoolCertificateWire(scope.PoolId, issued.Pkcs12, issued.CaCertificate), PoolClusterJson.Default.PoolCertificateWire);
     }
 
-    private static void Call(
+    private static RouteHandlerBuilder Call(
         RouteGroupBuilder group,
         string route,
         Func<PoolScope, PoolClusterStores, CancellationToken, Task<IResult>> handle) =>
         group.MapPost(route, async (HttpContext context, PoolClusterStores stores) =>
             await handle(PoolClusterAuthentication.ScopeOf(context), stores, context.RequestAborted).ConfigureAwait(false));
 
-    private static void Call<TResponse>(
+    private static RouteHandlerBuilder Call<TResponse>(
         RouteGroupBuilder group,
         string route,
         JsonTypeInfo<TResponse> responseInfo,
@@ -117,7 +132,7 @@ public static class PoolClusterEndpoints
         group.MapPost(route, async (HttpContext context, PoolClusterStores stores) =>
             Results.Json(await handle(PoolClusterAuthentication.ScopeOf(context), stores, context.RequestAborted).ConfigureAwait(false), responseInfo));
 
-    private static void Call<TRequest>(
+    private static RouteHandlerBuilder Call<TRequest>(
         RouteGroupBuilder group,
         string route,
         JsonTypeInfo<TRequest> requestInfo,
@@ -129,7 +144,7 @@ public static class PoolClusterEndpoints
                 stores,
                 context.RequestAborted).ConfigureAwait(false));
 
-    private static void Call<TRequest, TResponse>(
+    private static RouteHandlerBuilder Call<TRequest, TResponse>(
         RouteGroupBuilder group,
         string route,
         JsonTypeInfo<TRequest> requestInfo,
