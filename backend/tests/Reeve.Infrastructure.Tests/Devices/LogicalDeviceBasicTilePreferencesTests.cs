@@ -17,6 +17,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 using ContractVisibility = Reeve.Contracts.Devices.BasicTileVisibility;
 using ContractPresentation = Reeve.Contracts.Devices.BasicTilePresentation;
 
@@ -58,7 +59,7 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
         service = new LogicalDeviceService(
             db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now), notifier,
             NullLogger<LogicalDeviceService>.Instance, accessor, authz,
-            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>());
+            Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), Substitute.For<IWorkflowDraftRewriter>(), new FakeLiveDeviceStates());
     }
 
     public void Dispose() => db.Dispose();

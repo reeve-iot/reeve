@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -25,7 +27,7 @@ internal sealed class IngestViewReads
     internal void Add(Guid logicalDeviceId) => ids.Enqueue(logicalDeviceId);
 }
 
-internal static class IngestViewCaching
+internal static partial class IngestViewCaching
 {
     public static IServiceCollection AddIngestViewCaching(this IServiceCollection services)
     {
@@ -54,11 +56,18 @@ internal static class IngestViewCaching
                 sp.GetRequiredService<DeviceIngestViewPending>(),
                 sp.GetRequiredService<IConfigView<DeviceState>>());
         });
+        AddLiveDeviceStates(services);
+        services.TryAddSingleton(_ => new FakeLiveDeviceStates());
+        services.TryAddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<FakeLiveDeviceStates>());
         services.AddSingleton(sp => new DeviceIngestViewInvalidationInterceptor(
             sp.GetRequiredService<DeviceIngestViewPending>(),
-            () => sp.GetRequiredService<DeviceIngestViewCache>()));
+            () => sp.GetRequiredService<DeviceIngestViewCache>(),
+            () => sp.GetRequiredService<ILiveDeviceStates>(),
+            NullLogger<DeviceIngestViewInvalidationInterceptor>.Instance));
         return services;
     }
+
+    static partial void AddLiveDeviceStates(IServiceCollection services);
 
     public static DbContextOptionsBuilder<ReeveDbContext> WithIngestViewCaching(
         this DbContextOptionsBuilder<ReeveDbContext> options, IServiceProvider services) =>
@@ -78,6 +87,7 @@ internal static class IngestViewCaching
         provider.GetService(typeof(DeviceIngestViewCache)).Returns(Standalone(clock));
         provider.GetService(typeof(Reeve.Application.Devices.ModelChanges.IDeviceModelGate))
             .Returns(Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>());
+        provider.GetService(typeof(ILiveDeviceStates)).Returns(new FakeLiveDeviceStates());
         var scope = Substitute.For<IServiceScope>();
         scope.ServiceProvider.Returns(provider);
         var scopeFactory = Substitute.For<IServiceScopeFactory>();

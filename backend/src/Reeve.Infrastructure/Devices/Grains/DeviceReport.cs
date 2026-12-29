@@ -1,0 +1,24 @@
+using Orleans;
+
+namespace Reeve.Infrastructure.Devices.Grains;
+
+[GenerateSerializer, Immutable, Alias("reeve.device.DeviceReport")]
+public sealed record DeviceReport(
+    [property: Id(0)] Guid SourceId,
+    [property: Id(1)] string? RawPayloadJson,
+    [property: Id(2)] string? TypedStateJson,
+    [property: Id(3)] DateTimeOffset CapturedAtUtc,
+    [property: Id(4)] DateTimeOffset? ObservedAtUtc,
+    [property: Id(5)] string[] Properties);
+
+[GenerateSerializer, Immutable, Alias("reeve.device.WaitingRun")]
+public sealed record WaitingRun(
+    [property: Id(0)] Guid ExecutionId,
+    [property: Id(1)] string Property,
+    [property: Id(2)] long WaitSequence,
+    [property: Id(3)] Guid OwnerId);
+
+[GenerateSerializer, Immutable, Alias("reeve.device.AcceptedDeviceCommand")]
+public sealed record AcceptedDeviceCommand(
+    [property: Id(0)] string PayloadJson,
+    [property: Id(1)] DateTimeOffset IssuedAtUtc);

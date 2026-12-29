@@ -17,6 +17,7 @@ using Reeve.PluginAbstractions;
 using Xunit;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using ReeveWorkflow.Abstractions;
+using Reeve.Tests.Shared;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Tests.Automations.Blocks;
@@ -441,6 +442,8 @@ public sealed class RawDevicePropertyBlocksTests
         services.GetService(typeof(ReeveDbContext)).Returns(db);
         var authorization = PropertyBlockTestSupport.OwnerAccess(hiddenFromOwner);
         services.GetService(typeof(Reeve.Application.Authorization.IAuthorizationService)).Returns(authorization);
+        var liveStates = new FakeLiveDeviceStates();
+        services.GetService(typeof(Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates)).Returns(liveStates);
         configure(services);
         return new WorkflowBlockContext
         {

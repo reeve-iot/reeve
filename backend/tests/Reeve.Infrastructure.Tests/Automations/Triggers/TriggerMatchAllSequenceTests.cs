@@ -160,6 +160,10 @@ public sealed class TriggerMatchAllSequenceTests
             var scopeFactory = Substitute.For<IServiceScopeFactory>();
             scopeFactory.CreateScope().Returns(scope);
 
+            provider.GetService(typeof(DeviceIngestViewCache)).Returns(Reeve.Tests.Shared.HelperContexts.IngestViews(scopeFactory, Substitute.For<Reeve.Application.Abstractions.ISystemClock>()));
+            provider.GetService(typeof(Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates))
+                .Returns(new Reeve.Tests.Shared.FakeLiveDeviceStates(scopeFactory));
+
             return new Home(db, scopeFactory, matchMode);
         }
 

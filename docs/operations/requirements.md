@@ -104,6 +104,35 @@ is what the limit counts, was between 434 and 552 MiB in the samples, about half
 measured stack set no limit. Devices and their traffic add to that, so leave some room above these figures. Disk use is
 dominated by telemetry history and its retention; see [History and retention](configuration.md#history-and-retention).
 
+### Device reports a replica takes
+
+A report is one state update of one device. The current state of a device is held in memory and stored within 250 ms,
+together with that of other devices, so a report costs no statement of its own for it. The history of a value that
+changed is stored before the report is pushed. Measured with 100 devices, a local PostgreSQL and the chart's limits of
+1 CPU and 1 GiB for each replica:
+
+| Load | Reports per second at most | Processor at 200 reports per second |
+|---|---|---|
+| Reports with a changed value | 7800 | 14% |
+| Reports that repeat the value | 15900 | 8% |
+| Camera detections | 9200 | 18% |
+| Changed values, one workflow run waiting on each device | 6200 | 39% |
+| Changed values, one expression helper without a debounce on each device | 3100 | 49% |
+| Changed values, every other report starts the check of an automation's condition | not measured | 36% |
+| Changed values, two replicas, all devices held by the one that does not receive the reports | 4500 | 25% on the receiving replica, 23% on the other |
+
+The processor shares include the background work of the backend, about 5% once it has settled. The shares of the first two
+rows are those of a settled backend. The others were taken in the first minutes after its start, when it still does other
+work, so they are upper bounds. At 200 reports per second the median time from a report to its push was 11 to 19 ms, and
+nothing was dropped. These are single short runs on a fast x64 machine with PostgreSQL on processors of its own, so expect
+less on a small board.
+
+Runs that wait on the same device add up. Each report wakes every run that waits on the reported property, also when the
+value is the same. A wake that does not end the wait is three statements and about 1 ms of the database's processor time,
+so fifty runs waiting on a device that reports once a second are 150 statements per second. An evaluation of an expression
+helper that reads only devices is up to three statements; a debounce longer than the time between two reports lowers their
+number.
+
 ### Less memory for the backend
 
 Two settings of the .NET runtime lower what the backend holds. Reeve leaves both at the defaults

@@ -147,11 +147,13 @@ Telemetry is stored change-only and is idempotent by its row key.
   value. Each ingest batch inserts its rows in one statement,
   `INSERT … ON CONFLICT ("RecordedAtUtc", "Id") DO NOTHING`, which the extension accepts because the conflict
   target is the time-keyed primary key. Nothing extra is indexed per insert.
-- Change-only storage across replicas. A reading is compared with the last value the receiving replica stored
-  for the series, held in memory (`TelemetryLastValues`). The state upsert returns the source's `state_version`,
-  which grows by one with every write of any replica; a version that does not follow the last one this replica saw
-  means another replica wrote in between, and the values of that source are dropped, so the next reading is
-  stored. A drop or a restart costs one extra row per series. The values move after the batch commits.
+- Change-only storage across replicas. A reading is compared with the last value the receiving replica stored for the
+  series, held in memory (`TelemetryLastValues`). [The device grain](cluster.md#the-device-grain) answers each report
+  with the source's state version, which grows by one with every report of any replica; a version that does not follow
+  the last one this replica saw means another replica reported in between, the grain started again or the source moved
+  to another device, and the values of that source are dropped, so the next reading is stored. A drop, a restart or [a
+  reset of the grain](cluster.md#who-reports-to-the-grain) costs one extra row per series, which a utility meter that
+  sums deltas counts. The values move after the batch commits.
 - Which replica ingests. Zigbee2MQTT and Home Assistant discovery each ingest on one lease-holding
   replica, and ESPHome on the connection owner. Zigbee2MQTT times a reading by `last_seen` when the
   bridge sends it; the others time readings at receipt.
@@ -168,8 +170,11 @@ Telemetry is stored change-only and is idempotent by its row key.
   held Offline, or a discovery report. A health change that leaves the availability as it was (Online to Degraded)
   sends none. Unknown source ids are cached for 15 seconds with a fixed entry bound, and adoption
   invalidates the key on every replica.
-- Device state ordering. Device state rows carry the device-reported observed-at that the sink's
-  monotonic guard reads, so round-robin reordering across replicas cannot write older state over newer.
+- Device state ordering. The device grain holds the device-reported observed-at of each state and refuses an earlier
+  one, so round-robin reordering across replicas cannot put older state over newer.
+- Current state and history. A batch reports its states to the device grains first and then stores its telemetry and
+  state events in one transaction. The current-state rows are not part of it: the replica's writer stores them
+  [later](cluster.md#states-are-stored-later).
 - Limits. A series name is the series key and a `varchar(100)`, so an over-long name is refused
   (shortening would merge two series); an over-long value is truncated, because one bad value must never fail
   the save its batch shares. The device-event log is append-only observability written beside the realtime

@@ -13,6 +13,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -584,6 +585,16 @@ internal sealed class PoolHostArrangement
         var device = await db.LogicalDevices.AsNoTracking().Include(item => item.Sources).SingleAsync(item => item.Id == deviceId);
         var state = await db.DeviceCurrentStates.AsNoTracking().SingleOrDefaultAsync(item => item.DeviceSourceId == device.Sources.Single().Id);
         return state?.RawPayloadJson?.RootElement.GetRawText();
+    }
+
+    public static async Task<string[]> HeldRawStatesOfAsync(IServiceProvider host, Guid deviceId)
+    {
+        await using var scope = host.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var device = await db.LogicalDevices.AsNoTracking().Include(item => item.Sources).SingleAsync(item => item.Id == deviceId);
+        var readings = await scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>()
+            .ReadAsync([new AskedDevice(deviceId, [.. device.Sources.Select(source => source.Id)])], CancellationToken.None);
+        return [.. readings[deviceId].Sources.Select(state => state.RawPayloadJson ?? string.Empty)];
     }
 
     public static async Task<DateTimeOffset?> RecordedAtOfAsync(IServiceProvider host, Guid deviceId, string metric)

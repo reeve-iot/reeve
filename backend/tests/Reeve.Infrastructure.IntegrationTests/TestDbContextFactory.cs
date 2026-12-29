@@ -28,6 +28,7 @@ internal static class TestDbContextFactory
 
     private static readonly object DatabaseLifetimeGate = new();
     private static readonly LinkedList<string> LiveDatabases = new();
+    private static readonly List<string> PinnedDatabases = [];
     private static volatile bool templateReady;
     private static volatile string? superuserConnection;
     private static volatile bool copyWithoutWal;
@@ -128,8 +129,9 @@ internal static class TestDbContextFactory
         string[] remaining;
         lock (DatabaseLifetimeGate)
         {
-            remaining = [.. LiveDatabases];
+            remaining = [.. LiveDatabases, .. PinnedDatabases];
             LiveDatabases.Clear();
+            PinnedDatabases.Clear();
         }
 
         templateReady = false;
@@ -283,6 +285,28 @@ internal static class TestDbContextFactory
             MigrateEveryChain(dbContext);
         }
         return dbContext;
+    }
+
+    internal static async Task<ReeveDbContext> CreatePinnedAsync()
+    {
+        var dbName = GetDbName(Guid.NewGuid().ToString("n"));
+        await using (var connection = new NpgsqlConnection(AdminConnectionString))
+        {
+            await connection.OpenAsync();
+            RecreateDatabase(connection, dbName, withSchema: true);
+        }
+
+        lock (DatabaseLifetimeGate)
+        {
+            PinnedDatabases.Add(dbName);
+        }
+
+        var options = new DbContextOptionsBuilder<ReeveDbContext>()
+            .WithApplicationServices()
+            .UseNpgsql(ConnectionStringFor(dbName))
+            .UseTimescaleDb()
+            .Options;
+        return new ReeveDbContext(options);
     }
 
     public static async Task<ReeveDbContext> CreateAsync(string? databaseName = null, bool ensureFresh = true, bool ensureCreated = true)

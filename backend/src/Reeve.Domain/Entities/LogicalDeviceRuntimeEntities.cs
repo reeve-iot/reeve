@@ -215,6 +215,23 @@ public sealed class DeviceCurrentState
         SourceObservedAtUtc = sourceObservedAtUtc;
     }
 
+    internal void Show(
+        JsonDocument? rawPayloadJson, JsonDocument? typedStateJson, DateTimeOffset capturedAtUtc,
+        DateTimeOffset? sourceObservedAtUtc, long stateVersion)
+    {
+        RawPayloadJson = rawPayloadJson;
+        TypedStateJson = typedStateJson;
+        CapturedAtUtc = capturedAtUtc;
+        SourceObservedAtUtc = sourceObservedAtUtc;
+        StateVersion = stateVersion;
+        if (capturedAtUtc > LastSeenAtUtc)
+        {
+            LastSeenAtUtc = capturedAtUtc;
+        }
+    }
+
+    public void MarkSeen(DateTimeOffset seenAtUtc) => LastSeenAtUtc = seenAtUtc;
+
     public void UpdateCapabilityDescriptor(JsonDocument? capabilityDescriptorJson, DateTimeOffset lastSeenAtUtc)
     {
         if (!ReferenceEquals(CapabilityDescriptorJson, capabilityDescriptorJson))

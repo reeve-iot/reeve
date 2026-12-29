@@ -25,7 +25,7 @@ public sealed class InfrastructureTypedDeviceStateFeedCanonicalTests
         {
             ["light.isOn"] = new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: true),
         };
-        var stamp = new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(Guid.NewGuid(), 1);
+        var stamp = new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(Guid.NewGuid(), 1, []);
         await feed.PublishAsync(Snapshot, map, stamp, CancellationToken.None);
 
         plugin.Should().ContainSingle();
@@ -44,7 +44,7 @@ public sealed class InfrastructureTypedDeviceStateFeedCanonicalTests
         calls.Should().Be(0);
 
         feed.UnsubscribeCanonical(handler);
-        await feed.PublishAsync(Snapshot, new Dictionary<string, CanonicalCapabilityStateValue?>(), new(Guid.NewGuid(), 1), CancellationToken.None);
+        await feed.PublishAsync(Snapshot, new Dictionary<string, CanonicalCapabilityStateValue?>(), new(Guid.NewGuid(), 1, []), CancellationToken.None);
         calls.Should().Be(0);
     }
 
@@ -56,7 +56,7 @@ public sealed class InfrastructureTypedDeviceStateFeedCanonicalTests
         feed.SubscribeCanonical((_, _, _, _) => throw new InvalidOperationException("boom"));
         feed.SubscribeCanonical((_, _, _, _) => { reached = true; return Task.CompletedTask; });
 
-        await feed.PublishAsync(Snapshot, new Dictionary<string, CanonicalCapabilityStateValue?>(), new(Guid.NewGuid(), 1), CancellationToken.None);
+        await feed.PublishAsync(Snapshot, new Dictionary<string, CanonicalCapabilityStateValue?>(), new(Guid.NewGuid(), 1, []), CancellationToken.None);
 
         reached.Should().BeTrue();
     }

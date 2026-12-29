@@ -81,7 +81,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
         var online = State(light.Id, light.Id, 7, true);
         await link.PushStateForTestAsync(StateSnapshot(light.Id), online.CanonicalState,
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(light.Id, 7), CancellationToken.None);
+            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(light.Id, 7, []), CancellationToken.None);
         await BoundedAsync(link.RebuildOnceAsync(CancellationToken.None));
         reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(light.Id, 7, false);
         reader.States[light.Id] = online with { Online = false };
@@ -2713,7 +2713,7 @@ internal static class MatterBridgeRunningLinkTestExtensions
         IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> canonicalState,
         CancellationToken ct) =>
         link.PushStateForTestAsync(snapshot, canonicalState,
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(snapshot.LogicalDeviceId, 1), ct);
+            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(snapshot.LogicalDeviceId, 1, []), ct);
 }
 
 internal static class RunningLinkTestExtensions

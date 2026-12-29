@@ -8,6 +8,7 @@ using Reeve.Application.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
 
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
 
@@ -40,7 +41,7 @@ public sealed class LogicalDeviceSourceHealthDecayTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
 
     [Fact]
     public async Task GetByIdAsync_presents_Degraded_for_a_sensor_whose_last_state_observation_is_older_than_its_label_window()

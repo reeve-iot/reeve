@@ -1,6 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Abstractions;
-using Reeve.Application.Configuration;
 using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Abstractions;
@@ -18,8 +16,7 @@ public sealed class HelperExpressionPreviewService : IHelperExpressionPreviewSer
 
     public HelperExpressionPreviewService(
         ReeveDbContext db,
-        ISystemClock clock,
-        IFeatureConfig<HomeConfig> homeConfig,
+        HelperEvaluationContextBuilder contextBuilder,
         IExpressionDependencyWalker dependencyWalker,
         ILogger<HelperExpressionPreviewService> logger,
         IHelperResolver? helperResolver = null)
@@ -28,7 +25,7 @@ public sealed class HelperExpressionPreviewService : IHelperExpressionPreviewSer
         this.dependencyWalker = dependencyWalker;
         this.helperResolver = helperResolver;
         this.logger = logger;
-        contextBuilder = new HelperEvaluationContextBuilder(clock, homeConfig);
+        this.contextBuilder = contextBuilder;
     }
 
     public async Task<HelperExpressionPreviewResult> PreviewAsync(
@@ -49,7 +46,7 @@ public sealed class HelperExpressionPreviewService : IHelperExpressionPreviewSer
         var referencedDeviceNames = HelperDependencyKeys.DeviceNames(dependencies);
 
         var scope = await contextBuilder
-            .BuildAsync(db, helperResolver, referencedDeviceNames, expressionBody, cancellationToken)
+            .BuildAsync(helperResolver, referencedDeviceNames, expressionBody, cancellationToken)
             .ConfigureAwait(false);
 
         try

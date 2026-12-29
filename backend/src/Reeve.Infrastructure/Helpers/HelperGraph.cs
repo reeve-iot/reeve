@@ -10,6 +10,7 @@ public sealed class HelperGraph
     private readonly FrozenDictionary<Guid, FrozenSet<Guid>> byDevice;
     private readonly FrozenDictionary<string, FrozenSet<Guid>> byDeviceName;
     private readonly FrozenDictionary<string, FrozenSet<Guid>> byKey;
+    private readonly FrozenDictionary<string, Guid> resolvedNames;
     private readonly FrozenSet<Guid> cycleMembers;
 
     private HelperGraph(HelperState helpers, DeviceState devices)
@@ -28,6 +29,11 @@ public sealed class HelperGraph
             ids.Add(helperId);
         }
         byDeviceName = Freeze(nameMap);
+        resolvedNames = devices.Devices.Values
+            .Where(record => record.RetiredAtUtc is null && nameMap.ContainsKey(record.FriendlyName))
+            .GroupBy(record => record.FriendlyName, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1)
+            .ToFrozenDictionary(group => group.Key, group => group.Single().Id, StringComparer.Ordinal);
         byKey = Freeze(keyMap);
         var deviceMap = new Dictionary<Guid, HashSet<Guid>>();
         foreach (var (deviceId, record) in devices.Devices)
@@ -54,6 +60,13 @@ public sealed class HelperGraph
     internal bool IsCycleMember(Guid id) => cycleMembers.Contains(id);
     internal bool ContainsHelper(Guid id) => HelperIds.Contains(id);
     internal string? DeviceNameOf(Guid id) => deviceNames.GetValueOrDefault(id);
+
+    internal IEnumerable<Guid> DependentsResolvingDifferentlyThanIn(HelperGraph previous) =>
+        byDeviceName
+            .Where(pair => previous.byDeviceName.ContainsKey(pair.Key) && previous.ResolutionOf(pair.Key) != ResolutionOf(pair.Key))
+            .SelectMany(pair => pair.Value);
+
+    private Guid? ResolutionOf(string name) => resolvedNames.TryGetValue(name, out var id) ? id : null;
 
     internal static HelperGraph Build(HelperState helpers, DeviceState devices) => new(helpers, devices);
 

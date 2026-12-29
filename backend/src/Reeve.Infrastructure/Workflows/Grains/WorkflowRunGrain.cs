@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Runtime.Placement;
 using Orleans.Runtime;
+using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine.Kernel;
@@ -15,6 +16,7 @@ internal sealed partial class WorkflowRunGrain(
     ISiloStatusOracle silos,
     IMachineRunStore store,
     WorkflowRunCalls calls,
+    DevicePropertyWaits propertyWaits,
     IOptions<WorkflowRunGrainOptions> options,
     ILogger<WorkflowRunGrain> logger) : Grain, IWorkflowRunGrain, IRemindable, IWorkflowRunAlarms
 {
@@ -150,6 +152,7 @@ internal sealed partial class WorkflowRunGrain(
     {
         if (run is not { } open)
         {
+            DetachIfFinished(delivery);
             Refuse(grain => grain.Deliver(delivery));
             return Task.CompletedTask;
         }
@@ -162,6 +165,11 @@ internal sealed partial class WorkflowRunGrain(
     {
         if (run is not { } open)
         {
+            foreach (var carried in handBack.Undelivered)
+            {
+                DetachIfFinished(carried);
+            }
+
             Refuse(grain => grain.HandBack(handBack));
             return Task.CompletedTask;
         }
@@ -465,6 +473,14 @@ internal sealed partial class WorkflowRunGrain(
         if (handBack is not null)
         {
             LogHandBackLost(logger, ExecutionId, handBack.CancelPending, handBack.Undelivered.Length);
+        }
+    }
+
+    private void DetachIfFinished(WorkflowRunDelivery delivery)
+    {
+        if (closure == Closure.Final)
+        {
+            propertyWaits.Detach(ExecutionId, delivery.Key, delivery.WaitSequence);
         }
     }
 

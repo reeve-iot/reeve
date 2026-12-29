@@ -10,6 +10,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Marks;
@@ -209,6 +210,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
         public Task<int> ReportAsync(
             Guid deviceId,
             IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state,
+            IReadOnlyList<WaitingRun> waitingRuns,
             IWorkflowOwnerDeviceView ownerDeviceView,
             CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -234,9 +236,9 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
             Guid workflowId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
             _inner.DevicesOwnerMayViewAsync(workflowId, deviceIds, cancellationToken);
 
-        public Task<IReadOnlySet<Guid>> RunsWhoseOwnerMayViewAsync(
-            IReadOnlyCollection<Guid> executionLogIds, Guid deviceId, CancellationToken cancellationToken) =>
-            _inner.RunsWhoseOwnerMayViewAsync(executionLogIds, deviceId, cancellationToken);
+        public Task<IReadOnlySet<Guid>> OwnersWhoMayViewAsync(
+            IReadOnlyCollection<Guid> ownerIds, Guid deviceId, CancellationToken cancellationToken) =>
+            _inner.OwnersWhoMayViewAsync(ownerIds, deviceId, cancellationToken);
     }
 
     private sealed class CountingMeterFactory : IMeterFactory

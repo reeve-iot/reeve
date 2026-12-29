@@ -80,7 +80,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         public Task ReportElsewhereAsync(
             IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state, long version, DateTimeOffset captured) =>
             otherStates.PublishAsync(Snapshot(deviceId, captured), state,
-                new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(deviceId, version), CancellationToken.None);
+                new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(deviceId, version, []), CancellationToken.None);
 
         public async Task<IReadOnlyList<MatterBridgeStateMessage>> FramesAsync(int count)
         {

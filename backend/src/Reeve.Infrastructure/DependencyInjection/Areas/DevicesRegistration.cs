@@ -8,6 +8,7 @@ using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Plugins;
@@ -144,7 +145,9 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
             new Reeve.Infrastructure.Plugins.DeviceIngestViewInvalidationInterceptor(
                 sp.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceIngestViewPending>(),
-                () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>()));
+                () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>(),
+                () => sp.GetRequiredService<ILiveDeviceStates>(),
+                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.DeviceIngestViewInvalidationInterceptor>>()));
         services.AddScoped<ILogicalDeviceService, LogicalDeviceService>();
         services.AddSingleton<IInstanceSourceReader, EfInstanceSourceReader>();
         services.AddSingleton<ISourceRemovalNotifier>(sp => new SourceRemovalNotifier(
@@ -154,6 +157,9 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
         services.AddScoped<IDeviceHistoryStore, DeviceHistoryStore>();
+        services.AddDeviceStateWriter();
+        services.AddSingleton<GrainDeviceStates>();
+        services.AddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<GrainDeviceStates>());
     }
 
     private static void RegisterRealtimeFallbacks(IServiceCollection services)
@@ -167,6 +173,7 @@ public static partial class ServiceCollectionExtensions
         services.AddLogging();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelJobStore, Reeve.Infrastructure.Devices.ModelChanges.EfDeviceModelJobStore>();
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewPending>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelGate, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelGate>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceRehomeAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceRehomeAnnouncer>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceExposureAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceExposureAnnouncer>();

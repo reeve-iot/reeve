@@ -5,6 +5,7 @@ using Reeve.Application.Devices;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Domain.Authorization;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
@@ -13,7 +14,8 @@ namespace Reeve.Infrastructure.Cameras;
 public sealed class CameraMediaAccess(
     ReeveDbContext dbContext,
     DeviceAccessContextProvider accessContexts,
-    ISystemClock systemClock) : ICameraMediaAccess
+    ISystemClock systemClock,
+    ILiveDeviceStates liveStates) : ICameraMediaAccess
 {
     public async Task<CameraMediaRoute?> ResolveAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken)
     {
@@ -43,6 +45,8 @@ public sealed class CameraMediaAccess(
         {
             return null;
         }
+
+        await liveStates.ShowLiveAsync(device, cancellationToken);
 
         var activeSource = device.Sources.FirstOrDefault(source => source.Id == device.ActiveSourceId);
         return activeSource is null

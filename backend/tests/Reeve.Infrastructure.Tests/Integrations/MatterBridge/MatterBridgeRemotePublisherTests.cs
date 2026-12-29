@@ -128,7 +128,7 @@ public sealed class MatterBridgeRemotePublisherTests : IAsyncLifetime
 
     private Task ReportAsync(Guid device, Guid source, long version) => states.PublishAsync(
         new TypedDeviceSnapshot(device, "source", "Light", true, new Dictionary<string, JsonElement>(), DateTimeOffset.UnixEpoch),
-        On, new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(source, version), CancellationToken.None);
+        On, new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(source, version, []), CancellationToken.None);
 
     private static DeviceEventSnapshot Press(int? button) => new(
         Guid.NewGuid(), DeviceEventTypeTokens.ButtonSingleClick, new DeviceEventPayload(ButtonIndex: button), DateTimeOffset.UnixEpoch, null);

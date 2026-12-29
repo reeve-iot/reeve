@@ -3,7 +3,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
@@ -42,6 +44,16 @@ public sealed class WorkflowRunHttpCallsTests
         });
     }
 
+    private WorkflowRunStore Storing(WorkflowRunHttpCalls calls) =>
+        new(inner, calls, new WorkflowRunDeviceWait(
+            executionId,
+            new DevicePropertyWaits(
+                new FakeLiveDeviceStates(),
+                IngestViewCaching.Standalone(Substitute.For<ISystemClock>()),
+                TestMatchGate.EveryDeviceVisible,
+                NullLogger<DevicePropertyWaits>.Instance),
+            _ => { }));
+
     private static Task<MachineRunCommitResult> Stored() =>
         Task.FromResult<MachineRunCommitResult>(new MachineRunCommitResult.Committed(null!, false));
 
@@ -50,7 +62,7 @@ public sealed class WorkflowRunHttpCallsTests
     {
         var calls = Calls();
         calls.Add([Call("first"), Call("second")], iterationIndex: 3);
-        var store = calls.Storing(inner);
+        var store = Storing(calls);
 
         await store.CommitAsync(Commit(Own("own")));
         await store.CommitAsync(Commit());
@@ -75,7 +87,7 @@ public sealed class WorkflowRunHttpCallsTests
     {
         var calls = Calls();
         calls.Add([Call("line")], null);
-        var store = calls.Storing(inner);
+        var store = Storing(calls);
         answers.Enqueue(() => Task.FromException<MachineRunCommitResult>(new TimeoutException("database gone")));
 
         await store.Invoking(failing => failing.CommitAsync(Commit())).Should().ThrowAsync<TimeoutException>();
@@ -96,7 +108,7 @@ public sealed class WorkflowRunHttpCallsTests
     {
         var calls = Calls();
         calls.Add([Call("line")], null);
-        var store = calls.Storing(inner);
+        var store = Storing(calls);
         answers.Enqueue(() => Task.FromResult<MachineRunCommitResult>(
             placeTaken ? new MachineRunCommitResult.PlaceTaken(null!) : new MachineRunCommitResult.Conflict(null!)));
 
@@ -110,7 +122,7 @@ public sealed class WorkflowRunHttpCallsTests
     public async Task A_commit_with_no_pending_line_or_no_history_passes_through_unchanged()
     {
         var calls = Calls();
-        var store = calls.Storing(inner);
+        var store = Storing(calls);
         var empty = Commit();
         var bare = Commit() with { History = null };
 
@@ -129,7 +141,7 @@ public sealed class WorkflowRunHttpCallsTests
     {
         var query = new MachineRunQuery();
 
-        await Calls().Storing(inner).ListAsync(query);
+        await Storing(Calls()).ListAsync(query);
 
         await inner.Received(1).ListAsync(query, Arg.Any<CancellationToken>());
     }
@@ -143,7 +155,7 @@ public sealed class WorkflowRunHttpCallsTests
         var calls = Calls();
         calls.Add([Call(new string('a', length))], null);
 
-        await calls.Storing(inner).CommitAsync(Commit());
+        await Storing(calls).CommitAsync(Commit());
 
         committed[0].History!.Batch.Entries.Single().Message.Length.Should().Be(stored);
     }
@@ -154,7 +166,7 @@ public sealed class WorkflowRunHttpCallsTests
         var calls = Calls();
         calls.Add([Call(new string('a', 3999) + "\U0001F600tail")], null);
 
-        await calls.Storing(inner).CommitAsync(Commit());
+        await Storing(calls).CommitAsync(Commit());
 
         committed[0].History!.Batch.Entries.Single().Message.Should().Be(new string('a', 3999));
     }
@@ -186,7 +198,7 @@ public sealed class WorkflowRunHttpCallsTests
             await run.Should().ThrowAsync<OperationCanceledException>();
         else
             await run();
-        await calls.Storing(inner).CommitAsync(Commit());
+        await Storing(calls).CommitAsync(Commit());
 
         var line = committed[0].History!.Batch.Entries.Single();
         line.IterationIndex.Should().Be(1);

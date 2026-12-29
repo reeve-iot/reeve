@@ -72,6 +72,7 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
         var clock = new TestClock(new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero));
         var services = new ServiceCollection();
         services.AddSingleton<ISystemClock>(clock);
+        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
         services.AddSingleton(new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(null),
             clock,

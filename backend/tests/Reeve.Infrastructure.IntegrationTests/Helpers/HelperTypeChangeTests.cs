@@ -72,7 +72,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
             ExpressionDependencyWalker.Instance,
             new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
-            HomeConfigs.Default);
+            HelperContexts.Builder(_services.GetRequiredService<IServiceScopeFactory>(), clock, HomeConfigs.Default));
 
     public async ValueTask DisposeAsync()
     {

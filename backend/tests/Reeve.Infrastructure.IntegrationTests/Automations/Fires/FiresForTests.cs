@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Infrastructure.Automations.Fires;
@@ -63,6 +64,7 @@ internal static class FiresForTests
         public Task<int> ReportAsync(
             Guid deviceId,
             IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state,
+            IReadOnlyList<WaitingRun> waitingRuns,
             IWorkflowOwnerDeviceView ownerDeviceView,
             CancellationToken cancellationToken) =>
             Task.FromResult(0);

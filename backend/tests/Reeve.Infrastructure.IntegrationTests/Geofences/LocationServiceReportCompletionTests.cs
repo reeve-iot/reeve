@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Geofences;
 
@@ -65,7 +66,8 @@ public sealed class LocationServiceReportCompletionTests
             fires,
             clock,
             HomeConfigs.Over(context),
-            NullLogger<LocationService>.Instance);
+            NullLogger<LocationService>.Instance,
+            new FakeLiveDeviceStates());
     }
 
     private UpdateUserLocationRequest Fix(double latitude, DateTimeOffset at) =>

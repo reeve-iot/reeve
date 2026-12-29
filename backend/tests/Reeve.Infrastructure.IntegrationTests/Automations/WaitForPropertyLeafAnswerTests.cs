@@ -9,6 +9,7 @@ using Reeve.Application.Automations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Automations.Blocks;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.Machine;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
@@ -35,6 +36,7 @@ public sealed class WaitForPropertyLeafAnswerTests
         expressions.Evaluate("Predicate", Arg.Any<IReadOnlyDictionary<string, object?>>()).Returns(holds);
         var services = new ServiceCollection()
             .AddSingleton<ISystemClock>(new TestClock(Now))
+            .AddSingleton<ILiveDeviceStates>(new FakeLiveDeviceStates())
             .AddScoped(_ => TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false))
             .AddScoped<IAuthorizationService>(provider =>
             {

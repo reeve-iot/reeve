@@ -11,6 +11,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Contracts.Devices;
+using Reeve.Tests.Shared;
 
 using ContractFailoverPolicy = Reeve.Contracts.Devices.FailoverPolicy;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
@@ -61,7 +62,7 @@ public sealed class LogicalDeviceServiceRbacTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
     }
 
     [Fact]

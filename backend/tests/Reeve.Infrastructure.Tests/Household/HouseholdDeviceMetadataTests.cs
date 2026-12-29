@@ -11,6 +11,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Household;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Household;
 
@@ -37,7 +38,7 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
     private HouseholdService Service(bool withNotifier = true) => new(
         _dbContext, _authorization, _clock, Options.Create(new BabyMonitorOptions()),
         Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), HomeConfigs.Over(_dbContext),
-        Substitute.For<ICurrentUserAccessor>(), realtimeNotifier: withNotifier ? _notifier : null);
+        Substitute.For<ICurrentUserAccessor>(), new FakeLiveDeviceStates(), realtimeNotifier: withNotifier ? _notifier : null);
 
     private async Task<LogicalDevice> SeedDeviceAsync()
     {

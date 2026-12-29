@@ -6,6 +6,7 @@ using Reeve.Application.Devices;
 using Reeve.Contracts.Devices;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
@@ -51,7 +52,7 @@ public sealed class PluginDeviceRuntimeServiceAnnounceRaceTests
     {
         var clock = new TestClock(Now);
         return new PluginDeviceRuntimeService(db, clock, new NoOpLogicalDeviceRealtimeNotifier(), new NoOpDeviceRealtimeNotifier(),
-                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock))
+                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock), new FakeLiveDeviceStates())
             .SyncDiscoveredDeviceAsync(
                 new PluginDeviceRuntimeDiscoveryRequest(instanceId, externalId, externalId, "Light", "Lamp", null),
                 Array.Empty<DeviceCapabilityDto>(),

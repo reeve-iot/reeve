@@ -70,6 +70,93 @@ public sealed class HelperGraphsTests
     }
 
     [Fact]
+    public void A_rename_away_from_a_referenced_name_requests_its_helpers_without_a_read()
+    {
+        var device = Guid.NewGuid();
+        Reading("kitchen");
+        devices.Publish(Devices(Device(device, "kitchen")));
+        _ = Graphs();
+
+        devices.Publish(Devices(Device(device, "scullery")));
+
+        requests.Requested.Should().Equal(first);
+    }
+
+    [Fact]
+    public void A_rename_to_a_referenced_name_requests_its_helpers()
+    {
+        var device = Guid.NewGuid();
+        Reading("kitchen");
+        devices.Publish(Devices(Device(device, "pantry")));
+        _ = Graphs();
+
+        devices.Publish(Devices(Device(device, "kitchen")));
+
+        requests.Requested.Should().Equal(first);
+    }
+
+    [Fact]
+    public void A_retired_device_requests_the_helpers_that_name_it()
+    {
+        var device = Guid.NewGuid();
+        Reading("kitchen");
+        devices.Publish(Devices(Device(device, "kitchen")));
+        _ = Graphs();
+
+        devices.Publish(Devices(Device(device, "kitchen", DateTimeOffset.UnixEpoch)));
+
+        requests.Requested.Should().Equal(first);
+    }
+
+    [Fact]
+    public void A_second_live_device_taking_a_referenced_name_requests_its_helpers()
+    {
+        var device = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        Reading("kitchen");
+        devices.Publish(Devices(Device(device, "kitchen"), Device(other, "pantry")));
+        _ = Graphs();
+
+        devices.Publish(Devices(Device(device, "kitchen"), Device(other, "kitchen")));
+
+        requests.Requested.Should().Equal(first);
+    }
+
+    [Fact]
+    public void A_change_to_a_device_no_helper_names_requests_nobody()
+    {
+        var device = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        Reading("kitchen");
+        devices.Publish(Devices(Device(device, "kitchen"), Device(other, "pantry")));
+        _ = Graphs();
+
+        devices.Publish(Devices(Device(device, "kitchen"), Device(other, "cellar")));
+
+        requests.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_first_graph_requests_nobody()
+    {
+        Reading("kitchen");
+        var loading = new FakeConfigView<DeviceState>();
+        _ = new HelperGraphs(helpers, loading, requests, logger);
+
+        loading.Publish(Devices(Device(Guid.NewGuid(), "kitchen")));
+
+        requests.Requested.Should().BeEmpty();
+    }
+
+    private void Reading(string name) =>
+        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [$"deviceRaw:{name}"])));
+
+    private static DeviceState Devices(params DeviceRow[] rows) => DeviceState.Load(rows);
+
+    private static DeviceRow Device(Guid id, string name, DateTimeOffset? retiredAt = null) =>
+        new(id, name, "Light", retiredAt, []);
+
+    [Fact]
     public void A_cycle_is_logged_when_first_read_and_not_again_while_it_stays()
     {
         helpers.Publish(Cyclic());

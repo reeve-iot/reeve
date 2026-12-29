@@ -1,10 +1,10 @@
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical.Generated;
-using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
@@ -89,15 +89,25 @@ public static class CanonicalCapabilityValueReader
         try
         {
             using var scope = scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var view = await scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>()
+                .GetAsync(logicalDeviceId, cancellationToken);
+            if (view?.ActiveSource is not { } active)
+            {
+                return null;
+            }
 
-            var device = await db.LogicalDevices
-                .AsNoTracking()
-                .Include(d => d.Sources)
-                .ThenInclude(s => s.CurrentState)
-                .FirstOrDefaultAsync(d => d.Id == logicalDeviceId, cancellationToken);
+            var readings = await scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>().ReadAsync(
+                [new AskedDevice(logicalDeviceId, [.. view.Sources.Select(source => source.Id)])], cancellationToken);
+            var typedStateJson = readings[logicalDeviceId].Sources
+                .FirstOrDefault(source => source.SourceId == active.Id)?.TypedStateJson;
+            if (typedStateJson is null)
+            {
+                return null;
+            }
 
-            if (device is null || !CanonicalDeviceStateReader.TryRead(device, out var state))
+            using var typedState = JsonDocument.Parse(typedStateJson);
+            var state = CanonicalDeviceStateReader.ReadTypedState(typedState, active.Descriptor);
+            if (state is null)
             {
                 return null;
             }
