@@ -44,6 +44,17 @@ Upgrading from 1.7.4:
   ([the full stop](docs/operations/upgrading.md#the-full-stop)). On Helm, set `backend.strategy` back to `Recreate` first
   if you changed it.
 
+## [1.8.0-alpha.1] - 2026-12-29
+
+An early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change before
+1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.1/CHANGELOG.md#unreleased)
+  lists. It has a database migration, so every replica has to be stopped for the upgrade. Going back to 1.7.4 means
+  restoring the backup taken before it.
+- The current state of the devices is held in memory
+  ([device reports a replica takes](docs/operations/requirements.md#device-reports-a-replica-takes)).
+
 ## [1.7.4] - 2026-12-28
 
 Added:
