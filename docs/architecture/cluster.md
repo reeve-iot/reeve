@@ -154,8 +154,10 @@ A round that fails or takes longer than 10 s starts the count again. A silo judg
 time moves on, so an outage of the database for all replicas, or a database that takes no writes, costs no silo its
 membership. Four rounds leave room for the return from such an outage: a write that still waits on a silent connection
 ends after 32 s, with the default command timeout, and clears the pool of them, and Orleans waits up to 64 s before the
-next attempt. A silo that starts while another one is in this pause can take it for gone (`LiveBackends`), so [an
-upgrade waits two minutes after an outage](../operations/upgrading.md#how-start-up-enforces-it).
+next attempt. A `Command Timeout` above 50 s in the connection string uses that room up, and a healthy replica can then
+be declared dead after such an outage. A silo that starts while another one is in this pause can take it for gone
+(`LiveBackends`), so [an upgrade waits two minutes after an
+outage](../operations/upgrading.md#how-start-up-enforces-it).
 
 The watch opens connections of its own, outside the pool that the Orleans stores share, so that an exhausted pool does not
 stop it from reading.
