@@ -454,6 +454,56 @@ describe('Restoring the data of a removed Matter bridge', () => {
     expect(await screen.findByRole('radio', { name: 'Restore previous data' })).toBeInTheDocument()
   })
 
+  it('forgets a restore whose volume is no longer kept once the server refused it', async () => {
+    const user = setupUser()
+    serve(() => {
+      kept = []
+      return HttpResponse.json(
+        { title: 'Bad Request', status: 400, detail: 'The volume may have been purged.' },
+        { status: 400 },
+      )
+    })
+    render(<MatterBridgeOverviewPage />)
+    await user.click(await screen.findByRole('radio', { name: 'Restore previous data' }))
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+    await user.click(await screen.findByTestId('matter-bridge-deploy'))
+    expect(await screen.findByTestId('matter-bridge-deploy-error')).toHaveTextContent('may have been purged')
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'Restore previous data' })).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+
+    await screen.findByTestId('matter-bridge-deploy-review')
+    expect(recorded.previews.at(-1)).toEqual({
+      parameters: { 'security.runAsUser': '2000', deviceName: 'Reeve Bridge' },
+    })
+  })
+
+  it('keeps what was typed and the choice when a later read of the kept data fails', async () => {
+    const user = setupUser()
+    let reads = 0
+    render(<MatterBridgeOverviewPage />)
+    const name = await screen.findByLabelText(/Device name/)
+    await user.clear(name)
+    await user.type(name, 'Attic')
+    await user.click(screen.getByRole('radio', { name: 'Restore previous data' }))
+
+    server.use(
+      http.get('/api/workloads/retained-volumes', () => {
+        reads += 1
+        return HttpResponse.json({ title: 'Unavailable', status: 503 }, { status: 503 })
+      }),
+    )
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+    await waitFor(() => expect(reads).toBeGreaterThan(0))
+    await waitFor(() =>
+      expect(queryClient.isFetching({ queryKey: workloadQueryKeys.retainedVolumes('matter-bridge') })).toBe(0),
+    )
+
+    expect(screen.getByLabelText(/Device name/)).toHaveValue('Attic')
+    expect(screen.getByRole('radio', { name: 'Restore previous data' })).toBeChecked()
+  })
+
   it('offers no settings while the kept data cannot be read, and offers them after a retry', async () => {
     const user = setupUser()
     server.use(

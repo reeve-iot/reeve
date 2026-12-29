@@ -31,15 +31,15 @@ export function WorkloadRetainedRestore({
 
   const volumes: RetainedVolumeSummary[] = query.data?.items ?? []
 
-  if (query.isPending || query.isError || volumes.length === 0) {
+  if (query.isPending || query.isLoadingError || volumes.length === 0) {
     const message = query.isPending
       ? 'Checking for retained data…'
-      : query.isError
+      : query.isLoadingError
         ? 'Couldn’t check for retained data — you can still start fresh.'
         : `No previous data found for this ${owner}.`
     return (
       <Box data-testid="retained-restore-empty">
-        <Typography variant="caption" color={query.isError ? 'warningText' : 'textSecondary'}>
+        <Typography variant="caption" color={query.isLoadingError ? 'warningText' : 'textSecondary'}>
           {message}
         </Typography>
       </Box>

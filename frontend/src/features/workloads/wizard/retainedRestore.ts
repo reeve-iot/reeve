@@ -21,6 +21,14 @@ export function restoreParameters(choices: RetainedRestoreChoices): Record<strin
   return parameters
 }
 
+export function offeredChoices(
+  volumes: readonly RetainedVolumeSummary[],
+  choices: RetainedRestoreChoices,
+): RetainedRestoreChoices {
+  const offered = new Set(volumes.map((volume) => volume.id))
+  return Object.fromEntries(Object.entries(choices).filter(([id]) => offered.has(id)))
+}
+
 export function undecidedVolumes(
   volumes: readonly RetainedVolumeSummary[],
   choices: RetainedRestoreChoices,

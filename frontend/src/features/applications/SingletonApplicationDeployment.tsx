@@ -22,6 +22,7 @@ import { declaresVolumes } from '../workloads/deployment/workloadParameters'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
 import { WorkloadRetainedRestore } from '../workloads/wizard/WorkloadRetainedRestore'
 import {
+  offeredChoices,
   restoreParameters,
   undecidedVolumes,
   useRetainedVolumes,
@@ -110,6 +111,7 @@ function Undeployed({
 
 interface Review {
   parameters: Record<string, string | null>
+  restored: string[]
   preview: ApplicationPreviewResponse
 }
 
@@ -155,17 +157,22 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
   )
 
   const previewMutation = useMutation({
-    mutationFn: async (parameters: Record<string, string | null>) => ({
-      parameters,
-      preview: await apiClient.applications.preview(type.typeId, { parameters }),
-    }),
+    mutationFn: async (settings: Record<string, string | null>) => {
+      const restore = restoreParameters(offeredChoices(retainedVolumes, retainedRestore))
+      const parameters = { ...settings, ...restore }
+      return {
+        parameters,
+        restored: Object.values(restore),
+        preview: await apiClient.applications.preview(type.typeId, { parameters }),
+      }
+    },
     onSuccess: setReview,
   })
 
   function reviewDeployment(settings: Record<string, string | null>) {
     setChosen(settings)
     setUndecidedOnSubmit(undecided)
-    if (!undecided) previewMutation.mutate({ ...settings, ...restoreParameters(retainedRestore) })
+    if (!undecided) previewMutation.mutate(settings)
   }
 
   const deployMutation = useMutation({
@@ -216,7 +223,7 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
           >
             {errorMessage(baselineQuery.error, `What the ${subject} needs could not be read.`)}
           </Alert>
-        ) : retainedQuery.error ? (
+        ) : retainedQuery.isLoadingError ? (
           <Alert
             severity="error"
             role="alert"
@@ -291,14 +298,8 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
         <Alert severity="warning" role="alert" data-testid={`${testId}-restore-undecided`}>
           {undecidedMessage} Go back to choose.
         </Alert>
-      ) : retainedVolumes.length > 0 ? (
-        <RestoreReview
-          app={app}
-          restored={retainedVolumes.flatMap((volume) => {
-            const choice = retainedRestore[volume.id]
-            return choice && choice !== 'fresh' ? [choice.resourceName] : []
-          })}
-        />
+      ) : retainedVolumes.length > 0 || review.restored.length > 0 ? (
+        <RestoreReview app={app} restored={review.restored} />
       ) : null}
       {deployable && privilegedBlocked ? (
         <Stack spacing={1}>
