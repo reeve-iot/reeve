@@ -453,7 +453,8 @@ A workflow chain that triggers itself (A triggers B triggers A) is refused, and 
 
 ### A helper is its own entity, addressed by name
 
-A helper is named persistent state, standalone or attached to a logical device, never a device source. Its slug is
+A helper is named persistent state, standalone or attached to a logical device, never a device source. While Reeve
+runs, [its grain](cluster.md#the-helper-grain) holds its value and PostgreSQL gets it later. Its slug is
 immutable. `${helper.*}` resolves one segment as a standalone helper and two as a live device's helper. An expression
 can name a device only by a friendly name unique among live devices, so a device rename wakes every helper registered
 against the old name. Each replica also wakes, once its own configuration has reloaded, the helpers whose device name
@@ -467,20 +468,21 @@ Expressions are parsed and size-checked at write time.
 
 ### Evaluation
 
-- Every helper has one `HelperEvaluationGrain`, keyed by the helper's id, so its evaluations run one at a time in the
-  whole installation. The grain starts on the replica that first asks for it. On a replica that is stopping it evaluates
+- Every helper has one [`HelperGrain`](cluster.md#the-helper-grain), keyed by the helper's id, so its evaluations run
+  one at a time in the whole installation. The grain starts on the replica that first asks for it. On a replica that is stopping it evaluates
   nothing and moves to another one with the request that waits. A device or helper change whose request does not reach
   the grain is logged and not repeated.
 - Evaluation is trailing-edge debounced: a request inside a helper's debounce window is kept and one evaluation runs
   when the window ends. A request during an evaluation is kept and one more pass follows. The window is measured from
-  the start of the last pass, with the debounce that pass read, and does not depend on the wall clock.
+  the start of the last pass, with the debounce of that pass, and does not depend on the wall clock.
 - Helpers that read the clock are requested by the [clock grain](#one-clock-grain-serves-every-schedule) every
   `Helpers:TimeTickIntervalSeconds`. Once the clock's replica has started, and when the set of replicas changes, the
   clock requests every helper with a dependency, again until each was reached, so a change that a dead replica had not
   evaluated is caught up.
-- Every pass reads the helper, the helpers it depends on and its stored value from PostgreSQL, and the values of devices
-  from [the device grain](cluster.md#the-device-grain). The change event is emitted after the commit, and the value is
-  written only when it changed.
+- A pass takes its definition from the configuration state, the helpers it reads from their grains and the values of
+  devices from [the device grain](cluster.md#the-device-grain). The change is announced when the grain takes the value,
+  which is stored later, and only a value or status that changed is stored. A replica that has reloaded a changed
+  expression or debounce requests the helper.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.

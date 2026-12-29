@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -25,6 +27,15 @@ internal static class HelperContexts
             clock, homeConfig ?? HomeConfigs.Default, devices, IngestViews(scopes, clock, devices),
             liveStates ?? new FakeLiveDeviceStates(scopes));
     }
+
+    public static HelperResolver Resolver(
+        IServiceScopeFactory scopes,
+        ILiveHelperValues? values = null,
+        IConfigView<HelperState>? helpers = null,
+        IConfigView<DeviceState>? devices = null) =>
+        new(
+            scopes, values ?? new FakeLiveHelperValues(scopes), helpers ?? new FakeConfigView<HelperState>(),
+            devices ?? new FakeConfigView<DeviceState>(), NullLogger<HelperResolver>.Instance);
 
     public static DeviceIngestViewCache IngestViews(IServiceScopeFactory scopes, ISystemClock clock) =>
         IngestViews(scopes, clock, new StoredDeviceView(scopes));

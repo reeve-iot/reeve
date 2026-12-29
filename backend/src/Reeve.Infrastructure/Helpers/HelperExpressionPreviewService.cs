@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Helpers;
-using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Expressions;
 
@@ -8,20 +7,17 @@ namespace Reeve.Infrastructure.Helpers;
 
 public sealed class HelperExpressionPreviewService : IHelperExpressionPreviewService
 {
-    private readonly ReeveDbContext db;
     private readonly IExpressionDependencyWalker dependencyWalker;
     private readonly IHelperResolver? helperResolver;
     private readonly HelperEvaluationContextBuilder contextBuilder;
     private readonly ILogger<HelperExpressionPreviewService> logger;
 
     public HelperExpressionPreviewService(
-        ReeveDbContext db,
         HelperEvaluationContextBuilder contextBuilder,
         IExpressionDependencyWalker dependencyWalker,
         ILogger<HelperExpressionPreviewService> logger,
         IHelperResolver? helperResolver = null)
     {
-        this.db = db;
         this.dependencyWalker = dependencyWalker;
         this.helperResolver = helperResolver;
         this.logger = logger;

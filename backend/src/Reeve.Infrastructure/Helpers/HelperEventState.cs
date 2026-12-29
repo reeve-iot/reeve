@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
@@ -67,4 +68,25 @@ public sealed record HelperEventState(
 
         return feed.PublishAsync(snapshot, cancellationToken);
     }
+}
+
+internal static partial class HelperChangePublishing
+{
+    public static async Task TryPublishAsync(
+        this HelperChange change, InfrastructureDeviceStateFeed feed, Guid helperId, ILogger logger)
+    {
+        try
+        {
+            await HelperEventState.EmitChangeAsync(
+                feed, helperId, change.Name, change.AttachedDeviceId, change.PreviousValue, change.NewValue,
+                change.CapturedAtUtc, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            LogEventFailed(logger, exception, helperId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The change event of helper {HelperId} could not be published.")]
+    private static partial void LogEventFailed(ILogger logger, Exception exception, Guid helperId);
 }

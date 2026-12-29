@@ -162,10 +162,10 @@ internal sealed partial class DeviceGrain(
             {
                 source.Id,
                 RawPayload = source.CurrentState!.RawPayloadJson,
-                TypedState = source.CurrentState!.TypedStateJson,
-                CapturedAtUtc = (DateTimeOffset?)source.CurrentState!.CapturedAtUtc,
-                ObservedAtUtc = source.CurrentState!.SourceObservedAtUtc,
-                StateVersion = (long?)source.CurrentState!.StateVersion,
+                TypedState = source.CurrentState.TypedStateJson,
+                CapturedAtUtc = (DateTimeOffset?)source.CurrentState.CapturedAtUtc,
+                ObservedAtUtc = source.CurrentState.SourceObservedAtUtc,
+                StateVersion = (long?)source.CurrentState.StateVersion,
             })
             .ToListAsync(cancellationToken);
 

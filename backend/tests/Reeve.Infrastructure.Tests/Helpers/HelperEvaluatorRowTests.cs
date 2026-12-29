@@ -12,7 +12,6 @@ using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
 using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
@@ -24,55 +23,32 @@ public sealed class HelperEvaluatorRowTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-18T10:00:00Z");
 
-    private readonly InfrastructureDeviceStateFeed _feed = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
     private readonly string _databaseName = Guid.NewGuid().ToString("N");
 
     [Fact]
-    public async Task A_request_is_evaluated_and_its_value_stored()
+    public async Task A_definition_is_evaluated_and_its_value_answered()
     {
-        var scopes = Services();
-        var evaluator = Evaluator(scopes.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty());
-        var id = await SeedAsync("${helper.current}");
+        var services = Services();
+        var evaluator = Evaluator(services.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty(), new RecordingResolver());
 
-        await evaluator.EvaluateAsync(id, CancellationToken.None);
+        var evaluation = await evaluator.EvaluateAsync(Definition("${helper.current}"), CancellationToken.None);
 
-        (await ReadAsync(id)).ValueJson.Should().Be("7");
+        evaluation.ValueJson.Should().Be("7");
     }
 
     [Fact]
-    public async Task Evaluation_uses_the_expression_keys_from_the_row_it_reads()
+    public async Task Evaluation_reads_the_keys_of_the_definition_it_is_given()
     {
         var resolver = new RecordingResolver();
-        var services = Services(resolver);
-        var id = await SeedAsync("${helper.current}");
+        var services = Services();
+        var id = Guid.NewGuid();
         var (graphs, _) = HelperTestGraphs.WithHelpers(
             (id, "derived", ["helper:older"]));
-        var evaluator = Evaluator(services.GetRequiredService<IServiceScopeFactory>(), graphs);
+        var evaluator = Evaluator(services.GetRequiredService<IServiceScopeFactory>(), graphs, resolver);
 
-        await evaluator.EvaluateAsync(id, CancellationToken.None);
+        await evaluator.EvaluateAsync(Definition("${helper.current}", id), CancellationToken.None);
 
         resolver.ReadKeys.Should().Contain("current").And.NotContain("older");
-        (await ReadAsync(id)).ValueJson.Should().Be("7");
-    }
-
-    [Fact]
-    public async Task A_helper_that_is_deleted_during_its_evaluation_stays_deleted()
-    {
-        var id = await SeedAsync("${helper.current}");
-        var services = Services(new RecordingResolver { Reading = () => DeleteAsync(id) });
-        var evaluator = Evaluator(services.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty());
-        var announced = 0;
-        _feed.Subscribe((_, _) =>
-        {
-            announced++;
-            return Task.CompletedTask;
-        });
-
-        await evaluator.EvaluateAsync(id, CancellationToken.None);
-
-        announced.Should().Be(0);
-        await using var db = Open();
-        (await db.Helpers.AnyAsync(helper => helper.Id == id)).Should().BeFalse();
     }
 
     [Fact]
@@ -80,20 +56,21 @@ public sealed class HelperEvaluatorRowTests
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var running = 0;
-        var services = Services(new RecordingResolver
+        var resolver = new RecordingResolver
         {
             Reading = () =>
             {
                 Interlocked.Increment(ref running);
                 return gate.Task;
             },
-        });
+        };
+        var services = Services();
         var evaluator = Evaluator(
-            services.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty(), new HelpersOptions { WorkerMaxParallel = 2 });
-        var ids = new List<Guid>();
-        for (var index = 0; index < 4; index++) ids.Add(await SeedAsync("${helper.current}"));
+            services.GetRequiredService<IServiceScopeFactory>(), HelperTestGraphs.Empty(), resolver,
+            new HelpersOptions { WorkerMaxParallel = 2 });
 
-        var evaluations = ids.Select(id => evaluator.EvaluateAsync(id, CancellationToken.None)).ToArray();
+        var evaluations = Enumerable.Range(0, 4)
+            .Select(_ => evaluator.EvaluateAsync(Definition("${helper.current}"), CancellationToken.None)).ToArray();
 
         await Spin.UntilAsync(() => Volatile.Read(ref running) == 2);
         evaluations.Should().OnlyContain(evaluation => !evaluation.IsCompleted);
@@ -114,7 +91,8 @@ public sealed class HelperEvaluatorRowTests
             await db.SaveChangesAsync();
         }
 
-        var id = await SeedAsync("""jsonPath(${deviceRaw.kitchen}, "$.v", "Number")""");
+        var id = Guid.NewGuid();
+        var helper = Definition("""jsonPath(${deviceRaw.kitchen}, "$.v", "Number")""", id);
         var services = Services();
         var scopes = services.GetRequiredService<IServiceScopeFactory>();
         var view = new FakeConfigView<DeviceState>(
@@ -125,9 +103,7 @@ public sealed class HelperEvaluatorRowTests
             view, requests, NullLogger<HelperGraphs>.Instance);
         var clock = new TestClock(Now);
         var evaluator = new HelperEvaluator(
-            scopes,
-            _feed,
-            clock,
+            new FakeHelperEvaluationResolvers(new RecordingResolver()),
             Options.Create(new HelpersOptions()),
             graphs,
             new HelperTypedTreeCache(),
@@ -135,56 +111,30 @@ public sealed class HelperEvaluatorRowTests
                 clock, HomeConfigs.Default, view, HelperContexts.IngestViews(scopes, clock), new FakeLiveDeviceStates(scopes)),
             NullLogger<HelperEvaluator>.Instance);
 
-        await evaluator.EvaluateAsync(id, CancellationToken.None);
+        var lagging = await evaluator.EvaluateAsync(helper, CancellationToken.None);
 
-        var lagging = await ReadAsync(id);
-        lagging.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.Ok, lagging.LastEvaluationDetail);
+        lagging.Status.Should().Be(HelperEvaluationStatus.Ok, lagging.Detail);
         lagging.ValueJson.Should().Be("1");
         requests.Requested.Should().BeEmpty();
 
         view.Publish(DeviceState.Load([new DeviceRow(deviceId, "pantry", "Sensor", null, [])]));
 
         requests.Requested.Should().Equal(id);
-        await evaluator.EvaluateAsync(id, CancellationToken.None);
-        (await ReadAsync(id)).LastEvaluationStatus.Should().Be(HelperEvaluationStatus.UnresolvedReference);
+        (await evaluator.EvaluateAsync(helper, CancellationToken.None)).Status.Should().Be(HelperEvaluationStatus.UnresolvedReference);
     }
 
-    private async Task DeleteAsync(Guid id)
-    {
-        await using var db = Open();
-        db.Helpers.Remove(await db.Helpers.SingleAsync(helper => helper.Id == id));
-        await db.SaveChangesAsync();
-    }
-
-    private ServiceProvider Services(IHelperResolver? resolver = null) => new ServiceCollection()
+    private ServiceProvider Services() => new ServiceCollection()
         .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
-        .AddSingleton<IHelperResolver>(resolver ?? new RecordingResolver())
         .BuildServiceProvider();
 
-    private async Task<Guid> SeedAsync(string body)
-    {
-        var id = Guid.NewGuid();
-        await using var db = Open();
-        var helper = new Helper(id, HelperType.ExpressionDerived, "derived", "derived", "null", "{}", null, Guid.NewGuid(), Now,
-            resultType: "Number");
-        helper.SetExpression(body, 0, Now);
-        db.Helpers.Add(helper);
-        await db.SaveChangesAsync();
-        return id;
-    }
+    private static HelperDefinition Definition(string body, Guid? id = null) =>
+        new(id ?? Guid.NewGuid(), "derived", null, HelperType.ExpressionDerived, "Number", body, 0);
 
     private ReeveDbContext Open() => new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(_databaseName).Options);
 
-    private async Task<Helper> ReadAsync(Guid id)
-    {
-        await using var db = Open();
-        return await db.Helpers.AsNoTracking().SingleAsync(helper => helper.Id == id);
-    }
-
-    private HelperEvaluator Evaluator(IServiceScopeFactory scopes, HelperGraphs graphs, HelpersOptions? options = null) => new(
-        scopes,
-        _feed,
-        new TestClock(Now),
+    private static HelperEvaluator Evaluator(
+        IServiceScopeFactory scopes, HelperGraphs graphs, IHelperResolver resolver, HelpersOptions? options = null) => new(
+        new FakeHelperEvaluationResolvers(resolver),
         Options.Create(options ?? new HelpersOptions()),
         graphs,
         new HelperTypedTreeCache(),
