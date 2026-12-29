@@ -99,6 +99,7 @@ public static partial class ServiceCollectionExtensions
             {
                 MaxPoolSize = replicaPoolMaxSize,
                 ConnectionIdleLifetime = 300,
+                NoResetOnClose = true,
                 Timeout = primary.Timeout,
             }.ConnectionString;
         }
