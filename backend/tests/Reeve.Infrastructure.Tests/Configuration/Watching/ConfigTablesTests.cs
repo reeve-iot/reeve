@@ -54,6 +54,8 @@ public sealed class ConfigTablesTests
         { "UPDATE automation.helpers SET \"ResultType\" = @result", [ConfigGroup.Helpers] },
         { "UPDATE automation.helpers SET \"ConfigJson\" = @config", [ConfigGroup.Helpers] },
         { "UPDATE core.alert_delivery_outbox AS o SET state = @state WHERE o.id = @id", [ConfigGroup.Deliveries] },
+        { "DELETE FROM core.user_notifications AS u WHERE u.created_at_utc < @at", [ConfigGroup.Deliveries] },
+        { "UPDATE core.alerts SET last_seen_at_utc = @at", [] },
         { "UPDATE integration.plugin_operations AS o SET finished_utc = @at WHERE o.id = @id", [ConfigGroup.Upkeep] },
         { "UPDATE integration.plugin_grants AS g SET update_restore_point_json = NULL WHERE g.\"Id\" = @id", [ConfigGroup.Upkeep] },
         { "UPDATE workloads.workload_update_intents AS i SET completed_at_utc = @at WHERE i.id = @id", [ConfigGroup.Upkeep] },
