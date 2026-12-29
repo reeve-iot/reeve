@@ -158,19 +158,33 @@ relying-party identifier, the same domain.
 
 ### Workload volumes survived, the database did not
 
-Restoring a backup of the database is the only way to have Reeve reconnect the volumes itself. The restored rows carry
-the workload instance identifiers that the volume names are built from, so each workload finds its own volume again.
+Restore a backup of the database if there is one. The restored rows carry the workload instance identifiers that the
+volume names are built from, so each workload finds its own volume again.
 
-Without a backup, a workload deployed from the empty database is a new instance and starts with a new, empty volume.
-Nothing in the UI binds an old volume to it:
+Without a backup, a workload deployed from the empty database is a new instance and starts with a new, empty volume. The
+Restore step of the install wizard offers only volumes the database knows. On Kubernetes, adoption makes the old ones
+known. Copy the data with the other providers, for a claim that adoption refuses, and for a Reeve application such as the
+Matter bridge, whose deployment offers no restore.
 
-- The Restore step of the install wizard offers only volumes recorded in the database when a workload was removed.
-  An empty database has none, and a restore that names any other volume is refused.
-- **Adopt existing workloads**, under Integrations → Workloads (Kubernetes only), sets the current installation
-  identifier on the old objects and leaves them with their old workload instance. No new instance uses them, and the
-  old volumes can no longer be told apart by their installation identifier. Do not adopt here.
+#### Adopt, then restore
 
-Copy the data into the new volume instead. The old volume stays as it is until you delete it.
+On Kubernetes, do this before you install the plugin again, because a volume can be restored only at an install. A plugin
+that is already installed has to be uninstalled first.
+
+1. Make sure that the old installation is gone. A running one deploys its workload again, on the volume you take over.
+2. Open Integrations → Workloads → **Adopt existing workloads**, choose the workload and check its image and its claims.
+   This needs `workloads.approve`.
+3. Adopt it. Reeve removes the old Deployment, DaemonSet, Jobs, Services and Secrets, keeps the claims and lists them
+   under Retained data.
+4. Install the same plugin and choose **Restore previous data** for each volume.
+
+Adoption is refused, with nothing changed, when a claim is being deleted or when its labels do not say which volume it
+holds, and when the Kubernetes provider did not create it. Reeve sets the label `reeve-iot.dev/volume` on a claim when it applies the workload, so a claim that an earlier
+release applied last has none. Copy the data of such a claim.
+
+#### Copy the data
+
+The old volume stays as it is until you delete it.
 
 On Kubernetes:
 

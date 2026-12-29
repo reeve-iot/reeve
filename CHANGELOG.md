@@ -13,6 +13,10 @@ Added:
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
   does not work.
+- **Workload volumes can be restored after the database was replaced.** On Kubernetes, adopting the workload of an earlier
+  installation keeps its volumes, and an install of the same plugin offers to restore them. It works for volumes this
+  release or a later one has applied; for others, [copy the
+  data](docs/operations/backup-and-restore.md#workload-volumes-survived-the-database-did-not).
 
 Changed:
 
@@ -29,6 +33,10 @@ Changed:
   database password and the signing key already were. The secret files of declared workload settings are still read again.
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
+- **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1170)).
+- **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
+  that could use it. A workload you deployed yourself keeps running, as before.
 
 Fixed:
 

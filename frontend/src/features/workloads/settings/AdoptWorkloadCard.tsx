@@ -19,9 +19,9 @@ export function AdoptWorkloadCard({ canApprove }: { canApprove: boolean }) {
           Adopt existing workloads
         </Typography>
         <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-          Take ownership of live cluster resources carrying a Reeve instance label that this installation does
-          not manage — a foreign (DR) installation&apos;s retained data, or an operator-deployed
-          (manual→managed) workload. Ownership evidence is verified before anything is adopted.
+          Take over cluster resources that carry a Reeve instance label but that this installation does not
+          manage: what another installation left behind, whose volumes a new install can then restore, or a workload
+          you deployed yourself. Ownership evidence is verified before anything changes.
         </Typography>
         <Box>
           <Button variant="outlined" onClick={() => setOpen(true)} data-testid="open-adopt-dialog">

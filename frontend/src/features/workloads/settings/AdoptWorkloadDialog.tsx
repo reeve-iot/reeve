@@ -24,13 +24,17 @@ import {
 } from '../../../contracts/workloadContracts'
 
 const CLASS_LABELS: Record<string, string> = {
-  ForeignInstallation: 'DR / foreign installation',
+  ForeignInstallation: 'Another installation',
   ManualManaged: 'Manual → managed',
 }
 
 function classLabel(value: number | string): string {
   const name = adoptionClassName(value)
   return CLASS_LABELS[name] ?? name
+}
+
+function isFromAnotherInstallation(candidate: AdoptionCandidate): boolean {
+  return adoptionClassName(candidate.class) === 'ForeignInstallation'
 }
 
 export function AdoptWorkloadDialog({
@@ -43,7 +47,7 @@ export function AdoptWorkloadDialog({
   canApprove: boolean
 }) {
   const queryClient = useQueryClient()
-  const [selectedLabel, setSelectedLabel] = useState<string | null>(null)
+  const [selected, setSelected] = useState<AdoptionCandidate | null>(null)
 
   const detectQuery = useQuery({
     queryKey: workloadQueryKeys.adoption,
@@ -52,13 +56,9 @@ export function AdoptWorkloadDialog({
   })
 
   const candidates = useMemo(() => detectQuery.data ?? [], [detectQuery.data])
-  const selected = useMemo(
-    () => candidates.find((c) => c.instanceLabel === selectedLabel) ?? null,
-    [candidates, selectedLabel],
-  )
 
   function handleClose() {
-    setSelectedLabel(null)
+    setSelected(null)
     onClose()
   }
 
@@ -67,10 +67,10 @@ export function AdoptWorkloadDialog({
       <DialogTitle>Adopt a workload</DialogTitle>
       <DialogContent dividers>
         <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-          Adoption takes ownership of live cluster resources that carry a Reeve instance label but are not
-          managed by this installation — a foreign (DR) installation&apos;s retained data, or an
-          operator-deployed (manual→managed) workload. Ownership evidence is verified before anything is
-          adopted — a matching name is never enough.
+          Adoption takes over cluster resources that carry a Reeve instance label but that this installation does
+          not manage: what another installation left behind, for example after the database was replaced, or a
+          workload you deployed yourself. Ownership evidence is verified before anything changes. A matching name
+          is never enough.
         </Typography>
 
         {detectQuery.isLoading && (
@@ -85,7 +85,7 @@ export function AdoptWorkloadDialog({
           </Alert>
         )}
 
-        {detectQuery.isSuccess && candidates.length === 0 && (
+        {detectQuery.isSuccess && candidates.length === 0 && !selected && (
           <Typography variant="body2" color="textSecondary" data-testid="adopt-no-candidates">
             No adoptable workloads were detected. (Detection needs a reachable Kubernetes provider — it is
             never offered blind.)
@@ -98,7 +98,7 @@ export function AdoptWorkloadDialog({
               Detected candidates
             </Typography>
             {candidates.map((c) => (
-              <CandidateRow key={c.instanceLabel} candidate={c} onChoose={() => setSelectedLabel(c.instanceLabel)} />
+              <CandidateRow key={c.instanceLabel} candidate={c} onChoose={() => setSelected(c)} />
             ))}
           </Stack>
         )}
@@ -107,11 +107,8 @@ export function AdoptWorkloadDialog({
           <AdoptEvidenceForm
             candidate={selected}
             canApprove={canApprove}
-            onBack={() => setSelectedLabel(null)}
-            onAdopted={() => {
-              void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.adoption })
-              void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
-            }}
+            onBack={() => setSelected(null)}
+            onSettled={() => void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })}
           />
         )}
       </DialogContent>
@@ -157,12 +154,12 @@ function AdoptEvidenceForm({
   candidate,
   canApprove,
   onBack,
-  onAdopted,
+  onSettled,
 }: {
   candidate: AdoptionCandidate
   canApprove: boolean
   onBack: () => void
-  onAdopted: () => void
+  onSettled: () => void
 }) {
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
   const defaults = useMemo(() => defaultEvidence(candidate), [candidate])
@@ -179,11 +176,10 @@ function AdoptEvidenceForm({
           .map((s) => s.trim())
           .filter(Boolean),
       }),
-    onSuccess: (result) => {
-      if (adoptionOutcomeName(result.outcome) === 'Adopted') onAdopted()
-    },
+    onSettled,
   })
 
+  const hasVolumes = candidate.resources.some((r) => r.isPersistentVolumeClaim)
   const evidenceFailures = extractEvidenceFailures(adoptMutation.error)
   const retryableMessage = extractRetryableMessage(adoptMutation.error)
   const adoptedResult =
@@ -213,6 +209,15 @@ function AdoptEvidenceForm({
           </Typography>
         ))}
       </Stack>
+
+      {isFromAnotherInstallation(candidate) && !adoptedResult && (
+        <Alert severity="warning" sx={{ mt: 2 }} data-testid="adopt-foreign-notice">
+          Adopt it only if that installation is gone: a running one deploys the workload again.{' '}
+          {hasVolumes
+            ? 'Adopting removes this workload from the cluster and keeps its volumes. To use the data, install the same plugin afterwards and choose Restore previous data for each volume. The data of a Reeve application, such as the Matter bridge, has to be copied.'
+            : 'Adopting removes this workload from the cluster. It has no volumes to keep.'}
+        </Alert>
+      )}
 
       <Divider sx={{ my: 2 }} />
 
@@ -269,8 +274,7 @@ function AdoptEvidenceForm({
 
       {adoptedResult && (
         <Alert severity="success" role="alert" sx={{ mt: 2 }} data-testid="adopt-success">
-          Adopted {(adoptedResult.adoptedObjectNames ?? []).length} object(s) and{' '}
-          {(adoptedResult.adoptedPvcNames ?? []).length} volume claim(s).
+          <AdoptedSummary result={adoptedResult} fromAnotherInstallation={isFromAnotherInstallation(candidate)} />
         </Alert>
       )}
 
@@ -280,7 +284,7 @@ function AdoptEvidenceForm({
         <Button
           variant="contained"
           color="warning"
-          disabled={!canApprove || !privilegedInstallOn || adoptMutation.isPending}
+          disabled={!canApprove || !privilegedInstallOn || adoptMutation.isPending || adoptedResult !== null}
           title={privilegedInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           onClick={() => adoptMutation.mutate()}
           data-testid="adopt-confirm"
@@ -294,6 +298,38 @@ function AdoptEvidenceForm({
         )}
       </Box>
     </Box>
+  )
+}
+
+function AdoptedSummary({
+  result,
+  fromAnotherInstallation,
+}: {
+  result: AdoptionResult
+  fromAnotherInstallation: boolean
+}) {
+  const claims = result.adoptedPvcNames ?? []
+  const removed = [...new Set(result.removedObjectNames ?? [])]
+
+  if (!fromAnotherInstallation) {
+    return (
+      <>
+        Adopted {(result.adoptedObjectNames ?? []).length} object(s) and {claims.length} volume claim(s).
+      </>
+    )
+  }
+
+  return (
+    <Stack spacing={0.5}>
+      <Typography variant="body2">Removed: {removed.join(', ') || 'nothing'}</Typography>
+      <Typography variant="body2">Kept volume claims: {claims.join(', ') || 'none'}</Typography>
+      {claims.length > 0 && (
+        <Typography variant="body2">
+          Install the same plugin and choose Restore previous data to use them. They are also listed under Retained
+          data.
+        </Typography>
+      )}
+    </Stack>
   )
 }
 

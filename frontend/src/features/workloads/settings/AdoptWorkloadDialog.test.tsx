@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -30,6 +30,10 @@ function candidatesResponse() {
       ],
     },
   ]
+}
+
+function foreignCandidate() {
+  return { ...candidatesResponse()[0], class: 'ForeignInstallation' }
 }
 
 function wrap(canApprove: boolean) {
@@ -72,6 +76,81 @@ describe('AdoptWorkloadDialog', () => {
     await user.click(screen.getByTestId('adopt-confirm'))
 
     expect(await screen.findByTestId('adopt-success')).toHaveTextContent(/adopted 1 object/i)
+  })
+
+  it('says that a workload of another installation is removed and how its volumes are restored', async () => {
+    let adopted = false
+    server.use(
+      http.get(DETECT_URL, () => HttpResponse.json(adopted ? [] : [foreignCandidate()])),
+      http.post(ADOPT_URL, () => {
+        adopted = true
+        return HttpResponse.json({
+          outcome: 'Adopted',
+          adoptedObjectNames: [],
+          adoptedPvcNames: ['reeve-wl-matter-data'],
+          removedObjectNames: ['reeve-wl-matter', 'reeve-wl-matter'],
+          failures: [],
+        })
+      }),
+    )
+    const user = setupUser()
+    wrap(true)
+
+    await user.click(await screen.findByTestId(`adopt-choose-${LABEL}`))
+    expect(screen.getByTestId('adopt-foreign-notice')).toHaveTextContent(/removes this workload .* keeps its volumes/i)
+
+    await user.click(screen.getByTestId('adopt-confirm'))
+
+    const success = await screen.findByTestId('adopt-success')
+    expect(success).toHaveTextContent('Removed: reeve-wl-matterKept volume claims: reeve-wl-matter-data')
+    expect(success).toHaveTextContent(/restore previous data/i)
+
+    await user.click(screen.getByRole('button', { name: /back to candidates/i }))
+    expect(await screen.findByTestId('adopt-no-candidates')).toBeInTheDocument()
+  })
+
+  it('promises no volumes when a workload of another installation has none', async () => {
+    const candidate = foreignCandidate()
+    server.use(
+      http.get(DETECT_URL, () =>
+        HttpResponse.json([
+          { ...candidate, resources: candidate.resources.filter((r) => !r.isPersistentVolumeClaim) },
+        ]),
+      ),
+    )
+    const user = setupUser()
+    wrap(true)
+
+    await user.click(await screen.findByTestId(`adopt-choose-${LABEL}`))
+
+    expect(screen.getByTestId('adopt-foreign-notice')).toHaveTextContent(/no volumes to keep/i)
+  })
+
+  it('detects again after an adoption that did not finish and keeps its message', async () => {
+    let adoptions = 0
+    let detectionsAfterAdoption = 0
+    server.use(
+      http.get(DETECT_URL, () => {
+        if (adoptions > 0) detectionsAfterAdoption += 1
+        return HttpResponse.json([foreignCandidate()])
+      }),
+      http.post(ADOPT_URL, () => {
+        adoptions += 1
+        return HttpResponse.json(
+          { title: 'Conflict', status: 409, detail: 'The adoption did not finish.' },
+          { status: 409 },
+        )
+      }),
+    )
+    const user = setupUser()
+    wrap(true)
+
+    await user.click(await screen.findByTestId(`adopt-choose-${LABEL}`))
+    await user.click(screen.getByTestId('adopt-confirm'))
+
+    expect(await screen.findByTestId('adopt-retryable-error')).toHaveTextContent('The adoption did not finish.')
+    await waitFor(() => expect(detectionsAfterAdoption).toBeGreaterThan(0))
+    expect(screen.getByTestId('adopt-confirm')).toBeEnabled()
   })
 
   it('surfaces EvidenceNotVerified failures inline on a 400 (a name match is not evidence)', async () => {
