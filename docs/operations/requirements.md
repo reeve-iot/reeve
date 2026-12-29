@@ -104,6 +104,32 @@ is what the limit counts, was between 434 and 552 MiB in the samples, about half
 measured stack set no limit. Devices and their traffic add to that, so leave some room above these figures. Disk use is
 dominated by telemetry history and its retention; see [History and retention](configuration.md#history-and-retention).
 
+### Device reports a replica takes
+
+A report is one state update of one device. The current state of a device is held in memory and stored within 250 ms, so
+a report does not wait for the database. One replica with the chart's limits of 1 CPU and 1 GiB, 100 devices and a local
+PostgreSQL took:
+
+| Load | Reports per second at most | Processor at 200 reports per second |
+|---|---|---|
+| Reports with a changed value | 7800 | 14% |
+| Reports that repeat the value | 15900 | 8% |
+| Camera detections | 9200 | 18% |
+| Changed values, one workflow run waiting on each device | 6200 | 39% |
+| Changed values, one expression helper on each device | 3100 | 49% |
+| Changed values, every other report starts the check of an automation's condition | not measured | 36% |
+| Changed values, two replicas, all devices held by the other one | 4500 | 24% on the replica that receives them, 23% on the other |
+
+An idle backend uses about 5% of the processor, which the shares include. The first two rows were measured after the
+backend had settled, the others in the minutes after its start, which cost up to 5 points more. At 200 reports per second
+the median time from a report to its push was 11 to 19 ms, and nothing was dropped. These are single short runs on a fast x64 machine with PostgreSQL
+on processors of its own, so expect less on a small board.
+
+What costs most on a device that reports often is a workflow run that waits on it. Each report wakes every run that
+waits on the reported property, also when the value is the same, and each wake is three statements and about 1 ms of the
+database's processor time. Fifty runs waiting on a device that reports once a second are 150 statements per second. An
+expression helper adds up to three statements for each report of a device it reads; a longer debounce on the helper lowers that.
+
 ### Less memory for the backend
 
 Two settings of the .NET runtime lower what the backend holds. Reeve leaves both at the defaults
