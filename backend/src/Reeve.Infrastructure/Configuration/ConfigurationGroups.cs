@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Alerts.Reconciling;
 using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Automations.Reconciling;
@@ -12,6 +13,7 @@ using Reeve.Infrastructure.Plugins.Live;
 using Reeve.Infrastructure.Repositories.Reconciling;
 using Reeve.Infrastructure.Security.Reconciling;
 using Reeve.Infrastructure.Utility.Reconciling;
+using Reeve.Infrastructure.Workloads.Deployments;
 using Reeve.Infrastructure.Workloads.HostSettings;
 
 namespace Reeve.Infrastructure.Configuration;
@@ -32,5 +34,7 @@ public static class ConfigurationGroups
         .AddSignInConfigGroup()
         .AddObjectStorageConfigGroup()
         .AddMediaPlaneConfigGroup()
-        .AddWorkloadsConfigGroup();
+        .AddWorkloadsConfigGroup()
+        .AddAlertsConfigGroup()
+        .AddDeploymentsConfigGroup();
 }

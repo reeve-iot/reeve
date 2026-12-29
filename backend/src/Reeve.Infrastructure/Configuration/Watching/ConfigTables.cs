@@ -5,11 +5,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Reeve.Application.Generations;
+using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
+using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
+using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Infrastructure.Configuration.Watching;
 
@@ -79,6 +82,20 @@ internal sealed partial class ConfigTables
         Of<IntegrationSetting>(ConfigGroup.MediaPlane, e => e.ValueJson),
         Of<WorkloadSettingsRow>(ConfigGroup.Workloads, e => e.Document),
         Of<RuntimeSettingsEntity>(ConfigGroup.Workloads, e => e.Value),
+
+        Of<AlertRow>(ConfigGroup.Alerts, e => e.State, e => e.Active, e => e.MetadataJson),
+        Of<AlertSuppressionRow>(ConfigGroup.Alerts, e => e.Mode, e => e.UntilUtc),
+        Of<PluginInstance>(ConfigGroup.Alerts),
+
+        Of<WorkloadApplication>(ConfigGroup.Deployments, e => e.TypeId, e => e.IsEnabled, e => e.CreatedAtUtc),
+        Of<PluginPool>(ConfigGroup.Deployments, e => e.ApplicationId, e => e.RequiredProcesses, e => e.Replicas),
+        Of<WorkloadInstance>(
+            ConfigGroup.Deployments, e => e.GroupInstanceId, e => e.GroupId, e => e.WorkloadId, e => e.State, e => e.StateMessage,
+            e => e.Provider, e => e.LastTransitionAtUtc),
+        Of<WorkloadGroup>(ConfigGroup.Deployments, e => e.GroupId, e => e.SourceKey, e => e.InstalledVersion),
+        Of<RetainedVolume>(
+            ConfigGroup.Deployments, e => e.ClaimedByWorkloadInstanceId, e => e.ReattachedAtUtc, e => e.PurgedAtUtc,
+            e => e.ResourceName, e => e.VolumeId),
     ];
 
     private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);

@@ -36,7 +36,11 @@ internal static class AlertMapping
         row.FixHint = record.Payload.FixHint;
         row.RepairFlowId = record.Payload.RepairFlowId;
         row.DocsUrl = record.Payload.DocsUrl;
-        row.MetadataJson = record.Payload.MetadataJson;
+        if (!SameDocument(row.MetadataJson, record.Payload.MetadataJson))
+        {
+            row.MetadataJson = record.Payload.MetadataJson;
+        }
+
         row.Active = record.Active;
         row.State = record.State;
         row.Occurrence = record.Occurrence;
@@ -50,6 +54,18 @@ internal static class AlertMapping
         row.AcknowledgedSeverity = record.AcknowledgedSeverity;
         row.AcknowledgedBy = record.AcknowledgedBy;
         row.AcknowledgedAtUtc = record.AcknowledgedAtUtc;
+    }
+
+    private static bool SameDocument(string? stored, string? next)
+    {
+        if (stored is null || next is null || string.Equals(stored, next, StringComparison.Ordinal))
+        {
+            return string.Equals(stored, next, StringComparison.Ordinal);
+        }
+
+        using var before = JsonDocument.Parse(stored);
+        using var after = JsonDocument.Parse(next);
+        return JsonElement.DeepEquals(before.RootElement, after.RootElement);
     }
 
     public static void CopyFrom(this AlertSuppressionRow row, AlertSuppression record)
