@@ -835,7 +835,7 @@ Before it migrates, a replica looks for other replicas that are alive: active me
 
 A replica that was killed counts as alive until its last heartbeat is 110 seconds old. An upgrade right after a crash therefore waits up to two minutes before it migrates and needs no hand. When only the tables of the cluster store change, the new replica does not wait but refuses at once, and the container runtime starts it again until the time is over.
 
-Start no upgrade in the first two minutes after an outage of the database. A running replica may write its first heartbeat only up to 96 seconds after the database is back. If the outage was a long one, its last heartbeat is by then older than 110 seconds, so a new replica takes it for stopped and migrates beside it.
+Start no upgrade in the first two minutes after an outage of the database. A running replica may write its first heartbeat only up to 96 seconds after the database is back. After an outage of more than about 45 seconds its last heartbeat can by then be older than 110 seconds, so a new replica takes it for stopped and migrates beside it.
 
 A refused replica serves nobody and has changed nothing. It is not on the Cluster tab, and no alert reports it: the reason is the last line of its log.
 

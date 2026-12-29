@@ -691,9 +691,10 @@ After restoring the application database, empty the cluster store: drop the sche
 it at its start, and restart every pool. With the default layout and a restore by the restore script there is nothing to
 drop: the dump leaves the schema out and the restore creates the database anew ([backup and
 restore](backup-and-restore.md#restoring)). The pools need the restart because the list of running replicas is gone with
-the schema: a pool replica that runs on is not listed again, only one that joins anew is. Nothing in the cluster store
-needs a backup: the lists of running replicas, the supervisors' states and the instances' drain states are rebuilt or
-lost at the cost of one drain.
+the schema: a pool replica that runs on is not listed again, only one that joins anew is. It cannot sign off either, so
+it may stop only after 25 seconds, with a message that it did not finish its teardown; the next one starts normally. Nothing in
+the cluster store needs a backup: the lists of running replicas, the supervisors' states and the instances' drain states
+are rebuilt or lost at the cost of one drain.
 
 ## Reverse proxies
 

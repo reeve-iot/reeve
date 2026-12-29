@@ -3367,9 +3367,10 @@ number, a grain id that is not one) answers 400.
 
 `initialize` runs Orleans' own initialisation for the pool's table every time, which is idempotent and creates the
 version row again when it is missing. `i-am-alive` carries the silo address and its time only, the two fields Orleans
-fills in the entry it hands the table for it. The backend stores the time at which the call arrived, not the one it carries,
-so no call can keep a dead silo fresh beyond the moment it was made. There is no route that deletes a cluster: only the
-backend, when it deletes a pool, removes the rows of its cluster.
+fills in the entry it hands the table for it. The backend stores the time at which the call arrived, not the one it
+carries, so this call cannot keep a dead silo fresh beyond the moment it was made. The silos compare that time with
+their own clock, so a pool's host and the backend's have to agree on the time within 45 s. There is no route that
+deletes a cluster: only the backend, when it deletes a pool, removes the rows of its cluster.
 
 **The scope is the token's and nothing else.** The pool id comes from the token. No request carries a cluster id, a
 service id or a pool id, and a field a request adds is ignored. `PoolClusterStores` builds one membership table and one

@@ -156,8 +156,8 @@ membership. Four rounds leave room for the return from such an outage: a write t
 ends after 32 s, with the default command timeout, and clears the pool of them, and Orleans waits up to 64 s before the
 next attempt. A `Command Timeout` above 50 s in the connection string uses that room up, and a healthy replica can then
 be declared dead after such an outage. A replica that starts counts a silo as alive for 110 s after its last sign of
-life (`SiloHeartbeatWatch.MayStillWrite`), which covers this pause after a short outage. After a longer one the last
-sign of life can be older, so [an upgrade waits two minutes after an
+life (`SiloHeartbeatWatch.MayStillWrite`), which covers this pause after an outage of less than about 45 s. After a
+longer one the last sign of life can be older, so [an upgrade waits two minutes after an
 outage](../operations/upgrading.md#how-start-up-enforces-it).
 
 The watch opens connections of its own, outside the pool that the Orleans stores share, so that an exhausted pool does not
@@ -1169,11 +1169,11 @@ A migration id starts with its timestamp, and only an applied id that sorts afte
 unknown id is ignored, because a squashed chain leaves its ids in the history.
 
 `LiveBackends` reads the other backends from the membership table of the backend cluster: every row that is not dead,
-does not carry this replica's id and has a heartbeat younger than 110 seconds on the database clock, the time a healthy
-silo [may need to write again](#a-silo-cut-off-from-the-database). On a database that a release before 1.6.0 still uses,
-a replica that holds a valid lease in `reeve_cluster.member` counts too. The two minutes of the start check are 10
-seconds more, so they outlive the row of a predecessor that crashed, and a restart never needs a hand. The host that
-wrote the heartbeat and the database have to agree on the time, as they do for Orleans itself.
+does not carry this replica's id and has a heartbeat younger than 110 seconds on the database clock, which leaves a silo
+room to [write again after a short outage](#a-silo-cut-off-from-the-database). On a database that a release before 1.6.0
+still uses, a replica that holds a valid lease in `reeve_cluster.member` counts too. The two minutes of the start check
+are 10 seconds more, so they outlive the row of a predecessor that crashed, and a restart never needs a hand. The host
+that wrote the heartbeat and the database have to agree on the time, as they do for Orleans itself.
 
 The start check asks nothing when there is nothing to migrate, so a database that is up to date never keeps a replica from
 starting. It does not compare builds, because replicas of two builds over one schema may serve side by side

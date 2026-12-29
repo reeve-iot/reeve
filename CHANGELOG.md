@@ -57,6 +57,7 @@ Changed:
   pools notice each other.
   The periodic checks work from what a replica holds in memory, work starts when there is some, and a connection is no
   longer cleared each time it is used again. What you may notice:
+  - An upgrade with a migration right after a replica crashed waits up to two minutes instead of about 30 seconds.
   - A change made directly in the database, past Reeve, is seen with the next change made through Reeve or after a
     restart.
   - The alerts about devices, missing references and sun triggers, and the stop of automations that use a removed device,
