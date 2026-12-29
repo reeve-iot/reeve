@@ -119,7 +119,7 @@ part. A host that fails to start after its silo joined takes the silo out of the
 
 Work that has to follow the last grain call implements `IAfterSiloStop` in the main container. `BackendSiloHost` calls it
 once the silo has stopped, inside the same 30 s. A call that fails or runs out of time is logged and does not fail the
-stop. [The device grain](#the-device-grain) stores its last states there.
+stop. The writer of [the device grain](#the-device-grain) stores there what is still left.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
 times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
@@ -519,6 +519,9 @@ source's lock for half a minute. A reset that takes longer still finishes on the
   detach removes only the wait it names. `Attach` answers with the held state. [The run grain](#the-workflow-run-grain)
   calls both, described below.
 - **`Reset`** has the replica's writer store everything it holds and deactivates the grain, also when that write fails.
+- **The end of an activation**, by a reset or by the stop of its replica, waits until the writer has stored everything it
+  holds, so the next activation on another replica reads the last state. When that write fails, a warning names the device,
+  and the next activation answers the stored state until the device reports again.
 
 #### Waiting runs
 

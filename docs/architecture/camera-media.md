@@ -100,7 +100,7 @@ a deadline, a stream does not.
 The live snapshot is refused while the camera's privacy shutter is closed or livestream privacy is on, with
 409 and an `errorCode` of `PrivacyShutterClosed` or `LivestreamPrivacyOn`, and without asking the workload.
 409 rather than 403, because the caller may view the camera and the refusal is temporary; it is decided before
-the plugin is asked, so a withheld still is never fetched. The rule (`CameraStillPrivacy`) reads the stored
+the plugin is asked, so a withheld still is never fetched. The rule (`CameraStillPrivacy`) reads the held
 canonical state `ICameraMediaAccess` already loads, so the Matter bridge's snapshot refuses on the same terms.
 Hiding the still in one client is not enough, since any other client or a direct request would still get it.
 A camera that declares neither capability is served.
@@ -380,8 +380,8 @@ the owner through its event sink, any other plugin through the event contributio
 For a camera whose own plugin reports `camera.motion` as state, the host's ingest sends the same heartbeats while
 that source's accepted state says true, with one repeater per source. A repeat reads the camera from the device's
 cached ingest view and looks the source up in the database only when that view no longer lists it, so a source moved
-to another device repeats onto that device and a deleted device ends the repeater. Each repeat also reads the stored
-state, so it ends when another replica stored that the motion is over or that the source is offline. One motion gate takes every
+to another device repeats onto that device and a deleted device ends the repeater. Each repeat also asks the device grain
+for the held state, so it ends when a report on another replica said that the motion is over or that the source is offline. One motion gate takes every
 heartbeat to the camera's motion grain, which ends the motion stretch 6 seconds after the last heartbeat from any
 source (two lost repeats). A counted stretch is announced by two host-published device events,
 `camera.motionStarted` and `camera.motionStopped`, carrying the stretch id, so the feed, the "Camera — motion"

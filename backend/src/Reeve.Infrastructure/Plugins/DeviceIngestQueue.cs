@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Channels;
@@ -69,9 +70,17 @@ internal sealed class DeviceIngestQueue
 
     internal int ParkedLoopCount => Volatile.Read(ref _parkedLoops);
 
-    internal int PendingCount =>
-        Volatile.Read(ref _pendingStateUpdates) + Volatile.Read(ref _pendingFeedPublishes)
-        + _latestDroppedStates.Count + _latestDroppedFeedPublishes.Count;
+    internal int PendingCount
+    {
+        get
+        {
+            lock (_stateQueueGate)
+            {
+                return Volatile.Read(ref _pendingStateUpdates) + Volatile.Read(ref _pendingFeedPublishes)
+                    + _latestDroppedStates.Count + _latestDroppedFeedPublishes.Count;
+            }
+        }
+    }
 
     internal long QueuedStateBytes => Interlocked.Read(ref _queuedStateBytes);
     internal int UnreadStateUpdateCount => _stateUpdateChannel.Reader.Count;
@@ -317,12 +326,23 @@ internal sealed class DeviceIngestQueue
                 _latestDroppedStates.TryRemove(pair.Key, out _);
                 continue;
             }
-            if (_latestDroppedStates.TryRemove(pair.Key, out var recovered))
+            if (TakeFromSlot(_latestDroppedStates, pair.Key, ref _pendingStateUpdates, out var recovered))
             {
-                Interlocked.Increment(ref _pendingStateUpdates);
                 _latestStateSequences.TryRemove(new KeyValuePair<string, long>(recovered.Update.DeviceSourceId, recovered.Sequence));
                 updates.Add(recovered with { StateOnly = true });
             }
+        }
+    }
+
+    private bool TakeFromSlot<TKey, TItem>(
+        ConcurrentDictionary<TKey, TItem> slots, TKey key, ref int pending, [MaybeNullWhen(false)] out TItem item)
+        where TKey : notnull
+    {
+        lock (_stateQueueGate)
+        {
+            if (!slots.TryRemove(key, out item)) return false;
+            Interlocked.Increment(ref pending);
+            return true;
         }
     }
 
@@ -485,9 +505,8 @@ internal sealed class DeviceIngestQueue
         if (_latestDroppedFeedPublishes.IsEmpty) return;
         foreach (var pair in _latestDroppedFeedPublishes.OrderBy(p => p.Value.Sequence).ToArray())
         {
-            if (!_latestDroppedFeedPublishes.TryRemove(pair.Key, out var publish)) continue;
+            if (!TakeFromSlot(_latestDroppedFeedPublishes, pair.Key, ref _pendingFeedPublishes, out var publish)) continue;
             _latestFeedSequences.TryRemove(new KeyValuePair<FeedKey, long>(publish.Key, publish.Sequence));
-            Interlocked.Increment(ref _pendingFeedPublishes);
             try
             {
                 var action = publish.Action;

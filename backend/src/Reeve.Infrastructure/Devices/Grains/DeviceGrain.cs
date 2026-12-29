@@ -36,6 +36,9 @@ internal sealed partial class DeviceGrain(
         }
     }
 
+    public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
+        StoreHeldAsync(cancellationToken);
+
     public async Task<DeviceReportAnswer[]> ReportAsync(DeviceReport[] reports)
     {
         if (reports.Any(report => !sources.ContainsKey(report.SourceId)))
@@ -97,16 +100,25 @@ internal sealed partial class DeviceGrain(
 
     public async Task ResetAsync()
     {
+        await StoreHeldAsync(CancellationToken.None);
+        DeactivateOnIdle();
+    }
+
+    private async Task StoreHeldAsync(CancellationToken cancellationToken)
+    {
         try
         {
-            await writer.FlushAsync(CancellationToken.None);
+            await writer.FlushAsync(cancellationToken);
         }
         catch (Exception exception)
         {
-            LogResetWithoutStore(logger, exception, this.GetPrimaryKey());
+            var deviceId = this.GetPrimaryKey();
+            var unwritten = writer.Unwritten();
+            if (sources.Keys.Any(sourceId => unwritten.TryGet(sourceId, deviceId, out _)))
+            {
+                LogEndsWithoutStore(logger, exception, deviceId);
+            }
         }
-
-        DeactivateOnIdle();
     }
 
     private DeviceReportAnswer Take(DeviceReport report, Source source)
@@ -175,8 +187,8 @@ internal sealed partial class DeviceGrain(
 
     private static string? TextOf(JsonDocument? document) => document?.RootElement.GetRawText();
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The states of device {DeviceId} could not be stored before its reset; it starts again from the stored ones.")]
-    private static partial void LogResetWithoutStore(ILogger logger, Exception exception, Guid deviceId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The states of device {DeviceId} could not be stored before its grain ended; the next one starts from the stored ones.")]
+    private static partial void LogEndsWithoutStore(ILogger logger, Exception exception, Guid deviceId);
 
     private sealed record Source(long Version, HeldSourceState? State);
 }

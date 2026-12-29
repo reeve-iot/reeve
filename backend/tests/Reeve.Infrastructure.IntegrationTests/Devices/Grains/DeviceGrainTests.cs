@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Tests.Plugins;
@@ -230,6 +231,31 @@ public sealed class DeviceGrainTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_next_activation_on_another_replica_answers_the_last_report_taken_on_a_stopped_one()
+    {
+        ClusterSilo survivor = null!;
+        DeviceReading? reading = null;
+        var stopping = await cluster.AddSiloAsync(new SiloSetup
+        {
+            Clock = time,
+            Services = services =>
+            {
+                services.AddSingleton<IAfterSiloStop>(new AfterTheSilo(
+                    async () => reading = await survivor.Grains.GetGrain<IDeviceGrain>(device).ReadAsync([])));
+                DeviceRows.AddDeviceServices(services, DeviceRows.Pooled(ConnectionString), writes);
+            },
+        });
+        survivor = cluster.Silos[0];
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, [null]))[0];
+        await stopping.Grains.GetGrain<IDeviceGrain>(device).ReportAsync([Report(source, 20)]);
+
+        await cluster.StopAsync(stopping);
+
+        var held = reading!.Sources.Should().ContainSingle().Which;
+        DeviceRows.TemperatureOf(held.TypedStateJson!).Should().Be(20);
+    }
+
+    [Fact]
     public async Task After_a_crash_the_versions_are_higher_than_any_a_pool_accepted_before_it()
     {
         var survivor = await cluster.AddSiloAsync();
@@ -320,5 +346,10 @@ public sealed class DeviceGrainTests : IAsyncLifetime
     {
         time.Advance(after);
         await cluster.Silos[0].Main.GetRequiredService<DeviceStateWriter>().Writing.WaitAsync(Generous);
+    }
+
+    private sealed class AfterTheSilo(Func<Task> work) : IAfterSiloStop
+    {
+        public Task AfterSiloStopAsync(CancellationToken cancellationToken) => work();
     }
 }
