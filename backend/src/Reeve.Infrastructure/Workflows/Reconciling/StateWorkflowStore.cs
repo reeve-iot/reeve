@@ -13,8 +13,9 @@ internal sealed class StateWorkflowStore(
 {
     public async Task<Workflow?> LoadAsync(Guid workflowId, CancellationToken cancellationToken)
     {
-        var row = workflows.Current.Find(workflowId)
-            ?? await WorkflowDefinitionStateLoader.Rows(workflowDb.Workflows.Where(stored => stored.Id == workflowId))
+        var row = workflows.Current.Find(workflowId) is { CurrentVersionId: not null } held
+            ? held
+            : await WorkflowDefinitionStateLoader.Rows(workflowDb.Workflows.Where(stored => stored.Id == workflowId))
                 .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (row is null) return null;
         var current = row.CurrentVersionId is { } versionId

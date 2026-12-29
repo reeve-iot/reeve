@@ -51,6 +51,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\DatabaseStatements.cs" Link="Shared\DatabaseStatements.cs" />
+    <Compile Include="..\Shared\RoundTripCounter.cs" Link="Shared\RoundTripCounter.cs" />
     <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />
     <Compile Include="..\Shared\TestPluginRegistry.cs" Link="Shared\TestPluginRegistry.cs" />
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />

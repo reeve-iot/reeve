@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -8,16 +6,19 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using NpgsqlTypes;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workflows.Reconciling;
 using Reeve.Infrastructure.Workflows.Starts;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests.Automations;
 
@@ -39,7 +40,7 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
     {
         var workflowId = await CreateAsync("Warm", SeededWorkflow.OneBlock);
         await RunAsync(workflowId, expected: 1);
-        using var statements = new Statements(factory.PostgresConnectionString);
+        using var statements = new DatabaseStatements(new NpgsqlConnectionStringBuilder(factory.PostgresConnectionString).Database!);
 
         await RunAsync(workflowId, expected: 2);
 
@@ -54,7 +55,7 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
         factory.Services.GetRequiredService<WorkflowBlockRegistry>().Find(WorkflowScriptingSwitch.ScriptBlockTypeId)
             .Should().BeNull("a start walks the called workflows while no script block is registered");
         await RunAsync(workflowId, expected: 1);
-        using var statements = new Statements(factory.PostgresConnectionString);
+        using var statements = new DatabaseStatements(new NpgsqlConnectionStringBuilder(factory.PostgresConnectionString).Database!);
 
         await RunAsync(workflowId, expected: 2);
 
@@ -114,6 +115,35 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
     }
 
     [Fact]
+    public async Task A_workflow_held_without_a_version_is_read_again_from_the_database()
+    {
+        var workflowId = await CreateAsync("Halfway", SeededWorkflow.OneBlock);
+        var view = factory.Services.GetRequiredService<IConfigView<WorkflowDefinitionState>>();
+        var versionId = view.Current.Find(workflowId)!.CurrentVersionId!.Value;
+        await using var connection = new NpgsqlConnection(factory.PostgresConnectionString);
+        await connection.OpenAsync();
+        await SetCurrentVersionUnannouncedAsync(connection, workflowId, null);
+        await factory.Services.GetServices<IConfigSnapshot>()
+            .Single(snapshot => snapshot.Group == ConfigGroup.Workflows).ReloadAsync(CancellationToken.None);
+        await SetCurrentVersionUnannouncedAsync(connection, workflowId, versionId);
+        view.Current.Find(workflowId)!.CurrentVersionId.Should().BeNull();
+        await using var scope = factory.Services.CreateAsyncScope();
+
+        var loaded = await scope.ServiceProvider.GetRequiredService<IWorkflowStore>().LoadAsync(workflowId, CancellationToken.None);
+
+        loaded!.CurrentVersion!.Id.Should().Be(versionId);
+    }
+
+    private static async Task SetCurrentVersionUnannouncedAsync(NpgsqlConnection connection, Guid workflowId, Guid? versionId)
+    {
+        await using var update = new NpgsqlCommand(
+            "UPDATE automation.workflows SET current_version_id = @version WHERE id = @id", connection);
+        update.Parameters.AddWithValue("id", workflowId);
+        update.Parameters.AddWithValue("version", NpgsqlDbType.Uuid, (object?)versionId ?? DBNull.Value);
+        await update.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
     public async Task A_draft_is_read_each_time_and_a_published_version_once()
     {
         var workflowId = await CreateAsync("Kept", SeededWorkflow.OneBlock);
@@ -126,7 +156,7 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
 
         (await LoadVersionAsync(draftId))!.DefinitionJson.Should().Contain("5 + 5");
         await LoadVersionAsync(publishedId);
-        using var statements = new Statements(factory.PostgresConnectionString);
+        using var statements = new DatabaseStatements(new NpgsqlConnectionStringBuilder(factory.PostgresConnectionString).Database!);
         (await LoadVersionAsync(publishedId))!.IsPublished.Should().BeTrue();
         statements.Taken().Should().NotContain(sql => ReadsADefinition(sql));
     }
@@ -135,7 +165,7 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
     public async Task Saving_a_draft_reloads_no_workflow_and_publishing_it_reloads_them_once()
     {
         var workflowId = await CreateAsync("Reloads", SeededWorkflow.OneBlock);
-        using var statements = new Statements(factory.PostgresConnectionString);
+        using var statements = new DatabaseStatements(new NpgsqlConnectionStringBuilder(factory.PostgresConnectionString).Database!);
 
         await SaveDraftAsync(workflowId, "expr:6 + 6");
         statements.Taken().Count(sql => GroupLoad().IsMatch(sql)).Should().Be(0);
@@ -224,42 +254,4 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
 
     private async Task<Guid> VersionOfAsync(Guid executionId) =>
         (await MachineRunProbe.HistoryAsync(factory.Services, executionId)).WorkflowVersionId;
-
-    private sealed class Statements : IDisposable
-    {
-        private readonly ConcurrentQueue<string> texts = new();
-        private readonly ActivityListener listener;
-
-        public Statements(string connectionString)
-        {
-            var database = new NpgsqlConnectionStringBuilder(connectionString).Database;
-            listener = new ActivityListener
-            {
-                ShouldListenTo = source => source.Name == "Npgsql",
-                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-                ActivityStopped = activity =>
-                {
-                    if (activity.TagObjects.Any(tag => Equals(tag.Value, database))
-                        && activity.TagObjects.FirstOrDefault(tag => tag.Key is "db.query.text" or "db.statement").Value is string text)
-                    {
-                        texts.Enqueue(text);
-                    }
-                },
-            };
-            ActivitySource.AddActivityListener(listener);
-        }
-
-        public IReadOnlyList<string> Taken()
-        {
-            var taken = new List<string>();
-            while (texts.TryDequeue(out var text))
-            {
-                taken.Add(text);
-            }
-
-            return taken;
-        }
-
-        public void Dispose() => listener.Dispose();
-    }
 }
