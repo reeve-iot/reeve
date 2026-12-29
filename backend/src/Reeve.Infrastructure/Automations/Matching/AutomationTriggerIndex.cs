@@ -37,7 +37,7 @@ internal sealed partial class AutomationTriggerIndex
     {
         var entries = new Entries();
         foreach (var row in rows.Where(row =>
-            BuiltInTriggerTypes.IsDeviceBound(row.TriggerTypeId) || IsType(row.TriggerTypeId, BuiltInTriggerTypes.Webhook)))
+            BuiltInTriggerTypes.IsDeviceBound(row.TriggerTypeId) || row.TriggerTypeId == BuiltInTriggerTypes.Webhook))
         {
             try
             {
@@ -91,7 +91,7 @@ internal sealed partial class AutomationTriggerIndex
                 return;
             }
 
-            if (IsType(row.TriggerTypeId, BuiltInTriggerTypes.Webhook))
+            if (row.TriggerTypeId == BuiltInTriggerTypes.Webhook)
             {
                 AddWebhook(row, config);
                 return;

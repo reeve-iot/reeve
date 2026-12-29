@@ -42,10 +42,11 @@ internal static class FiresForTests
         IAutomationRunStarts runStarts,
         IWorkflowRunWaker? waker = null,
         IHostApplicationLifetime? lifetime = null,
-        IConfigView<AutomationState>? automations = null) =>
+        IConfigView<AutomationState>? automations = null,
+        IWorkflowOwnerDeviceView? ownerDeviceView = null) =>
         new(
             new TriggerMarks(scopes, TimeProvider.System),
-            TestMatchGate.Over(scopes, automations: automations),
+            TestMatchGate.Over(scopes, ownerDeviceView, automations),
             waker ?? new NothingWaiting(),
             runStarts,
             Notes(scopes),

@@ -389,6 +389,21 @@ public sealed class WebhookTriggerTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task A_trigger_whose_type_is_not_spelled_as_the_id_claim_checks_it_answers_no_call(bool projected)
+    {
+        var webhook = await SeedAsync("door");
+        (await _dbContext.AutomationTriggers.SingleAsync(row => row.Id == webhook.TriggerId)).Update("webhook", webhook.ConfigurationJson);
+        await _dbContext.SaveChangesAsync();
+        if (projected) await ProjectAsync();
+
+        (await _sut.TriggerWebhookAsync("door", null, null, null, null)).Should().BeNull();
+
+        _fires.Fired.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Of_two_triggers_with_one_webhook_id_the_lower_trigger_id_answers(bool projected)
     {
         var first = await SeedAsync("door");

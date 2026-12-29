@@ -133,7 +133,7 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
             replicas.Add(await AutomationReplica.StartAsync(machine));
         }
 
-        return trigger;
+        return await machine.Database.AutomationTriggers.AsNoTracking().SingleAsync(row => row.Id == trigger.Id);
     }
 
     private static Task ReportMotionAsync(AutomationReplica replica, string previous, string current) =>

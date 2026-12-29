@@ -388,7 +388,7 @@ Every fire takes these steps in this order:
 | Minimum interval | A camera trigger with a minimum interval ends here while the interval runs. |
 | Device access | The fire ends here if the owner of the workflow may not view the firing device. |
 | Payload | Keys that break the limits above are dropped. |
-| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. A disabled, deleted or edited trigger wakes nothing. A wake that fails is logged and does not stop the start. |
+| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. A trigger wakes nothing once the replica has loaded that it was disabled, deleted or edited. A wake that fails is logged and does not stop the start. |
 | Match gate | The run is skipped when the automation or the trigger has been disabled, deleted or edited since the fire, or when a named device was removed and the automation is stopped (see [Removed device stop](#removed-device-stop)); a failed check for removed devices lets the run start. An `All` automation checks its other triggers now. |
 | Start | The run starts with the fire, the automation's inputs and its debug flag. The concurrency mode decides what happens if a run is already going (see [Concurrency](#concurrency)). The step ends when the start is accepted, queued or refused, and never waits for the end of the run. |
 
