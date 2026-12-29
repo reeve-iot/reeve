@@ -1,15 +1,16 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
-using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
 internal sealed partial class WorkflowAdmissionRecorder(
     IServiceScopeFactory scopes,
+    IConfigView<WorkflowDefinitionState> workflows,
     IWorkflowMetrics metrics,
     ILogger<WorkflowAdmissionRecorder> logger)
 {
@@ -50,12 +51,12 @@ internal sealed partial class WorkflowAdmissionRecorder(
 
     private async Task RecordWithSettingsAsync(Guid workflowId, IReadOnlyList<MachineWorkflowAudit> audits)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        if (await SettingsAsync(scope.ServiceProvider, workflowId) is not { } settings)
+        if (SettingsOf(workflowId) is not { } settings)
         {
             return;
         }
 
+        await using var scope = scopes.CreateAsyncScope();
         foreach (var audit in audits)
         {
             switch (audit)
@@ -99,7 +100,7 @@ internal sealed partial class WorkflowAdmissionRecorder(
     }
 
     private async Task RecordGrantedAsync(
-        IServiceProvider services, Guid workflowId, Settings settings, MachineWorkflowAudit.Granted granted)
+        IServiceProvider services, Guid workflowId, WorkflowRow settings, MachineWorkflowAudit.Granted granted)
     {
         switch (granted.From)
         {
@@ -121,31 +122,25 @@ internal sealed partial class WorkflowAdmissionRecorder(
         }
     }
 
-    private async Task<Settings?> SettingsAsync(IServiceProvider services, Guid workflowId)
+    private WorkflowRow? SettingsOf(Guid workflowId)
     {
-        try
+        if (workflows.TryGet() is not { } state)
         {
-            var settings = await services.GetRequiredService<WorkflowDbContext>().Workflows.AsNoTracking()
-                .Where(workflow => workflow.Id == workflowId)
-                .Select(workflow => new Settings(
-                    workflow.Mode, workflow.MaxConcurrentRuns, workflow.MaxQueuedRuns, workflow.OverflowBehavior))
-                .SingleOrDefaultAsync();
-            if (settings is null)
-            {
-                LogSettingsMissing(logger, workflowId);
-            }
-
-            return settings;
-        }
-        catch (Exception exception)
-        {
-            LogSettingsUnread(logger, exception, workflowId);
+            LogSettingsUnread(logger, workflowId);
             return null;
         }
+
+        var row = state.Find(workflowId);
+        if (row is null)
+        {
+            LogSettingsMissing(logger, workflowId);
+        }
+
+        return row;
     }
 
     private async Task RecordRefusalAsync(
-        IServiceProvider services, Guid workflowId, Settings settings, MachineWorkflowAudit.Refused refused)
+        IServiceProvider services, Guid workflowId, WorkflowRow settings, MachineWorkflowAudit.Refused refused)
     {
         var mode = settings.Mode.ToString();
         var outcome = WorkflowRefusals.OutcomeOf(refused.Refusal);
@@ -185,7 +180,7 @@ internal sealed partial class WorkflowAdmissionRecorder(
     }
 
     private async Task AuditAsync(
-        IServiceProvider services, Guid workflowId, Settings settings, string kind, string outcome, string reason)
+        IServiceProvider services, Guid workflowId, WorkflowRow settings, string kind, string outcome, string reason)
     {
         try
         {
@@ -207,11 +202,11 @@ internal sealed partial class WorkflowAdmissionRecorder(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} is not stored: what was decided about its runs is not fully counted or audited.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} is not known to this replica: what was decided about its runs is not fully counted or audited.")]
     private static partial void LogSettingsMissing(ILogger logger, Guid workflowId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId} could not be read: what was decided about its runs is not fully counted or audited; the decision itself stands.")]
-    private static partial void LogSettingsUnread(ILogger logger, Exception exception, Guid workflowId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The workflows are not loaded on this replica: what was decided about the runs of workflow {WorkflowId} is not fully counted or audited; the decision itself stands.")]
+    private static partial void LogSettingsUnread(ILogger logger, Guid workflowId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Workflow {WorkflowId} run {ExecutionId} not started: mode={Mode} outcome={Outcome} reason={Reason}")]
     private static partial void LogRunNotStarted(ILogger logger, Guid workflowId, Guid executionId, string mode, string outcome, string reason);
@@ -224,7 +219,4 @@ internal sealed partial class WorkflowAdmissionRecorder(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to write the {Kind} admission audit for workflow {WorkflowId}; the decision itself stands.")]
     private static partial void LogAuditNotWritten(ILogger logger, Exception exception, string kind, Guid workflowId);
-
-    private sealed record Settings(
-        WorkflowMode Mode, int MaxConcurrentRuns, int MaxQueuedRuns, WorkflowOverflowBehavior OverflowBehavior);
 }

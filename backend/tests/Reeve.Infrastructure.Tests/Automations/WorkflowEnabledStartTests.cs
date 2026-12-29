@@ -1,9 +1,8 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Tests.Workflows;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using ReeveWorkflow.Core.Hosting;
 using Xunit;
 
@@ -11,23 +10,22 @@ namespace Reeve.Infrastructure.Tests.Automations;
 
 public sealed class WorkflowEnabledStartTests
 {
-    private readonly IWorkflowEnabledStates _states = Substitute.For<IWorkflowEnabledStates>();
+    private readonly LoadedWorkflows _workflows = new();
     private readonly Guid _workflowId = Guid.NewGuid();
     private readonly ReeveWorkflowStartAdmission _admission;
 
     public WorkflowEnabledStartTests()
     {
-        var scopes = new ServiceCollection().AddScoped(_ => _states).BuildServiceProvider()
-            .GetRequiredService<IServiceScopeFactory>();
         var scripting = Substitute.For<IWorkflowScriptingStartGate>();
         scripting.JudgeAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(ScriptBlockStart.Runs);
         var retiring = Substitute.For<IRetiringBlocksStartGate>();
         retiring.RetiringPluginReachedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((string?)null);
-        _admission = new ReeveWorkflowStartAdmission(new WorkflowEnabledGate(scopes, NullLogger<WorkflowEnabledGate>.Instance), scripting, retiring);
+        _admission = new ReeveWorkflowStartAdmission(new WorkflowEnabledGate(_workflows), scripting, retiring);
     }
 
     private void Stored(bool? enabled) =>
-        _states.FindAsync(_workflowId, Arg.Any<CancellationToken>()).Returns(enabled);
+        _workflows.State = WorkflowDefinitionState.Build(
+            [], enabled is { } value ? [new WorkflowEnabledRow(_workflowId, value)] : []);
 
     private ValueTask<WorkflowStartDecision> DecideAsync(WorkflowStartKind kind) =>
         _admission.DecideAsync(new WorkflowStartRequest(_workflowId, Guid.NewGuid(), kind), CancellationToken.None);
@@ -55,16 +53,6 @@ public sealed class WorkflowEnabledStartTests
         Stored(stored);
 
         var decision = await DecideAsync(WorkflowStartKind.Trigger);
-
-        decision.IsAdmitted.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task A_workflow_whose_state_cannot_be_read_is_admitted_because_an_unreadable_state_must_not_silence_a_home()
-    {
-        _states.FindAsync(_workflowId, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("db down"));
-
-        var decision = await DecideAsync(WorkflowStartKind.Manual);
 
         decision.IsAdmitted.Should().BeTrue();
     }

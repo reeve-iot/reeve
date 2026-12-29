@@ -73,6 +73,7 @@ public sealed class HostCompositionTests
         {
             provider.GetRequiredService<IConfigView<AccessState>>();
             provider.GetRequiredService<IConfigView<Reeve.Infrastructure.Automations.Reconciling.AutomationState>>();
+            provider.GetRequiredService<IConfigView<Reeve.Infrastructure.Workflows.Reconciling.WorkflowDefinitionState>>();
             provider.GetRequiredService<IConfigView<OidcConfig>>();
             provider.GetRequiredService<IFeatureConfig<OidcConfig>>();
             provider.GetRequiredService<IConfigView<Reeve.Infrastructure.Cameras.MediaPlane.StoredMediaPlaneSwitches>>();

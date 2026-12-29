@@ -76,6 +76,7 @@ public static partial class ServiceCollectionExtensions
             workflows.ConfigureDbContext(options => options.UseNpgsql(boundConnectionString, npgsqlOptions =>
                 npgsqlOptions.CommandTimeout(configuration.GetValue<int?>(CommandTimeoutConfigKey) ?? 30)));
 
+            workflows.Seams.Store.Use<Workflows.Reconciling.StateWorkflowStore>(ServiceLifetime.Scoped);
             workflows.Seams.Metrics.Use<Automations.Seams.ReeveWorkflowMetrics>();
             workflows.Seams.AuditSink.Use<Automations.Seams.ReeveWorkflowAuditSink>(ServiceLifetime.Scoped);
             workflows.Seams.Authorization.Use<Automations.Seams.ReeveWorkflowAuthorization>(ServiceLifetime.Scoped);
@@ -113,7 +114,7 @@ public static partial class ServiceCollectionExtensions
 
         services.AddScoped<ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec, WorkflowSecretCodec>();
 
-        services.AddScoped<Automations.IWorkflowEnabledStates, Automations.EfWorkflowEnabledStates>();
+        services.AddSingleton<Workflows.Reconciling.PublishedWorkflowVersions>();
         services.AddSingleton<Automations.IWorkflowEnabledGate, Automations.WorkflowEnabledGate>();
 
         services.AddSingleton<ReeveWorkflow.EntityFrameworkCore.IWorkflowDbContextConfigurator,
