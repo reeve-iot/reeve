@@ -158,7 +158,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeFalse();
 
         db.AlertDeliveryOutbox.Add(PendingRow(sink, notification));
-        (await AnnouncedByAsync(() => db.SaveChangesAsync())).Should().Contain(ConfigGroup.Deliveries);
+        (await GroupsWrittenByAsync(() => db.SaveChangesAsync())).Should().Contain(ConfigGroup.Deliveries);
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeTrue();
 
         var outbox = new EfAlertDeliveryOutbox(db);
@@ -171,7 +171,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         sent.SelectMany(ConfigTables.For(db.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.Deliveries);
 
         var again = (await outbox.ClaimAsync([sink], [])).Single();
-        (await AnnouncedByAsync(() => outbox.MarkSentAsync(again.Id, again.ClaimToken!.Value))).Should().Contain(ConfigGroup.Deliveries);
+        (await GroupsWrittenByAsync(() => outbox.MarkSentAsync(again.Id, again.ClaimToken!.Value))).Should().Contain(ConfigGroup.Deliveries);
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeFalse();
     }
 
@@ -199,7 +199,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         db.ChangeTracker.Clear();
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeTrue();
 
-        var announced = await AnnouncedByAsync(async () =>
+        var written = await GroupsWrittenByAsync(async () =>
         {
             switch (deleted)
             {
@@ -220,7 +220,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
             await db.SaveChangesAsync();
         });
 
-        announced.Should().Contain(ConfigGroup.Deliveries);
+        written.Should().Contain(ConfigGroup.Deliveries);
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeFalse();
     }
 
@@ -348,13 +348,13 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
     private async Task<ReferenceState> ChangedAsync(Func<Task> write)
     {
         var before = await LoadedAsync<ReferenceState>(ConfigGroup.References);
-        (await AnnouncedByAsync(write)).Should().Contain(ConfigGroup.References);
+        (await GroupsWrittenByAsync(write)).Should().Contain(ConfigGroup.References);
         var after = await LoadedAsync<ReferenceState>(ConfigGroup.References);
         after.Should().NotBeSameAs(before);
         return after;
     }
 
-    private async Task<IReadOnlyList<ConfigGroup>> AnnouncedByAsync(Func<Task> write)
+    private async Task<IReadOnlyList<ConfigGroup>> GroupsWrittenByAsync(Func<Task> write)
     {
         saved.Taken();
         commands.Taken();

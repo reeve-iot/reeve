@@ -46,15 +46,13 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
         instanceId = await factory.CreateStoppedPluginInstanceAsync(PluginType, "Zigbee");
         deviceId = await factory.CreateDeviceWithPluginInstanceAsync(ExternalId, "Hall lamp", instanceId);
         automationId = await CreateAutomationThatSwitchesTheDeviceAsync();
-        await factory.AwaitAppliedAsync();
-        await RunFollowUpsAsync();
+        await SettleAsync();
         (await AutomationAsync()).IsEnabled.Should().BeTrue();
     }
 
     public ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
-        factory.Clock.Reset();
         client.Dispose();
         return ValueTask.CompletedTask;
     }
@@ -86,10 +84,10 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
             var device = await db.LogicalDevices.Include(row => row.Sources).SingleAsync(row => row.Id == deviceId);
             await LogicalDeviceRemoval.RemoveRowsAsync(db, device, CancellationToken.None);
             (await db.LogicalDevices.AsNoTracking().AnyAsync(row => row.Id == deviceId)).Should().BeFalse();
+            await RunFollowUpsAsync();
             await transaction.RollbackAsync();
         }
 
-        await factory.AwaitAppliedAsync();
         await RunFollowUpsAsync();
 
         ReeveApiFactory.ReadDeviceName(factory.Services, deviceId).Should().Be("Hall lamp");
@@ -118,7 +116,7 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
                 break;
             case Removal.MergedIntoAnother:
                 var target = await factory.CreateDeviceWithPluginInstanceAsync("0x02", "Ceiling lamp", instanceId);
-                await factory.AwaitAppliedAsync();
+                await SettleAsync();
                 await SucceedAsync(client.PostAsync($"api/logical-devices/{target}/merge/{deviceId}", null));
                 break;
             case Removal.OwnerDeleted:
@@ -170,9 +168,19 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
         return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Automations.AsNoTracking().SingleAsync(row => row.Id == automationId);
     }
 
+    private IMaintenanceGrain Maintenance => factory.Services.GetRequiredService<IBackendCluster>().Grains.GetGrain<IMaintenanceGrain>(0);
+
+    private async Task SettleAsync()
+    {
+        await factory.AwaitAppliedAsync();
+        await RunFollowUpsAsync();
+        await Waits.UntilAsync(
+            async () => !(await Maintenance.GetStatusAsync()).Single(step => step.Name == DeviceFollowUpsStep.Name).Running,
+            "the follow-ups asked for by the arrangement have run");
+    }
+
     private async Task RunFollowUpsAsync() =>
-        (await factory.Services.GetRequiredService<IBackendCluster>().Grains.GetGrain<IMaintenanceGrain>(0).RunNowAsync(DeviceFollowUpsStep.Name))
-            .Should().BeOfType<StepRun.Completed>();
+        (await Maintenance.RunNowAsync(DeviceFollowUpsStep.Name)).Should().BeOfType<StepRun.Completed>();
 
     private static async Task SucceedAsync(Task<HttpResponseMessage> request)
     {
