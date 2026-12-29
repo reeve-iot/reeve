@@ -787,7 +787,7 @@ or stale permission served from a lagging replica is a security defect.
 
 The one exception is the token on the two calls a pool's silo repeats every 15 s: reading the pool's membership table and
 writing its own alive time. They take the owner of the token from the configuration in memory. A replica that has not
-loaded a rotation yet still takes them with the old token, which shows the addresses of that pool's own silos and moves
+loaded a rotation or a deletion yet still takes them with the old token, which shows the addresses of that pool's own silos and moves
 an alive time in its own rows. Every other call of a pool, the certificate, the grain state and a row of the table
 included, reads the token from the primary.
 

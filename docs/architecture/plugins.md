@@ -3447,7 +3447,7 @@ certificate logs one Warning that names the port, the reason and the subject.
 failure Orleans retries, and it stays well under the 100 s default, which would hold a silo's start and its membership
 updates for more than a minute and a half. A silo that falls silent is declared dead by the others after about 10 s
 ([how the silos vote](cluster.md#the-backend-cluster)); when all silos of a larger pool but one fall silent together, the
-one that is left can need up to 45 s. There are no reminders. The pool's build string is the one entry
+one that is left can need about 50 s. There are no reminders. The pool's build string is the one entry
 of the silo metadata, under `PoolSiloMetadata.BuildKey`, and of the silo's name, which Orleans writes into the silo's
 membership row: `PoolSiloName.Of(build)` is `reeve-pool/`, the build and `/` with five random hex digits, so that no two
 silo names are equal. A build longer than 100 characters is refused: the silo does not start and says to build the image
