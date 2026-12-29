@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.Plugins;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -90,6 +91,34 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         var push = pushed.Should().ContainSingle(e => e.DeviceId == device.DeviceId).Subject;
         push.CanonicalState!["light.brightness"]!.Number.Should().Be(70);
         push.State!.Value.GetProperty("level").GetInt32().Should().Be(70);
+    }
+
+    [Fact]
+    public async Task A_value_repeated_after_idle_activations_are_collected_is_stored_once()
+    {
+        const string sensor = "idle-sensor";
+        await using var database = world.Database();
+        var (instanceId, deviceId) = TelemetryIngestHarness.SeedSensor(database, sensor, DeviceRows.Start);
+        var clock = new TestClock(DeviceRows.Start);
+        await using var provider = TelemetryIngestHarness.CreateProvider(
+            database, clock, services => services.AddSingleton<ILiveDeviceStates>(world.States));
+        await using var sink = TelemetryIngestHarness.CreateSink(provider, instanceId, clock);
+        async Task<int> ReportAsync(DateTimeOffset at)
+        {
+            clock.UtcNow = at;
+            await TelemetryIngestHarness.IngestAsync(sink, sensor, """{"temperature":21}""");
+            return await database.TelemetrySamples.CountAsync(
+                sample => sample.LogicalDeviceId == deviceId && sample.MetricName == "temperature");
+        }
+
+        (await ReportAsync(DeviceRows.Start.AddSeconds(1))).Should().Be(1);
+        var unprotected = world.Backend.Grains.GetGrain<ILocalProbeGrain>(Guid.NewGuid().ToString("N"));
+        var before = await unprotected.WhereAsync();
+
+        await world.Backend.Grains.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero);
+
+        (await unprotected.WhereAsync()).Should().NotBe(before, "the collection has to have run");
+        (await ReportAsync(DeviceRows.Start.AddMinutes(20))).Should().Be(1);
     }
 
     [Fact]

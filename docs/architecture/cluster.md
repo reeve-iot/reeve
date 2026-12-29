@@ -491,7 +491,9 @@ ships a migration, an empty one if it needs no other.
 `DeviceGrain`, one per logical device, holds the device's current state in memory: for each source the raw payload, the
 typed state, the captured and the observed instant and the state version. It also holds the workflow runs that wait on a
 property of the device, and the commands the device accepted in the last two seconds. It prefers the replica of its first
-caller (`[PreferLocalPlacement]`), stays there, and calls no other grain.
+caller (`[PreferLocalPlacement]`) and calls no other grain. It stays there (`[KeepAlive]`) until a reset or the stop of its
+replica, however seldom the device reports: a new activation raises the state version, and the next reading of every
+series would then be stored although it repeats the last one.
 
 A call to the grain gives up after 2 s, so a replica that died does not hold a command answer, a change to a device or a
 source's lock for half a minute. A reset that takes longer still finishes on the grain; only the caller stops waiting.
@@ -528,10 +530,9 @@ arrives for a wait that is over or for a run that has finished.
 
 An attach that fails is logged and leaves the run parked: it may miss reports and then ends at its timeout. The same
 holds, without a log entry, when the replica of the run dies between the commit of the park and the attach while the
-device grain lives on another replica. A run that
-ends while its grain is not active, for example by its timeout after the grain was collected or by a cancel, leaves its
-entry in the device grain. The next report of the property delivers to it, and the run grain detaches it then. A detach
-that fails is handled the same way.
+device grain lives on another replica. A run that ends while its own grain is not active, for example by its timeout
+after the run grain was collected or by a cancel, leaves its entry in the device grain. The next report of the property
+delivers to it, and the run grain detaches it then. A detach that fails is handled the same way.
 
 An availability report reads the held state, with the waiting runs, before it stores the health. A run that attaches
 between that read and the publish misses the switch of the active source until the next report.
@@ -585,7 +586,8 @@ counts as a second fix at the same place, so the geofences it already stood in a
 device that lost it is reset after the transaction commits, or after the save when there is no transaction. A rollback
 resets nothing, and a reset that fails is logged as a warning while the change stays. A source that moves within the
 writer's window loses its last state that was not stored: the row is refused because the source no longer belongs to the
-device.
+device. The next activation raises the state version, so the next reading of each series of the device is stored even
+when it repeats the last row, and [a meter that sums deltas counts it](security/known-limitations.md#operational-notes).
 
 #### States are stored later
 

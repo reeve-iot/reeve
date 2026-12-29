@@ -11,7 +11,7 @@ using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Devices.Grains;
 
-[PreferLocalPlacement]
+[KeepAlive, PreferLocalPlacement]
 internal sealed partial class DeviceGrain(
     IApplicationScopes scopes,
     IApplicationClock clock,
