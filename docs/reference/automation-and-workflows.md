@@ -1237,11 +1237,11 @@ the automation. Demo automations the reseed rebuilt resume once no missing devic
 
 The `device-follow-ups` step also raises and clears the alerts about devices, missing references, automations disabled
 for a reason that is gone, a missing home location, a missing C# Script plugin and called workflows with their own run
-policy. It has no period. It runs after a restart, a minute after a run that failed, and after a change of what it
-judges: a device, a helper, an automation or its triggers, the current version or run policy of a workflow, a scene, a
-shared dashboard, a finding of the device model, the installed plugins or the home. Device reports, helper values, runs
-and health changes do not run it. A change made directly in the database, past Reeve, is seen with the next change made
-through Reeve or after a restart. An alert that cannot be written does not stop the others; the run fails and is tried
-again. The alert about an automation the step has just stopped is the exception: a failure to write it is logged and not
-tried again, and the automation itself still shows why it is off. The alert about a stuck collapse is also raised and
-cleared by the job itself. If the job cannot clear it, it stays until the next run of the step.
+policy. It has no period. It runs after a restart, a minute after a run that failed, when a finished collapse could not
+clear its alert, and after a change of what it judges: a device, a helper, an automation or its triggers, the current
+version or run policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
+or the home. Device reports, helper values, runs and health changes do not run it. A change made directly in the
+database, past Reeve, is seen with the next change made through Reeve or after a restart. An alert that cannot be
+written does not stop the others; the run fails and is tried again. The alert about an automation the step has just
+stopped is the exception: a failure to write it is logged and not tried again, and the automation itself still shows why
+it is off.

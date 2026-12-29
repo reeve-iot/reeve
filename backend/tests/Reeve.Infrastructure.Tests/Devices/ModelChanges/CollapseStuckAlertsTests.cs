@@ -1,10 +1,13 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
+using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.PluginAbstractions.Repairs;
 using IssueSeverity = Reeve.PluginAbstractions.Repairs.IssueSeverity;
@@ -20,13 +23,16 @@ public sealed class CollapseStuckAlertsTests
 
     private readonly ICollapseStuckFacts facts = Substitute.For<ICollapseStuckFacts>();
     private readonly FakeIssues issues = new();
+    private readonly IBackendCluster cluster = Substitute.For<IBackendCluster>();
+    private readonly IMaintenanceGrain maintenance = Substitute.For<IMaintenanceGrain>();
 
     private CollapseStuckAlerts Create()
     {
         facts.ReadAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new CollapseStuckFacts(Instance, "strip", "Strip", ["Plug A", "Plug B"]));
         facts.ReadStuckJobsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
-        return new CollapseStuckAlerts(facts, issues, issues, NullLogger<CollapseStuckAlerts>.Instance);
+        cluster.Grains.GetGrain<IMaintenanceGrain>(0).Returns(maintenance);
+        return new CollapseStuckAlerts(facts, issues, issues, new DeviceFollowUpsRequest(cluster), NullLogger<CollapseStuckAlerts>.Instance);
     }
 
     private static DeviceModelJob Job(int attempts, Guid? sourceId = null)
@@ -131,6 +137,48 @@ public sealed class CollapseStuckAlertsTests
     }
 
     [Fact]
+    public async Task A_completed_collapse_whose_issue_cannot_be_cleared_asks_for_the_follow_ups_which_clear_it()
+    {
+        var service = Create();
+        var job = Job(5);
+        await service.RaiseAsync(job, "boom", CancellationToken.None);
+        LiveJobs();
+        issues.FailNext = true;
+
+        await service.ClearAsync(job, CancellationToken.None);
+
+        await maintenance.Received(1).StartNowAsync(DeviceFollowUpsStep.Name);
+        (await service.ReconcileAsync(CancellationToken.None)).Should().Be(1);
+        issues.Open.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_completed_collapse_whose_issue_is_cleared_asks_for_nothing()
+    {
+        var service = Create();
+        var job = Job(5);
+        await service.RaiseAsync(job, "boom", CancellationToken.None);
+
+        await service.ClearAsync(job, CancellationToken.None);
+
+        await maintenance.DidNotReceive().StartNowAsync(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Follow_ups_that_cannot_be_asked_do_not_fail_the_completed_collapse()
+    {
+        var service = Create();
+        var job = Job(5);
+        await service.RaiseAsync(job, "boom", CancellationToken.None);
+        maintenance.StartNowAsync(Arg.Any<string>()).ThrowsAsync(new TimeoutException("no answer"));
+        issues.FailNext = true;
+
+        var clear = () => service.ClearAsync(job, CancellationToken.None);
+
+        await clear.Should().NotThrowAsync();
+    }
+
+    [Fact]
     public async Task Reconciliation_clears_the_issue_of_a_row_that_is_gone_and_keeps_that_of_a_live_row()
     {
         var service = Create();
@@ -214,6 +262,11 @@ public sealed class CollapseStuckAlertsTests
 
             public Task ClearIssueAsync(string code, string? subject, CancellationToken cancellationToken)
             {
+                if (owner.FailNext)
+                {
+                    owner.FailNext = false;
+                    throw new InvalidOperationException("down");
+                }
                 owner.Open.Remove((instance, code, subject));
                 return Task.CompletedTask;
             }
