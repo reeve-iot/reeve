@@ -119,7 +119,7 @@ public sealed class WaitForPropertyEndToEndTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var now = DateTimeOffset.UtcNow;
         var deviceId = Guid.NewGuid();
-        var instance = new PluginInstance(Guid.NewGuid(), "test-plugin", "Test Plugin", true, now);
+        var instance = new PluginInstance(Guid.NewGuid(), "test-plugin", "Test Plugin", false, now);
         db.PluginInstances.Add(instance);
         var source = new DeviceSource(instance.Id, $"ext-{deviceId:N}", nameof(DeviceType.Light), "1.0", now);
         db.LogicalDevices.Add(new LogicalDevice(deviceId, nameof(DeviceType.Light), "Lamp", roomId: null, source, now));

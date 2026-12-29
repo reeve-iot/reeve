@@ -16,6 +16,12 @@ Added:
 
 Changed:
 
+- **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on it
+  are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one processor
+  a replica took 7800 changed values per second instead of 530, and at 200 per second the median time from a report to
+  its push fell from about 45 to 16 ms. [Sizing](docs/operations/requirements.md#device-reports-a-replica-takes) has the
+  figures. A replica that dies loses up to the last 250 ms of changes, or everything since the database stopped
+  answering, until the next report of the device.
 - **The backend needs less memory to hand plugin files to a pool.** It no longer holds a plugin's whole artifact in memory
   while it unpacks it. Two settings that lower its memory further on a small machine are described under
   [sizing](docs/operations/requirements.md#less-memory-for-the-backend).
@@ -32,6 +38,23 @@ Fixed:
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened
   instead of stopping the device from appearing or updating, and a source can still be detached from such a device.
+
+Upgrading from 1.7.4:
+
+- **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
+  ([the full stop](docs/operations/upgrading.md#the-full-stop)). On Helm, set `backend.strategy` back to `Recreate` first
+  if you changed it.
+
+## [1.8.0-alpha.1] - 2026-12-29
+
+An early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change before
+1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.1/CHANGELOG.md#unreleased)
+  lists. It has a database migration, so every replica has to be stopped for the upgrade. Going back to 1.7.4 means
+  restoring the backup taken before it.
+- The current state of the devices is held in memory
+  ([device reports a replica takes](docs/operations/requirements.md#device-reports-a-replica-takes)).
 
 ## [1.7.4] - 2026-12-28
 
