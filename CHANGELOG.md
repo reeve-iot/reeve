@@ -16,16 +16,17 @@ Added:
 
 Changed:
 
-- **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on it
-  are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one processor
-  a replica took about 7000 changed values per second instead of 530, and at 200 per second the median time from a report to
-  its push fell from about 45 to 16 ms. [Sizing](docs/operations/requirements.md#device-reports-a-replica-takes) has the
-  figures. A replica that dies loses up to the last 250 ms of changes, or everything since the database stopped
-  answering, until the next report of the device.
+- **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on
+  it are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one
+  processor a replica took about 7100 changed values per second instead of 530, and at 200 per second the median time
+  from a report to its push fell from about 45 to 16 ms.
+  [Sizing](docs/operations/requirements.md#device-reports-a-replica-takes) has the figures. A replica that dies loses
+  up to the last 250 ms of changes, or everything since the database stopped answering, until the next report of the
+  device.
 - **Helpers change faster and cost the database less.** The value of a helper is held in memory, announced at once and
-  stored within 250 ms. Setting or incrementing one takes about a third of the time it took, and an evaluation sends
-  the database no statement of its own. A replica that dies loses up to the last 250 ms of helper values, those set by
-  hand included, or everything since the database stopped answering; a workflow run that set one goes on.
+  stored within 250 ms. Setting or incrementing one takes about a third of the time it took, and an evaluation no
+  longer reads or writes the helper's row itself. A replica that dies loses up to the last 250 ms of helper values,
+  those set by hand included, or everything since the database stopped answering; a workflow run that set one goes on.
 - **The backend needs less memory to hand plugin files to a pool.** It no longer holds a plugin's whole artifact in memory
   while it unpacks it. Two settings that lower its memory further on a small machine are described under
   [sizing](docs/operations/requirements.md#less-memory-for-the-backend).

@@ -123,9 +123,11 @@ changed is stored before the report is pushed. Measured with 100 devices, a loca
 
 The processor shares include the background work of the backend, about 5% once it has settled. The shares for camera
 detections, for waiting runs and for two replicas were taken in the first minutes after the start, when the backend
-still does other work, so they are upper bounds. The others are those of a settled backend. At 200 reports per second
-the median time from a report to its push was 11 to 19 ms, and nothing was dropped. These are short runs on a fast x64
-machine with PostgreSQL on processors of its own, so expect less on a small board.
+still does other work, so they are upper bounds. The others are those of a settled backend. Without a helper and a
+trigger, the median time from a report to its push at 200 reports per second was 11 to 19 ms, and nothing was dropped.
+The rows come from two series of measurements with different load generators, so small differences between them mean
+little. These are short runs on a fast x64 machine with PostgreSQL on processors of its own, so expect less on a small
+board.
 
 Runs that wait on the same device add up. Each report wakes every run that waits on the reported property, also when the
 value is the same. A wake that does not end the wait is three statements and about 1 ms of the database's processor time,
@@ -134,9 +136,10 @@ helper that reads only devices takes their states from memory and asks PostgreSQ
 the replica's copy changed or is older than two minutes. A value or status that changed is stored with those of other
 helpers within 250 ms; a debounce longer than the time between two reports lowers the number of evaluations.
 
-A state-change trigger that fires sends PostgreSQL one statement, which looks for runs that wait for it. When the
-other conditions of the automation are not met, that is all. A fire that starts a run costs far more, about 50
-statements.
+A state-change trigger that fires sends PostgreSQL one statement, which looks for runs that wait for it. When the other
+conditions of the automation are not met, that is all, apart from the description of a device that a condition reads,
+when the replica's copy changed or is older than two minutes. A fire that starts a run costs far more, about 50
+statements for a workflow of one block.
 
 ### Less memory for the backend
 
