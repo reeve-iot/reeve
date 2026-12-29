@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Common;
 using Reeve.Contracts;
@@ -26,35 +27,35 @@ internal sealed partial class WebhookTriggerService(
 {
     public async Task<Guid?> TriggerWebhookAsync(string webhookId, string? secret, string? body, IReadOnlyDictionary<string, string>? headers, string? sourceIp, CancellationToken cancellationToken = default)
     {
-        var target = await FindAsync(webhookId, held => SecretsMatch(held, secret), cancellationToken);
-        if (target is null)
+        var target = Loaded(webhookId);
+        if (target is null || !SecretsMatch(target, secret))
         {
-            LogNotFound(webhookId);
-            return null;
-        }
+            target = await ReadAsync(webhookId, cancellationToken);
+            if (target is null)
+            {
+                LogNotFound(webhookId);
+                return null;
+            }
 
-        if (!SecretsMatch(target, secret))
-        {
-            logger.LogWarning("Webhook {WebhookId} was called from {SourceIp} with a missing or wrong secret; the call was refused and not stored.",
-                LogValue.Safe(webhookId), LogValue.Safe(sourceIp));
-            return null;
+            if (!SecretsMatch(target, secret))
+            {
+                logger.LogWarning("Webhook {WebhookId} was called from {SourceIp} with a missing or wrong secret; the call was refused and not stored.",
+                    LogValue.Safe(webhookId), LogValue.Safe(sourceIp));
+                return null;
+            }
         }
 
         return await StoreAndStartAsync(
             target, webhookId, headers is null ? null : JsonSerializer.Serialize(headers), body, sourceIp, cancellationToken);
     }
 
-    private async Task<EnabledTrigger?> FindAsync(
-        string webhookId, Func<EnabledTrigger, bool> answersFromMemory, CancellationToken cancellationToken)
-    {
-        if (indexes.TryGetCurrent()?.Webhook(webhookId) is { } held && answersFromMemory(held))
-        {
-            return held;
-        }
+    private EnabledTrigger? Loaded(string webhookId) => indexes.TryGetCurrent()?.Webhook(webhookId);
 
+    private async Task<EnabledTrigger?> ReadAsync(string webhookId, CancellationToken cancellationToken)
+    {
         try
         {
-            return AutomationTriggerIndex.Build(await ReadWebhooksAsync(cancellationToken), logger).Webhook(webhookId);
+            return AutomationTriggerIndex.Build(await ReadWebhooksAsync(cancellationToken), NullLogger.Instance).Webhook(webhookId);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -171,7 +172,9 @@ internal sealed partial class WebhookTriggerService(
             return false;
         }
 
-        var target = await FindAsync(webhookId, held => held.CreatedByUserId == ownerUserId, cancellationToken);
+        var target = Loaded(webhookId) is { } loaded && loaded.CreatedByUserId == ownerUserId
+            ? loaded
+            : await ReadAsync(webhookId, cancellationToken);
         if (target is null || target.CreatedByUserId != ownerUserId)
         {
             LogNotFound(webhookId);

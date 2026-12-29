@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.IntegrationTests.Automations.Fires;
@@ -90,29 +91,39 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_automation_pointed_at_another_workflow_runs_that_one_on_a_replica_that_has_not_reloaded_it()
+    public async Task An_automation_pointed_at_another_workflow_runs_that_one_on_each_replica_that_has_loaded_the_change()
     {
         var trigger = await StartThreeAsync(BuiltInTriggerTypes.StateChange, MotionTrigger);
         var other = machine.World.CalleeId;
         await machine.Database.Automations.Where(automation => automation.Id == trigger.AutomationId)
             .ExecuteUpdateAsync(update => update.SetProperty(automation => automation.WorkflowId, other));
+        await replicas[0].LoadAutomationsAsync();
 
-        await ReportMotionAsync(replicas[1], previous: "false", current: "true");
+        (await FireAsync(replicas[0], trigger)).Should().Be(AutomationFireResult.Started);
+        (await FireAsync(replicas[1], trigger)).Should().Be(AutomationFireResult.Started);
 
-        (await RunsAsync()).Should().ContainSingle().Which.WorkflowId.Should().Be(other);
+        (await RunsAsync()).Select(run => run.WorkflowId).Should().BeEquivalentTo([other, machine.World.WorkflowId]);
     }
 
     [Fact]
-    public async Task An_automation_disabled_on_a_replica_that_has_not_reloaded_it_starts_no_run()
+    public async Task A_disabled_automation_starts_no_run_on_each_replica_that_has_loaded_the_change()
     {
         var trigger = await StartThreeAsync(BuiltInTriggerTypes.StateChange, MotionTrigger);
         await machine.Database.Automations.Where(automation => automation.Id == trigger.AutomationId)
             .ExecuteUpdateAsync(update => update.SetProperty(automation => automation.IsEnabled, false));
+        await replicas[0].LoadAutomationsAsync();
 
-        await ReportMotionAsync(replicas[1], previous: "false", current: "true");
+        (await FireAsync(replicas[0], trigger)).Should().Be(AutomationFireResult.NotStarted);
+        (await FireAsync(replicas[1], trigger)).Should().Be(AutomationFireResult.Started);
 
-        (await RunsAsync()).Should().BeEmpty();
+        (await RunsAsync()).Should().ContainSingle();
     }
+
+    private static Task<AutomationFireResult> FireAsync(AutomationReplica replica, AutomationTrigger trigger) =>
+        replica.Fires.FireAsync(
+            new AutomationFire(
+                trigger.AutomationId, trigger.Id, trigger.TriggerTypeId, trigger.ConfigurationJson, DateTimeOffset.UtcNow, null, null, null),
+            CancellationToken.None);
 
     private async Task<AutomationTrigger> StartThreeAsync(string triggerTypeId, string configurationJson)
     {

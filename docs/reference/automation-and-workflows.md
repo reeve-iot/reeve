@@ -234,7 +234,8 @@ the workflow, inputs and debug mode it had before, and a replaced webhook secret
 whose other triggers were edited or removed elsewhere is started or held back by the older set for as long. A replica
 that missed the message keeps its earlier state until it reconciles, as with every other setting. Before a fire or a
 webhook call is refused because this copy does not agree with it, the row in PostgreSQL is read and decides, so a new or
-just enabled automation starts.
+just enabled automation starts for a schedule or a webhook call at once. A device, helper or location report starts it as
+soon as the replica that takes the report has loaded it.
 
 One event that matches two triggers is two fires and starts two runs.
 

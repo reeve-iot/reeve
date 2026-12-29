@@ -30,7 +30,8 @@ Changed:
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
 - **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
-  or change on one replica can still start on another for a moment, until that one has loaded the change.
+  or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
+  you replace stays valid there for as long.
 
 Fixed:
 

@@ -36,9 +36,8 @@ internal sealed partial class AutomationTriggerIndex
     public static AutomationTriggerIndex Build(IEnumerable<EnabledTrigger> rows, ILogger logger)
     {
         var entries = new Entries();
-        foreach (var row in rows
-            .Where(row => BuiltInTriggerTypes.IsDeviceBound(row.TriggerTypeId) || IsType(row.TriggerTypeId, BuiltInTriggerTypes.Webhook))
-            .OrderBy(row => row.Id))
+        foreach (var row in rows.Where(row =>
+            BuiltInTriggerTypes.IsDeviceBound(row.TriggerTypeId) || IsType(row.TriggerTypeId, BuiltInTriggerTypes.Webhook)))
         {
             try
             {
@@ -94,11 +93,7 @@ internal sealed partial class AutomationTriggerIndex
 
             if (IsType(row.TriggerTypeId, BuiltInTriggerTypes.Webhook))
             {
-                if (config.TryGetValue("webhookId", out var webhookId))
-                {
-                    Webhooks.TryAdd(webhookId, row);
-                }
-
+                AddWebhook(row, config);
                 return;
             }
 
@@ -107,6 +102,15 @@ internal sealed partial class AutomationTriggerIndex
             if (matcher.ConfigurationWarning is { } warning)
             {
                 LogConfigurationWarning(logger, row.Id, row.TriggerTypeId, row.AutomationId, warning);
+            }
+        }
+
+        private void AddWebhook(EnabledTrigger row, IReadOnlyDictionary<string, string> config)
+        {
+            if (config.TryGetValue("webhookId", out var webhookId)
+                && (!Webhooks.TryGetValue(webhookId, out var other) || row.Id < other.Id))
+            {
+                Webhooks[webhookId] = row;
             }
         }
 

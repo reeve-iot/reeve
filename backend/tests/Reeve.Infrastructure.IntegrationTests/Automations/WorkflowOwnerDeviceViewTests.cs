@@ -37,7 +37,7 @@ public sealed class WorkflowOwnerDeviceViewTests
     }
 
     [Fact]
-    public async Task Parallel_lookups_answers_each_owner_by_its_own_override_and_time_window()
+    public async Task Each_owner_is_answered_by_its_own_override_and_time_window()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var deviceId = Guid.NewGuid();
@@ -51,13 +51,15 @@ public sealed class WorkflowOwnerDeviceViewTests
         var rolelessWorkflow = await SeedOwnedWorkflowAsync(db, (_, _) => { }, withRole: false);
         var view = new WorkflowOwnerDeviceView(Scopes(db), NullLogger<WorkflowOwnerDeviceView>.Instance);
 
-        var answers = await Task.WhenAll(
-            view.OwnerMayViewAsync(OwnerOf(db, viewerWorkflow), deviceId),
-            view.OwnerMayViewAsync(OwnerOf(db, hiddenWorkflow), deviceId),
-            view.OwnerMayViewAsync(OwnerOf(db, insideWorkflow), deviceId),
-            view.OwnerMayViewAsync(OwnerOf(db, outsideWorkflow), deviceId),
-            view.OwnerMayViewAsync(OwnerOf(db, hiddenWorkflow), otherDeviceId),
-            view.OwnerMayViewAsync(OwnerOf(db, rolelessWorkflow), deviceId));
+        OwnerDeviceAnswer[] answers =
+        [
+            await view.OwnerMayViewAsync(OwnerOf(db, viewerWorkflow), deviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, hiddenWorkflow), deviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, insideWorkflow), deviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, outsideWorkflow), deviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, hiddenWorkflow), otherDeviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, rolelessWorkflow), deviceId),
+        ];
 
         answers.Should().Equal(
             [

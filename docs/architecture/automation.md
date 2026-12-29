@@ -332,7 +332,8 @@ whose configuration names another user never fires. One report gives at most one
    that started it, and it goes out even when the gate then refuses the new run.
 5. The match gate. It takes the automation from the configuration the replica has loaded, when that agrees with the
    fire: automation and trigger enabled, with the type and configuration the trigger fired under. In every other case it
-   reads the automation from PostgreSQL, and the row decides, so a new or just enabled automation starts. A disabled,
+   reads the automation from PostgreSQL, and the row decides, so the clock and a webhook call start a new or just enabled
+   automation this replica has not loaded yet. A report cannot: its fire comes from the replica's own index. A disabled,
    deleted or edited automation or trigger skips the run, and so does an automation that is needed from PostgreSQL and
    cannot be read. An `All` automation evaluates its siblings, and a leaf that cannot be evaluated holds the run back.
 6. The start, which returns with the admission decision while the run goes on.

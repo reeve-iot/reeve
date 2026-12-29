@@ -421,7 +421,7 @@ public sealed partial class DemoContentBuilderTests
         var other = new User(Guid.NewGuid(), "other", "Other", "other@test.local", UserStatus.Active, false);
         dbContext.Users.Add(other);
         await dbContext.SaveChangesAsync();
-        var existing = SeededWorkflow.New(Guid.NewGuid(), "Run a scene", null, "{}", null, null, true, other.Id, Now);
+        var existing = SeededWorkflow.New(Guid.NewGuid(), "Doorbell", null, "{}", null, null, true, other.Id, Now);
         await dbContext.SeedWorkflowAsync(existing);
 
         await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
