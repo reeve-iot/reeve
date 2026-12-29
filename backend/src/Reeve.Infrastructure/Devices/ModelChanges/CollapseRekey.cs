@@ -70,6 +70,13 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
             foreach (var id in plan.Devices.Select(device => device.OldDeviceId).Append(newDeviceId).Distinct().Order())
                 await db.Database.ExecuteSqlAsync($"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {id} FOR NO KEY UPDATE", cancellationToken)
                     .ConfigureAwait(false);
+            var oldDeviceIds = plan.Devices.Select(device => device.OldDeviceId).ToArray();
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                SELECT 1 FROM automation.helpers WHERE "AttachedToLogicalDeviceId" = ANY({oldDeviceIds})
+                ORDER BY "Id" FOR NO KEY UPDATE
+                """,
+                cancellationToken).ConfigureAwait(false);
         }).ConfigureAwait(false);
         var now = time.GetUtcNow();
         var oldJson = resolved.ToDictionary(item => item.Source.SourceId, item => item.DescriptorJson);

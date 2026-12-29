@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
@@ -65,6 +66,21 @@ public sealed class HelperGraphsTests
         _ = Graphs();
 
         helpers.Publish(State(first, second, "2"));
+
+        requests.Requested.Should().Equal(first);
+    }
+
+    [Theory]
+    [InlineData(HelperType.Counter, null)]
+    [InlineData(HelperType.Number, "Int")]
+    public void A_changed_type_requests_that_helper_after_the_reload(HelperType type, string? resultType)
+    {
+        var before = new HelperRow(first, "changed", null, Type: HelperType.Number);
+        var kept = new HelperRow(second, "kept", null, Type: HelperType.Number);
+        helpers.Publish(HelperState.Load([before, kept], []));
+        _ = Graphs();
+
+        helpers.Publish(HelperState.Load([before with { Type = type, ResultType = resultType }, kept], []));
 
         requests.Requested.Should().Equal(first);
     }

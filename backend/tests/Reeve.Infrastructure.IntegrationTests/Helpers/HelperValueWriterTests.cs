@@ -8,6 +8,7 @@ using NSubstitute;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.IntegrationTests.Automations;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 
@@ -22,10 +23,11 @@ public sealed class HelperValueWriterTests : IAsyncLifetime
     private ServiceProvider services = null!;
     private HelperValueWriter writer = null!;
     private Guid user;
+    private string databaseName = null!;
 
     public async ValueTask InitializeAsync()
     {
-        var databaseName = "helper-value-writer-" + Guid.NewGuid().ToString("n")[..12];
+        databaseName = "helper-value-writer-" + Guid.NewGuid().ToString("n")[..12];
         await using var seed = TestDbContextFactory.Create(databaseName);
         user = Guid.NewGuid();
         await seed.SeedUserAsync(user);
@@ -139,6 +141,32 @@ public sealed class HelperValueWriterTests : IAsyncLifetime
         stored.UpdatedAtUtc.Should().Be(Now);
     }
 
+    [Fact]
+    public async Task The_rows_are_locked_in_the_order_of_their_ids()
+    {
+        Guid[] ids = [Guid.NewGuid(), Guid.NewGuid()];
+        var (lower, higher) = (ids.Min(), ids.Max());
+        await SeedAsync(HelperType.Number, "1", id: higher);
+        await SeedAsync(HelperType.Number, "1", id: lower);
+
+        await using var holder = Open();
+        await using var transaction = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync(
+            $"""SELECT 1 FROM automation.helpers WHERE "Id" = {lower} FOR NO KEY UPDATE""");
+        writer.Offer(Row(higher, HelperType.Number, "2", version: 5), changed: true);
+        writer.Offer(Row(lower, HelperType.Number, "2", version: 5), changed: true);
+        var stored = writer.FlushAsync(CancellationToken.None);
+        await AutomationLockProbe.WaitUntilWaitingOnALockAsync(databaseName, stored);
+
+        await holder.Database.ExecuteSqlAsync(
+            $"""UPDATE automation.helpers SET "DisplayName" = 'Held' WHERE "Id" = {higher}""");
+        await transaction.CommitAsync();
+        await stored;
+
+        (await StoredAsync(lower)).ValueJson.Should().Be("2");
+        (await StoredAsync(higher)).ValueJson.Should().Be("2");
+    }
+
     private static HelperValueRow Row(Guid id, HelperType type, string valueJson, long version) =>
         new(id, "helper", type, null, version, valueJson, Now, HelperEvaluationStatus.Unknown, null, null);
 
@@ -157,13 +185,13 @@ public sealed class HelperValueWriterTests : IAsyncLifetime
         return await database.Helpers.AsNoTracking().SingleAsync(helper => helper.Id == id);
     }
 
-    private async Task<Guid> SeedAsync(HelperType type, string valueJson, string? resultType = null)
+    private async Task<Guid> SeedAsync(HelperType type, string valueJson, string? resultType = null, Guid? id = null)
     {
-        var id = Guid.NewGuid();
+        var helperId = id ?? Guid.NewGuid();
         await using var database = Open();
         database.Helpers.Add(new Helper(
-            id, type, $"h{id:N}", "Helper", valueJson, "{}", null, user, Now, resultType: resultType));
+            helperId, type, $"h{helperId:N}", "Helper", valueJson, "{}", null, user, Now, resultType: resultType));
         await database.SaveChangesAsync();
-        return id;
+        return helperId;
     }
 }

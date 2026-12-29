@@ -28,6 +28,8 @@ internal sealed partial class HelperValueWriter(
         WITH reported AS (
             SELECT * FROM unnest(@id, @type, @result_type, @value, @updated, @status, @detail, @status_changed, @version)
                 AS r(id, type, result_type, value_json, updated_at, status, detail, status_changed_at, version)
+        ), locked AS (
+            SELECT "Id" FROM automation.helpers WHERE "Id" IN (SELECT id FROM reported) ORDER BY "Id" FOR NO KEY UPDATE
         ), written AS (
             UPDATE automation.helpers h SET
                 "ValueJson" = v.value_json,
@@ -37,6 +39,7 @@ internal sealed partial class HelperValueWriter(
                 "LastEvaluationStatusChangedAtUtc" = v.status_changed_at,
                 value_version = v.version
             FROM reported v
+            JOIN locked ON locked."Id" = v.id
             WHERE h."Id" = v.id AND h."Type" = v.type AND h."ResultType" IS NOT DISTINCT FROM v.result_type
                 AND h.value_version < v.version
             RETURNING h."Id"

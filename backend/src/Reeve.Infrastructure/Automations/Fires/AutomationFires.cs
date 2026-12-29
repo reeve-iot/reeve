@@ -235,6 +235,6 @@ internal sealed partial class AutomationFires(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Waking the runs parked on trigger {TriggerId} failed; a run it did not reach did not get this fire.")]
     private static partial void LogWakeFailed(ILogger logger, Exception exception, Guid triggerId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: its workflow's owner may not view device {DeviceId}, so trigger {TriggerId} on it does not fire. Logged once until the owner can view the device again.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: its owner may not view device {DeviceId}, so trigger {TriggerId} on it does not fire. Logged once until the owner can view the device again.")]
     private static partial void LogHiddenDeviceBlocksFire(ILogger logger, Guid automationId, Guid deviceId, Guid triggerId);
 }

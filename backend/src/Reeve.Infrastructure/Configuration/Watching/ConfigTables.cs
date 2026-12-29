@@ -50,7 +50,7 @@ internal sealed partial class ConfigTables
 
         Of<Helper>(
             ConfigGroup.Helpers, e => e.Name, e => e.AttachedToLogicalDeviceId, e => e.ExpressionBody,
-            e => e.EvaluationDebounceMs),
+            e => e.EvaluationDebounceMs, e => e.Type, e => e.ResultType, e => e.ConfigJson),
         Of<HelperExpressionDependency>(ConfigGroup.Helpers, e => e.HelperId, e => e.DependencyKey),
 
         Of<Automation>(
