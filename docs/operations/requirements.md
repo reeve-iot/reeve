@@ -122,13 +122,14 @@ PostgreSQL took:
 
 An idle backend uses about 5% of the processor, which the shares include. The first two rows were measured after the
 backend had settled, the others in the minutes after its start, which cost up to 5 points more. At 200 reports per second
-the median time from a report to its push was 11 to 19 ms, and nothing was dropped. These are single short runs on a fast x64 machine with PostgreSQL
-on processors of its own, so expect less on a small board.
+the median time from a report to its push was 11 to 19 ms, and nothing was dropped. These are single short runs on a fast
+x64 machine with PostgreSQL on processors of its own, so expect less on a small board.
 
 What costs most on a device that reports often is a workflow run that waits on it. Each report wakes every run that
 waits on the reported property, also when the value is the same, and each wake is three statements and about 1 ms of the
 database's processor time. Fifty runs waiting on a device that reports once a second are 150 statements per second. An
-expression helper adds up to three statements for each report of a device it reads; a longer debounce on the helper lowers that.
+expression helper adds up to three statements for each report of a device it reads; a longer debounce on the helper
+lowers that.
 
 ### Less memory for the backend
 
