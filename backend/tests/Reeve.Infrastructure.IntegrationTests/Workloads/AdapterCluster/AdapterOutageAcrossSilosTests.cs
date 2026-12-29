@@ -1,3 +1,8 @@
+using System.Collections.Frozen;
+using Reeve.Application.Generations;
+using Reeve.Application.Workloads;
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -157,11 +162,22 @@ public sealed class AdapterOutageAcrossSilosTests : IAsyncLifetime
         AddInstalledAdapter(services);
         services.AddSingleton<AdapterSessionManifestMemo>();
         services.AddScoped<IAdapterSessionPresence, AdapterSessionPresence>();
-        services.AddScoped<IPluginInstanceRoster, EfPluginInstanceRoster>();
+        services.AddSingleton<IConfigView<PluginConfig>>(new FakeConfigView<PluginConfig>(EnabledInstance()));
+        services.AddSingleton<IConfigView<DeploymentState>>(new FakeConfigView<DeploymentState>(DeploymentStates.Of(
+            workloads: [WorkloadInstance.Create(workloadId, pluginInstanceId, Group, AdapterWorkload, clock.GetUtcNow()).Deployed()],
+            groups: [new InstalledGroup(Group, "source", Version)])));
         services.AddSingleton<ISessionOutagePass, SessionOutagePass>();
         services.AddBackendSiloService<ISessionOutagePass>();
         services.AddHomeSingleton<IAdapterOutageGrain>();
     }
+
+    private PluginConfig EnabledInstance() => new(
+        1,
+        new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [pluginInstanceId] = new("adapter", true, 1) }.ToFrozenDictionary()),
+        new PluginPoolAssignmentState(FrozenDictionary<string, string>.Empty),
+        new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),
+        new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
+        new PluginPoolState(FrozenDictionary<string, string>.Empty));
 
     private void AddInstalledAdapter(IServiceCollection services)
     {

@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
@@ -22,11 +21,26 @@ public sealed partial class MediaPlaneLocation(
     IOptions<CameraMediaPlaneOptions> options,
     ILogger<MediaPlaneLocation> logger) : IMediaPlaneSettings
 {
+    private readonly SemaphoreSlim refreshing = new(1, 1);
+
     private MediaPlaneSettings current = MediaPlaneSettings.From(options.Value, null);
 
     public MediaPlaneSettings Current => Volatile.Read(ref current);
 
     public async Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        await refreshing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await LocateAndKeepAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            refreshing.Release();
+        }
+    }
+
+    private async Task LocateAndKeepAsync(CancellationToken cancellationToken)
     {
         var endpoint = await LocateAsync(cancellationToken).ConfigureAwait(false);
         var next = MediaPlaneSettings.From(options.Value, endpoint);
@@ -103,34 +117,4 @@ public sealed partial class MediaPlaneLocation(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The media plane is now reached at {Host}.")]
     private static partial void LogLocated(ILogger logger, string host);
-}
-
-public sealed partial class MediaPlaneLocationRefresher(
-    MediaPlaneLocation location, TimeProvider clock, ILogger<MediaPlaneLocationRefresher> logger) : BackgroundService
-{
-    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(Interval, clock);
-        do
-        {
-            try
-            {
-                await location.RefreshAsync(stoppingToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception failure)
-            {
-                LogRefreshFailed(logger, failure);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
-    }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Reeve could not look up the deployed media plane; it keeps the last location it knew.")]
-    private static partial void LogRefreshFailed(ILogger logger, Exception failure);
 }

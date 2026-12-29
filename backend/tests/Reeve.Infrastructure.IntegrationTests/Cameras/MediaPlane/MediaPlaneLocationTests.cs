@@ -1,15 +1,21 @@
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Application.Generations;
+using Reeve.Application.Workloads;
 using Reeve.Domain.Applications;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.Workloads.HostSettings;
+using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain;
@@ -152,6 +158,73 @@ public sealed class MediaPlaneLocationTests
         }
 
         await location.RefreshAsync(CancellationToken.None);
+        location.Current.IsConfigured.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_change_of_the_deployments_refreshes_the_location()
+    {
+        var name = nameof(A_change_of_the_deployments_refreshes_the_location);
+        var application = await DeployedAsync(name);
+        var credentials = Credentials(name, new EphemeralDataProtectionProvider());
+        await credentials.EnsureAsync(CancellationToken.None);
+        var deployments = new FakeConfigView<DeploymentState>();
+        await using var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton(Options.Create(new CameraMediaPlaneOptions()))
+            .AddSingleton<IMediaPlaneCredentials>(credentials)
+            .AddScoped<ReeveDbContext>(_ => TestDbContextFactory.Create(name, ensureFresh: false))
+            .AddSingleton(rows)
+            .AddSingleton(gatewaySettings)
+            .AddSingleton<IConfigView<DeploymentState>>(deployments)
+            .AddSingleton<IConfigView<WorkloadSettingsSnapshot>>(new FakeConfigView<WorkloadSettingsSnapshot>())
+            .AddMediaPlaneLocation()
+            .BuildServiceProvider();
+        var location = services.GetRequiredService<MediaPlaneLocation>();
+        var reactions = services.GetServices<IHostedService>().ToList();
+        foreach (var reaction in reactions)
+        {
+            await reaction.StartAsync(CancellationToken.None);
+        }
+
+        var row = Row(application.Id, new Dictionary<string, string>());
+        deployments.Publish(DeploymentStates.Of());
+        await Spin.UntilAsync(() => Task.FromResult(location.Current.IsConfigured), TimeSpan.FromSeconds(30), "the location was not refreshed");
+
+        row.TransitionTo(WorkloadInstanceState.Terminating, WorkloadStateReason.Uninstalling, null, Now);
+        deployments.Publish(DeploymentStates.Of());
+        await Spin.UntilAsync(() => Task.FromResult(!location.Current.IsConfigured), TimeSpan.FromSeconds(30), "the teardown was not followed");
+
+        foreach (var reaction in reactions)
+        {
+            await reaction.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task A_refresh_that_started_later_is_the_one_that_stays()
+    {
+        var name = nameof(A_refresh_that_started_later_is_the_one_that_stays);
+        var application = await DeployedAsync(name);
+        var row = Row(application.Id, new Dictionary<string, string>());
+        row.SetProvider(KubernetesProvider.Id, Now);
+        var slow = new TaskCompletionSource<GatewaySettingsRow>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gatewaySettings.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            asked.TrySetResult();
+            return slow.Task;
+        });
+        var (location, _) = await LocationAsync(name);
+
+        var first = location.RefreshAsync(CancellationToken.None);
+        await asked.Task;
+        row.TransitionTo(WorkloadInstanceState.Terminating, WorkloadStateReason.Uninstalling, null, Now);
+        var second = location.RefreshAsync(CancellationToken.None);
+        slow.SetResult(new GatewaySettingsRow(null, null, "cameras-workloads", null));
+        await Task.WhenAll(first, second);
+
         location.Current.IsConfigured.Should().BeFalse();
     }
 

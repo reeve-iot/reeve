@@ -9,7 +9,6 @@ public static partial class ServiceCollectionExtensions
 {
     private static void RegisterAdapterOutage(IServiceCollection services)
     {
-        services.AddScoped<IPluginInstanceRoster, EfPluginInstanceRoster>();
         services.AddSingleton<ISessionOutagePass, SessionOutagePass>();
         services.AddBackendSiloService<ISessionOutagePass>();
         services.AddHomeSingleton<IAdapterOutageGrain>();
