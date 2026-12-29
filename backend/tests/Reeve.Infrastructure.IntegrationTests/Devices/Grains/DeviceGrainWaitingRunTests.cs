@@ -118,16 +118,41 @@ public sealed class DeviceGrainWaitingRunTests : IAsyncLifetime
         await StartAsync(1, [("w", WaitBlock.DefaultTypeId)]);
         var parked = await ParkOnAsync(Property);
         var id = parked.ExecutionId;
-        await world.DeactivateAsync(world.Cluster.Silos[0], id);
         if (rowDeleted)
         {
             await world.DeleteRunAsync(id);
+            await world.DeactivateAsync(world.Cluster.Silos[0], id);
         }
         else
         {
+            await world.DeactivateAsync(world.Cluster.Silos[0], id);
             await world.Grain(world.Cluster.Silos[0], id).Cancel();
             await world.FinishedAsync(id);
         }
+
+        var stale = await ReportAsync(70, Property);
+        stale.Should().ContainSingle().Which.ExecutionId.Should().Be(id);
+        await WakeAsync(70, stale);
+        await detaches.ReachedAsync(id, parked.WaitSequence, 1);
+
+        (await ReportAsync(80, Property)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_whose_row_vanished_under_its_live_grain_is_answered_once_more_and_then_no_longer(bool activatedAgain)
+    {
+        await StartAsync(1, [("w", WaitBlock.DefaultTypeId)]);
+        var parked = await ParkOnAsync(Property);
+        var id = parked.ExecutionId;
+        if (activatedAgain)
+        {
+            await world.DeactivateAsync(world.Cluster.Silos[0], id);
+            await world.Grain(world.Cluster.Silos[0], id).Run();
+        }
+
+        await world.DeleteRunAsync(id);
 
         var stale = await ReportAsync(70, Property);
         stale.Should().ContainSingle().Which.ExecutionId.Should().Be(id);
