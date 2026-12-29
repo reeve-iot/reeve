@@ -286,7 +286,7 @@ in the seconds between its due time and its start skips that occurrence.
 
 | Rule | Detail |
 |---|---|
-| Coordinates gate sun triggers | A sun trigger has no firing time while the home has no location (`latitude` and `longitude` are `null`; `0, 0` is a real place). Setting the location later does not run or report the events before it. The one-minute maintenance pass raises `home.location_missing` with the count of enabled automations whose sun triggers wait. |
+| Coordinates gate sun triggers | A sun trigger has no firing time while the home has no location (`latitude` and `longitude` are `null`; `0, 0` is a real place). Setting the location later does not run or report the events before it. The [device follow-ups](#device-follow-ups) raise `home.location_missing` with the count of enabled automations whose sun triggers wait. |
 | One subject per state-change trigger | Exactly one of a device id or a helper id. A device form must supply the **canonical** capability key; a vendor-only key is rejected. Switching the subject in the automation form clears the other one. |
 | A state-change trigger needs a target value | `toValue` is required and a blank string counts as missing. The form marks the field required and refuses the save while it, or the device, capability or helper, is empty. |
 | A comparison fires on the crossing | `Any → Y` fires when the comparison starts holding and stays quiet while it keeps holding. `lt 20` fires at 19.9 and not again at 19.8. It fires a second time only after the value leaves the predicate and re-enters. |
@@ -1100,8 +1100,8 @@ carries `MissingReferences`, `AutomationResponse.MissingReferences` lists them, 
 `HasMissingDeviceReference`. A run that fails on a removed target (`device.not-found`, a missing device or a missing
 helper) is logged as one warning with the workflow, trigger, node and message and no stack.
 
-The one-minute maintenance pass reconciles one Condition alert per automation, scene and shared dashboard with a
-missing reference (see [alerts](alerts.md#device-and-automation-alerts)). The demo seeder rebuilds demo scenes,
+The [device follow-ups](#device-follow-ups) reconcile one Condition alert per automation, scene and shared dashboard
+with a missing reference (see [alerts](alerts.md#device-and-automation-alerts)). The demo seeder rebuilds demo scenes,
 dashboards and automations that have a missing reference, replacing the user's edits to them.
 
 ## Troubleshooting
@@ -1168,7 +1168,7 @@ The web app offers no inline Enable for it, so the operator enables it from the 
 
 If an operator change commits before the scan reaches the automation, there is no resume. If another device raises
 a new error, the automation does not resume, or is disabled again when the resume already committed. A failed alert
-write is logged, and the one-minute maintenance pass resolves `automation.disabled` for an automation that has no
+write is logged, and the [device follow-ups](#device-follow-ups) resolve `automation.disabled` for an automation that has no
 reason left.
 
 ## Automation and workflow folders
@@ -1208,11 +1208,12 @@ Each stop raises one `automation.disabled` alert.
 The stop runs from two places:
 
 - **Removal.** After a device is deleted (device removal, plugin uninstall, instance removal, a plugin reporting a
-  device gone, a merge or the retired-device purge), the host sweeps every running automation that names it.
-- **Maintenance.** The `device-follow-ups` maintenance step, once a minute, sweeps every running automation, which also covers
-  references that exist at startup.
+  device gone, a merge or the retired-device purge), every replica that loads the change stops the running automations
+  that name it, with the device's name.
+- **Maintenance.** The `device-follow-ups` [maintenance step](#device-follow-ups) sweeps every running automation, which
+  also covers an automation that was published, imported or enabled with a reference that was already missing.
 
-A fire does not check for removed devices. The automation is normally stopped within a minute of the removal, and a
+A fire does not check for removed devices. The automation is normally stopped within seconds of the removal, and a
 replica refuses its fires once it has loaded the stop
 ([configuration writes](../architecture/cluster.md#configuration-writes)). Until then a trigger that fires may still
 start a run. The blocks before the one that uses the removed device take effect, and the run fails at that block if it
@@ -1226,7 +1227,18 @@ A merge re-points the merged device's references before it deletes the merged de
 target's id. Published versions are not rewritten, so an automation whose published workflow names the merged device is
 stopped after the merge commits until its rewritten draft is published.
 
-Enabling a stopped automation by hand clears the reason. If a removed device still stops it, the next maintenance pass
-stops it again, and `Repairable` stays false meanwhile. Resuming is refused while a device-model block holds
+Enabling a stopped automation by hand clears the reason. If a removed device still stops it, the next run of the
+step stops it again, and `Repairable` stays false meanwhile. Resuming is refused while a device-model block holds
 the automation. Demo automations the reseed rebuilt resume once no missing device is left, with an
 `automation.resumed` audit row.
+
+### Device follow-ups
+
+The `device-follow-ups` step also raises and clears the alerts about devices, missing references, automations disabled
+for a reason that is gone, a missing home location, a missing C# Script plugin and called workflows with their own run
+policy. It has no period. It runs after a restart, a minute after a run that failed, and after a change of what it
+judges: a device, a helper, an automation or its triggers, the current version or run policy of a workflow, a scene, a
+shared dashboard, a finding of the device model, the installed plugins or the home. Device reports, helper values, runs
+and health changes do not run it. A change made directly in the database, past Reeve, is seen with the next change made
+through Reeve or after a restart. An alert that cannot be written does not stop the others; the run fails and is tried
+again.

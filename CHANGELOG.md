@@ -20,7 +20,9 @@ Changed:
   adapter sessions, device setups and waiting notifications now work from what a replica holds in memory. A change
   made directly in the database, past Reeve, is seen with the next change made through Reeve or after a restart. The
   media plane is looked up again when something changes instead of every 10 seconds, and alerts past their retention
-  are removed once an hour instead of once a minute.
+  are removed once an hour instead of once a minute. The alerts about devices, missing references and sun triggers, and
+  the stop of automations that use a removed device, follow a change within seconds instead of being checked every
+  minute.
 - **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on
   it are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one
   processor a replica took about 7100 changed values per second instead of 530, and at 200 per second the median time
@@ -43,7 +45,7 @@ Changed:
   or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
   you replace stays valid there for as long.
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
-  when the device is removed and by the check that runs every minute. A trigger that fires before that may start a run,
+  when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.
 - **An idle Reeve sends the database about half as many statements.** A database connection is no longer cleared each time
   it is used again. The containers of plugins and applications are checked in full every 5 minutes instead of every

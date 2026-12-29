@@ -509,8 +509,9 @@ Removing a device or helper deletes nothing that refers to it. A reference is mi
 on read for scene actions, automation triggers, bound inputs, the literal device and helper blocks of the bound
 workflow's current version, and dashboard widgets. Scene actions keep their device id with no foreign key.
 
-Every object with a missing reference shows it in its list and detail, and a one-minute pass reconciles one Condition
-alert per automation, scene and shared dashboard. Sub-workflows, wired or expression targets, raw vendor blocks and
+Every object with a missing reference shows it in its list and detail, and the
+[device follow-ups](../reference/automation-and-workflows.md#device-follow-ups) reconcile one Condition alert per
+automation, scene and shared dashboard. Sub-workflows, wired or expression targets, raw vendor blocks and
 custom-widget bindings are not scanned and surface when a run fails. Device ids are never reused, so re-pairing or a
 merge leaves the old references missing until re-pointed. Activation skips a removed device's action with
 `DeviceNotFound`.

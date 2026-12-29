@@ -153,7 +153,7 @@ Derived from the device's open Error findings.
 - The host reads the findings again after every write that changes them (a model event, saving an automation, scene or workflow) and after every device removal.
 - It raises one alert per device, or clears it. The count is the number of affected objects. The detail lists up to 50 findings with object type, id and code.
 - A retired device keeps its `device.replaced` findings, so the alert names the replacement. A device whose row is gone has no findings, so the alert clears.
-- A one-minute maintenance pass repeats the check for every device with an open Error finding or an active alert, so a missed write heals within a minute.
+- The [device follow-ups](automation-and-workflows.md#device-follow-ups) repeat the check for every device with an open Error finding or an active alert whenever they run, and a run whose write failed is tried again after a minute.
 
 ### `automation.disabled`
 
@@ -164,7 +164,7 @@ Raised when an automation that was enabled is switched off because a device it u
 - With a cause recorded, the alert message is "Automation '{name}' was disabled: {cause}." and the audit row gains a `Detail` field. Without one, the generic sentence is used.
 - The alert keeps the cause as it was at the disable. The notice on the automation shows the current cause, which changes when the finding that named it clears while another still blocks.
 - The cause is cleared with the reason, when the automation is enabled, resumed or released.
-- Enabling or deleting the automation clears the alert. So does the one-minute maintenance pass once the automation has no reason any more (it resumed, a reseed rebuilt it, or the block cleared without resuming). The history stays in the `automation.disabled` and `automation.resumed` audit rows.
+- Enabling or deleting the automation clears the alert. So do the [device follow-ups](automation-and-workflows.md#device-follow-ups) once the automation has no reason any more (it resumed, a reseed rebuilt it, or the block cleared without resuming). The history stays in the `automation.disabled` and `automation.resumed` audit rows.
 - When the host resumes an automation under the [automatic resume](automation-and-workflows.md#automatic-resume) rule, it raises the Info event `automation.resumed`, marks it not active at once, and resolves the `automation.disabled` alert unless a newer disable raised it again.
 
 `Repairable` on the automation response is true when all of these hold:
@@ -211,7 +211,7 @@ A Warning event in the automations box. A replica raises it the first time it re
 
 ### `workflow.script_plugin_missing`
 
-A Warning condition in the plugins box, one for the installation. The one-minute maintenance pass raises it while C# scripting is on, no plugin of type `csharp-script` is installed, and the current version of at least one workflow holds the C# Script block. The message carries that count; starts of those workflows are refused with `script-plugin-missing`.
+A Warning condition in the plugins box, one for the installation. The [device follow-ups](automation-and-workflows.md#device-follow-ups) raise it while C# scripting is on, no plugin of type `csharp-script` is installed, and the current version of at least one workflow holds the C# Script block. The message carries that count; starts of those workflows are refused with `script-plugin-missing`.
 
 - It clears once the plugin is installed, no such workflow is left, or scripting is switched off.
 - It links to the plugin catalogue and is shown to holders of `integrations.manage`, who can follow the link.
@@ -227,7 +227,7 @@ names, then "and N more". A workflow that calls a named one does not start eithe
 
 `automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to a removed device or helper. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
 
-- The one-minute maintenance pass derives them from state, so every delete path converges on it. It raises an alert that is absent or whose count or object name changed, and clears one whose object no longer has a missing reference or no longer exists.
+- The [device follow-ups](automation-and-workflows.md#device-follow-ups) derive them from state, so every delete path converges on them. They raise an alert that is absent or whose count or object name changed, and clear one whose object no longer has a missing reference or no longer exists.
 - They are shown to holders of `automations.manage`, `scenes.manage` and `dashboards.manage` respectively.
 - Automation alerts follow the automation owner rule. Scene alerts follow the scene's own read rule (hidden overrides and time windows), so a hidden scene's name never reaches System status.
 

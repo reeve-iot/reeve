@@ -974,6 +974,14 @@ changes nothing a group reads and causes no reload. The look-up of the deployed 
 and falls back to the tables for a workload row the state does not know yet. Screens and the actions of a person read the
 tables. The session-outage pass judges from the state and reads the tables once more before it marks a device offline.
 
+**References.** The `References` group holds what the
+[device follow-ups](../reference/automation-and-workflows.md#device-follow-ups) judge and no other group holds: the
+current version and run policy of each workflow, the names of scenes, shared dashboards and automations, the device of
+each scene action, when each shared dashboard was last changed, why an automation is disabled and the open findings of
+the device model. Every replica asks for a run of the step after it has loaded a change of this group, of the devices,
+helpers, automations or installed plugins, or of the home; the step joins the requests. A replica that loads a device
+away stops the automations that name it before it asks, with the name the device had.
+
 ### Saves are announced after they commit
 
 `ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ConfigChangeInterceptor`. It recognises the configuration tables a
