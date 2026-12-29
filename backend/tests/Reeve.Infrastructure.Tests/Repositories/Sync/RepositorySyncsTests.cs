@@ -33,6 +33,28 @@ public sealed class RepositorySyncsTests
     }
 
     [Fact]
+    public async Task A_sync_that_outlives_its_caller_lets_the_catalogue_plan_its_retry_when_it_ends()
+    {
+        var running = new TaskCompletionSource<RepositorySyncResult>();
+        repository.SyncAsync(default, default).ReturnsForAnyArgs(running.Task);
+        var asked = new TaskCompletionSource();
+        maintenance.StartNowAsync(CatalogueStep.Name).Returns(_ =>
+        {
+            asked.SetResult();
+            return Task.CompletedTask;
+        });
+        using var caller = new CancellationTokenSource();
+        var sync = Syncs().SyncAsync(RepositorySyncKind.Plugin, Guid.NewGuid(), null, RepositorySyncTrigger.Requested, caller.Token);
+
+        await caller.CancelAsync();
+        await FluentActions.Awaiting(() => sync).Should().ThrowAsync<OperationCanceledException>();
+        await maintenance.DidNotReceiveWithAnyArgs().StartNowAsync(default!);
+        running.SetResult(new RepositorySyncResult.Failed("the host did not answer"));
+
+        await asked.Task.WaitAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task A_catalogue_that_does_not_answer_does_not_fail_the_sync()
     {
         maintenance.StartNowAsync(default!).ThrowsAsyncForAnyArgs(new TimeoutException("gone"));

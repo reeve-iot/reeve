@@ -19,20 +19,21 @@ internal sealed partial class RepositorySyncs(IBackendCluster cluster, ILogger<R
         RepositorySyncKind kind, Guid repositoryId, Guid? actorUserId, RepositorySyncTrigger trigger, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        try
+        var sync = cluster.Grains
+            .GetGrain<IRepositorySyncGrain>(new RepositorySyncTarget(kind, repositoryId).ToKey())
+            .SyncAsync(actorUserId, trigger);
+        if (trigger == RepositorySyncTrigger.Requested)
         {
-            return await cluster.Grains
-                .GetGrain<IRepositorySyncGrain>(new RepositorySyncTarget(kind, repositoryId).ToKey())
-                .SyncAsync(actorUserId, trigger)
-                .WaitAsync(cancellationToken);
+            _ = StartDueAfterAsync(sync);
         }
-        finally
-        {
-            if (trigger == RepositorySyncTrigger.Requested)
-            {
-                _ = StartDueAsync();
-            }
-        }
+
+        return await sync.WaitAsync(cancellationToken);
+    }
+
+    private async Task StartDueAfterAsync(Task sync)
+    {
+        await sync.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await StartDueAsync();
     }
 
     public async Task StartDueAsync()

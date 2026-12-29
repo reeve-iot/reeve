@@ -56,7 +56,7 @@ public sealed class CatalogueStepDatabaseTests
 
         synced.Should().BeEquivalentTo([index.Id, never.Id, failed.Id, blueprint.Id, widget.Id]);
         synced[0].Should().Be(index.Id);
-        outcome.Should().Be(new StepOutcome.Done("1 of 5 repositories failed"), "the failed row still carries its error");
+        outcome.Should().BeOfType<StepOutcome.Done>().Which.Detail.Should().Be("1 of 5 repositories failed", "the failed row still carries its error");
         db.ChangeTracker.Entries().Should().BeEmpty();
     }
 }

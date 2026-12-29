@@ -240,7 +240,7 @@ If that was the device's only source, the old device is retired, not deleted. A 
 - Capturing a scene from current state takes only controllable capabilities whose role is `Control`. Settings and diagnostics are configuration and are not replayed. A catalogue command (`cover.state`, `valve.state`, `vacuum.command`, `mediaplayer.command`) is captured only at one of its resting tokens, and not beside the capability that supersedes it.
 - Read-only capabilities are triggers, never scene actions or workflow setters.
 - A device's name has one writer, the rename endpoints.
-- Source health writes are deduplicated for five minutes, so an unchanged report does not touch the database.
+- Source health is written when it changes, so an unchanged report does not touch the database.
 
 ## Model findings
 
@@ -314,7 +314,7 @@ When a report both collapses sources and changes the reporting source's device t
 
 ### Command log maintenance
 
-The command cleanup job runs once a minute on one replica. It marks pending commands older than five minutes as timed out and deletes command history older than 90 days.
+The command cleanup job runs once an hour on one replica. It marks the pending commands that are older than five minutes at that time as timed out and deletes command history older than 90 days.
 
 ### Model events
 
