@@ -440,7 +440,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_view_record_of_another_result_type_ends_the_grain_and_the_next_one_takes_the_row()
+    public async Task A_request_after_the_view_holds_another_result_type_ends_the_grain_and_the_next_one_takes_the_row()
     {
         var derived = await SeedExpressionAsync();
         var claimed = await ReadAsync(cluster.Silos[0], derived);
@@ -456,14 +456,31 @@ public sealed class HelperGrainTests : IAsyncLifetime
             derived, "other", null, "\"text\"", Type: HelperType.ExpressionDerived, ResultType: "String"));
         await RequestAsync(cluster.Silos[0], derived);
 
-        var held = await evaluator.NextAsync();
-        (held.Definition.ExpressionBody, held.Definition.ResultType).Should().Be(("1 + 2", "Int"));
         await Spin.UntilAsync(
             async () => (await ReadAsync(cluster.Silos[0], derived)).Version > claimed.Version, Generous);
-        held.Cancelled.IsCancellationRequested.Should().BeTrue();
         var next = await evaluator.NextAsync();
         (next.Definition.ExpressionBody, next.Definition.ResultType).Should().Be(("\"text\"", "String"));
         next.Ends(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task A_helper_that_is_only_read_answers_its_new_type_after_the_request_that_follows_a_reload()
+    {
+        await SetAsync(cluster.Silos[0], helper, "5");
+        await Writer.FlushAsync(CancellationToken.None);
+        await using (var database = Open())
+        {
+            await database.Helpers.Where(row => row.Id == helper).ExecuteUpdateAsync(set => set
+                .SetProperty(row => row.Type, HelperType.Number)
+                .SetProperty(row => row.ValueJson, "1.5"));
+        }
+
+        Publish(new HelperRow(helper, "helper", null, Type: HelperType.Number));
+        await RequestAsync(cluster.Silos[0], helper);
+
+        await Spin.UntilAsync(
+            async () => (await ReadAsync(cluster.Silos[0], helper)).Type == HelperType.Number, Generous);
+        (await ReadAsync(cluster.Silos[0], helper)).ValueJson.Should().Be("1.5");
     }
 
     [Fact]

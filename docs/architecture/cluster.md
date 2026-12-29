@@ -631,13 +631,14 @@ the evaluations of an expression helper ([evaluation](automation.md#evaluation))
 caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
 
 - **Activation** is one statement that reads the row and raises its `value_version` by 2^20, so two activations never
-  give the same version. The statement announces no configuration change. A helper without a row is answered as unknown,
-  and the grain ends. The grain works with one whole definition of the helper, at first that of the row. Once the
-  [configuration state](#configuration-writes) holds a record of the helper other than the one it held before that
-  statement, the grain takes the name, attached device, expression, debounce and config from it, provided the record has
-  the type and result type of the activation, which never change. A record with another type or result type ends the
-  grain, and the next call starts it from the stored row. An activation of an expression helper requests one
-  evaluation, which makes up for one that ran or waited when the previous activation ended.
+  give the same version. The statement announces no configuration change. A helper without a row is answered as
+  unknown, and the grain ends. The grain works with one whole definition of the helper, at first that of the row. Once
+  the [configuration state](#configuration-writes) holds a record of the helper other than the one it held before that
+  statement, the grain takes the name, attached device, expression, debounce and config from it, provided the record
+  has the type and result type of the activation, which never change. A replica that has reloaded another type or
+  result type requests the helper. That request ends the grain, and the next call starts it from the stored row. An
+  activation of an expression helper requests one evaluation, which makes up for one that ran or waited when the
+  previous activation ended.
 - **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. A refusal of a value is an answer, not
   an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
   and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends

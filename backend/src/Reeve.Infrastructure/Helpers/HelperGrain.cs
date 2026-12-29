@@ -155,6 +155,12 @@ internal sealed partial class HelperGrain(
             return Task.CompletedTask;
         }
 
+        if (NewRecord(state) is { } record && !HasTypeOf(state, record))
+        {
+            DeactivateOnIdle();
+            return Task.CompletedTask;
+        }
+
         window.Request();
         EvaluateWhenDue();
         return Task.CompletedTask;
@@ -195,20 +201,19 @@ internal sealed partial class HelperGrain(
 
     private State Current(State held)
     {
-        if (Known() is { } known && !ReferenceEquals(known, held.Known))
+        if (NewRecord(held) is { } record && HasTypeOf(held, record))
         {
-            if (known.Type == held.Type && known.ResultType == held.ResultType)
-            {
-                held.Adopt(known);
-            }
-            else
-            {
-                DeactivateOnIdle();
-            }
+            held.Adopt(record);
         }
 
         return held;
     }
+
+    private HelperRecord? NewRecord(State held) =>
+        Known() is { } known && !ReferenceEquals(known, held.Known) ? known : null;
+
+    private static bool HasTypeOf(State held, HelperRecord record) =>
+        record.Type == held.Type && record.ResultType == held.ResultType;
 
     private void Offer(State held) => writer.Offer(
         new HelperValueRow(

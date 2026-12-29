@@ -69,7 +69,8 @@ public sealed class HelperGraphs
         foreach (var record in current.Helpers.Values)
         {
             if (previous.Helpers.TryGetValue(record.Id, out var old)
-                && (old.ExpressionBody != record.ExpressionBody || old.DebounceMs != record.DebounceMs))
+                && (old.ExpressionBody != record.ExpressionBody || old.DebounceMs != record.DebounceMs
+                    || old.Type != record.Type || old.ResultType != record.ResultType))
                 _ = requests.RequestAsync(record.Id);
         }
     }

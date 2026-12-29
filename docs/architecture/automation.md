@@ -482,7 +482,7 @@ Expressions are parsed and size-checked at write time.
 - A pass takes its definition from [its grain](cluster.md#the-helper-grain), the helpers it reads from their grains and
   the values of devices from [the device grain](cluster.md#the-device-grain). The change is announced when the grain
   takes the value, which is stored later, and only a value or status that changed is stored. A replica that has reloaded
-  a changed expression or debounce requests the helper.
+  a changed expression, debounce, type or result type requests the helper.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.

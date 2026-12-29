@@ -239,11 +239,12 @@ soon as the replica that takes the report has loaded it.
 
 One event that matches two triggers is two fires and starts two runs.
 
-**A device the workflow's owner may not view.** A trigger bound to one device (`StateChange` on a device, `DeviceEvent`,
-`CameraMotion`, `CameraObjectDetected`, `CameraPlateRecognized` or `CameraSoundDetected`) asks, when it fires, whether the owner of the automation's workflow
-may view that device. The check is the one the device read blocks use, including time windows. If the owner may not view
-the device, the fire is dropped: it starts no run and wakes no parked run. The drop is logged once per automation and
-device until the owner may view the device again. A failed lookup drops its fires with a warning.
+**A device the automation's owner may not view.** A trigger bound to one device (`StateChange` on a device,
+`DeviceEvent`, `CameraMotion`, `CameraObjectDetected`, `CameraPlateRecognized` or `CameraSoundDetected`) asks, when it
+fires, whether the owner of the automation may view that device. The check is the one the device read blocks use,
+including time windows. If the owner may not view the device, the fire is dropped: it starts no run and wakes no
+parked run. The drop is logged once per automation and device until the owner may view the device again. A failed
+lookup drops its fires with a warning.
 
 ### Schedules and missed occurrences
 
@@ -386,7 +387,7 @@ Every fire takes these steps in this order:
 | Step | What happens |
 |---|---|
 | Minimum interval | A camera trigger with a minimum interval ends here while the interval runs. |
-| Device access | The fire ends here if the owner of the workflow may not view the firing device. |
+| Device access | The fire ends here if the owner of the automation may not view the firing device. |
 | Payload | Keys that break the limits above are dropped. |
 | Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. Once the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, a fire from before the change wakes nothing. A wake that fails is logged and does not stop the start. |
 | Match gate | The run is skipped when the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, since the fire. An automation stopped for a removed device counts as disabled (see [Removed device stop](#removed-device-stop)). An `All` automation checks its other triggers now. |
@@ -414,7 +415,7 @@ outside crossing later finds inside satisfied and runs. One physical situation s
 
 Only `StateChange` (a device canonical capability or a helper value) can answer "satisfied now?". `DeviceEvent`,
 `Webhook`, `Cron`, `Sun`, `Camera*` and `Geofence*` cannot, because an event has no
-value outside its own instant. A sibling bound to a device the workflow's owner may not view counts as not satisfied,
+value outside its own instant. A sibling bound to a device the automation's owner may not view counts as not satisfied,
 and its state is not read, so the run cannot leak the device state one bit per fire. A failed lookup counts those
 siblings as not satisfied.
 
