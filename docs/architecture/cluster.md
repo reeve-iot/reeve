@@ -241,11 +241,15 @@ never synced. A failed repository waits for its own retry. The install side neve
   never gets one ([waiting callers](#a-caller-that-waits-for-the-outcome)).
 - A reconcile asks the kernel to decide, records the decisions, and tells the run grains to cancel or to run. The grain
   never awaits a run grain. Every reconcile tells every running run to run again, so a lost message is sent again.
+- A run the kernel could not decide or promote is logged as a warning and tried again at the next reconcile. The
+  decisions the reconcile did reach stand, and the running runs are still told to run.
 - The backstop is a reminder of one minute, armed before the first reconcile of an activation. A tick reconciles, and
   disarms the reminder when no run needs it and no `Open` came since the tick before. It covers a front door that died
   between admission and `Admit`, unless the grain's silo is lost as well between `Open` and the stored row. A new
   activation does not know of that `Open`, so a tick that comes before the row disarms the reminder, and the run is
   decided at the next start of the workflow or the next start of a silo.
+- The same reminder covers a running run that has not parked yet, which holds no reminder of its own: every tick tells
+  it to run, so one that is lost with its silo is driven again within about a minute.
 - Refusals are kept in memory for five minutes, so that a second `Admit` answers the same.
 - After the kernel's commit, started, refused, queued and restart-pending runs are counted in the supersession metric. A refusal
   also goes to the log and to the audit sink, and so does a start that stood aside for a newer one, which is remembered
@@ -337,7 +341,8 @@ for the execute endpoint. A grain says only that a run got its place (`Placed`) 
   again) and of a queued or restart-pending run. A step that is running keeps the grace of a stop, and a run that ends
   within it answers its outcome. A step that is cut off moves its run, and the caller asks again.
 - A reconcile or a cancel of the workflow grain that fails also fails the calls that wait for a place: every one for a
-  reconcile, the cancelled run's for a cancel.
+  reconcile, the cancelled run's for a cancel. A reconcile that could not decide or promote a run fails those it cannot
+  answer with a start or a refusal.
 - When a waiting call fails, the row is read once. A finished run answers its outcome. Otherwise the caller gets
   `child_outcome_lost` (504 over HTTP): the run may still be going, so look it up in the history of the workflow, where a
   queued run appears once it gets a place, and do not assume it did nothing. Nothing asks again after a failed call; a
@@ -362,9 +367,10 @@ run ends or parks ([waiting callers](#a-caller-that-waits-for-the-outcome)). A s
 that blocks its thread does not stop the grain from taking a cancel. Each activation has its own kernel; its blocks share
 one application scope from one park to the next.
 
-**Schedule.** A running run holds the reminder `backstop`, due every minute, which brings it back when
-its silo is lost. A run parked on a sleep or a recheck keeps `backstop` and wakes by a timer of the activation. A run
-parked on a trigger holds no `backstop` while nothing is queued for it, and its timeout, if it has one, is the reminder
+**Schedule.** A run holds no reminder of its own until it first parks: the
+[workflow grain's](#the-workflow-grain) `backstop` covers it. From then on a running run holds a reminder `backstop` of
+its own, due every minute, which brings it back when its silo is lost. A run parked on a sleep or a recheck holds it too
+and wakes by a timer of the activation. A run parked on a trigger holds no `backstop` while nothing is queued for it, and its timeout, if it has one, is the reminder
 `wake`. It does not keep its activation alive, and a delivery that finds none activates one. A `WaitForDuration` ends no
 earlier than its duration on the workflow clock, and possibly later.
 
@@ -380,7 +386,7 @@ unavailable for `Workflow:Engine:RefusedReplayGiveUpAfterSeconds` ends the run
 hosted service before that. It then cancels the ones left, and their runs move to another silo. The silo's own stop gives
 no further time. A sleeping, parked or paused run is not waited for. The activation sends what was queued for it,
 deliveries and a cancel, to the next activation (the hand-back). A run whose silo is lost instead is brought back by
-`backstop`; what was queued on that silo is lost with it. In both cases a leaf that was cut off runs again only if its
+`backstop`, its own or the workflow's; what was queued on that silo is lost with it. In both cases a leaf that was cut off runs again only if its
 block is idempotent, and otherwise fails `block_not_idempotent_during_recovery`. The hand-back needs another active silo
 and an activation that succeeds there. It waits in [the run's lane](#waking-a-parked-run), so one whose activation fails
 is repeated. On an installation with one replica, or when the replica stops before the next activation took it, a cancel
@@ -414,7 +420,7 @@ that is denied ends its caller too.
 
 **A block that is not registered.** After a restart a plugin may not have registered its blocks yet. An activation that
 meets such a block fails and leaves the run as it is. A running run, and a run parked on a sleep or a recheck, is tried
-again once per retry interval by `backstop`. A run parked on a trigger has only the `wake` reminder, which first fires
+again at every tick of `backstop`, the workflow's for a run that has not parked yet. A run parked on a trigger has only the `wake` reminder, which first fires
 at the timeout and then once per retry interval, so before that only a delivery or a call tries again, and without a
 timeout nothing else does. The run grain keeps nothing of a delivery or a cancel that caused the failed activation: its
 caller gets the error. [The run's lane](#waking-a-parked-run) repeats a delivery of the waker, what an activation hands

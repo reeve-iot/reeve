@@ -66,7 +66,7 @@ internal sealed partial class WorkflowGrain(
             }
         }
 
-        return await AnswerFromRowAsync(executionId);
+        return await AnswerFromRowAsync(executionId, actions.Failures.FirstOrDefault());
     }
 
     public Task PlaceReleased() => ReconcileCoreAsync();
@@ -144,6 +144,16 @@ internal sealed partial class WorkflowGrain(
         var actions = await Kernel().ReconcileAsync(CancellationToken.None);
         Remember(actions.Audit);
         AnswerPlaced(actions);
+        foreach (var failure in actions.Failures)
+        {
+            LogNotDecided(logger, failure, workflowId);
+        }
+
+        if (actions.Failures is [var first, ..])
+        {
+            FailPlaced(first);
+        }
+
         await recorder.RecordAsync(workflowId, actions);
         foreach (var executionId in actions.Cancel)
         {
@@ -182,7 +192,7 @@ internal sealed partial class WorkflowGrain(
         }
     }
 
-    private async Task<WorkflowStartAnswer> AnswerFromRowAsync(Guid executionId)
+    private async Task<WorkflowStartAnswer> AnswerFromRowAsync(Guid executionId, Exception? failure = null)
     {
         if (await store.FindAsync(executionId) is not { } snapshot)
         {
@@ -195,12 +205,18 @@ internal sealed partial class WorkflowGrain(
             MachineRunState.Queued => new WorkflowStartAnswer.Queued(),
             MachineRunState.RestartPending => new WorkflowStartAnswer.RestartPending(),
             MachineRunState.Running or MachineRunState.Parked or MachineRunState.Finished => new WorkflowStartAnswer.Started(),
-            MachineRunState.Admitted => throw new InvalidOperationException(
-                $"Run {executionId} is still admitted after the workflow was reconciled: it belongs to another workflow than {this.GetPrimaryKey()}, "
-                + "or it was admitted while the reconcile ran."),
+            MachineRunState.Admitted => throw StillAdmitted(executionId, failure),
             var state => throw new InvalidOperationException($"Unknown run state {state}."),
         };
     }
+
+    private InvalidOperationException StillAdmitted(Guid executionId, Exception? failure) => failure is null
+        ? new InvalidOperationException(
+            $"Run {executionId} is still admitted after the workflow was reconciled: it belongs to another workflow than {this.GetPrimaryKey()}, "
+            + "or it was admitted while the reconcile ran.")
+        : new InvalidOperationException(
+            $"Run {executionId} is still admitted after the workflow {this.GetPrimaryKey()} was reconciled, and the reconcile could not decide every run.",
+            failure);
 
     private async Task SendRunAsync(Guid executionId)
     {
@@ -272,6 +288,9 @@ internal sealed partial class WorkflowGrain(
             await this.UnregisterReminder(reminder);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: a waiting run could not be decided or promoted; the next reconcile tries again.")]
+    private static partial void LogNotDecided(ILogger logger, Exception exception, Guid workflowId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: run {ExecutionId} could not be told to run; the next reconcile tells it again.")]
     private static partial void LogRunNotSent(ILogger logger, Exception exception, Guid workflowId, Guid executionId);

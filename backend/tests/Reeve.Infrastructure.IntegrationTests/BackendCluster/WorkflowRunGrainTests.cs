@@ -50,10 +50,10 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
     [Fact]
     public async Task A_run_whose_silo_is_killed_during_a_leaf_is_finished_by_another_silo_and_records_each_step_once()
     {
-        world = await WorkflowRunWorld.StartAsync(2, TwoProbes);
+        world = await WorkflowRunWorld.StartAsync(2, TwoProbes, new WorkflowRunWorldSettings { RealWorkflowGrain = true });
         var hold = world.Board.HoldFirst("a", honorsCancellation: false);
         var id = await world.AdmitAsync();
-        await world.Grain(world.Cluster.Silos[0], id).Run();
+        await world.Cluster.Silos[0].Grains.GetGrain<IWorkflowGrain>(world.WorkflowId).Reconcile();
         var victim = world.Silo(await hold.Entered.WaitAsync(WorkflowRunWorld.Generous));
 
         await world.Cluster.KillAsync(victim);
