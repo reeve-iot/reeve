@@ -1000,7 +1000,7 @@ public sealed class DeviceModelGateCollapseTests
         var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(name);
         await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
         var user = await db.Helpers.AsNoTracking().Where(helper => helper.Id == rig.Helper).Select(helper => helper.CreatedByUserId).SingleAsync();
-        db.Helpers.Add(new Helper(higher, HelperType.Boolean, $"plug_a_flag_{name}", "Plug A flag", "false", "{}", rig.PlugA, user, Now));
+        db.Helpers.Add(new Helper(higher, HelperType.Boolean, "plug_a_flag", "Plug A flag", "false", "{}", rig.PlugA, user, Now));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         await using var holder = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
