@@ -415,29 +415,27 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task A_view_a_lost_hint_left_stale_is_read_again_after_the_backstop_ttl()
+    public async Task A_view_is_read_once_however_much_time_passes()
     {
         var id = Stored();
         await _cache.GetAsync(id, default);
 
-        _clock.UtcNow += DeviceIngestViewCache.BackstopTtl - TimeSpan.FromSeconds(1);
+        _clock.UtcNow += TimeSpan.FromDays(1);
         await _cache.GetAsync(id, default);
-        _reads.Should().Equal(id);
 
-        _clock.UtcNow += TimeSpan.FromSeconds(2);
-        await _cache.GetAsync(id, default);
-        _reads.Should().Equal(id, id);
+        _reads.Should().Equal(id);
     }
 
     [Fact]
-    public async Task Expired_views_of_devices_nobody_reads_again_are_swept()
+    public async Task The_view_of_a_removed_device_is_dropped_without_another_read()
     {
-        var gone = Stored();
-        var live = Stored();
-        await _cache.GetAsync(gone, default);
+        var removed = Stored();
+        var kept = Stored();
+        Install(Row(removed), Row(kept));
+        await _cache.GetAsync(removed, default);
+        await _cache.GetAsync(kept, default);
 
-        _clock.UtcNow += DeviceIngestViewCache.BackstopTtl + TimeSpan.FromSeconds(1);
-        await _cache.GetAsync(live, default);
+        Install(Row(kept));
 
         _cache.Count.Should().Be(1);
     }

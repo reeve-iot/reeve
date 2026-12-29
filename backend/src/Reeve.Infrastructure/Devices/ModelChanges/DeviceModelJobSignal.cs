@@ -29,6 +29,6 @@ public sealed partial class DeviceModelJobSignal(IBackendCluster cluster, ILogge
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The background step {Step} could not be asked to run. Its jobs are saved, and it takes them up within 30 seconds once a replica runs it.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The background step {Step} could not be asked to run. Its jobs are saved, and it takes them up with the next job, or when the background work starts again.")]
     private static partial void LogRunNotAsked(ILogger logger, Exception exception, string step);
 }

@@ -141,38 +141,6 @@ public sealed class PluginDeviceRuntimeServiceAvailabilityPushTests
     }
 
     [Fact]
-    public async Task A_drift_check_changes_nothing_and_the_write_that_follows_it_publishes_the_availability_once()
-    {
-        using var db = CreateDbContext();
-        var (deviceId, sourceId) = await SeedAsync(db, SourceHealth.Offline);
-        var service = CreateService(db);
-
-        var drifted = await service.ReassertSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Online);
-
-        drifted.Should().Be(1);
-        _pushed.Should().BeEmpty();
-        db.ChangeTracker.Clear();
-        (await db.LogicalDevices.Include(d => d.Sources).SingleAsync(d => d.Id == deviceId)).Availability
-            .Should().Be(DeviceAvailability.Offline, "the check is a read");
-
-        await service.RecordSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Online, Start.AddMinutes(1));
-
-        _pushed.Should().ContainSingle().Which.Availability.Should().Be(nameof(DeviceAvailability.Online));
-    }
-
-    [Fact]
-    public async Task A_drift_check_of_a_source_that_matches_the_report_finds_nothing_to_write()
-    {
-        using var db = CreateDbContext();
-        var (deviceId, sourceId) = await SeedAsync(db, SourceHealth.Online);
-        var service = CreateService(db);
-
-        var drifted = await service.ReassertSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Online);
-
-        drifted.Should().Be(0);
-    }
-
-    [Fact]
     public async Task A_rehome_publishes_the_availability_of_a_device_the_move_changed_and_of_no_other()
     {
         using var db = CreateDbContext();

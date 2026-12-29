@@ -11,8 +11,20 @@ public static class MaintenanceStepServiceCollectionExtensions
         this IServiceCollection services, string name, TimeSpan period, TimeSpan? timeLimit = null)
         where TStep : class, IMaintenanceStep
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(period, TimeSpan.Zero);
+        return services.AddStep<TStep>(name, period, timeLimit);
+    }
+
+    public static IServiceCollection AddMaintenanceStepOnRequest<TStep>(
+        this IServiceCollection services, string name, TimeSpan? timeLimit = null)
+        where TStep : class, IMaintenanceStep =>
+        services.AddStep<TStep>(name, period: null, timeLimit);
+
+    private static IServiceCollection AddStep<TStep>(
+        this IServiceCollection services, string name, TimeSpan? period, TimeSpan? timeLimit)
+        where TStep : class, IMaintenanceStep
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (services.Any(registered => registered.ImplementationInstance is MaintenanceStepDefinition definition && definition.Name == name))
         {
             throw new InvalidOperationException($"A maintenance step named '{name}' is already registered.");

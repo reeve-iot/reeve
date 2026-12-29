@@ -130,7 +130,7 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : AfterCommi
             AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: false);
         }
 
-        if (IsModified(entry, nameof(DeviceSource.Health)))
+        if (IsModified(entry, nameof(DeviceSource.Health)) || IsModified(entry, nameof(DeviceSource.OfflineByHost)))
         {
             AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: true);
         }

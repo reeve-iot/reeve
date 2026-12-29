@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Repositories;
+using Reeve.Infrastructure.Repositories.Sync;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Security;
 using Reeve.Infrastructure.Widgets;
@@ -46,7 +47,7 @@ public sealed class RepositoryCredentialAttachWiringTests
         public DateTimeOffset UtcNow => DateTimeOffset.UnixEpoch;
     }
 
-    private static ReeveDbContext InMemoryDb() => new(new DbContextOptionsBuilder<ReeveDbContext>()
+    internal static ReeveDbContext InMemoryDb() => new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
         .Options);
@@ -75,7 +76,7 @@ public sealed class RepositoryCredentialAttachWiringTests
             (await act.Should().ThrowAsync<RepositoryCredentialAttachRefusedException>()).Which.Reason.Should().Be(refusalReason);
     }
 
-    private static BlueprintRepositoryService Blueprints(ReeveDbContext db) => new(
+    internal static BlueprintRepositoryService Blueprints(ReeveDbContext db, IRepositorySyncs? syncs = null) => new(
         db: db, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
         draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
         clock: new FixedClock(), httpClientFactory: null!,
@@ -84,34 +85,34 @@ public sealed class RepositoryCredentialAttachWiringTests
         scopeFactory: null!,
         indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
         capabilities: DeploymentCapabilities.All, blockRegistry: null!,
-        repositorySyncs: Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(),
+        repositorySyncs: syncs ?? Substitute.For<IRepositorySyncs>(),
         marketplaceOptions: Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()),
         logger: NullLogger<BlueprintRepositoryService>.Instance);
 
-    private static WidgetRepositoryService Widgets(ReeveDbContext db) => new(
+    internal static WidgetRepositoryService Widgets(ReeveDbContext db, IRepositorySyncs? syncs = null) => new(
         db: db, auditWriter: Substitute.For<IAuditWriter>(), clock: new FixedClock(), httpClientFactory: null!,
         objectStorageProvider: null!, hostPolicy: HostPolicy(), credentialStore: null!, ociClient: null!,
         ssrfGuard: Guard(), blockedEgressRecorder: new NullRecorder(),
         indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-        capabilities: DeploymentCapabilities.All, repositorySyncs: null!);
+        capabilities: DeploymentCapabilities.All, repositorySyncs: syncs ?? Substitute.For<IRepositorySyncs>());
 
-    private static PluginRepositoryAdministration Plugins(ReeveDbContext db)
+    internal static PluginRepositoryAdministration Plugins(ReeveDbContext db, IRepositorySyncs? syncs = null)
     {
         var trustedKeys = Substitute.For<ITrustedKeysSource>();
         trustedKeys.ReadAsync(Arg.Any<CancellationToken>()).Returns(TrustedKeysConfig.Empty);
         return new PluginRepositoryAdministration(
             db, trustedKeys, Substitute.For<IAuthorizationService>(), Substitute.For<IAuditWriter>(), new FixedClock(), HostPolicy(),
             Substitute.For<IActivePluginUpdates>(), Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-            DeploymentCapabilities.All, signatureRevalidation: null!, repositorySyncs: null!, workloads: null!, NullLogger<PluginRepositoryService>.Instance);
+            DeploymentCapabilities.All, signatureRevalidation: null!, repositorySyncs: syncs ?? Substitute.For<IRepositorySyncs>(), workloads: null!, NullLogger<PluginRepositoryService>.Instance);
     }
 
-    private static ResourceIndexService Indexes(ReeveDbContext db)
+    internal static ResourceIndexService Indexes(ReeveDbContext db, IRepositorySyncs? syncs = null)
     {
         var materialization = new ResourceIndexMaterializationService(db, HostPolicy(), new FixedClock(),
             Substitute.For<IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance,
             Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend()));
         var config = new IndexesConfigFromRows(db);
-        return new ResourceIndexService(db, HostPolicy(), repositorySyncs: null!, materialization, Substitute.For<IAuditWriter>(),
+        return new ResourceIndexService(db, HostPolicy(), repositorySyncs: syncs ?? Substitute.For<IRepositorySyncs>(), materialization, Substitute.For<IAuditWriter>(),
             Guard(), new NullRecorder(), new FixedClock(), config, new ManagedIndexRows(db, config, materialization, new FixedClock()));
     }
 

@@ -87,6 +87,7 @@ internal sealed partial class PluginRepositoryAdministration(
 
         db.PluginRepositories.Add(repo);
         await db.SaveChangesAsync(cancellationToken);
+        _ = repositorySyncs.StartDueAsync();
 
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId, "plugin.repository.added", PluginRepositoryService.PluginRepositoryEntityType, repo.Id, new { repo.Slug, repo.DisplayName }),

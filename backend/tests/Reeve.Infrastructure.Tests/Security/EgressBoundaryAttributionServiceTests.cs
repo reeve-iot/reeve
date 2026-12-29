@@ -88,7 +88,7 @@ public sealed class EgressBoundaryAttributionServiceTests
         var service = new WidgetRepositoryService(
             db: null!, auditWriter: null!, clock: null!, httpClientFactory: null!, objectStorageProvider: null!,
             hostPolicy: null!, credentialStore: null!, ociClient: null!, ssrfGuard: GuardRejectingHost(),
-            blockedEgressRecorder: recorder, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: null!);
+            blockedEgressRecorder: recorder, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>());
 
         var act = () => service.AddRepositoryAsync(
             actor,
@@ -109,7 +109,7 @@ public sealed class EgressBoundaryAttributionServiceTests
     {
         var recorder = new FakeRecorder();
         var service = new ResourceIndexService(
-            db: null!, hostPolicy: null!, repositorySyncs: null!, materialization: null!, auditWriter: null!,
+            db: null!, hostPolicy: null!, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), materialization: null!, auditWriter: null!,
             ssrfGuard: GuardRejectingHost(), blockedEgressRecorder: recorder, clock: null!, indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             managedRows: null!);
 

@@ -753,9 +753,9 @@ the work once and returns how it ended:
 
 | Result | Meaning | Next run |
 |---|---|---|
-| `Done(detail)` | Finished. The detail is a short text for the caller of "run now", or null | After one period |
+| `Done(detail, nextIn)` | Finished. The detail is a short text for the caller of "run now", or null. `nextIn` is set by a step that knows when it is needed again | After `nextIn`, or one period if that is shorter; without both, only when it is asked |
 | `MoreToDo` | This run did its share and there is more | After one minute, or one period if that is shorter |
-| An exception | The run failed. Its message is what a person reads | After five minutes, or one period if that is shorter |
+| An exception | The run failed. Its message is what a person reads | After five minutes, or one period if that is shorter; after one minute for a step without a period |
 
 ### Adding a step
 
@@ -763,7 +763,10 @@ the work once and returns how it ended:
    scope of the main container, so a `DbContext` is new each time.
 2. Add one line to the file of its group in `backend/src/Reeve.Infrastructure/Maintenance/Registration/`:
    `AddMaintenanceStep<MyStep>("my-step", period, timeLimit)`. The name is unique and is also the name in the alert. The
-   time limit is two minutes when none is given.
+   time limit is two minutes when none is given. A step whose work begins with a write of this backend is added with
+   `AddMaintenanceStepOnRequest<MyStep>("my-step", timeLimit)` instead. It has no period: it runs when the grain starts,
+   when that write calls `StartNowAsync` after its commit, and at the `nextIn` it returned. A request that is lost is
+   logged, and the work waits for the next request or start.
 3. Add a readable name to `frontend/src/features/system/backgroundWorkNames.ts` and a row to the operator's
    [table of steps](../operations/running-multiple-replicas.md#background-steps).
 
@@ -787,8 +790,8 @@ Rules for the class:
 - After the grain has started, the first runs of all steps are spread over one minute.
 - "Run now" is a call to `IMaintenanceGrain`. `RunNowAsync(name)` waits for the run and answers `Completed`, `Failed` with
   the error, or `UnknownStep`. `StartNowAsync(name)` does not wait. A call that comes while the step runs waits for that
-  run and then for one more, which all such calls share. The network scan, the refresh of secrets, the storage switch and
-  the two device-model steps are started this way.
+  run and then for one more, which all such calls share. The network scan, the refresh of secrets, the storage switch,
+  the catalogue and the two device-model steps are started this way.
 - A step that has failed for one hour without a success raises the alert `background.step_failing`. The next success
   clears it.
 - `GET /api/system/background-work` (`home.manage`) answers the last success, the last error, since when the step fails
@@ -842,7 +845,7 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Workload reconcile request | The leader's periodic drift pass |
 | Configuration group changed | The reload of every group on a reconcile |
 | Hub credential revoked | Periodic authoritative credential revalidation |
-| Device ingest view changed | The view's absolute time to live |
+| Device ingest view changed | Each replica drops all its views on a reconcile |
 | Storage state changed | Each replica's reload on a reconcile |
 | Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
 
@@ -1036,7 +1039,7 @@ calls it from there ([the block](plugins.md#a-block-reaches-its-pool-from-the-re
 
 A manual redescribe is a durable job in the device-model job store. The [step](#background-work) `device-redescribe` runs
 it: it asks the plugin instance in its pool and applies the answer through the instance's event sink, which every replica
-can build. No other replica is asked. The step runs every 30 s, and a new job starts it at once. The other model jobs run
+can build. No other replica is asked. A new job starts the step at once, and a retry when it is due. The other model jobs run
 in `device-model-jobs`, so a plugin that answers slowly does not hold them up
 ([model jobs](device-model.md#model-jobs-and-retention)).
 

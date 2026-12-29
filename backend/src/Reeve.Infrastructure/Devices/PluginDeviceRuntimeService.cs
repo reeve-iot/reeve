@@ -399,24 +399,6 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         }
     }
 
-    public async Task<int> ReassertSourceHealthAsync(
-        Guid logicalDeviceId,
-        Guid sourceId,
-        ContractSourceHealth health,
-        CancellationToken cancellationToken = default)
-    {
-        var domainHealth = (DomainSourceHealth)health;
-
-        var drifted = await dbContext.DeviceSources
-            .AsNoTracking()
-            .AnyAsync(s => s.Id == sourceId
-                && EF.Property<Guid?>(s, "LogicalDeviceId") == logicalDeviceId
-                && (s.Health != domainHealth || s.OfflineByHost),
-                cancellationToken);
-
-        return drifted ? 1 : 0;
-    }
-
     public async Task NotifyRehomedAsync(
         Guid oldDeviceId,
         Guid targetDeviceId,

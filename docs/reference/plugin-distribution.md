@@ -542,8 +542,9 @@ they are not read as that administrator's own action; the sweep's own rows carry
 
 ## Sync, rate limits and removal
 
-The periodic sync is the maintenance step `catalogue`. Once a minute it looks for enabled repositories and indexes that
-are due and syncs them one after the other, indexes first. A repository is due when it was never synced, six hours after
+The periodic sync is the maintenance step `catalogue`. It syncs the enabled repositories and indexes that are due one
+after the other, indexes first, and runs again when the next one is due. Adding a repository, changing an index and
+a sync asked by hand start it at once. A repository is due when it was never synced, six hours after
 a success, and 5, 10, 20 minutes and so on, up to six hours, after failures in a row. A restart starts the retries at
 5 minutes again. Every plugin repository sync ends with the auto-update sweep of that repository. An OCI tag
 whose manifest digest is the one the previous walk recorded is checked with one manifest `HEAD` and keeps its

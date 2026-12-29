@@ -21,7 +21,7 @@ public sealed class DeviceModelJobRunnerTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var job = await EnqueueAsync(db);
 
-        await DrainAsync(Store(db));
+        (await DrainAsync(Store(db))).Should().BeNull("no job waits");
 
         await handler.ReceivedWithAnyArgs(1).HandleAsync(default!, default);
         var ended = await ReadAsync(db, job.Id);
@@ -38,10 +38,11 @@ public sealed class DeviceModelJobRunnerTests
         handler.HandleAsync(Arg.Any<DeviceModelJob>(), Arg.Any<CancellationToken>())
             .Returns(call => store.ScheduleRetryAsync(job.Id, call.Arg<DeviceModelJob>().Attempts, TimeSpan.FromSeconds(30), call.Arg<CancellationToken>()));
 
-        await DrainAsync(store);
+        var nextIn = await DrainAsync(store);
 
         await handler.ReceivedWithAnyArgs(1).HandleAsync(default!, default);
         (await ReadAsync(db, job.Id)).State.Should().Be(DeviceModelJobStates.Queued);
+        nextIn.Should().BePositive().And.BeLessThanOrEqualTo(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -66,12 +67,12 @@ public sealed class DeviceModelJobRunnerTests
     private static Task<DeviceModelJob> ReadAsync(ReeveDbContext db, Guid id) =>
         db.DeviceModelJobs.AsNoTracking().SingleAsync(job => job.Id == id);
 
-    private async Task DrainAsync(EfDeviceModelJobStore store)
+    private async Task<TimeSpan?> DrainAsync(EfDeviceModelJobStore store)
     {
         await using var services = new ServiceCollection()
             .AddSingleton<IDeviceModelJobStore>(store).AddSingleton(handler)
             .BuildServiceProvider();
-        await new DeviceModelJobRunner(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceModelJobRunner>.Instance)
+        return await new DeviceModelJobRunner(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<DeviceModelJobRunner>.Instance)
             .DrainAsync([DeviceModelJobKinds.Redescribe], CancellationToken.None);
     }
 }

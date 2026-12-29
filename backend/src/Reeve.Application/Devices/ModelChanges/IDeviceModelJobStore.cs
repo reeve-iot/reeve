@@ -12,6 +12,7 @@ public interface IDeviceModelJobStore
     Task<DeviceModelJob> EnqueueRedescribeAsync(Guid sourceId, Guid deviceId, string options, Guid requesterId,
         TimeSpan deadlineAfter, CancellationToken cancellationToken);
     Task<DeviceModelJob?> TryClaimAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken);
+    Task<TimeSpan?> NextAttemptInAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken);
     Task<int> FailExpiredRedescribeAsync(CancellationToken cancellationToken);
     Task<bool> TryCompleteAsync(Guid jobId, int attempt, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken);
     Task<bool> TryCompleteRedescribeAsync(Guid jobId, string state, string? reason, Guid? modelEventId, CancellationToken cancellationToken);

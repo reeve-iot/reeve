@@ -51,6 +51,9 @@ Changed:
   lost is noticed up to 5 minutes later, and a deploy that hangs is reported after 10 to 15 minutes. A deploy or removal
   that failed, for example because the image registry did not answer, is tried again after up to 5 minutes.
   `Workloads:Reconciler:StatusResyncSeconds` sets the interval.
+  Repositories, changes of device models and a switch of the file store are no longer looked for every minute; each
+  starts when there is work. A device command that got no outcome, because the replica that sent it died, reads as
+  timed out after up to about an hour instead of 6 minutes.
 
 Fixed:
 
