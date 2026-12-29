@@ -74,7 +74,7 @@ public sealed class RepositoryCredentialScopeRefusalTests
         db: null!, auditWriter: null!, clock: null!, httpClientFactory: http is null ? null! : new SingleClientFactory(http),
         objectStorageProvider: null!, hostPolicy: null!, credentialStore: Credentials(), ociClient: null!,
         ssrfGuard: GuardRejectingEveryHost(), blockedEgressRecorder: new NullRecorder(), indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-        capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, repositorySyncs: null!);
+        capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>());
 
     private static ReeveDbContext InMemoryDb() => new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -88,7 +88,7 @@ public sealed class RepositoryCredentialScopeRefusalTests
             ? null!
             : new ResourceIndexMaterializationService(db, hostPolicy, new FixedClock(),
                 Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(), NullLogger<ResourceIndexMaterializationService>.Instance, Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend()));
-        return new ResourceIndexService(db!, hostPolicy, repositorySyncs: null!, materialization, Substitute.For<IAuditWriter>(),
+        return new ResourceIndexService(db!, hostPolicy, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), materialization, Substitute.For<IAuditWriter>(),
             GuardRejectingEveryHost(), new NullRecorder(), new FixedClock(), indexesConfig: new IndexesConfigFromRows(db!),
             managedRows: new ManagedIndexRows(db!, new IndexesConfigFromRows(db!), materialization, new FixedClock()));
     }

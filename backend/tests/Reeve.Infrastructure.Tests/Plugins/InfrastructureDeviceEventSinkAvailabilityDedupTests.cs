@@ -69,30 +69,18 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
     }
 
     [Fact]
-    public async Task Unchanged_availability_is_suppressed_until_ttl_then_reasserts_and_a_flip_is_written_once()
+    public async Task Repeated_availability_is_written_once_however_much_time_passes_and_a_flip_is_written_once()
     {
         await using var fixture = await CreateFixtureAsync();
-        fixture.Runtime.ReassertSourceHealthAsync(
-            fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
-            Arg.Any<CancellationToken>()).Returns(1);
 
+        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
+        fixture.Clock.UtcNow += TimeSpan.FromHours(1);
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
         await PushesSentAsync(fixture);
         await fixture.Runtime.Received(1).RecordSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
 
-        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
-        await PushesSentAsync(fixture);
-        await fixture.Runtime.Received(1).RecordSourceHealthAsync(
-            fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
-
-        fixture.Clock.UtcNow += TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1);
-        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
-        await fixture.Runtime.Received(1).ReassertSourceHealthAsync(
-            fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
-            Arg.Any<CancellationToken>());
-        await PushesSentAsync(fixture);
-
+        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: false, CancellationToken.None);
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: false, CancellationToken.None);
         await PushesSentAsync(fixture);
         await fixture.Runtime.Received(1).RecordSourceHealthAsync(
@@ -102,33 +90,28 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
     }
 
     [Fact]
-    public async Task Thirty_one_seconds_stays_suppressed_but_reports_after_five_minutes_reassert()
+    public async Task The_first_report_after_a_start_is_written_although_the_stored_health_matches_it()
+    {
+        await using var fixture = await CreateFixtureAsync(storedHealth: ContractSourceHealth.Online);
+
+        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
+        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
+
+        await fixture.Runtime.Received(1).RecordSourceHealthAsync(
+            fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_offline_report_is_written_again_when_the_host_has_set_the_source_offline_meanwhile()
     {
         await using var fixture = await CreateFixtureAsync();
+        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: false, CancellationToken.None);
 
-        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
-        fixture.Clock.UtcNow += TimeSpan.FromSeconds(31);
-        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
-        await fixture.Runtime.DidNotReceive().ReassertSourceHealthAsync(
-            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ContractSourceHealth>(),
-            Arg.Any<CancellationToken>());
-        await PushesSentAsync(fixture);
+        fixture.SetStoredHealthOutOfBand(ContractSourceHealth.Offline, byHost: true);
+        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: false, CancellationToken.None);
 
-        fixture.Clock.UtcNow += TimeSpan.FromMinutes(4) + TimeSpan.FromSeconds(20);
-        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
-        await fixture.Runtime.DidNotReceive().ReassertSourceHealthAsync(
-            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ContractSourceHealth>(),
-            Arg.Any<CancellationToken>());
-
-        fixture.Clock.UtcNow += TimeSpan.FromSeconds(10);
-        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
-        await fixture.Runtime.Received(1).ReassertSourceHealthAsync(
-            fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
-            Arg.Any<CancellationToken>());
-        await fixture.Runtime.Received(1).RecordSourceHealthAsync(
-            fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
-            Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
-        await PushesSentAsync(fixture);
+        await fixture.Runtime.Received(2).RecordSourceHealthAsync(
+            fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Offline, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -709,6 +692,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         var sourceId = source.Id;
         var runtime = Substitute.For<IPluginDeviceRuntimeService>();
         var cachedHealth = storedHealth;
+        var cachedByHost = false;
         var viewLoads = new StrongBox<int>();
         var otherViews = new System.Collections.Concurrent.ConcurrentDictionary<Guid, DeviceIngestView>();
         var nullViews = new System.Collections.Concurrent.ConcurrentDictionary<Guid, int>();
@@ -722,6 +706,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             .Returns(call =>
             {
                 cachedHealth = call.ArgAt<ContractSourceHealth>(2);
+                cachedByHost = false;
                 if (recordInvalidatesView) ingestViewCache?.Invalidate([logicalDeviceId]);
                 return Task.CompletedTask;
             });
@@ -751,7 +736,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                 }
                 return Task.FromResult<DeviceIngestView?>(otherViews.TryGetValue(id, out var other)
                     ? other
-                    : AvailabilityView(logicalDeviceId, sourceId, sourceKey, cachedHealth));
+                    : AvailabilityView(logicalDeviceId, sourceId, sourceKey, cachedHealth, cachedByHost));
             },
             clock,
             new FakeClusterBus(),
@@ -780,9 +765,10 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
 
         return new SinkFixture(
             provider, sink, runtime, notifier, clock, instanceId, logicalDeviceId, sourceId, sourceKey, viewLoads,
-            health =>
+            (health, byHost) =>
             {
                 cachedHealth = health;
+                cachedByHost = byHost;
                 ingestViewCache.Invalidate([logicalDeviceId]);
             },
             other => otherViews[other.LogicalDeviceId] = AvailabilityView(
@@ -813,9 +799,10 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         Guid logicalDeviceId,
         Guid sourceId,
         string sourceKey,
-        ContractSourceHealth health)
+        ContractSourceHealth health,
+        bool offlineByHost = false)
     {
-        var source = new DeviceIngestSource(sourceId, sourceKey, (Reeve.Domain.Entities.SourceHealth)health, 0, null);
+        var source = new DeviceIngestSource(sourceId, sourceKey, (Reeve.Domain.Entities.SourceHealth)health, 0, null, offlineByHost);
         return new DeviceIngestView
         {
             Id = logicalDeviceId,
@@ -838,7 +825,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         Guid sourceId,
         string sourceKey,
         StrongBox<int> viewLoads,
-        Action<ContractSourceHealth> setStoredHealth,
+        Action<ContractSourceHealth, bool> setStoredHealth,
         Action<PluginDeviceRuntimeResolution> addOtherDevice,
         Action<Guid, int> returnNullForNextViews,
         Action removeSourceOnRefresh,
@@ -860,7 +847,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             new(LogicalDeviceId, SourceId, SourceKey, false, false);
         public StrongBox<int> ViewLoads { get; } = viewLoads;
 
-        public void SetStoredHealthOutOfBand(ContractSourceHealth health) => setStoredHealth(health);
+        public void SetStoredHealthOutOfBand(ContractSourceHealth health, bool byHost = false) => setStoredHealth(health, byHost);
 
         public void AddOtherDevice(PluginDeviceRuntimeResolution resolution) => addOtherDevice(resolution);
 

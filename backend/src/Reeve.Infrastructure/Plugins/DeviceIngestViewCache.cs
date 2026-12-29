@@ -16,8 +16,6 @@ public sealed record DeviceIngestViewInvalidation(
 
 public sealed class DeviceIngestViewCache : IDisposable
 {
-    internal static readonly TimeSpan BackstopTtl = TimeSpan.FromMinutes(2);
-
     internal const int MaxEntries = 10_000;
     private const int MaxNegativeEntries = 2_048;
     private static readonly TimeSpan NegativeTtl = TimeSpan.FromSeconds(15);
@@ -35,9 +33,8 @@ public sealed class DeviceIngestViewCache : IDisposable
 
     private long _epoch;
     private long _sourceLookupEpoch;
-    private long _nextSweepTicks;
 
-    private readonly record struct Entry(DeviceIngestView View, DateTimeOffset ExpiresAtUtc, DeviceRecord? Device);
+    private readonly record struct Entry(DeviceIngestView View, DeviceRecord? Device);
 
     public DeviceIngestViewCache(
         IServiceScopeFactory scopeFactory,
@@ -83,7 +80,7 @@ public sealed class DeviceIngestViewCache : IDisposable
                 InvalidateAll();
                 return Task.CompletedTask;
             });
-        devices.Changed += ForgetUnknownSources;
+        devices.Changed += ForgetChangedDevices;
     }
 
     internal int Count => _entries.Count;
@@ -148,7 +145,6 @@ public sealed class DeviceIngestViewCache : IDisposable
     internal ValueTask<DeviceIngestView?> GetAsync(Guid logicalDeviceId, CancellationToken cancellationToken)
     {
         if (_entries.TryGetValue(logicalDeviceId, out var entry)
-            && entry.ExpiresAtUtc > _clock.UtcNow
             && ReferenceEquals(entry.Device, KnownDevice(logicalDeviceId)))
         {
             return new ValueTask<DeviceIngestView?>(entry.View);
@@ -212,14 +208,12 @@ public sealed class DeviceIngestViewCache : IDisposable
             return null;
         }
 
-        var now = _clock.UtcNow;
-        SweepExpired(now);
         if (_entries.Count >= MaxEntries && !_entries.ContainsKey(logicalDeviceId))
         {
             return view;
         }
 
-        var entry = new Entry(view, now + BackstopTtl, device);
+        var entry = new Entry(view, device);
         _entries[logicalDeviceId] = entry;
         if (Interlocked.Read(ref _epoch) != epoch)
         {
@@ -227,24 +221,6 @@ public sealed class DeviceIngestViewCache : IDisposable
         }
 
         return view;
-    }
-
-    private void SweepExpired(DateTimeOffset now)
-    {
-        var due = Interlocked.Read(ref _nextSweepTicks);
-        if (now.UtcTicks < due
-            || Interlocked.CompareExchange(ref _nextSweepTicks, (now + BackstopTtl).UtcTicks, due) != due)
-        {
-            return;
-        }
-
-        foreach (var pair in _entries)
-        {
-            if (pair.Value.ExpiresAtUtc <= now)
-            {
-                _entries.TryRemove(pair);
-            }
-        }
     }
 
     private void InvalidateLocal(IReadOnlyCollection<Guid> logicalDeviceIds, IReadOnlyCollection<Guid> sourceIds)
@@ -280,6 +256,19 @@ public sealed class DeviceIngestViewCache : IDisposable
         ForgetUnknownSources();
     }
 
+    private void ForgetChangedDevices()
+    {
+        foreach (var pair in _entries)
+        {
+            if (!ReferenceEquals(pair.Value.Device, KnownDevice(pair.Key)))
+            {
+                _entries.TryRemove(pair);
+            }
+        }
+
+        ForgetUnknownSources();
+    }
+
     private void ForgetUnknownSources()
     {
         lock (_sourceLookupGate)
@@ -304,7 +293,7 @@ public sealed class DeviceIngestViewCache : IDisposable
 
     public void Dispose()
     {
-        _devices.Changed -= ForgetUnknownSources;
+        _devices.Changed -= ForgetChangedDevices;
         _subscription.Dispose();
     }
 }

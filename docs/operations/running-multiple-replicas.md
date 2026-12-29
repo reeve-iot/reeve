@@ -136,19 +136,19 @@ The Matter bridge link runs on the replica the bridge is connected to. How its c
 
 Periodic clean-up and refresh work is a list of steps. One replica runs them all for the whole home. Another one takes over within a minute after that replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. After such a move, and after a restart, every step runs once within the first minute. That is safe, because every step can be repeated.
 
-System status, tab Cluster, box "Background work" shows each step with its last success, its next run and its last error. The times start again when the work moves to another replica. A step that keeps failing is tried again after five minutes at the latest, and after an hour without a success it raises the alert `background.step_failing` ([alerts](../reference/alerts.md)). How the steps work inside is in [the cluster architecture](../architecture/cluster.md#background-work).
+System status, tab Cluster, box "Background work" shows each step with its last success, its next run and its last error. The times start again when the work moves to another replica. A step without a next run waits until there is work for it. A step that keeps failing is tried again after five minutes at the latest, and after an hour without a success it raises the alert `background.step_failing` ([alerts](../reference/alerts.md)). How the steps work inside is in [the cluster architecture](../architecture/cluster.md#background-work).
 
 | Step | In the box | Period | What you notice |
 |---|---|---|---|
-| `catalogue` | Sync the repositories | 1 minute | Plugin, blueprint and widget repositories and indexes that are due are synced: 6 hours after a success, and 5, 10, 20 minutes and so on up to 6 hours after failures. A failed repository shows its error on its own row and does not make the step fail. |
-| `storage-switch` | Switch the file store | 1 minute, and at once when you press Switch | Runs an open switch of the object storage. |
+| `catalogue` | Sync the repositories | When the next one is due, and at once when one is added or changed | Plugin, blueprint and widget repositories and indexes that are due are synced: 6 hours after a success, and 5, 10, 20 minutes and so on up to 6 hours after failures. A failed repository shows its error on its own row and does not make the step fail. |
+| `storage-switch` | Switch the file store | When you press Switch | Runs an open switch of the object storage. |
 | `discovery-scan` | Scan the network for devices | `Discovery:IntervalSeconds` (5 minutes), and on "Scan now" | New devices appear among the discovered devices. The network of the replica that runs the step is scanned, and every running plugin that finds devices is asked, in whichever pool it runs. |
 | `secret-references` | Check the secrets for changes | `SecretReferences:RefreshIntervalSeconds` (15 minutes), and on "Refresh secret references" | A plugin restarts once when a secret it uses has changed. |
-| `command-clean-up` | Close and delete old device commands | 1 minute | A device command without an outcome after 5 minutes reads as timed out. Commands older than 90 days are deleted. |
+| `command-clean-up` | Close and delete old device commands | 1 hour | A device command without an outcome that is older than 5 minutes reads as timed out. Commands older than 90 days are deleted. |
 | `onboarding-sessions` | Close expired device setups | 1 minute | A device setup that nobody finished ends as expired or failed. Old ones are deleted. |
 | `device-follow-ups` | Follow up on changed devices | 1 minute | Alerts about devices are raised and cleared, and automations that use a removed device stop. |
-| `device-model-jobs` | Apply changes of device models | 30 seconds, and at once when there is work | After a device changed, the automations, scenes and workflows that use it are checked, and devices that replace others take over from them. |
-| `device-redescribe` | Read devices again on request | 30 seconds, and at once when there is work | A device is read again after you press Rediscover. |
+| `device-model-jobs` | Apply changes of device models | When there is work, and when a retry is due | After a device changed, the automations, scenes and workflows that use it are checked, and devices that replace others take over from them. |
+| `device-redescribe` | Read devices again on request | When there is work, and when a retry is due | A device is read again after you press Rediscover. |
 | `device-model-retention` | Delete retired devices | 1 hour | Old model events and retired devices are deleted. |
 | `device-history-orphans` | Delete the history of removed devices | 10 minutes, 1 minute while there is more | The history of removed devices is deleted. |
 | `media-paths` | Remove unused camera streams | 5 minutes, 1 minute while a path is in use | Camera paths that no camera needs any more leave the media plane. |
@@ -169,7 +169,7 @@ A daily step has no fixed hour. It runs a day after its last run, counted from t
 
 **Demo content.** It is not a step. It is seeded by one run at a time for the whole installation, not inside the request that asks for it. A start while a run is active answers that run. Any replica answers the state of the last run. When the replica that carries the run stops, the run fails with "The run was interrupted by a restart. Start it again.", and a new run reuses what it left. Content is built only when every device the simulator lists is in the database within 5 minutes; otherwise the run fails and says how many arrived. When the plugin instance cannot run, the outcome says why.
 
-**Storage switch.** The step `storage-switch` has no time limit. A switch asked of any replica starts the step at once; if that request does not reach it, the step takes the switch up within a minute. When the replica that copies stops, the switch stays open and the next run copies again from the start. A switch that fails is shown on the Object storage page, not as a failed step, and does not run again by itself. An abort asked of any replica marks the switch failed directly, and the run ends at its next progress save. See [object-storage backend switch](#object-storage-backend-switch).
+**Storage switch.** The step `storage-switch` has no time limit. A switch asked of any replica starts the step at once; if that request does not reach it, a warning is logged and the switch stays pending until the background work starts again, which a restart of the replica that runs it brings about. When the replica that copies stops, the switch stays open and the next run copies again from the start. A switch that fails is shown on the Object storage page, not as a failed step, and does not run again by itself. An abort asked of any replica marks the switch failed directly, and the run ends at its next progress save. See [object-storage backend switch](#object-storage-backend-switch).
 
 ### The workloads engine
 

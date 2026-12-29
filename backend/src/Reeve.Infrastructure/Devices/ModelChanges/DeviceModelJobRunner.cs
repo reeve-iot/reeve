@@ -10,11 +10,14 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
 {
     private const string HandlerFailed = "handler-failed";
 
-    public async Task DrainAsync(IReadOnlyCollection<string> kinds, CancellationToken stop)
+    public async Task<TimeSpan?> DrainAsync(IReadOnlyCollection<string> kinds, CancellationToken stop)
     {
         while (await RunNextAsync(kinds, stop).ConfigureAwait(false))
         {
         }
+
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IDeviceModelJobStore>().NextAttemptInAsync(kinds, stop).ConfigureAwait(false);
     }
 
     private async Task<bool> RunNextAsync(IReadOnlyCollection<string> kinds, CancellationToken stop)

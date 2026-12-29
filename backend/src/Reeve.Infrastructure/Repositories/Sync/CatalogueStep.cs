@@ -19,6 +19,8 @@ internal sealed class CatalogueStep(
 {
     public const string Name = "catalogue";
 
+    private static readonly TimeSpan SoonestNext = TimeSpan.FromMinutes(1);
+
     public async Task<StepOutcome> RunAsync(CancellationToken stop)
     {
         var declared = indexesConfig.TryGet() ?? new IndexesConfig([]);
@@ -39,7 +41,17 @@ internal sealed class CatalogueStep(
         var repositoryRuns = await SyncAsync(
             Due(repositories.Where(row => row.OwnerIndexId is not { } owner || !syncedIndexes.Contains(owner))), stop);
 
-        return new StepOutcome.Done(Describe([.. indexRuns, .. repositoryRuns]));
+        return new StepOutcome.Done(Describe([.. indexRuns, .. repositoryRuns]), await NextIn(declared, stop));
+    }
+
+    private async Task<TimeSpan?> NextIn(IndexesConfig declared, CancellationToken stop)
+    {
+        List<CatalogueRow> rows = [.. await ReadIndexesAsync(declared, stop), .. await ReadRepositoriesAsync(stop)];
+        if (rows.Count == 0) return null;
+
+        var now = time.GetUtcNow();
+        var next = rows.Min(row => memory.DueAt(row) ?? now) - now;
+        return next > SoonestNext ? next : SoonestNext;
     }
 
     private List<CatalogueRow> Due(IEnumerable<CatalogueRow> rows)

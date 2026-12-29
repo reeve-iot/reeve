@@ -187,6 +187,16 @@ public sealed class DeviceModelJobStoreCasTests
     }
 
     [Fact]
+    public async Task A_queued_job_without_a_time_is_due_at_once()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        await SeedAsync(db, state: DeviceModelJobStates.Queued);
+
+        (await Store(db).NextAttemptInAsync([DeviceModelJobKinds.Collapse], CancellationToken.None)).Should().Be(TimeSpan.Zero);
+        (await Store(db).NextAttemptInAsync([DeviceModelJobKinds.Redescribe], CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Retention_takes_the_oldest_five_hundred_terminal_jobs_and_events_per_pass()
     {
         await using var db = await TestDbContextFactory.CreateAsync();

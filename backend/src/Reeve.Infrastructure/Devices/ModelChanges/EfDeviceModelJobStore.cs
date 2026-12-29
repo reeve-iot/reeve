@@ -121,7 +121,12 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var existing = await OpenRedescribe(sourceId, cancellationToken).ConfigureAwait(false);
-            if (existing is not null) return existing;
+            if (existing is not null)
+            {
+                signal.Pulse();
+                return existing;
+            }
+
             var deadlineUtc = await db.Database.SqlQuery<DateTimeOffset>($"SELECT now() + {deadlineAfter.TotalSeconds} * interval '1 second' AS \"Value\"")
                 .SingleAsync(cancellationToken).ConfigureAwait(false);
             var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Redescribe, sourceId, deviceId, options,
@@ -162,6 +167,15 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
             RETURNING job.*
             """).AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         return rows.FirstOrDefault();
+    }
+
+    public Task<TimeSpan?> NextAttemptInAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken)
+    {
+        var wanted = kinds.ToArray();
+        return db.Database.SqlQuery<TimeSpan?>($"""
+            SELECT min(coalesce(next_attempt_at, now())) - now() AS "Value" FROM core.device_model_jobs
+            WHERE kind = ANY({wanted}) AND state = 'queued'
+            """).SingleAsync(cancellationToken);
     }
 
     public Task<int> FailExpiredRedescribeAsync(CancellationToken cancellationToken)

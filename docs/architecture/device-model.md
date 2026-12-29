@@ -586,7 +586,7 @@ deadlocking with it.
 
 - Model jobs are durable rows in `core.device_model_jobs`. Two [maintenance steps](cluster.md#background-work) run them,
   one job at a time each: `device-model-jobs` takes revalidations, settle scans and collapses, `device-redescribe` takes
-  redescribes. A step runs every 30 seconds and at once when a job is queued, and ends when no job is due.
+  redescribes. A step runs at once when a job is queued and when the next retry is due, and ends when no job is due.
 - A job is `running` while its handler works. A job that a stopped replica left `running` is taken again by the next run,
   so every handler can be repeated.
 - Every claim counts up `attempts`, and a run ends or reschedules its job only while the row still holds the number of

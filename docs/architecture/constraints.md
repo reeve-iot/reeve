@@ -799,7 +799,9 @@ image) and is never set explicitly, because changing it makes every ciphertext u
 ### Every commit that changes a device ingest view reaches the cache
 
 A device ingest view outlives a batch, so every commit that changes one is pushed to the ingest-view cache when
-the batch is flushed, not when the context is disposed.
+the batch is flushed, not when the context is disposed. A view has no lifetime: one that is not told of a change
+stays wrong until the device changes again, a message is missed or the replica restarts. A change written in SQL
+by hand is such a change.
 
 ### Change-only telemetry forgets a source another replica wrote
 

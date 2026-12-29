@@ -437,10 +437,6 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
 
             await inner.RecordSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, deferPush, cancellationToken);
         }
-
-        public Task<int> ReassertSourceHealthAsync(
-            Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health, CancellationToken cancellationToken = default) =>
-            inner.ReassertSourceHealthAsync(logicalDeviceId, sourceId, health, cancellationToken);
     }
 
     private sealed class Harness : IAsyncDisposable
