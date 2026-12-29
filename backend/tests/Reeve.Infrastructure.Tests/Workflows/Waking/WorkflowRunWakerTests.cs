@@ -70,10 +70,10 @@ public sealed class WorkflowRunWakerTests : IDisposable
                 built++;
                 return new Dictionary<string, object?> { ["triggerData"] = "x" };
             },
-            _ =>
+            () =>
             {
                 gated++;
-                return Task.FromResult(true);
+                return true;
             },
             CancellationToken.None);
 
@@ -93,7 +93,7 @@ public sealed class WorkflowRunWakerTests : IDisposable
         var woken = await waker.FireAsync(
             Trigger,
             () => throw new InvalidOperationException("the payload was built"),
-            _ => throw new InvalidOperationException("the gate was asked"),
+            () => throw new InvalidOperationException("the gate was asked"),
             CancellationToken.None);
 
         woken.Should().BeEmpty();
@@ -108,7 +108,7 @@ public sealed class WorkflowRunWakerTests : IDisposable
         var woken = await waker.FireAsync(
             Trigger,
             () => throw new InvalidOperationException("the payload was built"),
-            _ => Task.FromResult(false),
+            () => false,
             CancellationToken.None);
 
         woken.Should().BeEmpty();
@@ -122,7 +122,7 @@ public sealed class WorkflowRunWakerTests : IDisposable
         var held = new TaskCompletionSource();
         deliveryAnswer = held.Task;
 
-        var fired = waker.FireAsync(Trigger, () => null, _ => Task.FromResult(true), CancellationToken.None);
+        var fired = waker.FireAsync(Trigger, () => null, () => true, CancellationToken.None);
 
         fired.IsCompletedSuccessfully.Should().BeTrue();
         (await fired).Should().Equal(waiter.ExecutionId);

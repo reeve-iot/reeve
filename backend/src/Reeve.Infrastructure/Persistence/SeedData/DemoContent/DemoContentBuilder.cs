@@ -1301,10 +1301,14 @@ public sealed partial class DemoContentBuilder(
             if (relational)
                 await DeviceModelAdvisoryLocks.AcquireClosureOfAsync(dbContext,
                     toCreate.Select(item => item.WorkflowId).Distinct().ToArray(), cancellationToken);
+            var workflowIds = toCreate.Select(item => item.WorkflowId).Distinct().ToArray();
+            var workflowOwners = await workflowDb.Workflows.Where(workflow => workflowIds.Contains(workflow.Id))
+                .ToDictionaryAsync(workflow => workflow.Id, workflow => workflow.CreatedByUserId, cancellationToken);
             foreach (var item in toCreate)
             {
                 createdAutomationIds.Add(item.Id);
-                dbContext.Automations.Add(new Automation(item.Id, item.Name, item.Description, item.WorkflowId, item.InputParametersJson, item.Enabled, false, owner, now));
+                dbContext.Automations.Add(new Automation(item.Id, item.Name, item.Description, item.WorkflowId, item.InputParametersJson, item.Enabled, false,
+                    workflowOwners[item.WorkflowId], now));
                 foreach (var (typeId, configJson) in item.Triggers)
                     dbContext.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), item.Id, typeId, configJson, true, now));
             }

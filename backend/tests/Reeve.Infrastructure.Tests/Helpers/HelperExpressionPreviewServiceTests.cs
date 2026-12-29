@@ -1,26 +1,17 @@
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Helpers;
-using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 
-public sealed class HelperExpressionPreviewServiceTests : IDisposable
+public sealed class HelperExpressionPreviewServiceTests
 {
-    private const string NeverOpened = "Host=localhost;Port=1;Database=never-opened;Username=none;Password=none";
-
-    private readonly ReeveDbContext db =
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options);
-
-    public void Dispose() => db.Dispose();
-
     [Theory]
     [InlineData("jsonPath", "Collection<Int>")]
     [InlineData("jsonPathText", "Collection<String>")]
@@ -53,7 +44,6 @@ public sealed class HelperExpressionPreviewServiceTests : IDisposable
 
     private HelperExpressionPreviewService Preview()
         => new(
-            db,
             HelperContexts.Builder(Substitute.For<IServiceScopeFactory>(), Substitute.For<ISystemClock>(), HomeConfigs.Default),
             ExpressionDependencyWalker.Instance,
             NullLogger<HelperExpressionPreviewService>.Instance);

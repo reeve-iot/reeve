@@ -991,6 +991,36 @@ public sealed class DeviceModelGateCollapseTests
         await collapse.WaitAsync(Bound);
     }
 
+    [Fact]
+    public async Task The_helpers_of_all_replaced_plugs_are_locked_in_the_order_of_their_ids()
+    {
+        var name = $"collapse-helper-order-{Guid.NewGuid():N}";
+        var rig = await SeedAsync(name);
+        var (firstPlug, secondPlug) = rig.PlugA.CompareTo(rig.PlugB) < 0 ? (rig.PlugA, rig.PlugB) : (rig.PlugB, rig.PlugA);
+        var (lower, higher) = (Guid.Parse("00000000-0000-0000-0000-000000000001"), Guid.Parse("ffffffff-ffff-ffff-ffff-fffffffffffe"));
+        var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(name);
+        await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
+        var user = await db.Helpers.AsNoTracking().Where(helper => helper.Id == rig.Helper).Select(helper => helper.CreatedByUserId).SingleAsync();
+        db.Helpers.Add(new Helper(higher, HelperType.Boolean, "first_plug_flag", "First plug flag", "false", "{}", firstPlug, user, Now));
+        db.Helpers.Add(new Helper(lower, HelperType.Boolean, "second_plug_flag", "Second plug flag", "false", "{}", secondPlug, user, Now));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await using var holder = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
+        await using var hold = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync($"SELECT 1 FROM automation.helpers WHERE \"Id\" = {lower} FOR NO KEY UPDATE");
+
+        var collapse = Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(), Request(rig, name), null,
+            CancellationToken.None);
+        await WaitUntilSomeoneWaitsOnALockAsync(connectionString);
+
+        await holder.Database.ExecuteSqlAsync($"UPDATE automation.helpers SET \"DisplayName\" = 'Held' WHERE \"Id\" = {higher}").WaitAsync(Bound);
+        await hold.CommitAsync();
+        await collapse.WaitAsync(Bound);
+
+        (await holder.Helpers.AsNoTracking().Where(helper => helper.Id == higher || helper.Id == lower)
+            .Select(helper => helper.AttachedToLogicalDeviceId).ToListAsync()).Should().Equal(rig.StripDevice, rig.StripDevice);
+    }
+
     public enum Held { AutomationRow, WorkflowRow, WorkflowAdvisory, RevalidationAdvisory }
 
     private static async Task WaitUntilSomeoneWaitsOnALockAsync(string connectionString)

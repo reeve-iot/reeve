@@ -440,6 +440,8 @@ explicitly in the user-deletion path; their snapshots cascade, and neither remov
   only by guarded single statements, never `SaveChanges`.
 - Bearer secrets are stored hashed only: workload gateway tokens and personal access tokens are SHA-256 hashes.
 - Media-plane viewer negotiation rows hold flags only; table check constraints refuse an address.
+- A helper's value is stored after [its grain](cluster.md#the-helper-grain) took and announced it, and only while the
+  helper still has the type it was held under. A crash loses the values not stored yet.
 - A helper that evaluates to no value stores why. A null result leaves the stored value, and the helper would
   otherwise silently serve its last good value.
 

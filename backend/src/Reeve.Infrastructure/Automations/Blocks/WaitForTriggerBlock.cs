@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
+using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Model;
@@ -54,10 +56,17 @@ public sealed class WaitForTriggerBlock(TimeProvider time) : IWorkflowBlockPlugi
         var owned = new HashSet<Guid>();
         if (wanted.Length > 0)
         {
+            var projected = context.Services.GetRequiredService<IConfigView<AutomationState>>().TryGet()?.TriggerOwners;
+            owned.UnionWith(wanted.Where(id => projected is not null && projected.TryGetValue(id, out var owner) && owner == context.UserId));
+        }
+
+        var unconfirmed = wanted.Where(id => !owned.Contains(id)).ToArray();
+        if (unconfirmed.Length > 0)
+        {
             var db = context.Services.GetRequiredService<ReeveDbContext>();
             var found = await db.AutomationTriggers
                 .AsNoTracking()
-                .Where(t => wanted.Contains(t.Id) && t.Automation.CreatedByUserId == context.UserId)
+                .Where(t => unconfirmed.Contains(t.Id) && t.Automation.CreatedByUserId == context.UserId)
                 .Select(t => t.Id)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);

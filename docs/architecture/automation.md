@@ -186,8 +186,8 @@ the validation at save and the protection of secrets read it. A plugin contribut
 
 ### Matching holds no state
 
-An index of the enabled triggers by device and by helper is built from the automation configuration the replica has
-loaded, and is built again when that configuration changes. The matchers are functions of the trigger's configuration and
+An index of the enabled triggers by device, by helper and by webhook id is built from the automation configuration the
+replica has loaded, and is built again when that configuration changes. The matchers are functions of the trigger's configuration and
 the event. Nothing is started or stopped when an automation changes, and nothing has to be restored after a restart.
 
 A handler on a feed does no I/O: it matches and queues the fire, because the ingest of a device waits for it. A trigger
@@ -263,7 +263,10 @@ narrowest one, and a zoneless detection never matches a zone filter.
 The minimum interval of the object, sound and motion triggers is a row per trigger and subject in
 `automations.trigger_marks`. The subject is the object class and zone, the sound class or the motion. One conditional
 upsert takes the interval, so it holds across replicas and restarts. It is taken before the match gate and never
-released, so a run the gate or the concurrency mode drops still spends it.
+released, so a run the gate or the concurrency mode drops still spends it. The upsert answers with the time of the
+interval that counts, also when it refuses. A replica remembers that time, for at most 10 000 triggers and subjects, and
+refuses further fires without a statement while the interval the trigger has now still runs, so a shortened interval
+applies at once. A replica that remembers nothing asks the database.
 
 A watched plate list holds registration numbers only, with no names and no mapping to a person. A plate that fires a workflow is written raw into the trigger envelope, execution variables, debug snapshots, audit
 metadata, device-event history and the realtime push, bounded by retention (ninety days for event history and finished
@@ -281,7 +284,10 @@ untrusted path into blocks, scripting included.
   its secret is only logged.
 - An unknown id, an inactive trigger and a wrong secret answer identically, so ids cannot be enumerated. An
   unconfigured secret leaves the id open to anyone who can reach it.
-- Every replica serves the endpoint and looks the webhook up in PostgreSQL. It stores the call, waits until the start is
+- Every replica serves the endpoint and finds the webhook in the configuration it has loaded, where the secret stays
+  encrypted. Before it refuses an unknown id or a wrong secret, it reads the webhook triggers from PostgreSQL. A secret
+  that was replaced on another replica stays valid on this one until this one has loaded the change. When two triggers
+  carry one id, the one with the lower trigger id answers. The replica stores the call, waits until the start is
   decided and then answers 202, also when the gate or the run mode refuses the start. When the call cannot be stored or
   the start fails, it answers 503 with `Retry-After`, so 202 always means that the call was handled. The caller's
   connection counts only until the call is stored.
@@ -319,14 +325,23 @@ whose configuration names another user never fires. One report gives at most one
 ### Every fire takes the same steps
 
 1. The minimum interval, for a camera trigger that has one.
-2. Whether the owner of the workflow may view the firing device.
+2. Whether the owner of the workflow may view the firing device. The owner is the automation's, who is the workflow's
+   owner by the rule checked at save.
 3. The payload bounds.
 4. The wake of every run that waits for this trigger. It comes before the start, so a run cannot be resumed by the fire
    that started it, and it goes out even when the gate then refuses the new run.
-5. The match gate. It reads the automation from PostgreSQL at that moment. A disabled, deleted or edited automation or
-   trigger skips the run, and so does an automation that cannot be read. An `All` automation evaluates its siblings, and
-   a leaf that cannot be evaluated holds the run back.
+5. The match gate. It takes the automation from the configuration the replica has loaded, when that agrees with the
+   fire: automation and trigger enabled, with the type and configuration the trigger fired under. In every other case it
+   reads the automation from PostgreSQL, and the row decides, so the clock and a webhook call start a new or just enabled
+   automation this replica has not loaded yet. A report cannot: its fire comes from the replica's own index. A disabled,
+   deleted or edited automation or trigger skips the run, and so does an automation that is needed from PostgreSQL and
+   cannot be read. An `All` automation evaluates its siblings, and a leaf that cannot be evaluated holds the run back.
 6. The start, which returns with the admission decision while the run goes on.
+
+The replica that saved an edit loads it before it answers. Another replica can still start an automation that was
+switched off or edited there until it has loaded the change, normally moments later, and a replica that missed the
+message keeps its earlier state until it reconciles. In the same way, an `All` automation whose other triggers were
+edited or removed on another replica is started or held back by the older set until this replica has loaded the change.
 
 A device or location report does not wait for these steps. Its fires go into one of eight bounded in-memory queues, chosen
 by the automation, because a run or a database read in the feed would stall every later state change of the device. Each
@@ -438,7 +453,8 @@ A workflow chain that triggers itself (A triggers B triggers A) is refused, and 
 
 ### A helper is its own entity, addressed by name
 
-A helper is named persistent state, standalone or attached to a logical device, never a device source. Its slug is
+A helper is named persistent state, standalone or attached to a logical device, never a device source. While Reeve
+runs, [its grain](cluster.md#the-helper-grain) holds its value and PostgreSQL gets it later. Its slug is
 immutable. `${helper.*}` resolves one segment as a standalone helper and two as a live device's helper. An expression
 can name a device only by a friendly name unique among live devices, so a device rename wakes every helper registered
 against the old name. Each replica also wakes, once its own configuration has reloaded, the helpers whose device name
@@ -452,20 +468,21 @@ Expressions are parsed and size-checked at write time.
 
 ### Evaluation
 
-- Every helper has one `HelperEvaluationGrain`, keyed by the helper's id, so its evaluations run one at a time in the
-  whole installation. The grain starts on the replica that first asks for it. On a replica that is stopping it evaluates
+- Every helper has one [`HelperGrain`](cluster.md#the-helper-grain), keyed by the helper's id, so its evaluations run
+  one at a time in the whole installation. The grain starts on the replica that first asks for it. On a replica that is stopping it evaluates
   nothing and moves to another one with the request that waits. A device or helper change whose request does not reach
   the grain is logged and not repeated.
 - Evaluation is trailing-edge debounced: a request inside a helper's debounce window is kept and one evaluation runs
   when the window ends. A request during an evaluation is kept and one more pass follows. The window is measured from
-  the start of the last pass, with the debounce that pass read, and does not depend on the wall clock.
+  the start of the last pass, with the debounce of that pass, and does not depend on the wall clock.
 - Helpers that read the clock are requested by the [clock grain](#one-clock-grain-serves-every-schedule) every
   `Helpers:TimeTickIntervalSeconds`. Once the clock's replica has started, and when the set of replicas changes, the
   clock requests every helper with a dependency, again until each was reached, so a change that a dead replica had not
   evaluated is caught up.
-- Every pass reads the helper, the helpers it depends on and its stored value from PostgreSQL, and the values of devices
-  from [the device grain](cluster.md#the-device-grain). The change event is emitted after the commit, and the value is
-  written only when it changed.
+- A pass takes its definition from [its grain](cluster.md#the-helper-grain), the helpers it reads from their grains and
+  the values of devices from [the device grain](cluster.md#the-device-grain). The change is announced when the grain
+  takes the value, which is stored later, and only a value or status that changed is stored. A replica that has reloaded
+  a changed expression, debounce, type or result type requests the helper.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.

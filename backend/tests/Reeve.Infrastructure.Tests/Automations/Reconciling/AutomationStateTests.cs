@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Xunit;
 
@@ -7,7 +8,7 @@ namespace Reeve.Infrastructure.Tests.Automations.Reconciling;
 public sealed class AutomationStateTests
 {
     private static AutomationRow Automation(bool enabled = true, Guid? creator = null) =>
-        new(Guid.NewGuid(), enabled, Guid.NewGuid(), null, false, creator ?? Guid.NewGuid());
+        new(Guid.NewGuid(), enabled, Guid.NewGuid(), null, false, creator ?? Guid.NewGuid(), AutomationTriggerMatchMode.Any);
 
     private static TriggerRow Trigger(AutomationRow automation, bool enabled = true, string type = "Pulse") =>
         new(Guid.NewGuid(), automation.Id, type, "{}", enabled);

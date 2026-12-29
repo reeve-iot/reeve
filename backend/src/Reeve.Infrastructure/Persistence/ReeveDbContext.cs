@@ -2098,6 +2098,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.ExpressionBody).HasColumnType("text");
             builder.Property(entity => entity.ResultType).HasMaxLength(64);
             builder.Property(entity => entity.EvaluationDebounceMs).IsRequired();
+            builder.Property(entity => entity.ValueVersion).HasColumnName("value_version").IsRequired().HasDefaultValue(0L);
 
             builder.Property(entity => entity.LastEvaluationStatus)
                 .HasConversion<int>()

@@ -1,12 +1,14 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
 
@@ -17,6 +19,7 @@ public sealed class HelperResolverBatchTests : IAsyncLifetime
     private readonly HelperQueryCounter _queries = new();
     private ServiceProvider _services = null!;
     private HelperResolver _resolver = null!;
+    private ServiceProvider _uncounted = null!;
     private string _databaseName = null!;
 
     public async ValueTask InitializeAsync()
@@ -31,12 +34,21 @@ public sealed class HelperResolverBatchTests : IAsyncLifetime
             .AddScoped<ReeveDbContext>(_ => TestDbContextFactory.Create(
                 _databaseName, ensureFresh: false, ensureCreated: false, interceptors: [_queries]))
             .BuildServiceProvider();
-        _resolver = new HelperResolver(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<HelperResolver>.Instance);
+        _uncounted = new ServiceCollection()
+            .AddScoped<ReeveDbContext>(_ => TestDbContextFactory.Create(_databaseName, ensureFresh: false, ensureCreated: false))
+            .BuildServiceProvider();
+        _resolver = HelperContexts.Resolver(_services.GetRequiredService<IServiceScopeFactory>(), Values());
     }
+
+    private FakeLiveHelperValues Values() => new(_uncounted.GetRequiredService<IServiceScopeFactory>());
 
     private Guid _userId;
 
-    public async ValueTask DisposeAsync() => await _services.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _services.DisposeAsync();
+        await _uncounted.DisposeAsync();
+    }
 
     private static HelperPath Path(params string[] segments) => new(segments);
 
@@ -124,6 +136,29 @@ public sealed class HelperResolverBatchTests : IAsyncLifetime
 
         values.Should().HaveCount(12);
         (_queries.Total - before).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Names_the_views_know_are_read_without_a_statement()
+    {
+        var lamp = await DeviceAsync("Lamp");
+        await HelperAsync(HelperType.Boolean, "flag", "true");
+        await HelperAsync(HelperType.Counter, "presses", "3", lamp);
+        await using var scope = _uncounted.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Helpers.AsNoTracking()
+            .Select(helper => new HelperRow(helper.Id, helper.Name, helper.AttachedToLogicalDeviceId, null, 0))
+            .ToListAsync();
+        var resolver = HelperContexts.Resolver(
+            _services.GetRequiredService<IServiceScopeFactory>(), Values(),
+            new FakeConfigView<HelperState>(HelperState.Load(rows, [])),
+            new FakeConfigView<DeviceState>(DeviceState.Load([new DeviceRow(lamp, "Lamp", "Switch", null, [])])));
+        var before = _queries.Total;
+
+        var values = await resolver.ReadAsync([Path("flag"), Path("Lamp", "presses")], CancellationToken.None);
+
+        (_queries.Total - before).Should().Be(0);
+        values[Path("flag")].Should().Be(true);
+        values[Path("Lamp", "presses")].Should().Be(3L);
     }
 
     [Fact]

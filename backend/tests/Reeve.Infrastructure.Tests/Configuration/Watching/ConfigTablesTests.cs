@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 
@@ -28,6 +29,7 @@ public sealed class ConfigTablesTests
         { "UPDATE auth.users_archive SET \"Status\" = 1", [] },
         { "SELECT l.\"FriendlyName\" FROM core.logical_devices AS l FOR UPDATE", [] },
         { "UPDATE core.logical_devices SET \"UpdatedAtUtc\" = now() WHERE \"Id\" = @a; UPDATE automation.automations SET \"IsEnabled\" = TRUE WHERE \"Id\" = @b", [ConfigGroup.Automations] },
+        { "UPDATE automation.automations AS a SET \"TriggerMatchMode\" = @mode WHERE a.\"Id\" = @id", [ConfigGroup.Automations] },
         { "update CORE.Logical_Devices set friendlyname = @p where id = @id", [ConfigGroup.Devices] },
         { "UPDATE \"core\".\"logical_devices\" SET \"FriendlyName\" = @p WHERE \"Id\" = @id", [ConfigGroup.Devices] },
         { "UPDATE ONLY core.logical_devices AS l SET \"DeviceType\" = @p", [ConfigGroup.Devices] },
@@ -43,6 +45,13 @@ public sealed class ConfigTablesTests
         { "INSERT INTO automation.scenes (\"DisplayName\", \"IsEnabledByDefault\") VALUES (@a, @b)", [] },
         { "DELETE FROM archive_core.logical_devices; DELETE FROM core.logical_devices_archive", [] },
         { "DELETE FROM integration.plugin_pool_assignments_old; DELETE FROM integration.plugin_pool", [] },
+        { "UPDATE automation.helpers SET \"ExpressionBody\" = @body", [ConfigGroup.Helpers] },
+        { "UPDATE automation.helpers SET \"EvaluationDebounceMs\" = @wait", [ConfigGroup.Helpers] },
+        { "UPDATE automation.helpers SET \"Type\" = @type", [ConfigGroup.Helpers] },
+        { "UPDATE automation.helpers SET \"ResultType\" = @result", [ConfigGroup.Helpers] },
+        { "UPDATE automation.helpers SET \"ConfigJson\" = @config", [ConfigGroup.Helpers] },
+        { HelperValueWriter.WriteSql, [] },
+        { HelperGrain.ClaimSql, [] },
     };
 
     [Theory]

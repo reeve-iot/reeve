@@ -1,6 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Helpers;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
 
@@ -72,13 +71,9 @@ public sealed class StateChangeStateCondition(IServiceScopeFactory scopeFactory)
         try
         {
             using var scope = scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            return await db.Helpers
-                .AsNoTracking()
-                .Where(helper => helper.Id == helperId)
-                .Select(helper => helper.ValueJson)
-                .FirstOrDefaultAsync(cancellationToken)
-                .ConfigureAwait(false);
+            var values = scope.ServiceProvider.GetRequiredService<ILiveHelperValues>();
+            var held = await values.ReadAsync([helperId], cancellationToken).ConfigureAwait(false);
+            return held.GetValueOrDefault(helperId)?.ValueJson;
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {

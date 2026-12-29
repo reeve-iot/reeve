@@ -62,10 +62,16 @@ internal static class DeviceReferenceMoves
         var (move, stay) = CollapseHelperMoves.Choose(attached, onTarget);
         var ids = move.Select(helper => helper.Id).ToList();
         if (ids.Count > 0)
+        {
+            var locked = ids.ToArray();
+            await db.Database.ExecuteSqlAsync(
+                $"""SELECT 1 FROM automation.helpers WHERE "Id" = ANY({locked}) ORDER BY "Id" FOR NO KEY UPDATE""",
+                cancellationToken).ConfigureAwait(false);
             await db.Helpers.Where(helper => ids.Contains(helper.Id) && helper.AttachedToLogicalDeviceId == fromDeviceId)
                 .ExecuteUpdateAsync(update => update.SetProperty(helper => helper.AttachedToLogicalDeviceId, toDeviceId)
                     .SetProperty(helper => helper.UpdatedAtUtc, now), cancellationToken)
                 .ConfigureAwait(false);
+        }
         return stay;
     }
 }

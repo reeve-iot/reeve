@@ -14,10 +14,11 @@ using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Marks;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Tests.Automations.Matching;
 using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
@@ -33,6 +34,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
     public static readonly DateTimeOffset Occurred = DateTimeOffset.Parse("2026-09-10T07:00:00Z");
 
     private readonly ServiceProvider _services;
+    private readonly AutomationView _automations = new();
     private readonly CancellationTokenSource _applicationStopping = new();
     private readonly CountingMeterFactory _meters = new();
     private readonly DomainMetrics _metrics;
@@ -77,13 +79,6 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
         Marks = new FakeMarks(Steps);
         Starts = new FakeRunStarts(Steps);
         Owners = new RecordingOwnerView(Steps);
-        var removedDevices = Substitute.For<IRemovedDeviceRunCheck>();
-        removedDevices.StoppedForRemovedDeviceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            Steps.Enqueue("gate");
-            return false;
-        });
-
         Waker = new FakeWaker(Steps, WaitedForTrigger, WaitingRun);
 
         var lifetime = Substitute.For<IHostApplicationLifetime>();
@@ -94,7 +89,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
         Fires = new AutomationFires(
             Marks,
             new AutomationTriggerMatchGate(
-                scopes, new TriggerStateConditionRegistry([]), removedDevices, Owners, NullLogger<AutomationTriggerMatchGate>.Instance),
+                scopes, _automations, new TriggerStateConditionRegistry([]), Owners, NullLogger<AutomationTriggerMatchGate>.Instance),
             Waker,
             Starts,
             new DroppedPayloadKeyNotes(scopes, clock, NullLogger<DroppedPayloadKeyNotes>.Instance),
@@ -130,6 +125,39 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
         await using var scope = _services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Automations
             .Where(automation => automation.Id == automationId).Select(automation => automation.WorkflowId).SingleAsync();
+    }
+
+    public async Task<Guid> OwnerOfAsync(Guid automationId)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Automations
+            .Where(automation => automation.Id == automationId).Select(automation => automation.CreatedByUserId).SingleAsync();
+    }
+
+    public async Task ProjectAsync()
+    {
+        await using var scope = _services.CreateAsyncScope();
+        var (automations, triggers) = await AutomationStateLoader.LoadAsync(
+            scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), CancellationToken.None);
+        _automations.State = AutomationState.Build(automations, triggers);
+    }
+
+    public async Task SwitchAsync(Guid automationId, bool enabled)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await db.Automations.SingleAsync(automation => automation.Id == automationId)).SetEnabled(enabled, Occurred);
+        await db.SaveChangesAsync();
+    }
+
+    public async Task<AutomationFire> ReconfigureAsync(AutomationFire fire, string configurationJson)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await db.AutomationTriggers.SingleAsync(trigger => trigger.Id == fire.TriggerId))
+            .Update(fire.TriggerTypeId, configurationJson);
+        await db.SaveChangesAsync();
+        return fire with { ConfigurationJson = configurationJson };
     }
 
     public async Task<IReadOnlyList<WorkflowExecutionLogEntry>> NotesAsync()
@@ -191,20 +219,20 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
 
         public ConcurrentQueue<(Guid RunId, IReadOnlyDictionary<string, object?>? Payload)> Wakes { get; } = new();
 
-        public async Task<IReadOnlyList<Guid>> FireAsync(
+        public Task<IReadOnlyList<Guid>> FireAsync(
             Guid triggerId,
             Func<IReadOnlyDictionary<string, object?>?> payload,
-            Func<CancellationToken, Task<bool>> shouldWake,
+            Func<bool> shouldWake,
             CancellationToken cancellationToken)
         {
             if (Failure is { } failure)
                 throw failure;
-            if (triggerId != waitedForTrigger || !await shouldWake(cancellationToken))
-                return [];
+            if (triggerId != waitedForTrigger || !shouldWake())
+                return Task.FromResult<IReadOnlyList<Guid>>([]);
 
             steps.Enqueue("wake");
             Wakes.Enqueue((waitingRun, payload()));
-            return [waitingRun];
+            return Task.FromResult<IReadOnlyList<Guid>>([waitingRun]);
         }
 
         public Task<int> ReportAsync(
@@ -220,21 +248,21 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
     {
         private readonly HidingOwnerDeviceView _inner = new();
 
-        public void Hide(Guid workflowId, Guid deviceId) => _inner.Hide(workflowId, deviceId);
+        public void Hide(Guid ownerId, Guid deviceId) => _inner.Hide(ownerId, deviceId);
 
-        public void Show(Guid workflowId, Guid deviceId) => _inner.Show(workflowId, deviceId);
+        public void Show(Guid ownerId, Guid deviceId) => _inner.Show(ownerId, deviceId);
 
-        public void FailLookup(Guid workflowId, Guid deviceId) => _inner.FailLookup(workflowId, deviceId);
+        public void FailLookup(Guid ownerId, Guid deviceId) => _inner.FailLookup(ownerId, deviceId);
 
-        public Task<OwnerDeviceAnswer> OwnerMayViewAsync(Guid workflowId, Guid deviceId)
+        public Task<OwnerDeviceAnswer> OwnerMayViewAsync(Guid ownerId, Guid deviceId)
         {
             steps.Enqueue("owner");
-            return _inner.OwnerMayViewAsync(workflowId, deviceId);
+            return _inner.OwnerMayViewAsync(ownerId, deviceId);
         }
 
         public Task<IReadOnlySet<Guid>> DevicesOwnerMayViewAsync(
-            Guid workflowId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
-            _inner.DevicesOwnerMayViewAsync(workflowId, deviceIds, cancellationToken);
+            Guid ownerId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
+            _inner.DevicesOwnerMayViewAsync(ownerId, deviceIds, cancellationToken);
 
         public Task<IReadOnlySet<Guid>> OwnersWhoMayViewAsync(
             IReadOnlyCollection<Guid> ownerIds, Guid deviceId, CancellationToken cancellationToken) =>

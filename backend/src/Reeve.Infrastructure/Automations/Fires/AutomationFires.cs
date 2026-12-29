@@ -67,9 +67,9 @@ internal sealed partial class AutomationFires(
             return AutomationFireResult.NotStarted;
         }
 
-        var automation = await matchGate.LoadAsync(fire.AutomationId, cancellationToken);
+        var automation = await matchGate.SubjectForAsync(fire, cancellationToken);
         if (fire.FiringDeviceId is { } deviceId && automation is not null
-            && !await OwnerSeesFiringDeviceAsync(fire, automation.WorkflowId, deviceId))
+            && !await OwnerSeesFiringDeviceAsync(fire, automation.OwnerUserId, deviceId))
         {
             return AutomationFireResult.NotStarted;
         }
@@ -82,7 +82,7 @@ internal sealed partial class AutomationFires(
                 fire.TriggerId, fire.TriggerTypeId, fire.AutomationId, droppedCount, dropped);
         }
 
-        await WakeWaitingRunsAsync(fire, payload, dropped, cancellationToken);
+        await WakeWaitingRunsAsync(fire, automation, payload, dropped, cancellationToken);
 
         if (await matchGate.AdmitRunAsync(fire, automation, cancellationToken) is not { } run)
         {
@@ -174,10 +174,10 @@ internal sealed partial class AutomationFires(
             total);
     }
 
-    private async Task<bool> OwnerSeesFiringDeviceAsync(AutomationFire fire, Guid workflowId, Guid deviceId)
+    private async Task<bool> OwnerSeesFiringDeviceAsync(AutomationFire fire, Guid ownerUserId, Guid deviceId)
     {
         var hidden = (fire.AutomationId, deviceId);
-        var answer = await matchGate.OwnerMayViewFiringDeviceAsync(workflowId, deviceId);
+        var answer = await matchGate.OwnerMayViewFiringDeviceAsync(ownerUserId, deviceId);
         if (answer == OwnerDeviceAnswer.MayView)
         {
             _hiddenFiringDevices.TryRemove(hidden, out _);
@@ -193,15 +193,18 @@ internal sealed partial class AutomationFires(
     }
 
     private async Task WakeWaitingRunsAsync(
-        AutomationFire fire, IReadOnlyDictionary<string, object?>? payload, string? dropped, CancellationToken cancellationToken)
+        AutomationFire fire,
+        AutomationMatchSubject? subject,
+        IReadOnlyDictionary<string, object?>? payload,
+        string? dropped,
+        CancellationToken cancellationToken)
     {
         try
         {
             var woken = await waker.FireAsync(
                 fire.TriggerId,
                 () => WakeData(fire, payload),
-                token => matchGate.AllowsWakeAsync(
-                    fire.TriggerId, new ArmedTriggerIdentity(fire.TriggerTypeId, fire.ConfigurationJson), token),
+                () => matchGate.AllowsWake(fire, subject),
                 cancellationToken);
 
             if (dropped is not null)
@@ -232,6 +235,6 @@ internal sealed partial class AutomationFires(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Waking the runs parked on trigger {TriggerId} failed; a run it did not reach did not get this fire.")]
     private static partial void LogWakeFailed(ILogger logger, Exception exception, Guid triggerId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: its workflow's owner may not view device {DeviceId}, so trigger {TriggerId} on it does not fire. Logged once until the owner can view the device again.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: its owner may not view device {DeviceId}, so trigger {TriggerId} on it does not fire. Logged once until the owner can view the device again.")]
     private static partial void LogHiddenDeviceBlocksFire(ILogger logger, Guid automationId, Guid deviceId, Guid triggerId);
 }

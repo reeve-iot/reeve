@@ -24,6 +24,9 @@ public sealed class AutomationStateLoaderTests
         db.SeedUser(userId);
         var workflowId = await SeedWorkflowAsync(db, userId);
         var enabled = await SeedAutomationAsync(db, workflowId, userId, isEnabled: true, "{\"in\":1}", ("Cron", "{}", true), ("Sun", "{}", false));
+        var matched = await db.Automations.SingleAsync(row => row.Id == enabled);
+        matched.Update(matched.Name, null, matched.WorkflowId, matched.InputParametersJson, Now, triggerMatchMode: AutomationTriggerMatchMode.All);
+        await db.SaveChangesAsync();
         var disabled = await SeedAutomationAsync(db, workflowId, userId, isEnabled: false, null, ("Cron", "{}", true));
 
         await using var pass = await SnapshotPass.BeginAsync(db);
@@ -34,7 +37,10 @@ public sealed class AutomationStateLoaderTests
         state.Automations.Keys.Should().BeEquivalentTo([enabled, disabled]);
         state.Automations[enabled].Triggers.Should().HaveCount(2);
         state.Automations[enabled].Row.Should().Match<AutomationRow>(
-            row => row.IsEnabled && row.WorkflowId == workflowId && row.InputParametersJson == "{\"in\":1}" && row.CreatedByUserId == userId);
+            row => row.IsEnabled && row.WorkflowId == workflowId && row.InputParametersJson == "{\"in\":1}" && row.CreatedByUserId == userId
+                && row.MatchMode == AutomationTriggerMatchMode.All);
+        state.Automations[disabled].Row.MatchMode.Should().Be(AutomationTriggerMatchMode.Any);
+        state.TriggerOwners.Should().HaveCount(3).And.OnlyContain(pair => pair.Value == userId);
         state.EnabledTriggers.Should().ContainSingle("only an enabled trigger of an enabled automation is armed")
             .Which.AutomationId.Should().Be(enabled);
     }
