@@ -12,10 +12,12 @@ using Reeve.Api.IntegrationTests.ClusterAcceptance;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workflows.Reconciling;
 using Reeve.Infrastructure.Workflows.Starts;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Api.IntegrationTests.Automations;
 
@@ -49,12 +51,14 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
     {
         var calleeId = await CreateAsync("Callee", SeededWorkflow.OneBlock);
         var workflowId = await CreateAsync("Caller", Calling(calleeId));
+        factory.Services.GetRequiredService<WorkflowBlockRegistry>().Find(WorkflowScriptingSwitch.ScriptBlockTypeId)
+            .Should().BeNull("a start walks the called workflows while no script block is registered");
         await RunAsync(workflowId, expected: 1);
         using var statements = new Statements(factory.PostgresConnectionString);
 
         await RunAsync(workflowId, expected: 2);
 
-        statements.Taken().Should().NotBeEmpty().And.NotContain(sql => ReadsADefinition(sql) && !ScriptWalk().IsMatch(sql));
+        statements.Taken().Should().NotBeEmpty().And.NotContain(sql => ReadsADefinition(sql));
     }
 
     [Fact]
@@ -147,9 +151,6 @@ public sealed partial class WorkflowDefinitionsInMemoryTests
 
     [GeneratedRegex("definition_json|current_version_id|workflow_versions|workflow_enabled_states")]
     private static partial Regex DefinitionRead();
-
-    [GeneratedRegex(@"^\s*SELECT \w+\.current_version_id\s+FROM automation\.workflows AS \w+\s+WHERE")]
-    private static partial Regex ScriptWalk();
 
     [GeneratedRegex(@"FROM automation\.workflow_enabled_states AS \w+\s+ORDER BY")]
     private static partial Regex GroupLoad();

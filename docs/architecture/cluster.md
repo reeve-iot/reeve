@@ -948,8 +948,9 @@ settings store with the same overlay.
 import warnings, timeout, retry policy, run mode and limits) and whether it is switched off. It holds no definition, so
 saving a draft reloads nothing. A published version never changes: a replica reads it from PostgreSQL the first time it
 is asked for and keeps it, up to 1024 versions, after which it forgets them all. A draft is rewritten in place and is
-read every time. The engine's store (`IWorkflowStore`) answers from the two, for a start, the activation of a run and
-the compiler alike. The library's kernel still reads mode and limits from the row when it decides a run.
+read every time. The engine's store (`IWorkflowStore`) answers from the two, for a start, the host's start admission,
+the activation of a run and the compiler alike. The library's kernel still reads mode and limits from the row when it
+decides a run.
 
 The other replicas see a change moments after the one that saved it:
 
