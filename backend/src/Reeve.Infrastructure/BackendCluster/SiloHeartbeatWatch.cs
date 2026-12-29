@@ -6,7 +6,6 @@ using Orleans;
 using Orleans.Configuration;
 using Orleans.Runtime;
 using Orleans.Runtime.MembershipService;
-using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Infrastructure.BackendCluster;
 
@@ -17,7 +16,9 @@ internal sealed partial class SiloHeartbeatWatch(
     TimeProvider time,
     ILogger<SiloHeartbeatWatch> logger) : ILifecycleParticipant<ISiloLifecycle>, IDisposable
 {
-    public const int SilentRounds = 6;
+    public const int SilentRounds = 4;
+
+    public static readonly TimeSpan Period = TimeSpan.FromSeconds(30);
 
     public static readonly TimeSpan RoundBudget = TimeSpan.FromSeconds(10);
 
@@ -26,6 +27,7 @@ internal sealed partial class SiloHeartbeatWatch(
     private readonly string? build = BackendSiloName.Parse(self.Name)?.Build;
     private readonly CancellationTokenSource stopping = new();
     private Dictionary<SiloAddress, Heartbeat> peers = [];
+    private DateTime? ownWrittenAt;
     private Task watching = Task.CompletedTask;
     private bool tableReady;
 
@@ -64,11 +66,19 @@ internal sealed partial class SiloHeartbeatWatch(
                 tableReady = true;
             }
 
-            await table.UpdateIAmAliveAsync(
-                new MembershipEntry { SiloAddress = self.SiloAddress, IAmAliveTime = time.GetUtcNow().UtcDateTime }, round.Token).ConfigureAwait(false);
             var members = await table.ReadAllAsync(round.Token).ConfigureAwait(false);
-            peers = members.Members
-                .Select(member => member.Item1)
+            var entries = members.Members.Select(member => member.Item1).ToList();
+            var writtenAt = entries.Find(entry => entry.SiloAddress.Equals(self.SiloAddress))?.IAmAliveTime;
+            var writes = writtenAt != ownWrittenAt;
+            ownWrittenAt = writtenAt;
+            if (!writes)
+            {
+                peers = [];
+                LogDoesNotWrite(logger);
+                return;
+            }
+
+            peers = entries
                 .Where(entry => entry.Status == SiloStatus.Active && !entry.SiloAddress.Equals(self.SiloAddress) && BackendSiloName.Parse(entry.SiloName)?.Build == build)
                 .ToDictionary(entry => entry.SiloAddress, Judge);
             foreach (var (silo, _) in peers.Where(peer => peer.Value.Silent >= SilentRounds))
@@ -104,7 +114,7 @@ internal sealed partial class SiloHeartbeatWatch(
 
     private async Task WatchAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(SiloMembershipTimings.TablePeriod, time);
+        using var timer = new PeriodicTimer(Period, time);
         while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
         {
             await RoundAsync(cancellationToken).ConfigureAwait(false);
@@ -115,6 +125,9 @@ internal sealed partial class SiloHeartbeatWatch(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The replica at {Silo} no longer writes to the membership table, which this replica reaches: it is cut off from the database and is declared dead.")]
     private static partial void LogSilent(ILogger logger, SiloAddress silo);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "This replica did not write to the membership table since the last look; it judges no other replica until it does.")]
+    private static partial void LogDoesNotWrite(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "This replica did not reach the membership table; it judges no other replica until it does.")]
     private static partial void LogRoundFailed(ILogger logger, Exception exception);

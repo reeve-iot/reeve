@@ -418,6 +418,7 @@ jobs:
             project: backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj
             report: backend-infrastructure-integration.xml
             timeout: 90
+            hang: 600s
     env:
       SUITE: ${{ matrix.suite }}
       PROJECT: ${{ matrix.project }}

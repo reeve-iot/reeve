@@ -57,7 +57,7 @@ new FakeDeviceView());
     }
 
     [Fact]
-    public async Task A_source_the_host_held_offline_and_the_plugin_took_back_forces_one_reread()
+    public async Task A_source_the_host_takes_offline_forces_one_reread()
     {
         var (device, source) = await TrackCachedAsync();
 

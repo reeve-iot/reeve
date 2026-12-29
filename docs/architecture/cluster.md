@@ -142,18 +142,20 @@ The probes between silos do not show that a silo has lost the database. Such a s
 of the grain directory, and after the next change of the membership it cannot bring that part up to date: calls to the
 grains registered there would fail on every replica until its database came back.
 
-`SiloHeartbeatWatch` therefore runs in every backend silo. Every 5 s it writes the silo's own alive time and reads the
-membership table. An active peer whose alive time stood still through six such rounds in a row, about 30 s, is declared
-dead (`IClusterMembershipService.TryKill`). Its grains start on the other replicas, and it ends its process once it reads
-the table again, which can take a minute after its database is back.
+`SiloHeartbeatWatch` therefore runs in every backend silo and reads the membership table every 30 s. An active peer whose
+alive time stood still through four such rounds in a row is declared dead (`IClusterMembershipService.TryKill`), 120 to
+150 s after it last wrote. Its grains start on the other replicas, and it ends its process once it reads the table again,
+which can take a minute after its database is back.
 
-A round that fails or takes longer than 10 s starts the count again. A silo that cannot reach the table judges nobody, so
-an outage of the database for all replicas costs no silo its membership. The watch writes the alive time itself because
-Orleans waits up to 64 s between two attempts after an outage, and a replica that recovered first would take the others
-for cut off.
+A round that fails or takes longer than 10 s starts the count again. A silo judges its peers only while its own alive
+time moves on, so an outage of the database for all replicas, or a database that takes no writes, costs no silo its
+membership. Four rounds leave room for the return from such an outage: a write that still waits on a silent connection
+ends after 32 s, with the default command timeout, and clears the pool of them, and Orleans waits up to 64 s before the
+next attempt. A silo that starts while another one is in this pause can take it for gone (`LiveBackends`), so [an
+upgrade waits two minutes after an outage](../operations/upgrading.md#how-start-up-enforces-it).
 
-The watch opens connections of its own, outside the pool that the Orleans stores share. A pool that is exhausted, or full
-of connections that went silent, therefore does not make a healthy silo look cut off.
+The watch opens connections of its own, outside the pool that the Orleans stores share, so that an exhausted pool does not
+stop it from reading.
 
 A silo judges only peers of its own build. The silos of a plugin pool have no such watch.
 
@@ -926,7 +928,7 @@ again or leaves the cluster. Two changes are announced by nobody: one made direc
 loss of committed writes in a database failover. A replica reads the database's state after them with the next change of
 the group or at its restart. A replica that is cut off from the database keeps the last rights, plugins and settings it
 loaded for as long as the cut lasts. It stays in the load balancer, and its clients are judged by that state. The other
-replicas [declare it dead](#a-silo-cut-off-from-the-database) after about 30 seconds: from then on it takes no part in the
+replicas [declare it dead](#a-silo-cut-off-from-the-database) after 120 to 150 seconds: from then on it takes no part in the
 cluster, and it restarts once it reaches the database again.
 
 ### Groups with special rules
