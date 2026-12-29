@@ -113,19 +113,21 @@ changed is stored before the report is pushed. Measured with 100 devices, a loca
 
 | Load | Reports per second at most | Processor at 200 reports per second |
 |---|---|---|
-| Reports with a changed value | 7800 | 14% |
+| Reports with a changed value | 7100 | 10% |
 | Reports that repeat the value | 15900 | 8% |
 | Camera detections | 9200 | 18% |
 | Changed values, one workflow run waiting on each device | 6200 | 39% |
-| Changed values, one expression helper without a debounce on each device | 3100 | 49% |
-| Changed values, every other report starts the check of an automation's condition | not measured | 36% |
+| Changed values, one expression helper without a debounce on each device | 6600 | 12% |
+| Changed values, every other report fires a trigger whose automation starts no run | 6500 | 12% |
 | Changed values, two replicas, all devices held by the one that does not receive the reports | 4500 | 25% on the receiving replica, 23% on the other |
 
-The processor shares include the background work of the backend, about 5% once it has settled. The shares of the first two
-rows are those of a settled backend. The others were taken in the first minutes after its start, when it still does other
-work, so they are upper bounds. At 200 reports per second the median time from a report to its push was 11 to 19 ms, and
-nothing was dropped. These are single short runs on a fast x64 machine with PostgreSQL on processors of its own, so expect
-less on a small board.
+The processor shares include the background work of the backend, about 5% once it has settled. The shares for camera
+detections, for waiting runs and for two replicas were taken in the first minutes after the start, when the backend
+still does other work, so they are upper bounds. The others are those of a settled backend. Without a helper and a
+trigger, the median time from a report to its push at 200 reports per second was 11 to 19 ms, and nothing was dropped.
+The rows come from two series of measurements with different load generators, so small differences between them mean
+little. These are short runs on a fast x64 machine with PostgreSQL on processors of its own, so expect less on a small
+board.
 
 Runs that wait on the same device add up. Each report wakes every run that waits on the reported property, also when the
 value is the same. A wake that does not end the wait is three statements and about 1 ms of the database's processor time,
@@ -133,6 +135,11 @@ so fifty runs waiting on a device that reports once a second are 150 statements 
 helper that reads only devices takes their states from memory and asks PostgreSQL for a device's description only when
 the replica's copy changed or is older than two minutes. A value or status that changed is stored with those of other
 helpers within 250 ms; a debounce longer than the time between two reports lowers the number of evaluations.
+
+A state-change trigger that fires sends PostgreSQL one statement, which looks for runs that wait for it. When the other
+conditions of the automation are not met, that is all, apart from the description of a device that a condition reads,
+when the replica's copy changed or is older than two minutes. A fire that starts a run costs far more, about 50
+statements for a workflow of one block.
 
 ### Less memory for the backend
 
