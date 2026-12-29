@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Alerts;
 using Reeve.Infrastructure.Alerts.Delivery;
 using Reeve.Infrastructure.Notifications;
@@ -21,6 +22,7 @@ public sealed class OutboxSenderTests
     private readonly QueueOutbox outbox = new();
     private readonly OutboxKick kick = new();
     private readonly Dictionary<Guid, INotificationSink> running = [];
+    private IConfigView<DeliveryState> deliveries = new SettableConfigView<DeliveryState>();
 
     private OutboxSender Sender()
     {
@@ -34,7 +36,8 @@ public sealed class OutboxSenderTests
             .AddSingleton<IAlertDeliveryOutbox>(outbox)
             .AddScoped(_ => new AlertDeliveryDispatcher(outbox, recheck, resolver, HomeConfigs.Default, time, NullLogger<AlertDeliveryDispatcher>.Instance))
             .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return new OutboxSender(scopes, new NotificationSinkCatalog(scopes, plugins), kick, time, NullLogger<OutboxSender>.Instance);
+        return new OutboxSender(
+            scopes, new NotificationSinkCatalog(scopes, plugins), kick, deliveries, time, NullLogger<OutboxSender>.Instance);
     }
 
     private Guid Sink(Func<Task> send)
@@ -104,6 +107,55 @@ public sealed class OutboxSenderTests
     }
 
     [Fact]
+    public async Task A_tick_claims_only_while_a_row_is_pending_and_a_kick_claims_always()
+    {
+        deliveries = new SettableConfigView<DeliveryState>(new DeliveryState(false));
+        var sink = Sink(() => Task.CompletedTask);
+        var sender = Sender();
+
+        await sender.RunOnceAsync(CancellationToken.None);
+        outbox.Claims.Should().Be(0);
+        outbox.Purges.Should().Be(1);
+        var row = outbox.Add(sink);
+        await sender.RunOnceAsync(CancellationToken.None, kicked: true);
+
+        await outbox.SentAsync(row).WaitAsync(Patience);
+        outbox.Claims.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_kick_reaches_the_running_sender_although_no_row_is_known_to_be_pending()
+    {
+        deliveries = new SettableConfigView<DeliveryState>(new DeliveryState(false));
+        var sink = Sink(() => Task.CompletedTask);
+        var sender = Sender();
+        await sender.StartAsync(CancellationToken.None);
+
+        var row = outbox.Add(sink);
+        kick.Kick();
+
+        await outbox.SentAsync(row).WaitAsync(Patience);
+        await sender.StopAsync(CancellationToken.None).WaitAsync(Patience);
+    }
+
+    [Fact]
+    public async Task A_rescheduled_row_is_delivered_by_a_later_tick()
+    {
+        deliveries = new ComputedConfigView<DeliveryState>(() => new DeliveryState(outbox.Pending.Count > 0));
+        var attempts = 0;
+        var sink = Sink(() => ++attempts == 1 ? Task.FromException(new IOException("no answer")) : Task.CompletedTask);
+        var sender = Sender();
+        var row = outbox.Add(sink);
+        await sender.RunOnceAsync(CancellationToken.None);
+        await sender.Sending.WaitAsync(Patience);
+        outbox.Pending.Should().Equal(row);
+
+        await sender.RunOnceAsync(CancellationToken.None);
+
+        await outbox.SentAsync(row).WaitAsync(Patience);
+    }
+
+    [Fact]
     public async Task Old_rows_are_purged_once_an_hour()
     {
         var sender = Sender();
@@ -127,6 +179,8 @@ public sealed class OutboxSenderTests
         private long lastId;
 
         public bool FailNextClaim { get; set; }
+        public int Claims { get; private set; }
+        private readonly Dictionary<long, AlertDeliveryOutboxRow> claimedRows = [];
         public int Purges { get; private set; }
 
         public IReadOnlyList<long> Pending
@@ -159,6 +213,7 @@ public sealed class OutboxSenderTests
             int maxPerSink = 20, CancellationToken cancellationToken = default)
         {
             firstPass.TrySetResult();
+            Claims++;
             if (FailNextClaim)
             {
                 FailNextClaim = false;
@@ -172,6 +227,7 @@ public sealed class OutboxSenderTests
                 {
                     row.ClaimToken = Guid.NewGuid();
                     pending.Remove(row);
+                    claimedRows[row.Id] = row;
                 }
 
                 return Task.FromResult<IReadOnlyList<AlertDeliveryOutboxRow>>(claimed);
@@ -192,8 +248,11 @@ public sealed class OutboxSenderTests
             return Task.FromResult(0);
         }
 
-        public Task<bool> RescheduleAsync(long id, Guid claimToken, TimeSpan delay, Exception reason, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public Task<bool> RescheduleAsync(long id, Guid claimToken, TimeSpan delay, Exception reason, CancellationToken cancellationToken = default)
+        {
+            lock (gate) pending.Add(claimedRows[id]);
+            return Task.FromResult(true);
+        }
 
         public Task<bool> MarkFailedAsync(long id, Guid claimToken, string error, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

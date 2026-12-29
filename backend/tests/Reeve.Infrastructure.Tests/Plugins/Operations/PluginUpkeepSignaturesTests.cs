@@ -3,10 +3,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.RuntimeSettings;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Operations;
 
@@ -18,12 +20,12 @@ public sealed class PluginUpkeepSignaturesTests : IDisposable
     private readonly Dictionary<(string, string), string> settings = [];
     private readonly IInstalledSignatureRevalidator revalidator = Substitute.For<IInstalledSignatureRevalidator>();
     private readonly FakeTimeProvider time = new();
+    private readonly IRuntimeSettingsStore store = Substitute.For<IRuntimeSettingsStore>();
     private readonly ServiceProvider services;
     private TrustedKeysConfig trusted = Trusting(FirstPublisher);
 
     public PluginUpkeepSignaturesTests()
     {
-        var store = Substitute.For<IRuntimeSettingsStore>();
         store.GetAsync<string>(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => settings.GetValueOrDefault((call.ArgAt<string>(0), call.ArgAt<string>(1))));
         store.SetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
@@ -85,16 +87,47 @@ public sealed class PluginUpkeepSignaturesTests : IDisposable
         Checks().Should().Be(3);
     }
 
+    [Fact]
+    public async Task The_ledger_is_read_again_only_for_other_keys_or_after_the_memory_is_forgotten()
+    {
+        var signatures = Signatures();
+        await signatures.CheckAsync(TestContext.Current.CancellationToken);
+        store.ClearReceivedCalls();
+
+        await signatures.CheckAsync(TestContext.Current.CancellationToken);
+        store.ReceivedCalls().Should().BeEmpty();
+
+        signatures.Forget();
+        await signatures.CheckAsync(TestContext.Current.CancellationToken);
+
+        store.ReceivedCalls().Should().ContainSingle();
+        Checks().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Stored_keys_are_taken_from_the_state_and_managed_keys_from_their_source()
+    {
+        var view = new SettableConfigView<UpkeepState>();
+        await Signatures(view: view).CheckAsync(TestContext.Current.CancellationToken);
+        Checks().Should().Be(0);
+
+        await Signatures(managed: true, view: view).CheckAsync(TestContext.Current.CancellationToken);
+
+        Checks().Should().Be(1);
+    }
+
     private static TrustedKeysConfig Trusting(string publisher) => new([new TrustedKeyEntry(publisher, "reeve", null)], []);
 
     private int Checks() => revalidator.ReceivedCalls().Count();
 
-    private PluginUpkeepSignatures Signatures()
+    private PluginUpkeepSignatures Signatures(bool managed = false, IConfigView<UpkeepState>? view = null)
     {
         var source = Substitute.For<ITrustedKeysSource>();
         source.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => trusted);
         var scopes = services.GetRequiredService<IServiceScopeFactory>();
         return new PluginUpkeepSignatures(
-            scopes, source, new RuntimeSettingsTrustedKeysRevalidationLedger(scopes), time, NullLogger<PluginUpkeepSignatures>.Instance);
+            scopes, source, new TrustedKeysFeature(managed),
+            view ?? new ComputedConfigView<UpkeepState>(() => UpkeepStates.Of(trustedKeys: trusted)),
+            new RuntimeSettingsTrustedKeysRevalidationLedger(scopes), time, NullLogger<PluginUpkeepSignatures>.Instance);
     }
 }

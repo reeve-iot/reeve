@@ -22,8 +22,6 @@ public interface IActivePluginUpdates
         string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken);
 
     Task<PluginIntentTarget?> IntentAsync(Guid intentId, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<PluginUpdateEnded>> EndedSinceAsync(DateTimeOffset since, CancellationToken cancellationToken);
 }
 
 public sealed record PluginUpdateEnded(Guid PluginInstanceId, DateTimeOffset EndedAtUtc);
@@ -86,12 +84,6 @@ public sealed class ActivePluginUpdates(
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         return pluginTypeId is null ? null : new PluginIntentTarget(pluginTypeId, intent.ToVersion);
     }
-
-    public async Task<IReadOnlyList<PluginUpdateEnded>> EndedSinceAsync(DateTimeOffset since, CancellationToken cancellationToken)
-        => await workloads.WorkloadUpdateIntents.AsNoTracking()
-            .Where(intent => intent.CompletedAtUtc != null && intent.CompletedAtUtc > since)
-            .Select(intent => new PluginUpdateEnded(intent.GroupInstanceId, intent.CompletedAtUtc!.Value))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
 
     internal const string OperatorAbandonReasonPrefix = "Update abandoned by operator";
 

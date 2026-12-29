@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
+using Reeve.Application.Workloads;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Plugins;
@@ -14,19 +16,34 @@ public enum PluginPoolFollowOutcome
     NeedsReview,
     Started,
     Refused,
+    NotLoaded,
 }
 
 public sealed partial class PluginPoolFollower(
     IBackendReplicas replicas,
     IServiceScopeFactory scopes,
     IPluginSystemUserResolver systemUsers,
+    IConfigView<DeploymentState> deployments,
     ILogger<PluginPoolFollower> logger)
 {
+    private string? settled;
+
     public async Task<PluginPoolFollowOutcome> FollowAsync(CancellationToken cancellationToken)
     {
         if (replicas.Active.Any(replica => replica.Build != replicas.Self.Build))
         {
             return PluginPoolFollowOutcome.BuildsDiffer;
+        }
+
+        if (deployments.TryGet() is not { } state)
+        {
+            return PluginPoolFollowOutcome.NotLoaded;
+        }
+
+        var judged = Judged(state);
+        if (judged == settled)
+        {
+            return PluginPoolFollowOutcome.NothingToUpdate;
         }
 
         await using var scope = scopes.CreateAsyncScope();
@@ -42,6 +59,7 @@ public sealed partial class PluginPoolFollower(
             var preview = await applications.PreviewPluginPoolsUpdateAsync(cancellationToken).ConfigureAwait(false);
             if (preview is null)
             {
+                settled = judged;
                 return PluginPoolFollowOutcome.NothingToUpdate;
             }
 
@@ -67,6 +85,12 @@ public sealed partial class PluginPoolFollower(
             return PluginPoolFollowOutcome.Refused;
         }
     }
+
+    private static string Judged(DeploymentState state) => string.Join(
+        ',',
+        state.ApplicationsOfType(PluginPoolApplication.TypeId).Select(application => application.Id).Order()
+            .Select(id => id.ToString("N"))
+            .Prepend(state.Group(PluginPoolApplication.TypeId)?.InstalledVersion ?? string.Empty));
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The plugin pools lag this build's manifest ({FromVersion} to {ToVersion}), and the update widens their consent or is held, so it waits for a review in Extensions > Plugins > Pools.")]
     private static partial void LogNeedsReview(ILogger logger, string fromVersion, string toVersion);

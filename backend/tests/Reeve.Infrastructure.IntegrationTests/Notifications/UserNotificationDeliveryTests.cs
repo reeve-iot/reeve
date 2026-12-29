@@ -193,7 +193,8 @@ public sealed class UserNotificationDeliveryTests
             Scopes = services.GetRequiredService<IServiceScopeFactory>();
             Sinks = new NotificationSinkCatalog(Scopes, plugins);
             Store = new EfUserNotificationStore(Scopes, Sinks);
-            Sender = new OutboxSender(Scopes, Sinks, new OutboxKick(), time, NullLogger<OutboxSender>.Instance);
+            Sender = new OutboxSender(
+                Scopes, Sinks, new OutboxKick(), new SettableConfigView<DeliveryState>(), time, NullLogger<OutboxSender>.Instance);
         }
 
         public IServiceScopeFactory Scopes { get; }
