@@ -937,15 +937,17 @@ What a person sees of the replicas, their builds included, comes from the member
 
 ### An object is a grain only when it holds something of its own
 
-An object of the domain is a grain when at least one of these holds:
+This rule decides whether an object of the domain that has a row in PostgreSQL, such as a device, a helper, an automation, a workflow or a run, is also a grain. A grain that is not the object itself but runs work in one place, or excludes a second run or holder for an object, such as the sync of a repository or the session of an adapter, follows [exclusive work is a grain](#exclusive-work-is-a-grain).
 
-- Its newest truth is born in memory, at the rate of events, and PostgreSQL follows it. The current state of a device is the example.
-- Something about it must happen one at a time per key, or in one place, and one conditional write in PostgreSQL cannot arbitrate it: the budget of a workflow, the steps of a run, the evaluation of a helper.
-- It holds a timer, a connection or a running process: the automation clock, a workflow run.
+Such an object is a grain when at least one of these holds:
 
-Otherwise it is a definition: a row in PostgreSQL, which a replica holds in memory where a hot path reads it ([configuration is read from the state in memory](#configuration-is-read-from-the-state-in-memory)), with a conditional write where something must hold once. An automation is a definition. Its triggers are matched from the state of the replica that has the event, and its fire is decided from that state when it agrees with the fire and from the row otherwise. Its minimum interval and its schedule mark are conditional writes, and the part of it that lives is the run, which is a grain. A grain that would hold only copies of what lives elsewhere is a cache, and is judged by what each copy saves.
+- Its newest truth is born in memory, and PostgreSQL follows it. The current state of a device and the value of a helper are the examples.
+- Something about it must happen one at a time per key, and one conditional write in PostgreSQL cannot arbitrate it: the budget of a workflow, the steps of a run, the evaluation of a helper. The grain orders the calls; the state of a run and of a budget is still [decided in the run store](#a-grain-decides-nothing-about-a-runs-or-a-budgets-state).
+- It holds a timer or a running process: a workflow run.
 
-The same line decides how a waiting run is found. The holder of a value is asked by attaching: a run that waits on a device property attaches to [the device grain](cluster.md#waiting-runs), which answers with the value it holds. Something that happens is looked up when it happens: a run that waits on a trigger is found in the wait index when the trigger fires ([waking a parked run](cluster.md#waking-a-parked-run)).
+Otherwise it is a definition: a row in PostgreSQL, which a replica holds in memory where a hot path reads it ([configuration is read from the state in memory](#configuration-is-read-from-the-state-in-memory)), with a conditional write where something must hold once. An automation is a definition: its minimum interval and its schedule mark are conditional writes, the timer of its schedule belongs to [the one clock grain](automation.md#one-clock-grain-serves-every-schedule), and the part of it that lives is the run, which is a grain ([every fire takes the same steps](automation.md#every-fire-takes-the-same-steps)). A grain that would hold only copies of what lives elsewhere is a cache, and is judged by what each copy saves.
+
+The same line decides how a run that something outside it wakes is found. A run that waits on a device property attaches to the holder of the value, [the device grain](cluster.md#waiting-runs), which answers with the value it holds. A run that waits on a trigger waits for something that happens, so it is looked up in the wait index when the trigger fires ([waking a parked run](cluster.md#waking-a-parked-run)). A sleep, a timeout and a `WaitTemplate`, also one that reads a helper, are not found by anyone: the run grain wakes itself by a timer or a reminder.
 
 ### A replica that stops starts no further block
 

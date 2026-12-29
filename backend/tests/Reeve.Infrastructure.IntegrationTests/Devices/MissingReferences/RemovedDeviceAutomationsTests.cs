@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
@@ -112,14 +113,16 @@ public sealed class RemovedDeviceAutomationsTests
         await db.SeedWorkflowAsync(workflow);
 
         var onRemovedDevice = $$"""{"deviceId":"{{_removedDevice}}"}""";
-        var running = Add(db, workflow.Id, userId, "DeviceStateChange", onRemovedDevice);
-        var modelDisabled = Add(db, workflow.Id, userId, "DeviceStateChange", onRemovedDevice);
+        var running = Add(db, workflow.Id, userId, BuiltInTriggerTypes.StateChange, onRemovedDevice);
+        var modelDisabled = Add(db, workflow.Id, userId, BuiltInTriggerTypes.StateChange, onRemovedDevice);
         modelDisabled.DisableForDeviceModel(Earlier);
-        var switchedOff = Add(db, workflow.Id, userId, "DeviceStateChange", onRemovedDevice);
+        var switchedOff = Add(db, workflow.Id, userId, BuiltInTriggerTypes.StateChange, onRemovedDevice);
         switchedOff.SetEnabled(false, Earlier);
-        var alreadyStopped = Add(db, workflow.Id, userId, "DeviceStateChange", onRemovedDevice);
+        var alreadyStopped = Add(db, workflow.Id, userId, BuiltInTriggerTypes.StateChange, onRemovedDevice);
         alreadyStopped.DisableForRemovedDevice(Earlier, "Stopped before.");
-        var unaffected = Add(db, workflow.Id, userId, "Cron", """{"cronExpression":"0 12 * * *"}""");
+        var present = LogicalDeviceTestBuilder.AddLogicalDevice(
+            db, Guid.NewGuid(), "ext-present", "Desk lamp", "Light", null, DeviceAvailability.Online, Earlier);
+        var unaffected = Add(db, workflow.Id, userId, BuiltInTriggerTypes.StateChange, $$"""{"deviceId":"{{present.Id}}"}""");
         await db.SaveChangesAsync();
 
         return new Seeded(running.Id, modelDisabled.Id, switchedOff.Id, alreadyStopped.Id, unaffected.Id);

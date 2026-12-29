@@ -37,7 +37,7 @@ Changed:
   you replace stays valid there for as long.
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and by the check that runs every minute. A trigger that fires before that may start a run,
-  which fails at the block that uses the device if it reaches it. A fire no longer reads the database for this.
+  which fails at the block that uses the device if it reaches it.
 
 Fixed:
 

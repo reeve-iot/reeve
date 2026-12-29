@@ -62,7 +62,7 @@ public sealed class ProjectedFireTests
         var result = await fires.FireAsync(FireOf(trigger) with { FiringDeviceId = Guid.NewGuid() }, CancellationToken.None);
 
         result.Should().Be(AutomationFireResult.NotStarted);
-        commands.Commands.Should().ContainSingle();
+        commands.Commands.Should().ContainSingle().Which.Should().Contain("machine_run_waits");
     }
 
     [Fact]
