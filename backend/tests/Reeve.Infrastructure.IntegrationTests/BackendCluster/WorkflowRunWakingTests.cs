@@ -77,21 +77,13 @@ public sealed class WorkflowRunWakingTests : IAsyncLifetime
         var id = await world.AdmitAsync();
         await world.Grain(world.Cluster.Silos[0], id).Run();
         var first = await world.ParkedAsync(id);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var looked = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
+        using var looked = new Barrier(2);
 
-        var fires = looked.Select((found, index) => Waker(index).FireAsync(
+        var fires = Enumerable.Range(0, 2).Select(index => Task.Run(() => Waker(index).FireAsync(
             Trigger,
             () => null,
-            async _ =>
-            {
-                found.SetResult();
-                await release.Task;
-                return true;
-            },
-            CancellationToken.None)).ToArray();
-        await Task.WhenAll(looked.Select(found => found.Task)).WaitAsync(WorkflowRunWorld.Generous);
-        release.SetResult();
+            () => looked.SignalAndWait(WorkflowRunWorld.Generous),
+            CancellationToken.None))).ToArray();
         await Task.WhenAll(fires);
 
         await Spin.UntilAsync(
@@ -250,7 +242,7 @@ public sealed class WorkflowRunWakingTests : IAsyncLifetime
         waker.FireAsync(
             Trigger,
             () => new Dictionary<string, object?> { ["data"] = marker },
-            _ => Task.FromResult(true),
+            () => true,
             CancellationToken.None);
 
     private static Dictionary<string, CanonicalCapabilityStateValue?> Report(string key, CanonicalCapabilityStateValue value) =>

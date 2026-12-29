@@ -18,11 +18,11 @@ internal sealed partial class WorkflowRunWaker(
     public async Task<IReadOnlyList<Guid>> FireAsync(
         Guid triggerId,
         Func<IReadOnlyDictionary<string, object?>?> payload,
-        Func<CancellationToken, Task<bool>> shouldWake,
+        Func<bool> shouldWake,
         CancellationToken cancellationToken)
     {
         var waiters = await store.FindWaitersAsync([triggerId.ToString("D")], cancellationToken).ConfigureAwait(false);
-        if (waiters.Count == 0 || !await shouldWake(cancellationToken).ConfigureAwait(false))
+        if (waiters.Count == 0 || !shouldWake())
         {
             return [];
         }

@@ -227,11 +227,14 @@ A start comes from one of four sources. Each event is evaluated once, on the rep
 | Webhook call | `Webhook` | The replica that receives the call |
 | Clock | `Cron`, `Sun` | The one replica that runs [the clock](#schedules-and-missed-occurrences) |
 
-Every replica holds the device and geofence triggers in memory, taken from the configuration it has loaded. A webhook is
-looked up in PostgreSQL at each call. An edit to an automation or a trigger is in effect on the replica that saved it when
-the save is answered, and on the others within moments. Before a run starts, the match gate reads the automation from PostgreSQL once more, so a disabled or
-edited trigger never starts a run from an older copy, and the run uses the workflow, the inputs and the debug mode the
-automation holds at that moment.
+Every replica holds the automations and their triggers in memory, taken from the configuration it has loaded. An edit
+to an automation or a trigger is in effect on the replica that saved it when the save is answered, and on the others
+normally moments later. Until then another replica can still start an automation that was switched off or edited, with
+the workflow, inputs and debug mode it had before, and a replaced webhook secret stays valid there. An `All` automation
+whose other triggers were edited or removed elsewhere is started or held back by the older set for as long. A replica
+that missed the message keeps its earlier state until it reconciles, as with every other setting. Before a fire or a
+webhook call is refused because this copy does not agree with it, the row in PostgreSQL is read and decides, so a new or
+just enabled automation starts.
 
 One event that matches two triggers is two fires and starts two runs.
 
@@ -335,7 +338,8 @@ that cannot detect never fires.
   match `zone=driveway`.
 - The object, sound and motion triggers have a minimum interval (`cooldownSeconds`). The plate trigger has none. The
   interval counts per trigger and, for objects, per object class and zone, for sounds per sound class. The time of the
-  last fire is stored in PostgreSQL, so the interval holds across replicas and restarts. A fire takes the interval before
+  last fire is stored in PostgreSQL, so the interval holds across replicas and restarts. A replica remembers it and refuses
+  without asking the database while the interval runs; a shortened interval applies at once. A fire takes the interval before
   its run starts, so a run that the match gate or the concurrency mode refuses still spends it.
 - A plate is a claim made by whatever published to the camera's broker, which listens anonymously on the workload
   network. A wrong firing can open a gate.
@@ -868,7 +872,9 @@ Prefer `WaitForTrigger` when a purpose-built trigger exists. It is event-driven 
 trigger fire or its timeout ends one. A fire reads the parked runs at that moment, so a run parked a moment ago, or by a
 peer replica, is still woken. A `TriggerIds` entry that parses as a GUID is stored in
 lower-case hyphenated form, so a hand-typed upper-case or braced id still works. Every id must be a trigger on one of
-the workflow owner's own automations. Any other id, another user's trigger included, fails the node.
+the workflow owner's own automations. Any other id, another user's trigger included, fails the node. The check uses the
+configuration the replica has loaded, and reads PostgreSQL for an id it does not confirm. A trigger deleted moments ago
+on another replica can therefore still be accepted, and the wait then ends at its timeout.
 
 **`TriggerData` after a resume is JSON text, not a Json value.** A downstream block wired to `TriggerData` receives the
 envelope's JSON as a `String`. Hand it to a `String` input, or read a field with `ParseJson`. (`${trigger.<field>}`
@@ -945,7 +951,8 @@ The budget is **5 requests per 10 seconds per webhook id on each replica**, so a
 than about once every two seconds to one replica gets 429. The limiter runs before the id is looked up, so unknown ids
 are counted too.
 
-Any replica takes the call. It stores the call, decides the start and then answers:
+Any replica takes the call. It finds the webhook in the configuration it has loaded, and reads PostgreSQL before it
+refuses an unknown id or a wrong secret. It then stores the call, decides the start and answers:
 
 | Status | Meaning |
 |---|---|
@@ -959,7 +966,7 @@ than the start takes, and that calls again, can start two runs; raise its timeou
 
 | Config field | Type | Required | Notes |
 |---|---|---|---|
-| `webhookId` | Text | yes | Becomes the path segment. An id that a trigger of another user holds is refused when the trigger is saved, and so is an id with leading or trailing whitespace. |
+| `webhookId` | Text | yes | Becomes the path segment. An id that a trigger of another user holds is refused when the trigger is saved, and so is an id with leading or trailing whitespace. When two triggers of one user carry an id, the one with the lower trigger id answers. |
 | `secret` | Password | no | Compared in constant time against the `X-Webhook-Secret` header. |
 
 **A webhook is a fire signal, not a data channel.** The body is **not** mapped into workflow input ports, and the

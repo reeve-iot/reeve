@@ -26,7 +26,7 @@ internal sealed class AutomationReplica : IAsyncDisposable
     {
         services = FiresForTests.Services(machine.World.Cluster.ConnectionString);
         var scopes = services.GetRequiredService<IServiceScopeFactory>();
-        fires = FiresForTests.Over(scopes, machine.RunStarts(FiresForTests.Notes(scopes)), lifetime: lifetime);
+        fires = FiresForTests.Over(scopes, machine.RunStarts(FiresForTests.Notes(scopes)), lifetime: lifetime, automations: automations);
         subscriber = new TriggerFeedSubscriber(
             States, Events, new AutomationTriggerIndexes(automations, NullLogger<AutomationTriggerIndex>.Instance), fires,
             new TestClock(DateTimeOffset.UtcNow), Options.Create(new AutomationFreshnessOptions()),

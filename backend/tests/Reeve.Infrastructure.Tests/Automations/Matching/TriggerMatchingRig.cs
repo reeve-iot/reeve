@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Domain.Entities;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Automations.Reconciling;
 
@@ -12,7 +13,7 @@ internal sealed class AutomationView : IConfigView<AutomationState>
 
     public static AutomationState StateOf(params (string TypeId, string ConfigurationJson)[] triggers)
     {
-        var automation = new AutomationRow(Guid.NewGuid(), true, Guid.NewGuid(), null, false, Guid.NewGuid());
+        var automation = new AutomationRow(Guid.NewGuid(), true, Guid.NewGuid(), null, false, Guid.NewGuid(), AutomationTriggerMatchMode.Any);
         return AutomationState.Build(
             [automation],
             [.. triggers.Select(trigger => new TriggerRow(Guid.NewGuid(), automation.Id, trigger.TypeId, trigger.ConfigurationJson, true))]);
