@@ -1289,7 +1289,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 device.Id, device.ActiveExternalId, device.DeviceType, device.Availability,
                 CanonicalDeviceStateReader.From(canonicalForSnapshot), now, activeDescriptor);
             feedPublishes.Add(PublishTypedState(typedDeviceStateFeed, typedSnapshot, applied.CanonicalStateMap,
-                new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(applied.Resolution.DeviceSourceId, accepted.StateVersion), deviceIngest.QueueItemOverheadBytes));
+                new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(
+                    applied.Resolution.DeviceSourceId, accepted.StateVersion, accepted.WaitingRuns), deviceIngest.QueueItemOverheadBytes));
         }
     }
 
@@ -1430,7 +1431,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             DeviceProjection.DeserializeAvailabilityDescriptor(logicalDevice.CurrentState?.CapabilityDescriptorJson));
         _ingestQueue.EnqueueFeedPublishes([PublishTypedState(
             typedDeviceStateFeed, typedSnapshot, projection.State,
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(projection.SourceId, projection.Version),
+            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(projection.SourceId, projection.Version, reading.WaitingRuns),
             deviceIngest.QueueItemOverheadBytes)]);
     }
 

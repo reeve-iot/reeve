@@ -34,7 +34,7 @@ internal sealed class WorkflowRunPropertyWakeFeed(
         try
         {
             await waker
-                .ReportAsync(snapshot.LogicalDeviceId, canonicalState, ownerDeviceView, cancellationToken)
+                .ReportAsync(snapshot.LogicalDeviceId, canonicalState, stamp.WaitingRuns, ownerDeviceView, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -8,6 +8,7 @@ using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Workflows.Waking;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Expressions;
@@ -43,6 +44,8 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
             provider.GetRequiredService<TimeProvider>(),
             TimeProvider.System,
             provider.GetRequiredService<ILogger<InterruptedRunHold>>()));
+        services.AddSingleton<DevicePropertyWaits>();
+        services.AddBackendSiloService<DevicePropertyWaits>();
         services.AddSingleton<WorkflowRunKernels>();
         services.AddSingleton<IWorkflowRunKernels>(provider => provider.GetRequiredService<WorkflowRunKernels>());
         services.AddBackendSiloService<IWorkflowRunKernels>();

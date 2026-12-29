@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Workflows.Waking;
 using System.Collections.Concurrent;
 using System.Text.Json;
@@ -237,6 +238,7 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
         public Task<int> ReportAsync(
             Guid deviceId,
             IReadOnlyDictionary<string, CanonicalContracts.CanonicalCapabilityStateValue?> state,
+            IReadOnlyList<WaitingRun> waitingRuns,
             IWorkflowOwnerDeviceView ownerDeviceView,
             CancellationToken cancellationToken)
         {

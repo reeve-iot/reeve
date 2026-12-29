@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.IntegrationTests.Automations.Fires;
@@ -79,6 +80,7 @@ public sealed class TriggerDataSecretSinksTests
         public Task<int> ReportAsync(
             Guid deviceId,
             IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state,
+            IReadOnlyList<WaitingRun> waitingRuns,
             IWorkflowOwnerDeviceView ownerDeviceView,
             CancellationToken cancellationToken) =>
             Task.FromResult(0);

@@ -27,7 +27,7 @@ internal sealed class HidingOwnerDeviceView : IWorkflowOwnerDeviceView
 {
     private readonly HashSet<(Guid WorkflowId, Guid DeviceId)> _hiddenFromWorkflows = [];
     private readonly HashSet<(Guid WorkflowId, Guid DeviceId)> _unreadable = [];
-    private readonly HashSet<Guid> _runsThatLostView = [];
+    private readonly HashSet<Guid> _ownersThatLostView = [];
 
     public void Hide(Guid workflowId, Guid deviceId)
     {
@@ -48,9 +48,9 @@ internal sealed class HidingOwnerDeviceView : IWorkflowOwnerDeviceView
         }
     }
 
-    public void LoseView(Guid executionLogId)
+    public void LoseView(Guid ownerId)
     {
-        lock (_runsThatLostView) _runsThatLostView.Add(executionLogId);
+        lock (_ownersThatLostView) _ownersThatLostView.Add(ownerId);
     }
 
     public Task<OwnerDeviceAnswer> OwnerMayViewAsync(Guid workflowId, Guid deviceId)
@@ -75,10 +75,10 @@ internal sealed class HidingOwnerDeviceView : IWorkflowOwnerDeviceView
                 .ToHashSet());
     }
 
-    public Task<IReadOnlySet<Guid>> RunsWhoseOwnerMayViewAsync(
-        IReadOnlyCollection<Guid> executionLogIds, Guid deviceId, CancellationToken cancellationToken)
+    public Task<IReadOnlySet<Guid>> OwnersWhoMayViewAsync(
+        IReadOnlyCollection<Guid> ownerIds, Guid deviceId, CancellationToken cancellationToken)
     {
-        lock (_runsThatLostView)
-            return Task.FromResult<IReadOnlySet<Guid>>(executionLogIds.Where(id => !_runsThatLostView.Contains(id)).ToHashSet());
+        lock (_ownersThatLostView)
+            return Task.FromResult<IReadOnlySet<Guid>>(ownerIds.Where(id => !_ownersThatLostView.Contains(id)).ToHashSet());
     }
 }

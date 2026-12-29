@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -13,7 +14,7 @@ public sealed class InfrastructureTypedDeviceStateFeed(ILogger<InfrastructureTyp
         CanonicalStateStamp stamp,
         CancellationToken cancellationToken);
 
-    public readonly record struct CanonicalStateStamp(Guid SourceId, long Version);
+    public readonly record struct CanonicalStateStamp(Guid SourceId, long Version, IReadOnlyList<WaitingRun> WaitingRuns);
 
     private readonly ConcurrentDictionary<Func<TypedDeviceSnapshot, CancellationToken, Task>, bool> handlers = new();
     private readonly ConcurrentDictionary<CanonicalStateHandler, bool> canonicalHandlers = new();

@@ -1,20 +1,34 @@
 using System.Text.Json;
+using System.Threading.Channels;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
+using Orleans;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.Plugins;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Waking;
+using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Hosting;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
@@ -22,6 +36,8 @@ namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 [Collection("InfrastructureIntegration")]
 public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<LiveDeviceWorld>
 {
+    private const string Brightness = "light.brightness";
+
     [Fact]
     public async Task An_availability_change_publishes_the_state_and_version_only_the_grain_holds()
     {
@@ -45,8 +61,10 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             await sink.WaitForSinkFlushAsync();
         }
 
-        published.Should().ContainSingle().Which.Should().Be(
-            ((double?)70, new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(device.SourceId, version)));
+        var (brightness, stamp) = published.Should().ContainSingle().Subject;
+        brightness.Should().Be(70);
+        (stamp.SourceId, stamp.Version).Should().Be((device.SourceId, version));
+        stamp.WaitingRuns.Should().BeEmpty();
     }
 
     [Fact]
@@ -154,6 +172,146 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         (await BrightnessOfRowAsync(silent)).Should().Be(70);
     }
 
+    [Fact]
+    public async Task A_report_of_a_warm_device_wakes_its_waiting_run_without_a_statement()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        var run = new WaitingRun(Guid.NewGuid(), Brightness, 3, await world.SeedMemberAsync(SeedIds.AdministratorRoleId));
+        await world.Grain(device.DeviceId).AttachAsync(run);
+        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+        await using var provider = Services(notifier);
+        var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
+        await using var waking = await WakingAsync.StartAsync(world, typedFeed);
+        await using var sink = InfrastructureDeviceEventSinkCanonicalStateTests.CreateSink(
+            provider, device.PluginInstanceId, world.Clock, notifier, typedFeed: typedFeed);
+        async Task<WorkflowRunDelivery> ReportAsync()
+        {
+            await sink.DeviceStateChangedAsync(
+                device.ExternalId, TestLamps.Light(brightness: 70), rawVendorPayload: null, CancellationToken.None);
+            await sink.WaitForSinkFlushAsync();
+            return await waking.DeliveredAsync();
+        }
+
+        await ReportAsync();
+        await ReportAsync();
+        var sinkStatements = world.Commands.Count;
+        var siloStatements = world.SiloCommands.Count;
+
+        var delivery = await ReportAsync();
+
+        (delivery.Key, delivery.WaitSequence).Should().Be(($"{device.DeviceId:D}/{Brightness}", 3L));
+        delivery.Variables!["value"].Should().Be(70d);
+        world.Commands.Count.Should().Be(sinkStatements);
+        world.SiloCommands.Count.Should().Be(siloStatements);
+    }
+
+    [Fact]
+    public async Task An_availability_change_that_moves_the_device_wakes_the_waiting_run_with_the_other_sources_value()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        await AddSecondSourceAsync(device, brightness: 40);
+        var run = new WaitingRun(Guid.NewGuid(), Brightness, 1, await world.SeedMemberAsync(SeedIds.AdministratorRoleId));
+        await world.Grain(device.DeviceId).AttachAsync(run);
+        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+        await using var provider = Services(notifier);
+        var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
+        await using var waking = await WakingAsync.StartAsync(world, typedFeed);
+        await using var sink = InfrastructureDeviceEventSinkCanonicalStateTests.CreateSink(
+            provider, device.PluginInstanceId, world.Clock, notifier, typedFeed: typedFeed);
+
+        await sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None);
+        await sink.WaitForSinkFlushAsync();
+        var delivery = await waking.DeliveredAsync();
+
+        delivery.Variables!["value"].Should().Be(40d);
+    }
+
+    [Fact]
+    public async Task An_attach_takes_the_value_the_active_source_holds()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        await AddSecondSourceAsync(device, brightness: 40);
+        await world.ReportAsync(device, TestLamps.Light(brightness: 70));
+        await using var provider = world.Services(world.States);
+        using var views = world.IngestViews(provider);
+        var waits = new DevicePropertyWaits(world.States, views, TestMatchGate.EveryDeviceVisible, NullLogger<DevicePropertyWaits>.Instance);
+
+        var delivery = await waits.AttachAsync(
+            device.DeviceId, new WaitingRun(Guid.NewGuid(), Brightness, 2, Guid.NewGuid()));
+
+        delivery!.Variables!["value"].Should().Be(70d);
+    }
+
+    private async Task AddSecondSourceAsync(SeededDevice device, int brightness)
+    {
+        await using var database = world.Database();
+        var logical = await database.LogicalDevices.Include(found => found.Sources).SingleAsync(found => found.Id == device.DeviceId);
+        var source = new DeviceSource(
+            device.PluginInstanceId, Guid.NewGuid().ToString("N"), nameof(DeviceType.Light), "1.0", DeviceRows.Start);
+        logical.AttachSource(source, DeviceRows.Start);
+        database.DeviceSources.Add(source);
+        logical.RecordSourceHealth(source.Id, SourceHealth.Online, DeviceRows.Start);
+        database.DeviceCurrentStates.Add(new DeviceCurrentState(
+            source.Id,
+            null,
+            DeviceRows.Start,
+            DeviceRows.Start,
+            JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Light(brightness: brightness))),
+            capabilityDescriptorJson: JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Descriptor()))));
+        await database.SaveChangesAsync();
+    }
+
+    private sealed class WakingAsync : IAsyncDisposable
+    {
+        private readonly Channel<WorkflowRunDelivery> delivered = Channel.CreateUnbounded<WorkflowRunDelivery>();
+        private readonly WorkflowRunCalls calls = new(
+            TimeProvider.System, Options.Create(new WorkflowRunGrainOptions()), NullLogger<WorkflowRunCalls>.Instance);
+        private ReeveDbContext database = null!;
+        private ServiceProvider authorization = null!;
+        private WorkflowRunPropertyWakeFeed feed = null!;
+
+        public static async Task<WakingAsync> StartAsync(LiveDeviceWorld world, InfrastructureTypedDeviceStateFeed typedFeed)
+        {
+            var waking = new WakingAsync();
+            var grain = Substitute.For<IWorkflowRunGrain>();
+            grain.Deliver(Arg.Any<WorkflowRunDelivery>()).Returns(call =>
+            {
+                waking.delivered.Writer.TryWrite(call.Arg<WorkflowRunDelivery>());
+                return Task.CompletedTask;
+            });
+            var grains = Substitute.For<IGrainFactory>();
+            grains.GetGrain<IWorkflowRunGrain>(Arg.Any<Guid>(), Arg.Any<string?>()).Returns(grain);
+            var cluster = Substitute.For<IBackendCluster>();
+            cluster.Grains.Returns(grains);
+            waking.database = world.Database();
+            var services = new ServiceCollection();
+            services.AddSingleton<IAuthorizationService>(new AuthorizationService(
+                waking.database, AccessViews.Of(AccessViews.Read(waking.database)), HomeConfigs.Default, world.Clock));
+            waking.authorization = services.BuildServiceProvider();
+            waking.feed = new WorkflowRunPropertyWakeFeed(
+                typedFeed,
+                new WorkflowRunWaker(
+                    Substitute.For<IMachineRunStore>(), cluster, waking.calls, NullLogger<WorkflowRunWaker>.Instance),
+                new WorkflowOwnerDeviceView(
+                    waking.authorization.GetRequiredService<IServiceScopeFactory>(),
+                    NullLogger<WorkflowOwnerDeviceView>.Instance),
+                NullLogger<WorkflowRunPropertyWakeFeed>.Instance);
+            await waking.feed.StartAsync(CancellationToken.None);
+            return waking;
+        }
+
+        public Task<WorkflowRunDelivery> DeliveredAsync() =>
+            delivered.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+
+        public async ValueTask DisposeAsync()
+        {
+            await feed.StopAsync(CancellationToken.None);
+            calls.Dispose();
+            await authorization.DisposeAsync();
+            await database.DisposeAsync();
+        }
+    }
+
     private async Task<double> BrightnessOfRowAsync(SeededDevice device)
     {
         using var typed = JsonDocument.Parse((await world.RowAsync(device.SourceId))!.TypedJson!);
@@ -183,6 +341,12 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
 
         public Task AcceptedAsync(Guid logicalDeviceId, AcceptedDeviceCommand command) =>
             answering.AcceptedAsync(logicalDeviceId, command);
+
+        public Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run) =>
+            answering.AttachAsync(logicalDeviceId, run);
+
+        public Task DetachAsync(Guid logicalDeviceId, Guid executionId, long waitSequence) =>
+            answering.DetachAsync(logicalDeviceId, executionId, waitSequence);
 
         public Task ResetAsync(IReadOnlyCollection<Guid> logicalDeviceIds) => answering.ResetAsync(logicalDeviceIds);
     }

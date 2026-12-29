@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -55,12 +56,25 @@ public sealed class WaitForPropertyEndToEndTests : IDisposable
             {
                 [Key] = new CanonicalCapabilityStateValue(CapabilityKind.Number, Number: 50),
             },
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(Guid.NewGuid(), 1),
+            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(Guid.NewGuid(), 1, await WaitingRunsAsync(deviceId, parked.ExecutionId)),
             CancellationToken.None);
 
         (await MachineRunProbe.FinishedAsync(factory.Services, workflowId)).Outcome.Should().Be("Completed");
         (await MachineRunProbe.HistoryAsync(factory.Services, parked.ExecutionId)).OutputsJson
             .Should().Contain("satisfied");
+    }
+
+    private async Task<IReadOnlyList<WaitingRun>> WaitingRunsAsync(Guid deviceId, Guid executionId)
+    {
+        var states = factory.Services.GetRequiredService<ILiveDeviceStates>();
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        while (true)
+        {
+            var readings = await states.ReadAsync([new AskedDevice(deviceId, [])], bound.Token);
+            if (readings[deviceId].WaitingRuns.Any(run => run.ExecutionId == executionId))
+                return readings[deviceId].WaitingRuns;
+            await Task.Delay(50, bound.Token);
+        }
     }
 
     private async Task<Guid> CreateAsync(Guid deviceId)

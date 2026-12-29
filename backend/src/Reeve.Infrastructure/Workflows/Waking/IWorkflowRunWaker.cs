@@ -1,5 +1,6 @@
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Workflows.Waking;
 
@@ -14,6 +15,7 @@ internal interface IWorkflowRunWaker
     Task<int> ReportAsync(
         Guid deviceId,
         IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state,
+        IReadOnlyList<WaitingRun> waitingRuns,
         IWorkflowOwnerDeviceView ownerDeviceView,
         CancellationToken cancellationToken);
 }

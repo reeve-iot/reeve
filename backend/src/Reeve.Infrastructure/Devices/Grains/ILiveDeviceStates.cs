@@ -14,5 +14,9 @@ public interface ILiveDeviceStates
 
     Task AcceptedAsync(Guid logicalDeviceId, AcceptedDeviceCommand command);
 
+    Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run);
+
+    Task DetachAsync(Guid logicalDeviceId, Guid executionId, long waitSequence);
+
     Task ResetAsync(IReadOnlyCollection<Guid> logicalDeviceIds);
 }

@@ -455,14 +455,16 @@ debugger call answers as for a session that does not exist.
 `WorkflowRunWaker` wakes the machine runs that are parked on a trigger or a device property. A trigger fire and a device
 report call it.
 
-It finds the runs in the wait index of the run store (`IMachineRunStore.FindWaitersAsync`). The index keys are the ones
-the blocks name, with no prefix: a trigger id, and for a property wait the device id and `{deviceId}/{propertyKey}`. Every
-delivery carries the wait sequence of the waiter the index returned, and the kernel drops one whose sequence or key is not
-the run's, so a repeated or late delivery does nothing and one fire never passes two waits.
+A trigger fire finds the runs in the wait index of the run store (`IMachineRunStore.FindWaitersAsync`). A device report
+does not read the index: it gets the runs that wait on the properties it carries from
+[the device grain](#the-device-grain), so it sends no statement to find them. The keys are the ones the blocks name, with
+no prefix: a trigger id, and for a property wait the device id and `{deviceId}/{propertyKey}`. Every delivery carries the
+wait sequence of the waiter, and the kernel drops one whose sequence or key is not the run's, so a repeated or late
+delivery does nothing and one fire never passes two waits.
 
 A fire asks its gate and builds its payload only when a run waits for the trigger. The lookup is complete before the
-fire is answered, so a run the same fire starts afterwards is not woken by it. A device report makes one lookup over the
-keys of the values it holds, and wakes only the runs whose workflow owner may view the device at that moment.
+fire is answered, so a run the same fire starts afterwards is not woken by it. A device report wakes only the runs whose
+workflow owner may view the device at that moment.
 
 The waker does not wait for a delivery to be taken. `WorkflowRunCalls` keeps one ordered lane for each run, which the run
 grain also uses for what it hands back, and the workflow grain for a user's cancel whose first call failed. The first call of an empty lane is sent at once. A call that fails, for example
@@ -494,13 +496,17 @@ caller (`[PreferLocalPlacement]`), stays there, and calls no other grain.
 A call to the grain gives up after 2 s, so a replica that died does not hold a command answer, a change to a device or a
 source's lock for half a minute. A reset that takes longer still finishes on the grain; only the caller stops waiting.
 
-- **Activation** reads the sources of the device and their stored state in one query. The commands and the waiting runs
-  are not stored with the state, so an activation starts without them.
+- **Activation** reads the sources of the device and their stored state in one query. Then it rebuilds the waiting runs
+  from the wait index of the run store: one lookup by the device id and, only when a run waits on the device, one by the
+  keys of the catalogue properties and of the declared channel members, with the owners of the runs found. A run whose
+  property is not declared any more is named in a warning and ends at its timeout. The commands are not stored, so an
+  activation starts without them.
 - **`Report`** takes several reports in order and answers each: accepted, with the new version, the typed state it
   replaced and the runs that wait on a property it carries; older than the held state; or not a source of this device. A
   report is older only when both instants are known and its own is the earlier one. For a source it does not know, the
   grain reads the sources of the device once more.
-- **`Read`** takes the sources the caller expects and answers the held state of each source and the accepted commands.
+- **`Read`** takes the sources the caller expects and answers the held state of each source, the accepted commands and
+  the waiting runs.
   When one of the named sources is unknown to the grain, it reads the sources of the device once more, as `Report` does.
 - **The state version** goes up by one with each accepted report. An activation, and a source learned later, continue at
   the stored version plus 2^20. A version therefore does not go back when a replica is lost with states it had not
@@ -508,8 +514,27 @@ source's lock for half a minute. A reset that takes longer still finishes on the
   above the last they saw. The versions repeat only when two activations follow each other and no state of the device
   was stored between them.
 - **`Attach` and `Detach`** name a run and its wait sequence. A later wait of the run replaces an earlier one, and a
-  detach removes only the wait it names. `Attach` answers with the held state.
+  detach removes only the wait it names. `Attach` answers with the held state. [The run grain](#the-workflow-run-grain)
+  calls both, described below.
 - **`Reset`** has the replica's writer store everything it holds and deactivates the grain, also when that write fails.
+
+#### Waiting runs
+
+The run grain attaches a run after it committed a park on a device property. It reads the value the device's active source
+holds from the answer and delivers it to the run when the source has one and the workflow's owner may view the device, so
+a value reported between the block's first read and the park, and still held, reaches the run. A value that another report
+replaced before the park is not seen. The run grain detaches a wait when the run leaves the park, and when a delivery
+arrives for a wait that is over or for a run that has finished.
+
+An attach that fails is logged and leaves the run parked: it may miss reports and then ends at its timeout. The same
+holds, without a log entry, when the replica of the run dies between the commit of the park and the attach while the
+device grain lives on another replica. A run that
+ends while its grain is not active, for example by its timeout after the grain was collected or by a cancel, leaves its
+entry in the device grain. The next report of the property delivers to it, and the run grain detaches it then. A detach
+that fails is handled the same way.
+
+An availability report reads the held state, with the waiting runs, before it stores the health. A run that attaches
+between that read and the publish misses the switch of the active source until the next report.
 
 #### Who asks the grain
 
