@@ -6,7 +6,6 @@ using Orleans;
 using Orleans.Configuration;
 using Orleans.Runtime;
 using Orleans.Runtime.MembershipService;
-using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Infrastructure.BackendCluster;
 
@@ -17,7 +16,9 @@ internal sealed partial class SiloHeartbeatWatch(
     TimeProvider time,
     ILogger<SiloHeartbeatWatch> logger) : ILifecycleParticipant<ISiloLifecycle>, IDisposable
 {
-    public const int SilentRounds = 6;
+    public const int SilentRounds = 4;
+
+    public static readonly TimeSpan Period = TimeSpan.FromSeconds(30);
 
     public static readonly TimeSpan RoundBudget = TimeSpan.FromSeconds(10);
 
@@ -64,8 +65,6 @@ internal sealed partial class SiloHeartbeatWatch(
                 tableReady = true;
             }
 
-            await table.UpdateIAmAliveAsync(
-                new MembershipEntry { SiloAddress = self.SiloAddress, IAmAliveTime = time.GetUtcNow().UtcDateTime }, round.Token).ConfigureAwait(false);
             var members = await table.ReadAllAsync(round.Token).ConfigureAwait(false);
             peers = members.Members
                 .Select(member => member.Item1)
@@ -104,7 +103,7 @@ internal sealed partial class SiloHeartbeatWatch(
 
     private async Task WatchAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(SiloMembershipTimings.TablePeriod, time);
+        using var timer = new PeriodicTimer(Period, time);
         while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
         {
             await RoundAsync(cancellationToken).ConfigureAwait(false);

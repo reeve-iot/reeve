@@ -360,7 +360,7 @@ replica holds in memory ([configuration writes](../cluster.md#configuration-writ
 change does not reach honours the earlier rights until the sender reaches it or leaves the cluster. So does every
 replica after a change made directly in the database, until the next change of rights or its restart. A replica that
 cannot reach the database honours the last ones it loaded for as long as the cut lasts, and it stays in the load
-balancer. The other replicas take it out of the cluster after about 30 seconds, which does not stop it from answering its
+balancer. The other replicas take it out of the cluster after two to two and a half minutes, which does not stop it from answering its
 own clients.
 
 ### What a time window covers

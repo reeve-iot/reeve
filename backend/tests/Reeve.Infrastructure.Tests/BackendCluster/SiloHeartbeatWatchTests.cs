@@ -10,7 +10,6 @@ using Orleans.Configuration;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Tests.Plugins;
-using Reeve.PluginHost.Grains.PoolCluster;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.BackendCluster;
@@ -34,7 +33,6 @@ public sealed class SiloHeartbeatWatchTests
         details.Name.Returns(new BackendSiloName("1.0.0", "own").Format());
         Write(Own);
         Write(Peer);
-        table.UpdateIAmAliveAsync(Arg.Any<MembershipEntry>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         table.ReadAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(Table()));
         watch = new SiloHeartbeatWatch(
             details,
@@ -85,23 +83,12 @@ public sealed class SiloHeartbeatWatchTests
         await membership.DidNotReceive().TryKill(Arg.Any<SiloAddress>());
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_round_that_does_not_reach_the_table_starts_the_count_again(bool theWriteFails)
+    [Fact]
+    public async Task A_round_that_does_not_reach_the_table_starts_the_count_again()
     {
         await RoundsAsync(SiloHeartbeatWatch.SilentRounds);
-
-        if (theWriteFails)
-        {
-            table.UpdateIAmAliveAsync(Arg.Any<MembershipEntry>(), Arg.Any<CancellationToken>())
-                .Returns(Task.FromException(new IOException("cut")), Task.CompletedTask);
-        }
-        else
-        {
-            table.ReadAllAsync(Arg.Any<CancellationToken>())
-                .Returns(_ => Task.FromException<MembershipTableData>(new IOException("cut")), _ => Task.FromResult(Table()));
-        }
+        table.ReadAllAsync(Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<MembershipTableData>(new IOException("cut")), _ => Task.FromResult(Table()));
 
         await RoundsAsync(1 + SiloHeartbeatWatch.SilentRounds);
 
@@ -112,8 +99,13 @@ public sealed class SiloHeartbeatWatchTests
     public async Task A_round_that_the_database_does_not_answer_is_given_up_and_starts_the_count_again()
     {
         await RoundsAsync(SiloHeartbeatWatch.SilentRounds);
-        table.UpdateIAmAliveAsync(Arg.Any<MembershipEntry>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.Delay(Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>()), _ => Task.CompletedTask);
+        table.ReadAllAsync(Arg.Any<CancellationToken>()).Returns(
+            async call =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>());
+                return Table();
+            },
+            _ => Task.FromResult(Table()));
 
         var stuck = watch.RoundAsync(TestContext.Current.CancellationToken);
         stuck.IsCompleted.Should().BeFalse();
@@ -138,13 +130,11 @@ public sealed class SiloHeartbeatWatchTests
     }
 
     [Fact]
-    public async Task Each_round_writes_the_heartbeat_of_this_silo()
+    public async Task A_silo_leaves_the_writing_of_its_own_heartbeat_to_Orleans()
     {
         await RoundsAsync(1);
 
-        await table.Received(1).UpdateIAmAliveAsync(
-            Arg.Is<MembershipEntry>(entry => entry.SiloAddress.Equals(Own) && entry.IAmAliveTime == time.GetUtcNow().UtcDateTime),
-            Arg.Any<CancellationToken>());
+        await table.DidNotReceiveWithAnyArgs().UpdateIAmAliveAsync(default!, default);
     }
 
     [Fact]
@@ -164,12 +154,12 @@ public sealed class SiloHeartbeatWatchTests
         await observer!.OnStart(TestContext.Current.CancellationToken);
         await Spin.UntilAsync(() =>
         {
-            time.Advance(SiloMembershipTimings.TablePeriod);
+            time.Advance(SiloHeartbeatWatch.Period);
             return Volatile.Read(ref rounds) >= 2;
         });
         await observer.OnStop(TestContext.Current.CancellationToken);
         var atStop = Volatile.Read(ref rounds);
-        time.Advance(10 * SiloMembershipTimings.TablePeriod);
+        time.Advance(10 * SiloHeartbeatWatch.Period);
 
         Volatile.Read(ref rounds).Should().Be(atStop);
         watch.Dispose();
