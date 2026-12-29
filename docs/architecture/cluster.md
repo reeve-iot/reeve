@@ -994,15 +994,17 @@ replica as soon as it reloads the file.
 
 **Alerts, deployments, deliveries and upkeep.** These groups hold what the periodic passes ask for, so that a pass over
 an idle home sends no statement for it. `Alerts` holds the open and the active alerts and the next end of a snooze.
-`Deployments` holds the deployed applications, their workload rows, the installed workload groups, the retained volumes that are not
-reattached or purged, and the plugin pools. `Deliveries` says whether a row of the
-[delivery outbox](../reference/alerts.md#outbox) is pending; it is a group of its own because it changes with every
-notification, and a claim of rows changes nothing it reads. `Upkeep` says whether a plugin operation is open, a grant is
-staged or a device setup is unfinished, and holds the workload updates that ended within the last hour and the stored
-trusted keys. The work itself still reads and locks the tables. A raise that repeats an alert with the same content
-changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge reads `Deployments` too,
-and falls back to the tables for a workload row the state does not know yet. Screens and the actions of a person read the
-tables. The session-outage pass judges from the state and reads the tables once more before it marks a device offline.
+`Deployments` holds the deployed applications, their workload rows, the installed workload groups, the retained volumes
+that are not reattached or purged, and the plugin pools. `Deliveries` says whether a row of the [delivery
+outbox](../reference/alerts.md#outbox) is pending; it is a group of its own because it changes with every notification,
+and a claim of rows changes nothing it reads. A deleted alert, plugin instance, user notification or user reloads it
+too, because the database deletes their rows of the outbox with them. `Upkeep` says whether a plugin operation is open,
+a grant is staged or a device setup is unfinished, and holds the workload updates that ended within the last hour and
+the stored trusted keys. The work itself still reads and locks the tables. A raise that repeats an alert with the same
+content changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge reads
+`Deployments` too, and falls back to the tables for a workload row the state does not know yet. Screens and the actions
+of a person read the tables. The session-outage pass judges from the state and reads the tables once more before it
+marks a device offline.
 
 **References.** The `References` group holds what the [device
 follow-ups](../reference/automation-and-workflows.md#device-follow-ups) judge and no other group holds: the current

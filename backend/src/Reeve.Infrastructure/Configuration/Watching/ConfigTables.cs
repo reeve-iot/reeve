@@ -9,6 +9,7 @@ using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
@@ -104,6 +105,10 @@ internal sealed partial class ConfigTables
             e => e.ResourceName, e => e.VolumeId),
 
         Of<AlertDeliveryOutboxRow>(ConfigGroup.Deliveries, e => e.State),
+        Of<AlertRow>(ConfigGroup.Deliveries),
+        Of<PluginInstance>(ConfigGroup.Deliveries),
+        Of<UserNotificationRow>(ConfigGroup.Deliveries),
+        Of<User>(ConfigGroup.Deliveries),
 
         Of<PluginOperation>(ConfigGroup.Upkeep, e => e.FinishedUtc),
         Of<PluginGrant>(ConfigGroup.Upkeep, e => e.UpdateRestorePointJson),

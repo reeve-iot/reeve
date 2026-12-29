@@ -158,8 +158,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeFalse();
 
         db.AlertDeliveryOutbox.Add(PendingRow(sink, notification));
-        await db.SaveChangesAsync();
-        await groups.NextAsync(ConfigGroup.Deliveries);
+        (await GroupsWrittenByAsync(() => db.SaveChangesAsync())).Should().Contain(ConfigGroup.Deliveries);
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeTrue();
 
         var outbox = new EfAlertDeliveryOutbox(db);
@@ -172,8 +171,56 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         sent.SelectMany(ConfigTables.For(db.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.Deliveries);
 
         var again = (await outbox.ClaimAsync([sink], [])).Single();
-        await outbox.MarkSentAsync(again.Id, again.ClaimToken!.Value);
-        await groups.NextAsync(ConfigGroup.Deliveries);
+        (await GroupsWrittenByAsync(() => outbox.MarkSentAsync(again.Id, again.ClaimToken!.Value))).Should().Contain(ConfigGroup.Deliveries);
+        (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("plugin instance")]
+    [InlineData("alert")]
+    [InlineData("user notification")]
+    [InlineData("user")]
+    public async Task No_outbox_row_is_pending_once_what_it_belongs_to_is_deleted(string deleted)
+    {
+        await RaiseAsync("first");
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var (sink, notification) = await SeedNotificationAsync(db);
+        var alert = await db.AlertRows.SingleAsync();
+        var row = PendingRow(sink, notification);
+        if (deleted == "alert")
+        {
+            row.UserNotificationId = null;
+            row.AlertId = alert.Id;
+        }
+
+        db.AlertDeliveryOutbox.Add(row);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeTrue();
+
+        var written = await GroupsWrittenByAsync(async () =>
+        {
+            switch (deleted)
+            {
+                case "plugin instance":
+                    db.PluginInstances.Remove(await db.PluginInstances.SingleAsync(instance => instance.Id == sink));
+                    break;
+                case "alert":
+                    db.AlertRows.Remove(alert);
+                    break;
+                case "user notification":
+                    await db.UserNotifications.ExecuteDeleteAsync();
+                    break;
+                default:
+                    db.Users.Remove(await db.Users.SingleAsync(user => user.UserName == "reader"));
+                    break;
+            }
+
+            await db.SaveChangesAsync();
+        });
+
+        written.Should().Contain(ConfigGroup.Deliveries);
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeFalse();
     }
 
@@ -301,22 +348,21 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
     private async Task<ReferenceState> ChangedAsync(Func<Task> write)
     {
         var before = await LoadedAsync<ReferenceState>(ConfigGroup.References);
-        saved.Taken();
-        commands.Taken();
-        await write();
-        var database = services.CreateAsyncScope();
-        await using (database)
-        {
-            var reeve = ConfigTables.For(database.ServiceProvider.GetRequiredService<ReeveDbContext>().Model);
-            var workflow = ConfigTables.For(database.ServiceProvider.GetRequiredService<WorkflowDbContext>().Model);
-            saved.Taken()
-                .Concat(commands.Taken().SelectMany(text => reeve.GroupsWrittenBy(text).Concat(workflow.GroupsWrittenBy(text))))
-                .Should().Contain(ConfigGroup.References);
-        }
-
+        (await GroupsWrittenByAsync(write)).Should().Contain(ConfigGroup.References);
         var after = await LoadedAsync<ReferenceState>(ConfigGroup.References);
         after.Should().NotBeSameAs(before);
         return after;
+    }
+
+    private async Task<IReadOnlyList<ConfigGroup>> GroupsWrittenByAsync(Func<Task> write)
+    {
+        saved.Taken();
+        commands.Taken();
+        await write();
+        await using var scope = services.CreateAsyncScope();
+        var reeve = ConfigTables.For(scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Model);
+        var workflow = ConfigTables.For(scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().Model);
+        return [.. saved.Taken(), .. commands.Taken().SelectMany(text => reeve.GroupsWrittenBy(text).Concat(workflow.GroupsWrittenBy(text)))];
     }
 
     private static async Task<(Guid Sink, long Notification)> SeedNotificationAsync(ReeveDbContext db)

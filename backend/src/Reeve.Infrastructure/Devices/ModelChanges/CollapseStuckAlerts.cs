@@ -13,6 +13,7 @@ public sealed class CollapseStuckAlerts(
     ICollapseStuckFacts facts,
     IPluginIssueRegistryFactory registries,
     IOpenAlertReader openAlerts,
+    DeviceFollowUpsRequest followUps,
     ILogger<CollapseStuckAlerts> logger) : ICollapseStuckAlerts
 {
     public const string Code = "device.collapse_stuck";
@@ -67,7 +68,20 @@ public sealed class CollapseStuckAlerts(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "The stuck-collapse alert of job {JobId} was not cleared; the next run of the device follow-ups repairs it.", job.Id);
+            logger.LogWarning(ex, "The stuck-collapse alert of job {JobId} was not cleared; the device follow-ups are asked to clear it.", job.Id);
+            await AskForFollowUpsAsync(job.Id).ConfigureAwait(false);
+        }
+    }
+
+    private async Task AskForFollowUpsAsync(Guid jobId)
+    {
+        try
+        {
+            await followUps.AskAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The device follow-ups could not be asked to clear the stuck-collapse alert of job {JobId}; their next run clears it.", jobId);
         }
     }
 
