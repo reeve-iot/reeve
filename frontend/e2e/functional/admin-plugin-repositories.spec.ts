@@ -84,7 +84,6 @@ test.describe('Admin · Plugin Repositories', () => {
       const row = page.getByRole('row').filter({ hasText: slug })
       await expect(row).toBeVisible({ timeout: 10_000 })
       await expect(row).toContainText(displayName)
-      await expect(row.locator('.MuiChip-root').filter({ hasText: 'Pending' })).toBeVisible()
 
       const repos = await json<PluginRepositoryDto[]>(
         await api.get('/api/plugins/repositories'),
@@ -94,8 +93,19 @@ test.describe('Admin · Plugin Repositories', () => {
       expect(created, `repo with slug "${slug}" should be persisted`).toBeDefined()
       expect(created!.displayName).toBe(displayName)
       expect(created!.description).toBe(description)
-      expect(created!.lastSyncedAtUtc).toBeNull()
-      expect(created!.lastSyncError).toBeNull()
+
+      await expect
+        .poll(
+          async () => {
+            const current = await json<PluginRepositoryDto[]>(
+              await api.get('/api/plugins/repositories'),
+              'list plugin repos after the first sync',
+            )
+            return current.find((r) => r.slug === slug)?.lastSyncError ?? null
+          },
+          { message: 'a repository that was just added is synced without being asked', timeout: 60_000 },
+        )
+        .not.toBeNull()
     } finally {
       await api.dispose()
     }
