@@ -98,10 +98,11 @@ The fabric and credential state lives on the workload's `fabric` volume at `/dat
 
 ### Deploying the bridge again with its pairings
 
-When the volume of a removed bridge is still kept, the settings on the Overview tab ask what to do with it. **Restore previous
-data** runs the new bridge on that volume, so the controllers stay paired. **Start fresh** gives it a new, empty volume and
-every controller has to be paired again; the old volume stays kept. The choice exists only while the bridge is not
-deployed. After **Start fresh**, remove the bridge and deploy it again to restore the old volume.
+When the volume of a removed bridge is still kept, the settings on the Overview tab ask what to do with it.
+**Restore previous data** runs the new bridge on that volume, so the controllers stay paired. **Start fresh** gives it
+a new, empty volume and every controller has to be paired again; the old volume stays kept. The choice exists only
+while the bridge is not deployed. After **Start fresh**, remove the bridge and deploy it again to restore the old
+volume.
 
 The volume is offered once the removed bridge's workload is torn down. When the restore fails, for example because the
 volume was purged meanwhile or belongs to another workload provider, the bridge is not deployed and no empty volume is
