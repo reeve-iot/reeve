@@ -820,11 +820,12 @@ Adoption, drift and teardown key on the workload-instance label, never on a reco
 ([constraints](constraints.md#retained-workload-data-is-matched-by-label-never-by-name)). Rules to keep:
 
 - Every site that derives a retained physical name goes through one resolver.
-- An adopted claim is must-exist-else-fail. No path may provision a fresh empty volume in its place.
-- A retained name is single-owner: at most one instance may adopt it.
+- A restored claim is must-exist-else-fail. No path may provision a fresh empty volume in its place.
+- A retained name is single-owner: at most one instance may restore it.
 - Restore is install-time only.
-- Restore binds only a volume with an active retained-volume row, and only an uninstall writes one. A volume from
-  before a database replacement has none, so no new instance can bind it.
+- Restore binds only a volume with an active retained-volume row. Only the teardown of a workload this database knows
+  writes one: an uninstall, or an update that drops the workload. A volume from before a database replacement has none,
+  so no new instance can bind it.
 - Adoption verifies ownership evidence and sets the installation label. It keeps the workload-instance label, writes no
   retained-volume row and binds nothing to another instance.
 

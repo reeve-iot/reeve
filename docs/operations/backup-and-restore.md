@@ -151,8 +151,10 @@ the directory or bucket of a filesystem or S3 object-storage provider at the loc
 Data Protection key table and keep the application discriminator (see [Encrypted values and the key
 ring](#encrypted-values-and-the-key-ring)), or every stored secret becomes unreadable. Carry retained workload volumes
 over as a snapshot or archive, and restore them under the same names before the backend starts: a workload whose volume
-is missing gets a new, empty one. Passkeys keep working only when the new host serves the same relying-party
-identifier, the same domain.
+is missing gets a new, empty one, or fails to deploy when the volume was bound by a restore at install. On Kubernetes
+the restored claims must be bound before the backend starts. An unbound claim whose StorageClass differs from the one
+Reeve sets is deleted and created again, empty. Passkeys keep working only when the new host serves the same
+relying-party identifier, the same domain.
 
 ### Workload volumes survived, the database did not
 
@@ -162,7 +164,7 @@ the workload instance identifiers that the volume names are built from, so each 
 Without a backup, a workload deployed from the empty database is a new instance and starts with a new, empty volume.
 Nothing in the UI binds an old volume to it:
 
-- The Restore step of the install wizard offers only volumes recorded in the database when a workload was uninstalled.
+- The Restore step of the install wizard offers only volumes recorded in the database when a workload was removed.
   An empty database has none, and a restore that names any other volume is refused.
 - **Adopt existing workloads**, under Integrations → Workloads (Kubernetes only), sets the current installation
   identifier on the old objects and leaves them with their old workload instance. No new instance uses them, and the
@@ -215,15 +217,25 @@ On Kubernetes:
 
 6. Read the pod's log, delete the pod and resume the workload. Delete the old claim once the workload runs with its data.
 
-On Docker, remove the old containers from the Orphans card, which keeps their named volumes, and pause the new workload.
-`docker volume ls --filter label=dev.reeve-iot.workload-instance` lists the volumes. Copy with one container:
+On Docker, list the volumes with the installation each belongs to, before you install the plugin again. Every volume
+listed now is an old one:
+
+```bash
+docker volume ls --filter label=dev.reeve-iot.workload-instance --format '{{.Name}} {{.Label "dev.reeve-iot.installation"}}'
+```
+
+Remove the old containers from the Orphans card, which keeps their named volumes. Install the plugin, wait until its
+workload has run once, pause it and list the volumes again: the new one carries another installation identifier. The two
+names differ only in their last characters, and the copy erases the volume mounted at `/to`, so check that it is the new
+one:
 
 ```bash
 docker run --rm -v <old volume>:/from:ro -v <new volume>:/to busybox:1.37 sh -c 'find /to -mindepth 1 -delete && cp -a /from/. /to/'
 ```
 
-With the Manual provider you apply the artifact yourself: put the name of the old volume into it, and do so again each
-time you render it.
+With the Manual provider you apply the artifact yourself. Stop and remove the old workload first, keeping its volume: the
+new artifact has another name and does not replace it, so both would write to the volume. Then put the name of the old
+volume into the new artifact, and do so again each time you render it.
 
 ### A restored database with workloads mid-update
 
