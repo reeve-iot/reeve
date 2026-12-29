@@ -1,11 +1,15 @@
 using Reeve.Api.Workloads;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Api.Pools;
+
+internal sealed record PeriodicPoolCall;
 
 internal sealed partial class PoolClusterAuthentication : IEndpointFilter
 {
@@ -38,7 +42,7 @@ internal sealed partial class PoolClusterAuthentication : IEndpointFilter
         var bearer = WorkloadGatewayEndpoint.ExtractBearerFromHeaderOnly(http);
         try
         {
-            owner = await PoolTokenOwners.FindAsync(
+            owner = KnownOwner(http, bearer) ?? await PoolTokenOwners.FindAsync(
                 http.RequestServices.GetRequiredService<ReeveDbContext>(),
                 bearer,
                 http.RequestAborted).ConfigureAwait(false);
@@ -69,6 +73,11 @@ internal sealed partial class PoolClusterAuthentication : IEndpointFilter
         http.Items[OwnerItem] = owner;
         return await next(context).ConfigureAwait(false);
     }
+
+    private static PoolOwner? KnownOwner(HttpContext http, string? bearer) =>
+        http.GetEndpoint()?.Metadata.GetMetadata<PeriodicPoolCall>() is null
+            ? null
+            : PoolTokenOwners.Known(http.RequestServices.GetRequiredService<IConfigView<PluginConfig>>().TryGet()?.Pools, bearer);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool cluster rate limit exceeded for source {Source}.")]
     private static partial void LogRateLimited(ILogger logger, string source);

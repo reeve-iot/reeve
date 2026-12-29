@@ -39,7 +39,7 @@ internal sealed class PoolDeleteProbe
     {
         services.AddSingleton(Limit);
         services.AddSingleton<IPoolClusterErasure>(sp => new FailingAfter(
-            new PoolClusterErasure(sp.GetRequiredService<PoolClusterStores>(), sp.GetRequiredService<IPoolClientWithdrawal>()), this));
+            new PoolClusterErasure(sp.GetRequiredService<PoolClusterStores>(), sp.GetRequiredService<PoolMembershipCopies>(), sp.GetRequiredService<IPoolClientWithdrawal>()), this));
         services.AddSingleton<IPoolClientWithdrawal>(sp => new Spy(
             sp.GetRequiredService<PoolClients>(), sp.GetRequiredService<PoolClusterStores>(), this));
     }

@@ -122,9 +122,10 @@ once the silo has stopped, inside the same 30 s. A call that fails or runs out o
 stop. The writers of [the device grain](#the-device-grain) and [the helper grain](#the-helper-grain) store there what is
 still left.
 
-Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
-times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
-(`SiloMembership`), so that a silo that falls silent, by a power loss or a cut network, is declared dead after about 10 s:
+Each silo of the backend writes its alive time every 5 s and reads the membership table every 5 s; the silos of a
+[pool](plugins.md) do so every 15 s. The probes between silos keep Orleans' times, but two of Orleans' safeguards are
+off, in the backend's silos and in [those of a pool](plugins.md) alike (`SiloMembership`), so that a silo that falls
+silent, by a power loss or a cut network, is declared dead after about 10 s:
 
 - `EnableConnectionLivenessCheck` holds back the vote against a silo from which a message arrived in the last minute.
 - `EnableIndirectProbes` asks another silo to make the last probe. The silos of a pool wait for a cancelled call to be
@@ -134,7 +135,9 @@ times, but two of Orleans' safeguards are off, in the backend's silos and in [th
 A process that ends resets its connections, so its peers notice at once. A silo joins only when every active silo of the
 table answers it. A replica that crashed and returns at a new address therefore first has to evict its old silo: it
 starts to probe it after about 15 s and declares it dead after three missed probes, so it is active after about 30 s.
-One that returns at the same address replaces its old row at once.
+One that returns at the same address replaces its old row at once. The only silo of a pool that crashed and returns at a
+new address is active after about a minute, because the row of the old one counts as alive for 45 s, three of the
+pool's periods.
 
 #### A silo cut off from the database
 
@@ -848,6 +851,7 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Configuration group changed | The reload of every group on a reconcile |
 | Hub credential revoked | Periodic authoritative credential revalidation |
 | Device ingest view changed | Each replica drops all its views on a reconcile |
+| Pool membership changed | Each replica drops its copies on a reconcile |
 | Storage state changed | Each replica's reload on a reconcile |
 | Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
 

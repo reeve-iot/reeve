@@ -793,9 +793,12 @@ and when Orleans breaks the call at the silo's death it settles the same way and
 keeps that sweep (`SweepKept`) until its step has settled: a stop that then fails, because the silo it was sent to is
 gone, is asked again once. Without a kept sweep a failed stop waits for the next sweep.
 
-A backend replica is an Orleans client of each pool. It reads the pool's membership rows through its own
+A backend replica is an Orleans client of each pool. It takes the pool's membership rows through its own
 `PoolGatewayListProvider`, which Orleans calls every `PoolClientSettings.GatewayRefresh` (2 s) and which hands each
-successful read to `IPoolMembershipWatch`. `GatewayLoss.Between` compares the silo statuses of the previous read with
+successful answer to `IPoolMembershipWatch`. The rows come from `PoolMembershipCopies`: a replica reads them once and
+again after a change. Every row a pool's silo inserts or updates goes through a backend, and that backend tells the others
+(`pool_membership_changed`). The alive times in a copy are old, so whoever judges by them (`PoolSiloLiveness`,
+`PoolAlertFactsReader`) reads the table. `GatewayLoss.Between` compares the silo statuses of the previous read with
 the current one and reports a loss for a silo that was not Dead and is now Dead or absent, the rule of `SiloDepartures`; a
 first read, a gain, or a silo that is only shutting down or stopping is none. A closed connection is not a loss: it happens while the silo is still Active, before its
 registry and supervisor have left the directory. `PoolGatewayLossReactions` keeps a phase per pool (`PoolRoundPhase`,
@@ -3494,7 +3497,10 @@ around the whole delete. After the refusal for held types it calls
 in this order:
 
 1. The token is revoked: the pool row gets a hash no token has, in a save of its own, so every replica's gateway
-   answers 401 to the pool at once and no write of the pool lands after the steps below.
+   answers 401 to the pool at once and no write of the pool lands after the steps below. The two calls a silo repeats
+   every 15 s, reading the table and writing its alive time, take the owner of a token from the `plugin_pool` state in
+   memory and ask the database only for a token that is not there. A replica that has not loaded the change yet can
+   therefore still take those two; neither adds a row.
 2. `PoolClusterErasure` reads the membership rows of `ClusterId = pool:{id}` and marks each one that is not dead as
    `Dead`, with the table's own etag and version. A row that other writes change five times during the marking ends the
    delete with `pool_cluster_busy`; the token is revoked and nothing else was removed.
@@ -3515,7 +3521,7 @@ client of a pool that is gone, and after every apply it calls `PoolClusterStores
 which evicts the cached tables and storages of any other pool.
 
 **The connection.** The client's `ClusterId` and `ServiceId` are `PoolClusterIds.ClusterIdOf(pool id)`. Its gateway list
-comes from `PoolGatewayListProvider`, which reads the membership rows through the same `PoolClusterStores` table the
+comes from `PoolGatewayListProvider`, which takes a copy of the membership rows from the same `PoolClusterStores` table the
 endpoints serve, scoped by `PoolScope`, so the rows are those of `DeploymentId = 'pool:{pool id}'` and never of the bare
 pool id. Active rows with a gateway port are the gateways. The client presents the backend certificate
 (`IssueBackendClientAsync`, valid for a year and renewed by the plan) and validates the silo with

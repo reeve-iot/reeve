@@ -12,7 +12,7 @@ internal sealed class FixedPluginConfig : IConfigView<PluginConfig>
         new PluginPoolAssignmentState(FrozenDictionary<string, string>.Empty),
         new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),
         new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),
-        new PluginPoolState(FrozenDictionary<string, string>.Empty));
+        new PluginPoolState(FrozenDictionary<string, string>.Empty, FrozenDictionary<string, string>.Empty));
 
     public PluginConfig? Value { get; set; } = Empty;
 

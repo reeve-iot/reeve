@@ -17,6 +17,7 @@ public static class PoolClusterServiceCollectionExtensions
         services.AddSingleton<PoolCaStore>();
         services.AddSingleton<IPoolCertificateAuthority, PoolCertificateAuthority>();
         services.AddSingleton<IPoolMembership, StoredPoolMembership>();
+        services.AddSingleton<PoolMembershipCopies>();
         services.AddSingleton(PoolClientSettings.Default);
         services.AddSingleton<IPoolMembershipWatch>(sp => new PoolSiloLossWatch(sp.GetRequiredService<IPoolGatewayLosses>, sp.GetRequiredService<ILogger<PoolSiloLossWatch>>()));
         services.AddSingleton<IPoolClientFactory, OrleansPoolClientFactory>();
