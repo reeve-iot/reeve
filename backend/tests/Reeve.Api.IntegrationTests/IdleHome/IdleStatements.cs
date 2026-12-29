@@ -9,13 +9,6 @@ internal static class IdleStatements
         new("FROM OrleansRemindersTable", 100, "every backend looks each 5 min for the reminders of its ranges, one statement for each range"),
         new("FROM automation.", 6, "the clock reads its schedules each minute"),
         new("a.kind = ANY", 6, "the clock compares the alerts about its triggers each minute"),
-        new("core.device_model_jobs", 36, "the jobs of a changed device model are looked for each 30 s"),
-        new("core.device_command_logs", 12, "a command nobody answered ends and old ones are deleted, looked at each minute"),
-        new("FROM core.object_storage_migration", 6, "a move of the object storage goes on, looked at each minute"),
-        new("FROM integration.resource_indexes", 6, "an index is due for a sync, looked at each minute"),
-        new("FROM integration.plugin_repositories", 6, "a repository is due for a sync, looked at each minute"),
-        new("FROM blueprints.blueprint_repositories", 6, "a repository is due for a sync, looked at each minute"),
-        new("FROM widgets.widget_repositories", 6, "a repository is due for a sync, looked at each minute"),
     ];
 
     public static IReadOnlyList<string> Unexpected(IReadOnlyList<CountedStatement> statements)

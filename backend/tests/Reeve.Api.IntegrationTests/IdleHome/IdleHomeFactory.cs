@@ -3,7 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
+using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Repositories.Sync;
@@ -17,7 +19,9 @@ public sealed class IdleHomeFactory : ClusterAcceptanceFactory
         base.ConfigureWebHost(builder);
         builder.ConfigureServices(services =>
         {
-            services.AddMaintenanceStep<CatalogueStep>(CatalogueStep.Name, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30));
+            services.RemoveAll<ISystemClock>();
+            services.AddSingleton<ISystemClock, SystemClock>();
+            services.AddMaintenanceStepOnRequest<CatalogueStep>(CatalogueStep.Name, TimeSpan.FromMinutes(30));
             services.AddSingleton<IRepositorySyncs, SyncedWithoutDownload>();
             services.RemoveAll<PluginPoolFollower>();
             services.AddSingleton<PluginPoolFollower>();

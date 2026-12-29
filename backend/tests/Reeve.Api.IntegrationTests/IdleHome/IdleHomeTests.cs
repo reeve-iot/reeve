@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 
 namespace Reeve.Api.IntegrationTests.IdleHome;
@@ -25,6 +26,7 @@ public sealed class IdleHomeTests(IdleHomeFactory factory, ITestOutputHelper out
         {
             var pool = await rig.CreatePoolAsync();
             await rig.AddSiloAsync(pool);
+            await rig.AddSiloAsync(await rig.RotateAsync(new PoolHostArrangement.HostedPool(PoolIds.Default, string.Empty)));
             await rig.InstallAsync();
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
