@@ -140,6 +140,47 @@ public sealed class WorkflowRunDeviceWaitTests
         states.Detached.Should().Equal((device, executionId, 5L), (device, executionId, 1L));
     }
 
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(MachineRunState.Finished, 4)]
+    [InlineData(MachineRunState.Running, 4)]
+    [InlineData(MachineRunState.Parked, 5)]
+    public async Task A_commit_lost_to_another_writer_that_ended_the_wait_detaches_it_once(MachineRunState? state, long sequence)
+    {
+        await ParkAsync(4);
+        var current = state is { } reached ? Row(reached, sequence) : null;
+
+        await LostToAsync(current);
+        await LostToAsync(current);
+
+        states.Detached.Should().Equal((device, executionId, 4L));
+    }
+
+    [Fact]
+    public async Task A_commit_lost_to_another_writer_that_left_the_wait_open_keeps_it_attached()
+    {
+        await ParkAsync(4);
+
+        await LostToAsync(Row(MachineRunState.Parked, 4));
+
+        states.Detached.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_delivery_whose_run_turns_out_to_be_gone_detaches_a_wait_an_earlier_activation_attached()
+    {
+        wait.Read(Row(MachineRunState.Parked, 4));
+        wait.Delivered(Key, 4);
+
+        await LostToAsync(null);
+
+        states.Detached.Should().Equal((device, executionId, 4L));
+    }
+
+    private Task LostToAsync(MachineRunRow? current) => wait.CommittedAsync(
+        new MachineRunTarget.Running(),
+        current is null ? new MachineRunCommitResult.Missing() : new MachineRunCommitResult.Conflict(current));
+
     private Task ParkAsync(long sequence) => CommittedAsync(Parked(), Row(MachineRunState.Parked, sequence));
 
     private Task CommittedAsync(MachineRunTarget target, MachineRunRow row) =>
