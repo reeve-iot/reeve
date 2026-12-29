@@ -70,21 +70,24 @@ internal static class LogicalDeviceRemoval
     }
 
     public static async Task<long> DeleteHistoryAsync(
-        ReeveDbContext dbContext, Guid logicalDeviceId, CancellationToken cancellationToken,
-        int maxBatchesPerTable = int.MaxValue, int batchSize = HistoryBatchSize)
+        ReeveDbContext dbContext, Guid logicalDeviceId, CancellationToken cancellationToken)
     {
         if (dbContext.Database.CurrentTransaction is not null)
         {
-            throw new InvalidOperationException("History is deleted in bounded batches outside any transaction.");
+            throw new InvalidOperationException("History is deleted one table at a time, outside any transaction.");
         }
 
-        long deleted = 0;
-        foreach (var table in Tables(dbContext))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            deleted += await DeleteBatchesAsync(dbContext, table, logicalDeviceId, maxBatchesPerTable, batchSize, cancellationToken);
-        }
-
+        long deleted = await dbContext.TelemetrySamples
+            .Where(sample => sample.LogicalDeviceId == logicalDeviceId)
+            .ExecuteDeleteAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        deleted += await dbContext.DeviceStateEvents
+            .Where(stateEvent => stateEvent.LogicalDeviceId == logicalDeviceId)
+            .ExecuteDeleteAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        deleted += await dbContext.DeviceEventLogs
+            .Where(eventLog => eventLog.LogicalDeviceId == logicalDeviceId)
+            .ExecuteDeleteAsync(cancellationToken);
         return deleted;
     }
 
@@ -133,26 +136,6 @@ internal static class LogicalDeviceRemoval
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private static async Task<long> DeleteBatchesAsync(
-        ReeveDbContext dbContext, HistoryTable table, Guid logicalDeviceId, int maxBatches, int batchSize, CancellationToken cancellationToken)
-    {
-        var sql = $$"""
-            DELETE FROM {{table.Name}} AS h
-            USING (SELECT {{table.Time}} AS t, {{table.Id}} AS i FROM {{table.Name}} WHERE {{table.Device}} = {0} LIMIT {1}) AS d
-            WHERE h.{{table.Time}} = d.t AND h.{{table.Id}} = d.i
-            """;
-
-        long deleted = 0;
-        for (var batch = 0; batch < maxBatches; batch++)
-        {
-            var count = await dbContext.Database.ExecuteSqlRawAsync(sql, [logicalDeviceId, batchSize], cancellationToken);
-            deleted += count;
-            if (count < batchSize) break;
-        }
-
-        return deleted;
-    }
-
     public static async Task<long> DeleteAggregateRowsAsync(
         ReeveDbContext dbContext, Guid logicalDeviceId, CancellationToken cancellationToken,
         int maxBatches = int.MaxValue, int batchSize = HistoryBatchSize)
@@ -197,23 +180,22 @@ internal static class LogicalDeviceRemoval
 
     private static IEnumerable<HistoryTable> Tables(ReeveDbContext dbContext)
     {
-        yield return Describe(dbContext, typeof(TelemetrySample), nameof(TelemetrySample.RecordedAtUtc));
-        yield return Describe(dbContext, typeof(DeviceStateEvent), nameof(DeviceStateEvent.OccurredAtUtc));
-        yield return Describe(dbContext, typeof(DeviceEventLog), nameof(DeviceEventLog.OccurredAtUtc));
+        yield return Describe(dbContext, typeof(TelemetrySample));
+        yield return Describe(dbContext, typeof(DeviceStateEvent));
+        yield return Describe(dbContext, typeof(DeviceEventLog));
     }
 
-    private static HistoryTable Describe(ReeveDbContext dbContext, Type entity, string timeProperty)
+    private static HistoryTable Describe(ReeveDbContext dbContext, Type entity)
     {
         var type = dbContext.Model.FindEntityType(entity)!;
         var store = StoreObjectIdentifier.Table(type.GetTableName()!, type.GetSchema());
-        string Column(string property) => Quote(type.FindProperty(property)!.GetColumnName(store)!);
         return new HistoryTable(
-            Quote(type.GetSchema(), type.GetTableName()!), Column(timeProperty), Column("Id"), Column("LogicalDeviceId"));
+            Quote(type.GetSchema(), type.GetTableName()!), Quote(type.FindProperty("LogicalDeviceId")!.GetColumnName(store)!));
     }
 
     private static string Quote(string name) => $"\"{name.Replace("\"", "\"\"")}\"";
 
     private static string Quote(string? schema, string table) => schema is null ? Quote(table) : $"{Quote(schema)}.{Quote(table)}";
 
-    private readonly record struct HistoryTable(string Name, string Time, string Id, string Device);
+    private readonly record struct HistoryTable(string Name, string Device);
 }
