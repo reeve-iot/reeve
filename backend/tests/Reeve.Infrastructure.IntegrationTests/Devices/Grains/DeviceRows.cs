@@ -8,8 +8,16 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
 using Npgsql;
+using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
@@ -57,6 +65,44 @@ internal static class DeviceRows
     {
         AddDatabase(services, connectionString, interceptors);
         services.AddDeviceStateWriter();
+        if (services.All(service => service.ServiceType != typeof(IMachineRunStore)))
+        {
+            services.AddDbContext<WorkflowDbContext>(options => options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema());
+            AddRunStore(services);
+        }
+    }
+
+    public static void AddRunStore(IServiceCollection services)
+    {
+        services.AddSingleton<IMachineRunStore>(provider => new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()));
+        services.AddBackendSiloService<IMachineRunStore>();
+    }
+
+    public static void AddDeviceWaits(
+        IServiceCollection services, string connectionString, Func<ILiveDeviceStates, ILiveDeviceStates>? wrap = null)
+    {
+        AddDeviceServices(services, Pooled(connectionString));
+        services.AddSingleton<ILiveDeviceStates>(provider =>
+        {
+            var states = new GrainDeviceStates(
+                provider.GetRequiredService<IBackendCluster>(), provider.GetRequiredService<DeviceStateWriter>());
+            return wrap?.Invoke(states) ?? states;
+        });
+        services.AddSingleton(provider =>
+        {
+            var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+            return new DeviceIngestViewCache(
+                async (id, cancellationToken) =>
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    return await DeviceIngestView.LoadAsync(
+                        scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, cancellationToken);
+                },
+                Substitute.For<ISystemClock>(),
+                new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
+                new DeviceIngestViewPending(),
+                new FakeDeviceView());
+        });
     }
 
     public static async Task<Guid[]> AddDeviceAsync(string connectionString, Guid deviceId, params StoredState?[] sources)

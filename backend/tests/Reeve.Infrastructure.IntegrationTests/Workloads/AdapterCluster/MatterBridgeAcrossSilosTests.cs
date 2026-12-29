@@ -121,7 +121,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         silo.Main.GetRequiredService<InfrastructureTypedDeviceStateFeed>().PublishAsync(
             new TypedDeviceSnapshot(deviceId, "source", nameof(DeviceType.Light), true, new Dictionary<string, JsonElement>(), DateTimeOffset.UtcNow),
             new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: true) },
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(deviceId, 1),
+            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(deviceId, 1, []),
             CancellationToken.None);
 
     private async Task<MatterBridgeCommissioningStateResponse?> OpenPairingWindowAsync(ClusterSilo silo)

@@ -514,8 +514,9 @@ is the value for which the predicate held, null on a timeout. A parked run whose
 device is not woken, as if the device were silent for that owner. It stays parked until its timeout, or until a report
 after the owner may view the device again.
 
-A report between the first read and the park, a snapshot dropped under pressure, a report of a source that is not
-active, and a report without a value for the key wake nothing. The timeout bounds the wait. A predicate that fails at
+A report between the first read and the park is not lost: after the park the run takes the value the active source holds.
+A snapshot dropped under pressure, a report of a source that is not active, and a report without a value for the key
+wake nothing. The timeout bounds the wait. A predicate that fails at
 run time fails the node. Like the other waits it may sit inside a loop, a branch or a try/catch.
 
 **Checks.** Checks for `Property<T>`, subtype and channel inputs read static facts only. Device existence,

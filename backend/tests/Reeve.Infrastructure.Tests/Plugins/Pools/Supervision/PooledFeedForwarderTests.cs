@@ -90,7 +90,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
         typedFeed.PublishAsync(
             new TypedDeviceSnapshot(Device, Source, deviceType, true, new Dictionary<string, JsonElement> { ["level"] = JsonElement.Parse("3") }, DateTimeOffset.UnixEpoch),
             new Dictionary<string, Reeve.Contracts.Devices.Canonical.CanonicalCapabilityStateValue?>(),
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(StampSource, version),
+            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(StampSource, version, []),
             CancellationToken.None);
 
     [Fact]

@@ -7,6 +7,7 @@ using Orleans.Placement;
 using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
+using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Devices.Grains;
 
@@ -15,6 +16,7 @@ internal sealed partial class DeviceGrain(
     IApplicationScopes scopes,
     IApplicationClock clock,
     DeviceStateWriter writer,
+    IMachineRunStore runs,
     ILogger<DeviceGrain> logger) : Grain, IDeviceGrain
 {
     internal const long VersionLeap = 1L << 20;
@@ -25,7 +27,14 @@ internal sealed partial class DeviceGrain(
     private readonly Dictionary<Guid, WaitingRun> waiting = [];
     private readonly List<(AcceptedDeviceCommand Command, long ArrivedAt)> commands = [];
 
-    public override Task OnActivateAsync(CancellationToken cancellationToken) => LearnSourcesAsync(cancellationToken);
+    public override async Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        await LearnSourcesAsync(cancellationToken);
+        foreach (var run in await StoredWaitingRuns.ReadAsync(runs, scopes, this.GetPrimaryKey(), logger, cancellationToken))
+        {
+            waiting[run.ExecutionId] = run;
+        }
+    }
 
     public async Task<DeviceReportAnswer[]> ReportAsync(DeviceReport[] reports)
     {
@@ -62,7 +71,8 @@ internal sealed partial class DeviceGrain(
         ForgetExpiredCommands();
         return new DeviceReading(
             HeldStates(),
-            [.. commands.Select(held => held.Command).OrderByDescending(command => command.IssuedAtUtc)]);
+            [.. commands.Select(held => held.Command).OrderByDescending(command => command.IssuedAtUtc)],
+            [.. waiting.Values]);
     }
 
     public Task<HeldSourceState[]> AttachAsync(WaitingRun run)

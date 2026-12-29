@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Waking;
@@ -29,26 +30,28 @@ public sealed class WorkflowRunPropertyWakeFeedTests
         var hosted = new WorkflowRunPropertyWakeFeed(
             feed, waker, TestMatchGate.EveryDeviceVisible, NullLogger<WorkflowRunPropertyWakeFeed>.Instance);
 
-        await hosted.StartAsync(CancellationToken.None);
-        await feed.PublishAsync(Snapshot(), Report, new(Guid.NewGuid(), 1), CancellationToken.None);
-        await hosted.StopAsync(CancellationToken.None);
-        await feed.PublishAsync(Snapshot(), Report, new(Guid.NewGuid(), 2), CancellationToken.None);
+        WaitingRun[] waiting = [new(Guid.NewGuid(), "thermostat.currentTemperature", 1, Guid.NewGuid())];
 
-        await waker.Received(1).ReportAsync(Device, Report, TestMatchGate.EveryDeviceVisible, Arg.Any<CancellationToken>());
+        await hosted.StartAsync(CancellationToken.None);
+        await feed.PublishAsync(Snapshot(), Report, new(Guid.NewGuid(), 1, waiting), CancellationToken.None);
+        await hosted.StopAsync(CancellationToken.None);
+        await feed.PublishAsync(Snapshot(), Report, new(Guid.NewGuid(), 2, []), CancellationToken.None);
+
+        await waker.Received(1).ReportAsync(Device, Report, waiting, TestMatchGate.EveryDeviceVisible, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task A_wake_that_fails_is_logged_and_never_thrown_into_the_feed()
     {
         var waker = Substitute.For<IWorkflowRunWaker>();
-        waker.ReportAsync(default, default!, default!, default)
+        waker.ReportAsync(default, default!, default!, default!, default)
             .ReturnsForAnyArgs(Task.FromException<int>(new InvalidOperationException("the parked runs could not be read")));
         var logger = new RecordingLogger<WorkflowRunPropertyWakeFeed>();
         var hosted = new WorkflowRunPropertyWakeFeed(
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             waker, TestMatchGate.EveryDeviceVisible, logger);
 
-        var handling = () => hosted.OnStateAsync(Snapshot(), Report, new(Guid.NewGuid(), 1), CancellationToken.None);
+        var handling = () => hosted.OnStateAsync(Snapshot(), Report, new(Guid.NewGuid(), 1, []), CancellationToken.None);
 
         await handling.Should().NotThrowAsync();
         logger.Warnings.Should().ContainSingle().Which.Should().Contain(Device.ToString());

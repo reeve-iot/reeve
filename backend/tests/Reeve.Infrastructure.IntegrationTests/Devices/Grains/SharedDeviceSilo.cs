@@ -6,6 +6,8 @@ using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
+using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 
@@ -104,6 +106,11 @@ internal static class SharedDeviceSilo
                 services.AddScoped(_ => new ReeveDbContext(
                     new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(current!).UseTimescaleDb().Options));
                 services.AddDeviceStateWriter();
+                services.AddDbContext<WorkflowDbContext>(
+                    (_, options) => options.UseNpgsql(current!).UseWorkflowPostgreSqlSchema(),
+                    ServiceLifetime.Scoped,
+                    ServiceLifetime.Scoped);
+                DeviceRows.AddRunStore(services);
             },
         });
         await started.AddSiloAsync();
@@ -162,6 +169,18 @@ internal sealed class SharedSiloDeviceStates(Func<string> connectionString) : IL
     {
         var states = await SharedDeviceSilo.UseAsync(this, connectionString(), [logicalDeviceId]);
         await states.AcceptedAsync(logicalDeviceId, command);
+    }
+
+    public async Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run)
+    {
+        var states = await SharedDeviceSilo.UseAsync(this, connectionString(), [logicalDeviceId]);
+        return await states.AttachAsync(logicalDeviceId, run);
+    }
+
+    public async Task DetachAsync(Guid logicalDeviceId, Guid executionId, long waitSequence)
+    {
+        var states = await SharedDeviceSilo.UseAsync(this, connectionString(), [logicalDeviceId]);
+        await states.DetachAsync(logicalDeviceId, executionId, waitSequence);
     }
 
     public Task ResetAsync(IReadOnlyCollection<Guid> logicalDeviceIds) =>

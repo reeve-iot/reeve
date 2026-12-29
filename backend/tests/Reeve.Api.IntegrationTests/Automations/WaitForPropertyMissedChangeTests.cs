@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -51,8 +52,6 @@ internal sealed class RunStoreGate
 
     public Task ParkCommitted => Current.ParkCommitted.Task;
 
-    public Task<IReadOnlyList<MachineRunWaiter>> WaitersLookedUp => Current.WaitersLookedUp.Task;
-
     public void Release() => watched?.Release.TrySetResult();
 
     public void Reset()
@@ -80,13 +79,6 @@ internal sealed class RunStoreGate
         return result;
     }
 
-    public void LookedUp(IReadOnlyCollection<string> keys, IReadOnlyList<MachineRunWaiter> waiters)
-    {
-        var current = watched;
-        if (current is not null && keys.Contains(current.PropertyKey))
-            current.WaitersLookedUp.TrySetResult(waiters);
-    }
-
     private Watched Current => watched ?? throw new InvalidOperationException("The gate watches no property key.");
 
     private sealed class Watched(string propertyKey, bool holdFirstPark)
@@ -101,9 +93,6 @@ internal sealed class RunStoreGate
 
         public TaskCompletionSource ParkCommitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public TaskCompletionSource<IReadOnlyList<MachineRunWaiter>> WaitersLookedUp { get; } =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-
         public bool TakeHold() => Interlocked.Exchange(ref holdsLeft, 0) == 1;
     }
 }
@@ -113,13 +102,9 @@ internal sealed class GatedMachineRunStore(IMachineRunStore inner, RunStoreGate 
     public Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default) =>
         gate.CommitAsync(inner, commit, cancellationToken);
 
-    public async Task<IReadOnlyList<MachineRunWaiter>> FindWaitersAsync(
-        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
-    {
-        var waiters = await inner.FindWaitersAsync(keys, cancellationToken);
-        gate.LookedUp(keys, waiters);
-        return waiters;
-    }
+    public Task<IReadOnlyList<MachineRunWaiter>> FindWaitersAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
+        inner.FindWaitersAsync(keys, cancellationToken);
 
     public Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default) =>
         inner.AdmitAsync(admission, cancellationToken);
@@ -192,8 +177,9 @@ public sealed class WaitForPropertyMissedChangeTests : IClassFixture<GatedRunSto
 
         var executing = client.PostAsJsonAsync($"api/workflows/{workflowId}/execute", new { });
         await AwaitAsync(factory.Gate.ParkReached, "The run did not reach the commit of its park.");
+        var published = PublishedWaitingRuns(light);
         await ReportAsync(sink, light, brightness: 50);
-        var found = await AwaitAsync(factory.Gate.WaitersLookedUp, "The report did not reach the waiter lookup.");
+        var found = await AwaitAsync(published, "The report did not reach the typed feed.");
         found.Should().BeEmpty("the park is not committed yet");
         factory.Gate.Release();
         await AwaitAsync(factory.Gate.ParkCommitted, "The park was not committed after its release.");
@@ -229,11 +215,35 @@ public sealed class WaitForPropertyMissedChangeTests : IClassFixture<GatedRunSto
         await AssertExecutedAsync(client.PostAsJsonAsync($"api/workflows/{workflowId}/execute", new { }));
         await AwaitAsync(factory.Gate.ParkCommitted, "The run did not commit its park.");
         var parked = await MachineRunProbe.ParkedAsync(factory.Services, workflowId);
+        await AwaitAsync(AttachedAsync(light, parked.ExecutionId), "The run did not attach to the device grain.");
+        var published = PublishedWaitingRuns(light);
         await ReportAsync(sink, light, brightness: 50);
-        var found = await AwaitAsync(factory.Gate.WaitersLookedUp, "The report did not reach the waiter lookup.");
+        var found = await AwaitAsync(published, "The report did not reach the typed feed.");
         found.Should().ContainSingle().Which.ExecutionId.Should().Be(parked.ExecutionId);
 
         await AssertSatisfiedAsync(await MachineRunProbe.FinishedAsync(factory.Services, workflowId));
+    }
+
+    private Task<IReadOnlyList<WaitingRun>> PublishedWaitingRuns(SeededLight light)
+    {
+        var published = new TaskCompletionSource<IReadOnlyList<WaitingRun>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Services.GetRequiredService<InfrastructureTypedDeviceStateFeed>().SubscribeCanonical((snapshot, _, stamp, _) =>
+        {
+            if (snapshot.LogicalDeviceId == light.DeviceId)
+                published.TrySetResult(stamp.WaitingRuns);
+            return Task.CompletedTask;
+        });
+        return published.Task;
+    }
+
+    private async Task AttachedAsync(SeededLight light, Guid executionId)
+    {
+        var states = factory.Services.GetRequiredService<ILiveDeviceStates>();
+        while (!(await states.ReadAsync([new AskedDevice(light.DeviceId, [])], CancellationToken.None))[light.DeviceId]
+                   .WaitingRuns.Any(run => run.ExecutionId == executionId))
+        {
+            await Task.Delay(50);
+        }
     }
 
     private static string WaitKey(SeededLight light) => $"{light.DeviceId:D}/{Key}";

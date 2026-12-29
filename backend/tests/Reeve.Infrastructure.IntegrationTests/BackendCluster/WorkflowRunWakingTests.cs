@@ -7,6 +7,7 @@ using Orleans.Runtime;
 using Reeve.Application.Authorization;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Waking;
@@ -127,17 +128,25 @@ public sealed class WorkflowRunWakingTests : IAsyncLifetime
         var waker = host.GetRequiredService<IWorkflowRunWaker>();
         var temperature = Report(PropertyWaitBlock.Temperature, new(CapabilityKind.Number, Number: 21.5));
 
-        (await waker.ReportAsync(PropertyWaitBlock.Device, temperature, view, CancellationToken.None)).Should().Be(0);
+        WaitingRun[] Waiting(string property, MachineRunRow row) => [new(id, property, row.WaitSequence, row.OwnerUserId)];
+
+        (await waker.ReportAsync(
+            PropertyWaitBlock.Device, temperature, Waiting(PropertyWaitBlock.Temperature, parked), view, CancellationToken.None))
+            .Should().Be(0);
         (await world.RowAsync(id)).WaitSequence.Should().Be(parked.WaitSequence);
         allowed = true;
-        (await waker.ReportAsync(PropertyWaitBlock.Device, temperature, view, CancellationToken.None)).Should().Be(1);
-        await world.UntilAsync(
+        (await waker.ReportAsync(
+            PropertyWaitBlock.Device, temperature, Waiting(PropertyWaitBlock.Temperature, parked), view, CancellationToken.None))
+            .Should().Be(1);
+        var second = await world.UntilAsync(
             id,
             row => row.State == MachineRunState.Parked && row.WaitSequence > parked.WaitSequence,
             "the number did not wake the run");
 
         var rooms = Report(PropertyWaitBlock.Rooms, new(CapabilityKind.TokenSet) { Tokens = ["kitchen", "hall"] });
-        (await waker.ReportAsync(PropertyWaitBlock.Device, rooms, view, CancellationToken.None)).Should().Be(1);
+        (await waker.ReportAsync(
+            PropertyWaitBlock.Device, rooms, Waiting(PropertyWaitBlock.Rooms, second), view, CancellationToken.None))
+            .Should().Be(1);
 
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
         world.Board.Resumed.Should().SatisfyRespectively(

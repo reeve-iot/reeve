@@ -14,4 +14,5 @@ public sealed record HeldSourceState(
 [GenerateSerializer, Immutable, Alias("reeve.device.DeviceReading")]
 public sealed record DeviceReading(
     [property: Id(0)] HeldSourceState[] Sources,
-    [property: Id(1)] AcceptedDeviceCommand[] Commands);
+    [property: Id(1)] AcceptedDeviceCommand[] Commands,
+    [property: Id(2)] WaitingRun[] WaitingRuns);

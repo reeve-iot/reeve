@@ -67,6 +67,8 @@ public static class PropertyTargets
             .SelectMany(type => type.Value.Select(entry => (entry.Key, Entry: (type.Key, entry.Kind))))
             .ToDictionary(pair => pair.Key, pair => pair.Entry, StringComparer.Ordinal);
 
+    public static IReadOnlyCollection<string> CatalogueKeys => Catalogue.Keys;
+
     public static bool TryRead(JsonElement json, [NotNullWhen(true)] out PropertyRef? target) =>
         TryRead(json, out target, out _);
 

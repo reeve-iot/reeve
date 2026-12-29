@@ -4,6 +4,7 @@ using Orleans;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Tests.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Waking;
@@ -130,9 +131,10 @@ public sealed class WorkflowRunWakerTests : IDisposable
     }
 
     [Fact]
-    public async Task A_report_makes_one_lookup_over_the_keys_of_the_values_it_holds()
+    public async Task A_report_wakes_the_waiting_runs_whose_property_it_holds_without_a_store_call()
     {
-        var waiter = Waiting($"{Device:D}/{Property}", 4);
+        var waiter = Parked(Property, 4);
+        var silent = Parked("thermostat.humidity", 2);
         var report = new Dictionary<string, CanonicalCapabilityStateValue?>(StringComparer.Ordinal)
         {
             [Property] = new(CapabilityKind.Number, Number: 21.5),
@@ -140,12 +142,14 @@ public sealed class WorkflowRunWakerTests : IDisposable
             ["thermostat.humidity"] = null,
         };
 
-        var published = await waker.ReportAsync(Device, report, TestMatchGate.EveryDeviceVisible, CancellationToken.None);
+        var published = await waker.ReportAsync(
+            Device, report, [waiter, silent], TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         published.Should().Be(1);
-        lookups.Should().ContainSingle().Which.Should().BeEquivalentTo([$"{Device:D}/{Property}", $"{Device:D}/thermostat.mode"]);
+        store.ReceivedCalls().Should().BeEmpty();
         var sent = delivered.Should().ContainSingle().Subject;
-        (sent.Run, sent.Delivery.WaitSequence, sent.Delivery.DataJson).Should().Be((waiter.ExecutionId, 4L, (string?)null));
+        (sent.Run, sent.Delivery.Key, sent.Delivery.WaitSequence, sent.Delivery.DataJson)
+            .Should().Be((waiter.ExecutionId, $"{Device:D}/{Property}", 4L, (string?)null));
     }
 
     public static TheoryData<string, CanonicalCapabilityStateValue, object> ValuesByKind() => new()
@@ -167,9 +171,8 @@ public sealed class WorkflowRunWakerTests : IDisposable
     public async Task A_held_value_is_delivered_as_the_variable_value_in_its_kinds_CLR_type(
         string key, CanonicalCapabilityStateValue held, object expected)
     {
-        Waiting($"{Device:D}/{key}", 1);
-
-        await waker.ReportAsync(Device, Report(key, held), TestMatchGate.EveryDeviceVisible, CancellationToken.None);
+        await waker.ReportAsync(
+            Device, Report(key, held), [Parked(key, 1)], TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         var variables = delivered.Should().ContainSingle().Which.Delivery.Variables;
         variables.Should().NotBeNull();
@@ -188,28 +191,27 @@ public sealed class WorkflowRunWakerTests : IDisposable
 
     [Theory]
     [MemberData(nameof(NoValue))]
-    public async Task A_report_without_a_usable_value_looks_nothing_up(string why, CanonicalCapabilityStateValue? held)
+    public async Task A_report_without_a_usable_value_wakes_nobody(string why, CanonicalCapabilityStateValue? held)
     {
-        Waiting($"{Device:D}/{Property}", 1);
-
         var published = await waker.ReportAsync(
-            Device, Report(Property, held), TestMatchGate.EveryDeviceVisible, CancellationToken.None);
+            Device, Report(Property, held), [Parked(Property, 1)], TestMatchGate.EveryDeviceVisible, CancellationToken.None);
 
         published.Should().Be(0, why);
-        lookups.Should().BeEmpty(why);
+        store.ReceivedCalls().Should().BeEmpty(why);
         delivered.Should().BeEmpty(why);
     }
 
     [Fact]
     public async Task A_report_wakes_only_the_runs_whose_workflow_owner_may_view_the_device()
     {
-        var lostView = Waiting($"{Device:D}/{Property}", 1);
-        var stillViewing = Waiting($"{Device:D}/{Property}", 1);
+        var lostView = Parked(Property, 1);
+        var stillViewing = Parked(Property, 1);
         var owners = new HidingOwnerDeviceView();
-        owners.LoseView(lostView.ExecutionId);
+        owners.LoseView(lostView.OwnerId);
 
         var published = await waker.ReportAsync(
-            Device, Report(Property, new(CapabilityKind.Number, Number: 22)), owners, CancellationToken.None);
+            Device, Report(Property, new(CapabilityKind.Number, Number: 22)), [lostView, stillViewing], owners,
+            CancellationToken.None);
 
         published.Should().Be(1);
         delivered.Should().ContainSingle().Which.Run.Should().Be(stillViewing.ExecutionId);
@@ -221,11 +223,13 @@ public sealed class WorkflowRunWakerTests : IDisposable
         var owners = Substitute.For<IWorkflowOwnerDeviceView>();
 
         var published = await waker.ReportAsync(
-            Device, Report(Property, new(CapabilityKind.Number, Number: 22)), owners, CancellationToken.None);
+            Device, Report(Property, new(CapabilityKind.Number, Number: 22)), [], owners, CancellationToken.None);
 
         published.Should().Be(0);
         owners.ReceivedCalls().Should().BeEmpty();
     }
+
+    private static WaitingRun Parked(string property, long sequence) => new(Guid.NewGuid(), property, sequence, Guid.NewGuid());
 
     private static Dictionary<string, CanonicalCapabilityStateValue?> Report(string key, CanonicalCapabilityStateValue? value) =>
         new(StringComparer.Ordinal) { [key] = value };

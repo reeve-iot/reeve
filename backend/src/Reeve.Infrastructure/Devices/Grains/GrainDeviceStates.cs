@@ -22,6 +22,12 @@ internal sealed class GrainDeviceStates(IBackendCluster cluster, DeviceStateWrit
     public Task AcceptedAsync(Guid logicalDeviceId, AcceptedDeviceCommand command) =>
         Grain(logicalDeviceId).AcceptedAsync(command);
 
+    public async Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run) =>
+        await Grain(logicalDeviceId).AttachAsync(run);
+
+    public Task DetachAsync(Guid logicalDeviceId, Guid executionId, long waitSequence) =>
+        Grain(logicalDeviceId).DetachAsync(executionId, waitSequence);
+
     public Task ResetAsync(IReadOnlyCollection<Guid> logicalDeviceIds) =>
         Task.WhenAll(logicalDeviceIds.Select(id => Grain(id).ResetAsync()));
 
