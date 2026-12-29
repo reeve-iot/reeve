@@ -35,6 +35,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
     private readonly ScriptedEvaluator evaluator = new();
     private readonly CommandCounter commands = new();
     private readonly HelperWrites writes = new();
+    private readonly FakeConfigView<HelperState> view = new();
     private readonly ConcurrentQueue<(string Silo, Guid Helper, string Previous, string Next)> changes = new();
     private readonly Guid user = Guid.NewGuid();
 
@@ -405,6 +406,56 @@ public sealed class HelperGrainTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_config_that_the_view_brings_later_bounds_a_set_without_a_reset()
+    {
+        var bounded = await SeedAsync(HelperType.Number, "0");
+        await ReadAsync(cluster.Silos[0], bounded);
+        var grain = cluster.Silos[0].Grains.GetGrain<IHelperGrain>(bounded);
+        (await grain.SetAsync("7")).Should().BeOfType<HelperAnswer.Held>();
+
+        Publish(new HelperRow(bounded, "bounded", null, Type: HelperType.Number, ConfigJson: """{"max":5}"""));
+
+        (await grain.SetAsync("7")).Should().BeOfType<HelperAnswer.InvalidValue>();
+    }
+
+    [Fact]
+    public async Task An_activation_works_with_its_row_until_the_view_holds_another_record()
+    {
+        var derived = await SeedExpressionAsync();
+        var before = new HelperRow(
+            derived, "before", null, "0", Type: HelperType.ExpressionDerived, ResultType: "Int");
+        Publish(before);
+
+        await ReadAsync(cluster.Silos[0], derived);
+        var first = await evaluator.NextAsync();
+        first.Definition.ExpressionBody.Should().Be("1 + 2");
+        first.Ends(TimeSpan.Zero);
+
+        Publish(before with { ExpressionBody = "2 + 3" });
+        await RequestAsync(cluster.Silos[0], derived);
+
+        var second = await evaluator.NextAsync();
+        second.Definition.ExpressionBody.Should().Be("2 + 3");
+        second.Ends(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task A_view_record_of_another_result_type_does_not_change_the_definition_evaluated()
+    {
+        var derived = await SeedExpressionAsync();
+        await ReadAsync(cluster.Silos[0], derived);
+        (await evaluator.NextAsync()).Ends(TimeSpan.Zero);
+
+        Publish(new HelperRow(
+            derived, "other", null, "\"text\"", Type: HelperType.ExpressionDerived, ResultType: "String"));
+        await RequestAsync(cluster.Silos[0], derived);
+
+        var next = await evaluator.NextAsync();
+        (next.Definition.ExpressionBody, next.Definition.ResultType).Should().Be(("1 + 2", "Int"));
+        next.Ends(TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task A_change_taken_on_a_stopping_replica_is_announced_by_the_caller()
     {
         var owner = cluster.Silos[0];
@@ -427,6 +478,8 @@ public sealed class HelperGrainTests : IAsyncLifetime
         ChangesOn(caller).Should().Equal(("1", "2"), ("2", "5"));
         ChangesOn(owner).Should().Equal(("0", "1"));
     }
+
+    private void Publish(HelperRow row) => view.Publish(HelperState.Load([row], []));
 
     private HelperValueWriter Writer => cluster.Silos[0].Main.GetRequiredService<HelperValueWriter>();
 
@@ -496,7 +549,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
         services.AddLogging();
         DeviceRows.AddDatabase(services, DeviceRows.Pooled(cluster.ConnectionString), commands, writes);
         services.AddHelperValueWriter();
-        services.AddSingleton<IConfigView<HelperState>>(new FakeConfigView<HelperState>());
+        services.AddSingleton<IConfigView<HelperState>>(view);
         services.AddSingleton<ISystemClock>(new TestClock(time.GetUtcNow()));
     }
 
@@ -521,25 +574,30 @@ public sealed class HelperGrainTests : IAsyncLifetime
     }
 
     private sealed record Pass(
-        string Silo, Guid Helper, TaskCompletionSource<HelperEvaluation> End, CancellationToken Cancelled)
+        string Silo, HelperDefinition Definition, TaskCompletionSource<HelperEvaluation> End,
+        CancellationToken Cancelled)
     {
+        public Guid Helper => Definition.Id;
+
         public void Ends(TimeSpan debounce) => End.SetResult(new HelperEvaluation(debounce));
     }
 
     private sealed class EvaluatorOfSilo(string silo, ScriptedEvaluator evaluator) : IHelperEvaluator
     {
         public Task<HelperEvaluation> EvaluateAsync(HelperDefinition helper, CancellationToken cancellationToken) =>
-            evaluator.EvaluateAsync(silo, helper.Id, cancellationToken);
+            evaluator.EvaluateAsync(silo, helper, cancellationToken);
     }
 
     private sealed class ScriptedEvaluator
     {
         private readonly Channel<Pass> passes = Channel.CreateUnbounded<Pass>();
 
-        public async Task<HelperEvaluation> EvaluateAsync(string silo, Guid helperId, CancellationToken cancellationToken)
+        public async Task<HelperEvaluation> EvaluateAsync(
+            string silo, HelperDefinition helper, CancellationToken cancellationToken)
         {
             var pass = new Pass(
-                silo, helperId, new TaskCompletionSource<HelperEvaluation>(TaskCreationOptions.RunContinuationsAsynchronously),
+                silo, helper,
+                new TaskCompletionSource<HelperEvaluation>(TaskCreationOptions.RunContinuationsAsynchronously),
                 cancellationToken);
             await passes.Writer.WriteAsync(pass, CancellationToken.None);
             return await pass.End.Task.WaitAsync(cancellationToken);

@@ -47,6 +47,9 @@ public sealed class ConfigTablesTests
         { "DELETE FROM integration.plugin_pool_assignments_old; DELETE FROM integration.plugin_pool", [] },
         { "UPDATE automation.helpers SET \"ExpressionBody\" = @body", [ConfigGroup.Helpers] },
         { "UPDATE automation.helpers SET \"EvaluationDebounceMs\" = @wait", [ConfigGroup.Helpers] },
+        { "UPDATE automation.helpers SET \"Type\" = @type", [ConfigGroup.Helpers] },
+        { "UPDATE automation.helpers SET \"ResultType\" = @result", [ConfigGroup.Helpers] },
+        { "UPDATE automation.helpers SET \"ConfigJson\" = @config", [ConfigGroup.Helpers] },
         { HelperValueWriter.WriteSql, [] },
         { HelperGrain.ClaimSql, [] },
     };

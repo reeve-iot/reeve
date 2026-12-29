@@ -54,12 +54,13 @@ internal sealed partial class HelperGrain(
         view = services.GetRequiredService<IConfigView<HelperState>>();
         feed = services.GetRequiredService<InfrastructureDeviceStateFeed>();
         systemClock = services.GetRequiredService<ISystemClock>();
+        var known = Known();
         var claimed = await services.GetRequiredService<ReeveDbContext>().Database
             .SqlQueryRaw<ClaimedRow>(ClaimSql, this.GetPrimaryKey(), Helper.ValueVersionLeap)
             .ToListAsync(cancellationToken);
         if (claimed.Count == 1)
         {
-            state = new State(claimed[0]);
+            state = new State(this.GetPrimaryKey(), claimed[0], known);
             if (HasExpression(state) && !hostStopping.IsCancellationRequested)
             {
                 window.Request();
@@ -110,7 +111,7 @@ internal sealed partial class HelperGrain(
         string graded;
         try
         {
-            graded = HelperValueGrading.ValidateAndCoerceValue(state.Type, valueJson, state.ConfigJson);
+            graded = HelperValueGrading.ValidateAndCoerceValue(state.Type, valueJson, Current(state).ConfigJson);
         }
         catch (HelperInvalidValueDomainException refusal)
         {
@@ -134,12 +135,12 @@ internal sealed partial class HelperGrain(
 
         if (state.Type != HelperType.Counter)
         {
-            return new HelperAnswer.NotACounter(Definition(state).Name, state.Type);
+            return new HelperAnswer.NotACounter(Current(state).Definition.Name, state.Type);
         }
 
         var previous = state.ValueJson;
         var now = systemClock.UtcNow;
-        state.ValueJson = HelperValueGrading.Increment(previous, delta, state.ConfigJson);
+        state.ValueJson = HelperValueGrading.Increment(previous, delta, Current(state).ConfigJson);
         state.UpdatedAtUtc = now;
         Offer(state);
         return state.ValueJson == previous ? Held(state) : await AnnounceAsync(state, previous, now);
@@ -177,9 +178,6 @@ internal sealed partial class HelperGrain(
         return Task.CompletedTask;
     }
 
-    private static bool HasExpression(State held) =>
-        held.Type == HelperType.ExpressionDerived && !string.IsNullOrWhiteSpace(held.Row.ExpressionBody);
-
     private HelperAnswer Unknown()
     {
         DeactivateOnIdle();
@@ -190,21 +188,27 @@ internal sealed partial class HelperGrain(
         held.Type, held.ResultType, held.ValueJson, held.UpdatedAtUtc, held.Status, held.Detail, held.StatusChangedAtUtc,
         held.Version));
 
-    private HelperDefinition Definition(State held)
+    private HelperRecord? Known() => view.TryGet()?.Helpers.GetValueOrDefault(this.GetPrimaryKey());
+
+    private State Current(State held)
     {
-        var id = this.GetPrimaryKey();
-        return view.TryGet()?.Helpers.GetValueOrDefault(id) is { } known
-            ? new HelperDefinition(
-                id, known.Name, known.AttachedDeviceId, held.Type, held.ResultType, known.ExpressionBody, known.DebounceMs)
-            : new HelperDefinition(
-                id, held.Row.Name, held.Row.AttachedToLogicalDeviceId, held.Type, held.ResultType, held.Row.ExpressionBody,
-                held.Row.EvaluationDebounceMs);
+        if (Known() is { } known && !ReferenceEquals(known, held.Known)
+            && known.Type == held.Type && known.ResultType == held.ResultType)
+        {
+            held.Adopt(known);
+        }
+
+        return held;
     }
+
+    private bool HasExpression(State held) =>
+        held.Type == HelperType.ExpressionDerived
+        && !string.IsNullOrWhiteSpace(Current(held).Definition.ExpressionBody);
 
     private void Offer(State held) => writer.Offer(
         new HelperValueRow(
-            this.GetPrimaryKey(), Definition(held).Name, held.Type, held.ResultType, ++held.Version, held.ValueJson,
-            held.UpdatedAtUtc, held.Status, held.Detail, held.StatusChangedAtUtc),
+            this.GetPrimaryKey(), Current(held).Definition.Name, held.Type, held.ResultType, ++held.Version,
+            held.ValueJson, held.UpdatedAtUtc, held.Status, held.Detail, held.StatusChangedAtUtc),
         changed: true);
 
     private Task ApplyAsync(State held, HelperEvaluation evaluation)
@@ -257,7 +261,7 @@ internal sealed partial class HelperGrain(
 
     private HelperChange Change(State held, string previous, DateTimeOffset capturedAtUtc)
     {
-        var definition = Definition(held);
+        var definition = Current(held).Definition;
         return new HelperChange(definition.Name, definition.AttachedDeviceId, previous, held.ValueJson, capturedAtUtc);
     }
 
@@ -343,7 +347,7 @@ internal sealed partial class HelperGrain(
         window.Start();
         try
         {
-            var evaluation = await evaluator.EvaluateAsync(Definition(held), deactivating.Token);
+            var evaluation = await evaluator.EvaluateAsync(Current(held).Definition, deactivating.Token);
             deactivating.Token.ThrowIfCancellationRequested();
             await ApplyAsync(held, evaluation);
             window.End(evaluation.Debounce);
@@ -373,15 +377,19 @@ internal sealed partial class HelperGrain(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The value of helper {HelperId} could not be stored before its grain ended.")]
     private static partial void LogEndsWithoutStore(ILogger logger, Exception exception, Guid helperId);
 
-    private sealed class State(ClaimedRow row)
+    private sealed class State(Guid id, ClaimedRow row, HelperRecord? known)
     {
-        public ClaimedRow Row { get; } = row;
+        public HelperRecord? Known { get; private set; } = known;
+
+        public HelperDefinition Definition { get; private set; } = new(
+            id, row.Name, row.AttachedToLogicalDeviceId, row.Type, row.ResultType, row.ExpressionBody,
+            row.EvaluationDebounceMs);
 
         public HelperType Type { get; } = row.Type;
 
         public string? ResultType { get; } = row.ResultType;
 
-        public string ConfigJson { get; } = row.ConfigJson;
+        public string ConfigJson { get; private set; } = row.ConfigJson;
 
         public long ClaimedVersion { get; } = row.Version;
 
@@ -396,6 +404,19 @@ internal sealed partial class HelperGrain(
         public string? Detail { get; set; } = row.LastEvaluationDetail;
 
         public DateTimeOffset? StatusChangedAtUtc { get; set; } = row.LastEvaluationStatusChangedAtUtc;
+
+        public void Adopt(HelperRecord record)
+        {
+            Known = record;
+            Definition = Definition with
+            {
+                Name = record.Name,
+                AttachedDeviceId = record.AttachedDeviceId,
+                ExpressionBody = record.ExpressionBody,
+                DebounceMs = record.DebounceMs,
+            };
+            ConfigJson = record.ConfigJson;
+        }
     }
 
     private sealed record ClaimedRow(

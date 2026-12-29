@@ -632,9 +632,10 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
 
 - **Activation** is one statement that reads the row and raises its `value_version` by 2^20, so two activations never
   give the same version. The statement announces no configuration change. A helper without a row is answered as unknown,
-  and the grain ends. The type, the result type and the config are always those of the activation. The name, the
-  attached device, the expression and the debounce come from the [configuration state](#configuration-writes), and from
-  the activation's row while the state does not hold the helper. An activation of an expression helper requests one
+  and the grain ends. The grain works with one whole definition of the helper, at first that of the row. Once the
+  [configuration state](#configuration-writes) holds a record of the helper other than the one it held before that
+  statement, the grain takes the name, attached device, expression, debounce and config from it, provided the record has
+  the type and result type of the activation, which never change. An activation of an expression helper requests one
   evaluation, which makes up for one that ran or waited when the previous activation ended.
 - **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. A refusal of a value is an answer, not
   an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
@@ -651,7 +652,7 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
 - **Reset** follows the commit of a change of the type, the result type or the config, and of a removal, also by the
   removal of the device. It cancels the running evaluation, has the writer store what it holds and ends the grain. A
   value accepted between the read of the grain that a type change makes and the reset was announced, and is then refused
-  with a warning.
+  with a warning. A changed config whose reset failed holds once the replica has reloaded the configuration.
 - **The end of an activation** cancels the running evaluation and waits until the writer has stored what it holds. An
   orderly stop therefore loses nothing while the database answers.
 - **A crash** takes with it at most the last 250 ms of helper values, those set by hand included, or everything since

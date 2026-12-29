@@ -254,10 +254,12 @@ The blocks that read devices (`GetProperty`, `AdjustProperty`, `AdjustHue`, `Wai
 is left out of `GetDevices`.
 Triggers and parked waits answer the same question. A fire of a trigger bound to a device (`StateChange` on a
 device, `DeviceEvent`, `CameraMotion`, `CameraObjectDetected`, `CameraPlateRecognized`, `CameraSoundDetected`) whose
-workflow's owner may not view that device is dropped before it starts a run or wakes a run parked on the trigger. In
-an `All` automation such a trigger, as a sibling of the one that fired, counts as not satisfied without its state being
-read. A device report does not wake a `WaitForProperty` run whose owner may not view the device: the wait behaves as if the
-device were silent for that owner, and stays parked until its timeout or a report after the owner may view it again.
+automation's owner may not view that device is dropped before it starts a run or wakes a run parked on the trigger.
+That is the workflow's owner, because saving an automation requires a workflow of the saving user; an automation from
+an older demo seed may have another one. In an `All` automation such a trigger, as a sibling of the one that fired,
+counts as not satisfied without its state being read. A device report does not wake a `WaitForProperty` run whose owner
+may not view the device: the wait behaves as if the device were silent for that owner, and stays parked until its
+timeout or a report after the owner may view it again.
 The read, the fire, the sibling check and the wake use one resolution, `IAuthorizationService.GetEffectiveDeviceAccessAsync(...).CanView`
 and its batched form `FilterViewersAsync`, which share one code path: the hidden and view-only overrides, the role
 permissions, another member's presence device and the owner's time windows at the home's local time of the check.
