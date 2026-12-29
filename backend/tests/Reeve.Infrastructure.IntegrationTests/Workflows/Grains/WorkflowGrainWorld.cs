@@ -101,7 +101,6 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
             collection.AddBackendSiloService<RunSignals>();
             collection.AddSingleton<WorkflowRunCalls>();
             collection.AddBackendSiloService<WorkflowRunCalls>();
-            collection.AddSingleton<IConfigView<WorkflowDefinitionState>>(new StoredWorkflowDefinitions(connectionString));
             collection.AddWorkflowGrains();
             if (siloStore is not null)
             {
@@ -219,8 +218,14 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
     private void AddWorkflowStore(IServiceCollection collection)
     {
         collection.AddLogging(logging => logging.AddProvider(Logs));
-        collection.AddWorkflows(workflows => workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString)))
+        collection.AddWorkflows(workflows =>
+            {
+                workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString));
+                workflows.Seams.Store.Use<StateWorkflowStore>(ServiceLifetime.Scoped);
+            })
             .AddPostgreSqlSchema();
+        collection.AddSingleton<IConfigView<WorkflowDefinitionState>>(new StoredWorkflowDefinitions(connectionString));
+        collection.AddSingleton<PublishedWorkflowVersions>();
         collection.AddSingleton(Metrics);
         collection.AddScoped<IWorkflowAuditSink>(_ => Audit);
     }

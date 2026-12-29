@@ -351,7 +351,7 @@ public sealed class WorkflowDebugRunTests : IAsyncDisposable
     public async Task A_debug_session_ends_with_the_first_attempt_and_the_next_attempt_runs_without_pausing()
     {
         await StartWorldAsync(TwoProbes);
-        await RetryTwiceAsync(initialDelayMs: 0);
+        await RetryTwiceAsync(initialDelayMs: 1);
         world.Board.Fail("a");
         var sessions = Sessions();
         var session = await CreateAsync(sessions, "a");

@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Workflows.Reconciling;
 
@@ -10,10 +9,7 @@ internal sealed class StoredWorkflowDefinitions(string connectionString) : IConf
     {
         using var database = TestDbContextFactory.WorkflowContext(connectionString);
         return WorkflowDefinitionState.Build(
-            database.Workflows.AsNoTracking().AsEnumerable().Select(row => new WorkflowRow(
-                row.Id, row.Name, row.CreatedByUserId, row.CurrentVersionId, row.ImportWarningsJson,
-                row.ExecutionTimeoutSeconds, row.RetryPolicyJson, row.Mode, row.MaxConcurrentRuns, row.MaxQueuedRuns,
-                row.OverflowBehavior)).ToList(),
+            WorkflowDefinitionStateLoader.Rows(database.Workflows).ToList(),
             []);
     }
 }

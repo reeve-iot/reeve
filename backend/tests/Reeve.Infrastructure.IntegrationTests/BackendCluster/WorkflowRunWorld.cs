@@ -699,6 +699,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                     workflows.Defaults.ExpressionNamespaces.Add(expressionNamespace);
                 }
 
+                workflows.Seams.Store.Use<StateWorkflowStore>(ServiceLifetime.Scoped);
                 workflows.Seams.Blocks.Use(_ => new CountingBlocks(registry, MissingBlocks));
                 workflows.Seams.Authorization.Use(_ => Permissions);
                 workflows.Seams.AuditSink.Use(_ => Audits);
@@ -718,6 +719,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddScoped(_ => plugins);
         services.AddOptions<WorkflowOptions>();
         services.AddSingleton<IConfigView<WorkflowDefinitionState>>(new StoredWorkflowDefinitions(Cluster.ConnectionString));
+        services.AddTransient<PublishedWorkflowVersions>();
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
         services.AddSingleton<ILiveDeviceStates>(new FakeLiveDeviceStates());
