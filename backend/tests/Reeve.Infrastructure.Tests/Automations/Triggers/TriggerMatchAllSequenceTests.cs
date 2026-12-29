@@ -132,7 +132,7 @@ public sealed class TriggerMatchAllSequenceTests
                 scopeFactory,
                 Reeve.Tests.Shared.TestMatchGate.NothingProjected,
                 new TriggerStateConditionRegistry([new StateChangeStateCondition(scopeFactory)]),
-                Reeve.Tests.Shared.TestMatchGate.NoRemovedDevices, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
+                Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
 
             var fires = Substitute.For<IAutomationFires>();
             fires.When(service => service.Enqueue(Arg.Any<AutomationFire>())).Do(call => _matched.Enqueue(call.Arg<AutomationFire>()));

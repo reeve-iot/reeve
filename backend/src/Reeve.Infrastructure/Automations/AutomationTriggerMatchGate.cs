@@ -6,7 +6,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Automations;
@@ -15,7 +14,6 @@ public sealed partial class AutomationTriggerMatchGate(
     IServiceScopeFactory scopeFactory,
     IConfigView<AutomationState> automations,
     TriggerStateConditionRegistry conditions,
-    IRemovedDeviceRunCheck removedDevices,
     IWorkflowOwnerDeviceView ownerDeviceView,
     ILogger<AutomationTriggerMatchGate> logger)
 {
@@ -53,12 +51,6 @@ public sealed partial class AutomationTriggerMatchGate(
         if (verdict == Verdict.ConfigurationChanged)
         {
             LogTriggerConfigurationChanged(logger, automationId, firingTriggerId);
-            return null;
-        }
-
-        if (await StoppedForRemovedDeviceAsync(automationId, cancellationToken).ConfigureAwait(false))
-        {
-            LogStoppedForRemovedDevice(logger, automationId);
             return null;
         }
 
@@ -178,19 +170,6 @@ public sealed partial class AutomationTriggerMatchGate(
         }
     }
 
-    private async Task<bool> StoppedForRemovedDeviceAsync(Guid automationId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await removedDevices.StoppedForRemovedDeviceAsync(automationId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Could not check automation {AutomationId} for removed devices; the run starts.", automationId);
-            return false;
-        }
-    }
-
     internal async Task<AutomationMatchSubject?> LoadAsync(Guid automationId, CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
@@ -226,9 +205,6 @@ public sealed partial class AutomationTriggerMatchGate(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired under a type or configuration it no longer has.")]
     private static partial void LogTriggerConfigurationChanged(ILogger logger, Guid automationId, Guid firingTriggerId);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: it uses a device that was removed, so it was stopped.")]
-    private static partial void LogStoppedForRemovedDevice(ILogger logger, Guid automationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: trigger {FiringTriggerId} fired, but its all-match sibling {SiblingTriggerId} ({SiblingTriggerTypeId}) {Reason}.")]
     private static partial void LogSiblingBlocksRun(

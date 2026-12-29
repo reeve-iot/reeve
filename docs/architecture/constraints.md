@@ -935,6 +935,20 @@ A holder cannot learn in time that it was replaced, so two activations can overl
 
 What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`.
 
+### An object is a grain only when it holds something of its own
+
+This rule decides whether an object of the domain that has a row in PostgreSQL, such as a device, a helper, an automation, a workflow or a run, is also a grain. A grain that is not the object itself but runs work in one place, or excludes a second run or holder for an object, such as the sync of a repository or the session of an adapter, follows [exclusive work is a grain](#exclusive-work-is-a-grain).
+
+Such an object is a grain when at least one of these holds:
+
+- Its newest truth is born in memory, and PostgreSQL follows it. The current state of a device and the value of a helper are the examples.
+- Something about it must happen one at a time per key, and one conditional write in PostgreSQL cannot arbitrate it: the budget of a workflow, the steps of a run, the evaluation of a helper. The grain orders the calls; the state of a run and of a budget is still [decided in the run store](#a-grain-decides-nothing-about-a-runs-or-a-budgets-state).
+- It holds a timer or a running process: a workflow run.
+
+Otherwise it is a definition: a row in PostgreSQL, which a replica holds in memory where a hot path reads it ([configuration is read from the state in memory](#configuration-is-read-from-the-state-in-memory)), with a conditional write where something must hold once. An automation is a definition: its minimum interval and its schedule mark are conditional writes, the timer of its schedule belongs to [the one clock grain](automation.md#one-clock-grain-serves-every-schedule), and the part of it that lives is the run, which is a grain ([every fire takes the same steps](automation.md#every-fire-takes-the-same-steps)). A grain that would hold only copies of what lives elsewhere is a cache, and is judged by what each copy saves.
+
+The same line decides how a run that something outside it wakes is found. A run that waits on a device property attaches to the holder of the value, [the device grain](cluster.md#waiting-runs), which answers with the value it holds. A run that waits on a trigger waits for something that happens, so it is looked up in the wait index when the trigger fires ([waking a parked run](cluster.md#waking-a-parked-run)). A sleep, a timeout and a `WaitTemplate`, also one that reads a helper, are not found by anyone: the run grain wakes itself by a timer or a reminder.
+
 ### A replica that stops starts no further block
 
 The workflow run grain asks `WorkflowRunEligibility` before each leaf, which answers no from `ApplicationStopping` on. A leaf that is running then finishes, and the activation moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)). The start of a run by a trigger does not ask: the run is stored, and its run grain runs it where it can.

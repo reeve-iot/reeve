@@ -17,7 +17,7 @@ public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintena
         ("stuck-collapse alerts", (services, stop) =>
             services.GetRequiredService<ICollapseStuckAlerts>().ReconcileAsync(stop)),
         ("automations that use removed devices", (services, stop) =>
-            services.GetRequiredService<RemovedDeviceAutomations>().StopAsync(null, new Dictionary<Guid, string>(), stop)),
+            services.GetRequiredService<RemovedDeviceAutomations>().StopAsync(new Dictionary<Guid, string>(), stop)),
         ("removed-device reference alerts", (services, stop) =>
             services.GetRequiredService<MissingReferenceAlerts>().ReconcileAsync(stop)),
         ("kept-for-meters device alerts", (services, stop) =>
