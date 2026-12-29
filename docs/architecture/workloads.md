@@ -814,7 +814,8 @@ about the workload's route. The live session count comes from presence, not from
 ## Volumes and adoption
 
 Critical retained data (Thread and Matter fabrics, Bluetooth bind keys) is never
-auto-deleted. Purge is a manual operator action and restore is offered at reinstall.
+auto-deleted. Purge is a manual operator action, and restore is offered when the plugin is installed or the application
+deployed again.
 
 Adoption, drift and teardown key on the workload-instance label, never on a reconstructed name
 ([constraints](constraints.md#retained-workload-data-is-matched-by-label-never-by-name)). Rules to keep:
@@ -822,7 +823,12 @@ Adoption, drift and teardown key on the workload-instance label, never on a reco
 - Every site that derives a retained physical name goes through one resolver.
 - A restored claim is must-exist-else-fail. No path may provision a fresh empty volume in its place.
 - A retained name is single-owner: at most one instance may restore it.
-- Restore is install-time only, and only the install of a plugin offers it. The deployment of a Reeve application does not.
+- Restore is install-time only: the install of a plugin and the deployment of a Reeve application offer it. A retained
+  volume of an application carries the application type as its plugin type.
+- An application whose restore names no volume it can claim is not deployed: the request is refused, its workload is torn
+  down and a retained volume can be restored by the next deployment. A plugin instance stays, with its workload held.
+- Whether a claimed volume still exists is known only at the apply. When it was deleted outside Reeve, the application or
+  the plugin is deployed, its workload fails to apply and no volume is created.
 - Restore binds only a volume with an active retained-volume row. The teardown of a workload writes one (an uninstall, or
   an update that drops the workload), and so does the adoption of another installation's workload.
 - Adoption verifies ownership evidence. No instance here can run the workload of another installation, so adoption removes

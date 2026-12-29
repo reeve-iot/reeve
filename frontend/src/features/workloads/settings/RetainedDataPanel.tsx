@@ -100,8 +100,8 @@ export function RetainedDataPanel({ canApprove, canManage }: { canApprove: boole
         </Typography>
         {workloadOperationsOn || !canManage ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
         <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-          Volumes retained after a workload was uninstalled, relocated or adopted from another installation. To REUSE one, reinstall the plugin and
-          pick it on the wizard&apos;s Restore step. Dismiss removes a volume from this list and the restore offers
+          Volumes retained after a workload was uninstalled, relocated or adopted from another installation. To REUSE one, reinstall the plugin, or
+          deploy the Reeve application again, and choose Restore previous data. Dismiss removes a volume from this list and the restore offers
           (the stored data is left untouched); Purge permanently frees the storage. Rows older than{' '}
           {STALE_RETENTION_DAYS} days are flagged.
         </Typography>

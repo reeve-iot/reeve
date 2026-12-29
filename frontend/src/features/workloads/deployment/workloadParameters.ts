@@ -161,6 +161,12 @@ function parseWorkloadsArray(manifestJson: string | null): Record<string, unknow
   return workloads.filter((w): w is Record<string, unknown> => !!w && typeof w === 'object')
 }
 
+export function declaresVolumes(manifestJson: string | null, workloadId: string): boolean {
+  return parseWorkloadsArray(manifestJson).some(
+    (workload) => workload.id === workloadId && Array.isArray(workload.volumes) && workload.volumes.length > 0,
+  )
+}
+
 function toParameters(entries: readonly unknown[], include: (name: string) => boolean): ParsedParameter[] {
   const result: ParsedParameter[] = []
   const byName = new Map<string, ParsedParameter>()

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -20,11 +20,12 @@ afterEach(() => {
 
 function wrap(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(
+  render(
     <AppThemeProvider>
       <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
     </AppThemeProvider>,
   )
+  return qc
 }
 
 const EMPTY_STATE: WorkloadWizardState = {
@@ -217,6 +218,18 @@ describe('WorkloadRetainedRestore', () => {
     await waitFor(() => expect(empty).toHaveTextContent(/couldn.?t check for retained data/i))
     expect(empty).not.toHaveTextContent(/no previous data/i)
     expect(patch).not.toHaveBeenCalled()
+  })
+
+  it('does not claim there is no previous data when a later read of an empty list fails', async () => {
+    respondWith([])
+    const qc = wrap(<WorkloadRetainedRestore moduleId="acme/zwave" state={EMPTY_STATE} patch={vi.fn()} />)
+    await screen.findByText(/no previous data/i)
+
+    server.use(http.get('/api/workloads/retained-volumes', () => HttpResponse.json({ detail: 'boom' }, { status: 500 })))
+    await act(() => qc.refetchQueries())
+
+    expect(await screen.findByText(/couldn.?t check for retained data/i)).toBeInTheDocument()
+    expect(screen.queryByText(/no previous data/i)).not.toBeInTheDocument()
   })
 
   it('renders no restore choice when the plugin type has no retained volumes', async () => {
