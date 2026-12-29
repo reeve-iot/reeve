@@ -16,6 +16,8 @@ Added:
 
 Changed:
 
+- **Telemetry takes much less disk space.** Telemetry older than 14 days is compressed and a redundant index is
+  removed. After the upgrade the database compresses the existing history in the background, and its disk use drops.
 - **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on
   it are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one
   processor a replica took about 7100 changed values per second instead of 530, and at 200 per second the median time

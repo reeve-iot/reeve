@@ -1732,6 +1732,11 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasDatabaseName("IX_device_telemetry_device_metric_recorded_id");
             builder.IsHypertable(entity => entity.RecordedAtUtc)
                 .WithMigrateData(true)
+                .WithCompressionSegmentBy(entity => entity.LogicalDeviceId, entity => entity.MetricName)
+                .WithCompressionOrderBy(
+                    order => order.ByAscending(entity => entity.RecordedAtUtc),
+                    order => order.ByAscending(entity => entity.Id))
+                .WithCompressionPolicy(after: "14 days")
                 .WithRetentionPolicy(dropAfter: "90 days");
         });
 
