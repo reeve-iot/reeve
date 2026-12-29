@@ -463,8 +463,9 @@ Expressions are parsed and size-checked at write time.
   `Helpers:TimeTickIntervalSeconds`. Once the clock's replica has started, and when the set of replicas changes, the
   clock requests every helper with a dependency, again until each was reached, so a change that a dead replica had not
   evaluated is caught up.
-- Every pass reads the helper, its inputs and its stored value from PostgreSQL. The change event is emitted after the
-  commit, and the value is written only when it changed.
+- Every pass reads the helper, the helpers it depends on and its stored value from PostgreSQL, and the values of devices
+  from [the device grain](cluster.md#the-device-grain). The change event is emitted after the commit, and the value is
+  written only when it changed.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.

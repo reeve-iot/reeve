@@ -444,8 +444,8 @@ written as telemetry.
 - **"Last seen" is the time of the last report.** Source DTOs and the physical summary and detail publish the state row's
   `LastSeenAtUtc` (and `LastHeardAtUtc`), falling back to the source row only for a source with no state yet. The row
   gets a report that changes nothing but the time up to a minute later
-  ([when states are stored](cluster.md#states-are-stored-later)); a read of one device and a list on the replica that
-  holds the device show the current time.
+  ([when states are stored](cluster.md#states-are-stored-later)); the physical detail of one device, and a list on the replica that
+  holds the device, show the current time.
 - **Attention.** A device needs attention when its active source's enabled instance lost its session, or no source is up and
   the host recorded Offline for an enabled instance's outage. A disabled instance's devices count nowhere.
 

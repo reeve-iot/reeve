@@ -159,7 +159,7 @@ bridge, so there is one link, and no replica has to forward a frame to another.
 - A replica the bridge is not connected to publishes the state changes and button presses it sees on the cluster bus
   channels `matter_bridge_live_state` and `matter_bridge_button_press`, and the link sends on what is exposed. Nothing is
   published while the bridge is connected here, or nowhere.
-- The link also reads exposed devices' state from the database when it starts, when a replica appears and every
+- The link also reads the held state of the exposed devices when it starts, when a replica appears and every
   45 seconds, and sends devices whose source or state version differs from what the bridge holds. That heals a lost
   state message. It forces a resend of every exposed device on the second consecutive
   probe that reads a new bridge session id, and at least 10 minutes after the previous forced pass. A lost button press

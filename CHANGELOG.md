@@ -20,7 +20,8 @@ Changed:
   are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one processor
   a replica took 7800 changed values per second instead of 530, and at 200 per second the median time from a report to
   its push fell from about 45 to 16 ms. [Sizing](docs/operations/requirements.md#device-reports-a-replica-takes) has the
-  figures. A replica that dies loses up to the last 250 ms of changes, which the next report of the device repairs.
+  figures. A replica that dies loses up to the last 250 ms of changes, or everything since the database stopped
+  answering, until the next report of the device.
 - **The backend needs less memory to hand plugin files to a pool.** It no longer holds a plugin's whole artifact in memory
   while it unpacks it. Two settings that lower its memory further on a small machine are described under
   [sizing](docs/operations/requirements.md#less-memory-for-the-backend).

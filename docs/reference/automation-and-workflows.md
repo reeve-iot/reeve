@@ -292,9 +292,10 @@ in the seconds between its due time and its start skips that occurrence.
 | Geofence consent | A geofence trigger follows the automation's owner. One whose `userId` names another user never fires. |
 | No expressions in trigger config | Expressions apply to action-block input ports only. |
 
-**The previous value of a state change.** The previous value of a device `StateChange` is the stored state that the report
-replaced. The trigger keeps no value of its own, so a restart, a failover or an edit loses no edge, and the first alarm
-after it still fires.
+**The previous value of a state change.** The previous value of a device `StateChange` is the held state that the report
+replaced. The trigger keeps no value of its own, so a restart or an edit loses no edge, and the first alarm after it still
+fires. A replica that dies can take its last changes with it ([what happens
+then](../operations/running-multiple-replicas.md#automations-when-a-replica-dies)).
 
 | Report | Result |
 |---|---|
