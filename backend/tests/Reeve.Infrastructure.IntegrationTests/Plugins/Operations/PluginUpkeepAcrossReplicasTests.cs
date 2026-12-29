@@ -3,9 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Alerts;
 using Reeve.Application.Auditing;
+using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Application.Versioning;
+using Reeve.Application.Workloads;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.BackendCluster;
@@ -16,6 +20,7 @@ using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workloads.Consent;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Operations;
 
@@ -69,6 +74,10 @@ public sealed class PluginUpkeepAcrossReplicasTests : IAsyncLifetime
         var keys = Substitute.For<ITrustedKeysSource>();
         keys.ReadAsync(Arg.Any<CancellationToken>()).Returns(TrustedKeysConfig.Empty);
         services
+            .AddSingleton<IConfigView<UpkeepState>>(new ComputedConfigView<UpkeepState>(Stored))
+            .AddSingleton<IConfigView<OpenAlertState>>(new SettableConfigView<OpenAlertState>())
+            .AddSingleton<IConfigView<DeploymentState>>(new SettableConfigView<DeploymentState>())
+            .AddSingleton<IFeatureConfig<TrustedKeysConfig>>(new TrustedKeysFeature())
             .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
             .AddSingleton(keys)
             .AddSingleton(Substitute.For<ITrustedKeysRevalidationLedger>())
@@ -83,5 +92,11 @@ public sealed class PluginUpkeepAcrossReplicasTests : IAsyncLifetime
             .AddSingleton<PluginPoolFollower>()
             .AddPluginOperations()
             .AddPluginUpkeep();
+    }
+
+    private UpkeepState Stored()
+    {
+        using var db = TestDbContextFactory.Create(database, ensureFresh: false);
+        return UpkeepStates.Of(operationsOpen: db.PluginOperations.Any(operation => operation.FinishedUtc == null));
     }
 }

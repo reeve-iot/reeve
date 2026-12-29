@@ -862,9 +862,9 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             logger.LogWarning(
                 "Plugin instance {InstanceId}: source {SourceId} was reported removed, but utility meters read from logical device {LogicalDeviceId}; the device is kept and marked offline.",
                 instanceId, deviceSourceId, logicalDevice.Id);
+            await RecordAvailabilityLockedAsync(services, deviceSourceId, online: false, cancellationToken);
             await services.GetRequiredService<IDeviceKeptForMetersAlerts>()
                 .KeptAsync(logicalDevice.Id, logicalDevice.FriendlyName, removal.KeptForMeters, cancellationToken);
-            await RecordAvailabilityLockedAsync(services, deviceSourceId, online: false, cancellationToken);
             return;
         }
 

@@ -432,7 +432,8 @@ only check available to them.
 
 One [home singleton](../architecture/constraints.md#exactly-one-in-the-home-is-a-home-singleton) runs the upkeep of the
 installed plugins, on one replica at a time. Each piece of work is logged and repeated on its own when it fails, and is
-cut off after two minutes.
+cut off after two minutes. Each looks first at what the replica holds in memory and reads the database only when there
+is something to do.
 
 | Work | Every | What it does |
 |---|---|---|

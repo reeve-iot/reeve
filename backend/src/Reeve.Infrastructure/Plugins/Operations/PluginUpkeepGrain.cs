@@ -23,6 +23,7 @@ internal sealed class PluginUpkeepGrain(
 
     protected override void Configure()
     {
+        signatures.Forget();
         Every("plugin operations", Often, Limited(operations.SettleAsync));
         Every("consents after updates", Often, Limited(consents.EnforceAfterEndedUpdatesAsync));
         Every("installed signatures", Often, Limited(signatures.CheckAsync));

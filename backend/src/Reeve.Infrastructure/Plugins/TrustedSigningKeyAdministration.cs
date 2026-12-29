@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -19,8 +18,7 @@ internal sealed class TrustedSigningKeyAdministration(
     IFeatureConfig<TrustedKeysConfig> trustedKeysConfig,
     IAuthorizationService authorizationService,
     IAuditWriter auditWriter,
-    ISystemClock clock,
-    ILogger<PluginRepositoryService> logger)
+    ISystemClock clock)
 {
     public async Task<IReadOnlyCollection<TrustedSigningKeyDto>> ListTrustedSigningKeysAsync(
         Guid actorUserId, CancellationToken cancellationToken = default)
@@ -84,8 +82,6 @@ internal sealed class TrustedSigningKeyAdministration(
             }),
             cancellationToken);
 
-        RequestSignatureRevalidation();
-
         return MapTrustedKeyToDto(entity);
     }
 
@@ -110,8 +106,6 @@ internal sealed class TrustedSigningKeyAdministration(
             }),
             cancellationToken);
 
-        RequestSignatureRevalidation();
-
         return MapTrustedKeyToDto(entity);
     }
 
@@ -130,17 +124,4 @@ internal sealed class TrustedSigningKeyAdministration(
 
     private static bool IsBuiltIn(TrustedSigningKey key) =>
         key.TrustedByUserId == Reeve.Infrastructure.Persistence.SeedData.SeedIds.HostBuildTrusterId;
-
-    private void RequestSignatureRevalidation()
-    {
-        try
-        {
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(
-                exception,
-                "Announcing the change of the trusted signing keys failed; the plugin upkeep still checks the installed signatures again.");
-        }
-    }
 }

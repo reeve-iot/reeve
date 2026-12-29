@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
@@ -10,6 +11,7 @@ internal sealed partial class PluginUpkeepOperations(
     IServiceScopeFactory scopes,
     IPluginOperations operations,
     IBackendReplicas replicas,
+    IConfigView<UpkeepState> upkeep,
     ILogger<PluginUpkeepOperations> logger)
 {
     public const string InterruptedCode = "interrupted";
@@ -20,6 +22,17 @@ internal sealed partial class PluginUpkeepOperations(
 
     public async Task SettleAsync(CancellationToken cancellationToken)
     {
+        if (upkeep.TryGet() is not { } state)
+        {
+            return;
+        }
+
+        if (!state.OperationsOpen && !state.GrantsStaged)
+        {
+            orphaned = [];
+            return;
+        }
+
         var open = await operations.OpenAsync(cancellationToken).ConfigureAwait(false);
         var orphanedBefore = orphaned;
         orphaned = Orphaned(open);

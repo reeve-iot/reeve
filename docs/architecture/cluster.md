@@ -897,8 +897,8 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 [hint bus](#the-hint-bus) says what changed, and a replica that missed one reads every group again as soon as it learns of that ([loss and reconcile](#the-hint-bus)).
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
-Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, alerts and deployments.
-Each group is
+Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, alerts, deployments,
+deliveries, upkeep and references. Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
@@ -907,8 +907,8 @@ keeps the state it has. A group loads by itself, so two groups can be a moment a
 transaction touched, waits for that at most 5 seconds and sends the names of the groups to the other replicas, which reload
 them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
 within moments. Nothing waits for them, so a client that reaches another replica right after a save can still read the
-earlier state. The alerts and the deployments groups are the exception: their reload and message run beside the writer,
-which waits for neither.
+earlier state. The alerts, deployments, deliveries, upkeep and references groups are the exception: their reload and message run
+beside the writer, which waits for neither.
 
 **What follows a change.** Work that a change leads to (plugin types and instances, the Matter bridge's state,
 the recheck of open admin connections, the redaction of new secrets) runs after the reload, on every replica and outside the
@@ -948,26 +948,40 @@ settings store with the same overlay.
   of the OIDC settings.
 - `UpdateOidcAsync` calls `EnsureWritable()` after its permission check.
 
-**Trusted signing keys.** They belong to no group. Every verification and an instance start's revoked-key rule
-read `integration.trusted_signing_keys` on every call, so a trust or revoke reaches every replica on its next read. When the deployment declares
-`Managed:TrustedKeys`, the list is answered from the validated configuration snapshot instead and writes to it are refused.
+**Trusted signing keys.** Every verification and an instance start's revoked-key rule
+read `integration.trusted_signing_keys` on every call, so a trust or revoke reaches every replica on its next read. When
+the deployment declares `Managed:TrustedKeys`, the list is answered from the validated configuration snapshot instead and
+writes to it are refused. The `Upkeep` group holds the stored list for one reader only, the check below.
 
 The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) checks the installed signatures again when the hash
-of the effective lists differs from the one of its last check (runtime setting `plugins` / `trusted_keys_revalidated`). A
-changed verdict is a change of the aggregate `plugin_type`. Every replica judges an installed plugin by the recorded
-verdict.
+of the effective lists differs from the one of its last check (runtime setting `plugins` / `trusted_keys_revalidated`).
+It reads that setting only when the lists differ from the ones it last saw recorded. A changed verdict is a change of the
+aggregate `plugin_type`. Every replica judges an installed plugin by the recorded verdict.
 
 **Managed home.** When the deployment manages the home (`Managed:Home`), the record comes from the managed file on every
 replica and not from the group. A changed `TimeZoneId` reaches the next device-access check on each
 replica as soon as it reloads the file.
 
-**Alerts and deployments.** These two groups hold what the periodic passes ask for, so that a pass over an idle home
-sends no statement for it. `Alerts` holds the open and the active alerts and the next end of a snooze. `Deployments`
-holds the deployed applications, their workload rows, the installed workload groups, the retained volumes that are not
-reattached or purged, and the plugin pools. A raise that repeats an alert with the same content changes nothing a group
-reads and causes no reload. The look-up of the deployed Matter bridge reads `Deployments` too, and falls back to the tables
-for a workload row the state does not know yet. Screens and the actions of a person read the tables. The session-outage pass
-judges from the state and reads the tables once more before it marks a device offline.
+**Alerts, deployments, deliveries and upkeep.** These groups hold what the periodic passes ask for, so that a pass over
+an idle home sends no statement for it. `Alerts` holds the open and the active alerts and the next end of a snooze.
+`Deployments` holds the deployed applications, their workload rows, the installed workload groups, the retained volumes that are not
+reattached or purged, and the plugin pools. `Deliveries` says whether a row of the
+[delivery outbox](../reference/alerts.md#outbox) is pending; it is a group of its own because it changes with every
+notification, and a claim of rows changes nothing it reads. `Upkeep` says whether a plugin operation is open, a grant is
+staged or a device setup is unfinished, and holds the workload updates that ended within the last hour and the stored
+trusted keys. The work itself still reads and locks the tables. A raise that repeats an alert with the same content
+changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge reads `Deployments` too,
+and falls back to the tables for a workload row the state does not know yet. Screens and the actions of a person read the
+tables. The session-outage pass judges from the state and reads the tables once more before it marks a device offline.
+
+**References.** The `References` group holds what the [device
+follow-ups](../reference/automation-and-workflows.md#device-follow-ups) judge and no other group holds: the current
+version and run policy of each workflow, the names of scenes, shared dashboards and automations, the device of each
+scene action, when each shared dashboard was last changed, why an automation is disabled and the open findings of the
+device model. Every replica asks for a run of the step after it has loaded a change of this group, of the devices,
+helpers, automations or installed plugins, or of the home; the step joins the requests. The state of the devices keeps
+the last name of a device that was removed while the replica runs, so that the alert about a stopped automation can name
+it.
 
 ### Saves are announced after they commit
 

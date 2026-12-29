@@ -13,6 +13,7 @@ using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Workloads.Abstractions.Domain.Entities;
+using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Configuration.Watching;
 
@@ -96,6 +97,23 @@ internal sealed partial class ConfigTables
         Of<RetainedVolume>(
             ConfigGroup.Deployments, e => e.ClaimedByWorkloadInstanceId, e => e.ReattachedAtUtc, e => e.PurgedAtUtc,
             e => e.ResourceName, e => e.VolumeId),
+
+        Of<AlertDeliveryOutboxRow>(ConfigGroup.Deliveries, e => e.State),
+
+        Of<PluginOperation>(ConfigGroup.Upkeep, e => e.FinishedUtc),
+        Of<PluginGrant>(ConfigGroup.Upkeep, e => e.UpdateRestorePointJson),
+        Of<WorkloadUpdateIntent>(ConfigGroup.Upkeep, e => e.CompletedAtUtc),
+        Of<OnboardingSession>(ConfigGroup.Upkeep, e => e.Status),
+        Of<TrustedSigningKey>(
+            ConfigGroup.Upkeep, e => e.PublicKeyMlDsa65, e => e.SignedByIdentifier, e => e.Note, e => e.TrustedAtUtc,
+            e => e.RevokedAtUtc),
+
+        Of<Workflow>(ConfigGroup.References, e => e.CurrentVersionId, e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson),
+        Of<Scene>(ConfigGroup.References, e => e.Name),
+        Of<SceneDeviceAction>(ConfigGroup.References, e => e.SceneId, e => e.LogicalDeviceId),
+        Of<SharedDashboard>(ConfigGroup.References, e => e.Name, e => e.DefinitionJson),
+        Of<Automation>(ConfigGroup.References, e => e.Name, e => e.DisabledReason),
+        Of<DeviceModelFinding>(ConfigGroup.References, e => e.ClearedAtUtc, e => e.Severity),
     ];
 
     private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);

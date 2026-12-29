@@ -58,6 +58,7 @@
     <Compile Include="..\Shared\Fakes\ComputedConfigView.cs" Link="Shared\Fakes\ComputedConfigView.cs" />
     <Compile Include="..\Shared\Fakes\AlertStates.cs" Link="Shared\Fakes\AlertStates.cs" />
     <Compile Include="..\Shared\Fakes\DeploymentStates.cs" Link="Shared\Fakes\DeploymentStates.cs" />
+    <Compile Include="..\Shared\Fakes\UpkeepStates.cs" Link="Shared\Fakes\UpkeepStates.cs" />
     <Compile Include="..\Shared\FixedFleetReports.cs" Link="Shared\FixedFleetReports.cs" />
     <Compile Include="..\Shared\FakeBackendReplicas.cs" Link="Shared\FakeBackendReplicas.cs" />
     <Compile Include="..\Shared\InMemoryPluginOperations.cs" Link="Shared\InMemoryPluginOperations.cs" />

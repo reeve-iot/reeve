@@ -18,4 +18,7 @@ public enum ConfigGroup
     Workloads,
     Alerts,
     Deployments,
+    Deliveries,
+    Upkeep,
+    References,
 }

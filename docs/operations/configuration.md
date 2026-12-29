@@ -707,7 +707,7 @@ a remote forwarder.
 ## Onboarding
 
 Device onboarding sessions are stored in the database and shared by every replica. The step `onboarding-sessions` ends
-expired ones, once in the home.
+expired ones, once in the home, and the step `onboarding-purge` deletes finished ones once a day.
 
 | Setting | Default | Effect |
 |---|---|---|

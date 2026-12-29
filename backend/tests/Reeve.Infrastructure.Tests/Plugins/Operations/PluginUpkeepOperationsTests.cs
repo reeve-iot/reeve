@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -199,7 +200,7 @@ public sealed class PluginUpkeepOperationsTests : IDisposable
         racing.FailAsync(first.Id, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new PluginOperationEndedException()));
         replicas.Active = [Upkeeper];
-        var upkeep = Upkeep(racing);
+        var upkeep = Upkeep(racing, new SettableConfigView<UpkeepState>(UpkeepStates.Of(operationsOpen: true)));
 
         await upkeep.SettleAsync(TestContext.Current.CancellationToken);
         await upkeep.SettleAsync(TestContext.Current.CancellationToken);
@@ -220,8 +221,50 @@ public sealed class PluginUpkeepOperationsTests : IDisposable
         (await GrantAsync()).GrantedHosts().Should().Equal("*");
     }
 
-    private PluginUpkeepOperations Upkeep(IPluginOperations? over = null) =>
-        new(services.GetRequiredService<IServiceScopeFactory>(), over ?? operations, replicas, NullLogger<PluginUpkeepOperations>.Instance);
+    [Fact]
+    public async Task Nothing_is_read_while_the_state_is_not_loaded_or_holds_nothing_open()
+    {
+        var idle = Substitute.For<IPluginOperations>();
+        var view = new SettableConfigView<UpkeepState>();
+        var upkeep = Upkeep(idle, view);
+
+        await upkeep.SettleAsync(TestContext.Current.CancellationToken);
+        view.Set(UpkeepStates.Of());
+        await upkeep.SettleAsync(TestContext.Current.CancellationToken);
+
+        idle.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_operation_seen_orphaned_before_an_idle_look_needs_two_new_looks()
+    {
+        var row = Row("acme.first");
+        var store = Substitute.For<IPluginOperations>();
+        store.OpenAsync(Arg.Any<CancellationToken>()).Returns([row]);
+        var view = new SettableConfigView<UpkeepState>(UpkeepStates.Of(operationsOpen: true));
+        var upkeep = Upkeep(store, view);
+        replicas.Active = [Upkeeper];
+
+        await upkeep.SettleAsync(TestContext.Current.CancellationToken);
+        view.Set(UpkeepStates.Of());
+        await upkeep.SettleAsync(TestContext.Current.CancellationToken);
+        view.Set(UpkeepStates.Of(operationsOpen: true));
+        await upkeep.SettleAsync(TestContext.Current.CancellationToken);
+
+        await store.DidNotReceiveWithAnyArgs().FailAsync(default, default!, default!, default);
+    }
+
+    private PluginUpkeepOperations Upkeep(IPluginOperations? over = null, IConfigView<UpkeepState>? view = null) =>
+        new(services.GetRequiredService<IServiceScopeFactory>(), over ?? operations, replicas,
+            view ?? new ComputedConfigView<UpkeepState>(Stored), NullLogger<PluginUpkeepOperations>.Instance);
+
+    private UpkeepState Stored()
+    {
+        using var db = new ReeveDbContext(options);
+        return UpkeepStates.Of(
+            operationsOpen: operations.All.Any(operation => operation.FinishedUtc is null),
+            grantsStaged: db.PluginGrants.Any(grant => grant.UpdateRestorePointJson != null));
+    }
 
     private async Task LookTwiceAsync()
     {

@@ -44,8 +44,11 @@ public sealed class DeploymentState(
 
     public DeployedApplication? Application(Guid applicationId) => applications.GetValueOrDefault(applicationId);
 
+    public IEnumerable<DeployedApplication> ApplicationsOfType(string typeId) =>
+        applications.Values.Where(row => row.TypeId == typeId);
+
     public DeployedApplication? ApplicationOfType(string typeId) =>
-        applications.Values.Where(row => row.TypeId == typeId).OrderBy(row => row.CreatedAtUtc).FirstOrDefault();
+        ApplicationsOfType(typeId).OrderBy(row => row.CreatedAtUtc).FirstOrDefault();
 
     public DeployedWorkload? Workload(Guid workloadInstanceId) => workloadsById.GetValueOrDefault(workloadInstanceId);
 
