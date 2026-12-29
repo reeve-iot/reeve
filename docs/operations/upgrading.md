@@ -482,7 +482,8 @@ that tests for the file asks the health endpoint instead.
 Every workload with a volume is applied once after the upgrade, which restarts it, on Docker too. On Kubernetes its claims
 get the label `reeve-iot.dev/volume` with it, which [adopting them after a database
 replacement](backup-and-restore.md#workload-volumes-survived-the-database-did-not) needs.
-A workload without a volume is not touched, and on the Manual provider there is nothing to redeploy.
+On the Manual provider, a workload that holds an adapter session shows as deploying until you render its artifact again
+and redeploy it. A workload without a volume is not touched.
 
 ### The workloads library is 1.15.0
 

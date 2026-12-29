@@ -173,7 +173,7 @@ that is already installed has to be uninstalled first.
 
 1. Make sure that the old installation is gone. A running one deploys its workload again, on the volume you take over.
 2. Open Integrations → Workloads → **Adopt existing workloads**, choose the workload and check its image and its claims.
-   This needs `workloads.approve`.
+   This needs `integrations.manage` and `workloads.approve`, and privileged installs must not be switched off.
 3. Adopt it. Reeve removes the old Deployment, DaemonSet, Jobs, Services and Secrets, keeps the claims and lists them
    under Retained data.
 4. Install the same plugin and choose **Restore previous data** for each volume.
@@ -202,7 +202,7 @@ On Kubernetes:
    ```
 
 3. Install the plugin again and wait until its workload has run once, so that its new claim is bound. The list of the
-   first step now shows the new claim with the new installation identifier.
+   first step now shows the new claim with another workload instance. Note both claims: step 5 erases the new one.
 4. Pause the new workload in Reeve and wait until its pod is gone.
 5. Run a pod that mounts both claims and replaces the content of the new one. Two volumes bound to different nodes
    cannot be mounted by one pod; move that data through an archive.

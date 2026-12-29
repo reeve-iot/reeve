@@ -126,16 +126,19 @@ describe('AdoptWorkloadDialog', () => {
     expect(screen.getByTestId('adopt-foreign-notice')).toHaveTextContent(/no volumes to keep/i)
   })
 
-  it('detects again after an adoption that did not finish and keeps its message', async () => {
-    let adoptions = 0
-    let detectionsAfterAdoption = 0
+  it('repeats an adoption that did not finish with evidence of what is left', async () => {
+    const candidate = foreignCandidate()
+    const evidence: Array<{ expectedImage?: string; expectedPvcNames?: string[] }> = []
     server.use(
       http.get(DETECT_URL, () => {
-        if (adoptions > 0) detectionsAfterAdoption += 1
-        return HttpResponse.json([foreignCandidate()])
+        const left = candidate.resources.filter((r) => r.isPersistentVolumeClaim)
+        return HttpResponse.json([evidence.length > 0 ? { ...candidate, resources: left } : candidate])
       }),
-      http.post(ADOPT_URL, () => {
-        adoptions += 1
+      http.post(ADOPT_URL, async ({ request }) => {
+        evidence.push((await request.json()) as { expectedImage?: string; expectedPvcNames?: string[] })
+        if (evidence.length > 1) {
+          return HttpResponse.json({ outcome: 'Adopted', adoptedPvcNames: ['reeve-wl-matter-data'], removedObjectNames: [] })
+        }
         return HttpResponse.json(
           { title: 'Conflict', status: 409, detail: 'The adoption did not finish.' },
           { status: 409 },
@@ -149,8 +152,19 @@ describe('AdoptWorkloadDialog', () => {
     await user.click(screen.getByTestId('adopt-confirm'))
 
     expect(await screen.findByTestId('adopt-retryable-error')).toHaveTextContent('The adoption did not finish.')
-    await waitFor(() => expect(detectionsAfterAdoption).toBeGreaterThan(0))
-    expect(screen.getByTestId('adopt-confirm')).toBeEnabled()
+    expect(screen.getByTestId('adopt-confirm')).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: /back to candidates/i }))
+    await waitFor(() =>
+      expect(screen.getByTestId(`adopt-candidate-${LABEL}`)).toHaveTextContent('1 resource(s)'),
+    )
+    await user.click(screen.getByTestId(`adopt-choose-${LABEL}`))
+    await user.click(screen.getByTestId('adopt-confirm'))
+
+    expect(await screen.findByTestId('adopt-success')).toHaveTextContent('Removed: nothing')
+    expect(evidence[0].expectedImage).toBe('ghcr.io/acme/matter:1.2.3')
+    expect(evidence[1].expectedImage).toBeUndefined()
+    expect(evidence[1].expectedPvcNames).toEqual(['reeve-wl-matter-data'])
   })
 
   it('surfaces EvidenceNotVerified failures inline on a 400 (a name match is not evidence)', async () => {

@@ -10,8 +10,8 @@ using Reeve.Workloads.Core.Adoption;
 
 namespace Reeve.Api.Controllers;
 
-/// <summary>The operator-facing workload-adoption surface: detect, then force-adopt. Adopt issues a
-/// <c>force:true</c> SSA, which is node-root-equivalent authority, so it takes the stricter permission.</summary>
+/// <summary>The operator-facing workload-adoption surface: detect, then force-adopt. Adopt takes over a workload with a
+/// <c>force:true</c> SSA or removes that of another installation, so it takes the stricter permission.</summary>
 [ApiController]
 [Route("api/workloads/adoption")]
 public sealed class WorkloadAdoptionController(IWorkloadAdoptionService adoptionService, IWorkloadProviderSwitchGate switchGate, IDeploymentCapabilities deploymentCapabilities) : ReeveControllerBase
@@ -32,7 +32,8 @@ public sealed class WorkloadAdoptionController(IWorkloadAdoptionService adoption
     }
 
     /// <summary>Verifies ownership evidence and, only when it verifies, force-adopts the candidate identified by
-    /// its instance label. Force-adoption is node-root-equivalent, hence the stricter permission.</summary>
+    /// its instance label. A workload labelled <c>reeve-iot.dev/managed-by: operator</c> keeps running and becomes managed.
+    /// The workload of another installation is deleted; its volume claims are kept and recorded as retained volumes.</summary>
     [HttpPost("{instanceLabel}/adopt")]
     [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
     [ProducesResponseType<AdoptionResult>(StatusCodes.Status200OK)]

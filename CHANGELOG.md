@@ -33,7 +33,8 @@ Changed:
   database password and the signing key already were. The secret files of declared workload settings are still read again.
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
-- **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker
+- **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker. On the Manual provider,
+  one with an adapter session has to be rendered and redeployed
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1170)).
 - **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
   that could use it. A workload you deployed yourself keeps running, as before.

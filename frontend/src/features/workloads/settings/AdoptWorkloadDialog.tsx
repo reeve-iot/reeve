@@ -214,7 +214,7 @@ function AdoptEvidenceForm({
         <Alert severity="warning" sx={{ mt: 2 }} data-testid="adopt-foreign-notice">
           Adopt it only if that installation is gone: a running one deploys the workload again.{' '}
           {hasVolumes
-            ? 'Adopting removes this workload from the cluster and keeps its volumes. To use the data, install the same plugin afterwards and choose Restore previous data for each volume. The data of a Reeve application, such as the Matter bridge, has to be copied.'
+            ? 'Adopting removes this workload from the cluster and keeps its volumes. To use the data, install the same plugin afterwards and choose Restore previous data for each volume. A Reeve application, such as the Matter bridge, offers no restore: copy its data instead of adopting it.'
             : 'Adopting removes this workload from the cluster. It has no volumes to keep.'}
         </Alert>
       )}
@@ -268,7 +268,7 @@ function AdoptEvidenceForm({
 
       {retryableMessage && (
         <Alert severity="error" role="alert" sx={{ mt: 2 }} data-testid="adopt-retryable-error">
-          {retryableMessage} You can retry.
+          {retryableMessage} Go back to the candidates before you try again.
         </Alert>
       )}
 
@@ -284,7 +284,7 @@ function AdoptEvidenceForm({
         <Button
           variant="contained"
           color="warning"
-          disabled={!canApprove || !privilegedInstallOn || adoptMutation.isPending || adoptedResult !== null}
+          disabled={!canApprove || !privilegedInstallOn || adoptMutation.isPending || adoptedResult !== null || retryableMessage !== null}
           title={privilegedInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           onClick={() => adoptMutation.mutate()}
           data-testid="adopt-confirm"
