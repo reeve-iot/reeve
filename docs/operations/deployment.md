@@ -976,12 +976,13 @@ drift detection and teardown key on the workload-instance label, never on a reco
 claim must exist or the operation fails (no path provisions a fresh empty volume in its place), and at most
 one instance may restore a given retained name.
 
-Uninstalling a plugin keeps its retained volumes. For each retained volume:
+Uninstalling a plugin keeps its retained volumes, and so does removing the Matter bridge without deleting its data. For
+each retained volume:
 
-- **Restore** is offered per volume when the plugin is installed again.
+- **Restore** is offered per volume when the plugin is installed or the application deployed again.
 - **Purge** deletes the data. It is destructive and needs `workloads.approve`.
 - **Dismiss** leaves the data (the claim stays) but marks the row inactive, which removes it from the
-  Restore step of a reinstall. A dismissed volume cannot be picked there afterwards.
+  restore offers. A dismissed volume cannot be restored afterwards.
 
 An old detached retained volume is flagged for attention (the `workload.volumes_awaiting_decision` alert).
 

@@ -1,5 +1,6 @@
 import type { WorkloadProvider } from '../../../contracts/workloadProvider'
 import type { InstallPluginFromRepositoryRequest } from '../../../contracts/generated/plugins'
+import { restoreParameters, type RetainedRestoreChoices } from './retainedRestore'
 
 export type WorkloadProviderName = WorkloadProvider
 
@@ -15,7 +16,7 @@ export interface WorkloadWizardState {
   deploymentConsentAcknowledged: boolean
   provider: WorkloadProviderName | null
   parameters: Record<string, string | null>
-  retainedRestore: Record<string, { volumeId: string; resourceName: string } | 'fresh'>
+  retainedRestore: RetainedRestoreChoices
 }
 
 export interface WizardStepValidity {
@@ -79,11 +80,9 @@ export function buildWorkloadInstallRequest(
 ): InstallPluginFromRepositoryRequest {
   const { identity, state } = inputs
 
-  const deploymentParameters: Record<string, string | null> = { ...state.parameters }
-  for (const choice of Object.values(state.retainedRestore)) {
-    if (choice !== 'fresh' && choice && typeof choice === 'object') {
-      deploymentParameters[`existingClaim.${choice.volumeId}`] = choice.resourceName
-    }
+  const deploymentParameters: Record<string, string | null> = {
+    ...state.parameters,
+    ...restoreParameters(state.retainedRestore),
   }
   const hasDeploymentParameters = Object.keys(deploymentParameters).length > 0
 

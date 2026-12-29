@@ -96,6 +96,18 @@ The fabric and credential state lives on the workload's `fabric` volume at `/dat
 `matter-bridge` product image of the running Reeve version; pin it by digest as described in
 [workloads configuration](workloads-configuration.md#settings).
 
+### Deploying the bridge again with its pairings
+
+When the volume of a removed bridge is still kept, the settings on the Overview tab ask what to do with it. **Restore previous
+data** runs the new bridge on that volume, so the controllers stay paired. **Start fresh** gives it a new, empty volume and
+every controller has to be paired again; the old volume stays kept. The choice exists only while the bridge is not
+deployed. After **Start fresh**, remove the bridge and deploy it again to restore the old volume.
+
+The volume is offered once the removed bridge's workload is torn down. When the restore fails, for example because the
+volume was purged meanwhile or belongs to another workload provider, the bridge is not deployed and no empty volume is
+created. The API takes the choice as the parameter `existingClaim.fabric`, with the `resourceName` that
+`GET api/workloads/retained-volumes?pluginTypeId=matter-bridge` lists, in both the preview and the deploy.
+
 ### Updating the bridge
 
 The bridge keeps the deployment manifest it was deployed with: its parameters, environment, ports and requirements.
@@ -523,8 +535,9 @@ Expose setting but gets new endpoint numbers, so the Home apps treat it as a new
 accessory; see [Device model changes](troubleshooting.md#device-model-changes).
 
 **Devices missing after a redeploy.** The fabric state lives on the `/data/matter-bridge` volume. If the
-volume was lost, every ecosystem must be re-commissioned. Back the volume up with a snapshot or an archive;
-see [Backup and restore](backup-and-restore.md#fabric-and-credential-volumes).
+bridge was removed and deployed with **Start fresh**, [deploy it again with the kept
+volume](#deploying-the-bridge-again-with-its-pairings). If the volume was lost, every ecosystem must be
+re-commissioned. Back the volume up with a snapshot or an archive; see [Backup and restore](backup-and-restore.md#fabric-and-credential-volumes).
 
 **The pod exits with code 78.** `MATTER_BRIDGE_NETWORK_INTERFACE` names no interface and no address the host
 holds.

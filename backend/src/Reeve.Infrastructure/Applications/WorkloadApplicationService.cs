@@ -158,6 +158,7 @@ public sealed partial class WorkloadApplicationService(
         var type = RequireType(typeId);
         var parameters = request.Parameters ?? NoValues;
         RefuseInvalidParameters(type, parameters);
+        RefuseARestoreWithoutItsVolume(type, parameters);
         var provider = request.Provider
             ?? (await orchestratorSettings.GetAsync(cancellationToken).ConfigureAwait(false)).EffectiveProvider;
         var consent = await preview.GetDeploymentConsentPreviewAsync(
@@ -182,6 +183,29 @@ public sealed partial class WorkloadApplicationService(
         if (ApplicationParameterRules.Refusal(type.TypeId, parameters) is { } refusal)
         {
             throw new ApplicationRefusedException(ApplicationRefusedException.Invalid, refusal);
+        }
+    }
+
+    private const string RestorePrefix = "existingClaim.";
+
+    private static void RefuseARestoreWithoutItsVolume(ApplicationType type, IReadOnlyDictionary<string, string?> parameters)
+    {
+        var volumes = type.Deployment.Workloads
+            .SelectMany(workload => workload.Volumes)
+            .Select(volume => volume.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var unknown = parameters
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Value)
+                && pair.Key.StartsWith(RestorePrefix, StringComparison.Ordinal)
+                && !volumes.Contains(pair.Key[RestorePrefix.Length..]))
+            .Select(pair => pair.Key)
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (unknown is not null)
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Invalid,
+                $"'{unknown}' restores a volume that '{type.DisplayName}' does not have. Leave it out, or name one of its volumes.");
         }
     }
 
@@ -226,6 +250,7 @@ public sealed partial class WorkloadApplicationService(
 
         var parameters = request.Parameters ?? NoValues;
         RefuseInvalidParameters(type, parameters);
+        RefuseARestoreWithoutItsVolume(type, parameters);
         var version = await InstallVersionAsync(type, cancellationToken).ConfigureAwait(false);
         var read = await ReadInstallAsync(type, parameters, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(request.RequirementsFingerprint, read.Fingerprint, StringComparison.Ordinal))
@@ -283,6 +308,7 @@ public sealed partial class WorkloadApplicationService(
         }
         catch (Exception)
         {
+            await TearDownUndeployedAsync(id).ConfigureAwait(false);
             await ForgetOwnerAsync(application).ConfigureAwait(false);
             throw;
         }
@@ -314,6 +340,18 @@ public sealed partial class WorkloadApplicationService(
         }
 
         await StoreParametersAsync(type, install.GroupInstanceId, parameters, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task TearDownUndeployedAsync(Guid id)
+    {
+        try
+        {
+            await lifecycle.BeginUninstallAsync(id, WorkloadRetention.RetainAll, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogUndeployedNotTornDown(logger, exception, id);
+        }
     }
 
     private async Task ForgetOwnerAsync(WorkloadApplication application)
@@ -1291,6 +1329,9 @@ public sealed partial class WorkloadApplicationService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of application {ApplicationId} failed, and its record could not be removed; remove the application before deploying it again.")]
     private static partial void LogOwnerNotForgotten(ILogger logger, Exception exception, Guid applicationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of application {ApplicationId} failed, and the teardown of its workloads could not be started; the orphaned-workload sweep removes them.")]
+    private static partial void LogUndeployedNotTornDown(ILogger logger, Exception exception, Guid applicationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Started the update of application {ApplicationId} of type '{TypeId}' from version {FromVersion} to {ToVersion}.")]
     private static partial void LogUpdateStarted(ILogger logger, Guid applicationId, string typeId, string fromVersion, string toVersion);

@@ -15,6 +15,7 @@ import type {
 } from '../../../contracts/generated/applications'
 import type { MatterBridgeStatusResponse } from '../../../contracts/generated/plugins'
 import type {
+  RetainedVolumeSummary,
   WorkloadInstanceDetailResponse,
   WorkloadUpdateIntentDetailResponse,
 } from '../../../contracts/generated/workloads'
@@ -39,9 +40,24 @@ const DEPLOYMENT_JSON = JSON.stringify({
         { name: 'security.runAsUser', displayName: 'Run as user', type: 'integer', required: true, default: 2000 },
         { name: 'deviceName', displayName: 'Device name', type: 'text', default: 'Reeve Bridge' },
       ],
+      volumes: [{ id: 'fabric', mountPath: '/data/matter-bridge', size: '256Mi', criticality: 'critical' }],
     },
   ],
 })
+
+const KEPT_FABRIC: RetainedVolumeSummary = {
+  id: '66666666-6666-6666-6666-666666666666',
+  volumeId: 'fabric',
+  pluginTypeId: 'matter-bridge',
+  workloadId: 'matter-bridge',
+  resourceName: 'kept-fabric',
+  criticality: 'Critical',
+  criticalityDescription: null,
+  size: '256Mi',
+  provider: 'Docker',
+  sourceWorkloadInstanceId: '77777777-7777-7777-7777-777777777777',
+  retainedAtUtc: '2026-12-01T00:00:00Z',
+}
 
 const TYPE: ApplicationType = {
   typeId: 'matter-bridge',
@@ -194,6 +210,7 @@ interface Recorded {
 let recorded: Recorded
 let applications: Application[]
 let types: ApplicationType[]
+let kept: RetainedVolumeSummary[]
 
 function serve(
   deployResponse: () => Response = () => {
@@ -219,6 +236,11 @@ function serve(
       recorded.listReads += 1
       return HttpResponse.json(applications)
     }),
+    http.get('/api/workloads/retained-volumes', ({ request }) =>
+      HttpResponse.json({
+        items: new URL(request.url).searchParams.get('pluginTypeId') === 'matter-bridge' ? kept : [],
+      }),
+    ),
     http.post('/api/applications/types/matter-bridge/preview', async ({ request }) => {
       recorded.previews.push(await request.json())
       return HttpResponse.json(PREVIEW)
@@ -266,6 +288,7 @@ beforeEach(() => {
   }
   applications = []
   types = [TYPE]
+  kept = []
   signIn(['integrations.manage', 'workloads.approve'])
   serve()
 })
@@ -357,6 +380,97 @@ describe('Deploying the Matter bridge', () => {
 
     expect(await screen.findByTestId('matter-bridge-baseline-error')).toHaveTextContent('The preview timed out.')
     expect(screen.queryByRole('button', { name: 'Review deployment' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Restoring the data of a removed Matter bridge', () => {
+  beforeEach(() => {
+    kept = [KEPT_FABRIC]
+  })
+
+  it('reviews and deploys the bridge on the kept volume the operator restores', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByRole('radio', { name: 'Restore previous data' }))
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+    expect(await screen.findByTestId('matter-bridge-restore-review')).toHaveTextContent('kept-fabric')
+    const parameters = {
+      'security.runAsUser': '2000',
+      deviceName: 'Reeve Bridge',
+      'existingClaim.fabric': 'kept-fabric',
+    }
+    expect(recorded.previews.at(-1)).toEqual({ parameters })
+    await user.click(screen.getByTestId('matter-bridge-deploy'))
+
+    await screen.findByTestId('matter-bridge-toggle')
+    expect(recorded.deploys).toEqual([{ parameters, requirementsFingerprint: 'fingerprint-1' }])
+  })
+
+  it('deploys on new storage when the operator starts fresh', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByRole('radio', { name: 'Start fresh' }))
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+    expect(await screen.findByTestId('matter-bridge-restore-review')).toHaveTextContent(/new, empty storage/)
+    await user.click(screen.getByTestId('matter-bridge-deploy'))
+
+    await screen.findByTestId('matter-bridge-toggle')
+    expect(recorded.deploys).toEqual([
+      {
+        parameters: { 'security.runAsUser': '2000', deviceName: 'Reeve Bridge' },
+        requirementsFingerprint: 'fingerprint-1',
+      },
+    ])
+  })
+
+  it('reviews nothing until the operator chose what happens to the kept data', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+    await screen.findByRole('radio', { name: 'Restore previous data' })
+    const previewsBefore = recorded.previews.length
+
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Choose whether to restore it or to start fresh/)
+    expect(screen.queryByTestId('matter-bridge-deploy-review')).not.toBeInTheDocument()
+    expect(recorded.previews).toHaveLength(previewsBefore)
+  })
+
+  it('does not deploy a review the kept data appeared after, until the operator chose', async () => {
+    const user = setupUser()
+    kept = []
+    render(<MatterBridgeOverviewPage />)
+    await user.click(await screen.findByRole('button', { name: 'Review deployment' }))
+    expect(await screen.findByTestId('matter-bridge-deploy')).toBeEnabled()
+
+    kept = [KEPT_FABRIC]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+
+    expect(await screen.findByTestId('matter-bridge-restore-undecided')).toBeInTheDocument()
+    expect(screen.getByTestId('matter-bridge-deploy')).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('radio', { name: 'Restore previous data' })).toBeInTheDocument()
+  })
+
+  it('offers no settings while the kept data cannot be read, and offers them after a retry', async () => {
+    const user = setupUser()
+    server.use(
+      http.get(
+        '/api/workloads/retained-volumes',
+        () => HttpResponse.json({ title: 'Unavailable', status: 503, detail: 'The database is away.' }, { status: 503 }),
+        { once: true },
+      ),
+    )
+    render(<MatterBridgeOverviewPage />)
+
+    const failure = await screen.findByTestId('matter-bridge-retained-error')
+    expect(failure).toHaveTextContent('The database is away.')
+    expect(screen.queryByRole('button', { name: 'Review deployment' })).not.toBeInTheDocument()
+    await user.click(within(failure).getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('radio', { name: 'Restore previous data' })).toBeInTheDocument()
   })
 })
 

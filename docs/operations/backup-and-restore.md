@@ -162,21 +162,23 @@ Restore a backup of the database if there is one. The restored rows carry the wo
 volume names are built from, so each workload finds its own volume again.
 
 Without a backup, a workload deployed from the empty database is a new instance and starts with a new, empty volume. The
-Restore step of the install wizard offers only volumes the database knows. On Kubernetes, adoption makes the old ones
-known. Copy the data with the other providers, for a claim that adoption refuses, and for a Reeve application such as the
-Matter bridge, whose deployment offers no restore.
+install of a plugin and the deployment of a Reeve application, such as the Matter bridge, offer to restore only volumes the
+database knows. On Kubernetes, adoption makes the old ones known. Copy the data with the other providers and for a claim
+that adoption refuses.
 
 #### Adopt, then restore
 
-On Kubernetes, do this before you install the plugin again, because a volume can be restored only at an install. A plugin
-that is already installed has to be uninstalled first.
+On Kubernetes, do this before you install the plugin or deploy the application again, because a volume can be restored only
+then. A plugin that is already installed has to be uninstalled first, and an application that is already deployed has to be
+removed first.
 
 1. Make sure that the old installation is gone. A running one deploys its workload again, on the volume you take over.
 2. Open Integrations → Workloads → **Adopt existing workloads**, choose the workload and check its image and its claims.
    This needs `integrations.manage` and `workloads.approve`, and privileged installs must not be switched off.
 3. Adopt it. Reeve removes the old Deployment, DaemonSet, Jobs, Services and Secrets, keeps the claims and lists them
    under Retained data.
-4. Install the same plugin and choose **Restore previous data** for each volume.
+4. Install the same plugin, or deploy the same application, and choose **Restore previous data** for each volume. For the
+   Matter bridge the choice is on **Admin, Matter Bridge, Overview**.
 
 Adoption is refused, with nothing changed, when a claim is being deleted or when its labels do not say which volume it
 holds, and when the Kubernetes provider did not create it. Reeve sets the label `reeve-iot.dev/volume` on a claim when it applies the workload, so a claim that an earlier

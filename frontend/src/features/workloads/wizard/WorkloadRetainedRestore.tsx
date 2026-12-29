@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import FormControl from '@mui/material/FormControl'
@@ -7,27 +6,28 @@ import Radio from '@mui/material/Radio'
 import RadioGroup from '@mui/material/RadioGroup'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { apiClient } from '../../../lib/api'
-import { workloadQueryKeys } from '../queryKeys'
 import type { RetainedVolumeSummary } from '../../../contracts/generated/workloads'
-import type { WorkloadWizardState } from './wizardTypes'
+import { useRetainedVolumes, type RetainedRestoreChoices } from './retainedRestore'
 
 export interface WorkloadRetainedRestoreProps {
   moduleId: string
-  state: WorkloadWizardState
-  patch: (partial: Partial<WorkloadWizardState>) => void
+  state: { retainedRestore: RetainedRestoreChoices }
+  patch: (partial: { retainedRestore: RetainedRestoreChoices }) => void
   disabled?: boolean
+  owner?: 'plugin' | 'application'
 }
 
 const RESTORE = 'restore'
 const FRESH = 'fresh'
 
-export function WorkloadRetainedRestore({ moduleId, state, patch, disabled = false }: WorkloadRetainedRestoreProps) {
-  const query = useQuery({
-    queryKey: workloadQueryKeys.retainedVolumes(moduleId),
-    queryFn: ({ signal }) => apiClient.workloads.retainedVolumes(moduleId, signal),
-    enabled: moduleId.length > 0,
-  })
+export function WorkloadRetainedRestore({
+  moduleId,
+  state,
+  patch,
+  disabled = false,
+  owner = 'plugin',
+}: WorkloadRetainedRestoreProps) {
+  const query = useRetainedVolumes(moduleId)
 
   const volumes: RetainedVolumeSummary[] = query.data?.items ?? []
 
@@ -36,7 +36,7 @@ export function WorkloadRetainedRestore({ moduleId, state, patch, disabled = fal
       ? 'Checking for retained data…'
       : query.isError
         ? 'Couldn’t check for retained data — you can still start fresh.'
-        : 'No previous data found for this plugin.'
+        : `No previous data found for this ${owner}.`
     return (
       <Box data-testid="retained-restore-empty">
         <Typography variant="caption" color={query.isError ? 'warningText' : 'textSecondary'}>
@@ -77,7 +77,7 @@ export function WorkloadRetainedRestore({ moduleId, state, patch, disabled = fal
           Retained data from a previous install
         </Typography>
         <Typography variant="caption" color="textSecondary">
-          A volume from a previous instance of this plugin is still kept. Choose whether to reattach it.
+          A volume from a previous instance of this {owner} is still kept. Choose whether to reattach it.
         </Typography>
       </Box>
       {volumes.map((volume) => (
