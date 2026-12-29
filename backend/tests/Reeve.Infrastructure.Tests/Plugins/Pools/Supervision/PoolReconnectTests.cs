@@ -63,6 +63,7 @@ public sealed class PoolReconnectTests
     private static IPoolLossAlerts NoLosses()
     {
         var alerts = Substitute.For<IPoolLossAlerts>();
+        alerts.Remembered().Returns(new HashSet<string>());
         alerts.OpenAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()));
         return alerts;
     }

@@ -71,10 +71,7 @@ public static partial class ServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestSessions>>()));
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneHardwareProbeCache>();
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneCredentials, Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCredentials>();
-        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneLocation>();
-        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneSettings>(sp =>
-            sp.GetRequiredService<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneLocation>());
-        services.AddHostedService<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneLocationRefresher>();
+        Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneRegistration.AddMediaPlaneLocation(services);
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneSwitches>();
         services.AddScoped<Reeve.Application.Cameras.IMediaPlaneAdministrationService,
             Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneAdministrationService>();

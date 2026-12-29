@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -44,7 +46,7 @@ public sealed class TlsRejectionClearTests
     private async Task<int> DrainClearsAsync()
     {
         using var cancel = new CancellationTokenSource();
-        var service = new TlsRejectionClearService(_open, _alerts, Substitute.For<IServiceScopeFactory>(), NullLogger<TlsRejectionClearService>.Instance);
+        var service = new TlsRejectionClearService(_open, _alerts, new FakeConfigView<OpenAlertState>(), NullLogger<TlsRejectionClearService>.Instance);
         var loop = service.ClearLoopAsync(cancel.Token);
         await Spin.UntilAsync(() => _open.Clears.Count == 0, TimeSpan.FromSeconds(30));
         await cancel.CancelAsync();
@@ -151,7 +153,7 @@ public sealed class TlsRejectionClearTests
         _open.MarkOpen("s", "kept.example", kept);
 
         _open.Replace([(new OpenTlsRejections.TlsKey("s", "kept.example"), kept),
-            (new OpenTlsRejections.TlsKey("s", "remote.example"), "remote-fp")], OpenTlsRejections.BeginRefresh());
+            (new OpenTlsRejections.TlsKey("s", "remote.example"), "remote-fp")], Stopwatch.GetTimestamp());
 
         _open.Contains("s", "gone.example", FingerprintOf("s", "gone.example", "i")).Should().BeFalse();
         _open.Contains("s", "kept.example", kept).Should().BeTrue();
@@ -161,7 +163,7 @@ public sealed class TlsRejectionClearTests
     [Fact]
     public void A_rejection_marked_after_a_refresh_began_survives_it_because_the_read_may_have_missed_it()
     {
-        var readStartedAt = OpenTlsRejections.BeginRefresh();
+        var readStartedAt = Stopwatch.GetTimestamp();
         _open.MarkOpen("s", "late.example", "late-fp");
 
         _open.Replace([], readStartedAt);

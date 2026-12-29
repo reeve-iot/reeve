@@ -897,7 +897,8 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 [hint bus](#the-hint-bus) says what changed, and a replica that missed one reads every group again as soon as it learns of that ([loss and reconcile](#the-hint-bus)).
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
-Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane and workloads. Each group is
+Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, alerts and deployments.
+Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
@@ -906,7 +907,8 @@ keeps the state it has. A group loads by itself, so two groups can be a moment a
 transaction touched, waits for that at most 5 seconds and sends the names of the groups to the other replicas, which reload
 them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
 within moments. Nothing waits for them, so a client that reaches another replica right after a save can still read the
-earlier state.
+earlier state. The alerts and the deployments groups are the exception: their reload and message run beside the writer,
+which waits for neither.
 
 **What follows a change.** Work that a change leads to (plugin types and instances, the Matter bridge's state,
 the recheck of open admin connections, the redaction of new secrets) runs after the reload, on every replica and outside the
@@ -959,9 +961,17 @@ verdict.
 replica and not from the group. A changed `TimeZoneId` reaches the next device-access check on each
 replica as soon as it reloads the file.
 
+**Alerts and deployments.** These two groups hold what the periodic passes ask for, so that a pass over an idle home
+sends no statement for it. `Alerts` holds the open and the active alerts and the next end of a snooze. `Deployments`
+holds the deployed applications, their workload rows, the installed workload groups, the retained volumes that are not
+reattached or purged, and the plugin pools. A raise that repeats an alert with the same content changes nothing a group
+reads and causes no reload. The look-up of the deployed Matter bridge reads `Deployments` too, and falls back to the tables
+for a workload row the state does not know yet. Screens and the actions of a person read the tables. The session-outage pass
+judges from the state and reads the tables once more before it marks a device offline.
+
 ### Saves are announced after they commit
 
-`ReeveDbContext` and `WorkflowDbContext` share one `ConfigChangeInterceptor`. It recognises the configuration tables a
+`ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ConfigChangeInterceptor`. It recognises the configuration tables a
 save or a statement writes and publishes their groups after the commit, and also after a save that failed or was cancelled, because the database may have committed it
 ([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). A workflow write that
 joins a transaction of the primary context is announced by that transaction's commit. A write service marks nothing.

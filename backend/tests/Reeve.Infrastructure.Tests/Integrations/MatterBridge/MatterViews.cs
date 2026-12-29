@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using System.Collections.Frozen;
 using System.Text.Json;
 using NSubstitute;
@@ -59,16 +60,6 @@ internal sealed class MatterViews
 
     public static DeviceState DeviceStateOf(IEnumerable<Reeve.Contracts.Devices.DeviceSummary> devices) =>
         DeviceState.Load([.. devices.Select(device => new DeviceRow(device.Id, device.FriendlyName, device.DeviceType, device.RetiredAtUtc, []))]);
-}
-
-internal sealed class ComputedConfigView<TState>(Func<TState?> read) : IConfigView<TState>
-    where TState : class
-{
-    public event Action? Changed;
-
-    public TState? TryGet() => read();
-
-    public void RaiseChanged() => Changed?.Invoke();
 }
 
 internal sealed class DerivedMatterViews

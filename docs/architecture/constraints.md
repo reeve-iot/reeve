@@ -989,10 +989,10 @@ Every process resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:Repli
 
 ### Configuration writes are announced from the statements themselves
 
-A write service saves and does nothing else. `ConfigChangeInterceptor` watches the saves and the statements of `ReeveDbContext` and `WorkflowDbContext`, collects the groups a transaction wrote and publishes them once it has committed. A rollback publishes nothing. `ConfigTables` names every table a group reads, with the columns that count.
+A write service saves and does nothing else. `ConfigChangeInterceptor` watches the saves and the statements of `ReeveDbContext`, `WorkflowDbContext` and `WorkloadsDbContext`, collects the groups a transaction wrote and publishes them once it has committed. A rollback publishes nothing. `ConfigTables` names every table a group reads, with the columns that count.
 
 - A table or column that a group starts to read is added to `ConfigTables` in the same change.
-- A write to a table named there goes through one of the two contexts: a tracked save, `ExecuteUpdate`, `ExecuteDelete` or raw SQL run through EF. A command on a connection of its own is not seen.
+- A write to a table named there goes through one of the three contexts: a tracked save, `ExecuteUpdate`, `ExecuteDelete` or raw SQL run through EF. A command on a connection of its own is not seen.
 - A raw `INSERT` names its columns, because only the named ones count. An update of runtime columns only (health, timestamps, state values) announces nothing.
 - The expressions of `ConfigTables` live as long as the process, so they are built without `RegexOptions.NonBacktracking`, whose matching tables keep about 1 MB for each expression. They stay plain alternations between word boundaries, for which backtracking is linear in the length of the statement.
 
@@ -1000,7 +1000,7 @@ Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveA
 
 ### Configuration is read from the state in memory
 
-Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, and never queries the tables for it on a request path ([configuration writes](cluster.md#configuration-writes)). A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table.
+Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, and never queries the tables for it on a request path ([configuration writes](cluster.md#configuration-writes)). A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table. The `Alerts` and `Deployments` groups serve periodic passes and the look-up of the deployed Matter bridge, which read them in place of the tables; a pass that has no state does nothing.
 
 - `Current` answers the state and throws `ConfigurationNotLoadedException`, answered as 503, while the replica has none. `TryGet` answers null instead. Background code uses `TryGet` and does nothing on null.
 - A state is immutable and replaced as a whole. Two reads of a view can answer different states, so an action that needs one consistent state reads it once and passes the object on. States of different groups are not in step with each other.
@@ -1010,7 +1010,7 @@ Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConf
 
 ### A configuration write waits only for the replica that took it
 
-A request that writes configuration is answered once its own replica has reloaded the groups it changed, or after 5 seconds. It does not wait for other replicas, nor for the work that follows the change (an instance start). No code may assume that every replica has the change when the answer is sent: a replica that misses the message keeps the earlier state until the sender reaches it again or leaves the cluster ([limits](cluster.md#configuration-writes)). What must hold across replicas at once is decided in the database, in the transaction that depends on it. A write a pooled plugin makes through a host call is a save like any other.
+A request that writes configuration is answered once its own replica has reloaded the groups it changed, or after 5 seconds. It does not wait for other replicas, nor for the work that follows the change (an instance start). No writer waits for the `Alerts` and `Deployments` groups, not even on its own replica: a write of an alert or a workload row returns once it has committed. No code may assume that every replica has the change when the answer is sent: a replica that misses the message keeps the earlier state until the sender reaches it again or leaves the cluster ([limits](cluster.md#configuration-writes)). What must hold across replicas at once is decided in the database, in the transaction that depends on it. A write a pooled plugin makes through a host call is a save like any other.
 
 ### The plugin registry follows the installation records
 

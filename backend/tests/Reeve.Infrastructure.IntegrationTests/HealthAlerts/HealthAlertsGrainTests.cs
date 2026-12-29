@@ -8,6 +8,7 @@ using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.HealthAlerts;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.HealthAlerts;
 
@@ -29,7 +30,7 @@ public sealed class HealthAlertsGrainTests : IHealthAlertCheck
         {
             services.AddSingleton(new ReplicaStatusAlertReconciler(
                 Substitute.For<IFleetReports>(), Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-                Substitute.For<IOpenAlertReader>(), Substitute.For<IPoolAlertFacts>(), Substitute.For<ISystemClock>(),
+                new FakeConfigView<OpenAlertState>(), Substitute.For<IPoolAlertFacts>(), Substitute.For<ISystemClock>(),
                 NullLogger<ReplicaStatusAlertReconciler>.Instance));
             services.AddBackendSiloService<ReplicaStatusAlertReconciler>();
             services.AddSingleton<HealthAlertPass>();

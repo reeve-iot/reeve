@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Alerts;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Supervision;
@@ -10,10 +11,12 @@ public sealed class OpenPoolLossAlertsTests
 {
     private readonly IOpenAlertReader reader = Substitute.For<IOpenAlertReader>();
 
+    private readonly FakeConfigView<OpenAlertState> remembered = new();
+
     private async Task<IReadOnlySet<string>> OpenAsync(params OpenAlertRef[] open)
     {
         reader.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(open);
-        return await new OpenPoolLossAlerts(reader).OpenAsync(CancellationToken.None);
+        return await new OpenPoolLossAlerts(reader, remembered).OpenAsync(CancellationToken.None);
     }
 
     private static OpenAlertRef Alert(string pool, string? metadata) =>
@@ -37,6 +40,17 @@ public sealed class OpenPoolLossAlertsTests
         var lost = await OpenAsync(Alert("garage", metadata));
 
         lost.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void The_remembered_alerts_name_the_lost_pools_and_nothing_while_they_are_not_loaded()
+    {
+        var alerts = new OpenPoolLossAlerts(reader, remembered);
+        alerts.Remembered().Should().BeNull();
+
+        remembered.Publish(AlertStates.Open([Alert("garage", "{\"lostEverywhere\":true}")]));
+
+        alerts.Remembered().Should().Equal("garage");
     }
 
     [Fact]

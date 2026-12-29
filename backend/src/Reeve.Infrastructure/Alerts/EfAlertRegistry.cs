@@ -9,8 +9,6 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Alerts;
 
-public sealed record AlertMaintenanceResult(int SnoozesExpired, int AlertsPurged);
-
 public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier changeNotifier) : IAlertRegistry
 {
     private const int MaintenanceBatch = 500;
@@ -136,7 +134,7 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
             return true;
         }, cancellationToken);
 
-    public async Task<AlertMaintenanceResult> RunMaintenanceAsync(TimeSpan retention, DateTimeOffset now, CancellationToken cancellationToken = default)
+    public async Task<int> ExpireSnoozesAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         db.ChangeTracker.Clear();
         var expired = await db.AlertSuppressions.AsNoTracking()
@@ -148,16 +146,31 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
             if (await LockedAsync(fingerprint, () => ExpireSnoozeAsync(fingerprint, now, cancellationToken), cancellationToken)) snoozes++;
         }
 
-        var cutoff = now - retention;
-        var candidates = await db.AlertRows.AsNoTracking().Where(x => !x.Active && x.LastSeenAtUtc < cutoff)
-            .OrderBy(x => x.LastSeenAtUtc).Select(x => new { x.Id, x.Fingerprint }).Take(MaintenanceBatch).ToListAsync(cancellationToken);
-        var purged = 0;
-        foreach (var candidate in candidates)
-        {
-            if (await LockedAsync(candidate.Fingerprint, () => PurgeAsync(candidate.Id, now, retention, cancellationToken), cancellationToken)) purged++;
-        }
+        return snoozes;
+    }
 
-        return new AlertMaintenanceResult(snoozes, purged);
+    public async Task<int> PurgeAsync(TimeSpan retention, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        db.ChangeTracker.Clear();
+        var cutoff = now - retention;
+        var purged = 0;
+        int found, removed;
+        do
+        {
+            var candidates = await db.AlertRows.AsNoTracking().Where(x => !x.Active && x.LastSeenAtUtc < cutoff)
+                .OrderBy(x => x.LastSeenAtUtc).Select(x => new { x.Id, x.Fingerprint }).Take(MaintenanceBatch).ToListAsync(cancellationToken);
+            found = candidates.Count;
+            removed = 0;
+            foreach (var candidate in candidates)
+            {
+                if (await LockedAsync(candidate.Fingerprint, () => PurgeRowAsync(candidate.Id, now, retention, cancellationToken), cancellationToken)) removed++;
+            }
+
+            purged += removed;
+        }
+        while (found == MaintenanceBatch && removed > 0);
+
+        return purged;
     }
 
     private async Task<bool> ExpireSnoozeAsync(string fingerprint, DateTimeOffset now, CancellationToken cancellationToken)
@@ -178,7 +191,7 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
         return true;
     }
 
-    private async Task<bool> PurgeAsync(Guid id, DateTimeOffset now, TimeSpan retention, CancellationToken cancellationToken)
+    private async Task<bool> PurgeRowAsync(Guid id, DateTimeOffset now, TimeSpan retention, CancellationToken cancellationToken)
     {
         var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (row is null || !AlertRules.ShouldPurge(row.Active, row.LastSeenAtUtc, now, retention)) return false;

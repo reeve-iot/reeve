@@ -5,6 +5,8 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Workloads;
+using Reeve.Tests.Shared;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Tests.Plugins.Repairs;
@@ -280,10 +282,18 @@ public sealed class WorkloadOutageAlertTests : IAsyncDisposable
         var scanner = new WorkloadRepairsScanner(services.GetRequiredService<IServiceScopeFactory>(), sinks,
             Substitute.For<IWorkloadProviderRegistry>(), libraryClock, Options.Create(new WorkloadRepairsOptions()),
             NullLogger<WorkloadRepairsScanner>.Instance);
-        var outages = new FailedWorkloadAlerts(services.GetRequiredService<IWorkloadInstanceRepository>(), store, store, store, sinks, hostClock,
-            NullLogger<FailedWorkloadAlerts>.Instance);
+        var deployments = new ComputedConfigView<DeploymentState>(() => DeploymentStates.Of(workloads: Read(async () =>
+        {
+            await using var scope = services.CreateAsyncScope();
+            var rows = await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>().ListAllAsync();
+            return rows.Select(row => row.Deployed()).ToList();
+        })));
+        var openAlerts = new ComputedConfigView<OpenAlertState>(() => AlertStates.Open(Read(() => store.ListOpenAsync(["workload.diagnostic"]))));
+        var outages = new FailedWorkloadAlerts(deployments, openAlerts, store, store, sinks, hostClock, NullLogger<FailedWorkloadAlerts>.Instance);
         return new Host(scanner, outages);
     }
+
+    private static T Read<T>(Func<Task<T>> read) => Task.Run(read).GetAwaiter().GetResult();
 
     private async Task RunAsync(TimeSpan duration, int restartsPerPass = 0, bool flapping = false)
     {

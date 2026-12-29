@@ -1,23 +1,13 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
+using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Devices;
-using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Outage;
-
-public interface IPluginInstanceRoster
-{
-    Task<IReadOnlyList<Guid>> ListEnabledAsync(CancellationToken cancellationToken);
-}
-
-public sealed class EfPluginInstanceRoster(ReeveDbContext db) : IPluginInstanceRoster
-{
-    public async Task<IReadOnlyList<Guid>> ListEnabledAsync(CancellationToken cancellationToken) =>
-        await db.PluginInstances.AsNoTracking().Where(i => i.IsEnabled).Select(i => i.Id).ToListAsync(cancellationToken);
-}
 
 public interface ISessionOutagePass
 {
@@ -28,6 +18,8 @@ public interface ISessionOutagePass
 
 public sealed class SessionOutagePass(
     IServiceScopeFactory scopes,
+    IConfigView<PluginConfig> plugins,
+    IConfigView<DeploymentState> deployments,
     IWorkloadClock clock,
     ISystemClock systemClock,
     ILogger<SessionOutagePass> logger) : ISessionOutagePass
@@ -40,27 +32,21 @@ public sealed class SessionOutagePass(
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        IReadOnlyList<Guid> enabled;
-        try
-        {
-            await using var rosterScope = scopes.CreateAsyncScope();
-            enabled = await rosterScope.ServiceProvider.GetRequiredService<IPluginInstanceRoster>()
-                .ListEnabledAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch
+        if (plugins.TryGet() is not { } config || deployments.TryGet() is not { } deployment)
         {
             _streaks.Retain([]);
-            throw;
+            return;
         }
 
+        List<Guid> enabled = [.. config.Instances.Rows.Where(row => row.Value.IsEnabled).Select(row => row.Key)];
         _streaks.Retain(enabled);
         foreach (var instanceId in enabled)
         {
-            await JudgeAsync(instanceId, cancellationToken).ConfigureAwait(false);
+            await JudgeAsync(deployment, instanceId, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task JudgeAsync(Guid instanceId, CancellationToken cancellationToken)
+    private async Task JudgeAsync(DeploymentState deployment, Guid instanceId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var presence = scope.ServiceProvider.GetRequiredService<IAdapterSessionPresence>();
@@ -70,7 +56,11 @@ public sealed class SessionOutagePass(
         AdapterSessionReading reading;
         try
         {
-            reading = await presence.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false);
+            reading = await presence.ReadRememberedAsync(deployment, instanceId, cancellationToken).ConfigureAwait(false);
+            if (_streaks.Observe(instanceId, reading, now).Record)
+            {
+                reading = await presence.ReadAsync(instanceId, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (!IsOurCancellation(ex, cancellationToken))
         {

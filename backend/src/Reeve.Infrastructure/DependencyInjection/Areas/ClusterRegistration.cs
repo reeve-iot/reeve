@@ -13,6 +13,7 @@ public static partial class ServiceCollectionExtensions
     {
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolAlertFacts>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolAlertFactsReader(
             sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
+            sp.GetRequiredService<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Clients.IPoolMembership>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Supervision.PooledProxies>(), sp.GetRequiredService<TimeProvider>()));
     }
