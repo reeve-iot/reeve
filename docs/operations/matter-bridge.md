@@ -104,9 +104,17 @@ a new, empty volume and every controller has to be paired again; the old volume 
 while the bridge is not deployed. After **Start fresh**, remove the bridge and deploy it again to restore the old
 volume.
 
-The volume is offered once the removed bridge's workload is torn down. When the restore fails, for example because the
-volume was purged meanwhile or belongs to another workload provider, the bridge is not deployed and no empty volume is
-created. The API takes the choice as the parameter `existingClaim.fabric`, with the `resourceName` that
+With several kept volumes, each shows its name and since when it is kept, which is when its bridge was removed or
+adopted. Pick the one from the bridge your controllers were paired with.
+
+The volume is offered once the removed bridge's workload is torn down. A failed restore never creates an empty volume:
+
+- When Reeve cannot take the volume, for example because it was purged meanwhile or belongs to another workload provider,
+  the bridge is not deployed.
+- When the volume was deleted outside Reeve, the bridge is deployed and its workload fails with a message that names the
+  volume. Remove the bridge and deploy it with **Start fresh**.
+
+The API takes the choice as the parameter `existingClaim.fabric`, with the `resourceName` that
 `GET api/workloads/retained-volumes?pluginTypeId=matter-bridge` lists, in both the preview and the deploy.
 
 ### Updating the bridge

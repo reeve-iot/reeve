@@ -1330,7 +1330,7 @@ public sealed partial class WorkloadApplicationService(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of application {ApplicationId} failed, and its record could not be removed; remove the application before deploying it again.")]
     private static partial void LogOwnerNotForgotten(ILogger logger, Exception exception, Guid applicationId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of application {ApplicationId} failed, and the teardown of its workloads could not be started; the orphaned-workload sweep removes them.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The deployment of application {ApplicationId} failed, and the teardown of its workloads could not be started. They can hold a retained volume until the background step 'workload-orphans' removes them. If the step is switched off, set Workloads:OrphanSweep:Enabled to true; if it refuses, its warning says why.")]
     private static partial void LogUndeployedNotTornDown(ILogger logger, Exception exception, Guid applicationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Started the update of application {ApplicationId} of type '{TypeId}' from version {FromVersion} to {ToVersion}.")]

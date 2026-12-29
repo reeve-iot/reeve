@@ -7,7 +7,7 @@ import RadioGroup from '@mui/material/RadioGroup'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import type { RetainedVolumeSummary } from '../../../contracts/generated/workloads'
-import { useRetainedVolumes, type RetainedRestoreChoices } from './retainedRestore'
+import { keptSince, useRetainedVolumes, type RetainedRestoreChoices } from './retainedRestore'
 
 export interface WorkloadRetainedRestoreProps {
   moduleId: string
@@ -31,15 +31,15 @@ export function WorkloadRetainedRestore({
 
   const volumes: RetainedVolumeSummary[] = query.data?.items ?? []
 
-  if (query.isPending || query.isLoadingError || volumes.length === 0) {
+  if (query.isPending || volumes.length === 0) {
     const message = query.isPending
       ? 'Checking for retained data…'
-      : query.isLoadingError
+      : query.isError
         ? 'Couldn’t check for retained data — you can still start fresh.'
         : `No previous data found for this ${owner}.`
     return (
       <Box data-testid="retained-restore-empty">
-        <Typography variant="caption" color={query.isLoadingError ? 'warningText' : 'textSecondary'}>
+        <Typography variant="caption" color={query.isError ? 'warningText' : 'textSecondary'}>
           {message}
         </Typography>
       </Box>
@@ -94,7 +94,11 @@ export function WorkloadRetainedRestore({
             <Chip size="small" variant="outlined" label={volume.volumeId} />
             <Chip size="small" label={volume.criticality} />
             {volume.size ? <Chip size="small" variant="outlined" label={volume.size} /> : null}
+            <Chip size="small" variant="outlined" label={volume.provider} />
           </Stack>
+          <Typography variant="body2" sx={{ mb: 1, overflowWrap: 'anywhere' }}>
+            <code>{volume.resourceName}</code>, {keptSince(volume)}
+          </Typography>
 
           {volume.criticalityDescription ? (
             <Typography
@@ -112,7 +116,7 @@ export function WorkloadRetainedRestore({
 
           <FormControl disabled={disabled}>
             <RadioGroup
-              aria-label={`retained data for ${volume.workloadId} / ${volume.volumeId}`}
+              aria-label={`retained data for ${volume.workloadId} / ${volume.volumeId}, ${volume.resourceName}, ${keptSince(volume)}`}
               value={currentValue(volume)}
               onChange={(event) => handleChoice(volume, event.target.value)}
             >

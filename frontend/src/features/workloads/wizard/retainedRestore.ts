@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../../lib/api'
+import { formatTimestamp } from '../../../lib/formatDate'
 import type { RetainedVolumeSummary } from '../../../contracts/generated/workloads'
 import { workloadQueryKeys } from '../queryKeys'
 
@@ -10,6 +11,20 @@ export function useRetainedVolumes(moduleId: string, enabled = true) {
     queryKey: workloadQueryKeys.retainedVolumes(moduleId),
     queryFn: ({ signal }) => apiClient.workloads.retainedVolumes(moduleId, signal),
     enabled: enabled && moduleId.length > 0,
+  })
+}
+
+export function keptSince(volume: RetainedVolumeSummary): string {
+  return `kept since ${formatTimestamp(volume.retainedAtUtc, { variant: 'precise' })}`
+}
+
+export function restoredVolumes(
+  volumes: readonly RetainedVolumeSummary[],
+  choices: RetainedRestoreChoices,
+): RetainedVolumeSummary[] {
+  return volumes.filter((volume) => {
+    const choice = choices[volume.id]
+    return choice !== undefined && choice !== 'fresh'
   })
 }
 
@@ -33,11 +48,6 @@ export function undecidedVolumes(
   volumes: readonly RetainedVolumeSummary[],
   choices: RetainedRestoreChoices,
 ): RetainedVolumeSummary[] {
-  const restored = new Set(
-    volumes.flatMap((volume) => {
-      const choice = choices[volume.id]
-      return choice && choice !== 'fresh' ? [volume.volumeId] : []
-    }),
-  )
+  const restored = new Set(restoredVolumes(volumes, choices).map((volume) => volume.volumeId))
   return volumes.filter((volume) => choices[volume.id] === undefined && !restored.has(volume.volumeId))
 }
