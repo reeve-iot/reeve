@@ -633,7 +633,7 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   The grain announces a change in the same stretch as it takes it, so the changes of a helper keep their order. A
   listener of the state feed therefore never waits for a helper grain. A grain on a replica that is stopping hands the
   change of a `Set` or `Increment` back, and the caller's replica announces it, because the stopping one no longer
-  listens.
+  listens. Two changes handed back at nearly the same moment may be announced in either order.
 - **The writer.** `HelperValueWriter`, one per replica, stores changed values together within 250 ms, as
   [the writer of device states](#states-are-stored-later) does. A row is written only while the helper has the type and
   result type it was held under and the stored version is lower. A refused row, and a row of a removed helper, is told
