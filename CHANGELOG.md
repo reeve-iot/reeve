@@ -43,7 +43,8 @@ Changed:
 - **An idle Reeve sends the database about half as many statements.** A database connection is no longer cleared each time
   it is used again. The containers of plugins and applications are checked in full every 5 minutes instead of every
   minute, next to the events of Docker and Kubernetes, which still act at once: a container that stops while its event is
-  lost is noticed up to 5 minutes later, and a deploy that hangs is reported after 10 to 15 minutes.
+  lost is noticed up to 5 minutes later, and a deploy that hangs is reported after 10 to 15 minutes. A deploy or removal
+  that failed, for example because the image registry did not answer, is tried again after up to 5 minutes.
   `Workloads:Reconciler:StatusResyncSeconds` sets the interval.
 
 Fixed:

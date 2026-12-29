@@ -283,7 +283,7 @@ The workload libraries read these keys. Each is a number of seconds, and the env
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Workloads:Reconciler:StatusResyncSeconds` | `300` | Interval of the full status and drift pass that runs next to the watch events. A change of a container whose event is lost is noticed after at most this long. 1 to 3600. |
+| `Workloads:Reconciler:StatusResyncSeconds` | `300` | Interval of the full status and drift pass that runs next to the watch events. A change of a container whose event is lost is noticed after at most this long. A deploy or removal that failed, for example because the registry did not answer, is tried again by the same pass. 1 to 3600. |
 | `Workloads:Reconciler:DeployStalledAfterSeconds` | `600` | A workload that is still not ready this long after its deploy started is reported `Degraded` with the engine's reason. The full pass checks it, so the report can come up to `StatusResyncSeconds` later. |
 | `Workloads:UpdateWalk:IdleFallbackSeconds` | `600` | How often the engine looks for an open update when nothing told it of one. Starting an update wakes it at once. 1 to 3600. |
 | `Workloads:Repairs:StuckWarningAfterSeconds` | `900` | A workload left `Degraded`, `Failed` or `Unknown` this long raises the `workload.<id>.stuck` repair, as a Warning, and as an Error for `Failed`. |

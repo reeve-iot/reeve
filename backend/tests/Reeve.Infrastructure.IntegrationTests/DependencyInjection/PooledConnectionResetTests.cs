@@ -50,6 +50,31 @@ public sealed class PooledConnectionResetTests
         mark.Should().Be("left", "nothing ran between the two callers");
     }
 
+    [Fact]
+    public async Task A_transaction_left_open_is_rolled_back_before_the_connection_is_used_again()
+    {
+        var databaseName = $"pool_reset_{Guid.NewGuid():N}";
+        await using (await TestDbContextFactory.CreateAsync(databaseName))
+        {
+        }
+
+        await using var provider = BuildProvider(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName), Store.Primary);
+        await using var pool = NpgsqlDataSource.Create(ConnectionStringOf(provider, Store.Primary));
+        int first;
+        await using (var left = await pool.OpenConnectionAsync())
+        {
+            await using var open = new NpgsqlCommand("BEGIN; CREATE TABLE left_open (id int); SELECT pg_backend_pid()", left);
+            first = (int)(await open.ExecuteScalarAsync())!;
+        }
+
+        await using var command = pool.CreateCommand("SELECT pg_backend_pid(), to_regclass('left_open') IS NULL");
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+
+        reader.GetInt32(0).Should().Be(first, "the pool hands the same session out again");
+        reader.GetBoolean(1).Should().BeTrue("the table was created in the transaction nobody committed");
+    }
+
     private static async Task<int> MarkAsync(NpgsqlDataSource pool)
     {
         await using var command = pool.CreateCommand("SELECT pg_backend_pid(), set_config('reeve.mark', 'left', false)");
