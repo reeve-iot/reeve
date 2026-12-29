@@ -104,7 +104,7 @@ public sealed partial class HelperService : IHelperService
 
             EnsureExpressionParses(input.ExpressionBody);
             deps = _dependencyWalker.DependenciesFromSource(input.ExpressionBody);
-            await EnsureResultTermAsync(scope, dbContext, input.ExpressionBody, declaredResult!, deps, cancellationToken)
+            await EnsureResultTermAsync(scope, input.ExpressionBody, declaredResult!, deps, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -283,7 +283,7 @@ public sealed partial class HelperService : IHelperService
                 "The helper has no result type, so its expression cannot be checked; declare one with the new expression.");
         try
         {
-            await EnsureResultTermAsync(scope, dbContext, body, declared, newDeps, cancellationToken)
+            await EnsureResultTermAsync(scope, body, declared, newDeps, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (HelperInvalidValueDomainException ex) when (retyping)
@@ -401,7 +401,7 @@ public sealed partial class HelperService : IHelperService
             try
             {
                 await EnsureResultTermAsync(
-                    scope, dbContext, reader.ExpressionBody, declared,
+                    scope, reader.ExpressionBody, declared,
                     _dependencyWalker.DependenciesFromSource(reader.ExpressionBody), cancellationToken).ConfigureAwait(false);
             }
             catch (HelperInvalidValueDomainException ex)
@@ -722,7 +722,6 @@ public sealed partial class HelperService : IHelperService
 
     private async Task EnsureResultTermAsync(
         IServiceScope scope,
-        ReeveDbContext dbContext,
         string expressionBody,
         PortTerm declared,
         IReadOnlySet<string> dependencies,

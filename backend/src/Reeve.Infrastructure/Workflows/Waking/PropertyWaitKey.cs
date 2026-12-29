@@ -13,7 +13,7 @@ internal static class PropertyWaitKey
 
     public static bool TryParse(string key, out Guid deviceId, [NotNullWhen(true)] out string? property)
     {
-        deviceId = default;
+        deviceId = Guid.Empty;
         property = null;
         if (key.IndexOf(Separator) != DeviceIdLength
             || key.Length == DeviceIdLength + 1

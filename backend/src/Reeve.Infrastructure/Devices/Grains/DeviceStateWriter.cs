@@ -1,16 +1,14 @@
-using System.Runtime.ExceptionServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 using NpgsqlTypes;
-using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Persistence.WriteBehind;
 
 namespace Reeve.Infrastructure.Devices.Grains;
 
-internal sealed partial class DeviceStateWriter : IAfterSiloStop, IDisposable
+internal sealed partial class DeviceStateWriter(IServiceScopeFactory scopes, TimeProvider time, ILogger<DeviceStateWriter> logger)
+    : WriteBehindQueue<(Guid SourceId, Guid LogicalDeviceId), DeviceStateRow>(time)
 {
     private const string WriteSql = """
         WITH reported AS (
@@ -42,390 +40,48 @@ internal sealed partial class DeviceStateWriter : IAfterSiloStop, IDisposable
         LEFT JOIN written ON written.device_source_id = owned.device_source_id
         """;
 
-    private static readonly TimeSpan ChangeWindow = TimeSpan.FromMilliseconds(250);
-    private static readonly TimeSpan TimeOnlyInterval = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan ShortestArm = TimeSpan.FromMilliseconds(1);
+    public UnwrittenDeviceStates Unwritten() => new(UnwrittenRows());
 
-    private readonly IServiceScopeFactory scopes;
-    private readonly TimeProvider time;
-    private readonly ILogger<DeviceStateWriter> logger;
-    private readonly long origin;
-    private readonly Lock gate = new();
-    private readonly Dictionary<(Guid SourceId, Guid LogicalDeviceId), Entry> entries = [];
-    private readonly ITimer timer;
-    private TaskCompletionSource? running;
-    private TimeSpan? armedFor;
-    private bool failing;
-    private bool disposed;
+    protected override (Guid SourceId, Guid LogicalDeviceId) KeyOf(DeviceStateRow row) => (row.SourceId, row.LogicalDeviceId);
 
-    public DeviceStateWriter(IServiceScopeFactory scopes, TimeProvider time, ILogger<DeviceStateWriter> logger)
-    {
-        this.scopes = scopes;
-        this.time = time;
-        this.logger = logger;
-        origin = time.GetTimestamp();
-        timer = time.CreateTimer(_ => OnDue(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-    }
+    protected override long VersionOf(DeviceStateRow row) => row.StateVersion;
 
-    private TimeSpan Now => time.GetElapsedTime(origin);
-
-    public Task Writing
-    {
-        get
-        {
-            lock (gate)
-            {
-                return running?.Task ?? Task.CompletedTask;
-            }
-        }
-    }
-
-    public void Offer(DeviceStateRow row, bool changed)
-    {
-        lock (gate)
-        {
-            if (!entries.TryGetValue(KeyOf(row), out var entry))
-            {
-                entries.Add(KeyOf(row), entry = new Entry());
-            }
-
-            var newest = Math.Max(entry.Held?.StateVersion ?? long.MinValue, entry.InFlight?.StateVersion ?? long.MinValue);
-            if (row.StateVersion <= newest)
-            {
-                LogNotNewer(logger, row.SourceId, row.LogicalDeviceId, row.StateVersion);
-                return;
-            }
-
-            var now = Now;
-            entry.Held = row;
-            if (!changed)
-            {
-                entry.DueAt ??= entry.SettledAt + TimeOnlyInterval is { } later && later > now ? later : now + ChangeWindow;
-            }
-            else if (!entry.Changed)
-            {
-                var soon = now + ChangeWindow;
-                entry.DueAt = entry.DueAt is { } due && due < soon ? due : soon;
-                entry.Changed = true;
-            }
-
-            if (running is null && entry.DueAt is { } next && (armedFor is not { } armed || next < armed))
-            {
-                Arm(next, now);
-            }
-        }
-    }
-
-    public UnwrittenDeviceStates Unwritten()
-    {
-        lock (gate)
-        {
-            return new UnwrittenDeviceStates(entries.Values.Select(entry => entry.Held ?? entry.InFlight).OfType<DeviceStateRow>());
-        }
-    }
-
-    public async Task FlushAsync(CancellationToken cancellationToken)
-    {
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Task? busy = null;
-            Taken[] batch = [];
-            lock (gate)
-            {
-                if (running is not null)
-                {
-                    busy = running.Task;
-                }
-                else
-                {
-                    batch = Take(Now, everything: true);
-                    if (batch.Length == 0)
-                    {
-                        return;
-                    }
-
-                    running = NewPass();
-                }
-            }
-
-            if (busy is not null)
-            {
-                await busy.WaitAsync(cancellationToken).ConfigureAwait(false);
-                continue;
-            }
-
-            if (await PassAsync(batch, cancellationToken).ConfigureAwait(false) is { } failure)
-            {
-                ExceptionDispatchInfo.Throw(failure);
-            }
-
-            return;
-        }
-    }
-
-    public async Task AfterSiloStopAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await FlushAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            int unwritten;
-            lock (gate)
-            {
-                unwritten = entries.Values.Count(entry => entry.Held is not null || entry.InFlight is not null);
-            }
-
-            if (unwritten > 0)
-            {
-                LogNotStoredAtStop(logger, exception, unwritten);
-            }
-        }
-    }
-
-    public void Dispose()
-    {
-        lock (gate)
-        {
-            disposed = true;
-            timer.Dispose();
-        }
-    }
-
-    private static (Guid SourceId, Guid LogicalDeviceId) KeyOf(DeviceStateRow row) => (row.SourceId, row.LogicalDeviceId);
-
-    private static TaskCompletionSource NewPass() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    private void OnDue()
-    {
-        Taken[] batch;
-        lock (gate)
-        {
-            if (disposed)
-            {
-                return;
-            }
-
-            armedFor = null;
-            if (running is not null)
-            {
-                return;
-            }
-
-            var now = Now;
-            if (!entries.Values.Any(entry => entry.Held is not null && entry.DueAt <= now))
-            {
-                ArmEarliest(now);
-                return;
-            }
-
-            batch = Take(now, everything: false);
-            running = NewPass();
-        }
-
-        _ = PassAsync(batch, CancellationToken.None);
-    }
-
-    private Taken[] Take(TimeSpan now, bool everything)
-    {
-        var batch = new List<Taken>();
-        List<(Guid, Guid)>? idle = null;
-        foreach (var (key, entry) in entries)
-        {
-            if (entry.Held is { } held)
-            {
-                if (everything || entry.Changed || entry.DueAt <= now)
-                {
-                    batch.Add(new Taken(entry, held, entry.Changed));
-                    entry.InFlight = held;
-                    entry.Held = null;
-                    entry.Changed = false;
-                    entry.DueAt = null;
-                }
-            }
-            else if (entry.InFlight is null && now - entry.SettledAt > TimeOnlyInterval)
-            {
-                (idle ??= []).Add(key);
-            }
-        }
-
-        idle?.ForEach(key => entries.Remove(key));
-        return [.. batch];
-    }
-
-    private async Task<Exception?> PassAsync(Taken[] batch, CancellationToken cancellationToken)
-    {
-        var round = new Round();
-        try
-        {
-            await StoreAsync(batch, round, cancellationToken).ConfigureAwait(false);
-            round.Settled = batch.Length;
-        }
-        catch (Exception exception) when (DeviceIngestQueue.RejectsData(exception))
-        {
-            await StoreOneByOneAsync(batch, round, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            round.Failure = exception;
-        }
-
-        TaskCompletionSource pass;
-        lock (gate)
-        {
-            var now = Now;
-            Confirm(batch[..round.Settled], round, now);
-            Keep(batch[round.Settled..], now);
-            Report(round.Failure, cancellationToken);
-            pass = running!;
-            running = null;
-            if (!disposed)
-            {
-                ArmEarliest(now);
-            }
-        }
-
-        pass.SetResult();
-        return round.Failure;
-    }
-
-    private async Task StoreOneByOneAsync(Taken[] batch, Round round, CancellationToken cancellationToken)
-    {
-        foreach (var taken in batch)
-        {
-            try
-            {
-                await StoreAsync([taken], round, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (DeviceIngestQueue.RejectsData(exception))
-            {
-                round.Rejected.Add(KeyOf(taken.Row), exception);
-            }
-            catch (Exception exception)
-            {
-                round.Failure = exception;
-                return;
-            }
-
-            round.Settled++;
-        }
-    }
-
-    private async Task StoreAsync(Taken[] batch, Round round, CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyDictionary<(Guid SourceId, Guid LogicalDeviceId), WriteBehindResult>> StoreAsync(
+        IReadOnlyList<DeviceStateRow> rows, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         object[] parameters =
         [
-            Column("source", NpgsqlDbType.Uuid, batch.Select(taken => taken.Row.SourceId).ToArray()),
-            Column("device", NpgsqlDbType.Uuid, batch.Select(taken => taken.Row.LogicalDeviceId).ToArray()),
-            Column("raw", NpgsqlDbType.Jsonb, batch.Select(taken => taken.Row.RawPayloadJson).ToArray()),
-            Column("typed", NpgsqlDbType.Jsonb, batch.Select(taken => taken.Row.TypedStateJson).ToArray()),
-            Column("captured", NpgsqlDbType.TimestampTz, batch.Select(taken => taken.Row.CapturedAtUtc.ToUniversalTime()).ToArray()),
-            Column("observed", NpgsqlDbType.TimestampTz, batch.Select(taken => taken.Row.ObservedAtUtc?.ToUniversalTime()).ToArray()),
-            Column("version", NpgsqlDbType.Bigint, batch.Select(taken => taken.Row.StateVersion).ToArray()),
+            ArrayParameter("source", NpgsqlDbType.Uuid, rows.Select(row => row.SourceId).ToArray()),
+            ArrayParameter("device", NpgsqlDbType.Uuid, rows.Select(row => row.LogicalDeviceId).ToArray()),
+            ArrayParameter("raw", NpgsqlDbType.Jsonb, rows.Select(row => row.RawPayloadJson).ToArray()),
+            ArrayParameter("typed", NpgsqlDbType.Jsonb, rows.Select(row => row.TypedStateJson).ToArray()),
+            ArrayParameter("captured", NpgsqlDbType.TimestampTz, rows.Select(row => row.CapturedAtUtc.ToUniversalTime()).ToArray()),
+            ArrayParameter("observed", NpgsqlDbType.TimestampTz, rows.Select(row => row.ObservedAtUtc?.ToUniversalTime()).ToArray()),
+            ArrayParameter("version", NpgsqlDbType.Bigint, rows.Select(row => row.StateVersion).ToArray()),
         ];
         var outcomes = await database.Database.SqlQueryRaw<WriteOutcome>(WriteSql, parameters)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var outcome in outcomes)
-        {
-            round.Written.Add((outcome.SourceId, outcome.LogicalDeviceId), outcome.Written);
-        }
+        return outcomes.ToDictionary(
+            outcome => (outcome.SourceId, outcome.LogicalDeviceId),
+            outcome => outcome.Written ? WriteBehindResult.Written : WriteBehindResult.Refused);
     }
 
-    private void Confirm(Taken[] settled, Round round, TimeSpan now)
-    {
-        foreach (var (entry, row, _) in settled)
-        {
-            entry.InFlight = null;
-            if (round.Rejected.TryGetValue(KeyOf(row), out var rejection))
-            {
-                LogRejected(logger, rejection, row.SourceId, row.LogicalDeviceId);
-            }
-            else if (!round.Written.TryGetValue(KeyOf(row), out var written))
-            {
-                LogLeftDevice(logger, row.SourceId, row.LogicalDeviceId);
-                if (entry.Held is null)
-                {
-                    entries.Remove(KeyOf(row));
-                }
+    protected override void OnNotNewer(DeviceStateRow row) => LogNotNewer(logger, row.SourceId, row.LogicalDeviceId, row.StateVersion);
 
-                continue;
-            }
-            else if (!written)
-            {
-                LogRefused(logger, row.SourceId, row.LogicalDeviceId, row.StateVersion);
-            }
+    protected override void OnRefused(DeviceStateRow row) => LogRefused(logger, row.SourceId, row.LogicalDeviceId, row.StateVersion);
 
-            entry.SettledAt = now;
-            if (entry.Held is not null && !entry.Changed)
-            {
-                entry.DueAt = now + TimeOnlyInterval;
-            }
-        }
-    }
+    protected override void OnRejected(DeviceStateRow row, Exception exception) =>
+        LogRejected(logger, exception, row.SourceId, row.LogicalDeviceId);
 
-    private static void Keep(Taken[] batch, TimeSpan now)
-    {
-        foreach (var (entry, row, changed) in batch)
-        {
-            entry.InFlight = null;
-            entry.Held ??= row;
-            entry.Changed |= changed;
-            entry.DueAt = now + ChangeWindow;
-        }
-    }
+    protected override void OnGone(DeviceStateRow row) => LogLeftDevice(logger, row.SourceId, row.LogicalDeviceId);
 
-    private void Report(Exception? failure, CancellationToken cancellationToken)
-    {
-        if (failure is null)
-        {
-            if (failing)
-            {
-                failing = false;
-                LogWritingAgain(logger);
-            }
-        }
-        else if (!failing && !cancellationToken.IsCancellationRequested)
-        {
-            failing = true;
-            LogWriteFailed(logger, failure);
-        }
-    }
+    protected override void OnWriteFailed(Exception exception) => LogWriteFailed(logger, exception);
 
-    private void ArmEarliest(TimeSpan now)
-    {
-        TimeSpan? earliest = null;
-        foreach (var entry in entries.Values)
-        {
-            if (entry.Held is not null && entry.DueAt is { } due && (earliest is not { } found || due < found))
-            {
-                earliest = due;
-            }
-        }
+    protected override void OnWritingAgain() => LogWritingAgain(logger);
 
-        if (earliest is { } next)
-        {
-            Arm(next, now);
-        }
-        else
-        {
-            armedFor = null;
-            timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        }
-    }
-
-    private void Arm(TimeSpan due, TimeSpan now)
-    {
-        armedFor = due;
-        var wait = TimeSpan.FromMilliseconds(Math.Ceiling((due - now).TotalMilliseconds));
-        timer.Change(wait > ShortestArm ? wait : ShortestArm, Timeout.InfiniteTimeSpan);
-    }
-
-    private static NpgsqlParameter Column(string name, NpgsqlDbType elementType, object values) =>
-        new(name, NpgsqlDbType.Array | elementType) { Value = values };
+    protected override void OnNotStoredAtStop(Exception exception, int count) => LogNotStoredAtStop(logger, exception, count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The state of source {SourceId} of device {DeviceId} with version {Version} was refused by the stored version.")]
     private static partial void LogRefused(ILogger logger, Guid sourceId, Guid deviceId, long version);
@@ -448,38 +104,5 @@ internal sealed partial class DeviceStateWriter : IAfterSiloStop, IDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} device state(s) were not stored before the replica stopped.")]
     private static partial void LogNotStoredAtStop(ILogger logger, Exception exception, int count);
 
-    private sealed class Entry
-    {
-        public DeviceStateRow? Held { get; set; }
-
-        public DeviceStateRow? InFlight { get; set; }
-
-        public bool Changed { get; set; }
-
-        public TimeSpan? DueAt { get; set; }
-
-        public TimeSpan? SettledAt { get; set; }
-    }
-
-    private readonly record struct Taken(Entry Entry, DeviceStateRow Row, bool Changed);
-
-    private sealed class Round
-    {
-        public Dictionary<(Guid, Guid), bool> Written { get; } = [];
-
-        public Dictionary<(Guid, Guid), Exception> Rejected { get; } = [];
-
-        public int Settled { get; set; }
-
-        public Exception? Failure { get; set; }
-    }
-
-    private sealed class WriteOutcome
-    {
-        public Guid SourceId { get; set; }
-
-        public Guid LogicalDeviceId { get; set; }
-
-        public bool Written { get; set; }
-    }
+    private sealed record WriteOutcome(Guid SourceId, Guid LogicalDeviceId, bool Written);
 }
