@@ -998,7 +998,7 @@ Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveA
 
 ### Configuration is read from the state in memory
 
-Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, and never queries the tables for it on a request path ([configuration writes](cluster.md#configuration-writes)). A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table. The `Alerts` and `Deployments` groups serve periodic passes, which read them in place of the tables; a pass that has no state does nothing.
+Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, and never queries the tables for it on a request path ([configuration writes](cluster.md#configuration-writes)). A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table. The `Alerts` and `Deployments` groups serve periodic passes and the look-up of the deployed Matter bridge, which read them in place of the tables; a pass that has no state does nothing.
 
 - `Current` answers the state and throws `ConfigurationNotLoadedException`, answered as 503, while the replica has none. `TryGet` answers null instead. Background code uses `TryGet` and does nothing on null.
 - A state is immutable and replaced as a whole. Two reads of a view can answer different states, so an action that needs one consistent state reads it once and passes the object on. States of different groups are not in step with each other.

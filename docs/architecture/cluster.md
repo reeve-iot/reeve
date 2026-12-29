@@ -903,9 +903,9 @@ keeps the state it has. A group loads by itself, so two groups can be a moment a
 **A save.** Once a transaction that wrote configuration has committed, the replica that took it reloads the groups the
 transaction touched, waits for that at most 5 seconds and sends the names of the groups to the other replicas, which reload
 them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
-within moments. The alerts and the deployments groups are the exception: their reload and message run beside the writer,
-which waits for neither. Nothing waits for them, so a client that reaches another replica right after a save can still read the
-earlier state.
+within moments. Nothing waits for them, so a client that reaches another replica right after a save can still read the
+earlier state. The alerts and the deployments groups are the exception: their reload and message run beside the writer,
+which waits for neither.
 
 **What follows a change.** Work that a change leads to (plugin types and instances, the Matter bridge's state,
 the recheck of open admin connections, the redaction of new secrets) runs after the reload, on every replica and outside the
@@ -962,8 +962,9 @@ replica as soon as it reloads the file.
 sends no statement for it. `Alerts` holds the open and the active alerts and the next end of a snooze. `Deployments`
 holds the deployed applications, their workload rows, the installed workload groups, the retained volumes that are not
 reattached or purged, and the plugin pools. A raise that repeats an alert with the same content changes nothing a group
-reads and causes no reload. An action or a screen reads the tables. So does a pass where it is about to act on what it
-remembers: the session-outage pass reads them once more before it marks a device offline.
+reads and causes no reload. The look-up of the deployed Matter bridge reads `Deployments` too, and falls back to the tables
+for a workload row the state does not know yet. Screens and the actions of a person read the tables. The session-outage pass
+judges from the state and reads the tables once more before it marks a device offline.
 
 ### Saves are announced after they commit
 

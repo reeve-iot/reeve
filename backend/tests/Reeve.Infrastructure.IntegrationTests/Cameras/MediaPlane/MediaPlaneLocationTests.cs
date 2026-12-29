@@ -162,13 +162,14 @@ public sealed class MediaPlaneLocationTests
     }
 
     [Fact]
-    public async Task A_change_of_the_deployments_refreshes_the_location()
+    public async Task A_change_of_the_deployments_or_of_the_workload_settings_refreshes_the_location()
     {
-        var name = nameof(A_change_of_the_deployments_refreshes_the_location);
+        var name = nameof(A_change_of_the_deployments_or_of_the_workload_settings_refreshes_the_location);
         var application = await DeployedAsync(name);
         var credentials = Credentials(name, new EphemeralDataProtectionProvider());
         await credentials.EnsureAsync(CancellationToken.None);
         var deployments = new FakeConfigView<DeploymentState>();
+        var settings = new FakeConfigView<WorkloadSettingsSnapshot>();
         await using var services = new ServiceCollection()
             .AddLogging()
             .AddSingleton(TimeProvider.System)
@@ -178,7 +179,7 @@ public sealed class MediaPlaneLocationTests
             .AddSingleton(rows)
             .AddSingleton(gatewaySettings)
             .AddSingleton<IConfigView<DeploymentState>>(deployments)
-            .AddSingleton<IConfigView<WorkloadSettingsSnapshot>>(new FakeConfigView<WorkloadSettingsSnapshot>())
+            .AddSingleton<IConfigView<WorkloadSettingsSnapshot>>(settings)
             .AddMediaPlaneLocation()
             .BuildServiceProvider();
         var location = services.GetRequiredService<MediaPlaneLocation>();
@@ -191,6 +192,13 @@ public sealed class MediaPlaneLocationTests
         var row = Row(application.Id, new Dictionary<string, string>());
         deployments.Publish(DeploymentStates.Of());
         await Spin.UntilAsync(() => Task.FromResult(location.Current.IsConfigured), TimeSpan.FromSeconds(30), "the location was not refreshed");
+
+        row.SetProvider(KubernetesProvider.Id, Now);
+        gatewaySettings.ReadAsync(Arg.Any<CancellationToken>()).Returns(new GatewaySettingsRow(null, null, "moved-workloads", null));
+        settings.Publish(new WorkloadSettingsSnapshot(WorkloadSettingsDefaults.Initial(), GatewaySettingsRow.Empty));
+        await Spin.UntilAsync(
+            () => Task.FromResult(location.Current.ControlAddress!.Host.EndsWith(".moved-workloads.svc", StringComparison.Ordinal)),
+            TimeSpan.FromSeconds(30), "the moved namespace was not followed");
 
         row.TransitionTo(WorkloadInstanceState.Terminating, WorkloadStateReason.Uninstalling, null, Now);
         deployments.Publish(DeploymentStates.Of());

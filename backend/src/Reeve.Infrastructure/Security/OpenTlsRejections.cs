@@ -29,8 +29,6 @@ public sealed class OpenTlsRejections
     internal void MarkOpen(string subsystem, string host, string fingerprint) =>
         Mark(new TlsKey(subsystem, DnsHostName.Normalize(host)), fingerprint);
 
-    internal static long BeginRefresh() => Stopwatch.GetTimestamp();
-
     internal void Replace(IEnumerable<(TlsKey Key, string Fingerprint)> active, long readStartedAt)
     {
         var keep = active.ToLookup(item => item.Key, item => item.Fingerprint);
