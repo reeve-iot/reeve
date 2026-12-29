@@ -820,11 +820,14 @@ Adoption, drift and teardown key on the workload-instance label, never on a reco
 ([constraints](constraints.md#retained-workload-data-is-matched-by-label-never-by-name)). Rules to keep:
 
 - Every site that derives a retained physical name goes through one resolver.
-- An adopted claim is must-exist-else-fail. No path may provision a fresh empty volume in its place.
-- A retained name is single-owner: at most one instance may adopt it.
+- A restored claim is must-exist-else-fail. No path may provision a fresh empty volume in its place.
+- A retained name is single-owner: at most one instance may restore it.
 - Restore is install-time only.
-- After a database rebuild the volumes carry the old installation identity, so adoption verifies ownership
-  evidence and relabels rather than matching a name.
+- Restore binds only a volume with an active retained-volume row. Only the teardown of a workload this database knows
+  writes one: an uninstall, or an update that drops the workload. A volume from before a database replacement has none,
+  so no new instance can bind it.
+- Adoption verifies ownership evidence and sets the installation label. It keeps the workload-instance label, writes no
+  retained-volume row and binds nothing to another instance.
 
 The installation label is co-tenancy hygiene, not a security boundary: anything with API access can forge
 it.
@@ -870,7 +873,7 @@ Rules a change to this sequence must keep:
 | A Docker workload's session never opens though the preflight passed | The gateway URL is well-formed but the Docker workload network cannot route to it. |
 | An update is refused with two protocol versions in the message | The candidate sidecar's protocol floor exceeds this backend's version. Upgrade the backend first. |
 | An attachment stops working after a node rebuild | Hand-installed network plugin binaries are lost, and the attachment definition must live in the workload's namespace. A deleted network keeps working for a running pod and fails at the next apply. |
-| Workloads run after a database rebuild but Reeve does not list them | The fresh install has a new installation id while the volumes carry the old one. Use the previous-installation adoption path. |
+| Workloads run after a database rebuild but Reeve does not list them | The fresh install has a new installation id while the old objects carry the old one, and adoption does not hand their volumes to a new instance. [Copy the data](../operations/backup-and-restore.md#workload-volumes-survived-the-database-did-not). |
 
 ## See also
 

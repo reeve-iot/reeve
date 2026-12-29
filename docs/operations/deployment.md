@@ -959,7 +959,7 @@ Docker-compatible socket.
 |---|---|
 | Observe-only | Reeve stops correcting drift for the instance. The container keeps running. With it off, Reeve also recreates a Kubernetes Deployment or DaemonSet, or a Docker container, deleted outside Reeve on its next pass; with it on, the workload shows Failed and says that Reeve does not recreate it |
 | Pause | Scales the workload to zero; the sidecar stops |
-| Re-apply | Applies the held specification again without the restart nonce, so an unchanged workload converges in place. On Kubernetes it replaces only an unbound, not adopted claim whose storage class differs |
+| Re-apply | Applies the held specification again without the restart nonce, so an unchanged workload converges in place. On Kubernetes it replaces only an unbound claim that was not restored and whose storage class differs |
 | Relocate | Kubernetes only (other providers answer 409 `RelocateIsKubernetesOnly`). Plans first, read-only, then executes. Deletes no volume; a node-bound volume the new selector excludes is warned about, and moving its data is yours |
 | Resize a volume | Upward only. A shrink, an unparsable value, a milli-quantity or a class that cannot expand is a 400 with a reason; an equal size changes nothing |
 | Rotate token | Mints a credential shown exactly once. A manual-provider artifact rendered before still embeds the old token: render and apply it again |
@@ -972,9 +972,9 @@ A workload only talks to Reeve, so on Docker it stays on the container network.
 
 Critical retained data (Matter and Thread fabric material, Bluetooth bind keys) is never
 deleted automatically. Volumes carry a criticality label so a backup selector can pick them up. Adoption,
-drift detection and teardown key on the workload-instance label, never on a reconstructed name. An adopted
+drift detection and teardown key on the workload-instance label, never on a reconstructed name. A restored
 claim must exist or the operation fails (no path provisions a fresh empty volume in its place), and at most
-one instance may adopt a given retained name.
+one instance may restore a given retained name.
 
 Uninstalling a plugin keeps its retained volumes. For each retained volume:
 

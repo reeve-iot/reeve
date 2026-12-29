@@ -318,7 +318,7 @@ The gateway URL, backend base URL, workload token, `REEVE_API_SCHEMA`, the `reev
 ### Retained workload data is matched by label, never by name
 
 Adoption, drift detection and teardown key on the workload-instance label, never on a reconstructed name.
-Critical retained data is never auto-deleted, and purge is a manual operator action. An adopted claim must exist
+Critical retained data is never auto-deleted, and purge is a manual operator action. A restored claim must exist
 or fail, so no path provisions a fresh empty volume in its place, and a retained name has at most one owner.
 
 ### The workload settings are Reeve's rows
