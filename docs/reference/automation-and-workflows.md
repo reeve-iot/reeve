@@ -389,7 +389,7 @@ Every fire takes these steps in this order:
 | Device access | The fire ends here if the owner of the workflow may not view the firing device. |
 | Payload | Keys that break the limits above are dropped. |
 | Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. Once the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, a fire from before the change wakes nothing. A wake that fails is logged and does not stop the start. |
-| Match gate | The run is skipped when the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, since the fire, or when a named device was removed and the automation is stopped (see [Removed device stop](#removed-device-stop)); a failed check for removed devices lets the run start. An `All` automation checks its other triggers now. |
+| Match gate | The run is skipped when the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, since the fire. An automation stopped for a removed device counts as disabled (see [Removed device stop](#removed-device-stop)). An `All` automation checks its other triggers now. |
 | Start | The run starts with the fire, the automation's inputs and its debug flag. The concurrency mode decides what happens if a run is already going (see [Concurrency](#concurrency)). The step ends when the start is accepted, queued or refused, and never waits for the end of the run. |
 
 | Rule | Detail |
@@ -1204,15 +1204,18 @@ removed."; a device whose name is no longer known is given by its id). A device-
 becomes this reason. An automation the operator switched off, or one off for its workflow's inputs, keeps its state.
 Each stop raises one `automation.disabled` alert.
 
-The stop runs from three places:
+The stop runs from two places:
 
 - **Removal.** After a device is deleted (device removal, plugin uninstall, instance removal, a plugin reporting a
   device gone, a merge or the retired-device purge), the host sweeps every running automation that names it.
 - **Maintenance.** The `device-follow-ups` maintenance step, once a minute, sweeps every running automation, which also covers
   references that exist at startup.
-- **Run.** Before admitting a run, the match gate checks whether the automation is stopped for a removed device and
-  skips the run if so. A clean answer is reused for up to a minute, until this replica sees another removal. A failed
-  check lets the run start.
+
+A fire does not check for removed devices. The automation is normally stopped within a minute of the removal, and a
+replica refuses its fires once it has loaded the stop
+([configuration writes](../architecture/cluster.md#configuration-writes)). Until then a trigger that fires may still
+start a run. The blocks before the one that uses the removed device take effect, and the run fails at that block if it
+reaches it.
 
 A sub-workflow's blocks and wired or expression targets are not checked ahead of time, so a run that reaches a removed
 device there still fails and is logged as one warning line.
@@ -1223,6 +1226,6 @@ target's id. Published versions are not rewritten, so an automation whose publis
 stopped after the merge commits until its rewritten draft is published.
 
 Enabling a stopped automation by hand clears the reason. If a removed device still stops it, the next maintenance pass
-or fire stops it again, and `Repairable` stays false meanwhile. Resuming is refused while a device-model block holds
+stops it again, and `Repairable` stays false meanwhile. Resuming is refused while a device-model block holds
 the automation. Demo automations the reseed rebuilt resume once no missing device is left, with an
 `automation.resumed` audit row.

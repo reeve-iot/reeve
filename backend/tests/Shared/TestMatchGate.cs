@@ -5,7 +5,6 @@ using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Infrastructure.Devices.MissingReferences;
 
 namespace Reeve.Tests.Shared;
 
@@ -15,23 +14,16 @@ internal static class TestMatchGate
         IServiceScopeFactory scopeFactory,
         IWorkflowOwnerDeviceView? ownerDeviceView = null,
         IConfigView<AutomationState>? automations = null) =>
-        new(scopeFactory, automations ?? NothingProjected, new TriggerStateConditionRegistry([]), NoRemovedDevices,
+        new(scopeFactory, automations ?? NothingProjected, new TriggerStateConditionRegistry([]),
             ownerDeviceView ?? EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
 
     public static IConfigView<AutomationState> NothingProjected { get; } = new UnloadedAutomations();
-
-    public static IRemovedDeviceRunCheck NoRemovedDevices { get; } = new NoRemovedDeviceCheck();
 
     public static IWorkflowOwnerDeviceView EveryDeviceVisible { get; } = new HidingOwnerDeviceView();
 
     private sealed class UnloadedAutomations : IConfigView<AutomationState>
     {
         public AutomationState? TryGet() => null;
-    }
-
-    private sealed class NoRemovedDeviceCheck : IRemovedDeviceRunCheck
-    {
-        public Task<bool> StoppedForRemovedDeviceAsync(Guid automationId, CancellationToken cancellationToken) => Task.FromResult(false);
     }
 }
 

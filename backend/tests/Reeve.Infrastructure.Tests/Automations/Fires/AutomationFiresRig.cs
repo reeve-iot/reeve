@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Automations.Marks;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.Automations.Matching;
 using Reeve.Infrastructure.Workflows.Waking;
@@ -80,13 +79,6 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
         Marks = new FakeMarks(Steps);
         Starts = new FakeRunStarts(Steps);
         Owners = new RecordingOwnerView(Steps);
-        var removedDevices = Substitute.For<IRemovedDeviceRunCheck>();
-        removedDevices.StoppedForRemovedDeviceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            Steps.Enqueue("gate");
-            return false;
-        });
-
         Waker = new FakeWaker(Steps, WaitedForTrigger, WaitingRun);
 
         var lifetime = Substitute.For<IHostApplicationLifetime>();
@@ -97,7 +89,7 @@ internal sealed class AutomationFiresRig : IAsyncDisposable
         Fires = new AutomationFires(
             Marks,
             new AutomationTriggerMatchGate(
-                scopes, _automations, new TriggerStateConditionRegistry([]), removedDevices, Owners, NullLogger<AutomationTriggerMatchGate>.Instance),
+                scopes, _automations, new TriggerStateConditionRegistry([]), Owners, NullLogger<AutomationTriggerMatchGate>.Instance),
             Waker,
             Starts,
             new DroppedPayloadKeyNotes(scopes, clock, NullLogger<DroppedPayloadKeyNotes>.Instance),

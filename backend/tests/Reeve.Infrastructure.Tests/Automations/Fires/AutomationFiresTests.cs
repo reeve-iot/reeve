@@ -18,7 +18,7 @@ public sealed class AutomationFiresTests
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     [Fact]
-    public async Task A_fire_passes_interval_owner_wake_gate_and_start_in_this_order()
+    public async Task A_fire_passes_interval_owner_wake_and_start_in_this_order()
     {
         await using var rig = new AutomationFiresRig();
         var fire = (await rig.AutomationAsync(triggerId: rig.WaitedForTrigger)) with
@@ -30,7 +30,7 @@ public sealed class AutomationFiresTests
 
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
 
-        rig.Steps.Should().Equal("interval", "owner", "wake", "gate", "start");
+        rig.Steps.Should().Equal("interval", "owner", "wake", "start");
         rig.Marks.Asked.Should().Equal((fire.TriggerId, "person:porch", TimeSpan.FromMinutes(5)));
         var start = rig.Starts.Asked.Should().ContainSingle().Subject;
         start.Should().BeEquivalentTo(new AutomationRunStart(
@@ -108,7 +108,8 @@ public sealed class AutomationFiresTests
 
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
 
-        rig.Steps.Should().Equal("gate");
+        rig.Starts.Asked.Should().BeEmpty();
+        rig.Steps.Should().BeEmpty();
     }
 
     [Fact]

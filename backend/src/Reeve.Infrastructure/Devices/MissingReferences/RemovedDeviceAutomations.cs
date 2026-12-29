@@ -1,7 +1,5 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
@@ -13,29 +11,23 @@ namespace Reeve.Infrastructure.Devices.MissingReferences;
 
 public sealed record RemovedDevice(Guid Id, string? Name);
 
-public sealed record RemovedDeviceStopOutcome(IReadOnlyList<DisabledAutomation> Disabled, IReadOnlySet<Guid> Stopped);
-
 public sealed class RemovedDeviceAutomations(
     ReeveDbContext db,
     WorkflowDbContext workflowDb,
     IDeviceModelAlerts alerts,
     ISystemClock clock)
 {
-    public async Task<RemovedDeviceStopOutcome> StopAsync(IReadOnlyCollection<Guid>? automationIds,
+    public async Task<IReadOnlyList<DisabledAutomation>> StopAsync(
         IReadOnlyDictionary<Guid, string> removedNames, CancellationToken cancellationToken)
     {
-        var query = db.Automations.AsNoTracking().Include(automation => automation.Triggers)
-            .Where(automation => automation.IsEnabled || automation.DisabledReason == AutomationDisabledReasons.DeviceModel
-                || automation.DisabledReason == AutomationDisabledReasons.DeviceRemoved);
-        if (automationIds is not null) query = query.Where(automation => automationIds.Contains(automation.Id));
-        var candidates = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
-        var stopped = candidates.Where(automation => automation.DisabledReason == AutomationDisabledReasons.DeviceRemoved)
-            .Select(automation => automation.Id).ToHashSet();
-        var running = candidates.Where(automation => !stopped.Contains(automation.Id)).ToList();
+        var running = await db.Automations.AsNoTracking().Include(automation => automation.Triggers)
+            .Where(automation => (automation.IsEnabled || automation.DisabledReason == AutomationDisabledReasons.DeviceModel)
+                && automation.DisabledReason != AutomationDisabledReasons.DeviceRemoved)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
         var seen = await DeviceMissesAsync(db, workflowDb, running, cancellationToken).ConfigureAwait(false);
         var broken = running.Where(automation => RemovedDeviceStopPlan.Blocking(automation, seen[automation.Id]).Count > 0)
             .Select(automation => automation.Id).ToArray();
-        if (broken.Length == 0) return new RemovedDeviceStopOutcome([], stopped);
+        if (broken.Length == 0) return [];
 
         IReadOnlyList<DisabledAutomation> disabled;
         await using (var write = await AutomationRowWrite.BeginAsync(db, broken, cancellationToken).ConfigureAwait(false))
@@ -44,14 +36,12 @@ public sealed class RemovedDeviceAutomations(
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
             var misses = await DeviceMissesAsync(db, workflowDb, locked, cancellationToken).ConfigureAwait(false);
             disabled = RemovedDeviceStopPlan.Stop(locked, misses, removedNames, clock.UtcNow);
-            stopped.UnionWith(locked.Where(automation => automation.DisabledReason == AutomationDisabledReasons.DeviceRemoved)
-                .Select(automation => automation.Id));
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         await alerts.AutomationsDisabledAsync(disabled, AutomationDisabledReasons.DeviceRemoved, null, cancellationToken).ConfigureAwait(false);
-        return new RemovedDeviceStopOutcome(disabled, stopped);
+        return disabled;
     }
 
     public static async Task<IReadOnlyList<ResumedAutomation>> ResumeAsync(ReeveDbContext db, WorkflowDbContext workflowDb,
@@ -122,44 +112,5 @@ internal static class RemovedDeviceStopPlan
         var ids = deviceIds.Distinct().OrderBy(id => removedNames.ContainsKey(id) ? 0 : 1).ThenBy(id => id).ToArray();
         var first = removedNames.TryGetValue(ids[0], out var name) && !string.IsNullOrWhiteSpace(name) ? $"'{name}'" : ids[0].ToString("D");
         return ids.Length == 1 ? $"Device {first} was removed." : $"Device {first} and {ids.Length - 1} more were removed.";
-    }
-}
-
-public interface IRemovedDeviceRunCheck
-{
-    Task<bool> StoppedForRemovedDeviceAsync(Guid automationId, CancellationToken cancellationToken);
-}
-
-public sealed class RemovedDeviceRunCheck(IServiceScopeFactory scopeFactory, RemovedDeviceSignal signal, ISystemClock clock) : IRemovedDeviceRunCheck
-{
-    private readonly CleanRunMemo clean = new();
-
-    public async Task<bool> StoppedForRemovedDeviceAsync(Guid automationId, CancellationToken cancellationToken)
-    {
-        var epoch = signal.Epoch;
-        var now = clock.UtcNow;
-        if (clean.IsClean(automationId, epoch, now)) return false;
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var outcome = await scope.ServiceProvider.GetRequiredService<RemovedDeviceAutomations>()
-            .StopAsync([automationId], new Dictionary<Guid, string>(), cancellationToken).ConfigureAwait(false);
-        var stopped = outcome.Stopped.Contains(automationId);
-        clean.Record(automationId, epoch, now, stopped);
-        return stopped;
-    }
-}
-
-internal sealed class CleanRunMemo
-{
-    internal static readonly TimeSpan CleanFor = TimeSpan.FromMinutes(1);
-
-    private readonly ConcurrentDictionary<Guid, (long Epoch, DateTimeOffset At)> clean = new();
-
-    public bool IsClean(Guid automationId, long removalEpoch, DateTimeOffset now) =>
-        clean.TryGetValue(automationId, out var seen) && seen.Epoch == removalEpoch && now - seen.At < CleanFor;
-
-    public void Record(Guid automationId, long removalEpoch, DateTimeOffset now, bool stopped)
-    {
-        if (stopped) clean.TryRemove(automationId, out _);
-        else clean[automationId] = (removalEpoch, now);
     }
 }

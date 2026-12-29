@@ -935,6 +935,18 @@ A holder cannot learn in time that it was replaced, so two activations can overl
 
 What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`.
 
+### An object is a grain only when it holds something of its own
+
+An object of the domain is a grain when at least one of these holds:
+
+- Its newest truth is born in memory, at the rate of events, and PostgreSQL follows it. The current state of a device is the example.
+- Something about it must happen one at a time per key, or in one place, and one conditional write in PostgreSQL cannot arbitrate it: the budget of a workflow, the steps of a run, the evaluation of a helper.
+- It holds a timer, a connection or a running process: the automation clock, a workflow run.
+
+Otherwise it is a definition: a row in PostgreSQL, which a replica holds in memory where a hot path reads it ([configuration is read from the state in memory](#configuration-is-read-from-the-state-in-memory)), with a conditional write where something must hold once. An automation is a definition. Its triggers are matched from the state of the replica that has the event, and its fire is decided from that state when it agrees with the fire and from the row otherwise. Its minimum interval and its schedule mark are conditional writes, and the part of it that lives is the run, which is a grain. A grain that would hold only copies of what lives elsewhere is a cache, and is judged by what each copy saves.
+
+The same line decides how a waiting run is found. The holder of a value is asked by attaching: a run that waits on a device property attaches to [the device grain](cluster.md#waiting-runs), which answers with the value it holds. Something that happens is looked up when it happens: a run that waits on a trigger is found in the wait index when the trigger fires ([waking a parked run](cluster.md#waking-a-parked-run)).
+
 ### A replica that stops starts no further block
 
 The workflow run grain asks `WorkflowRunEligibility` before each leaf, which answers no from `ApplicationStopping` on. A leaf that is running then finishes, and the activation moves to another silo ([the workflow run grain](cluster.md#the-workflow-run-grain)). The start of a run by a trigger does not ask: the run is stored, and its run grain runs it where it can.

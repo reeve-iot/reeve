@@ -194,6 +194,12 @@ assembly part would otherwise register the pool's grains (`PluginInstanceGrain`,
 feature keeps its grain interfaces and classes in its own folder of `Reeve.Infrastructure`, which references
 `Microsoft.Orleans.Sdk` so that the Orleans code generator runs for it.
 
+Not every object of the domain is a grain. One is a grain when its newest truth is born in memory, when something about it
+must happen one at a time per key, or when it holds a timer, a connection or a running process. Anything else is a
+definition: a row in PostgreSQL, which a replica holds in memory where a hot path reads it
+([constraint](constraints.md#an-object-is-a-grain-only-when-it-holds-something-of-its-own)). An automation is such a
+definition.
+
 ### What a grain decides
 
 A grain decides nothing about the state of a run or of a budget. Every transition is a call into the workflow library's
@@ -461,6 +467,11 @@ does not read the index: it gets the runs that wait on the properties it carries
 no prefix: a trigger id, and for a property wait the device id and `{deviceId}/{propertyKey}`. Every delivery carries the
 wait sequence of the waiter, and the kernel drops one whose sequence or key is not the run's, so a repeated or late
 delivery does nothing and one fire never passes two waits.
+
+The two ways follow one rule: the holder of a value is asked by attaching, and something that happens is looked up when it
+happens ([constraint](constraints.md#an-object-is-a-grain-only-when-it-holds-something-of-its-own)). A device holds a
+value, which the attach answers with. A trigger fire is an event with nothing to read again, and its lookup is exact: a
+row of the wait index appears with the commit that parks the run and leaves with the commit that ends the park.
 
 A fire asks its gate and builds its payload only when a run waits for the trigger. The lookup is complete before the
 fire is answered, so a run the same fire starts afterwards is not woken by it. A device report wakes only the runs whose

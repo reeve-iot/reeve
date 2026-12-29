@@ -9,7 +9,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 
@@ -274,33 +273,6 @@ public sealed class AutomationTriggerMatchGateTests
     }
 
     [Fact]
-    public async Task An_automation_stopped_for_a_removed_device_does_not_run()
-    {
-        await using var world = World.Create(AutomationTriggerMatchMode.Any);
-        var firing = world.AddTrigger("StateChange");
-        world.Save();
-
-        world.RemovedDevices.Stops = true;
-
-        (await world.AdmitAsync(world.Fire(firing)))
-            .Should().BeNull();
-        world.RemovedDevices.Checked.Should().Equal(world.AutomationId);
-    }
-
-    [Fact]
-    public async Task A_failed_removed_device_check_lets_the_run_start()
-    {
-        await using var world = World.Create(AutomationTriggerMatchMode.Any);
-        var firing = world.AddTrigger("StateChange");
-        world.Save();
-
-        world.RemovedDevices.Fails = true;
-
-        (await world.AdmitAsync(world.Fire(firing)))
-            .Should().NotBeNull("a transient read failure must not silence the home");
-    }
-
-    [Fact]
     public async Task Renaming_the_automation_leaves_its_triggers_firing()
     {
         await using var world = World.Create(AutomationTriggerMatchMode.Any);
@@ -321,7 +293,6 @@ public sealed class AutomationTriggerMatchGateTests
         public Guid AutomationId { get; }
         public Guid OwnerId => _db.Automations.AsNoTracking().Single(a => a.Id == AutomationId).CreatedByUserId;
         public StubCondition Condition { get; } = new();
-        public StubRemovedDevices RemovedDevices { get; } = new();
         public Reeve.Tests.Shared.HidingOwnerDeviceView Owners { get; } = new();
         public IAuditWriter AuditWriter { get; } = Substitute.For<IAuditWriter>();
         public AutomationTriggerMatchGate Gate { get; }
@@ -343,7 +314,7 @@ public sealed class AutomationTriggerMatchGateTests
                 scopeFactory,
                 Reeve.Tests.Shared.TestMatchGate.NothingProjected,
                 new TriggerStateConditionRegistry([Condition]),
-                RemovedDevices, Owners, NullLogger<AutomationTriggerMatchGate>.Instance);
+                Owners, NullLogger<AutomationTriggerMatchGate>.Instance);
         }
 
         public static World Create(AutomationTriggerMatchMode matchMode)
@@ -445,19 +416,6 @@ public sealed class AutomationTriggerMatchGateTests
         {
             Calls++;
             return ValueTask.FromResult(Answer);
-        }
-    }
-
-    private sealed class StubRemovedDevices : IRemovedDeviceRunCheck
-    {
-        public bool Stops { get; set; }
-        public bool Fails { get; set; }
-        public List<Guid> Checked { get; } = [];
-
-        public Task<bool> StoppedForRemovedDeviceAsync(Guid automationId, CancellationToken cancellationToken)
-        {
-            Checked.Add(automationId);
-            return Fails ? throw new InvalidOperationException("the database is away") : Task.FromResult(Stops);
         }
     }
 }
