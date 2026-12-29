@@ -119,6 +119,7 @@ export const adoptionResultSchema = z.object({
   outcome: wireEnum,
   adoptedObjectNames: z.array(z.string()).optional(),
   adoptedPvcNames: z.array(z.string()).optional(),
+  removedObjectNames: z.array(z.string()).optional(),
   failures: z.array(z.string()).optional(),
   message: z.string().nullable().optional(),
 }).loose()
