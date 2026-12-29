@@ -25,8 +25,6 @@ internal sealed partial class HelperGrain(
     ISiloStatusOracle silos,
     ILogger<HelperGrain> logger) : Grain, IHelperGrain, IGrainMigrationParticipant
 {
-    internal const long VersionLeap = 1L << 20;
-
     private const string WaitingRequest = "waitingRequest";
 
     internal const string ClaimSql = """
@@ -57,11 +55,16 @@ internal sealed partial class HelperGrain(
         feed = services.GetRequiredService<InfrastructureDeviceStateFeed>();
         systemClock = services.GetRequiredService<ISystemClock>();
         var claimed = await services.GetRequiredService<ReeveDbContext>().Database
-            .SqlQueryRaw<ClaimedRow>(ClaimSql, this.GetPrimaryKey(), VersionLeap)
+            .SqlQueryRaw<ClaimedRow>(ClaimSql, this.GetPrimaryKey(), Helper.ValueVersionLeap)
             .ToListAsync(cancellationToken);
         if (claimed.Count == 1)
         {
             state = new State(claimed[0]);
+            if (HasExpression(state) && !hostStopping.IsCancellationRequested)
+            {
+                window.Request();
+            }
+
             EvaluateWhenDue();
         }
     }
@@ -181,6 +184,9 @@ internal sealed partial class HelperGrain(
 
         return Task.CompletedTask;
     }
+
+    private static bool HasExpression(State held) =>
+        held.Type == HelperType.ExpressionDerived && !string.IsNullOrWhiteSpace(held.Row.ExpressionBody);
 
     private HelperAnswer Unknown()
     {

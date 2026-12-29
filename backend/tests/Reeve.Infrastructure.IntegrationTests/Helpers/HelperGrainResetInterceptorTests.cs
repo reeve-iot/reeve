@@ -3,11 +3,15 @@ using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Reeve.Application.Helpers;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Plugins;
+using ReeveWorkflow.Core.Expressions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
@@ -76,11 +80,27 @@ public sealed class HelperGrainResetInterceptorTests : IAsyncLifetime
     {
         var id = await SeedAsync();
         await using var database = Open();
-        (await database.Helpers.SingleAsync(row => row.Id == id)).SetValue("2", Now);
+        var helper = await database.Helpers.SingleAsync(row => row.Id == id);
+        database.Entry(helper).Property(row => row.ValueJson).CurrentValue = "2";
 
         await database.SaveChangesAsync();
 
         values.Resets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_edit_with_the_same_config_written_differently_resets_nothing()
+    {
+        var id = await SeedAsync(configJson: """{"min":0,"max":10}""");
+        var helpers = Service();
+
+        await helpers.UpdateAsync(
+            id, new HelperUpdateInput("Renamed", """{ "max": 10,   "min": 0 }"""), CancellationToken.None);
+        values.Resets.Should().BeEmpty();
+
+        await helpers.UpdateAsync(id, new HelperUpdateInput("Renamed", """{"min":0,"max":11}"""), CancellationToken.None);
+
+        values.Resets.Should().ContainSingle().Which.Should().Equal(id);
     }
 
     [Fact]
@@ -104,14 +124,30 @@ public sealed class HelperGrainResetInterceptorTests : IAsyncLifetime
         values.Resets.Should().ContainSingle().Which.Should().Equal(id);
     }
 
+    private HelperService Service()
+    {
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+        var clock = new TestClock(Now);
+        return new HelperService(
+            scopes,
+            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
+            clock,
+            Options.Create(new HelpersOptions { MaxHelpers = 500 }),
+            ExpressionDependencyWalker.Instance,
+            new NoOpHelperEvaluationRequests(),
+            new HelperTypedTreeCache(),
+            HelperContexts.Builder(scopes, clock, HomeConfigs.Default),
+            values);
+    }
+
     private ReeveDbContext Open() =>
         services.CreateScope().ServiceProvider.GetRequiredService<ReeveDbContext>();
 
-    private async Task<Guid> SeedAsync(Guid? device = null)
+    private async Task<Guid> SeedAsync(Guid? device = null, string configJson = "{}")
     {
         var id = Guid.NewGuid();
         await using var database = Open();
-        database.Helpers.Add(new Helper(id, HelperType.Counter, $"h{id:N}", "Helper", "1", "{}", device, user, Now));
+        database.Helpers.Add(new Helper(id, HelperType.Counter, $"h{id:N}", "Helper", "1", configJson, device, user, Now));
         await database.SaveChangesAsync();
         return id;
     }

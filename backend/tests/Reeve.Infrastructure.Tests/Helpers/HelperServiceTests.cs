@@ -658,8 +658,26 @@ public sealed class HelperServiceTests : IAsyncDisposable
         var read = await svc.GetAsync(created.Id, CancellationToken.None);
         var listed = await svc.ListAsync(null, CancellationToken.None);
 
+        var edited = await svc.UpdateAsync(created.Id, new HelperUpdateInput("Renamed", "{}"), CancellationToken.None);
+
         read!.ValueJson.Should().Be(shown);
         listed.Should().ContainSingle().Which.ValueJson.Should().Be(shown);
+        edited.ValueJson.Should().Be(shown);
+    }
+
+    [Fact]
+    public async Task A_list_and_an_edit_show_the_stored_value_of_a_helper_whose_grain_does_not_answer()
+    {
+        var svc = CreateService();
+        var created = await svc.CreateAsync(BooleanInput("flag", "false"), CancellationToken.None);
+        _values.Failure = new TimeoutException("no answer");
+
+        var listed = await svc.ListAsync(null, CancellationToken.None);
+        var edited = await svc.UpdateAsync(created.Id, new HelperUpdateInput("Renamed", "{}"), CancellationToken.None);
+
+        listed.Should().ContainSingle().Which.ValueJson.Should().Be("false");
+        edited.DisplayName.Should().Be("Renamed");
+        edited.ValueJson.Should().Be("false");
     }
 
     [Fact]

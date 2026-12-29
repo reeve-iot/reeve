@@ -397,7 +397,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         await _helpers.UpdateAsync(level.Id, Retype(level, HelperType.Counter, "7"), CancellationToken.None);
 
         previous.Should().Equal("9");
-        (await _seed.Helpers.AsNoTracking().SingleAsync(row => row.Id == level.Id)).ValueVersion.Should().Be(500 + (1L << 20));
+        (await _seed.Helpers.AsNoTracking().SingleAsync(row => row.Id == level.Id)).ValueVersion.Should().Be(500 + Helper.ValueVersionLeap);
     }
 
     [Fact]

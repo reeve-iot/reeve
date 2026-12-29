@@ -6,7 +6,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Application.Helpers;
-using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Blocks;
 using Xunit;
 using ReeveWorkflow.Abstractions;

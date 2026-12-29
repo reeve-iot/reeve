@@ -206,7 +206,7 @@ public sealed partial class HelperService : IHelperService
         var validatedConfig = ValidateAndCanonicaliseConfig(newValueType ?? entity.Type, input.ConfigJson);
         var validatedValue = newValueType is { } graded ? HelperValueGrading.ValidateAndCoerceValue(graded, input.ValueJson!, validatedConfig) : null;
         var now = clock.UtcNow;
-        entity.UpdateMetadata(input.DisplayName, validatedConfig, now);
+        entity.UpdateMetadata(input.DisplayName, KeptIfEqual(entity.ConfigJson, validatedConfig), now);
 
         var oldTerm = HelperTerms.Of(entity);
         var newTerm = NewTermOf(newValueType, retyping, input);
@@ -243,8 +243,15 @@ public sealed partial class HelperService : IHelperService
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var dto = ToDto(entity, depsForDto.Count > 0 ? depsForDto : null);
-        return previousValue is null ? WithHeld(dto, await ReadHeldAsync(id, cancellationToken).ConfigureAwait(false)) : dto;
+        if (previousValue is not null)
+            return dto;
+
+        var readings = await _values.ReadAnsweringAsync([id], cancellationToken).ConfigureAwait(false);
+        return WithHeld(dto, readings.GetValueOrDefault(id));
     }
+
+    private static string KeptIfEqual(string stored, string sent) =>
+        JsonElement.DeepEquals(JsonElement.Parse(stored), JsonElement.Parse(sent)) ? stored : sent;
 
     private static void RefuseInvalidResultTypeChange(Helper entity, HelperUpdateInput input, bool changesResultType)
     {

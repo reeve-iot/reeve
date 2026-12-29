@@ -12,7 +12,6 @@ using Microsoft.Extensions.Time.Testing;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
@@ -20,7 +19,6 @@ using Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins;
-using Reeve.Tests.Shared;
 using Reeve.Application.Generations;
 using Xunit;
 
@@ -237,6 +235,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
     [Fact]
     public async Task Increments_made_from_two_replicas_at_once_give_their_sum()
     {
+        await ReadAsync(cluster.Silos[0], helper);
         await Task.WhenAll(Enumerable.Range(0, 100)
             .Select(index => IncrementAsync(cluster.Silos[index % 2], helper, 1)));
 
@@ -288,7 +287,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
             await database.Helpers.Where(row => row.Id == helper).ExecuteUpdateAsync(set => set
                 .SetProperty(row => row.Type, HelperType.Number)
                 .SetProperty(row => row.ValueJson, "1.5")
-                .SetProperty(row => row.ValueVersion, row => row.ValueVersion + HelperGrain.VersionLeap));
+                .SetProperty(row => row.ValueVersion, row => row.ValueVersion + Helper.ValueVersionLeap));
         }
 
         await Writer.FlushAsync(CancellationToken.None);
@@ -339,6 +338,72 @@ public sealed class HelperGrainTests : IAsyncLifetime
         await Spin.UntilAsync(async () => await grain.ReadAsync() is HelperAnswer.Held, Generous);
     }
 
+    [Fact]
+    public async Task An_evaluation_running_at_a_reset_is_made_up_for_by_the_next_activation()
+    {
+        var derived = await SeedExpressionAsync();
+        await ReadAsync(cluster.Silos[0], derived);
+        var running = await evaluator.NextAsync();
+
+        await cluster.Silos[0].Grains.GetGrain<IHelperGrain>(derived).ResetAsync();
+        await ReadAsync(cluster.Silos[0], derived);
+
+        running.Cancelled.IsCancellationRequested.Should().BeTrue();
+        var next = await evaluator.NextAsync();
+        next.Helper.Should().Be(derived);
+        next.Ends(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task An_evaluation_waiting_for_its_debounce_at_a_reset_is_made_up_for_by_the_next_activation()
+    {
+        var derived = await SeedExpressionAsync();
+        await ReadAsync(cluster.Silos[0], derived);
+        (await evaluator.NextAsync()).Ends(Debounce);
+        await RequestAsync(cluster.Silos[0], derived);
+        evaluator.TryNext(out _).Should().BeFalse("the debounce has not passed");
+
+        await cluster.Silos[0].Grains.GetGrain<IHelperGrain>(derived).ResetAsync();
+        await ReadAsync(cluster.Silos[0], derived);
+
+        (await evaluator.NextAsync()).Ends(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task An_evaluation_dropped_by_a_refusal_is_made_up_for_by_the_next_activation()
+    {
+        var derived = await SeedExpressionAsync();
+        var claimed = await ReadAsync(cluster.Silos[0], derived);
+        var running = await evaluator.NextAsync();
+
+        await cluster.Silos[0].Grains.GetGrain<IHelperGrain>(derived).RefusedAsync(claimed.Version + 1);
+        await ReadAsync(cluster.Silos[0], derived);
+
+        var next = await evaluator.NextAsync();
+        running.Cancelled.IsCancellationRequested.Should().BeTrue();
+        next.Ends(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task An_activation_of_a_helper_without_an_expression_evaluates_nothing()
+    {
+        await ReadAsync(cluster.Silos[0], helper);
+
+        evaluator.TryNext(out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_refusal_of_a_version_not_above_the_claimed_one_leaves_the_grain()
+    {
+        var claimed = await ReadAsync(cluster.Silos[0], helper);
+        var set = await SetAsync(cluster.Silos[0], helper, "7");
+
+        await cluster.Silos[0].Grains.GetGrain<IHelperGrain>(helper).RefusedAsync(claimed.Version);
+
+        var read = await ReadAsync(cluster.Silos[0], helper);
+        (read.ValueJson, read.Version).Should().Be(("7", set.Version));
+    }
+
     private HelperValueWriter Writer => cluster.Silos[0].Main.GetRequiredService<HelperValueWriter>();
 
     private (string Previous, string Next)[] ChangesOf(Guid id) =>
@@ -384,6 +449,19 @@ public sealed class HelperGrainTests : IAsyncLifetime
             helperId, type, $"h{helperId:N}", "Helper", valueJson, configJson, null, user, time.GetUtcNow()));
         await database.SaveChangesAsync();
         return helperId;
+    }
+
+    private async Task<Guid> SeedExpressionAsync()
+    {
+        var id = Guid.NewGuid();
+        await using var database = Open();
+        var derived = new Helper(
+            id, HelperType.ExpressionDerived, $"h{id:N}", "Helper", "null", "{}", null, user, time.GetUtcNow(),
+            resultType: "Int");
+        derived.SetExpression("1 + 2", 0, time.GetUtcNow());
+        database.Helpers.Add(derived);
+        await database.SaveChangesAsync();
+        return id;
     }
 
     private void Compose(IServiceCollection services)

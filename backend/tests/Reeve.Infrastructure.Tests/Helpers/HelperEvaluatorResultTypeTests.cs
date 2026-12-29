@@ -9,7 +9,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
 using Reeve.Tests.Shared;

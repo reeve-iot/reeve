@@ -96,8 +96,8 @@ A change that keeps the term (Counter and DateTime) is not held up by compile ch
 
 Nothing is rewritten when a change is applied. A value helper emits a value change when the stored text moved. An
 expression helper keeps its body, is evaluated again, and its stored value is reset to null and emitted as a
-value change. A value write or counter increment that loses a race to a type change is refused. A value accepted while
-the change is being saved was announced, and is then not stored; the log warns.
+value change. A value write or counter increment that is accepted while the change is being saved is announced and then
+not stored, and the log warns. The change event of the type change may then carry an older previous value.
 
 The check is a snapshot taken before the change commits. A version published, a run admitted or a run parked
 meanwhile is not refused by it. The version is refused at its own next compile or admission, and a run that holds values

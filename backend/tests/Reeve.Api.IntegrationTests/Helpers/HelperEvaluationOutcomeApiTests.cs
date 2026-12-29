@@ -258,7 +258,8 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
         await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Helpers.ILiveHelperValues>().ResetAsync([helperId]);
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var row = await db.Helpers.SingleAsync(h => h.Id == helperId);
-        row.SetValue(valueJson, _factory.Clock.UtcNow);
+        db.Entry(row).Property(h => h.ValueJson).CurrentValue = valueJson;
+        db.Entry(row).Property(h => h.UpdatedAtUtc).CurrentValue = _factory.Clock.UtcNow;
         await db.SaveChangesAsync();
     }
 

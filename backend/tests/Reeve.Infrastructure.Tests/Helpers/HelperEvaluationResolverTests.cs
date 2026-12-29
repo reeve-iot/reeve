@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Configuration;
 using Xunit;
 

@@ -1,4 +1,3 @@
-using Reeve.Infrastructure.Persistence;
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
@@ -8,6 +7,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 

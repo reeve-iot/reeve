@@ -623,7 +623,8 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   give the same version. The statement announces no configuration change. A helper without a row is answered as unknown,
   and the grain ends. The type, the result type and the config are always those of the activation. The name, the
   attached device, the expression and the debounce come from the [configuration state](#configuration-writes), and from
-  the activation's row while the state does not hold the helper.
+  the activation's row while the state does not hold the helper. An activation of an expression helper requests one
+  evaluation, which makes up for one that ran or waited when the previous activation ended.
 - **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. A refusal of a value is an answer, not
   an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
   and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends

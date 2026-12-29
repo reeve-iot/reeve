@@ -90,7 +90,7 @@ public enum HelperEvaluationStatus
 
 public sealed class Helper
 {
-    private const long ValueVersionLeap = 1L << 20;
+    public const long ValueVersionLeap = 1L << 20;
 
     private Helper() { }
 
@@ -168,12 +168,6 @@ public sealed class Helper
         UpdatedAtUtc = updatedAtUtc;
     }
 
-    public void SetValue(string valueJson, DateTimeOffset updatedAtUtc)
-    {
-        ValueJson = valueJson ?? string.Empty;
-        UpdatedAtUtc = updatedAtUtc;
-    }
-
     public void SetExpression(string? expressionBody, int evaluationDebounceMs, DateTimeOffset updatedAtUtc)
     {
         ExpressionBody = string.IsNullOrWhiteSpace(expressionBody) ? null : expressionBody.Trim();
@@ -211,21 +205,6 @@ public sealed class Helper
 
     public static bool IsValueType(HelperType type) =>
         type is HelperType.Boolean or HelperType.Number or HelperType.Counter or HelperType.DateTime;
-
-    public bool RecordEvaluationOutcome(
-        HelperEvaluationStatus status,
-        string? detail,
-        DateTimeOffset evaluatedAtUtc)
-    {
-        var normalisedDetail = string.IsNullOrWhiteSpace(detail) ? null : detail.Trim();
-        if (LastEvaluationStatus == status && LastEvaluationDetail == normalisedDetail)
-            return false;
-
-        LastEvaluationStatus = status;
-        LastEvaluationDetail = normalisedDetail;
-        LastEvaluationStatusChangedAtUtc = evaluatedAtUtc;
-        return true;
-    }
 
     internal static Helper Hydrate(
         Guid id,

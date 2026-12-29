@@ -97,7 +97,9 @@ internal sealed class FakeLiveHelperValues(IServiceScopeFactory stored) : ILiveH
             return refusal;
         }
 
-        helper.SetValue(value!, DateTimeOffset.UtcNow);
+        var entry = database.Entry(helper);
+        entry.Property(row => row.ValueJson).CurrentValue = value!;
+        entry.Property(row => row.UpdatedAtUtc).CurrentValue = DateTimeOffset.UtcNow;
         database.SaveChanges();
         return new HelperAnswer.Held(ReadingOf(helper));
     }
