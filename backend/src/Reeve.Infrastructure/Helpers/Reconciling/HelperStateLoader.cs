@@ -9,7 +9,8 @@ internal static class HelperStateLoader
         ReeveDbContext db, CancellationToken cancellationToken)
     {
         var helpers = await db.Helpers.AsNoTracking().OrderBy(row => row.Id)
-            .Select(row => new HelperRow(row.Id, row.Name, row.AttachedToLogicalDeviceId))
+            .Select(row => new HelperRow(
+                row.Id, row.Name, row.AttachedToLogicalDeviceId, row.ExpressionBody, row.EvaluationDebounceMs))
             .ToListAsync(cancellationToken);
         var dependencies = await db.HelperExpressionDependencies.AsNoTracking().OrderBy(row => row.HelperId).ThenBy(row => row.DependencyKey)
             .Select(row => new ValueTuple<Guid, string>(row.HelperId, row.DependencyKey))

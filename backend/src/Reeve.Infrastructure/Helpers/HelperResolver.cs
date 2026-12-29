@@ -3,7 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ReeveWorkflow.Core.Expressions;
+using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Helpers;
@@ -26,17 +29,17 @@ public static class HelperTerms
             ? HelperResultTypes.TryParse(resultType, out var declared) ? declared.ToString() : null
             : Of(type);
 
-    internal static bool TryRead(Helper helper, out object? value)
+    internal static bool TryRead(HelperType type, string? resultType, string? valueJson, out object? value)
     {
-        if (helper.Type == HelperType.ExpressionDerived)
+        if (type == HelperType.ExpressionDerived)
         {
             value = null;
-            return HelperResultTypes.TryParse(helper.ResultType, out var declared)
-                && HelperResultTypes.TryRead(helper.ValueJson, declared, out value);
+            return HelperResultTypes.TryParse(resultType, out var declared)
+                && HelperResultTypes.TryRead(valueJson, declared, out value);
         }
 
-        var raw = helper.ValueJson ?? string.Empty;
-        switch (helper.Type)
+        var raw = valueJson ?? string.Empty;
+        switch (type)
         {
             case HelperType.Boolean when raw is "true" or "false":
                 value = raw == "true";
@@ -89,6 +92,9 @@ public sealed class HelperResolver : IHelperResolver
     private static readonly AsyncLocal<HelperTermProposal?> Proposed = new();
 
     private readonly IServiceScopeFactory scopeFactory;
+    private readonly ILiveHelperValues values;
+    private readonly IConfigView<HelperState> helpers;
+    private readonly IConfigView<DeviceState> devices;
     private readonly ILogger<HelperResolver> logger;
 
     public static HelperTermProposal Propose(Guid helperId, string term)
@@ -104,9 +110,17 @@ public sealed class HelperResolver : IHelperResolver
             Proposed.Value = null;
     }
 
-    public HelperResolver(IServiceScopeFactory scopeFactory, ILogger<HelperResolver> logger)
+    public HelperResolver(
+        IServiceScopeFactory scopeFactory,
+        ILiveHelperValues values,
+        IConfigView<HelperState> helpers,
+        IConfigView<DeviceState> devices,
+        ILogger<HelperResolver> logger)
     {
         this.scopeFactory = scopeFactory;
+        this.values = values;
+        this.helpers = helpers;
+        this.devices = devices;
         this.logger = logger;
     }
 
@@ -140,24 +154,98 @@ public sealed class HelperResolver : IHelperResolver
     }
 
     public async ValueTask<IReadOnlyDictionary<HelperPath, object?>> ReadAsync(
+        IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
+        Values(paths, await ReadHeldAsync(paths, cancellationToken).ConfigureAwait(false));
+
+    internal async Task<Dictionary<HelperPath, HelperReading>> ReadHeldAsync(
         IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken)
     {
-        var found = await FindAsync(paths, cancellationToken).ConfigureAwait(false);
+        var readings = new Dictionary<HelperPath, HelperReading>();
+        await ReadIntoAsync(readings, Resolve(paths, NamesInViews()), cancellationToken).ConfigureAwait(false);
+
+        var unanswered = paths.Where(path => !readings.ContainsKey(path)).ToArray();
+        var rows = await FindAsync(unanswered, cancellationToken).ConfigureAwait(false);
+        await ReadIntoAsync(readings, rows.ToDictionary(pair => pair.Key, pair => pair.Value.Id), cancellationToken)
+            .ConfigureAwait(false);
+        return readings;
+    }
+
+    internal Dictionary<HelperPath, object?> Values(
+        IReadOnlyCollection<HelperPath> paths, IReadOnlyDictionary<HelperPath, HelperReading> readings)
+    {
         var values = new Dictionary<HelperPath, object?>();
         foreach (var path in paths)
         {
-            if (!found.TryGetValue(path, out var helper) || HelperTerms.Of(helper) is null)
+            if (!readings.TryGetValue(path, out var reading) || HelperTerms.Of(reading.Type, reading.ResultType) is null)
             {
                 logger.LogWarning("helper_reference_unresolved: ${{helper.{Path}}}", path);
                 continue;
             }
 
-            if (HelperTerms.TryRead(helper, out var value))
+            if (HelperTerms.TryRead(reading.Type, reading.ResultType, reading.ValueJson, out var value))
                 values[path] = value;
         }
 
         return values;
     }
+
+    private async Task ReadIntoAsync(
+        Dictionary<HelperPath, HelperReading> readings, Dictionary<HelperPath, Guid> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+            return;
+
+        var held = await values.ReadAsync([.. ids.Values.Distinct()], cancellationToken).ConfigureAwait(false);
+        foreach (var (path, id) in ids)
+        {
+            if (held.TryGetValue(id, out var reading))
+                readings[path] = reading;
+        }
+    }
+
+    private IEnumerable<HelperName> NamesInViews()
+    {
+        if (helpers.TryGet() is not { } known)
+            yield break;
+
+        var deviceState = devices.TryGet();
+        foreach (var record in known.Helpers.Values)
+        {
+            if (record.AttachedDeviceId is not { } deviceId)
+            {
+                yield return new HelperName(record.Id, record.Name, null);
+            }
+            else if (deviceState is not null && deviceState.TryGetRecord(deviceId, out var device) && device.RetiredAtUtc is null)
+            {
+                yield return new HelperName(record.Id, record.Name, device.FriendlyName);
+            }
+        }
+    }
+
+    private static Dictionary<HelperPath, Guid> Resolve(IReadOnlyCollection<HelperPath> paths, IEnumerable<HelperName> names)
+    {
+        var byKey = names.ToLookup(helper => (helper.DeviceName, helper.Name), helper => helper.Id);
+        var found = new Dictionary<HelperPath, Guid>();
+        foreach (var path in paths)
+        {
+            var key = path.Segments.Count switch
+            {
+                1 => ((string?)null, path.Segments[0]),
+                2 => (path.Segments[0], path.Segments[1]),
+                _ => default((string?, string)?),
+            };
+            if (key is not { } lookup)
+                continue;
+
+            var matches = byKey[lookup].Take(2).ToArray();
+            if (matches is [var only])
+                found[path] = only;
+        }
+
+        return found;
+    }
+
+    private readonly record struct HelperName(Guid Id, string Name, string? DeviceName);
 
     private static void CollectNames(
         IReadOnlyCollection<HelperPath> paths,
@@ -205,22 +293,9 @@ public sealed class HelperResolver : IHelperResolver
                           select new { Helper = h, DeviceName = d == null ? null : d.FriendlyName })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var byKey = rows.ToLookup(row => ((string?)row.DeviceName, row.Helper.Name));
-        foreach (var path in paths)
-        {
-            var key = path.Segments.Count switch
-            {
-                1 => ((string?)null, path.Segments[0]),
-                2 => (path.Segments[0], path.Segments[1]),
-                _ => default((string?, string)?),
-            };
-            if (key is not { } lookup)
-                continue;
-
-            var matches = byKey[lookup];
-            if (matches.Take(2).Count() == 1)
-                found[path] = matches.First().Helper;
-        }
+        var byId = rows.ToDictionary(row => row.Helper.Id, row => row.Helper);
+        foreach (var (path, id) in Resolve(paths, rows.Select(row => new HelperName(row.Helper.Id, row.Helper.Name, row.DeviceName))))
+            found[path] = byId[id];
 
         return found;
     }

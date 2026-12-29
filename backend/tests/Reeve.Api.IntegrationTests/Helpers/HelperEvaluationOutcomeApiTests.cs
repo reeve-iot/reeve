@@ -255,6 +255,7 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
     private async Task StoreValueAsync(Guid helperId, string valueJson)
     {
         using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Helpers.ILiveHelperValues>().ResetAsync([helperId]);
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var row = await db.Helpers.SingleAsync(h => h.Id == helperId);
         row.SetValue(valueJson, _factory.Clock.UtcNow);

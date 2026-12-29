@@ -2,17 +2,16 @@ using System.Runtime.ExceptionServices;
 using Npgsql;
 using NpgsqlTypes;
 using Reeve.Infrastructure.BackendCluster;
-using Reeve.Infrastructure.Plugins;
 
-namespace Reeve.Infrastructure.Persistence.WriteBehind;
+namespace Reeve.Infrastructure.Persistence;
 
-internal enum WriteBehindResult
+internal enum HeldRowResult
 {
     Written,
     Refused,
 }
 
-internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposable
+internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
     where TKey : notnull
     where TRow : class
 {
@@ -30,7 +29,7 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
     private bool failing;
     private bool disposed;
 
-    protected WriteBehindQueue(TimeProvider time)
+    protected HeldRowWriter(TimeProvider time)
     {
         this.time = time;
         origin = time.GetTimestamp();
@@ -170,7 +169,7 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
 
     protected abstract long VersionOf(TRow row);
 
-    protected abstract Task<IReadOnlyDictionary<TKey, WriteBehindResult>> StoreAsync(
+    protected abstract Task<IReadOnlyDictionary<TKey, HeldRowResult>> StoreAsync(
         IReadOnlyList<TRow> rows, CancellationToken cancellationToken);
 
     protected abstract void OnNotNewer(TRow row);
@@ -256,7 +255,7 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
             await StoreBatchAsync(batch, round, cancellationToken).ConfigureAwait(false);
             round.Settled = batch.Length;
         }
-        catch (Exception exception) when (DeviceIngestQueue.RejectsData(exception))
+        catch (Exception exception) when (RejectedData.In(exception))
         {
             await StoreOneByOneAsync(batch, round, cancellationToken).ConfigureAwait(false);
         }
@@ -266,10 +265,11 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
         }
 
         TaskCompletionSource pass;
+        List<Action> reports;
         lock (gate)
         {
             var now = Now;
-            Confirm(batch[..round.Settled], round, now);
+            reports = Confirm(batch[..round.Settled], round, now);
             Keep(batch[round.Settled..], now);
             Report(round.Failure, cancellationToken);
             pass = running!;
@@ -280,6 +280,7 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
             }
         }
 
+        reports.ForEach(report => report());
         pass.SetResult();
         return round.Failure;
     }
@@ -292,7 +293,7 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
             {
                 await StoreBatchAsync([taken], round, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (DeviceIngestQueue.RejectsData(exception))
+            catch (Exception exception) when (RejectedData.In(exception))
             {
                 round.Rejected.Add(KeyOf(taken.Row), exception);
             }
@@ -315,19 +316,20 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
         }
     }
 
-    private void Confirm(Taken[] settled, Round round, TimeSpan now)
+    private List<Action> Confirm(Taken[] settled, Round round, TimeSpan now)
     {
+        var reports = new List<Action>();
         foreach (var (entry, row, _) in settled)
         {
             entry.InFlight = null;
             var key = KeyOf(row);
             if (round.Rejected.TryGetValue(key, out var rejection))
             {
-                OnRejected(row, rejection);
+                reports.Add(() => OnRejected(row, rejection));
             }
             else if (!round.Results.TryGetValue(key, out var result))
             {
-                OnGone(row);
+                reports.Add(() => OnGone(row));
                 if (entry.Held is null)
                 {
                     entries.Remove(key);
@@ -335,9 +337,9 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
 
                 continue;
             }
-            else if (result == WriteBehindResult.Refused)
+            else if (result == HeldRowResult.Refused)
             {
-                OnRefused(row);
+                reports.Add(() => OnRefused(row));
             }
 
             entry.SettledAt = now;
@@ -346,6 +348,8 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
                 entry.DueAt = now + TimeOnlyInterval;
             }
         }
+
+        return reports;
     }
 
     private static void Keep(Taken[] batch, TimeSpan now)
@@ -422,7 +426,7 @@ internal abstract class WriteBehindQueue<TKey, TRow> : IAfterSiloStop, IDisposab
 
     private sealed class Round
     {
-        public Dictionary<TKey, WriteBehindResult> Results { get; } = [];
+        public Dictionary<TKey, HeldRowResult> Results { get; } = [];
 
         public Dictionary<TKey, Exception> Rejected { get; } = [];
 

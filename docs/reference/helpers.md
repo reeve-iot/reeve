@@ -57,7 +57,7 @@ is gated on `helpers.manage`.
 | `/api/helpers/{id}` | GET / PUT / DELETE | PUT updates the display name and config (and, for an expression helper, the expression and debounce). A different `type` (with `valueJson`) or `resultType` is a [type change](#type-change). |
 | `/api/helpers` | POST | Expression helpers supply `expressionBody` (at most 4096 characters), a required `resultType` and optionally `evaluationDebounceMs` |
 | `/api/helpers/{id}/value` | POST | Type-checked against the config |
-| `/api/helpers/{id}/increment` | POST | Counter only |
+| `/api/helpers/{id}/increment` | POST | Counter only. Increments made at once add up |
 | `/api/helpers/preview-expression` | POST | Types and evaluates an expression body without saving |
 
 | Error code | Meaning |
@@ -96,7 +96,8 @@ A change that keeps the term (Counter and DateTime) is not held up by compile ch
 
 Nothing is rewritten when a change is applied. A value helper emits a value change when the stored text moved. An
 expression helper keeps its body, is evaluated again, and its stored value is reset to null and emitted as a
-value change. A value write or counter increment that loses a race to a type change is refused.
+value change. A value write or counter increment that loses a race to a type change is refused. A value accepted while
+the change is being saved was announced, and is then not stored; the log warns.
 
 The check is a snapshot taken before the change commits. A version published, a run admitted or a run parked
 meanwhile is not refused by it. The version is refused at its own next compile or admission, and a run that holds values
@@ -194,8 +195,16 @@ always ends on the last value, at the cost of up to one window of delay. With a 
 100 ms debounce caps the helper at ten evaluations per second.
 
 Every helper has one evaluator in the installation, and requests from every replica go to it. The debounce therefore
-counts for all replicas together, and a new value emits one change event, after the commit. When the replica that holds
-the evaluator stops, the evaluator moves to another one.
+counts for all replicas together, and a new value emits one change event. When the replica that holds the evaluator
+stops, the evaluator moves to another one.
+
+### Stored values
+
+A value is held in memory, announced at once and stored within 250 ms, so automations and dashboards see it before the
+database does. A replica that stops in order stores what it holds. A replica that crashes loses at most the last 250 ms
+of helper values, those set by hand and counter increments included, or everything since the database stopped answering;
+a workflow run that set such a value goes on. While the other replicas are still noticing the crash, reading or changing
+a helper the lost replica held fails or waits.
 
 ### Configuration
 

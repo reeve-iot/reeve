@@ -11,6 +11,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Persistence;
+using ReeveWorkflow.Core.Expressions;
 using Xunit;
 using NSubstitute;
 using Reeve.Tests.Shared;
@@ -318,31 +319,23 @@ public sealed class HelperCycleDetectionTests
         var graph = HelperTestGraphs.WithHelpers(
             (a, "a", ["helper:b"]), (b, "b", ["helper:a"]), (outside, "outside", ["helper:a"]));
         var evaluator = new HelperEvaluator(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new TestClock(Now),
+            new FakeHelperEvaluationResolvers(NullHelperResolver.Instance),
             Options.Create(new HelpersOptions()),
             graph.Graphs,
             new HelperTypedTreeCache(), HelperContexts.Builder(provider.GetRequiredService<IServiceScopeFactory>(), new TestClock(Now), HomeConfigs.Default), NullLogger<HelperEvaluator>.Instance);
 
-        await evaluator.EvaluateAsync(a, CancellationToken.None);
-        await evaluator.EvaluateAsync(outside, CancellationToken.None);
+        (await evaluator.EvaluateAsync(Definition(a, "${helper.b}"), CancellationToken.None)).Status.Should().BeNull();
+        (await evaluator.EvaluateAsync(Definition(outside, "${helper.a}"), CancellationToken.None)).Status.Should().NotBeNull();
 
         await using (var db = new ReeveDbContext(dbOptions))
         {
-            (await StatusOfAsync(db, a)).Should().Be(HelperEvaluationStatus.Unknown);
-            (await StatusOfAsync(db, outside)).Should().NotBe(HelperEvaluationStatus.Unknown);
             var edge = await db.HelperExpressionDependencies.SingleAsync(row => row.HelperId == a);
             db.HelperExpressionDependencies.Remove(edge);
             await db.SaveChangesAsync();
         }
         graph.Helpers.Publish(HelperTestGraphs.StateOf(
             (a, "a", []), (b, "b", ["helper:a"]), (outside, "outside", ["helper:a"])));
-        await evaluator.EvaluateAsync(a, CancellationToken.None);
-        await using (var db = new ReeveDbContext(dbOptions))
-        {
-            (await StatusOfAsync(db, a)).Should().NotBe(HelperEvaluationStatus.Unknown);
-        }
+        (await evaluator.EvaluateAsync(Definition(a, "${helper.b}"), CancellationToken.None)).Status.Should().NotBeNull();
     }
 
     [Fact]
@@ -378,17 +371,13 @@ public sealed class HelperCycleDetectionTests
             ids.Select((id, index) => (id, $"h{index}", index == ids.Length - 1
                 ? Array.Empty<string>() : new[] { $"helper:h{index + 1}" })).ToArray());
         var evaluator = new HelperEvaluator(
-            services.GetRequiredService<IServiceScopeFactory>(),
-            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new TestClock(Now), Options.Create(new HelpersOptions()), graph.Graphs,
+            new FakeHelperEvaluationResolvers(NullHelperResolver.Instance), Options.Create(new HelpersOptions()), graph.Graphs,
             new HelperTypedTreeCache(), HelperContexts.Builder(services.GetRequiredService<IServiceScopeFactory>(), new TestClock(Now), HomeConfigs.Default), NullLogger<HelperEvaluator>.Instance);
 
         for (var tick = 0; tick < 25; tick++)
-            await evaluator.EvaluateAsync(ids[0], CancellationToken.None);
-
-        await using (var db = new ReeveDbContext(dbOptions))
         {
-            (await StatusOfAsync(db, ids[0])).Should().NotBe(HelperEvaluationStatus.Unknown);
+            var evaluation = await evaluator.EvaluateAsync(Definition(ids[0], "${helper.h1}"), CancellationToken.None);
+            evaluation.Status.Should().NotBeNull();
         }
 
         var current = graph.Graphs.TryGet();
@@ -396,6 +385,6 @@ public sealed class HelperCycleDetectionTests
         ids.Should().NotBeEmpty().And.OnlyContain(id => !current!.IsCycleMember(id));
     }
 
-    private static async Task<HelperEvaluationStatus> StatusOfAsync(ReeveDbContext db, Guid helperId) =>
-        (await db.Helpers.AsNoTracking().SingleAsync(helper => helper.Id == helperId)).LastEvaluationStatus;
+    private static HelperDefinition Definition(Guid id, string body) =>
+        new(id, "derived", null, HelperType.ExpressionDerived, "Number", body, 0);
 }

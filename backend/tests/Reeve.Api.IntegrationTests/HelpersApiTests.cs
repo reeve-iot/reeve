@@ -94,7 +94,7 @@ public sealed class HelpersApiTests : IDisposable
         var listResponse = await _client.GetAsync("api/helpers");
         listResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var list = await listResponse.Content.ReadFromJsonAsync<HelperDto[]>();
-        list.Should().Contain(h => h.Id == dto.Id);
+        list.Should().ContainSingle(h => h.Id == dto.Id).Which.ValueJson.Should().Be("true");
 
         var deleteResponse = await _client.DeleteAsync($"api/helpers/{dto.Id}");
         deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);

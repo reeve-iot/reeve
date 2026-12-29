@@ -1,0 +1,414 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Orleans;
+using Orleans.Placement;
+using Orleans.Runtime;
+using Orleans.Runtime.Placement;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Helpers.Reconciling;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+
+namespace Reeve.Infrastructure.Helpers;
+
+[KeepAlive, PreferLocalPlacement]
+internal sealed partial class HelperGrain(
+    IHelperEvaluator evaluator,
+    IApplicationScopes scopes,
+    IApplicationClock clock,
+    HelperValueWriter writer,
+    ISiloStatusOracle silos,
+    ILogger<HelperGrain> logger) : Grain, IHelperGrain, IGrainMigrationParticipant
+{
+    internal const long VersionLeap = 1L << 20;
+
+    private const string WaitingRequest = "waitingRequest";
+
+    internal const string ClaimSql = """
+        UPDATE automation.helpers SET value_version = value_version + {1}
+        WHERE "Id" = {0}
+        RETURNING "Name", "AttachedToLogicalDeviceId", "ExpressionBody", "EvaluationDebounceMs", "Type", "ResultType",
+            "ConfigJson"::text AS "ConfigJson", "ValueJson", "UpdatedAtUtc", "LastEvaluationStatus", "LastEvaluationDetail",
+            "LastEvaluationStatusChangedAtUtc", value_version AS "Version"
+        """;
+
+    private readonly HelperEvaluationWindow window = new(clock.Time);
+    private readonly CancellationTokenSource deactivating = new();
+    private CancellationToken hostStopping;
+    private Task pass = Task.CompletedTask;
+    private IGrainTimer? windowEnd;
+    private bool hasMoved;
+    private State? state;
+    private IConfigView<HelperState> view = null!;
+    private InfrastructureDeviceStateFeed feed = null!;
+    private ISystemClock systemClock = null!;
+
+    public override async Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.Open();
+        var services = scope.ServiceProvider;
+        hostStopping = services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        view = services.GetRequiredService<IConfigView<HelperState>>();
+        feed = services.GetRequiredService<InfrastructureDeviceStateFeed>();
+        systemClock = services.GetRequiredService<ISystemClock>();
+        var claimed = await services.GetRequiredService<ReeveDbContext>().Database
+            .SqlQueryRaw<ClaimedRow>(ClaimSql, this.GetPrimaryKey(), VersionLeap)
+            .ToListAsync(cancellationToken);
+        if (claimed.Count == 1)
+        {
+            state = new State(claimed[0]);
+            EvaluateWhenDue();
+        }
+    }
+
+    public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
+    {
+        await deactivating.CancelAsync();
+        try
+        {
+            await pass.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            LogEndedWhileBusy(logger, this.GetPrimaryKey());
+        }
+        finally
+        {
+            await StoreHeldAsync(cancellationToken);
+            deactivating.Dispose();
+        }
+    }
+
+    public void OnDehydrate(IDehydrationContext dehydrationContext) => dehydrationContext.TryAddValue(WaitingRequest, true);
+
+    public void OnRehydrate(IRehydrationContext rehydrationContext)
+    {
+        if (rehydrationContext.TryGetValue(WaitingRequest, out bool isWaiting) && isWaiting)
+        {
+            hasMoved = true;
+            window.Request();
+        }
+    }
+
+    public Task<HelperAnswer> ReadAsync() => Task.FromResult(state is null ? Unknown() : Held(state));
+
+    public async Task<HelperAnswer> SetAsync(string valueJson)
+    {
+        if (state is null)
+        {
+            return Unknown();
+        }
+
+        string graded;
+        try
+        {
+            graded = HelperValueGrading.ValidateAndCoerceValue(state.Type, valueJson, state.ConfigJson);
+        }
+        catch (HelperInvalidValueDomainException refusal)
+        {
+            return new HelperAnswer.InvalidValue(refusal.Message);
+        }
+
+        var previous = state.ValueJson;
+        var now = systemClock.UtcNow;
+        state.ValueJson = graded;
+        state.UpdatedAtUtc = now;
+        Offer(state);
+        var answer = Held(state);
+        await PublishAsync(state, previous, now);
+        return answer;
+    }
+
+    public async Task<HelperAnswer> IncrementAsync(long delta)
+    {
+        if (state is null)
+        {
+            return Unknown();
+        }
+
+        if (state.Type != HelperType.Counter)
+        {
+            return new HelperAnswer.NotACounter(Definition(state).Name, state.Type);
+        }
+
+        var previous = state.ValueJson;
+        var now = systemClock.UtcNow;
+        state.ValueJson = HelperValueGrading.Increment(previous, delta, state.ConfigJson);
+        state.UpdatedAtUtc = now;
+        Offer(state);
+        var answer = Held(state);
+        if (state.ValueJson != previous)
+        {
+            await PublishAsync(state, previous, now);
+        }
+
+        return answer;
+    }
+
+    public Task InputsChangedAsync()
+    {
+        if (state is null)
+        {
+            LogNotFound(logger, this.GetPrimaryKey());
+            DeactivateOnIdle();
+            return Task.CompletedTask;
+        }
+
+        window.Request();
+        EvaluateWhenDue();
+        return Task.CompletedTask;
+    }
+
+    public async Task ResetAsync()
+    {
+        await deactivating.CancelAsync();
+        await pass;
+        await StoreHeldAsync(CancellationToken.None);
+        DeactivateOnIdle();
+    }
+
+    public Task RefusedAsync(long version)
+    {
+        if (state is null || version > state.ClaimedVersion)
+        {
+            DeactivateOnIdle();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private HelperAnswer Unknown()
+    {
+        DeactivateOnIdle();
+        return new HelperAnswer.Unknown();
+    }
+
+    private static HelperAnswer Held(State held) => new HelperAnswer.Held(new HelperReading(
+        held.Type, held.ResultType, held.ValueJson, held.UpdatedAtUtc, held.Status, held.Detail, held.StatusChangedAtUtc,
+        held.Version));
+
+    private HelperDefinition Definition(State held)
+    {
+        var id = this.GetPrimaryKey();
+        return view.TryGet()?.Helpers.GetValueOrDefault(id) is { } known
+            ? new HelperDefinition(
+                id, known.Name, known.AttachedDeviceId, held.Type, held.ResultType, known.ExpressionBody, known.DebounceMs)
+            : new HelperDefinition(
+                id, held.Row.Name, held.Row.AttachedToLogicalDeviceId, held.Type, held.ResultType, held.Row.ExpressionBody,
+                held.Row.EvaluationDebounceMs);
+    }
+
+    private void Offer(State held) => writer.Offer(
+        new HelperValueRow(
+            this.GetPrimaryKey(), Definition(held).Name, held.Type, held.ResultType, ++held.Version, held.ValueJson,
+            held.UpdatedAtUtc, held.Status, held.Detail, held.StatusChangedAtUtc),
+        changed: true);
+
+    private Task ApplyAsync(State held, HelperEvaluation evaluation)
+    {
+        if (evaluation.Status is not { } status)
+        {
+            return Task.CompletedTask;
+        }
+
+        var now = systemClock.UtcNow;
+        var detail = string.IsNullOrWhiteSpace(evaluation.Detail) ? null : evaluation.Detail.Trim();
+        var statusMoved = held.Status != status || held.Detail != detail;
+        if (statusMoved)
+        {
+            held.Status = status;
+            held.Detail = detail;
+            held.StatusChangedAtUtc = now;
+        }
+
+        var previous = held.ValueJson;
+        var valueMoved = evaluation.ValueJson is { } next && next != previous;
+        if (valueMoved)
+        {
+            held.ValueJson = evaluation.ValueJson!;
+            held.UpdatedAtUtc = now;
+        }
+
+        if (statusMoved || valueMoved)
+        {
+            Offer(held);
+        }
+
+        return valueMoved ? PublishAsync(held, previous, now) : Task.CompletedTask;
+    }
+
+    private async Task PublishAsync(State held, string previous, DateTimeOffset capturedAtUtc)
+    {
+        var definition = Definition(held);
+        try
+        {
+            await HelperEventState.EmitChangeAsync(
+                feed, definition.Id, definition.Name, definition.AttachedDeviceId, previous, held.ValueJson, capturedAtUtc,
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            LogEventFailed(logger, exception, definition.Id);
+        }
+    }
+
+    private async Task StoreHeldAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await writer.FlushAsync(cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            var id = this.GetPrimaryKey();
+            if (writer.Holds(id))
+            {
+                LogEndsWithoutStore(logger, exception, id);
+            }
+        }
+    }
+
+    private void EvaluateWhenDue()
+    {
+        if (state is null || window.Wait is not { } wait || deactivating.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (hostStopping.IsCancellationRequested)
+        {
+            LeaveStoppingReplica();
+        }
+        else if (wait == TimeSpan.Zero)
+        {
+            pass = EvaluateAsync(state);
+        }
+        else
+        {
+            EvaluateAfter(wait);
+        }
+    }
+
+    private void LeaveStoppingReplica()
+    {
+        var others = silos.GetApproximateSiloStatuses(onlyActive: true).Keys.Where(silo => !silo.Equals(silos.SiloAddress)).ToArray();
+        if (hasMoved || others.Length == 0)
+        {
+            DeactivateOnIdle();
+            return;
+        }
+
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, others[Random.Shared.Next(others.Length)]);
+        try
+        {
+            MigrateOnIdle();
+        }
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
+    }
+
+    private void EvaluateAfter(TimeSpan wait)
+    {
+        DelayDeactivation(wait);
+        if (windowEnd is null)
+        {
+            windowEnd = this.RegisterGrainTimer(EndWindowAsync, new GrainTimerCreationOptions(wait, Timeout.InfiniteTimeSpan));
+        }
+        else
+        {
+            windowEnd.Change(wait, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private Task EndWindowAsync(CancellationToken cancellationToken)
+    {
+        EvaluateWhenDue();
+        return Task.CompletedTask;
+    }
+
+    private async Task EvaluateAsync(State held)
+    {
+        hasMoved = false;
+        window.Start();
+        try
+        {
+            var evaluation = await evaluator.EvaluateAsync(Definition(held), deactivating.Token);
+            deactivating.Token.ThrowIfCancellationRequested();
+            await ApplyAsync(held, evaluation);
+            window.End(evaluation.Debounce);
+        }
+        catch (OperationCanceledException) when (deactivating.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            LogEvaluationFailed(logger, exception, this.GetPrimaryKey());
+            window.End();
+        }
+
+        EvaluateWhenDue();
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Error evaluating helper {HelperId}.")]
+    private static partial void LogEvaluationFailed(ILogger logger, Exception exception, Guid helperId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Helper {HelperId} not found; skipping its evaluation.")]
+    private static partial void LogNotFound(ILogger logger, Guid helperId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The change event of helper {HelperId} could not be published.")]
+    private static partial void LogEventFailed(ILogger logger, Exception exception, Guid helperId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Helper {HelperId} ends while its evaluation is still running.")]
+    private static partial void LogEndedWhileBusy(ILogger logger, Guid helperId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The value of helper {HelperId} could not be stored before its grain ended.")]
+    private static partial void LogEndsWithoutStore(ILogger logger, Exception exception, Guid helperId);
+
+    private sealed class State(ClaimedRow row)
+    {
+        public ClaimedRow Row { get; } = row;
+
+        public HelperType Type { get; } = row.Type;
+
+        public string? ResultType { get; } = row.ResultType;
+
+        public string ConfigJson { get; } = row.ConfigJson;
+
+        public long ClaimedVersion { get; } = row.Version;
+
+        public long Version { get; set; } = row.Version;
+
+        public string ValueJson { get; set; } = row.ValueJson;
+
+        public DateTimeOffset UpdatedAtUtc { get; set; } = row.UpdatedAtUtc;
+
+        public HelperEvaluationStatus Status { get; set; } = row.LastEvaluationStatus;
+
+        public string? Detail { get; set; } = row.LastEvaluationDetail;
+
+        public DateTimeOffset? StatusChangedAtUtc { get; set; } = row.LastEvaluationStatusChangedAtUtc;
+    }
+
+    private sealed record ClaimedRow(
+        string Name,
+        Guid? AttachedToLogicalDeviceId,
+        string? ExpressionBody,
+        int EvaluationDebounceMs,
+        HelperType Type,
+        string? ResultType,
+        string ConfigJson,
+        string ValueJson,
+        DateTimeOffset UpdatedAtUtc,
+        HelperEvaluationStatus LastEvaluationStatus,
+        string? LastEvaluationDetail,
+        DateTimeOffset? LastEvaluationStatusChangedAtUtc,
+        long Version);
+}

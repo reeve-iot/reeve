@@ -7,6 +7,7 @@ using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
 
@@ -31,7 +32,7 @@ public sealed class HelperResolverBatchTests : IAsyncLifetime
             .AddScoped<ReeveDbContext>(_ => TestDbContextFactory.Create(
                 _databaseName, ensureFresh: false, ensureCreated: false, interceptors: [_queries]))
             .BuildServiceProvider();
-        _resolver = new HelperResolver(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<HelperResolver>.Instance);
+        _resolver = HelperContexts.Resolver(_services.GetRequiredService<IServiceScopeFactory>());
     }
 
     private Guid _userId;

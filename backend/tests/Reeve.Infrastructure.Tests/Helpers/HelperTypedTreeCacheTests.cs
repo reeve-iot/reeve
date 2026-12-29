@@ -31,12 +31,9 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     {
         _services = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
-            .AddSingleton<IHelperResolver>(new SourceNumber())
             .BuildServiceProvider();
         _evaluator = new HelperEvaluator(
-            _services.GetRequiredService<IServiceScopeFactory>(),
-            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new FixedClock(Now),
+            new FakeHelperEvaluationResolvers(new SourceNumber()),
             Options.Create(new HelpersOptions()),
             HelperTestGraphs.Empty(),
             _cache,
@@ -50,33 +47,20 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     private ReeveDbContext Open() =>
         new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(_databaseName).Options);
 
-    private async Task<Guid> SeedAsync(string body, string resultType)
-    {
-        var id = Guid.NewGuid();
-        await using var db = Open();
-        var helper = new Helper(id, HelperType.ExpressionDerived, "derived", "derived", "null", "{}", null, Guid.NewGuid(), Now,
-            resultType: resultType);
-        helper.SetExpression(body, 0, Now);
-        db.Helpers.Add(helper);
-        await db.SaveChangesAsync();
-        return id;
-    }
+    private static HelperDefinition Definition(Guid id, string? body, string resultType) =>
+        new(id, "derived", null, HelperType.ExpressionDerived, resultType, body, 0);
 
-    private async Task<string?> EvaluateAsync(Guid id)
-    {
-        await _evaluator.EvaluateAsync(id, CancellationToken.None);
-        await using var read = Open();
-        return (await read.Helpers.AsNoTracking().SingleAsync(h => h.Id == id)).ValueJson;
-    }
+    private Task<HelperEvaluation> EvaluateAsync(HelperDefinition helper) =>
+        _evaluator.EvaluateAsync(helper, CancellationToken.None);
 
     [Fact]
     public async Task An_unchanged_helper_evaluates_over_the_tree_it_already_has()
     {
-        var id = await SeedAsync("1 + 2", "Int");
-        (await EvaluateAsync(id)).Should().Be("3");
+        var id = Guid.NewGuid();
+        (await EvaluateAsync(Definition(id, "1 + 2", "Int"))).ValueJson.Should().Be("3");
         var first = _cache.HeldFor(id);
 
-        (await EvaluateAsync(id)).Should().Be("3");
+        (await EvaluateAsync(Definition(id, "1 + 2", "Int"))).ValueJson.Should().Be("3");
 
         first.Should().NotBeNull();
         _cache.HeldFor(id).Should().BeSameAs(first);
@@ -85,33 +69,22 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     [Fact]
     public async Task An_edited_body_is_typed_again_and_evaluates_as_edited()
     {
-        var id = await SeedAsync("1 + 2", "Int");
-        await EvaluateAsync(id);
+        var id = Guid.NewGuid();
+        await EvaluateAsync(Definition(id, "1 + 2", "Int"));
         var first = _cache.HeldFor(id);
-        await using (var db = Open())
-        {
-            var helper = await db.Helpers.SingleAsync(h => h.Id == id);
-            helper.SetExpression("5 + 6", 0, Now);
-            await db.SaveChangesAsync();
-        }
 
-        (await EvaluateAsync(id)).Should().Be("11");
+        (await EvaluateAsync(Definition(id, "5 + 6", "Int"))).ValueJson.Should().Be("11");
 
         _cache.HeldFor(id).Should().NotBeSameAs(first).And.NotBeNull();
     }
 
     [Fact]
-    public async Task A_helper_that_no_longer_exists_loses_its_tree_when_it_is_evaluated()
+    public async Task A_helper_that_has_no_expression_body_any_more_loses_its_tree()
     {
-        var id = await SeedAsync("1 + 2", "Int");
-        await EvaluateAsync(id);
-        await using (var db = Open())
-        {
-            db.Helpers.Remove(await db.Helpers.SingleAsync(h => h.Id == id));
-            await db.SaveChangesAsync();
-        }
+        var id = Guid.NewGuid();
+        await EvaluateAsync(Definition(id, "1 + 2", "Int"));
 
-        await _evaluator.EvaluateAsync(id, CancellationToken.None);
+        await EvaluateAsync(Definition(id, null, "Int"));
 
         _cache.HeldFor(id).Should().BeNull();
     }
@@ -120,8 +93,9 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     public async Task A_helper_is_typed_again_when_its_device_stops_declaring_the_key_it_reads()
     {
         var sourceId = await SeedLampAsync("light.isOn", "light.brightness");
-        var id = await SeedAsync("${device.Lamp.light.brightness}", "Number?");
-        await EvaluateAsync(id);
+        var id = Guid.NewGuid();
+        var helper = Definition(id, "${device.Lamp.light.brightness}", "Number?");
+        await EvaluateAsync(helper);
         var first = _cache.HeldFor(id);
         first.Should().NotBeNull();
         await using (var db = Open())
@@ -132,12 +106,10 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
 
-        await EvaluateAsync(id);
+        var evaluation = await EvaluateAsync(helper);
 
         _cache.HeldFor(id).Should().BeNull();
-        await using var read = Open();
-        (await read.Helpers.AsNoTracking().SingleAsync(h => h.Id == id)).LastEvaluationStatus
-            .Should().Be(HelperEvaluationStatus.UnresolvedReference);
+        evaluation.Status.Should().Be(HelperEvaluationStatus.UnresolvedReference);
     }
 
     private static DeviceCurrentState LampState(Guid sourceId, params string[] declared) => new(
@@ -166,8 +138,8 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     [Fact]
     public async Task A_helper_that_reads_another_helper_is_typed_on_every_pass()
     {
-        var id = await SeedAsync("${helper.source} + 1", "Number");
-        (await EvaluateAsync(id)).Should().Be("4");
+        var id = Guid.NewGuid();
+        (await EvaluateAsync(Definition(id, "${helper.source} + 1", "Number"))).ValueJson.Should().Be("4");
 
         _cache.HeldFor(id).Should().BeNull();
     }
@@ -175,8 +147,8 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     [Fact]
     public async Task A_helper_that_is_refused_holds_no_tree()
     {
-        var id = await SeedAsync("1 + 2", "String");
-        await EvaluateAsync(id);
+        var id = Guid.NewGuid();
+        await EvaluateAsync(Definition(id, "1 + 2", "String"));
 
         _cache.HeldFor(id).Should().BeNull();
     }

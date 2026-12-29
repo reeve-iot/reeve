@@ -3,12 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NpgsqlTypes;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Persistence.WriteBehind;
 
 namespace Reeve.Infrastructure.Devices.Grains;
 
 internal sealed partial class DeviceStateWriter(IServiceScopeFactory scopes, TimeProvider time, ILogger<DeviceStateWriter> logger)
-    : WriteBehindQueue<(Guid SourceId, Guid LogicalDeviceId), DeviceStateRow>(time)
+    : HeldRowWriter<(Guid SourceId, Guid LogicalDeviceId), DeviceStateRow>(time)
 {
     private const string WriteSql = """
         WITH reported AS (
@@ -46,7 +45,7 @@ internal sealed partial class DeviceStateWriter(IServiceScopeFactory scopes, Tim
 
     protected override long VersionOf(DeviceStateRow row) => row.StateVersion;
 
-    protected override async Task<IReadOnlyDictionary<(Guid SourceId, Guid LogicalDeviceId), WriteBehindResult>> StoreAsync(
+    protected override async Task<IReadOnlyDictionary<(Guid SourceId, Guid LogicalDeviceId), HeldRowResult>> StoreAsync(
         IReadOnlyList<DeviceStateRow> rows, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -65,7 +64,7 @@ internal sealed partial class DeviceStateWriter(IServiceScopeFactory scopes, Tim
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return outcomes.ToDictionary(
             outcome => (outcome.SourceId, outcome.LogicalDeviceId),
-            outcome => outcome.Written ? WriteBehindResult.Written : WriteBehindResult.Refused);
+            outcome => outcome.Written ? HeldRowResult.Written : HeldRowResult.Refused);
     }
 
     protected override void OnNotNewer(DeviceStateRow row) => LogNotNewer(logger, row.SourceId, row.LogicalDeviceId, row.StateVersion);

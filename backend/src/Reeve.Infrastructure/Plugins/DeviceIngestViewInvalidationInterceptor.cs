@@ -1,7 +1,5 @@
-using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.Grains;
@@ -9,7 +7,7 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
-public sealed partial class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterceptor, IDbTransactionInterceptor
+public sealed partial class DeviceIngestViewInvalidationInterceptor : AfterCommitInterceptor<Guid[]>
 {
     private const string LogicalDeviceIdColumn = "LogicalDeviceId";
 
@@ -31,94 +29,7 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : ISaveChang
         this.logger = logger;
     }
 
-    public InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
-    {
-        Collect(eventData.Context);
-        return result;
-    }
-
-    public ValueTask<InterceptionResult<int>> SavingChangesAsync(
-        DbContextEventData eventData,
-        InterceptionResult<int> result,
-        CancellationToken cancellationToken = default)
-    {
-        Collect(eventData.Context);
-        return ValueTask.FromResult(result);
-    }
-
-    public int SavedChanges(SaveChangesCompletedEventData eventData, int result)
-    {
-        if (!InTransaction(eventData.Context))
-        {
-            _ = ResetAsync(Invalidate(eventData.Context));
-        }
-
-        return result;
-    }
-
-    public async ValueTask<int> SavedChangesAsync(
-        SaveChangesCompletedEventData eventData,
-        int result,
-        CancellationToken cancellationToken = default)
-    {
-        if (!InTransaction(eventData.Context))
-        {
-            await ResetAsync(Invalidate(eventData.Context));
-        }
-
-        return result;
-    }
-
-    public void SaveChangesFailed(DbContextErrorEventData eventData) => DropUnlessInTransaction(eventData.Context);
-
-    public Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken cancellationToken = default)
-    {
-        DropUnlessInTransaction(eventData.Context);
-        return Task.CompletedTask;
-    }
-
-    public void SaveChangesCanceled(DbContextEventData eventData) => DropUnlessInTransaction(eventData.Context);
-
-    public Task SaveChangesCanceledAsync(DbContextEventData eventData, CancellationToken cancellationToken = default)
-    {
-        DropUnlessInTransaction(eventData.Context);
-        return Task.CompletedTask;
-    }
-
-    public void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData) =>
-        _ = ResetAsync(Invalidate(eventData.Context));
-
-    public Task TransactionCommittedAsync(
-        DbTransaction transaction,
-        TransactionEndEventData eventData,
-        CancellationToken cancellationToken = default) =>
-        ResetAsync(Invalidate(eventData.Context));
-
-    public void TransactionFailed(DbTransaction transaction, TransactionErrorEventData eventData) =>
-        Invalidate(eventData.Context);
-
-    public Task TransactionFailedAsync(
-        DbTransaction transaction,
-        TransactionErrorEventData eventData,
-        CancellationToken cancellationToken = default)
-    {
-        Invalidate(eventData.Context);
-        return Task.CompletedTask;
-    }
-
-    public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData) =>
-        Invalidate(eventData.Context);
-
-    public Task TransactionRolledBackAsync(
-        DbTransaction transaction,
-        TransactionEndEventData eventData,
-        CancellationToken cancellationToken = default)
-    {
-        Invalidate(eventData.Context);
-        return Task.CompletedTask;
-    }
-
-    private void Collect(DbContext? context)
+    protected override void Collect(DbContext? context)
     {
         if (context is not ReeveDbContext db || !TracksCarriedEntity(db.ChangeTracker))
         {
@@ -317,17 +228,7 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : ISaveChang
         }
     }
 
-    private static bool InTransaction(DbContext? context) => context?.Database.CurrentTransaction is not null;
-
-    private void DropUnlessInTransaction(DbContext? context)
-    {
-        if (!InTransaction(context))
-        {
-            Invalidate(context);
-        }
-    }
-
-    private Guid[] Invalidate(DbContext? context)
+    protected override Guid[] Settle(DbContext? context)
     {
         if (context is null || !pending.TryTake(context, out var devices, out var sources, out var localOnly, out var resets))
         {
@@ -340,7 +241,7 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : ISaveChang
         return resets;
     }
 
-    private async Task ResetAsync(Guid[] logicalDeviceIds)
+    protected override async Task CommittedAsync(Guid[] logicalDeviceIds)
     {
         if (logicalDeviceIds.Length == 0)
         {

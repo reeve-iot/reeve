@@ -16,8 +16,7 @@ namespace Reeve.Infrastructure.Tests.Automations.Blocks;
 
 public sealed class SetHelperValueBlockTests
 {
-    private static HelperDto Helper(Guid id, string valueJson) =>
-        new(id, "Generic", "name", "Display", valueJson, "{}", null, default, default);
+    private static HelperValueChange Helper(Guid id, string valueJson) => new(id, valueJson, default);
 
     private static (WorkflowBlockContext ctx, IHelperService svc) Setup()
     {

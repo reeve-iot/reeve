@@ -1,5 +1,4 @@
 #pragma warning disable CA1861 // Avoid constant arrays as arguments
-using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +14,6 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.PluginAbstractions;
 using Xunit;
 using Reeve.Tests.Shared;
 
@@ -28,9 +26,8 @@ public sealed class HelperServiceTests : IAsyncDisposable
 
     private readonly ReeveDbContext _dbContext;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly FakeLiveHelperValues _values;
     private readonly InfrastructureDeviceStateFeed _stateFeed;
-
-    private readonly ConcurrentBag<DeviceStateSnapshot> _capturedEvents = new();
 
     private readonly HelpersOptions _defaultOptions = new() { MaxHelpers = 500 };
 
@@ -45,7 +42,8 @@ public sealed class HelperServiceTests : IAsyncDisposable
             ExpressionDependencyWalker.Instance,
             requests ?? new RecordingHelperRequests(),
             treeCache ?? new HelperTypedTreeCache(),
-                HelperContexts.Builder(_scopeFactory, _clock, HomeConfigs.Default));
+            HelperContexts.Builder(_scopeFactory, _clock, HomeConfigs.Default),
+            _values);
     }
 
     private readonly string _dbName = Guid.NewGuid().ToString();
@@ -71,12 +69,9 @@ public sealed class HelperServiceTests : IAsyncDisposable
             return sc;
         });
 
+        _values = new FakeLiveHelperValues(_scopeFactory);
+
         _stateFeed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
-        _stateFeed.Subscribe((snapshot, _) =>
-        {
-            _capturedEvents.Add(snapshot);
-            return Task.CompletedTask;
-        });
     }
 
     public async ValueTask DisposeAsync()
@@ -570,12 +565,9 @@ public sealed class HelperServiceTests : IAsyncDisposable
             CounterInput("clamp_counter", "10", """{"min":0,"max":10,"wrapAround":false}"""),
             CancellationToken.None);
 
-        _capturedEvents.Clear();
-
         var answer = await svc.IncrementAsync(created.Id, 5, CancellationToken.None);
 
         answer.ValueJson.Should().Be("10");
-        _capturedEvents.Should().BeEmpty("the value did not change");
         var dto = await svc.GetAsync(created.Id, CancellationToken.None);
         dto!.ValueJson.Should().Be("10");
     }
@@ -653,27 +645,21 @@ public sealed class HelperServiceTests : IAsyncDisposable
             .WithMessage("*Helper limit reached*");
     }
 
-    [Fact]
-    public async Task SetValueAsync_emits_exactly_one_event_with_correct_shape()
+    [Theory]
+    [InlineData(HelperType.Boolean, "true")]
+    [InlineData(HelperType.Number, "false")]
+    public async Task A_read_shows_the_value_of_the_grain_only_while_it_has_the_type_of_the_row(HelperType held, string shown)
     {
-        _capturedEvents.Clear();
         var svc = CreateService();
-        var created = await svc.CreateAsync(BooleanInput("vacation_mode", "false"), CancellationToken.None);
+        var created = await svc.CreateAsync(BooleanInput("flag", "false"), CancellationToken.None);
+        _values.Held[created.Id] = new HelperReading(
+            held, null, "true", _clock.UtcNow.AddMinutes(1), HelperEvaluationStatus.Unknown, null, null, 1);
 
-        await svc.SetValueAsync(created.Id, "true", CancellationToken.None);
+        var read = await svc.GetAsync(created.Id, CancellationToken.None);
+        var listed = await svc.ListAsync(null, CancellationToken.None);
 
-        _capturedEvents.Should().HaveCount(1);
-        var evt = _capturedEvents.Single();
-
-        evt.SourceId.Should().StartWith("helper:");
-        evt.SourceId.Should().Contain(created.Id.ToString("D"));
-        evt.LogicalDeviceId.Should().Be(created.Id);
-
-        var json = System.Text.Json.JsonDocument.Parse(evt.StateJson!);
-        json.RootElement.GetProperty("SourceType").GetString().Should().Be("helper");
-        json.RootElement.GetProperty("PropertyKey").GetString().Should().Be("value");
-        json.RootElement.GetProperty("PreviousValue").GetString().Should().Be("false");
-        json.RootElement.GetProperty("NewValue").GetString().Should().Be("true");
+        read!.ValueJson.Should().Be(shown);
+        listed.Should().ContainSingle().Which.ValueJson.Should().Be(shown);
     }
 
     [Fact]

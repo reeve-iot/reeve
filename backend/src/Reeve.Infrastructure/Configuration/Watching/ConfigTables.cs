@@ -48,7 +48,9 @@ internal sealed partial class ConfigTables
         Of<SceneAccessTimeWindow>(ConfigGroup.Access, e => e.UserId, e => e.SceneId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime),
         Of<UserPresenceDevice>(ConfigGroup.Access, e => e.LogicalDeviceId, e => e.UserId),
 
-        Of<Helper>(ConfigGroup.Helpers, e => e.Name, e => e.AttachedToLogicalDeviceId),
+        Of<Helper>(
+            ConfigGroup.Helpers, e => e.Name, e => e.AttachedToLogicalDeviceId, e => e.ExpressionBody,
+            e => e.EvaluationDebounceMs),
         Of<HelperExpressionDependency>(ConfigGroup.Helpers, e => e.HelperId, e => e.DependencyKey),
 
         Of<Automation>(

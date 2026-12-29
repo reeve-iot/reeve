@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 
@@ -43,6 +44,10 @@ public sealed class ConfigTablesTests
         { "INSERT INTO automation.scenes (\"DisplayName\", \"IsEnabledByDefault\") VALUES (@a, @b)", [] },
         { "DELETE FROM archive_core.logical_devices; DELETE FROM core.logical_devices_archive", [] },
         { "DELETE FROM integration.plugin_pool_assignments_old; DELETE FROM integration.plugin_pool", [] },
+        { "UPDATE automation.helpers SET \"ExpressionBody\" = @body", [ConfigGroup.Helpers] },
+        { "UPDATE automation.helpers SET \"EvaluationDebounceMs\" = @wait", [ConfigGroup.Helpers] },
+        { HelperValueWriter.WriteSql, [] },
+        { HelperGrain.ClaimSql, [] },
     };
 
     [Theory]
