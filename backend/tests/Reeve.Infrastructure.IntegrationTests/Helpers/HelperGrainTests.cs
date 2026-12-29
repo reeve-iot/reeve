@@ -35,7 +35,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
     private readonly ScriptedEvaluator evaluator = new();
     private readonly CommandCounter commands = new();
     private readonly HelperWrites writes = new();
-    private readonly ConcurrentQueue<(Guid Helper, string Previous, string Next)> changes = new();
+    private readonly ConcurrentQueue<(string Silo, Guid Helper, string Previous, string Next)> changes = new();
     private readonly Guid user = Guid.NewGuid();
 
     private BackendTestCluster cluster = null!;
@@ -404,10 +404,37 @@ public sealed class HelperGrainTests : IAsyncLifetime
         (read.ValueJson, read.Version).Should().Be(("7", set.Version));
     }
 
+    [Fact]
+    public async Task A_change_taken_on_a_stopping_replica_is_announced_by_the_caller()
+    {
+        var owner = cluster.Silos[0];
+        var caller = cluster.Silos[1];
+        var values = new GrainHelperValues(
+            caller.Main.GetRequiredService<IBackendCluster>(),
+            caller.Main.GetRequiredService<InfrastructureDeviceStateFeed>(),
+            NullLogger<GrainHelperValues>.Instance);
+        await ReadAsync(owner, helper);
+
+        await values.SetAsync(helper, "1", CancellationToken.None);
+
+        ChangesOn(owner).Should().Equal(("0", "1"));
+        ChangesOn(caller).Should().BeEmpty();
+        owner.Main.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+
+        await values.SetAsync(helper, "2", CancellationToken.None);
+        await values.IncrementAsync(helper, 3, CancellationToken.None);
+
+        ChangesOn(caller).Should().Equal(("1", "2"), ("2", "5"));
+        ChangesOn(owner).Should().Equal(("0", "1"));
+    }
+
     private HelperValueWriter Writer => cluster.Silos[0].Main.GetRequiredService<HelperValueWriter>();
 
     private (string Previous, string Next)[] ChangesOf(Guid id) =>
         [.. changes.Where(change => change.Helper == id).Select(change => (change.Previous, change.Next))];
+
+    private (string Previous, string Next)[] ChangesOn(ClusterSilo silo) =>
+        [.. changes.Where(change => change.Silo == silo.Name).Select(change => (change.Previous, change.Next))];
 
     private async Task EvaluateAsync(HelperEvaluation evaluation)
     {
@@ -471,6 +498,12 @@ public sealed class HelperGrainTests : IAsyncLifetime
         services.AddHelperValueWriter();
         services.AddSingleton<IConfigView<HelperState>>(new FakeConfigView<HelperState>());
         services.AddSingleton<ISystemClock>(new TestClock(time.GetUtcNow()));
+    }
+
+    private void ComposeSilo(IServiceCollection services, string silo)
+    {
+        services.AddSingleton<IHelperEvaluator>(new EvaluatorOfSilo(silo, evaluator));
+        services.AddBackendSiloService<IHelperEvaluator>();
         services.AddSingleton(_ =>
         {
             var feed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
@@ -478,19 +511,13 @@ public sealed class HelperGrainTests : IAsyncLifetime
             {
                 if (HelperEventState.TryParse(snapshot.StateJson, out var state))
                 {
-                    changes.Enqueue((snapshot.LogicalDeviceId, state!.PreviousValue, state.NewValue));
+                    changes.Enqueue((silo, snapshot.LogicalDeviceId, state!.PreviousValue, state.NewValue));
                 }
 
                 return Task.CompletedTask;
             });
             return feed;
         });
-    }
-
-    private void ComposeSilo(IServiceCollection services, string silo)
-    {
-        services.AddSingleton<IHelperEvaluator>(new EvaluatorOfSilo(silo, evaluator));
-        services.AddBackendSiloService<IHelperEvaluator>();
     }
 
     private sealed record Pass(

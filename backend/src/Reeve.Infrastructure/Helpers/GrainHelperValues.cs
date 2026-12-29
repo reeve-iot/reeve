@@ -1,9 +1,11 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Infrastructure.Helpers;
 
-internal sealed partial class GrainHelperValues(IBackendCluster cluster, ILogger<GrainHelperValues> logger) : ILiveHelperValues
+internal sealed partial class GrainHelperValues(
+    IBackendCluster cluster, InfrastructureDeviceStateFeed feed, ILogger<GrainHelperValues> logger) : ILiveHelperValues
 {
     public async Task<IReadOnlyDictionary<Guid, HelperReading>> ReadAsync(
         IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken)
@@ -22,13 +24,24 @@ internal sealed partial class GrainHelperValues(IBackendCluster cluster, ILogger
     }
 
     public Task<HelperAnswer> SetAsync(Guid helperId, string valueJson, CancellationToken cancellationToken) =>
-        Grain(helperId).SetAsync(valueJson).WaitAsync(cancellationToken);
+        AnnouncedAsync(helperId, Grain(helperId).SetAsync(valueJson)).WaitAsync(cancellationToken);
 
     public Task<HelperAnswer> IncrementAsync(Guid helperId, long delta, CancellationToken cancellationToken) =>
-        Grain(helperId).IncrementAsync(delta).WaitAsync(cancellationToken);
+        AnnouncedAsync(helperId, Grain(helperId).IncrementAsync(delta)).WaitAsync(cancellationToken);
 
     public Task ResetAsync(IReadOnlyCollection<Guid> helperIds) =>
         Task.WhenAll(helperIds.Select(id => Grain(id).ResetAsync()));
+
+    private async Task<HelperAnswer> AnnouncedAsync(Guid helperId, Task<HelperAnswer> call)
+    {
+        var answer = await call;
+        if (answer is HelperAnswer.Held { Unannounced: { } change })
+        {
+            await change.TryPublishAsync(feed, helperId, logger);
+        }
+
+        return answer;
+    }
 
     private static Dictionary<Guid, HelperReading> Readings(IEnumerable<(Guid Id, HelperAnswer? Answer)> answers)
     {

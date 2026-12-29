@@ -128,7 +128,8 @@ form says why it cannot be changed there.
 
 ## Counters
 
-Each increment is stored and announced by itself, on any replica, and the answer carries the new value.
+Increments are applied one by one and announced one by one, on any replica, and the answer carries the new value. They
+are stored together with other values within 250 ms.
 
 ## Expression-derived helpers
 

@@ -41,7 +41,9 @@ internal sealed partial class HelperValueWriter(
                 AND h.value_version < v.version
             RETURNING h."Id"
         )
-        SELECT reported.id AS "Id", written."Id" IS NOT NULL AS "Written"
+        SELECT reported.id AS "Id",
+            written."Id" IS NOT NULL OR (existing.value_version = reported.version AND existing."Type" = reported.type
+                AND existing."ResultType" IS NOT DISTINCT FROM reported.result_type) AS "Written"
         FROM reported
         JOIN automation.helpers existing ON existing."Id" = reported.id
         LEFT JOIN written ON written."Id" = reported.id

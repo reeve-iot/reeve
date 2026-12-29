@@ -274,11 +274,14 @@ No trigger belongs to a replica, so nothing has to be moved or registered again.
 
 | Trigger | What happens |
 |---|---|
-| Helper values | A replica that dies takes up to the last 250 ms of helper values with it, those set by hand included, or everything since the database stopped answering. No report brings them back. A call to a helper it held fails or waits until the loss is noticed. |
 | Device, helper and camera triggers | The reports go to another replica, which holds the same triggers in memory. A change that happened in between is seen at the next report. For a device that the lost replica held, the previous value is then the last one stored in PostgreSQL. A replica that dies takes up to the last 250 ms of changes with it, or everything since the database stopped answering. A trigger that a lost change had already started can then start once more at the next report, and a change back to the stored value starts nothing. |
 | Schedules and sun triggers | The clock starts on another replica within a minute after its replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. It runs what was due in between once, if it is at most 10 minutes old. An older occurrence is not run and raises `automation.schedule_missed` ([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)). |
 | Geofences | The phone sends its next report to another replica. The zone a phone was in is stored, so a crossing that was not stored yet is seen then. |
 | Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
+
+A replica that dies also takes up to the last 250 ms of helper values with it, those set by hand included, or
+everything since the database stopped answering. No report brings them back, and a run that set one goes on. A call to a
+helper it held fails or waits until the loss is noticed.
 
 A run that had started is brought back ([recovery](../architecture/automation.md#recovery)). A fire that still waited in
 the memory of the dead replica is not repeated, and neither is an occurrence whose mark was stored but whose run had not

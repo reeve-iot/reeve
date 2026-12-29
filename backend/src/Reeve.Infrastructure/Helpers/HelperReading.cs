@@ -14,6 +14,14 @@ public sealed record HelperReading(
     [property: Id(6)] DateTimeOffset? StatusChangedAtUtc,
     [property: Id(7)] long Version);
 
+[GenerateSerializer, Immutable, Alias("reeve.helpers.HelperChange")]
+public sealed record HelperChange(
+    [property: Id(0)] string Name,
+    [property: Id(1)] Guid? AttachedDeviceId,
+    [property: Id(2)] string PreviousValue,
+    [property: Id(3)] string NewValue,
+    [property: Id(4)] DateTimeOffset CapturedAtUtc);
+
 [GenerateSerializer, Immutable, Alias("reeve.helpers.HelperAnswer")]
 public abstract record HelperAnswer
 {
@@ -22,7 +30,8 @@ public abstract record HelperAnswer
     }
 
     [GenerateSerializer, Immutable, Alias("reeve.helpers.HelperAnswer.Held")]
-    public sealed record Held([property: Id(0)] HelperReading Reading) : HelperAnswer;
+    public sealed record Held(
+        [property: Id(0)] HelperReading Reading, [property: Id(1)] HelperChange? Unannounced = null) : HelperAnswer;
 
     [GenerateSerializer, Immutable, Alias("reeve.helpers.HelperAnswer.Unknown")]
     public sealed record Unknown : HelperAnswer;

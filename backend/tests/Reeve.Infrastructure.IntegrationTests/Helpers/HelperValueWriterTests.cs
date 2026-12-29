@@ -89,7 +89,7 @@ public sealed class HelperValueWriterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_row_that_is_not_newer_than_the_stored_one_is_refused()
+    public async Task A_row_of_a_lower_version_than_the_stored_one_is_refused()
     {
         var id = await SeedAsync(HelperType.Number, "1");
         await StoreAsync(Row(id, HelperType.Number, "2", version: 5));
@@ -104,6 +104,19 @@ public sealed class HelperValueWriterTests : IAsyncLifetime
 
         (await StoredAsync(id)).ValueJson.Should().Be("2");
         await grain.Received(1).RefusedAsync(6);
+    }
+
+    [Fact]
+    public async Task The_same_row_stored_twice_reads_as_written_the_second_time()
+    {
+        var id = await SeedAsync(HelperType.Number, "1");
+        var row = Row(id, HelperType.Number, "2", version: 5);
+        await StoreAsync(row);
+
+        await StoreAsync(row);
+
+        (await StoredAsync(id)).ValueJson.Should().Be("2");
+        await grain.DidNotReceive().RefusedAsync(Arg.Any<long>());
     }
 
     [Fact]

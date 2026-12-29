@@ -122,9 +122,7 @@ internal sealed partial class HelperGrain(
         state.ValueJson = graded;
         state.UpdatedAtUtc = now;
         Offer(state);
-        var answer = Held(state);
-        await PublishAsync(state, previous, now);
-        return answer;
+        return await AnnounceAsync(state, previous, now);
     }
 
     public async Task<HelperAnswer> IncrementAsync(long delta)
@@ -144,13 +142,7 @@ internal sealed partial class HelperGrain(
         state.ValueJson = HelperValueGrading.Increment(previous, delta, state.ConfigJson);
         state.UpdatedAtUtc = now;
         Offer(state);
-        var answer = Held(state);
-        if (state.ValueJson != previous)
-        {
-            await PublishAsync(state, previous, now);
-        }
-
-        return answer;
+        return state.ValueJson == previous ? Held(state) : await AnnounceAsync(state, previous, now);
     }
 
     public Task InputsChangedAsync()
@@ -194,7 +186,7 @@ internal sealed partial class HelperGrain(
         return new HelperAnswer.Unknown();
     }
 
-    private static HelperAnswer Held(State held) => new HelperAnswer.Held(new HelperReading(
+    private static HelperAnswer.Held Held(State held) => new HelperAnswer.Held(new HelperReading(
         held.Type, held.ResultType, held.ValueJson, held.UpdatedAtUtc, held.Status, held.Detail, held.StatusChangedAtUtc,
         held.Version));
 
@@ -248,19 +240,25 @@ internal sealed partial class HelperGrain(
         return valueMoved ? PublishAsync(held, previous, now) : Task.CompletedTask;
     }
 
-    private async Task PublishAsync(State held, string previous, DateTimeOffset capturedAtUtc)
+    private async Task<HelperAnswer> AnnounceAsync(State held, string previous, DateTimeOffset capturedAtUtc)
+    {
+        var answer = Held(held);
+        if (hostStopping.IsCancellationRequested)
+        {
+            return answer with { Unannounced = Change(held, previous, capturedAtUtc) };
+        }
+
+        await PublishAsync(held, previous, capturedAtUtc);
+        return answer;
+    }
+
+    private Task PublishAsync(State held, string previous, DateTimeOffset capturedAtUtc) =>
+        Change(held, previous, capturedAtUtc).TryPublishAsync(feed, this.GetPrimaryKey(), logger);
+
+    private HelperChange Change(State held, string previous, DateTimeOffset capturedAtUtc)
     {
         var definition = Definition(held);
-        try
-        {
-            await HelperEventState.EmitChangeAsync(
-                feed, definition.Id, definition.Name, definition.AttachedDeviceId, previous, held.ValueJson, capturedAtUtc,
-                CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            LogEventFailed(logger, exception, definition.Id);
-        }
+        return new HelperChange(definition.Name, definition.AttachedDeviceId, previous, held.ValueJson, capturedAtUtc);
     }
 
     private async Task StoreHeldAsync(CancellationToken cancellationToken)
@@ -368,9 +366,6 @@ internal sealed partial class HelperGrain(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Helper {HelperId} not found; skipping its evaluation.")]
     private static partial void LogNotFound(ILogger logger, Guid helperId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The change event of helper {HelperId} could not be published.")]
-    private static partial void LogEventFailed(ILogger logger, Exception exception, Guid helperId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Helper {HelperId} ends while its evaluation is still running.")]
     private static partial void LogEndedWhileBusy(ILogger logger, Guid helperId);

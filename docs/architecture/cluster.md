@@ -119,7 +119,8 @@ part. A host that fails to start after its silo joined takes the silo out of the
 
 Work that has to follow the last grain call implements `IAfterSiloStop` in the main container. `BackendSiloHost` calls it
 once the silo has stopped, inside the same 30 s. A call that fails or runs out of time is logged and does not fail the
-stop. The writer of [the device grain](#the-device-grain) stores there what is still left.
+stop. The writers of [the device grain](#the-device-grain) and [the helper grain](#the-helper-grain) store there what is
+still left.
 
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
 times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
@@ -630,12 +631,13 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends
   with the held value announces nothing, and an evaluation that moves neither the value nor the status stores nothing.
   The grain announces a change in the same stretch as it takes it, so the changes of a helper keep their order. A
-  listener of the state feed therefore never waits for a helper grain.
+  listener of the state feed therefore never waits for a helper grain. A grain on a replica that is stopping hands the
+  change of a `Set` or `Increment` back, and the caller's replica announces it, because the stopping one no longer
+  listens.
 - **The writer.** `HelperValueWriter`, one per replica, stores changed values together within 250 ms, as
   [the writer of device states](#states-are-stored-later) does. A row is written only while the helper has the type and
   result type it was held under and the stored version is lower. A refused row, and a row of a removed helper, is told
-  to the grain, which ends and starts again from the stored row. A write whose answer was lost with its connection reads
-  as refused too.
+  to the grain, which ends, and its next caller starts it from the stored row.
 - **Reset** follows the commit of a change of the type, the result type or the config, and of a removal, also by the
   removal of the device. It cancels the running evaluation, has the writer store what it holds and ends the grain. A
   value accepted between the read of the grain that a type change makes and the reset was announced, and is then refused
