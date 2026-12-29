@@ -365,7 +365,7 @@ starts. It needs what `up.sh` needs (Docker, `oras`, `jq`) and about 6 GB of mem
 | `PowerCut` | Takes each backend off the network in turn, then kills it | Every page request sent after the cut is answered within 5 s; the automation runs again within 90 s |
 | `PoolKilled` | Kills the plugin pool and starts it again | The switch reacts within 60 s; no backend restarts |
 | `DatabaseAway` | Pauses PostgreSQL for 45 s | The backends stay ready, the live connection stays up and nothing restarts; a save is refused with 503 within 35 s and works again within 30 s after the database is back |
-| `DatabaseLost` | Cuts each backend in turn off the database alone for 150 s | The automation runs again within 90 s after that and never pauses for more than 5 minutes; the backend comes back by itself |
+| `DatabaseLost` | Cuts each backend in turn off the database alone for 150 s | The automation runs again within 90 s after that and never pauses for more than 5 minutes; the backend restarts by itself once it reaches the database again |
 | `OneBox` | Runs one backend, kills it and creates it again under another address (placeholder containers hold the freed ones), then updates it | The page and the automation are back within 60 s after the crash and 90 s after the update; every minute of the update has a run |
 
 The output names each scenario with `PASS` or `FAIL`, every measured time and, for a failure, what the product needs for

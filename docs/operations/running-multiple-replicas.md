@@ -41,7 +41,7 @@ restart](../architecture/cluster.md#logs-and-restart-ask-one-named-replica)), an
 
 A replica is **running** while its silo is active. One that stopped, or that Orleans declared dead, is not.
 
-A replica that cannot reach the database while the others can leaves the cluster after two to two and a half minutes. Until then the work it does for the home stands still. Then another replica logs a warning with its address, and that work moves to the others. It restarts by itself within about a minute after it reaches the database again. An outage of the database for all replicas removes none of them ([details](../architecture/cluster.md#a-silo-cut-off-from-the-database)).
+A replica that cannot reach the database while the others can leaves the cluster after two to two and a half minutes. Until then the work it does for the home stands still. Then another replica logs a warning with its address, and that work moves to the others. It restarts by itself within about a minute after it reaches the database again. An outage of the database for all replicas, or a database that takes no writes, removes none of them ([details](../architecture/cluster.md#a-silo-cut-off-from-the-database)).
 
 A request through the `/api` proxies has 120 s to answer. A polling step's single submit may run for up to `ConfigFlow:PollingSubmitTimeoutMs` (180 s), but the `/api` proxies (the frontend image, the Compose balancer and the chart's ingress) cut the request at 120 s. The step then gets a 504 with no error code from the proxy, which the web application does not retry. A plugin keeps each poll short by running a long operation in the background and answering the poll at once.
 

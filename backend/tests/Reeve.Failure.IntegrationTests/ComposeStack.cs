@@ -111,6 +111,9 @@ internal sealed class ComposeStack
     public Task<string> AddressAsync(string service) =>
         DockerAsync("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", Container(service));
 
+    public Task<string> StartTimeAsync(string service) =>
+        DockerAsync("inspect", "-f", "{{.State.StartedAt}}", Container(service));
+
     public async Task<IAsyncDisposable> OccupyFreedAddressesAsync()
     {
         var placeholders = Backends.Keys.Select(backend => Container($"placeholder-{backend}")).ToArray();

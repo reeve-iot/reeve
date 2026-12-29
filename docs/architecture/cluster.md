@@ -147,11 +147,12 @@ alive time stood still through four such rounds in a row is declared dead (`IClu
 150 s after it last wrote. Its grains start on the other replicas, and it ends its process once it reads the table again,
 which can take a minute after its database is back.
 
-A round that fails or takes longer than 10 s starts the count again. A silo that cannot reach the table judges nobody, so
-an outage of the database for all replicas costs no silo its membership. Four rounds leave room for the return from such
-an outage: a write that still waits on a silent connection ends after 32 s and clears the pool of them, and Orleans waits
-up to 64 s before the next attempt. A silo that starts while another one is in this pause can take it for gone
-(`LiveBackends`), so start no upgrade in the first two minutes after an outage of the database.
+A round that fails or takes longer than 10 s starts the count again. A silo judges its peers only while its own alive
+time moves on, so an outage of the database for all replicas, or a database that takes no writes, costs no silo its
+membership. Four rounds leave room for the return from such an outage: a write that still waits on a silent connection
+ends after 32 s, with the default command timeout, and clears the pool of them, and Orleans waits up to 64 s before the
+next attempt. A silo that starts while another one is in this pause can take it for gone (`LiveBackends`), so [an
+upgrade waits two minutes after an outage](../operations/upgrading.md#how-start-up-enforces-it).
 
 The watch opens connections of its own, outside the pool that the Orleans stores share, so that an exhausted pool does not
 stop it from reading.

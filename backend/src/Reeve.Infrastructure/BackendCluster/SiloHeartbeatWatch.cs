@@ -27,6 +27,7 @@ internal sealed partial class SiloHeartbeatWatch(
     private readonly string? build = BackendSiloName.Parse(self.Name)?.Build;
     private readonly CancellationTokenSource stopping = new();
     private Dictionary<SiloAddress, Heartbeat> peers = [];
+    private DateTime? ownWrittenAt;
     private Task watching = Task.CompletedTask;
     private bool tableReady;
 
@@ -66,8 +67,18 @@ internal sealed partial class SiloHeartbeatWatch(
             }
 
             var members = await table.ReadAllAsync(round.Token).ConfigureAwait(false);
-            peers = members.Members
-                .Select(member => member.Item1)
+            var entries = members.Members.Select(member => member.Item1).ToList();
+            var writtenAt = entries.Find(entry => entry.SiloAddress.Equals(self.SiloAddress))?.IAmAliveTime;
+            var writes = writtenAt != ownWrittenAt;
+            ownWrittenAt = writtenAt;
+            if (!writes)
+            {
+                peers = [];
+                LogDoesNotWrite(logger);
+                return;
+            }
+
+            peers = entries
                 .Where(entry => entry.Status == SiloStatus.Active && !entry.SiloAddress.Equals(self.SiloAddress) && BackendSiloName.Parse(entry.SiloName)?.Build == build)
                 .ToDictionary(entry => entry.SiloAddress, Judge);
             foreach (var (silo, _) in peers.Where(peer => peer.Value.Silent >= SilentRounds))
@@ -114,6 +125,9 @@ internal sealed partial class SiloHeartbeatWatch(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The replica at {Silo} no longer writes to the membership table, which this replica reaches: it is cut off from the database and is declared dead.")]
     private static partial void LogSilent(ILogger logger, SiloAddress silo);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "This replica did not write to the membership table since the last look; it judges no other replica until it does.")]
+    private static partial void LogDoesNotWrite(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "This replica did not reach the membership table; it judges no other replica until it does.")]
     private static partial void LogRoundFailed(ILogger logger, Exception exception);

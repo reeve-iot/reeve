@@ -131,6 +131,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
         {
             foreach (var backend in ComposeStack.Backends.Keys)
             {
+                var before = await stack.Compose.StartTimeAsync(backend);
                 var cut = DateTimeOffset.UtcNow;
                 var away = Stopwatch.StartNew();
                 await stack.Compose.CutFromDatabaseAsync(backend);
@@ -144,6 +145,8 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
                     await stack.Compose.ReconnectToDatabaseAsync(backend);
                 }
 
+                await report.WaitFor(
+                    $"{backend} reached the database again and restarted", 2 * Minute, async _ => await stack.Compose.StartTimeAsync(backend) != before);
                 await stack.BackendReadyAsync(report, backend);
                 await report.WaitFor($"{backend} is back, the switch reacts", 2 * Minute, stack.SwitchReactsAsync);
                 var pause = LongestPause([cut, .. await stack.Household.AutomationRunsAsync(cut, CancellationToken.None)]);

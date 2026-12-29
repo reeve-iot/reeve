@@ -84,6 +84,23 @@ public sealed class SiloHeartbeatWatchTests
     }
 
     [Fact]
+    public async Task A_silo_that_reads_the_table_but_cannot_write_to_it_judges_nobody_until_it_writes_again()
+    {
+        await RoundsAsync(SiloHeartbeatWatch.SilentRounds);
+
+        for (var round = 0; round <= SiloHeartbeatWatch.SilentRounds; round++)
+        {
+            await watch.RoundAsync(TestContext.Current.CancellationToken);
+        }
+
+        await RoundsAsync(SiloHeartbeatWatch.SilentRounds);
+        await membership.DidNotReceive().TryKill(Arg.Any<SiloAddress>());
+
+        await RoundsAsync(1);
+        await membership.Received(1).TryKill(Peer);
+    }
+
+    [Fact]
     public async Task A_round_that_does_not_reach_the_table_starts_the_count_again()
     {
         await RoundsAsync(SiloHeartbeatWatch.SilentRounds);
@@ -193,6 +210,7 @@ public sealed class SiloHeartbeatWatchTests
     {
         for (var round = 0; round < count; round++)
         {
+            Write(Own);
             await watch.RoundAsync(TestContext.Current.CancellationToken);
         }
     }

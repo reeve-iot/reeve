@@ -825,7 +825,11 @@ Before it migrates, a replica looks for other replicas that are alive: active me
 - **A migration, and others alive:** it looks again every 5 s for up to 2 minutes. Then it refuses, names the replicas that are still running, and exits. The container runtime starts it again, so it goes on by itself once you have stopped them.
 - **A database that is newer than the build:** it refuses at once ([going back](#going-back-to-an-older-version)).
 
-A replica that was killed counts as alive until its last heartbeat is about 30 seconds old. An upgrade right after a crash takes that much longer and needs no hand. A refused replica serves nobody and has changed nothing. It is not on the Cluster tab, and no alert reports it: the reason is the last line of its log.
+A replica that was killed counts as alive until its last heartbeat is about 30 seconds old. An upgrade right after a crash takes that much longer and needs no hand.
+
+Start no upgrade in the first two minutes after an outage of the database. A running replica may write its first heartbeat only after up to 96 seconds, and until then a new replica takes it for stopped and migrates beside it.
+
+A refused replica serves nobody and has changed nothing. It is not on the Cluster tab, and no alert reports it: the reason is the last line of its log.
 
 ### Full stop per deployment
 
