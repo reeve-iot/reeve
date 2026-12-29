@@ -388,8 +388,8 @@ Every fire takes these steps in this order:
 | Minimum interval | A camera trigger with a minimum interval ends here while the interval runs. |
 | Device access | The fire ends here if the owner of the workflow may not view the firing device. |
 | Payload | Keys that break the limits above are dropped. |
-| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. A trigger wakes nothing once the replica has loaded that it was disabled, deleted or edited. A wake that fails is logged and does not stop the start. |
-| Match gate | The run is skipped when the automation or the trigger has been disabled, deleted or edited since the fire, or when a named device was removed and the automation is stopped (see [Removed device stop](#removed-device-stop)); a failed check for removed devices lets the run start. An `All` automation checks its other triggers now. |
+| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. Once the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, a fire from before the change wakes nothing. A wake that fails is logged and does not stop the start. |
+| Match gate | The run is skipped when the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, since the fire, or when a named device was removed and the automation is stopped (see [Removed device stop](#removed-device-stop)); a failed check for removed devices lets the run start. An `All` automation checks its other triggers now. |
 | Start | The run starts with the fire, the automation's inputs and its debug flag. The concurrency mode decides what happens if a run is already going (see [Concurrency](#concurrency)). The step ends when the start is accepted, queued or refused, and never waits for the end of the run. |
 
 | Rule | Detail |
@@ -424,9 +424,9 @@ siblings as not satisfied.
 | An `X → Y` state change counts as an event | It can be the one edge but never answers as a sibling. |
 | A leaf that cannot be evaluated holds the run back | Device deleted, value never reported, an evaluator that threw. The skip is logged, no audit row is written. |
 | A disabled trigger is not a leaf | It is neither counted at admission nor consulted at fire time. Wakes still go out on a held-back fire. |
-| The firing trigger is checked at fire time | Its type and configuration must equal those the event was matched with, or the run is refused. The run then uses the workflow, inputs and debug mode the automation holds at that moment. |
-| Siblings are read at fire time | A sibling edit takes effect at once. |
-| An automation that cannot be read does not run | The gate and the run both need PostgreSQL. Every uncertainty about a sibling holds the run back too. |
+| The firing trigger is checked at fire time | Its type and configuration must equal those the event was matched with, or the run is refused. The run then uses the workflow, inputs and debug mode the automation holds at that moment on the replica that starts it. |
+| Siblings are read at fire time | A sibling edit takes effect at once on the replica that saved it, and on another once it has loaded the edit. |
+| An automation that cannot be read does not run | The run needs PostgreSQL, and so does the gate when the copy in memory does not agree with the fire. Every uncertainty about a sibling holds the run back too. |
 
 Time-of-day and sun windows are not available as `All` leaves: a window that opens needs a scheduled wake at its
 boundary, or "inside below 20 and after sunset" would go silent when sunset arrives after the temperature crossed.
@@ -967,7 +967,7 @@ than the start takes, and that calls again, can start two runs; raise its timeou
 
 | Config field | Type | Required | Notes |
 |---|---|---|---|
-| `webhookId` | Text | yes | Becomes the path segment. An id that a trigger of another user holds is refused when the trigger is saved, and so is an id with leading or trailing whitespace. When two triggers of one user carry an id, the one with the lower trigger id answers. |
+| `webhookId` | Text | yes | Becomes the path segment. An id that a trigger of another user holds is refused when the trigger is saved, and so are an id with leading or trailing whitespace and an id that is not a JSON string. When two triggers of one user carry an id, the one with the lower trigger id answers. |
 | `secret` | Password | no | Compared in constant time against the `X-Webhook-Secret` header. |
 
 **A webhook is a fire signal, not a data channel.** The body is **not** mapped into workflow input ports, and the

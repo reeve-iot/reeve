@@ -41,6 +41,8 @@ Fixed:
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened
   instead of stopping the device from appearing or updating, and a source can still be detached from such a device.
+- **A webhook id sent to the API as a number or another value that is not text is refused.** It was saved without the
+  check that no other user holds the id.
 
 Upgrading from 1.7.4:
 
