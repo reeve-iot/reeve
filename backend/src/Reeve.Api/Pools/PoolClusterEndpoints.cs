@@ -73,7 +73,7 @@ public static class PoolClusterEndpoints
         Call(group, PoolClusterRoutes.MembershipIAmAlive, PoolClusterJson.Default.IAmAliveRequest, async (scope, request, stores, cancellationToken) =>
         {
             var table = await stores.MembershipAsync(scope).ConfigureAwait(false);
-            await table.UpdateIAmAliveAsync(request.ToEntry(), cancellationToken).ConfigureAwait(false);
+            await table.UpdateIAmAliveAsync(request.ToEntry(DateTime.UtcNow), cancellationToken).ConfigureAwait(false);
             return Results.NoContent();
         }).WithMetadata(new PeriodicPoolCall());
     }

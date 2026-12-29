@@ -826,16 +826,16 @@ Every release with a migration needs it, and the Helm chart does it by default. 
 
 ### How start-up enforces it
 
-Before it migrates, a replica looks for other replicas that are alive: active members of the backend cluster whose heartbeat is younger than about 30 seconds and, on a database that a release before 1.6.0 still uses, holders of a valid lease in `reeve_cluster.member`. Its own id is left out, because that entry can only be a dead process's.
+Before it migrates, a replica looks for other replicas that are alive: active members of the backend cluster whose heartbeat is younger than 110 seconds and, on a database that a release before 1.6.0 still uses, holders of a valid lease in `reeve_cluster.member`. Its own id is left out, because that entry can only be a dead process's.
 
 - **Nothing to migrate:** it starts beside the others.
 - **A migration, and nobody else alive:** it migrates and starts.
 - **A migration, and others alive:** it looks again every 5 s for up to 2 minutes. Then it refuses, names the replicas that are still running, and exits. The container runtime starts it again, so it goes on by itself once you have stopped them.
 - **A database that is newer than the build:** it refuses at once ([going back](#going-back-to-an-older-version)).
 
-A replica that was killed counts as alive until its last heartbeat is about 30 seconds old. An upgrade right after a crash takes that much longer and needs no hand.
+A replica that was killed counts as alive until its last heartbeat is 110 seconds old. An upgrade right after a crash therefore waits up to two minutes before it migrates and needs no hand. When only the tables of the cluster store change, the new replica does not wait but refuses at once, and the container runtime starts it again until the time is over.
 
-Start no upgrade in the first two minutes after an outage of the database. A running replica may write its first heartbeat only after up to 96 seconds, and until then a new replica takes it for stopped and migrates beside it.
+Start no upgrade in the first two minutes after an outage of the database. A running replica may write its first heartbeat only up to 96 seconds after the database is back. If the outage was a long one, its last heartbeat is by then older than 110 seconds, so a new replica takes it for stopped and migrates beside it.
 
 A refused replica serves nobody and has changed nothing. It is not on the Cluster tab, and no alert reports it: the reason is the last line of its log.
 

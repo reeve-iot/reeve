@@ -22,6 +22,8 @@ internal sealed partial class SiloHeartbeatWatch(
 
     public static readonly TimeSpan RoundBudget = TimeSpan.FromSeconds(10);
 
+    public static readonly TimeSpan MayStillWrite = (SilentRounds * Period) - RoundBudget;
+
     private const int AnswerSeconds = 5;
 
     private readonly string? build = BackendSiloName.Parse(self.Name)?.Build;

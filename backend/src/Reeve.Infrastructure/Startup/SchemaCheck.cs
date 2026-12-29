@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using ReeveWorkflow.EntityFrameworkCore;
@@ -12,7 +13,7 @@ public sealed partial class SchemaCheck(
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
 
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan Patience = SiloHeartbeatWatch.MayStillWrite + (2 * Interval);
 
     public async Task EnsureMayMigrateAsync(CancellationToken cancellationToken = default)
     {

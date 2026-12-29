@@ -130,13 +130,14 @@ without a pool deletes the pool rows first.
 Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.`.
 Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
 
-`IdleHomeTests` keeps the number of SQL statements of an idle home down. It runs three backends and a pool of two
-silos with the production periods, lets them settle for a minute, and then reads for three minutes
-from `pg_stat_statements` how often each statement ran. A statement that ran more than once and is not in
-`IdleStatements`, or that ran more often than its entry there allows, fails the test and is named. Before you add an
-entry for a new poll, look for the event it can wait for; the entry says why there is none. The test does not see the workload
-engine, which has no container provider in this suite, nor a poll with a period of more than about 1.5 minutes. The
-PostgreSQL server of the suite loads `pg_stat_statements` in `shared_preload_libraries`.
+`IdleHomeTests` keeps the number of SQL statements of an idle home down. It runs three backends and a pool of two silos
+and the default pool with one, with the production periods, lets them settle for a minute, and then reads for three
+minutes from `pg_stat_statements` how often each statement ran. A statement that ran more than once and is not in
+`IdleStatements`, or that ran more often than its entry there allows, fails the test and is named. A statement that is
+not in the list and ran only once in those three minutes passes. Before you add an entry for a new poll, look for the
+event it can wait for; the entry says why there is none. The test does not see the workload engine, which has no
+container provider in this suite, nor a poll with a period of more than about 1.5 minutes. The PostgreSQL server of the
+suite loads `pg_stat_statements` in `shared_preload_libraries`.
 
 A test of a grain or of several replicas uses `BackendTestCluster`
 (`backend/tests/Reeve.Infrastructure.IntegrationTests/BackendCluster/`), which starts real silos over a throwaway
@@ -294,10 +295,10 @@ nothing else in the database. The model puts no table in `cluster`, and a test p
 installed again at the full stop, and a package bump that leaves the scripts as they are keeps the store. The backend cluster's silo reads and writes the membership and reminder tables under the `ClusterId` and
 `ServiceId` `backend`, and the plugin pools' clusters use `pool:{pool id}`. A test fails when the Orleans assembly of the build is not the tag the scripts come from (`OrleansStoreScripts.Tag`), so a package bump stays red
 until the scripts are replaced, and Renovate leaves `Microsoft.Orleans.*` to a manual pull request. The installer
-recreates only while `LiveBackends` finds no other replica: no other silo of the backend cluster with a heartbeat of the last
-30 seconds, and on a database that a release before 1.6.0 still uses no other unexpired lease in `reeve_cluster.member`. Changing the scripts or `StoreVersion.Revision` therefore
-makes the release a full stop. The test reset of the integration suites leaves the
-schema `cluster` out of its truncation (`TestResetTablePolicy`).
+recreates only while `LiveBackends` finds no other replica: no other silo of the backend cluster with a heartbeat of the
+last 110 seconds, and on a database that a release before 1.6.0 still uses no other unexpired lease in
+`reeve_cluster.member`. Changing the scripts or `StoreVersion.Revision` therefore makes the release a full stop. The
+test reset of the integration suites leaves the schema `cluster` out of its truncation (`TestResetTablePolicy`).
 
 ## Database migrations
 

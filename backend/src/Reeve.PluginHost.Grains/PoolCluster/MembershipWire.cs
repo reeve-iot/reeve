@@ -75,10 +75,10 @@ public sealed record IAmAliveRequest(string Silo, DateTime IAmAliveTime)
 {
     public static IAmAliveRequest From(MembershipEntry entry) => new(entry.SiloAddress.ToParsableString(), entry.IAmAliveTime);
 
-    public MembershipEntry ToEntry() => new()
+    public MembershipEntry ToEntry(DateTime receivedAt) => new()
     {
         SiloAddress = MembershipWireParsing.Silo(Silo),
-        IAmAliveTime = IAmAliveTime,
+        IAmAliveTime = receivedAt,
     };
 }
 

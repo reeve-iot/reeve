@@ -78,7 +78,7 @@ public sealed class PoolClusterStores(IOptions<OrleansDatabaseOptions> database,
             Options.Create(new ClusterOptions { ClusterId = scope.ClusterId, ServiceId = scope.ServiceId }),
             Options.Create(new AdoNetClusteringSiloOptions { Invariant = Invariant, DataSource = dataSource.Value }),
             loggers.CreateLogger<AdoNetClusteringTable>());
-        await table.InitializeMembershipTableAsync(true, CancellationToken.None).ConfigureAwait(false);
+        await table.InitializeMembershipTableAsync(false, CancellationToken.None).ConfigureAwait(false);
         return table;
     }
 

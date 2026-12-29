@@ -46,7 +46,7 @@ succeeds by itself.
 | The last line says | Cause | What to do |
 |---|---|---|
 | The database is newer than this build | A newer build has migrated the database, and this image is older | Start the build that migrated it, or a later one. To go back, restore the backup taken before the upgrade ([upgrading](upgrading.md#going-back-to-an-older-version)) |
-| This build has to migrate the database while other replicas are still running, with their names | The release has a migration, and a replica of the old build was still alive after 2 minutes. A replica that crashed counts for about 30 seconds after its last heartbeat | Stop the named replicas and leave this one: its next restart migrates and serves. This is [the full stop](upgrading.md#the-full-stop) |
+| This build has to migrate the database while other replicas are still running, with their names | The release has a migration, and a replica of the old build was still alive after 2 minutes. A replica that crashed counts for about two minutes after its last heartbeat | Stop the named replicas and leave this one: its next restart migrates and serves. This is [the full stop](upgrading.md#the-full-stop) |
 | A database error: connection refused, a wrong password, a TLS failure, a missing database | PostgreSQL is down, or the connection settings are wrong. A refused connection is retried for `Database:StartupWaitSeconds` first | Bring PostgreSQL back or correct the settings |
 | A database error that names a migration | The migration failed on this database. It is rolled back, and every restart tries it again | Read the error, correct what it names, or go back to the backup and the old image |
 | A setting and its allowed range | A bad value | Correct the setting |

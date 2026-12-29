@@ -51,6 +51,17 @@ public sealed class LiveBackendsTests : IAsyncLifetime
         (await Backends.ReadOthersAsync()).Should().Equal(new LiveBackend("replica-1", "1.6.0+abc"));
     }
 
+    [Theory]
+    [InlineData(60)]
+    [InlineData(96)]
+    public async Task A_silo_that_waits_to_write_again_after_an_outage_of_the_database_counts(int secondsSinceHeartbeat)
+    {
+        await InstallStoreAsync();
+        await TestLiveBackends.InsertSiloAsync(database, "backend/1.6.0/replica-1", secondsSinceHeartbeat);
+
+        (await Backends.ReadOthersAsync()).Should().Equal(new LiveBackend("replica-1", "1.6.0"));
+    }
+
     [Fact]
     public async Task A_stale_a_dead_a_foreign_and_the_own_silo_do_not_count()
     {
