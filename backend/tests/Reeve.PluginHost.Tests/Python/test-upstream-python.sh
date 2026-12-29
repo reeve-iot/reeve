@@ -42,7 +42,9 @@ if [[ -z "$image" ]]; then
 fi
 
 echo "==> Building the tests"
-dotnet build "$root/backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj" --output "$work/tests"
+tests="$root/backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj"
+dotnet build "$tests"
+cp -r "$(dotnet msbuild "$tests" -getProperty:TargetDir)" "$work/tests"
 
 echo "==> Building the launcher and the build tool"
 python="$work/sdk/languages/python"
