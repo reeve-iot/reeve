@@ -178,6 +178,9 @@ internal sealed partial class HelperGrain(
         return Task.CompletedTask;
     }
 
+    private static bool HasExpression(State held) =>
+        held.Type == HelperType.ExpressionDerived && !string.IsNullOrWhiteSpace(held.Definition.ExpressionBody);
+
     private HelperAnswer Unknown()
     {
         DeactivateOnIdle();
@@ -192,18 +195,20 @@ internal sealed partial class HelperGrain(
 
     private State Current(State held)
     {
-        if (Known() is { } known && !ReferenceEquals(known, held.Known)
-            && known.Type == held.Type && known.ResultType == held.ResultType)
+        if (Known() is { } known && !ReferenceEquals(known, held.Known))
         {
-            held.Adopt(known);
+            if (known.Type == held.Type && known.ResultType == held.ResultType)
+            {
+                held.Adopt(known);
+            }
+            else
+            {
+                DeactivateOnIdle();
+            }
         }
 
         return held;
     }
-
-    private bool HasExpression(State held) =>
-        held.Type == HelperType.ExpressionDerived
-        && !string.IsNullOrWhiteSpace(Current(held).Definition.ExpressionBody);
 
     private void Offer(State held) => writer.Offer(
         new HelperValueRow(
