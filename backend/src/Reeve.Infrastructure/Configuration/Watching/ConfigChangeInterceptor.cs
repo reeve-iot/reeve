@@ -194,7 +194,8 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
     }
 
     private static bool NoWriterWaitsFor(ConfigGroup group) =>
-        group is ConfigGroup.Alerts or ConfigGroup.Deployments or ConfigGroup.Deliveries or ConfigGroup.Upkeep;
+        group is ConfigGroup.Alerts or ConfigGroup.Deployments or ConfigGroup.Deliveries or ConfigGroup.Upkeep
+            or ConfigGroup.References;
 
     private async Task AnnounceAsync(ConfigGroup group)
     {

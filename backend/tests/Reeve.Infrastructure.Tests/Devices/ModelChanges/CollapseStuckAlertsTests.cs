@@ -161,6 +161,22 @@ public sealed class CollapseStuckAlertsTests
         issues.Raises.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Reconciliation_goes_on_after_a_failed_write_and_then_fails()
+    {
+        var service = Create();
+        var first = Job(6);
+        var second = Job(6);
+        facts.ReadStuckJobsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([first, second]);
+        LiveJobs(first.Id, second.Id);
+        issues.FailNext = true;
+
+        var reconcile = () => service.ReconcileAsync(CancellationToken.None);
+
+        await reconcile.Should().ThrowAsync<AggregateException>();
+        issues.Open.Keys.Should().ContainSingle().Which.Subject.Should().Be(second.Id.ToString("D"));
+    }
+
     private sealed class FakeIssues : IPluginIssueRegistryFactory, IOpenAlertReader
     {
         public Dictionary<(Guid Instance, string Code, string? Subject), IssueReport> Open { get; } = [];
@@ -184,7 +200,11 @@ public sealed class CollapseStuckAlertsTests
 
             public Task RaiseIssueAsync(IssueReport report, CancellationToken cancellationToken)
             {
-                if (owner.FailNext) throw new InvalidOperationException("down");
+                if (owner.FailNext)
+                {
+                    owner.FailNext = false;
+                    throw new InvalidOperationException("down");
+                }
                 owner.Raises++;
                 owner.Open[(instance, report.Code, report.Subject)] = report;
                 return Task.CompletedTask;

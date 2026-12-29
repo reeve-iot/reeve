@@ -20,4 +20,5 @@ public enum ConfigGroup
     Deployments,
     Deliveries,
     Upkeep,
+    References,
 }

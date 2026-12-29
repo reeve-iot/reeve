@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Maintenance;
 using Xunit;
 
@@ -25,5 +26,14 @@ public sealed class DeviceStepsTests(MaintenanceStepWorld world) : IClassFixture
         var step = (IMaintenanceStep)scope.ServiceProvider.GetRequiredService(definition.Step);
 
         (await step.RunAsync(CancellationToken.None)).Should().BeOfType<StepOutcome.Done>();
+    }
+
+    [Fact]
+    public void The_device_follow_ups_wait_to_be_asked()
+    {
+        var definition = world.Services.GetServices<MaintenanceStepDefinition>()
+            .Single(step => step.Name == DeviceFollowUpsStep.Name);
+
+        definition.Period.Should().BeNull();
     }
 }

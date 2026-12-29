@@ -23,8 +23,27 @@ public sealed class DeviceModelAlerts(
     private const string RehomedKind = "device.rehomed";
     private const string ExposureKind = "device.exposure_changed";
 
-    public async Task SyncDevicesAsync(IEnumerable<Guid> deviceIds, CancellationToken cancellationToken)
+    public Task SyncDevicesAsync(IEnumerable<Guid> deviceIds, CancellationToken cancellationToken) =>
+        SyncEachAsync(deviceIds, cancellationToken);
+
+    public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
     {
+        var deviceIds = await store.ReadAlertReconciliationDeviceIdsAsync(cancellationToken).ConfigureAwait(false);
+        var failures = await SyncEachAsync(deviceIds, cancellationToken).ConfigureAwait(false);
+        foreach (var automationId in await store.ReadStaleDisabledAutomationAlertIdsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (await ClearDisabledAsync(automationId, null, cancellationToken).ConfigureAwait(false) is { } failure)
+                failures.Add(failure);
+        }
+
+        return failures.Count == 0
+            ? deviceIds.Count
+            : throw new AggregateException($"{failures.Count} alerts about devices and disabled automations were not written.", failures);
+    }
+
+    private async Task<List<Exception>> SyncEachAsync(IEnumerable<Guid> deviceIds, CancellationToken cancellationToken)
+    {
+        var failures = new List<Exception>();
         foreach (var deviceId in deviceIds.Distinct())
         {
             try
@@ -33,18 +52,12 @@ public sealed class DeviceModelAlerts(
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                logger.LogWarning(exception, "The device alert for {DeviceId} was not updated; the next reconciliation pass repairs it.", deviceId);
+                logger.LogWarning(exception, "The device alert for {DeviceId} was not updated; the device follow-ups repair it.", deviceId);
+                failures.Add(exception);
             }
         }
-    }
 
-    public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
-    {
-        var deviceIds = await store.ReadAlertReconciliationDeviceIdsAsync(cancellationToken).ConfigureAwait(false);
-        await SyncDevicesAsync(deviceIds, cancellationToken).ConfigureAwait(false);
-        foreach (var automationId in await store.ReadStaleDisabledAutomationAlertIdsAsync(cancellationToken).ConfigureAwait(false))
-            await AutomationDisabledClearedAsync(automationId, cancellationToken).ConfigureAwait(false);
-        return deviceIds.Count;
+        return failures;
     }
 
     public async Task AutomationsDisabledAsync(IEnumerable<DisabledAutomation> automations, string reason, Guid? workflowId,
@@ -173,17 +186,22 @@ public sealed class DeviceModelAlerts(
         return exposure.EndpointNumbersLost ? message + kind.RelocationSuffix : message;
     }
 
-    public async Task AutomationDisabledClearedAsync(Guid automationId, CancellationToken cancellationToken, DateTimeOffset? unlessSeenAfter = null)
+    public Task AutomationDisabledClearedAsync(Guid automationId, CancellationToken cancellationToken, DateTimeOffset? unlessSeenAfter = null) =>
+        ClearDisabledAsync(automationId, unlessSeenAfter, cancellationToken);
+
+    private async Task<Exception?> ClearDisabledAsync(Guid automationId, DateTimeOffset? unlessSeenAfter, CancellationToken cancellationToken)
     {
         try
         {
             var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All[AutomationKind],
                 new Dictionary<string, string?> { ["automationId"] = automationId.ToString("D") });
             await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, unlessSeenAfter, cancellationToken).ConfigureAwait(false);
+            return null;
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "The disabled-automation alert for {AutomationId} was not cleared.", automationId);
+            return exception;
         }
     }
 

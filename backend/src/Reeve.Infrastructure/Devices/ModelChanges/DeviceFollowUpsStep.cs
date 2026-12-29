@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Devices.ModelChanges;
 
 public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintenanceStep
 {
+    public const string Name = "device-follow-ups";
+
     private static readonly (string Name, Func<IServiceProvider, CancellationToken, Task> Run)[] FollowUps =
     [
         ("device alerts", (services, stop) =>

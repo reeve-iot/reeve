@@ -5,6 +5,7 @@ using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Devices.Live;
+using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -40,5 +41,6 @@ public static class ConfigurationGroups
         .AddAlertsConfigGroup()
         .AddDeploymentsConfigGroup()
         .AddDeliveriesConfigGroup()
-        .AddUpkeepConfigGroup();
+        .AddUpkeepConfigGroup()
+        .AddReferencesConfigGroup();
 }

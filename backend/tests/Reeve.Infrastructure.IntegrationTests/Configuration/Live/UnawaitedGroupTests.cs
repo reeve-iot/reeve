@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Alerts.Delivery;
 using Reeve.Infrastructure.Alerts.Reconciling;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Watching;
+using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins.Operations;
@@ -28,6 +29,8 @@ using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using Reeve.Workloads.Testing;
+using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Configuration.Live;
@@ -65,11 +68,14 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
             .AddDbContext<ReeveDbContext>((provider, options) => options.UseNpgsql(connectionString).UseTimescaleDb()
                 .AddInterceptors([saved, commands, .. provider.GetServices<IInterceptor>()]))
             .AddDbContext<WorkloadsDbContext>(options => options.UseNpgsql(connectionString).AddInterceptors(commands))
+            .AddDbContext<WorkflowDbContext>((provider, options) => options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema()
+                .AddInterceptors([saved, commands, .. provider.GetServices<IInterceptor>()]))
             .AddConfigurationWatch()
             .AddAlertsConfigGroup()
             .AddDeploymentsConfigGroup()
             .AddDeliveriesConfigGroup()
-            .AddUpkeepConfigGroup();
+            .AddUpkeepConfigGroup()
+            .AddReferencesConfigGroup();
         services = collection.BuildServiceProvider();
     }
 
@@ -219,6 +225,98 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         await db.SaveChangesAsync();
         await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).TrustedKeys.Trusted.Should().Contain(entry => entry.PublicKeyMlDsa65 == key);
+    }
+
+    [Fact]
+    public async Task Reference_state_follows_what_the_follow_ups_judge_and_nothing_else()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var workflows = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        var user = Guid.NewGuid();
+        db.SeedUser(user);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Workflow", null, "{}", null, null, true, user, Now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(
+            db, Guid.NewGuid(), "ext-1", "Lamp", "Light", null, DeviceAvailability.Online, Now);
+        await db.SaveChangesAsync();
+        await LoadedAsync<ReferenceState>(ConfigGroup.References);
+
+        var scene = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, user, Now);
+        scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), scene.Id, device.Id, "light.isOn", "{}", Now));
+        var dashboard = new SharedDashboard(Guid.NewGuid(), "Hall", "{}", false, Now);
+        var automation = new Automation(Guid.NewGuid(), "Auto", null, workflow.Id, null, true, false, user, Now);
+        var finding = new DeviceModelFinding(Guid.NewGuid(), device.Id, "automation", automation.Id, "trigger:state",
+            "device.capability.missing", "missing", FindingSeverity.Error, null, Now);
+        db.Scenes.Add(scene);
+        db.SharedDashboards.Add(dashboard);
+        db.Automations.Add(automation);
+        db.DeviceModelFindings.Add(finding);
+        var added = await ChangedAsync(() => db.SaveChangesAsync());
+        added.Scenes.Should().ContainSingle();
+        added.SceneActions.Should().ContainSingle();
+        added.Dashboards.Should().ContainSingle();
+        added.Automations.Should().ContainSingle();
+        added.Findings.Should().ContainSingle();
+
+        var later = Now.AddMinutes(1);
+        (await ChangedAsync(() => workflows.Workflows.ExecuteUpdateAsync(update => update
+            .SetProperty(row => row.CurrentVersionId, (Guid?)null)))).Workflows.Single().CurrentVersionId.Should().BeNull();
+        (await ChangedAsync(() => workflows.Workflows.ExecuteUpdateAsync(update => update
+            .SetProperty(row => row.ExecutionTimeoutSeconds, 30)))).Workflows.Single().ExecutionTimeoutSeconds.Should().Be(30);
+        (await ChangedAsync(() => workflows.Workflows.ExecuteUpdateAsync(update => update
+            .SetProperty(row => row.RetryPolicyJson, "{}")))).Workflows.Single().RetryPolicyJson.Should().Be("{}");
+        (await ChangedAsync(() => db.Scenes.ExecuteUpdateAsync(update => update.SetProperty(row => row.Name, "Night"))))
+            .Scenes.Single().Name.Should().Be("Night");
+        var moved = Guid.NewGuid();
+        (await ChangedAsync(() => db.SceneDeviceActions.ExecuteUpdateAsync(update => update.SetProperty(row => row.LogicalDeviceId, moved))))
+            .SceneActions.Single().LogicalDeviceId.Should().Be(moved);
+        (await ChangedAsync(() => db.SharedDashboards.ExecuteUpdateAsync(update => update
+                .SetProperty(row => row.DefinitionJson, """{"a":1}""").SetProperty(row => row.UpdatedAtUtc, later))))
+            .Dashboards.Single().UpdatedAtUtc.Should().Be(later);
+        automation.DisableForRemovedDevice(later, "Device was removed.");
+        (await ChangedAsync(() => db.SaveChangesAsync())).Automations.Single().DisabledReason.Should().NotBeNull();
+        finding.Reraise(FindingSeverity.Warning, "missing", null);
+        (await ChangedAsync(() => db.SaveChangesAsync())).Findings.Single().Severity.Should().Be(FindingSeverity.Warning);
+        finding.Clear(later);
+        (await ChangedAsync(() => db.SaveChangesAsync())).Findings.Should().BeEmpty();
+        (await ChangedAsync(() => db.SharedDashboards.ExecuteDeleteAsync())).Dashboards.Should().BeEmpty();
+
+        saved.Taken();
+        commands.Taken();
+        device.Rename("Reading lamp", later);
+        await db.SaveChangesAsync();
+        saved.Taken().Should().NotContain(ConfigGroup.References);
+        await workflows.Workflows.ExecuteUpdateAsync(update => update
+            .SetProperty(row => row.Name, "Renamed").SetProperty(row => row.Revision, row => row.Revision + 1));
+        await db.Scenes.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, false));
+        await db.LogicalDevices.ExecuteUpdateAsync(update => update.SetProperty(row => row.FriendlyName, "Desk lamp"));
+        await db.Automations.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, true));
+        var written = commands.Taken();
+        written.Should().NotBeEmpty();
+        written.SelectMany(ConfigTables.For(db.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.References);
+        written.SelectMany(ConfigTables.For(workflows.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.References);
+    }
+
+    private async Task<ReferenceState> ChangedAsync(Func<Task> write)
+    {
+        var before = await LoadedAsync<ReferenceState>(ConfigGroup.References);
+        saved.Taken();
+        commands.Taken();
+        await write();
+        var database = services.CreateAsyncScope();
+        await using (database)
+        {
+            var reeve = ConfigTables.For(database.ServiceProvider.GetRequiredService<ReeveDbContext>().Model);
+            var workflow = ConfigTables.For(database.ServiceProvider.GetRequiredService<WorkflowDbContext>().Model);
+            saved.Taken()
+                .Concat(commands.Taken().SelectMany(text => reeve.GroupsWrittenBy(text).Concat(workflow.GroupsWrittenBy(text))))
+                .Should().Contain(ConfigGroup.References);
+        }
+
+        var after = await LoadedAsync<ReferenceState>(ConfigGroup.References);
+        after.Should().NotBeSameAs(before);
+        return after;
     }
 
     private static async Task<(Guid Sink, long Notification)> SeedNotificationAsync(ReeveDbContext db)

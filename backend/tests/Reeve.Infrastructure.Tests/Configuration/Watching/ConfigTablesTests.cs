@@ -5,6 +5,8 @@ using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
+using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Configuration.Watching;
@@ -61,6 +63,22 @@ public sealed class ConfigTablesTests
         { "UPDATE integration.trusted_signing_keys SET \"Note\" = @note", [ConfigGroup.Upkeep] },
         { "UPDATE integration.trusted_signing_keys SET \"TrustedAtUtc\" = @at", [ConfigGroup.Upkeep] },
         { "UPDATE integration.trusted_signing_keys SET \"RevokedAtUtc\" = @at", [ConfigGroup.Upkeep] },
+        { "UPDATE automation.workflows AS w SET current_version_id = @version WHERE w.id = @id", [ConfigGroup.References] },
+        { "UPDATE automation.workflows SET execution_timeout_seconds = @timeout", [ConfigGroup.References] },
+        { "UPDATE automation.workflows SET retry_policy_json = @policy", [ConfigGroup.References] },
+        { "UPDATE automation.workflows SET name = @name, revision = revision + 1", [] },
+        { "UPDATE automation.scenes SET \"Name\" = @name", [ConfigGroup.Matter, ConfigGroup.References] },
+        { "UPDATE automation.scenes SET \"IsEnabled\" = @enabled", [ConfigGroup.Matter] },
+        { "UPDATE automation.scene_device_actions SET \"LogicalDeviceId\" = @device", [ConfigGroup.References] },
+        { "DELETE FROM automation.scene_device_actions WHERE \"SceneId\" = @scene", [ConfigGroup.References] },
+        { "UPDATE dashboard.shared_dashboards SET \"DefinitionJson\" = @json, \"UpdatedAtUtc\" = @at", [ConfigGroup.References] },
+        { "UPDATE dashboard.shared_dashboards SET \"Name\" = @name", [ConfigGroup.References] },
+        { "UPDATE dashboard.shared_dashboards SET \"IsDefault\" = @default", [] },
+        { "UPDATE automation.automations SET \"DisabledReason\" = @reason", [ConfigGroup.References] },
+        { "UPDATE automation.automations SET \"Name\" = @name", [ConfigGroup.References] },
+        { "UPDATE core.device_model_findings SET cleared_at_utc = @at", [ConfigGroup.References] },
+        { "UPDATE core.device_model_findings SET severity = @severity", [ConfigGroup.References] },
+        { "UPDATE core.device_model_findings SET message = @message", [] },
         { HelperValueWriter.WriteSql, [] },
         { HelperGrain.ClaimSql, [] },
     };
@@ -75,6 +93,8 @@ public sealed class ConfigTablesTests
         using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unused").Options);
         using var workloads = new WorkloadsDbContext(
             new DbContextOptionsBuilder<WorkloadsDbContext>().UseNpgsql("Host=unused").Options, new WorkloadsStoreOptions());
-        return [ConfigTables.For(db.Model), ConfigTables.For(workloads.Model)];
+        using var workflows = new WorkflowDbContext(
+            new DbContextOptionsBuilder<WorkflowDbContext>().UseNpgsql("Host=unused").UseWorkflowPostgreSqlSchema().Options);
+        return [ConfigTables.For(db.Model), ConfigTables.For(workloads.Model), ConfigTables.For(workflows.Model)];
     }
 }

@@ -13,6 +13,7 @@ using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
 using Reeve.Workloads.Abstractions.Domain.Entities;
+using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Infrastructure.Configuration.Watching;
 
@@ -106,6 +107,13 @@ internal sealed partial class ConfigTables
         Of<TrustedSigningKey>(
             ConfigGroup.Upkeep, e => e.PublicKeyMlDsa65, e => e.SignedByIdentifier, e => e.Note, e => e.TrustedAtUtc,
             e => e.RevokedAtUtc),
+
+        Of<Workflow>(ConfigGroup.References, e => e.CurrentVersionId, e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson),
+        Of<Scene>(ConfigGroup.References, e => e.Name),
+        Of<SceneDeviceAction>(ConfigGroup.References, e => e.SceneId, e => e.LogicalDeviceId),
+        Of<SharedDashboard>(ConfigGroup.References, e => e.Name, e => e.DefinitionJson),
+        Of<Automation>(ConfigGroup.References, e => e.Name, e => e.DisabledReason),
+        Of<DeviceModelFinding>(ConfigGroup.References, e => e.ClearedAtUtc, e => e.Severity),
     ];
 
     private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);

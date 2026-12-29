@@ -1,5 +1,10 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Devices.ModelChanges;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Maintenance;
 using NSubstitute;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
@@ -102,6 +107,39 @@ public sealed class RemovedDeviceAutomationsTests
 
         first.Select(item => item.Id).Should().BeEquivalentTo([seeded.Running, seeded.ModelDisabled]);
         second.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_replica_that_sees_a_device_go_stops_its_automation_under_the_friendly_name_and_asks_for_the_follow_ups()
+    {
+        var seeded = await SeedAsync();
+        var maintenance = Substitute.For<IMaintenanceGrain>();
+        var cluster = Substitute.For<IBackendCluster>();
+        cluster.Grains.GetGrain<IMaintenanceGrain>(0).Returns(maintenance);
+        await using var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(cluster)
+            .AddSingleton<DeviceFollowUpsRequest>()
+            .AddScoped(_ => TestDbContextFactory.Create(_database, ensureFresh: false))
+            .AddScoped(provider => new RemovedDeviceAutomations(
+                provider.GetRequiredService<ReeveDbContext>(), provider.GetRequiredService<ReeveDbContext>().WorkflowStore(),
+                Substitute.For<IDeviceModelAlerts>(), new TestClock(Now)))
+            .BuildServiceProvider();
+        var present = DeviceState.Load([new DeviceRow(_removedDevice, "Hall lamp", "Light", null, [])]);
+        var gone = DeviceState.Load([]);
+        var first = RemovedDeviceReaction.Create(services);
+        var second = RemovedDeviceReaction.Create(services);
+        await first(present, CancellationToken.None);
+        await second(present, CancellationToken.None);
+        (await StoredAsync(seeded.Running)).IsEnabled.Should().BeTrue();
+
+        await second(gone, CancellationToken.None);
+        await first(gone, CancellationToken.None);
+
+        var row = await StoredAsync(seeded.Running);
+        row.DisabledReason.Should().Be(AutomationDisabledReasons.DeviceRemoved);
+        row.DisabledDetail.Should().Be("Device 'Hall lamp' was removed.");
+        await maintenance.Received(4).StartNowAsync(DeviceFollowUpsStep.Name);
     }
 
     private async Task<Seeded> SeedAsync()
