@@ -58,9 +58,9 @@ use passthrough, not a second root.
 every start: trigger and schedule fires, webhooks, a script's `Host.TriggerWorkflowAsync`, debug runs and
 `POST /api/workflows/{id}/execute`, and it refuses the whole start of a workflow that calls a switched-off one. The execute endpoint checks
 ownership first, so a refusal does not reveal another user's workflow. A refused start is a 400 on the execute
-endpoint, `NotRunnable` for a script and a logged verdict for a trigger. A workflow with no state row runs. If the
-state cannot be read, the start goes through with a warning. The workflow list and detail endpoints show the stored
-value, and `PUT /api/workflows/{id}/enabled` is the only write.
+endpoint, `NotRunnable` for a script and a logged verdict for a trigger. A workflow with no state row runs. A replica
+answers from the configuration it has loaded, so a database fault does not change the answer. The workflow list and
+detail endpoints show the stored value, and `PUT /api/workflows/{id}/enabled` is the only write.
 
 Switching off stops new runs, not admitted ones. A workflow switched off during a two-hour delay still finishes that
 run, because a run killed mid-sequence can leave devices half-set. To stop a run, cancel it (see
@@ -236,6 +236,10 @@ that missed the message keeps its earlier state until it reconciles, as with eve
 webhook call is refused because this copy does not agree with it, the row in PostgreSQL is read and decides, so a new or
 just enabled automation starts for a schedule or a webhook call at once. A device, helper or location report starts it as
 soon as the replica that takes the report has loaded it.
+
+Workflows are held the same way. A publish, a switch or a change of settings is in effect on the replica that saved it
+when the save is answered, and on the others normally moments later. Until then another replica can start the previous
+version, or a workflow that was just switched off. A workflow that was just created can be run on every replica at once.
 
 One event that matches two triggers is two fires and starts two runs.
 

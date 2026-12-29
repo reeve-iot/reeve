@@ -17,6 +17,7 @@ using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
@@ -344,7 +345,7 @@ public sealed class WorkflowScriptingSwitchStoredVersionTests
         ReeveDbContext db, IAlertRegistry alerts, IDeploymentCapabilities? capabilities = null, WorkflowBlockRegistry? blocks = null)
     {
         var services = new ServiceCollection();
-        services.AddSingleton(db.WorkflowStore());
+        services.AddSingleton<IWorkflowStore>(new EfWorkflowStore(db.WorkflowStore()));
         services.AddSingleton(alerts);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);

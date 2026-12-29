@@ -25,10 +25,13 @@ using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.IntegrationTests.Workflows;
 using Reeve.Infrastructure.IntegrationTests.Workflows.Debugging;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workflows.Debugging;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using Reeve.Infrastructure.Workflows.Starts;
 using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -696,6 +699,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                     workflows.Defaults.ExpressionNamespaces.Add(expressionNamespace);
                 }
 
+                workflows.Seams.Store.Use<StateWorkflowStore>(ServiceLifetime.Scoped);
                 workflows.Seams.Blocks.Use(_ => new CountingBlocks(registry, MissingBlocks));
                 workflows.Seams.Authorization.Use(_ => Permissions);
                 workflows.Seams.AuditSink.Use(_ => Audits);
@@ -714,6 +718,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         plugins.AreReadyAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
         services.AddScoped(_ => plugins);
         services.AddOptions<WorkflowOptions>();
+        services.AddSingleton<IConfigView<WorkflowDefinitionState>>(new StoredWorkflowDefinitions(Cluster.ConnectionString));
+        services.AddTransient<PublishedWorkflowVersions>();
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
         services.AddSingleton<ILiveDeviceStates>(new FakeLiveDeviceStates());

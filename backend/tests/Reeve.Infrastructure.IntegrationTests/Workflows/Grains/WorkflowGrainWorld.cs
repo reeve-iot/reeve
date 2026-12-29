@@ -12,7 +12,9 @@ using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Blocks;
 using ReeveWorkflow.Core.Compilation;
@@ -216,8 +218,14 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
     private void AddWorkflowStore(IServiceCollection collection)
     {
         collection.AddLogging(logging => logging.AddProvider(Logs));
-        collection.AddWorkflows(workflows => workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString)))
+        collection.AddWorkflows(workflows =>
+            {
+                workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString));
+                workflows.Seams.Store.Use<StateWorkflowStore>(ServiceLifetime.Scoped);
+            })
             .AddPostgreSqlSchema();
+        collection.AddSingleton<IConfigView<WorkflowDefinitionState>>(new StoredWorkflowDefinitions(connectionString));
+        collection.AddSingleton<PublishedWorkflowVersions>();
         collection.AddSingleton(Metrics);
         collection.AddScoped<IWorkflowAuditSink>(_ => Audit);
     }

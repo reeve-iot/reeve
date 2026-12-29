@@ -16,6 +16,7 @@ public enum ConfigGroup
     ObjectStorage,
     MediaPlane,
     Workloads,
+    Workflows,
     Alerts,
     Deployments,
     Deliveries,

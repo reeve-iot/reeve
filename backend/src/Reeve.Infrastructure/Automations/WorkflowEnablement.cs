@@ -5,10 +5,12 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Domain.Alerts;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Persistence;
-using ReeveWorkflow.EntityFrameworkCore;
+using Reeve.Infrastructure.Workflows.Reconciling;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
@@ -18,8 +20,6 @@ namespace Reeve.Infrastructure.Automations;
 internal static class WorkflowEnabledPolicy
 {
     internal const bool WhenNoRow = true;
-
-    internal const bool WhenUnreadable = true;
 
     internal static bool Resolve(bool? stored) => stored ?? WhenNoRow;
 
@@ -31,17 +31,6 @@ internal static class WorkflowEnabledPolicy
             .Where(state => state.WorkflowId == workflowId)
             .Select(state => (bool?)state.IsEnabled)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-}
-
-internal interface IWorkflowEnabledStates
-{
-    Task<bool?> FindAsync(Guid workflowId, CancellationToken cancellationToken);
-}
-
-internal sealed class EfWorkflowEnabledStates(ReeveDbContext db) : IWorkflowEnabledStates
-{
-    public Task<bool?> FindAsync(Guid workflowId, CancellationToken cancellationToken) =>
-        WorkflowEnabledPolicy.FindAsync(db, workflowId, cancellationToken);
 }
 
 public interface IWorkflowEnabledGate
@@ -86,96 +75,41 @@ internal interface IRetiringBlocksStartGate
 
 internal sealed class RetiringBlocksStartGate(IServiceScopeFactory scopes, Plugins.NativeBlockRetirements retirements) : IRetiringBlocksStartGate
 {
-    private readonly WorkflowVersionBlockWalk walk = new();
-
     public async Task<string?> RetiringPluginReachedAsync(Guid versionId, CancellationToken cancellationToken)
     {
         if (!retirements.AnyRetiring) return null;
         await using var scope = scopes.CreateAsyncScope();
-        var workflowDb = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-        var reach = await walk.FindAsync(workflowDb, versionId, id => retirements.RetiringOwnerOf(id) is not null, cancellationToken)
+        var store = scope.ServiceProvider.GetRequiredService<IWorkflowStore>();
+        var reach = await WorkflowVersionBlockWalk
+            .FindAsync(store, versionId, id => retirements.RetiringOwnerOf(id) is not null, cancellationToken)
             .ConfigureAwait(false);
         return reach?.MatchedBlockTypeId is { } blockTypeId ? retirements.RetiringOwnerOf(blockTypeId) : null;
     }
 }
 
-internal sealed class WorkflowVersionBlockWalk
+internal static class WorkflowVersionBlockWalk
 {
-    private const int MaxRemembered = 4096;
-
     internal sealed record Reach(Guid WorkflowId, string? MatchedBlockTypeId);
 
-    private sealed record VersionFacts(Guid WorkflowId, IReadOnlySet<string> BlockTypeIds, IReadOnlyList<Guid> Callees);
-
-    private readonly ConcurrentDictionary<Guid, VersionFacts> facts = new();
-
-    public async Task<Reach?> FindAsync(
-        WorkflowDbContext workflowDb, Guid versionId, Func<string, bool> matches, CancellationToken cancellationToken)
+    internal static async Task<Reach?> FindAsync(
+        IWorkflowStore store, Guid versionId, Func<string, bool> matches, CancellationToken cancellationToken)
     {
-        var root = await FactsOfAsync(workflowDb, versionId, cancellationToken).ConfigureAwait(false);
-        if (root is null) return null;
-        var matched = root.BlockTypeIds.FirstOrDefault(matches)
-            ?? await CalleeMatchAsync(workflowDb, root, matches, cancellationToken).ConfigureAwait(false);
-        return new Reach(root.WorkflowId, matched);
-    }
-
-    public async Task<IReadOnlySet<string>> CollectAsync(WorkflowDbContext workflowDb, Guid versionId, CancellationToken cancellationToken)
-    {
-        var collected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var root = await FactsOfAsync(workflowDb, versionId, cancellationToken).ConfigureAwait(false);
-        if (root is null) return collected;
-        collected.UnionWith(root.BlockTypeIds);
-        await foreach (var callee in CalleesOfAsync(workflowDb, root, cancellationToken).ConfigureAwait(false))
-            collected.UnionWith(callee.BlockTypeIds);
-        return collected;
-    }
-
-    private async Task<VersionFacts?> FactsOfAsync(WorkflowDbContext workflowDb, Guid versionId, CancellationToken cancellationToken)
-    {
-        if (facts.TryGetValue(versionId, out var known)) return known;
-        var row = await workflowDb.WorkflowVersions.AsNoTracking()
-            .Where(version => version.Id == versionId)
-            .Select(version => new { version.WorkflowId, version.DefinitionJson })
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (row is null) return null;
-        var computed = new VersionFacts(
-            row.WorkflowId,
-            WorkflowDefinitionBlockTypes.Collect(row.DefinitionJson).ToHashSet(StringComparer.OrdinalIgnoreCase),
-            SubWorkflowReferences.Read(row.DefinitionJson).ToList());
-        if (facts.Count >= MaxRemembered) facts.Clear();
-        facts[versionId] = computed;
-        return computed;
-    }
-
-    private async Task<string?> CalleeMatchAsync(
-        WorkflowDbContext workflowDb, VersionFacts root, Func<string, bool> matches, CancellationToken cancellationToken)
-    {
-        await foreach (var callee in CalleesOfAsync(workflowDb, root, cancellationToken).ConfigureAwait(false))
-        {
-            if (callee.BlockTypeIds.FirstOrDefault(matches) is { } matched) return matched;
-        }
-
-        return null;
-    }
-
-    private async IAsyncEnumerable<VersionFacts> CalleesOfAsync(
-        WorkflowDbContext workflowDb, VersionFacts root, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
-    {
+        if (await store.LoadVersionAsync(versionId, cancellationToken).ConfigureAwait(false) is not { } root) return null;
         var seen = new HashSet<Guid> { root.WorkflowId };
-        var pending = new Queue<Guid>(root.Callees);
-        while (pending.TryDequeue(out var callee))
+        var pending = new Queue<string>([root.DefinitionJson]);
+        while (pending.TryDequeue(out var definition))
         {
-            if (!seen.Add(callee)) continue;
-            var currentVersionId = await workflowDb.Workflows.AsNoTracking()
-                .Where(workflow => workflow.Id == callee)
-                .Select(workflow => workflow.CurrentVersionId)
-                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            if (currentVersionId is not { } versionId) continue;
-            var calleeFacts = await FactsOfAsync(workflowDb, versionId, cancellationToken).ConfigureAwait(false);
-            if (calleeFacts is null) continue;
-            yield return calleeFacts;
-            foreach (var next in calleeFacts.Callees) pending.Enqueue(next);
+            if (WorkflowDefinitionBlockTypes.Collect(definition).FirstOrDefault(matches) is { } matched)
+                return new Reach(root.WorkflowId, matched);
+            foreach (var callee in SubWorkflowReferences.Read(definition))
+            {
+                if (seen.Add(callee)
+                    && await store.LoadCurrentVersionOfAsync(callee, cancellationToken).ConfigureAwait(false) is { } current)
+                    pending.Enqueue(current.DefinitionJson);
+            }
         }
+
+        return new Reach(root.WorkflowId, null);
     }
 }
 
@@ -200,8 +134,6 @@ internal sealed class WorkflowScriptingStartGate(
 {
     private const int MaxRemembered = 4096;
 
-    private readonly WorkflowVersionBlockWalk walk = new();
-
     private readonly ConcurrentDictionary<Guid, bool> announced = new();
 
     public async Task<ScriptBlockStart> JudgeAsync(Guid versionId, CancellationToken cancellationToken)
@@ -209,27 +141,27 @@ internal sealed class WorkflowScriptingStartGate(
         var switchedOff = !capabilities.IsOn(CapabilitySwitches.CSharpScripting);
         if (!switchedOff && blocks.Find(WorkflowScriptingSwitch.ScriptBlockTypeId) is not null) return ScriptBlockStart.Runs;
         await using var scope = scopes.CreateAsyncScope();
-        var workflowDb = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
-        var reach = await walk.FindAsync(workflowDb, versionId, WorkflowScriptingSwitch.IsScriptBlockId, cancellationToken).ConfigureAwait(false);
+        var store = scope.ServiceProvider.GetRequiredService<IWorkflowStore>();
+        var reach = await WorkflowVersionBlockWalk
+            .FindAsync(store, versionId, WorkflowScriptingSwitch.IsScriptBlockId, cancellationToken).ConfigureAwait(false);
         if (reach?.MatchedBlockTypeId is null) return ScriptBlockStart.Runs;
         if (!switchedOff) return ScriptBlockStart.PluginMissing;
         if (announced.TryAdd(versionId, true))
         {
             if (announced.Count >= MaxRemembered) announced.Clear();
-            await RaiseAsync(scope.ServiceProvider, workflowDb, versionId, reach.WorkflowId, cancellationToken).ConfigureAwait(false);
+            await RaiseAsync(scope.ServiceProvider, store, versionId, reach.WorkflowId, cancellationToken).ConfigureAwait(false);
         }
 
         return ScriptBlockStart.SwitchedOff;
     }
 
-    private async Task RaiseAsync(IServiceProvider services, WorkflowDbContext workflowDb, Guid versionId, Guid workflowId, CancellationToken cancellationToken)
+    private async Task RaiseAsync(IServiceProvider services, IWorkflowStore store, Guid versionId, Guid workflowId, CancellationToken cancellationToken)
     {
         try
         {
             var kind = AlertKindCatalog.All[AlertKind];
             var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["workflowId"] = workflowId.ToString("D") });
-            var name = await workflowDb.Workflows.AsNoTracking().Where(workflow => workflow.Id == workflowId).Select(workflow => workflow.Name)
-                .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false) ?? workflowId.ToString("D");
+            var name = (await store.LoadAsync(workflowId, cancellationToken).ConfigureAwait(false))?.Name ?? workflowId.ToString("D");
             var message = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
             {
                 ["setting"] = CapabilitySwitches.CSharpScripting.Setting,
@@ -256,21 +188,8 @@ internal sealed class WorkflowScriptingStartGate(
     internal const string AlertKind = "workflow.scripting_switched_off";
 }
 
-internal sealed class WorkflowEnabledGate(IServiceScopeFactory scopes, ILogger<WorkflowEnabledGate> logger) : IWorkflowEnabledGate
+internal sealed class WorkflowEnabledGate(IConfigView<WorkflowDefinitionState> workflows) : IWorkflowEnabledGate
 {
-    public async Task<bool> IsEnabledAsync(Guid workflowId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var scope = scopes.CreateAsyncScope();
-            var stored = await scope.ServiceProvider.GetRequiredService<IWorkflowEnabledStates>()
-                .FindAsync(workflowId, cancellationToken).ConfigureAwait(false);
-            return WorkflowEnabledPolicy.Resolve(stored);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Whether workflow {WorkflowId} is enabled could not be read; the start goes ahead.", workflowId);
-            return WorkflowEnabledPolicy.WhenUnreadable;
-        }
-    }
+    public Task<bool> IsEnabledAsync(Guid workflowId, CancellationToken cancellationToken) =>
+        Task.FromResult(workflows.Current.IsEnabled(workflowId));
 }

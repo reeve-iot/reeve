@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using AwesomeAssertions.Execution;
@@ -37,7 +35,7 @@ public sealed partial class WatchedTablesTests
         await using var database = await TestDbContextFactory.CreateAsync(name);
         await using var workloads = WorkloadsTestContext.For(database);
         var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(name);
-        using var statements = new Statements(database.Database.GetDbConnection().Database);
+        using var statements = new DatabaseStatements(database.Database.GetDbConnection().Database);
         await using var services = Groups(connectionString);
         await using var scope = services.CreateAsyncScope();
         DbContext[] contexts = [database, workloads, scope.ServiceProvider.GetRequiredService<WorkflowDbContext>()];
@@ -82,41 +80,4 @@ public sealed partial class WatchedTablesTests
 
     [GeneratedRegex(@"\b(?:from|join)\s+(?<table>[a-z_][\w.]*)", RegexOptions.IgnoreCase)]
     private static partial Regex Reads();
-
-    private sealed class Statements : IDisposable
-    {
-        private readonly ConcurrentQueue<string> texts = new();
-        private readonly ActivityListener listener;
-
-        public Statements(string database)
-        {
-            listener = new ActivityListener
-            {
-                ShouldListenTo = source => source.Name == "Npgsql",
-                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-                ActivityStopped = activity =>
-                {
-                    if (activity.TagObjects.Any(tag => Equals(tag.Value, database))
-                        && activity.TagObjects.FirstOrDefault(tag => tag.Key is "db.query.text" or "db.statement").Value is string text)
-                    {
-                        texts.Enqueue(text);
-                    }
-                },
-            };
-            ActivitySource.AddActivityListener(listener);
-        }
-
-        public IReadOnlyList<string> Taken()
-        {
-            var taken = new List<string>();
-            while (texts.TryDequeue(out var text))
-            {
-                taken.Add(text);
-            }
-
-            return taken;
-        }
-
-        public void Dispose() => listener.Dispose();
-    }
 }

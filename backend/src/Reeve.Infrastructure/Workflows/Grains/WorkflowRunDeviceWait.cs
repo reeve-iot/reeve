@@ -13,10 +13,18 @@ internal sealed class WorkflowRunDeviceWait(Guid executionId, DevicePropertyWait
 
     public void Read(MachineRunRow? row)
     {
+        Attachment? over = null;
         lock (gate)
         {
             latest = row;
+            if (attached is { } wait && !IsParkedAt(wait.Sequence))
+            {
+                over = wait;
+                attached = null;
+            }
         }
+
+        Detach(over);
     }
 
     public async Task CommittedAsync(MachineRunTarget target, MachineRunCommitResult result)
@@ -32,6 +40,11 @@ internal sealed class WorkflowRunDeviceWait(Guid executionId, DevicePropertyWait
             case MachineRunCommitResult.Conflict conflict:
                 Read(conflict.Current);
                 break;
+            case MachineRunCommitResult.Missing:
+                Read(null);
+                break;
+            default:
+                throw new InvalidOperationException($"The store answered a commit the wait does not know: {result.GetType().Name}.");
         }
     }
 
@@ -45,7 +58,7 @@ internal sealed class WorkflowRunDeviceWait(Guid executionId, DevicePropertyWait
         var delivered = new Attachment(key, waitSequence);
         lock (gate)
         {
-            if (latest is { State: MachineRunState.Parked } parked && parked.WaitSequence == waitSequence)
+            if (IsParkedAt(waitSequence))
             {
                 attached = delivered;
                 return;
@@ -92,14 +105,22 @@ internal sealed class WorkflowRunDeviceWait(Guid executionId, DevicePropertyWait
             }
         }
 
-        if (over is { } wait)
-        {
-            waits.Detach(executionId, wait.Key, wait.Sequence);
-        }
+        Detach(over);
 
         if (parking is not null && await waits.AttachAsync(deviceId, parking).ConfigureAwait(false) is { } delivery)
         {
             deliver(delivery);
+        }
+    }
+
+    private bool IsParkedAt(long waitSequence) =>
+        latest is { State: MachineRunState.Parked } parked && parked.WaitSequence == waitSequence;
+
+    private void Detach(Attachment? over)
+    {
+        if (over is { } wait)
+        {
+            waits.Detach(executionId, wait.Key, wait.Sequence);
         }
     }
 

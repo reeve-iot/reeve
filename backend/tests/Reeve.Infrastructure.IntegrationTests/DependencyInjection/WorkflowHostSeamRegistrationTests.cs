@@ -12,6 +12,7 @@ using Reeve.Application.BabyMonitor;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins.Pools.ClusterStore;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
@@ -104,6 +105,7 @@ public sealed class WorkflowHostSeamRegistrationTests
     [InlineData(typeof(IWorkflowMetrics), typeof(ReeveWorkflowMetrics), ServiceLifetime.Singleton)]
     [InlineData(typeof(IWorkflowAuditSink), typeof(ReeveWorkflowAuditSink), ServiceLifetime.Scoped)]
     [InlineData(typeof(IWorkflowAuthorization), typeof(ReeveWorkflowAuthorization), ServiceLifetime.Scoped)]
+    [InlineData(typeof(IWorkflowStore), typeof(StateWorkflowStore), ServiceLifetime.Scoped)]
     public void The_registration_a_resolve_would_use_is_Reeves(Type seam, Type expected, ServiceLifetime lifetime)
     {
         var descriptor = Effective(Collection(), seam);

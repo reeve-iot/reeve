@@ -83,6 +83,11 @@ internal sealed partial class ConfigTables
         Of<IntegrationSetting>(ConfigGroup.MediaPlane, e => e.ValueJson),
         Of<WorkloadSettingsRow>(ConfigGroup.Workloads, e => e.Document),
         Of<RuntimeSettingsEntity>(ConfigGroup.Workloads, e => e.Value),
+        Of<Workflow>(
+            ConfigGroup.Workflows, e => e.Name, e => e.CreatedByUserId, e => e.CurrentVersionId, e => e.ImportWarningsJson,
+            e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson, e => e.Mode, e => e.MaxConcurrentRuns, e => e.MaxQueuedRuns,
+            e => e.OverflowBehavior),
+        Of<WorkflowEnabledState>(ConfigGroup.Workflows, e => e.IsEnabled),
 
         Of<AlertRow>(ConfigGroup.Alerts, e => e.State, e => e.Active, e => e.MetadataJson),
         Of<AlertSuppressionRow>(ConfigGroup.Alerts, e => e.Mode, e => e.UntilUtc),

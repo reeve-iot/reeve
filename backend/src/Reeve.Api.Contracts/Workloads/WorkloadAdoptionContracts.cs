@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Reeve.Contracts.Workloads;
 
-/// <summary>The evidence payload for the force-adopt action, verified BEFORE any <c>force:true</c> SSA. All
+/// <summary>The evidence payload for the force-adopt action, verified before anything is changed or deleted. All
 /// fields are optional — but weaker evidence verifies against less.</summary>
 public sealed record AdoptWorkloadRequest
 {

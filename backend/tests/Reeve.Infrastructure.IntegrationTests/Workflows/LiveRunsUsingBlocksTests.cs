@@ -7,6 +7,7 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workflows;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
@@ -158,6 +159,7 @@ public sealed class LiveRunsUsingBlocksTests
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => WorkflowContextForTests.SharingStoreWith(db));
+        services.AddScoped<IWorkflowStore>(provider => new EfWorkflowStore(provider.GetRequiredService<WorkflowDbContext>()));
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
 

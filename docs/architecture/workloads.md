@@ -824,12 +824,13 @@ Adoption, drift and teardown key on the workload-instance label, never on a reco
 - Every site that derives a retained physical name goes through one resolver.
 - A restored claim is must-exist-else-fail. No path may provision a fresh empty volume in its place.
 - A retained name is single-owner: at most one instance may restore it.
-- Restore is install-time only.
-- Restore binds only a volume with an active retained-volume row. Only the teardown of a workload this database knows
-  writes one: an uninstall, or an update that drops the workload. A volume from before a database replacement has none,
-  so no new instance can bind it.
-- Adoption verifies ownership evidence and sets the installation label. It keeps the workload-instance label, writes no
-  retained-volume row and binds nothing to another instance.
+- Restore is install-time only, and only the install of a plugin offers it. The deployment of a Reeve application does not.
+- Restore binds only a volume with an active retained-volume row. The teardown of a workload writes one (an uninstall, or
+  an update that drops the workload), and so does the adoption of another installation's workload.
+- Adoption verifies ownership evidence. No instance here can run the workload of another installation, so adoption removes
+  its objects, keeps and relabels its claims and records them as retained volumes. A workload labelled
+  `reeve-iot.dev/managed-by: operator` keeps running and becomes managed.
+- A claim names its volume in the label `reeve-iot.dev/volume`. Adoption refuses a claim without it rather than guess.
 
 The installation label is co-tenancy hygiene, not a security boundary: anything with API access can forge
 it.
@@ -875,7 +876,7 @@ Rules a change to this sequence must keep:
 | A Docker workload's session never opens though the preflight passed | The gateway URL is well-formed but the Docker workload network cannot route to it. |
 | An update is refused with two protocol versions in the message | The candidate sidecar's protocol floor exceeds this backend's version. Upgrade the backend first. |
 | An attachment stops working after a node rebuild | Hand-installed network plugin binaries are lost, and the attachment definition must live in the workload's namespace. A deleted network keeps working for a running pod and fails at the next apply. |
-| Workloads run after a database rebuild but Reeve does not list them | The fresh install has a new installation id while the old objects carry the old one, and adoption does not hand their volumes to a new instance. [Copy the data](../operations/backup-and-restore.md#workload-volumes-survived-the-database-did-not). |
+| Workloads run after a database rebuild but Reeve does not list them | The fresh install has a new installation id while the old objects carry the old one, so no instance owns them. [Adopt them and restore their volumes, or copy the data](../operations/backup-and-restore.md#workload-volumes-survived-the-database-did-not). |
 
 ## See also
 

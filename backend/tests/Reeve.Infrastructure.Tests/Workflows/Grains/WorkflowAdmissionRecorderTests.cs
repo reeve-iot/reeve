@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Tests.Workflows;
 using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine.Kernel;
@@ -15,10 +17,11 @@ public sealed class WorkflowAdmissionRecorderTests
 
     private readonly IServiceScopeFactory scopes = Substitute.For<IServiceScopeFactory>();
     private readonly IWorkflowMetrics metrics = Substitute.For<IWorkflowMetrics>();
+    private readonly LoadedWorkflows workflows = new();
     private readonly WorkflowAdmissionRecorder recorder;
 
     public WorkflowAdmissionRecorderTests() =>
-        recorder = new WorkflowAdmissionRecorder(scopes, metrics, NullLogger<WorkflowAdmissionRecorder>.Instance);
+        recorder = new WorkflowAdmissionRecorder(scopes, workflows, metrics, NullLogger<WorkflowAdmissionRecorder>.Instance);
 
     [Fact]
     public async Task A_queued_and_a_restart_pending_run_are_counted_without_reading_the_workflow()
@@ -65,6 +68,16 @@ public sealed class WorkflowAdmissionRecorderTests
         metrics.DidNotReceive().RecordExecutionStarted();
         metrics.Received(restarts).RecordSupersession(WorkflowId, "Restart", "started");
         metrics.Received(restarts).RecordSupersession(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task A_granted_start_is_counted_with_the_mode_the_replica_holds_for_the_workflow()
+    {
+        workflows.State = WorkflowDefinitionState.Build([LoadedWorkflows.Row(WorkflowId, WorkflowMode.Parallel)], []);
+
+        await recorder.RecordAsync(WorkflowId, Actions(new MachineWorkflowAudit.Granted(Row(), MachineRunState.Admitted)));
+
+        metrics.Received(1).RecordSupersession(WorkflowId, "Parallel", "started");
     }
 
     private static MachineWorkflowActions Actions(params MachineWorkflowAudit[] audit) => new([], [], audit, true);

@@ -13,6 +13,10 @@ Added:
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
   does not work.
+- **Workload volumes can be restored after the database was replaced.** On Kubernetes, adopting the workload of an earlier
+  installation keeps its volumes, and an install of the same plugin offers to restore them. It works for volumes this
+  release or a later one has applied; for others, [copy the
+  data](docs/operations/backup-and-restore.md#workload-volumes-survived-the-database-did-not).
 
 Changed:
 
@@ -41,9 +45,17 @@ Changed:
   database password and the signing key already were. The secret files of declared workload settings are still read again.
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
+- **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker. On the Manual provider,
+  one with an adapter session has to be rendered and redeployed
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1170)).
+- **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
+  that could use it. A workload you deployed yourself keeps running, as before.
 - **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
   or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
   you replace stays valid there for as long.
+- **A workflow starts with fewer database statements.** With more than one replica, another one can for a moment still
+  start a workflow that you just switched off, or the version before the one you just published, until it has loaded the
+  change.
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.

@@ -16,6 +16,7 @@ using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Repositories.Reconciling;
 using Reeve.Infrastructure.Security.Reconciling;
 using Reeve.Infrastructure.Utility.Reconciling;
+using Reeve.Infrastructure.Workflows.Reconciling;
 using Reeve.Infrastructure.Workloads.Deployments;
 using Reeve.Infrastructure.Workloads.HostSettings;
 
@@ -38,6 +39,7 @@ public static class ConfigurationGroups
         .AddObjectStorageConfigGroup()
         .AddMediaPlaneConfigGroup()
         .AddWorkloadsConfigGroup()
+        .AddWorkflowsConfigGroup()
         .AddAlertsConfigGroup()
         .AddDeploymentsConfigGroup()
         .AddDeliveriesConfigGroup()
