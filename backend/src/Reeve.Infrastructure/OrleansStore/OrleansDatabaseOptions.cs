@@ -18,7 +18,7 @@ public sealed class OrleansDatabaseOptions
     public string? ConnectionString { get; set; }
 
     public static string InSchema(string connectionString) =>
-        new NpgsqlConnectionStringBuilder(connectionString) { SearchPath = SchemaName }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(connectionString) { SearchPath = SchemaName, NoResetOnClose = true }.ConnectionString;
 
     public static string DerivedFromPrimary(string connectionString)
     {

@@ -729,6 +729,14 @@ No code takes a session advisory lock outside `SessionLocks`, which the start an
 ends with its connection, and the work under it does not notice, so it guards only work that another replica may repeat.
 Exclusive work is a [grain](#exclusive-work-is-a-grain), and a short critical section takes the transaction-scoped form.
 
+### A pooled connection keeps no session state
+
+The backend's connection strings set `No Reset On Close=true`, so Npgsql does not clear a session before the pool hands
+it to the next caller. Whatever a statement sets for the session therefore stays for whoever comes next. On a pooled
+connection use only what ends with the transaction: `SET LOCAL`, `set_config(…, true)`, a transaction-scoped advisory
+lock, `ON COMMIT DROP`. Never use `SET`, a session advisory lock, `LISTEN` or a temporary table that outlives the
+transaction there. Work that needs a session opens an unpooled connection, as `SessionLocks` does.
+
 ### A lost race is told apart from contention only by `DatabaseContention`
 
 Code that reads a failed save as "another writer got there first" decides it with `DatabaseContention`
