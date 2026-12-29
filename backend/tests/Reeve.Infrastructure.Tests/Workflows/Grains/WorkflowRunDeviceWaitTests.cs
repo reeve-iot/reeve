@@ -35,6 +35,7 @@ public sealed class WorkflowRunDeviceWaitTests
     private readonly Guid other = Guid.NewGuid();
     private readonly Guid owner = Guid.NewGuid();
     private readonly FakeLiveDeviceStates states = new();
+    private readonly HidingOwnerDeviceView ownerDeviceView = new();
     private readonly RecordingLogger<DevicePropertyWaits> logger = new();
     private readonly List<MachineRunDelivery> delivered = [];
     private readonly IMachineRunStore inner = Substitute.For<IMachineRunStore>();
@@ -58,7 +59,7 @@ public sealed class WorkflowRunDeviceWaitTests
             new FakeClusterBus(),
             new DeviceIngestViewPending(),
             new FakeDeviceView());
-        wait = new WorkflowRunDeviceWait(executionId, new DevicePropertyWaits(states, views, logger), delivered.Add);
+        wait = new WorkflowRunDeviceWait(executionId, new DevicePropertyWaits(states, views, ownerDeviceView, logger), delivered.Add);
     }
 
     private string Key => PropertyWaitKey.Of(device, Property);
@@ -89,6 +90,18 @@ public sealed class WorkflowRunDeviceWaitTests
         var delivery = delivered.Should().ContainSingle().Subject;
         (delivery.Key, delivery.WaitSequence).Should().Be((Key, 4L));
         delivery.Variables!["value"].Should().Be(70d);
+        states.Attached.Should().ContainSingle().Which.Should().Be((device, new WaitingRun(executionId, Property, 4, owner)));
+    }
+
+    [Fact]
+    public async Task A_park_whose_owner_may_not_view_the_device_attaches_without_a_value()
+    {
+        states.Hold(device, Held(active, 70));
+        ownerDeviceView.LoseView(owner);
+
+        await ParkAsync(4);
+
+        delivered.Should().BeEmpty();
         states.Attached.Should().ContainSingle().Which.Should().Be((device, new WaitingRun(executionId, Property, 4, owner)));
     }
 

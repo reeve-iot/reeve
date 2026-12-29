@@ -239,10 +239,11 @@ public sealed class WaitForPropertyMissedChangeTests : IClassFixture<GatedRunSto
     private async Task AttachedAsync(SeededLight light, Guid executionId)
     {
         var states = factory.Services.GetRequiredService<ILiveDeviceStates>();
-        while (!(await states.ReadAsync([new AskedDevice(light.DeviceId, [])], CancellationToken.None))[light.DeviceId]
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        while (!(await states.ReadAsync([new AskedDevice(light.DeviceId, [])], bound.Token))[light.DeviceId]
                    .WaitingRuns.Any(run => run.ExecutionId == executionId))
         {
-            await Task.Delay(50);
+            await Task.Delay(50, bound.Token);
         }
     }
 

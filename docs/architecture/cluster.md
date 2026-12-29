@@ -521,11 +521,14 @@ source's lock for half a minute. A reset that takes longer still finishes on the
 #### Waiting runs
 
 The run grain attaches a run after it committed a park on a device property. It reads the value the device's active source
-holds from the answer and delivers it to the run when the source has one, so a report that arrived between the block's
-first read and the park is not missed. It detaches a wait when the run leaves the park, and when a delivery arrives for a
-wait that is over or for a run that has finished.
+holds from the answer and delivers it to the run when the source has one and the workflow's owner may view the device, so
+a value reported between the block's first read and the park, and still held, reaches the run. A value that another report
+replaced before the park is not seen. The run grain detaches a wait when the run leaves the park, and when a delivery
+arrives for a wait that is over or for a run that has finished.
 
-An attach that fails is logged and leaves the run parked: it may miss reports and then ends at its timeout. A run that
+An attach that fails is logged and leaves the run parked: it may miss reports and then ends at its timeout. The same
+holds, without a log entry, when the replica of the run dies between the commit of the park and the attach while the
+device grain lives on another replica. A run that
 ends while its grain is not active, for example by its timeout after the grain was collected or by a cancel, leaves its
 entry in the device grain. The next report of the property delivers to it, and the run grain detaches it then. A detach
 that fails is handled the same way.

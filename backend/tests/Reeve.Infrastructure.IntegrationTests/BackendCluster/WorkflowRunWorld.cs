@@ -717,6 +717,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
         services.AddSingleton<ILiveDeviceStates>(new FakeLiveDeviceStates());
+        services.AddSingleton(TestMatchGate.EveryDeviceVisible);
         services.AddSingleton(IngestViewCaching.Standalone(Substitute.For<ISystemClock>()));
         services.AddWorkflowRunGrain();
         var lifetime = lifetimes.GetOrAdd(name, _ => new SiloHostLifetime());

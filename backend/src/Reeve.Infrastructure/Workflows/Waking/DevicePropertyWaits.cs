@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Devices.Canonical;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Machine.Kernel;
@@ -10,6 +11,7 @@ namespace Reeve.Infrastructure.Workflows.Waking;
 internal sealed partial class DevicePropertyWaits(
     ILiveDeviceStates liveStates,
     DeviceIngestViewCache views,
+    IWorkflowOwnerDeviceView ownerDeviceView,
     ILogger<DevicePropertyWaits> logger)
 {
     public async Task<MachineRunDelivery?> AttachAsync(Guid deviceId, WaitingRun run)
@@ -28,6 +30,14 @@ internal sealed partial class DevicePropertyWaits(
             if (CanonicalDeviceStateReader.ReadTypedState(document, active.Descriptor) is not { } state
                 || !CanonicalDeviceStateMap.Build(state, active.Descriptor).TryGetValue(run.Property, out var stored)
                 || !PropertyWakes.TryReadWakingValue(stored, out var value))
+            {
+                return null;
+            }
+
+            var viewing = await ownerDeviceView
+                .OwnersWhoMayViewAsync([run.OwnerId], deviceId, CancellationToken.None)
+                .ConfigureAwait(false);
+            if (!viewing.Contains(run.OwnerId))
             {
                 return null;
             }

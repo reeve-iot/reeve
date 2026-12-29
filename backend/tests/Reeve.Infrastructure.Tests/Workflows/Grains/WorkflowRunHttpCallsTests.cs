@@ -50,6 +50,7 @@ public sealed class WorkflowRunHttpCallsTests
             new DevicePropertyWaits(
                 new FakeLiveDeviceStates(),
                 IngestViewCaching.Standalone(Substitute.For<ISystemClock>()),
+                TestMatchGate.EveryDeviceVisible,
                 NullLogger<DevicePropertyWaits>.Instance),
             _ => { }));
 

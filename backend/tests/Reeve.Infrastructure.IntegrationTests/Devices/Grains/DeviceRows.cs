@@ -67,7 +67,8 @@ internal static class DeviceRows
         services.AddDeviceStateWriter();
         if (services.All(service => service.ServiceType != typeof(IMachineRunStore)))
         {
-            services.AddDbContext<WorkflowDbContext>(options => options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema());
+            services.AddDbContext<WorkflowDbContext>(options =>
+                options.UseNpgsql(connectionString).UseWorkflowPostgreSqlSchema().AddInterceptors(interceptors));
             AddRunStore(services);
         }
     }

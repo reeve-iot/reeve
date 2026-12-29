@@ -123,14 +123,21 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
     public Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run)
     {
         ThrowIfTold();
-        Attached.Add((logicalDeviceId, run));
-        return Task.FromResult<IReadOnlyList<HeldSourceState>>(held.GetValueOrDefault(logicalDeviceId) ?? []);
+        lock (gate)
+        {
+            Attached.Add((logicalDeviceId, run));
+            return Task.FromResult<IReadOnlyList<HeldSourceState>>(held.GetValueOrDefault(logicalDeviceId) ?? []);
+        }
     }
 
     public Task DetachAsync(Guid logicalDeviceId, Guid executionId, long waitSequence)
     {
         ThrowIfTold();
-        Detached.Add((logicalDeviceId, executionId, waitSequence));
+        lock (gate)
+        {
+            Detached.Add((logicalDeviceId, executionId, waitSequence));
+        }
+
         return Task.CompletedTask;
     }
 

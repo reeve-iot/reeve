@@ -234,7 +234,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         await world.ReportAsync(device, TestLamps.Light(brightness: 70));
         await using var provider = world.Services(world.States);
         using var views = world.IngestViews(provider);
-        var waits = new DevicePropertyWaits(world.States, views, NullLogger<DevicePropertyWaits>.Instance);
+        var waits = new DevicePropertyWaits(world.States, views, TestMatchGate.EveryDeviceVisible, NullLogger<DevicePropertyWaits>.Instance);
 
         var delivery = await waits.AttachAsync(
             device.DeviceId, new WaitingRun(Guid.NewGuid(), Brightness, 2, Guid.NewGuid()));
