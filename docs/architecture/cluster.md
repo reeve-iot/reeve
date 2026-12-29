@@ -370,9 +370,9 @@ one application scope from one park to the next.
 **Schedule.** A run holds no reminder of its own until it first parks: the
 [workflow grain's](#the-workflow-grain) `backstop` covers it. From then on a running run holds a reminder `backstop` of
 its own, due every minute, which brings it back when its silo is lost. A run parked on a sleep or a recheck holds it too
-and wakes by a timer of the activation. A run parked on a trigger holds no `backstop` while nothing is queued for it, and its timeout, if it has one, is the reminder
-`wake`. It does not keep its activation alive, and a delivery that finds none activates one. A `WaitForDuration` ends no
-earlier than its duration on the workflow clock, and possibly later.
+and wakes by a timer of the activation. A run parked on a trigger holds no `backstop`, and its timeout, if it has one, is
+the reminder `wake`. It does not keep its activation alive, and a delivery that finds none activates one. A
+`WaitForDuration` ends no earlier than its duration on the workflow clock, and possibly later.
 
 **Place.** A replica starts only a leaf whose block is registered there
 and, for a pooled block, whose pool serves the plugin type. A replica whose host is stopping

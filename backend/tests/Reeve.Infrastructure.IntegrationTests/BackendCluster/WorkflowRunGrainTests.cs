@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
@@ -13,6 +14,7 @@ using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Machine.Kernel;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Testing;
 using Xunit;
@@ -45,6 +47,23 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
         (await world.StepNodesAsync(id)).Should().Equal("a", "b");
         await world.PlaceToldAsync();
         await world.NoRemindersAsync();
+    }
+
+    [Fact]
+    public async Task A_run_that_never_parked_and_whose_commit_throws_once_is_finished_by_the_hosts_own_timer()
+    {
+        var fault = new OneFailingCommit();
+        world = await WorkflowRunWorld.StartAsync(1, TwoProbes, new WorkflowRunWorldSettings
+        {
+            Services = services => services.AddSingleton<IMachineRunStore>(provider =>
+                new FailingCommitStore(new EfMachineRunStore(provider.GetRequiredService<IServiceScopeFactory>()), fault)),
+        });
+        var id = await world.AdmitAsync();
+
+        await world.Grain(world.Cluster.Silos[0], id).Run();
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        world.Logs.Entries.Should().ContainSingle(entry => entry.Event.Name == "LogStepFailed" && entry.Message.Contains(id.ToString()));
     }
 
     [Fact]
@@ -681,4 +700,49 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
 
     private IEnumerable<LoggedEntry> LossWarningsOf(Guid id) => world.Logs.Entries.Where(entry =>
         entry.Level == LogLevel.Warning && entry.Event.Name == "LogHandBackLost" && entry.Message.Contains(id.ToString()));
+
+    private sealed class OneFailingCommit
+    {
+        private int thrown;
+
+        public bool Take() => Interlocked.Exchange(ref thrown, 1) == 0;
+    }
+
+    private sealed class FailingCommitStore(IMachineRunStore inner, OneFailingCommit fault) : IMachineRunStore
+    {
+        public Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default) =>
+            fault.Take()
+                ? Task.FromException<MachineRunCommitResult>(new TimeoutException("The store could not be reached."))
+                : inner.CommitAsync(commit, cancellationToken);
+
+        public Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default) =>
+            inner.AdmitAsync(admission, cancellationToken);
+
+        public Task<MachineRunDecision> DecideAsync(
+            Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default) =>
+            inner.DecideAsync(executionId, now, opening, cancellationToken);
+
+        public Task<MachineRunPromotion> PromoteAsync(
+            Guid workflowId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default) =>
+            inner.PromoteAsync(workflowId, now, opening, cancellationToken);
+
+        public Task<MachineRunCancellation> CancelPendingAsync(Guid executionId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+            inner.CancelPendingAsync(executionId, now, cancellationToken);
+
+        public Task<MachineRunSnapshot?> FindAsync(Guid executionId, CancellationToken cancellationToken = default) =>
+            inner.FindAsync(executionId, cancellationToken);
+
+        public Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default) =>
+            inner.ListUnfinishedAsync(workflowId, cancellationToken);
+
+        public Task<MachineRunPage> ListAsync(MachineRunQuery query, CancellationToken cancellationToken = default) =>
+            inner.ListAsync(query, cancellationToken);
+
+        public Task<IReadOnlyList<MachineRunPinned>> FindPinnedAsync(
+            IReadOnlyCollection<Guid>? versionIds, IReadOnlyCollection<Guid>? workflowIds, CancellationToken cancellationToken = default) =>
+            inner.FindPinnedAsync(versionIds, workflowIds, cancellationToken);
+
+        public Task<IReadOnlyList<MachineRunWaiter>> FindWaitersAsync(IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
+            inner.FindWaitersAsync(keys, cancellationToken);
+    }
 }

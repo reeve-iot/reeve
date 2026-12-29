@@ -50,6 +50,9 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     public async Task An_admit_of_a_run_that_could_not_be_decided_carries_the_failure()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
+        var running = await world.AdmitAsync(workflowId);
+        await world.Workflow(workflowId).Admit(running);
+        await world.Signals.NextRunAsync(running);
         var executionId = await world.AdmitAsync(workflowId);
         store.FailBeforeDecision = true;
 
@@ -57,6 +60,21 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
 
         (await admit.Should().ThrowAsync<InvalidOperationException>()).WithInnerException<TimeoutException>();
         (await world.RowAsync(executionId))!.State.Should().Be(MachineRunState.Admitted);
+        await world.Signals.NextRunAsync(running);
+    }
+
+    [Fact]
+    public async Task A_reconcile_whose_listing_fails_throws_and_fails_the_waiting_call()
+    {
+        var (workflowId, _, second) = await OneRunningOneQueuedAsync();
+        var placed = await WaitingForPlaceAsync(workflowId, second);
+        store.FailListing = true;
+
+        var reconcile = () => world.Workflow(workflowId).Reconcile();
+
+        await reconcile.Should().ThrowAsync<TimeoutException>();
+        await placed.Awaiting(waiting => waiting.WaitAsync(Generous)).Should().ThrowAsync<TimeoutException>()
+            .WithMessage("The store could not be reached.");
     }
 
     [Fact]
@@ -98,6 +116,8 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
         public bool FailAfterCommit { get; set; }
 
         public bool FailBeforeDecision { get; set; }
+
+        public bool FailListing { get; set; }
 
         public Task NextReadOf(Guid executionId)
         {
@@ -145,7 +165,9 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
         }
 
         public Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default) =>
-            inner.ListUnfinishedAsync(workflowId, cancellationToken);
+            FailListing
+                ? Task.FromException<IReadOnlyList<MachineRunRow>>(Lost())
+                : inner.ListUnfinishedAsync(workflowId, cancellationToken);
 
         public Task<IReadOnlyList<MachineRunPinned>> FindPinnedAsync(
             IReadOnlyCollection<Guid>? versionIds,
