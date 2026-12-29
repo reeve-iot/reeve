@@ -363,6 +363,18 @@ internal static class TestDbContextFactory
         await dbContext.SaveChangesAsync();
     }
 
+    public static void SeedLogicalDevices(this ReeveDbContext dbContext, params Guid[] logicalDeviceIds)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var id in logicalDeviceIds)
+        {
+            var source = new DeviceSource(Guid.NewGuid(), $"seed_{id:N}", "Light", null, now);
+            dbContext.LogicalDevices.Add(new LogicalDevice(id, "Light", $"Device {id:N}", null, source, now));
+        }
+
+        dbContext.SaveChanges();
+    }
+
     public static void SeedUser(this ReeveDbContext dbContext, Guid userId)
     {
         if (dbContext.Users.Any(u => u.Id == userId)) return;

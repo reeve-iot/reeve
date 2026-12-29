@@ -504,62 +504,6 @@ public sealed class ExternalIdentityLink
     }
 }
 
-public sealed class RefreshToken
-{
-    private RefreshToken()
-    {
-    }
-
-    public RefreshToken(Guid id, Guid userId, Guid tokenFamilyId, string tokenHash, DateTimeOffset createdAtUtc, DateTimeOffset expiresAtUtc)
-    {
-        Id = id == Guid.Empty ? throw new ArgumentException("Refresh token id is required.", nameof(id)) : id;
-        UserId = userId == Guid.Empty ? throw new ArgumentException("User id is required.", nameof(userId)) : userId;
-        TokenFamilyId = tokenFamilyId == Guid.Empty ? throw new ArgumentException("Token family id is required.", nameof(tokenFamilyId)) : tokenFamilyId;
-        TokenHash = NormalizeRequired(tokenHash, nameof(tokenHash));
-        CreatedAtUtc = createdAtUtc;
-        ExpiresAtUtc = expiresAtUtc;
-    }
-
-    public Guid Id { get; private set; }
-
-    public Guid UserId { get; private set; }
-
-    public User User { get; private set; } = null!;
-
-    public Guid TokenFamilyId { get; private set; }
-
-    public string TokenHash { get; private set; } = null!;
-
-    public DateTimeOffset CreatedAtUtc { get; private set; }
-
-    public DateTimeOffset ExpiresAtUtc { get; private set; }
-
-    public DateTimeOffset? RevokedAtUtc { get; private set; }
-
-    public string? RevocationReason { get; private set; }
-
-    public Guid? ReplacedByTokenId { get; private set; }
-
-    public bool IsActiveAt(DateTimeOffset utcNow)
-    {
-        return RevokedAtUtc is null && ExpiresAtUtc > utcNow;
-    }
-
-    public void Revoke(DateTimeOffset revokedAtUtc, string reason, Guid? replacedByTokenId)
-    {
-        RevokedAtUtc = revokedAtUtc;
-        RevocationReason = NormalizeRequired(reason, nameof(reason));
-        ReplacedByTokenId = replacedByTokenId;
-    }
-
-    private static string NormalizeRequired(string value, string paramName)
-    {
-        return string.IsNullOrWhiteSpace(value)
-            ? throw new ArgumentException("Value is required.", paramName)
-            : value.Trim();
-    }
-}
-
 public sealed class UserPushDevice
 {
     private UserPushDevice()

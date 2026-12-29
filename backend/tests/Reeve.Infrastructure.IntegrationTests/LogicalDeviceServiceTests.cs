@@ -183,6 +183,29 @@ public sealed class LogicalDeviceServiceTests
     }
 
     [Fact]
+    public async Task MergeAsync_drops_the_suggestions_of_the_merged_away_device_and_keeps_the_others()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(MergeAsync_drops_the_suggestions_of_the_merged_away_device_and_keeps_the_others));
+        var service = CreateService(dbContext);
+        var targetId = Guid.NewGuid();
+        var sourceId = Guid.NewGuid();
+        var thirdId = Guid.NewGuid();
+        var fourthId = Guid.NewGuid();
+        dbContext.SeedLogicalDevices(targetId, sourceId, thirdId, fourthId);
+        var unrelated = new MergeSuggestion(thirdId, fourthId, Reeve.Domain.Entities.MergeMatchKind.Ieee, "other", _now);
+        dbContext.MergeSuggestions.AddRange(
+            new MergeSuggestion(targetId, sourceId, Reeve.Domain.Entities.MergeMatchKind.Ieee, "pair", _now),
+            new MergeSuggestion(sourceId, thirdId, Reeve.Domain.Entities.MergeMatchKind.Ieee, "third", _now),
+            unrelated);
+        await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
+
+        await service.MergeAsync(targetId, sourceId);
+
+        (await dbContext.MergeSuggestions.AsNoTracking().Select(s => s.Id).ToListAsync()).Should().Equal(unrelated.Id);
+    }
+
+    [Fact]
     public async Task DetachSourceAsync_gives_the_new_device_the_old_one_s_per_user_restrictions()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(DetachSourceAsync_gives_the_new_device_the_old_one_s_per_user_restrictions));
@@ -422,8 +445,11 @@ public sealed class LogicalDeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(nameof(GetMergeSuggestionsAsync_returns_non_dismissed_only));
         var service = CreateService(dbContext);
 
-        dbContext.MergeSuggestions.Add(new MergeSuggestion(Guid.NewGuid(), Guid.NewGuid(), Reeve.Domain.Entities.MergeMatchKind.Ieee, "v1", _now));
-        var dismissed = new MergeSuggestion(Guid.NewGuid(), Guid.NewGuid(), Reeve.Domain.Entities.MergeMatchKind.Ieee, "v2", _now);
+        var leftId = Guid.NewGuid();
+        var rightId = Guid.NewGuid();
+        dbContext.SeedLogicalDevices(leftId, rightId);
+        dbContext.MergeSuggestions.Add(new MergeSuggestion(leftId, rightId, Reeve.Domain.Entities.MergeMatchKind.Ieee, "v1", _now));
+        var dismissed = new MergeSuggestion(leftId, rightId, Reeve.Domain.Entities.MergeMatchKind.Name, "v2", _now);
         dismissed.Dismiss(_now);
         dbContext.MergeSuggestions.Add(dismissed);
         await dbContext.SaveChangesAsync();
@@ -441,7 +467,10 @@ public sealed class LogicalDeviceServiceTests
         using var dbContext = TestDbContextFactory.Create(dbName);
         var service = CreateService(dbContext);
 
-        var suggestion = new MergeSuggestion(Guid.NewGuid(), Guid.NewGuid(), Reeve.Domain.Entities.MergeMatchKind.Ieee, "v1", _now);
+        var leftId = Guid.NewGuid();
+        var rightId = Guid.NewGuid();
+        dbContext.SeedLogicalDevices(leftId, rightId);
+        var suggestion = new MergeSuggestion(leftId, rightId, Reeve.Domain.Entities.MergeMatchKind.Ieee, "v1", _now);
         dbContext.MergeSuggestions.Add(suggestion);
         await dbContext.SaveChangesAsync();
         var suggestionId = suggestion.Id;
@@ -1024,6 +1053,7 @@ public sealed class LogicalDeviceServiceTests
         var unrelatedB = Guid.NewGuid();
         dbContext.LogicalDevices.Add(new LogicalDevice(id, "Light", "Device", null, CreateSource("ext-1"), _now));
         await dbContext.SaveChangesAsync();
+        dbContext.SeedLogicalDevices(other, unrelatedA, unrelatedB);
 
         var referencing = new MergeSuggestion(id, other, Reeve.Domain.Entities.MergeMatchKind.Ieee, "match-1", _now);
         var unrelated = new MergeSuggestion(unrelatedA, unrelatedB, Reeve.Domain.Entities.MergeMatchKind.Ieee, "match-2", _now);

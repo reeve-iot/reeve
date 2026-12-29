@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229192549_CompressDeviceTelemetry";
+    public override string LastMigrationId => "20261229201956_DropDeadSchemaAndAddForeignKeys";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -154,8 +154,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.HasKey("Id");
-
-                b.HasIndex("CreatedAtUtc");
 
                 b.HasIndex("UserId");
 
@@ -1613,8 +1611,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("UserId");
-
                 b.HasIndex("UserId", "MinLatitude", "MaxLatitude");
 
                 b.HasIndex("UserId", "MinLongitude", "MaxLongitude");
@@ -2074,6 +2070,8 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("RightLogicalDeviceId");
+
                 b.HasIndex("LeftLogicalDeviceId", "RightLogicalDeviceId", "MatchKind")
                     .IsUnique()
                     .HasDatabaseName("IX_merge_suggestions_pair_kind");
@@ -2116,8 +2114,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(253)");
 
                 b.HasKey("Id");
-
-                b.HasIndex("NodeName");
 
                 b.HasIndex("NodeName", "DevicePath")
                     .IsUnique();
@@ -2800,17 +2796,8 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("sensitive_field_names_json");
 
-                b.Property<int>("SignatureStatus")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(0);
-
                 b.Property<DateTimeOffset>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("VerifyingPublicKeyMlDsa65")
-                    .HasMaxLength(2604)
-                    .HasColumnType("character varying(2604)");
 
                 b.HasKey("Id");
 
@@ -2827,7 +2814,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                         IsNotificationSink = false,
                         PluginTypeId = "system",
                         RequiresReauth = false,
-                        SignatureStatus = 0,
                         UpdatedAtUtc = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                     });
             });
@@ -3154,49 +3140,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("plugin_repository_releases", "integration");
-            });
-
-        modelBuilder.Entity("Reeve.Domain.Entities.RefreshToken", b =>
-            {
-                b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid");
-
-                b.Property<DateTimeOffset>("CreatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTimeOffset>("ExpiresAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid?>("ReplacedByTokenId")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("RevocationReason")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
-
-                b.Property<DateTimeOffset?>("RevokedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("TokenFamilyId")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("TokenHash")
-                    .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
-
-                b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
-
-                b.HasKey("Id");
-
-                b.HasIndex("TokenHash")
-                    .IsUnique();
-
-                b.HasIndex("UserId", "TokenFamilyId");
-
-                b.ToTable("refresh_tokens", "auth");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.RepositoryCredential", b =>
@@ -3934,8 +3877,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("TariffVariableId");
-
                 b.HasIndex("TariffVariableId", "Priority");
 
                 b.ToTable("scheduled_coefficient_rules", "utility");
@@ -4257,19 +4198,8 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(320)
                     .HasColumnType("character varying(320)");
 
-                b.Property<int>("FailedLoginAttempts")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(0);
-
                 b.Property<bool>("IsBuiltInAdministrator")
                     .HasColumnType("boolean");
-
-                b.Property<DateTimeOffset?>("LastFailedLoginAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTimeOffset?>("LockoutUntil")
-                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("NormalizedUserName")
                     .IsRequired()
@@ -4489,8 +4419,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.HasKey("LogicalDeviceId");
-
-                b.HasIndex("UserId");
 
                 var index = b.HasIndex("UserId", "DeviceKind", "ReporterLabel")
                     .IsUnique();
@@ -6086,6 +6014,21 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Room");
             });
 
+        modelBuilder.Entity("Reeve.Domain.Entities.MergeSuggestion", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.LogicalDevice", null)
+                    .WithMany()
+                    .HasForeignKey("LeftLogicalDeviceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Reeve.Domain.Entities.LogicalDevice", null)
+                    .WithMany()
+                    .HasForeignKey("RightLogicalDeviceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Reeve.Domain.Entities.OAuthClientTokenRecord", b =>
             {
                 b.HasOne("Reeve.Domain.Entities.PluginInstance", null)
@@ -6142,17 +6085,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Repository");
-            });
-
-        modelBuilder.Entity("Reeve.Domain.Entities.RefreshToken", b =>
-            {
-                b.HasOne("Reeve.Domain.Entities.User", "User")
-                    .WithMany()
-                    .HasForeignKey("UserId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.Navigation("User");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.ResourceIndexEntry", b =>
@@ -6327,6 +6259,15 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.UserDashboard", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.UserLocation", b =>

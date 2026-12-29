@@ -141,8 +141,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<ExternalIdentityLink> ExternalIdentityLinks => Set<ExternalIdentityLink>();
 
-    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
-
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
 
     public DbSet<UserSession> UserSessions => Set<UserSession>();
@@ -766,9 +764,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.DisplayName).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Email).HasMaxLength(320);
             builder.Property(entity => entity.OnboardingCompletedAtUtc).HasColumnName("onboarding_completed_at_utc");
-            builder.Property<int>("FailedLoginAttempts").HasDefaultValue(0);
-            builder.Property<DateTimeOffset?>("LockoutUntil");
-            builder.Property<DateTimeOffset?>("LastFailedLoginAt");
             builder.HasIndex(entity => entity.NormalizedUserName).IsUnique();
         });
 
@@ -951,21 +946,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasForeignKey(entity => entity.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => new { entity.Issuer, entity.Subject }).IsUnique();
-        });
-
-        modelBuilder.Entity<RefreshToken>(builder =>
-        {
-            builder.ToTable("refresh_tokens", "auth");
-            builder.HasKey(entity => entity.Id);
-            builder.Property(entity => entity.TokenHash).HasMaxLength(200).IsRequired();
-            builder.Property(entity => entity.CreatedAtUtc).IsRequired();
-            builder.Property(entity => entity.RevocationReason).HasMaxLength(200);
-            builder.HasOne(entity => entity.User)
-                .WithMany()
-                .HasForeignKey(entity => entity.UserId)
-                .OnDelete(DeleteBehavior.Cascade);
-            builder.HasIndex(entity => entity.TokenHash).IsUnique();
-            builder.HasIndex(entity => new { entity.UserId, entity.TokenFamilyId });
         });
 
         modelBuilder.Entity<PersonalAccessToken>(builder =>
@@ -1164,6 +1144,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.SortOrder).IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc).IsRequired();
+            builder.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(entity => entity.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => entity.UserId);
         });
 
@@ -1239,13 +1223,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc).IsRequired();
             builder.Property(entity => entity.ConfigRevision).HasDefaultValue(0L);
-            builder.Property(entity => entity.SignatureStatus)
-                .IsRequired()
-                .HasDefaultValue(SignatureStatus.Unknown)
-                .HasConversion<int>();
-            builder.Property(entity => entity.VerifyingPublicKeyMlDsa65)
-                .HasMaxLength(TrustedSigningKey.PublicKeyBase64Length)
-                .IsRequired(false);
             builder.Property(entity => entity.RequiresReauth)
                 .IsRequired()
                 .HasDefaultValue(false);
@@ -1441,7 +1418,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Description).HasMaxLength(500).IsRequired();
             builder.Property(entity => entity.MetadataJson).HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.CreatedAtUtc).IsRequired();
-            builder.HasIndex(entity => entity.CreatedAtUtc);
             builder.HasIndex(entity => entity.UserId);
             builder.HasIndex(entity => new { entity.CreatedAtUtc, entity.EventType })
                 .IsDescending(true, false)
@@ -1892,8 +1868,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.LastSeenUtc).IsRequired();
 
             builder.HasIndex(entity => new { entity.NodeName, entity.DevicePath }).IsUnique();
-
-            builder.HasIndex(entity => entity.NodeName);
         });
     }
 
@@ -2277,8 +2251,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             IsEnabled = true,
             CreatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
             UpdatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
-            SignatureStatus = SignatureStatus.Unknown,
-            VerifyingPublicKeyMlDsa65 = (string?)null,
             RequiresReauth = false,
             IsNotificationSink = false,
             ConfigRevision = 0L
@@ -2442,7 +2414,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .WithMany()
                 .HasForeignKey(entity => entity.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
-            builder.HasIndex(entity => entity.UserId);
             builder.HasIndex(entity => new { entity.UserId, entity.MinLatitude, entity.MaxLatitude });
             builder.HasIndex(entity => new { entity.UserId, entity.MinLongitude, entity.MaxLongitude });
         });
@@ -2474,7 +2445,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.UserId).IsRequired();
             builder.Property(entity => entity.DeviceKind).IsRequired();
             builder.Property(entity => entity.ReporterLabel).HasMaxLength(200);
-            builder.HasIndex(entity => entity.UserId);
             builder.HasIndex(entity => new { entity.UserId, entity.DeviceKind, entity.ReporterLabel })
                 .IsUnique()
                 .AreNullsDistinct(false);
@@ -2605,7 +2575,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(e => e.EndTime).IsRequired();
             builder.Property(e => e.Value).IsRequired();
 
-            builder.HasIndex(e => e.TariffVariableId);
             builder.HasIndex(e => new { e.TariffVariableId, e.Priority });
         });
     }
@@ -2712,6 +2681,14 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasIndex(e => new { e.LeftLogicalDeviceId, e.RightLogicalDeviceId, e.MatchKind })
                 .IsUnique()
                 .HasDatabaseName("IX_merge_suggestions_pair_kind");
+            builder.HasOne<LogicalDevice>()
+                .WithMany()
+                .HasForeignKey(e => e.LeftLogicalDeviceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            builder.HasOne<LogicalDevice>()
+                .WithMany()
+                .HasForeignKey(e => e.RightLogicalDeviceId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
     }

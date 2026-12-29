@@ -39,11 +39,6 @@ public sealed class UserPresenceDeviceRemoval(
             .Include(device => device.Sources)
             .Where(device => ids.Contains(device.Id))
             .ToListAsync(cancellationToken);
-        foreach (var device in devices)
-        {
-            await LogicalDeviceRemoval.DeleteMergeSuggestionsAsync(dbContext, device.Id, cancellationToken);
-        }
-
         await LogicalDeviceRemoval.RemoveAsync(dbContext, devices, cancellationToken);
         return devices.Select(device => device.Id).ToList();
     }
