@@ -1,18 +1,16 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
-using Reeve.Domain.Permissions;
 using Reeve.Application.Workloads;
-using Reeve.Workloads.Abstractions;
-using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Application.Alerts;
 
 public sealed class ClusterWorkloadAlertReconciler(
-    IRetainedVolumeService retainedVolumes,
+    IConfigView<DeploymentState> deployments,
     IAlertRegistry alerts,
-    IOpenAlertReader openAlerts,
+    IConfigView<OpenAlertState> openAlerts,
     ISystemClock clock,
     ILogger<ClusterWorkloadAlertReconciler> logger)
 {
@@ -20,37 +18,22 @@ public sealed class ClusterWorkloadAlertReconciler(
 
     public async Task ReconcileAsync(CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<RetainedVolume> volumes;
-        try
-        {
-            volumes = await retainedVolumes.ListActiveAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "Cluster and workload alert reconciliation could not read its source state.");
+        if (deployments.TryGet() is not { } deployment || openAlerts.TryGet() is not { } remembered)
             return;
-        }
 
-        IReadOnlyList<OpenAlertRef> open;
-        try { open = await openAlerts.ListOpenAsync(Kinds, cancellationToken).ConfigureAwait(false); }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "Cluster and workload alert reconciliation could not read open alerts.");
-            return;
-        }
-
-        var desired = DesiredAlerts(volumes);
+        var open = remembered.Open(Kinds);
+        var desired = DesiredAlerts(deployment.RetainedVolumes);
 
         var now = clock.UtcNow;
         foreach (var item in desired.Values)
             await RaiseDesiredAsync(item, now, cancellationToken).ConfigureAwait(false);
 
-        foreach (var stale in open.Where(item => Kinds.Contains(item.Kind, StringComparer.Ordinal) && !desired.ContainsKey(item.Fingerprint)))
+        foreach (var stale in open.Where(item => !desired.ContainsKey(item.Fingerprint)))
             await ClearStaleAsync(stale, now, cancellationToken).ConfigureAwait(false);
     }
 
     private static Dictionary<string, (AlertFingerprint Fingerprint, IssueSeverity Severity, string Message, string? Metadata)> DesiredAlerts(
-        IReadOnlyList<RetainedVolume> volumes)
+        IReadOnlyList<ActiveRetainedVolume> volumes)
     {
         var desired = new Dictionary<string, (AlertFingerprint Fingerprint, IssueSeverity Severity, string Message, string? Metadata)>();
         var volumeKind = AlertKindCatalog.All["workload.volumes_awaiting_decision"];

@@ -6,6 +6,8 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans.Runtime;
 using Reeve.Application.ReplicaStatus;
+using Reeve.Application.Workloads;
+using Reeve.Tests.Shared;
 using Reeve.Domain.Applications;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
@@ -109,6 +111,20 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
         await membership.DidNotReceive().ReadAllAsync("stopped", Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task While_no_instance_is_starting_the_database_is_not_asked()
+    {
+        var scopes = Substitute.For<IServiceScopeFactory>();
+        var reader = new PoolAlertFactsReader(
+            scopes, new FakeConfigView<DeploymentState>(DeploymentStates.Of(pools: [new DeployedPool("quiet", null, 0, 1)])),
+            membership, proxies, clock);
+
+        var facts = await reader.ReadAsync(CancellationToken.None);
+
+        facts.ConnectingPools.Should().ContainSingle();
+        scopes.ReceivedCalls().Should().BeEmpty();
+    }
+
     private PluginPool Deployed(string id, bool enabled)
     {
         var application = new WorkloadApplication(Guid.NewGuid(), "plugin-pool", id,
@@ -121,7 +137,19 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
         return PluginPool.ForApplication(id, id, "hash", "protected", application.Id, Now);
     }
 
-    private PoolAlertFactsReader Reader() => new(services.GetRequiredService<IServiceScopeFactory>(), membership, proxies, clock);
+    private PoolAlertFactsReader Reader() => new(
+        services.GetRequiredService<IServiceScopeFactory>(), new ComputedConfigView<DeploymentState>(Deployments), membership, proxies, clock);
+
+    private DeploymentState Deployments()
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return DeploymentStates.Of(
+            applications: [.. db.WorkloadApplications.AsEnumerable()
+                .Select(row => new DeployedApplication(row.Id, row.TypeId, row.IsEnabled, row.CreatedAtUtc))],
+            pools: [.. db.PluginPools.AsEnumerable()
+                .Select(row => new DeployedPool(row.Id, row.ApplicationId, row.RequiredProcesses, row.Replicas))]);
+    }
 
     private static PluginPool PoolWithReplicas(string id, int replicas)
     {

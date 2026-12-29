@@ -2,11 +2,12 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Workloads;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Tests.Shared;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 
@@ -17,15 +18,11 @@ public sealed class FailedWorkloadAlertsTests
     private const string Lost = "No Kubernetes workload object matches the instance label selector.";
     private static readonly DateTimeOffset T0 = new(2026, 11, 15, 15, 5, 11, TimeSpan.Zero);
     private static readonly Guid PluginInstanceId = Guid.Parse("b12d4bf1-0000-4000-8000-000000000001");
-    private readonly IWorkloadInstanceRepository workloads = Substitute.For<IWorkloadInstanceRepository>();
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly AlertStore store = new();
     private readonly List<WorkloadInstance> rows = [];
-
-    public FailedWorkloadAlertsTests()
-    {
-        workloads.ListAllAsync(Arg.Any<CancellationToken>()).Returns(_ => rows.ToList());
-    }
+    private bool deploymentsLoaded = true;
+    private bool alertsLoaded = true;
 
     [Fact]
     public async Task A_workload_lost_out_of_band_raises_an_error_alert_within_one_pass_after_the_grace()
@@ -236,14 +233,16 @@ public sealed class FailedWorkloadAlertsTests
         store.Single("bridge").Open.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task An_unreadable_workload_list_raises_nothing_and_does_not_throw()
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_pass_over_a_view_that_is_not_loaded_raises_nothing(bool deployments, bool open)
     {
-        workloads.ListAllAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database unavailable"));
+        (deploymentsLoaded, alertsLoaded) = (deployments, open);
+        rows.Add(Healthy().Fail(T0, Lost));
 
-        var act = () => PassAt(T0);
+        await PassAt(T0 + FailedWorkloadAlerts.RaiseAfter);
 
-        await act.Should().NotThrowAsync();
         store.Alerts.Should().BeEmpty();
     }
 
@@ -257,7 +256,12 @@ public sealed class FailedWorkloadAlertsTests
     private Task PassAt(DateTimeOffset now)
     {
         clock.UtcNow.Returns(now);
-        return new FailedWorkloadAlerts(workloads, store, store, store, store, clock, NullLogger<FailedWorkloadAlerts>.Instance).ReconcileAsync();
+        return new FailedWorkloadAlerts(
+            new ComputedConfigView<DeploymentState>(() => deploymentsLoaded
+                ? DeploymentStates.Of(workloads: rows.Select(row => row.Deployed()))
+                : null),
+            new ComputedConfigView<OpenAlertState>(() => alertsLoaded ? AlertStates.Open(store.ListOpen()) : null),
+            store, store, store, clock, NullLogger<FailedWorkloadAlerts>.Instance).ReconcileAsync();
     }
 
     private static WorkloadInstance Healthy(Guid? pluginInstanceId = null, string workloadId = "simulator")
@@ -269,7 +273,7 @@ public sealed class FailedWorkloadAlertsTests
         return workload;
     }
 
-    private sealed class AlertStore : IWorkloadDiagnosticsSinkFactory, IOpenAlertReader, IAlertLookup, IAlertRegistry
+    private sealed class AlertStore : IWorkloadDiagnosticsSinkFactory, IAlertLookup, IAlertRegistry
     {
         private readonly HashSet<Guid> failingInstances = [];
 
@@ -337,11 +341,9 @@ public sealed class FailedWorkloadAlertsTests
         {
         }
 
-        public Task<IReadOnlyList<OpenAlertRef>> ListOpenAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<OpenAlertRef>>(Alerts.Values
-                .Where(alert => alert.Open && kinds.Contains(alert.Fingerprint.Kind))
-                .Select(alert => new OpenAlertRef(alert.Fingerprint.Hash, alert.Fingerprint.Kind, alert.Fingerprint.Parameters, alert.MetadataJson))
-                .ToList());
+        public IEnumerable<OpenAlertRef> ListOpen() => Alerts.Values
+            .Where(alert => alert.Open)
+            .Select(alert => new OpenAlertRef(alert.Fingerprint.Hash, alert.Fingerprint.Kind, alert.Fingerprint.Parameters, alert.MetadataJson));
 
         private sealed class Sink(AlertStore store, Guid instanceId) : IWorkloadDiagnosticsSink
         {

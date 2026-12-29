@@ -16,13 +16,13 @@ public static class PendingDeclarations
 
     private const int MessageLength = 1900;
 
-    public static async Task<IReadOnlyDictionary<string, PendingDeclaration>> ReadAsync(IOpenAlertReader alerts, CancellationToken cancellationToken)
-    {
-        var open = await alerts.ListOpenAsync([AlertKind], cancellationToken).ConfigureAwait(false);
-        return open
+    public static async Task<IReadOnlyDictionary<string, PendingDeclaration>> ReadAsync(IOpenAlertReader alerts, CancellationToken cancellationToken) =>
+        Among(await alerts.ListOpenAsync([AlertKind], cancellationToken).ConfigureAwait(false));
+
+    public static IReadOnlyDictionary<string, PendingDeclaration> Among(IReadOnlyList<OpenAlertRef> open) =>
+        open
             .Where(alert => alert.Parameters.ContainsKey(FeatureParameter) && !alert.Parameters.ContainsKey(ReplicaParameter))
             .ToDictionary(alert => alert.Parameters[FeatureParameter], Pending, StringComparer.Ordinal);
-    }
 
     public static AlertRaiseRequest Alert(string feature, DeclarationRefusal refusal, DateTimeOffset pendingSince, DateTimeOffset now)
     {

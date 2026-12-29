@@ -1,44 +1,50 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Generations;
 using Reeve.Application.ReplicaStatus;
+using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
-internal sealed class PoolAlertFactsReader(IServiceScopeFactory scopes, IPoolMembership membership, PooledProxies proxies, TimeProvider time) : IPoolAlertFacts
+internal sealed class PoolAlertFactsReader(
+    IServiceScopeFactory scopes, IConfigView<DeploymentState> deployments, IPoolMembership membership, PooledProxies proxies,
+    TimeProvider time) : IPoolAlertFacts
 {
     public async Task<PoolAlertFacts> ReadAsync(CancellationToken cancellationToken)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var rows = await db.PluginPools.AsNoTracking()
-            .Select(pool => new
-            {
-                pool.Id,
-                pool.RequiredProcesses,
-                pool.Replicas,
-                Stopped = db.WorkloadApplications.Any(application => application.Id == pool.ApplicationId && !application.IsEnabled),
-            })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var deployment = deployments.Current;
         var starting = proxies.Starting();
-        var startingIds = starting.Values.SelectMany(ids => ids).ToList();
-        var names = await db.PluginInstances.AsNoTracking()
-            .Where(instance => startingIds.Contains(instance.Id))
-            .ToDictionaryAsync(instance => instance.Id, instance => instance.DisplayName, cancellationToken).ConfigureAwait(false);
-        var facts = new List<ConnectingPoolFact>(rows.Count);
-        foreach (var row in rows.OrderBy(row => row.Id, StringComparer.Ordinal))
+        var names = await NamesAsync([.. starting.Values.SelectMany(ids => ids)], cancellationToken).ConfigureAwait(false);
+        var facts = new List<ConnectingPoolFact>(deployment.Pools.Length);
+        foreach (var pool in deployment.Pools.OrderBy(pool => pool.Id, StringComparer.Ordinal))
         {
-            facts.Add(new ConnectingPoolFact(row.Id, row.RequiredProcesses, row.Replicas,
-                row.RequiredProcesses > 0 && !row.Stopped ? await ActiveSilosAsync(row.Id, cancellationToken).ConfigureAwait(false) : null)
+            var stopped = pool.ApplicationId is { } applicationId && deployment.Application(applicationId) is { IsEnabled: false };
+            facts.Add(new ConnectingPoolFact(pool.Id, pool.RequiredProcesses, pool.Replicas,
+                pool.RequiredProcesses > 0 && !stopped ? await ActiveSilosAsync(pool.Id, cancellationToken).ConfigureAwait(false) : null)
             {
-                Stopped = row.Stopped,
-                StartingInstances = [.. starting.GetValueOrDefault(row.Id, []).Select(names.GetValueOrDefault).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)],
+                Stopped = stopped,
+                StartingInstances = [.. starting.GetValueOrDefault(pool.Id, []).Select(names.GetValueOrDefault).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)],
             });
         }
 
         return new PoolAlertFacts(facts);
+    }
+
+    private async Task<Dictionary<Guid, string>> NamesAsync(List<Guid> instanceIds, CancellationToken cancellationToken)
+    {
+        if (instanceIds.Count == 0)
+        {
+            return [];
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.PluginInstances.AsNoTracking()
+            .Where(instance => instanceIds.Contains(instance.Id))
+            .ToDictionaryAsync(instance => instance.Id, instance => instance.DisplayName, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<PoolSilos> ActiveSilosAsync(string poolId, CancellationToken cancellationToken)

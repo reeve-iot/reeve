@@ -47,7 +47,7 @@ internal sealed partial class PoolInstanceReconciler(
                 return;
             }
 
-            lostPools = await RecordLossesAsync(cancellationToken).ConfigureAwait(false);
+            lostPools = RecordLosses();
             var connected = roster.Connected();
             var known = roster.Known();
             var connectedIds = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
@@ -164,19 +164,15 @@ internal sealed partial class PoolInstanceReconciler(
         }
     }
 
-    private async Task<IReadOnlySet<string>> RecordLossesAsync(CancellationToken cancellationToken)
+    private IReadOnlySet<string> RecordLosses()
     {
-        try
+        if (lossAlerts.Remembered() is not { } lost)
         {
-            var lost = await lossAlerts.OpenAsync(cancellationToken).ConfigureAwait(false);
-            applier.Lose(lost);
-            return lost;
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
-        {
-            LogLossesUnread(logger, exception);
             return lostPools;
         }
+
+        applier.Lose(lost);
+        return lost;
     }
 
     private static void Trim<T>(ConcurrentDictionary<string, T> memory, IReadOnlySet<string> kept)
@@ -195,9 +191,6 @@ internal sealed partial class PoolInstanceReconciler(
             log();
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The open pool alerts could not be read; the instances of an unreachable pool keep their recorded state until the next pass.")]
-    private static partial void LogLossesUnread(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The desired set of the pool {PoolId} could not be applied; the next pass tries again.")]
     private static partial void LogNotApplied(ILogger logger, Exception exception, string poolId);

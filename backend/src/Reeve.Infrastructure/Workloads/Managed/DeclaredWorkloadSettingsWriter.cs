@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
@@ -15,7 +16,8 @@ public sealed partial class DeclaredWorkloadSettingsWriter(
     IManagedWorkloadSettings managed,
     DeclaredWorkloadSettingsReader declarations,
     ManagedWorkloadJudgement judgement,
-    IOpenAlertReader openAlerts,
+    IConfigView<OpenAlertState> openAlerts,
+    IConfigView<WorkloadSettingsSnapshot> settings,
     TimeProvider time,
     ILogger<DeclaredWorkloadSettingsWriter> logger)
 {
@@ -94,6 +96,11 @@ public sealed partial class DeclaredWorkloadSettingsWriter(
 
     private async Task<(bool Written, DeclarationRefusal? Refusal)> ApplyAsync(DeclaredPart part, CancellationToken cancellationToken)
     {
+        if (settings.TryGet() is { } snapshot && Unchanged(part, GatewayUrlsInDocument.With(snapshot.Library, snapshot.Gateway)))
+        {
+            return (false, null);
+        }
+
         await using (var scope = scopes.CreateAsyncScope())
         {
             var store = scope.ServiceProvider.GetRequiredService<IWorkloadSettingsStore>();
@@ -101,7 +108,7 @@ public sealed partial class DeclaredWorkloadSettingsWriter(
                 .BeginAsync(cancellationToken).ConfigureAwait(false);
             var stored = await store.LoadAsync(cancellationToken).ConfigureAwait(false) ?? WorkloadSettingsDefaults.Initial();
             var proposed = part.Propose(stored);
-            if (part.Same(WorkloadSettingsRows.From(stored), WorkloadSettingsRows.From(proposed))) return (false, null);
+            if (Unchanged(part, stored)) return (false, null);
 
             if (ManagedWorkloadJudgement.RefusalOf(await part.JudgeAsync(cancellationToken).ConfigureAwait(false)) is { } refusal) return (false, refusal);
 
@@ -114,9 +121,17 @@ public sealed partial class DeclaredWorkloadSettingsWriter(
         return (true, null);
     }
 
+    private static bool Unchanged(DeclaredPart part, WorkloadOrchestratorSettings stored) =>
+        part.Same(WorkloadSettingsRows.From(stored), WorkloadSettingsRows.From(part.Propose(stored)));
+
     private async Task ReportAsync(Dictionary<string, DeclarationRefusal> refusals, CancellationToken cancellationToken)
     {
-        var reported = await PendingDeclarations.ReadAsync(openAlerts, cancellationToken).ConfigureAwait(false);
+        if (openAlerts.TryGet() is not { } remembered)
+        {
+            return;
+        }
+
+        var reported = PendingDeclarations.Among(remembered.Open([PendingDeclarations.AlertKind]));
         await using var scope = scopes.CreateAsyncScope();
         var alerts = scope.ServiceProvider.GetRequiredService<IAlertRegistry>();
         var now = time.GetUtcNow();

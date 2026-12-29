@@ -193,15 +193,14 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task An_alert_that_cannot_be_read_hands_nothing_over_and_the_pass_still_applies_the_pool()
+    public async Task Alerts_that_are_not_loaded_hand_nothing_over_and_the_pass_still_applies_the_pool()
     {
-        lossAlerts.Unreadable = true;
+        lossAlerts.NotLoaded = true;
 
         await Reconciler().PassAsync(CancellationToken.None);
 
         sink.Lost.Should().BeEmpty();
         applies.Asked.Should().Equal(PoolId);
-        log.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
     }
 
     [Fact]
@@ -472,10 +471,11 @@ public sealed class PoolInstanceReconcilerTests
     {
         public IReadOnlySet<string> Open { get; set; } = new HashSet<string>();
 
-        public bool Unreadable { get; set; }
+        public bool NotLoaded { get; set; }
 
-        public Task<IReadOnlySet<string>> OpenAsync(CancellationToken cancellationToken) =>
-            Unreadable ? throw new InvalidOperationException("The alerts are unreadable.") : Task.FromResult(Open);
+        public IReadOnlySet<string>? Remembered() => NotLoaded ? null : Open;
+
+        public Task<IReadOnlySet<string>> OpenAsync(CancellationToken cancellationToken) => Task.FromResult(Open);
     }
 
     private sealed class FakeRegistrations : IPoolObserverRegistrations

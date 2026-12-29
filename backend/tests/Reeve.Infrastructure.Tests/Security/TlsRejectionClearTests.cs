@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -44,7 +45,7 @@ public sealed class TlsRejectionClearTests
     private async Task<int> DrainClearsAsync()
     {
         using var cancel = new CancellationTokenSource();
-        var service = new TlsRejectionClearService(_open, _alerts, Substitute.For<IServiceScopeFactory>(), NullLogger<TlsRejectionClearService>.Instance);
+        var service = new TlsRejectionClearService(_open, _alerts, new FakeConfigView<OpenAlertState>(), NullLogger<TlsRejectionClearService>.Instance);
         var loop = service.ClearLoopAsync(cancel.Token);
         await Spin.UntilAsync(() => _open.Clears.Count == 0, TimeSpan.FromSeconds(30));
         await cancel.CancelAsync();

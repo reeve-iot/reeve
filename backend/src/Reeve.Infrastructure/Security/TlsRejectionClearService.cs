@@ -1,10 +1,7 @@
-using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Alerts;
-using Reeve.Infrastructure.Persistence;
+using Reeve.Application.Generations;
 using Reeve.PluginPackaging.Hosts;
 
 namespace Reeve.Infrastructure.Security;
@@ -12,7 +9,7 @@ namespace Reeve.Infrastructure.Security;
 public sealed class TlsRejectionClearService(
     OpenTlsRejections open,
     IAlertRegistry alerts,
-    IServiceScopeFactory scopeFactory,
+    IConfigView<OpenAlertState> remembered,
     ILogger<TlsRejectionClearService> logger) : BackgroundService
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
@@ -20,24 +17,21 @@ public sealed class TlsRejectionClearService(
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(RefreshLoopAsync(stoppingToken), ClearLoopAsync(stoppingToken));
 
-    internal async Task RefreshAsync(CancellationToken cancellationToken)
+    internal void Refresh()
     {
-        var readStartedAt = OpenTlsRejections.BeginRefresh();
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var rows = await db.AlertRows.AsNoTracking()
-            .Where(row => row.Kind == "tls.certificate_rejected" && row.Active)
-            .Select(row => new { row.Fingerprint, row.ParametersJson })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var active = new List<(OpenTlsRejections.TlsKey, string)>(rows.Count);
-        foreach (var row in rows)
+        if (remembered.TryGet() is not { } state)
         {
-            var parameters = JsonSerializer.Deserialize<Dictionary<string, string>>(row.ParametersJson);
-            if (parameters is not null && parameters.TryGetValue("subsystem", out var subsystem) && parameters.TryGetValue("host", out var host))
-                active.Add((new OpenTlsRejections.TlsKey(subsystem, DnsHostName.Normalize(host)), row.Fingerprint));
+            return;
         }
 
-        open.Replace(active, readStartedAt);
+        var active = new List<(OpenTlsRejections.TlsKey, string)>();
+        foreach (var alert in state.Active("tls.certificate_rejected"))
+        {
+            if (alert.Parameters.TryGetValue("subsystem", out var subsystem) && alert.Parameters.TryGetValue("host", out var host))
+                active.Add((new OpenTlsRejections.TlsKey(subsystem, DnsHostName.Normalize(host)), alert.Fingerprint));
+        }
+
+        open.Replace(active, state.LoadStartedAt);
     }
 
     internal async Task ClearLoopAsync(CancellationToken cancellationToken)
@@ -71,14 +65,7 @@ public sealed class TlsRejectionClearService(
         {
             do
             {
-                try
-                {
-                    await RefreshAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-                {
-                    logger.LogWarning(exception, "The open certificate rejection alerts could not be read from the table.");
-                }
+                Refresh();
             }
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
         }
