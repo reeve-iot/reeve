@@ -18,7 +18,18 @@ import { hasPermission, useCanManageIntegrations, useIsCapabilityOn, usePermissi
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
+import { declaresVolumes } from '../workloads/deployment/workloadParameters'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
+import { WorkloadRetainedRestore } from '../workloads/wizard/WorkloadRetainedRestore'
+import {
+  keptSince,
+  offeredChoices,
+  restoredVolumes,
+  restoreParameters,
+  undecidedVolumes,
+  useRetainedVolumes,
+  type RetainedRestoreChoices,
+} from '../workloads/wizard/retainedRestore'
 import { errorMessage } from '../workloads/deployment/deploymentErrors'
 import { workloadQueryKeys } from '../workloads/queryKeys'
 import { ApplicationUpdate, ApplicationWorkloadSettings, type ApplicationLabels } from './ApplicationParts'
@@ -28,6 +39,7 @@ import type {
   ApplicationPreviewResponse,
   ApplicationType,
 } from '../../contracts/generated/applications'
+import type { RetainedVolumeSummary } from '../../contracts/generated/workloads'
 
 export interface SingletonApplication {
   typeId: string
@@ -102,7 +114,36 @@ function Undeployed({
 
 interface Review {
   parameters: Record<string, string | null>
+  restored: RetainedVolumeSummary[]
   preview: ApplicationPreviewResponse
+}
+
+function RestoreReview({ app, restored }: { app: SingletonApplication; restored: readonly RetainedVolumeSummary[] }) {
+  const volumes = restored.map((volume) => `${volume.resourceName}, ${keptSince(volume)}`).join('; ')
+  return (
+    <Typography variant="body2" data-testid={`${app.labels.testId}-restore-review`}>
+      {restored.length > 0
+        ? `The ${app.labels.subject} starts with the previous data in ${volumes}.`
+        : `The ${app.labels.subject} starts with new, empty storage. The previous data stays kept.`}
+    </Typography>
+  )
+}
+
+function RetainedReadError({ app, error, onRetry }: { app: SingletonApplication; error: unknown; onRetry: () => void }) {
+  return (
+    <Alert
+      severity="error"
+      role="alert"
+      data-testid={`${app.labels.testId}-retained-error`}
+      action={
+        <Button color="inherit" size="small" onClick={onRetry}>
+          Retry
+        </Button>
+      }
+    >
+      {errorMessage(error, `Whether data of a removed ${app.labels.subject} is still kept could not be read.`)}
+    </Alert>
+  )
 }
 
 function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationType }) {
@@ -115,6 +156,18 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
   const manifestJson = useMemo(() => manifestJsonOf(type.deploymentJson), [type.deploymentJson])
   const [chosen, setChosen] = useState<Record<string, string | null>>({})
   const [review, setReview] = useState<Review | null>(null)
+  const [retainedRestore, setRetainedRestore] = useState<RetainedRestoreChoices>({})
+  const [undecidedOnSubmit, setUndecidedOnSubmit] = useState(false)
+  const queryClient = useQueryClient()
+
+  const keepsData = useMemo(() => declaresVolumes(manifestJson, app.workloadId), [manifestJson, app.workloadId])
+  const retainedQuery = useRetainedVolumes(type.typeId, keepsData)
+  const retainedVolumes = retainedQuery.data?.items ?? []
+  const undecided = undecidedVolumes(retainedVolumes, retainedRestore).length > 0
+  const retainedReadError = retainedQuery.isError ? (
+    <RetainedReadError app={app} error={retainedQuery.error} onRetry={() => void retainedQuery.refetch()} />
+  ) : null
+  const undecidedMessage = `Data of a removed ${subject} is still kept. Choose whether to restore it or to start fresh.`
 
   const baselineQuery = useQuery({
     queryKey: [...queryKeys.applications.types, type.typeId, type.version, 'baseline'],
@@ -128,15 +181,22 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
   )
 
   const previewMutation = useMutation({
-    mutationFn: async (parameters: Record<string, string | null>) => ({
-      parameters,
-      preview: await apiClient.applications.preview(type.typeId, { parameters }),
-    }),
-    onSuccess: (result) => {
-      setChosen(result.parameters)
-      setReview(result)
+    mutationFn: async (settings: Record<string, string | null>) => {
+      const parameters = { ...settings, ...restoreParameters(offeredChoices(retainedVolumes, retainedRestore)) }
+      return {
+        parameters,
+        restored: restoredVolumes(retainedVolumes, retainedRestore),
+        preview: await apiClient.applications.preview(type.typeId, { parameters }),
+      }
     },
+    onSuccess: setReview,
   })
+
+  function reviewDeployment(settings: Record<string, string | null>) {
+    setChosen(settings)
+    setUndecidedOnSubmit(undecided)
+    if (!undecided && !retainedQuery.isError) previewMutation.mutate(settings)
+  }
 
   const deployMutation = useMutation({
     mutationFn: (accepted: Review) =>
@@ -148,6 +208,7 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
       setReview(null)
       invalidate()
     },
+    onError: () => void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.retainedVolumes(type.typeId) }),
   })
 
   function back() {
@@ -170,7 +231,7 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
           </Typography>
           {app.notDeployed}
         </Box>
-        {baselineQuery.isLoading ? (
+        {baselineQuery.isLoading || retainedQuery.isLoading ? (
           <CircularProgress size={24} />
         ) : baselineQuery.error ? (
           <Alert
@@ -185,25 +246,46 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
           >
             {errorMessage(baselineQuery.error, `What the ${subject} needs could not be read.`)}
           </Alert>
+        ) : retainedQuery.isLoadingError ? (
+          retainedReadError
         ) : (
-          <WorkloadParameterEditForm
-            manifestJson={manifestJson}
-            workloadId={app.workloadId}
-            currentValues={currentValues}
-            canApprove
-            onSubmit={(parameters) => previewMutation.mutate(parameters)}
-            submitting={previewMutation.isPending}
-            testIdSuffix={`${formTestId}-deploy`}
-            reservedParameters={reservedParameters}
-            submitLabel="Review deployment"
-            feedback={
-              previewMutation.error ? (
-                <Alert severity="error" role="alert">
-                  {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
-                </Alert>
-              ) : null
-            }
-          />
+          <>
+            {retainedVolumes.length > 0 ? (
+              <WorkloadRetainedRestore
+                moduleId={type.typeId}
+                owner="application"
+                state={{ retainedRestore }}
+                patch={(next) => {
+                  setRetainedRestore(next.retainedRestore)
+                  setUndecidedOnSubmit(false)
+                }}
+                disabled={previewMutation.isPending}
+              />
+            ) : null}
+            <WorkloadParameterEditForm
+              manifestJson={manifestJson}
+              workloadId={app.workloadId}
+              currentValues={currentValues}
+              canApprove
+              onSubmit={reviewDeployment}
+              submitting={previewMutation.isPending}
+              testIdSuffix={`${formTestId}-deploy`}
+              reservedParameters={reservedParameters}
+              submitLabel="Review deployment"
+              feedback={
+                retainedReadError ??
+                (undecidedOnSubmit ? (
+                  <Alert severity="warning" role="alert">
+                    {undecidedMessage}
+                  </Alert>
+                ) : previewMutation.error ? (
+                  <Alert severity="error" role="alert">
+                    {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
+                  </Alert>
+                ) : null)
+              }
+            />
+          </>
         )}
       </Stack>
     )
@@ -225,6 +307,14 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
           {preview.consent.error ?? 'The deployment cannot be reviewed with these settings.'}
         </Alert>
       )}
+      {retainedReadError}
+      {undecided ? (
+        <Alert severity="warning" role="alert" data-testid={`${testId}-restore-undecided`}>
+          {undecidedMessage} Go back to choose.
+        </Alert>
+      ) : retainedVolumes.length > 0 || review.restored.length > 0 ? (
+        <RestoreReview app={app} restored={review.restored} />
+      ) : null}
       {deployable && privilegedBlocked ? (
         <Stack spacing={1}>
           <Typography variant="body2">
@@ -245,7 +335,15 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
         <Button
           variant="contained"
           onClick={() => deployMutation.mutate(review)}
-          disabled={!operationsOn || !deployable || !canApprove || privilegedBlocked || deployMutation.isPending}
+          disabled={
+            !operationsOn ||
+            !deployable ||
+            !canApprove ||
+            privilegedBlocked ||
+            undecided ||
+            retainedQuery.isError ||
+            deployMutation.isPending
+          }
           title={operationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           data-testid={`${testId}-deploy`}
         >

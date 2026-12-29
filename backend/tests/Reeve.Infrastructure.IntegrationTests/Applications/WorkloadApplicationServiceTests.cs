@@ -352,6 +352,39 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
+    public async Task A_deploy_whose_parameters_could_not_be_stored_tears_its_workloads_down_without_deleting_a_volume()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_deploy_whose_parameters_could_not_be_stored_tears_its_workloads_down_without_deleting_a_volume));
+        workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => [Row(Guid.NewGuid(), call.Arg<Guid>())]);
+        Guid? materialized = null;
+        lifecycle.MaterializeAsync(Arg.Do<WorkloadGroupInstall>(install => materialized = install.GroupInstanceId), Arg.Any<CancellationToken>())
+            .Returns(WorkloadMaterializeResult.Materialized);
+        lifecycle.SetParametersAsync(Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new WorkloadParameterValidationException("The volume is not kept."));
+
+        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        await deploy.Should().ThrowAsync<WorkloadParameterValidationException>();
+        await lifecycle.Received(1).BeginUninstallAsync(materialized!.Value, WorkloadRetention.RetainAll, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_failed_deploy_whose_teardown_fails_too_reports_the_deploy_failure_and_records_no_application()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_failed_deploy_whose_teardown_fails_too_reports_the_deploy_failure_and_records_no_application));
+        lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
+            .Returns<WorkloadMaterializeResult>(_ => throw new InvalidOperationException("The deploy failed."));
+        lifecycle.BeginUninstallAsync(Arg.Any<Guid>(), Arg.Any<WorkloadRetention>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new InvalidOperationException("The teardown failed."));
+
+        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        (await deploy.Should().ThrowAsync<InvalidOperationException>()).WithMessage("The deploy failed.");
+        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_deploy_at_a_version_another_deploy_recorded_keeps_that_record()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_deploy_at_a_version_another_deploy_recorded_keeps_that_record));

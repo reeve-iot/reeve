@@ -14,9 +14,11 @@ Added:
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
   does not work.
 - **Workload volumes can be restored after the database was replaced.** On Kubernetes, adopting the workload of an earlier
-  installation keeps its volumes, and an install of the same plugin offers to restore them. It works for volumes this
-  release or a later one has applied; for others, [copy the
+  installation keeps its volumes, and an install of the same plugin or a deployment of the same application offers to
+  restore them. It works for volumes this release or a later one has applied; for others, [copy the
   data](docs/operations/backup-and-restore.md#workload-volumes-survived-the-database-did-not).
+- **The Matter bridge can be deployed again with its pairings.** When the volume of a removed bridge is still kept, its
+  deployment asks whether to [restore it](docs/operations/matter-bridge.md#deploying-the-bridge-again-with-its-pairings).
 
 Changed:
 

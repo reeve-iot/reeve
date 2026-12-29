@@ -214,7 +214,7 @@ function AdoptEvidenceForm({
         <Alert severity="warning" sx={{ mt: 2 }} data-testid="adopt-foreign-notice">
           Adopt it only if that installation is gone: a running one deploys the workload again.{' '}
           {hasVolumes
-            ? 'Adopting removes this workload from the cluster and keeps its volumes. To use the data, install the same plugin afterwards and choose Restore previous data for each volume. A Reeve application, such as the Matter bridge, offers no restore: copy its data instead of adopting it.'
+            ? 'Adopting removes this workload from the cluster and keeps its volumes. To use the data, install the same plugin or deploy the same Reeve application afterwards and choose Restore previous data for each volume.'
             : 'Adopting removes this workload from the cluster. It has no volumes to keep.'}
         </Alert>
       )}
@@ -325,8 +325,8 @@ function AdoptedSummary({
       <Typography variant="body2">Kept volume claims: {claims.join(', ') || 'none'}</Typography>
       {claims.length > 0 && (
         <Typography variant="body2">
-          Install the same plugin and choose Restore previous data to use them. They are also listed under Retained
-          data.
+          Install the same plugin, or deploy the same Reeve application, and choose Restore previous data to use them.
+          They are also listed under Retained data.
         </Typography>
       )}
     </Stack>

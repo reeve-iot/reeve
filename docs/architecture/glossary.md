@@ -302,7 +302,7 @@ Bluetooth bind keys. Never auto-deleted, matched by label, single-owner.
 **Adoption** — taking pre-existing labelled Kubernetes objects into the current installation after ownership evidence is
 verified. A workload you deployed yourself keeps running and becomes managed. One of another
 installation is removed and its volumes become retained volumes, which an install of the same
-plugin can restore.
+plugin or a deployment of the same application can restore.
 
 **Configuration group** — a part of the configuration (the devices, the access data, the workflows) that a replica loads,
 holds in memory and replaces as a whole. A change reloads it on every replica.
