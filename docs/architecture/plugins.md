@@ -3689,8 +3689,8 @@ deadline.
 
 The instances of a pool are started, stopped and reloaded by one grain per pool, `IPoolSupervisorGrain` (keyed by the
 pool id), and each instance is `IPluginInstanceGrain` (keyed by the instance id). The supervisor takes
-`Ensure(DesiredInstances)`; [the pool's grain in the backend](#who-drives-the-supervisor) sends it on every change and
-every 30 seconds (`SupervisorTimings.EnsureInterval`). An instance's lifecycle methods (`Start`, `Stop`, `Reload`,
+`Ensure(DesiredInstances)`; [the pool's grain in the backend](#who-drives-the-supervisor) sends it on every change, and
+every 30 seconds (`SupervisorTimings.EnsureInterval`) has the supervisor sweep or sends the set again. An instance's lifecycle methods (`Start`, `Stop`, `Reload`,
 `Health`) are called by the supervisor only, because the lifecycle targets stay out of reach of `Call`. Any typed grain
 call that a caller awaits goes through `EnvelopeSend` or a `WaitAsync` on its own deadline and clock, so a dead silo is
 noticed at that deadline and not at Orleans' 30 seconds. `Start`, `Stop` and `Reload` carry
@@ -3833,7 +3833,8 @@ supervisor follows the membership](#the-supervisor-follows-the-membership)). The
 which instances to run.
 
 **One grain per pool sends the set.** `PoolGrain` is a grain of the backend cluster keyed by the pool id, so one replica
-at a time computes the set of a pool and sends it, one set after the other. `IPoolGrain.Apply()` reads the instances,
+at a time computes the set of a pool and sends it, one set after the other. `IPoolGrain.Apply()` is the only way a set is
+sent: it reads the instances,
 the assignments, the installations and the grants from PostgreSQL (`PoolDesiredRows`),
 builds the set (`PoolDesiredSets`) and sends it with `Ensure`, all within 10 seconds. The rows are read at every apply
 and not taken from the configuration a replica has loaded, so a set never lags behind a write that was committed before it, and it
@@ -3843,9 +3844,17 @@ connected client of the pool it moves to another one and answers "not connected"
 second.
 
 **When it is asked.** Every replica runs `PoolInstanceReconciler`. For each pool its client is connected to it
-asks for an apply on each change of the configuration (instances, assignments, plugin types or grants), when a pool
-client connects, and every 30 seconds, after its own observer is registered with the pool. A replica that has not loaded
+asks for an apply on each change of the configuration (instances, assignments, plugin types or grants), at its start and
+when a pool client connects, after its own observer is registered with the pool. A replica that has not loaded
 the configuration yet asks for nothing.
+
+Every 30 seconds it asks `IPoolGrain.Keep()` instead, which carries no set: the grain has the supervisor sweep its own
+instances (`IPoolSupervisorGrain.Sweep()`, which confirms the running ones and retries the failed ones), and reads no row.
+It does so while all of these hold, and runs `Apply()` otherwise: the configuration its replica has loaded is the one it
+had loaded before the last successful apply; that apply held back, refused and left unready no instance; and the
+supervisor lists exactly the instances that were sent. A sweep that fails, as on a pool of a build without the method, is
+followed by an apply at once. A replica that lost PostgreSQL therefore keeps the pool's instances running and confirmed,
+and never sends a set from what it has in memory.
 
 **What the set holds.** A member is an enabled instance of a type that is assigned to the pool. An uninstall removes the
 assignment with the installation, so the instances of an uninstalled type are no members. What

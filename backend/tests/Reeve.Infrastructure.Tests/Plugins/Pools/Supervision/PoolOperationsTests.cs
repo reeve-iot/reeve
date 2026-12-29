@@ -323,6 +323,9 @@ public sealed class PoolOperationsTests
 
         public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<PoolObserved> SweepAsync(ConnectedPool pool, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Only the grain of the pool sweeps.");
+
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)
         {
             read.TrySetResult();
