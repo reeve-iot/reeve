@@ -13,6 +13,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -44,6 +45,7 @@ public sealed class TestController : ControllerBase
     private readonly IConfigChanges _configChanges;
     private readonly IPluginInstanceOutageDrain _outageDrain;
     private readonly ILiveDeviceStates _liveStates;
+    private readonly ILiveHelperValues _liveHelpers;
 
     public TestController(
         E2ETestClock clock,
@@ -57,7 +59,8 @@ public sealed class TestController : ControllerBase
         Reeve.Infrastructure.Plugins.DeviceIngestViewCache ingestViews,
         IConfigChanges configChanges,
         IPluginInstanceOutageDrain outageDrain,
-        ILiveDeviceStates liveStates)
+        ILiveDeviceStates liveStates,
+        ILiveHelperValues liveHelpers)
     {
         _clock = clock;
         _dbContext = dbContext;
@@ -71,6 +74,7 @@ public sealed class TestController : ControllerBase
         _configChanges = configChanges;
         _outageDrain = outageDrain;
         _liveStates = liveStates;
+        _liveHelpers = liveHelpers;
     }
 
     [HttpPost("clock")]
@@ -153,6 +157,7 @@ public sealed class TestController : ControllerBase
               """;
 
         var deviceIds = await _dbContext.LogicalDevices.Select(device => device.Id).ToListAsync(cancellationToken);
+        var helperIds = await _dbContext.Helpers.Select(helper => helper.Id).ToListAsync(cancellationToken);
         await _dbContext.Database.ExecuteSqlRawAsync(
             $$"""
             DO $$
@@ -204,6 +209,7 @@ public sealed class TestController : ControllerBase
             """,
             cancellationToken);
         await _liveStates.ResetAsync(deviceIds);
+        await _liveHelpers.ResetAsync(helperIds);
         await KeepThePoolStackAsync(preserveSubstrate, cancellationToken);
 
         _dbContext.ChangeTracker.Clear();

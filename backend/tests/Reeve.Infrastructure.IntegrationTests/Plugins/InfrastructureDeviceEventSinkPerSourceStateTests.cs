@@ -231,7 +231,7 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
         public Task<IReadOnlyList<Guid>> FireAsync(
             Guid triggerId,
             Func<IReadOnlyDictionary<string, object?>?> payload,
-            Func<CancellationToken, Task<bool>> shouldWake,
+            Func<bool> shouldWake,
             CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Guid>>([]);
 

@@ -43,7 +43,8 @@ public sealed class WebhookTriggerStartTests
             .AddScoped(_ => TestDbContextFactory.Create(databaseName, ensureFresh: false, ensureCreated: false, interceptors))
             .BuildServiceProvider();
         return new WebhookTriggerService(
-            NullLogger<WebhookTriggerService>.Instance, services.GetRequiredService<IServiceScopeFactory>(), _fires);
+            NullLogger<WebhookTriggerService>.Instance, services.GetRequiredService<IServiceScopeFactory>(),
+            WebhookForTests.NothingProjected(), WebhookForTests.Protector(), _fires);
     }
 
     private static Task<List<int>> StatusCodesAsync(ReeveDbContext db) =>

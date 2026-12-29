@@ -13,16 +13,11 @@ public sealed class RemovedDeviceSignal
     private readonly Channel<IReadOnlyList<RemovedDevice>> channel =
         Channel.CreateUnbounded<IReadOnlyList<RemovedDevice>>(new UnboundedChannelOptions { SingleReader = true });
 
-    private long epoch;
-
     public ChannelReader<IReadOnlyList<RemovedDevice>> Reader => channel.Reader;
-
-    public long Epoch => Interlocked.Read(ref epoch);
 
     public void Publish(IReadOnlyList<RemovedDevice> devices)
     {
         if (devices.Count == 0) return;
-        Interlocked.Increment(ref epoch);
         channel.Writer.TryWrite(devices);
     }
 }

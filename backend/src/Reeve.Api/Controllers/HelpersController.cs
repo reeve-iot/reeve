@@ -267,13 +267,14 @@ public sealed class HelpersController(
         if (request == null || string.IsNullOrWhiteSpace(request.ValueJson))
             return BadRequest(new HelperErrorResponse(HelperInvalidValueKey, "ValueJson is required."));
 
-        if (await RefuseValueChangeAsync(id, cancellationToken) is { } refused)
-            return refused;
+        var (helper, refused) = await ControllableAsync(id, cancellationToken);
+        if (helper is null)
+            return refused!;
 
         try
         {
-            var dto = await helperService.SetValueAsync(id, request.ValueJson, cancellationToken);
-            return Ok(dto);
+            var change = await helperService.SetValueAsync(id, request.ValueJson, cancellationToken);
+            return Ok(helper with { ValueJson = change.ValueJson, UpdatedAtUtc = change.UpdatedAtUtc });
         }
         catch (HelperNotFoundDomainException)
         {
@@ -300,13 +301,14 @@ public sealed class HelpersController(
         CancellationToken cancellationToken)
     {
         var delta = request?.Delta ?? 1L;
-        if (await RefuseValueChangeAsync(id, cancellationToken) is { } refused)
-            return refused;
+        var (helper, refused) = await ControllableAsync(id, cancellationToken);
+        if (helper is null)
+            return refused!;
 
         try
         {
-            var dto = await helperService.IncrementAsync(id, delta, cancellationToken);
-            return Ok(dto);
+            var change = await helperService.IncrementAsync(id, delta, cancellationToken);
+            return Ok(helper with { ValueJson = change.ValueJson, UpdatedAtUtc = change.UpdatedAtUtc });
         }
         catch (HelperNotFoundDomainException)
         {
@@ -318,18 +320,18 @@ public sealed class HelpersController(
         }
     }
 
-    private async Task<ActionResult?> RefuseValueChangeAsync(Guid id, CancellationToken cancellationToken)
+    private async Task<(HelperDto? Helper, ActionResult? Refusal)> ControllableAsync(Guid id, CancellationToken cancellationToken)
     {
         var helper = await helperService.GetAsync(id, cancellationToken);
         if (helper == null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage));
+            return (null, NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage)));
 
         return await ReachOfAsync(helper.AttachedToLogicalDeviceId, cancellationToken) switch
         {
-            DeviceReach.Hidden => NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage)),
-            DeviceReach.ReadOnly => StatusCode(StatusCodes.Status403Forbidden,
-                CreateProblem(StatusCodes.Status403Forbidden, "The helper's device cannot be controlled by this user.")),
-            _ => null,
+            DeviceReach.Hidden => (null, NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage))),
+            DeviceReach.ReadOnly => (null, StatusCode(StatusCodes.Status403Forbidden,
+                CreateProblem(StatusCodes.Status403Forbidden, "The helper's device cannot be controlled by this user."))),
+            _ => (helper, null),
         };
     }
 

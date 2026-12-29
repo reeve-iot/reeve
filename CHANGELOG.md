@@ -16,12 +16,17 @@ Added:
 
 Changed:
 
-- **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on it
-  are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one processor
-  a replica took 7800 changed values per second instead of 530, and at 200 per second the median time from a report to
-  its push fell from about 45 to 16 ms. [Sizing](docs/operations/requirements.md#device-reports-a-replica-takes) has the
-  figures. A replica that dies loses up to the last 250 ms of changes, or everything since the database stopped
-  answering, until the next report of the device.
+- **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on
+  it are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one
+  processor a replica took about 7100 changed values per second instead of 530, and at 200 per second the median time
+  from a report to its push fell from about 45 to 16 ms.
+  [Sizing](docs/operations/requirements.md#device-reports-a-replica-takes) has the figures. A replica that dies loses
+  up to the last 250 ms of changes, or everything since the database stopped answering, until the next report of the
+  device.
+- **Helpers change faster and cost the database less.** The value of a helper is held in memory, announced at once and
+  stored within 250 ms. Setting or incrementing one takes about a third of the time it took, and an evaluation no
+  longer reads or writes the helper's row itself. A replica that dies loses up to the last 250 ms of helper values,
+  those set by hand included, or everything since the database stopped answering; a workflow run that set one goes on.
 - **The backend needs less memory to hand plugin files to a pool.** It no longer holds a plugin's whole artifact in memory
   while it unpacks it. Two settings that lower its memory further on a small machine are described under
   [sizing](docs/operations/requirements.md#less-memory-for-the-backend).
@@ -29,6 +34,12 @@ Changed:
   database password and the signing key already were. The secret files of declared workload settings are still read again.
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
+- **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
+  or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
+  you replace stays valid there for as long.
+- **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
+  when the device is removed and by the check that runs every minute. A trigger that fires before that may start a run,
+  which fails at the block that uses the device if it reaches it.
 
 Fixed:
 
@@ -38,6 +49,8 @@ Fixed:
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened
   instead of stopping the device from appearing or updating, and a source can still be detached from such a device.
+- **A webhook id sent to the API as a number or another value that is not text is refused.** It was saved without the
+  check that no other user holds the id.
 
 Upgrading from 1.7.4:
 

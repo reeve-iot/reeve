@@ -9,15 +9,15 @@ internal sealed class CountingHelperEvaluator(HelperEvaluator inner) : IHelperEv
 
     public int EndedFor(Guid helperId) => ended.GetValueOrDefault(helperId);
 
-    public async Task<TimeSpan> EvaluateAsync(Guid helperId, CancellationToken cancellationToken)
+    public async Task<HelperEvaluation> EvaluateAsync(HelperDefinition helper, CancellationToken cancellationToken)
     {
         try
         {
-            return await inner.EvaluateAsync(helperId, cancellationToken);
+            return await inner.EvaluateAsync(helper, cancellationToken);
         }
         finally
         {
-            ended.AddOrUpdate(helperId, 1, (_, count) => count + 1);
+            ended.AddOrUpdate(helper.Id, 1, (_, count) => count + 1);
         }
     }
 }

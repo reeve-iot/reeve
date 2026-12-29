@@ -7,6 +7,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -397,30 +398,9 @@ internal sealed class DeviceIngestQueue
     internal static bool IsTransientStoreFailure(Exception error, CancellationToken stopping)
     {
         if (stopping.IsCancellationRequested) return true;
-        if (RejectsData(error)) return false;
-        return FlattenExceptions(error).Any(IsStoreSideFailure);
+        if (RejectedData.In(error)) return false;
+        return RejectedData.Flatten(error).Any(IsStoreSideFailure);
     }
-
-    internal static bool RejectsData(Exception error) => FlattenExceptions(error).Any(IsRejectedData);
-
-    private static List<Exception> FlattenExceptions(Exception error)
-    {
-        var all = new List<Exception>();
-        var pending = new Stack<Exception>();
-        pending.Push(error);
-        while (pending.Count > 0 && all.Count < 32)
-        {
-            var e = pending.Pop();
-            all.Add(e);
-            if (e is AggregateException aggregate) foreach (var inner in aggregate.InnerExceptions) pending.Push(inner);
-            else if (e.InnerException is { } next) pending.Push(next);
-        }
-        return all;
-    }
-
-    private static bool IsRejectedData(Exception e) =>
-        e is PostgresException { SqlState: { Length: 5 } state }
-        && (state.StartsWith("22", StringComparison.Ordinal) || state.StartsWith("23", StringComparison.Ordinal));
 
     private static bool IsStoreSideFailure(Exception e) => e switch
     {

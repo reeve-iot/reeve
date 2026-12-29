@@ -26,6 +26,7 @@ public sealed class HelperGraphs
         this.requests = requests;
         this.logger = logger;
         devices.Changed += () => _ = TryGet();
+        helpers.Changed += () => _ = TryGet();
         _ = TryGet();
     }
 
@@ -40,6 +41,8 @@ public sealed class HelperGraphs
             var graph = HelperGraph.Build(helperState, deviceState);
             Volatile.Write(ref last, new Built(helperState, deviceState, graph));
             Replaced(previous?.Graph, graph);
+            if (previous is not null)
+                Redefined(previous.Helpers, helperState);
             return graph;
         }
     }
@@ -58,6 +61,18 @@ public sealed class HelperGraphs
         var resolvedDifferently = previous is null ? [] : graph.DependentsResolvingDifferentlyThanIn(previous);
         foreach (var helperId in released.Union(resolvedDifferently))
             _ = requests.RequestAsync(helperId);
+    }
+
+    private void Redefined(HelperState previous, HelperState current)
+    {
+        if (ReferenceEquals(previous, current)) return;
+        foreach (var record in current.Helpers.Values)
+        {
+            if (previous.Helpers.TryGetValue(record.Id, out var old)
+                && (old.ExpressionBody != record.ExpressionBody || old.DebounceMs != record.DebounceMs
+                    || old.Type != record.Type || old.ResultType != record.ResultType))
+                _ = requests.RequestAsync(record.Id);
+        }
     }
 
     private sealed record Built(HelperState Helpers, DeviceState Devices, HelperGraph Graph)

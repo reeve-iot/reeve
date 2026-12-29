@@ -11,7 +11,7 @@ internal sealed partial class HelperEvaluationRequests(IBackendCluster cluster, 
     {
         try
         {
-            await cluster.Grains.GetGrain<IHelperEvaluationGrain>(helperId).InputsChangedAsync().ConfigureAwait(false);
+            await cluster.Grains.GetGrain<IHelperGrain>(helperId).InputsChangedAsync().ConfigureAwait(false);
             return true;
         }
         catch (WorkflowHostStartingException)

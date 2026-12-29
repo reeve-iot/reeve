@@ -53,11 +53,19 @@ public static partial class ServiceCollectionExtensions
 
         services.AddSingleton<Reeve.Infrastructure.Helpers.HelperTypedTreeCache>();
         services.AddSingleton<Reeve.Infrastructure.Helpers.HelperEvaluationContextBuilder>();
+        services.AddHelperValueWriter();
+        services.AddSingleton<ILiveHelperValues, GrainHelperValues>();
+        services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
+            new HelperGrainResetInterceptor(
+                () => sp.GetRequiredService<ILiveHelperValues>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<HelperGrainResetInterceptor>>()));
         services.AddSingleton<IHelperEvaluator, HelperEvaluator>();
         services.AddBackendSiloService<IHelperEvaluator>();
 
         services.AddSingleton<HelperService>();
         services.AddSingleton<IHelperService>(sp => sp.GetRequiredService<HelperService>());
-        services.AddSingleton<IHelperResolver, HelperResolver>();
+        services.AddSingleton<HelperResolver>();
+        services.AddSingleton<IHelperResolver>(sp => sp.GetRequiredService<HelperResolver>());
+        services.AddSingleton<IHelperEvaluationResolvers, HelperEvaluationResolvers>();
     }
 }

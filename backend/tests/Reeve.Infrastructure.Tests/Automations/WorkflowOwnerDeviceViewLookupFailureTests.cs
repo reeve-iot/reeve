@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Tests.Automations;
 public sealed class WorkflowOwnerDeviceViewLookupFailureTests
 {
     [Fact]
-    public async Task A_lookup_that_throws_answers_unknown_to_every_fire_waiting_on_it_and_to_the_next_batch()
+    public async Task A_lookup_that_throws_answers_unknown_to_every_fire()
     {
         var scopes = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         var view = new WorkflowOwnerDeviceView(scopes, NullLogger<WorkflowOwnerDeviceView>.Instance);
@@ -20,6 +20,6 @@ public sealed class WorkflowOwnerDeviceViewLookupFailureTests
         var next = await view.OwnerMayViewAsync(Guid.NewGuid(), Guid.NewGuid()).WaitAsync(TimeSpan.FromSeconds(30));
 
         first.Should().AllBeEquivalentTo(OwnerDeviceAnswer.Unknown, "a failed lookup is neither a grant nor a refusal");
-        next.Should().Be(OwnerDeviceAnswer.Unknown, "the drain survives a failed batch and answers the next one");
+        next.Should().Be(OwnerDeviceAnswer.Unknown, "the next lookup fails the same way");
     }
 }

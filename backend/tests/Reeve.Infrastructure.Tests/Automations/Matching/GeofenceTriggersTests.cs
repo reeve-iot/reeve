@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Matching;
@@ -23,7 +24,7 @@ public sealed class GeofenceTriggersTests
         params (string Type, string Configuration)[] definitions)
     {
         var automations = definitions
-            .Select(_ => new AutomationRow(Guid.NewGuid(), true, Guid.NewGuid(), null, false, Owner))
+            .Select(_ => new AutomationRow(Guid.NewGuid(), true, Guid.NewGuid(), null, false, Owner, AutomationTriggerMatchMode.Any))
             .ToList();
         var triggers = definitions
             .Select((definition, index) => new TriggerRow(

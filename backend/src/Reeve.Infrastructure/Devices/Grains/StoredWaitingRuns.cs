@@ -46,7 +46,7 @@ internal static partial class StoredWaitingRuns
         return runs;
     }
 
-    private static async Task<IReadOnlyList<string>> DeclaredMemberKeysAsync(
+    private static async Task<List<string>> DeclaredMemberKeysAsync(
         IApplicationScopes scopes, Guid deviceId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.Open();

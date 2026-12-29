@@ -1,13 +1,17 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Automations.Reconciling;
 
 public sealed class AutomationState
 {
     private AutomationState(
-        FrozenDictionary<Guid, AutomationRecord> automations, ImmutableArray<EnabledTrigger> enabledTriggers)
+        FrozenDictionary<Guid, AutomationRecord> automations,
+        ImmutableArray<EnabledTrigger> enabledTriggers,
+        FrozenDictionary<Guid, Guid> triggerOwners)
     {
+        TriggerOwners = triggerOwners;
         Automations = automations;
         EnabledTriggers = enabledTriggers;
     }
@@ -15,6 +19,8 @@ public sealed class AutomationState
     internal FrozenDictionary<Guid, AutomationRecord> Automations { get; }
 
     internal ImmutableArray<EnabledTrigger> EnabledTriggers { get; }
+
+    internal FrozenDictionary<Guid, Guid> TriggerOwners { get; }
 
     internal static AutomationState Build(IReadOnlyList<AutomationRow> automations, IReadOnlyList<TriggerRow> triggers)
     {
@@ -29,14 +35,23 @@ public sealed class AutomationState
                     trigger.Id, trigger.AutomationId, trigger.TriggerTypeId, trigger.ConfigurationJson,
                     record.Row.CreatedByUserId)))
             .ToImmutableArray();
-        return new AutomationState(records, enabled);
+        var owners = records.Values
+            .SelectMany(record => record.Triggers.Select(trigger => (trigger.Id, Owner: record.Row.CreatedByUserId)))
+            .ToFrozenDictionary(pair => pair.Id, pair => pair.Owner);
+        return new AutomationState(records, enabled, owners);
     }
 }
 
 internal sealed record AutomationRecord(AutomationRow Row, ImmutableArray<TriggerRow> Triggers);
 
 internal sealed record AutomationRow(
-    Guid Id, bool IsEnabled, Guid WorkflowId, string? InputParametersJson, bool IsDebugMode, Guid CreatedByUserId);
+    Guid Id,
+    bool IsEnabled,
+    Guid WorkflowId,
+    string? InputParametersJson,
+    bool IsDebugMode,
+    Guid CreatedByUserId,
+    AutomationTriggerMatchMode MatchMode);
 
 internal sealed record TriggerRow(
     Guid Id, Guid AutomationId, string TriggerTypeId, string ConfigurationJson, bool IsEnabled);

@@ -130,8 +130,9 @@ public sealed class TriggerMatchAllSequenceTests
             _matchMode = matchMode;
             _gate = new AutomationTriggerMatchGate(
                 scopeFactory,
+                Reeve.Tests.Shared.TestMatchGate.NothingProjected,
                 new TriggerStateConditionRegistry([new StateChangeStateCondition(scopeFactory)]),
-                Reeve.Tests.Shared.TestMatchGate.NoRemovedDevices, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
+                Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
 
             var fires = Substitute.For<IAutomationFires>();
             fires.When(service => service.Enqueue(Arg.Any<AutomationFire>())).Do(call => _matched.Enqueue(call.Arg<AutomationFire>()));
@@ -182,7 +183,7 @@ public sealed class TriggerMatchAllSequenceTests
             _db.SaveChanges();
 
             _view.State = AutomationState.Build(
-                [new AutomationRow(_automationId, true, Guid.NewGuid(), null, false, Guid.NewGuid())],
+                [new AutomationRow(_automationId, true, Guid.NewGuid(), null, false, Guid.NewGuid(), _matchMode)],
                 [.. new[] { insideTrigger, outsideTrigger }.Select(trigger =>
                     new TriggerRow(trigger.Id, _automationId, trigger.TriggerTypeId, trigger.ConfigurationJson, true))]);
             await _subscriber.StartAsync(CancellationToken.None);

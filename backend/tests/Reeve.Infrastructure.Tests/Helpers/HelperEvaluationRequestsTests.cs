@@ -12,12 +12,12 @@ public sealed class HelperEvaluationRequestsTests
 {
     private readonly Guid helper = Guid.NewGuid();
     private readonly IBackendCluster cluster = Substitute.For<IBackendCluster>();
-    private readonly IHelperEvaluationGrain grain = Substitute.For<IHelperEvaluationGrain>();
+    private readonly IHelperGrain grain = Substitute.For<IHelperGrain>();
     private readonly ILogger<HelperEvaluationRequests> logger = Substitute.For<ILogger<HelperEvaluationRequests>>();
 
     public HelperEvaluationRequestsTests()
     {
-        cluster.Grains.GetGrain<IHelperEvaluationGrain>(helper).Returns(grain);
+        cluster.Grains.GetGrain<IHelperGrain>(helper).Returns(grain);
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
     }
 

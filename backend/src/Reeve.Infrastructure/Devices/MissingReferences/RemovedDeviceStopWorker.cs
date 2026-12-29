@@ -33,16 +33,16 @@ public sealed partial class RemovedDeviceStopWorker(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var stopped = await scope.ServiceProvider.GetRequiredService<RemovedDeviceAutomations>()
-                .StopAsync(null, removedNames, cancellationToken).ConfigureAwait(false);
-            if (stopped.Disabled.Count > 0 && logger.IsEnabled(LogLevel.Information))
+                .StopAsync(removedNames, cancellationToken).ConfigureAwait(false);
+            if (stopped.Count > 0 && logger.IsEnabled(LogLevel.Information))
             {
                 var deviceIds = string.Join(", ", removedNames.Keys);
-                LogAutomationsStoppedForRemovedDevices(logger, stopped.Disabled.Count, deviceIds);
+                LogAutomationsStoppedForRemovedDevices(logger, stopped.Count, deviceIds);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Stopping the automations that use removed device(s) {DeviceIds} failed; the device model retention pass retries within a minute.",
+            logger.LogWarning(exception, "Stopping the automations that use removed device(s) {DeviceIds} failed; the device-follow-ups maintenance step retries within a minute.",
                 string.Join(", ", removedNames.Keys));
         }
     }

@@ -10,10 +10,13 @@ using Reeve.Application.Automations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Fires;
+using Reeve.Infrastructure.Automations.Matching;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Tests.Automations.Matching;
 using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
 
@@ -26,7 +29,8 @@ public sealed class WebhookTriggerTests : IDisposable
     private readonly ServiceProvider _services;
     private readonly RecordingFires _fires = new();
     private readonly WebhookTriggerService _sut;
-    private TriggerConfigProtector? _protector;
+    private readonly TriggerConfigProtector _protector = Protector();
+    private readonly AutomationView _view = new();
     private bool _databaseDown;
 
     public WebhookTriggerTests()
@@ -37,10 +41,10 @@ public sealed class WebhookTriggerTests : IDisposable
         _dbContext = new ReeveDbContext(_dbOptions);
         _services = new ServiceCollection()
             .AddScoped(_ => _databaseDown ? throw new InvalidOperationException("the database is down") : new ReeveDbContext(_dbOptions))
-            .AddTransient(_ => _protector!)
             .BuildServiceProvider();
         _sut = new WebhookTriggerService(
-            NullLogger<WebhookTriggerService>.Instance, _services.GetRequiredService<IServiceScopeFactory>(), _fires);
+            NullLogger<WebhookTriggerService>.Instance, _services.GetRequiredService<IServiceScopeFactory>(),
+            new AutomationTriggerIndexes(_view, NullLogger<AutomationTriggerIndex>.Instance), _protector, _fires);
     }
 
     private sealed record SeededWebhook(Guid AutomationId, Guid TriggerId, Guid OwnerId, string ConfigurationJson);
@@ -204,7 +208,6 @@ public sealed class WebhookTriggerTests : IDisposable
     [Fact]
     public async Task The_secret_of_an_encrypted_trigger_is_accepted_and_another_is_refused()
     {
-        _protector = Protector();
         var webhook = await SeedAsync("door");
         var stored = await ProtectAsync(webhook.TriggerId, _protector, "correct-secret");
 
@@ -219,7 +222,6 @@ public sealed class WebhookTriggerTests : IDisposable
     [Fact]
     public async Task Ciphertext_from_a_lost_key_does_not_authenticate()
     {
-        _protector = Protector();
         var webhook = await SeedAsync("door");
         var stored = await ProtectAsync(webhook.TriggerId, Protector(), "real-secret");
         using var document = JsonDocument.Parse(stored);
@@ -305,6 +307,113 @@ public sealed class WebhookTriggerTests : IDisposable
 
         replayed.Should().BeFalse();
         _fires.Fired.Should().BeEmpty();
+    }
+
+    private async Task ProjectAsync()
+    {
+        var (automations, triggers) = await AutomationStateLoader.LoadAsync(_dbContext, CancellationToken.None);
+        _view.State = AutomationState.Build(automations, triggers);
+    }
+
+    [Fact]
+    public async Task A_known_webhook_with_the_right_secret_is_found_without_reading_the_triggers()
+    {
+        var webhook = await SeedAsync("door", secret: "s3cret");
+        await ProjectAsync();
+        (await _dbContext.AutomationTriggers.SingleAsync(row => row.Id == webhook.TriggerId)).Update("Webhook", "{}");
+        await _dbContext.SaveChangesAsync();
+
+        var invocationId = await _sut.TriggerWebhookAsync("door", "s3cret", null, null, null);
+
+        invocationId.Should().NotBeNull();
+        _fires.Fired.Should().ContainSingle().Which.ConfigurationJson.Should().Be(webhook.ConfigurationJson);
+    }
+
+    [Fact]
+    public async Task A_webhook_the_projection_does_not_know_is_found_in_the_database()
+    {
+        await ProjectAsync();
+        await SeedAsync("door");
+
+        (await _sut.TriggerWebhookAsync("door", null, null, null, null)).Should().NotBeNull();
+
+        _fires.Fired.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_secret_replaced_since_the_projection_is_found_in_the_database_and_a_wrong_one_is_refused()
+    {
+        var webhook = await SeedAsync("door", secret: "old-secret");
+        await ProjectAsync();
+        var stored = await ProtectAsync(webhook.TriggerId, _protector, "new-secret");
+
+        var wrong = await _sut.TriggerWebhookAsync("door", "guess", null, null, null);
+        var replaced = await _sut.TriggerWebhookAsync("door", "new-secret", null, null, null);
+
+        wrong.Should().BeNull();
+        replaced.Should().NotBeNull();
+        _fires.Fired.Should().ContainSingle().Which.ConfigurationJson.Should().Be(stored);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_broken_configuration_does_not_stop_the_other_webhooks(bool projected)
+    {
+        var broken = await SeedAsync("broken");
+        (await _dbContext.AutomationTriggers.SingleAsync(row => row.Id == broken.TriggerId)).Update("Webhook", "not json");
+        await _dbContext.SaveChangesAsync();
+        await SeedAsync("door");
+        if (projected) await ProjectAsync();
+
+        (await _sut.TriggerWebhookAsync("door", null, null, null, null)).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_webhook_whose_secret_is_stored_as_null_refuses_every_caller(bool projected)
+    {
+        var webhook = await SeedAsync("door");
+        (await _dbContext.AutomationTriggers.SingleAsync(row => row.Id == webhook.TriggerId))
+            .Update("Webhook", """{"webhookId":"door","secret":null}""");
+        await _dbContext.SaveChangesAsync();
+        if (projected) await ProjectAsync();
+
+        (await _sut.TriggerWebhookAsync("door", null, null, null, null)).Should().BeNull();
+        (await _sut.TriggerWebhookAsync("door", "guess", null, null, null)).Should().BeNull();
+
+        _fires.Fired.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_trigger_whose_type_is_not_spelled_as_the_id_claim_checks_it_answers_no_call(bool projected)
+    {
+        var webhook = await SeedAsync("door");
+        (await _dbContext.AutomationTriggers.SingleAsync(row => row.Id == webhook.TriggerId)).Update("webhook", webhook.ConfigurationJson);
+        await _dbContext.SaveChangesAsync();
+        if (projected) await ProjectAsync();
+
+        (await _sut.TriggerWebhookAsync("door", null, null, null, null)).Should().BeNull();
+
+        _fires.Fired.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_triggers_with_one_webhook_id_the_lower_trigger_id_answers(bool projected)
+    {
+        var first = await SeedAsync("door");
+        var second = await SeedAsync("door");
+        if (projected) await ProjectAsync();
+
+        await _sut.TriggerWebhookAsync("door", null, null, null, null);
+
+        _fires.Fired.Should().ContainSingle().Which.TriggerId.Should().Be(
+            first.TriggerId.CompareTo(second.TriggerId) < 0 ? first.TriggerId : second.TriggerId);
     }
 
     private static TriggerConfigProtector Protector() =>
