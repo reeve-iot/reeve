@@ -426,7 +426,7 @@ bridge is connected to.
 
 | Area | Effect behind round-robin |
 |---|---|
-| Matter bridge state | The link sends exposed-device state for devices with an active source on link start or session open, heals database differences when a replica appears, probes at most every 45 s, and resends every exposed device within 90 s of a bridge reconnect on any replica and at the latest 10 min 45 s after its previous resend, which bounds a state frame lost on the last hop. The other replicas publish the state changes they see, and the link drops those of devices that are not exposed |
+| Matter bridge state | The link sends exposed-device state for devices with an active source on link start or session open, sends what differs from the held state when a replica appears, probes at most every 45 s, and resends every exposed device within 90 s of a bridge reconnect on any replica and at the latest 10 min 45 s after its previous resend, which bounds a state frame lost on the last hop. The other replicas publish the state changes they see, and the link drops those of devices that are not exposed |
 | Matter button presses | A press seen by a replica the bridge is not connected to is published to the one it is connected to. It is lost while the bridge is connecting to another replica and when the two replicas cannot reach each other. `reeve_matter_bridge_button_presses_total{outcome}` counts the outcomes |
 
 ## Settings reference

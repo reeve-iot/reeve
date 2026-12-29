@@ -532,7 +532,8 @@ An attach that fails is logged and leaves the run parked: it may miss reports an
 holds, without a log entry, when the replica of the run dies between the commit of the park and the attach while the
 device grain lives on another replica. A run that ends while its own grain is not active, for example by its timeout
 after the run grain was collected or by a cancel, leaves its entry in the device grain. The next report of the property
-delivers to it, and the run grain detaches it then. A detach that fails is handled the same way.
+delivers to it, and the run grain detaches it then; on a device that reports nothing the entry stays until the device
+grain ends. A detach that fails is handled the same way.
 
 An availability report reads the held state, with the waiting runs, before it stores the health. A run that attaches
 between that read and the publish misses the switch of the active source until the next report.
@@ -586,8 +587,9 @@ counts as a second fix at the same place, so the geofences it already stood in a
 device that lost it is reset after the transaction commits, or after the save when there is no transaction. A rollback
 resets nothing, and a reset that fails is logged as a warning while the change stays. A source that moves within the
 writer's window loses its last state that was not stored: the row is refused because the source no longer belongs to the
-device. The next activation raises the state version, so the next reading of each series of the device is stored even
-when it repeats the last row, and [a meter that sums deltas counts it](security/known-limitations.md#operational-notes).
+device. The next activation raises the state version, so the next reading of each series of the device, and of a moved
+source, is stored even when it repeats the last row, and [a meter that sums deltas counts
+it](security/known-limitations.md#operational-notes).
 
 #### States are stored later
 

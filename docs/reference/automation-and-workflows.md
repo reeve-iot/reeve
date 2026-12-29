@@ -300,7 +300,7 @@ then](../operations/running-multiple-replicas.md#automations-when-a-replica-dies
 | Report | Result |
 |---|---|
 | The replaced state holds the capability | Its value is the previous value. The trigger fires if that is the configured transition. |
-| The report repeats the stored value | No edge. |
+| The report repeats the held value | No edge. |
 | The first report ever, or the replaced state cannot read the capability or held no typed state (raw-only) | No previous value, so no fire. The next change is seen. |
 | A report without a typed state (raw-only), or one from a source that is not the active one | No fire. |
 | A report older than `Automations:Freshness:StaleTtlSeconds` | No fire. A later fresh report with the same value has no edge either. |
@@ -477,11 +477,11 @@ without a whole object, and shows a saved key the picker no longer offers as sto
 #### Adjusting a property
 
 A device reports a change after it has made it, and a light that fades reports levels in between. `AdjustProperty`
-therefore adds `Delta` to the value last commanded for that device and key, when a command carrying it was accepted
-less than 2 seconds ago, and to the stored state otherwise. The device's command log holds these commands, so those of
-every origin and every replica count. A command that failed, timed out or was refused does not count, and neither does
-a raw-property write. Without either value it starts from the optional `InitialValue`, as for the colour temperature of
-a lamp that is showing a colour, and without that the node fails.
+therefore adds `Delta` to the value last commanded for that device and key, when a command carrying it was accepted less
+than 2 seconds ago, and to the held state otherwise. The device grain holds these commands, so those of every origin and
+every replica count; they are lost when the replica that holds the device stops. A command that failed, timed out or was
+refused does not count, and neither does a raw-property write. Without either value it starts from the optional
+`InitialValue`, as for the colour temperature of a lamp that is showing a colour, and without that the node fails.
 
 A lamp showing a colour does not show the `light.colorTemperature` it stores. For that key the lamp counts as showing a
 colour when a `light.color` command was accepted less than 2 seconds ago and no temperature command after it, or, with

@@ -103,22 +103,23 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         await using var provider = TelemetryIngestHarness.CreateProvider(
             database, clock, services => services.AddSingleton<ILiveDeviceStates>(world.States));
         await using var sink = TelemetryIngestHarness.CreateSink(provider, instanceId, clock);
-        async Task<int> ReportAsync(DateTimeOffset at)
+        async Task<int> ReportAsync(DateTimeOffset at, int temperature)
         {
             clock.UtcNow = at;
-            await TelemetryIngestHarness.IngestAsync(sink, sensor, """{"temperature":21}""");
+            await TelemetryIngestHarness.IngestAsync(sink, sensor, $$"""{"temperature":{{temperature}}}""");
             return await database.TelemetrySamples.CountAsync(
                 sample => sample.LogicalDeviceId == deviceId && sample.MetricName == "temperature");
         }
 
-        (await ReportAsync(DeviceRows.Start.AddSeconds(1))).Should().Be(1);
+        (await ReportAsync(DeviceRows.Start.AddSeconds(1), 21)).Should().Be(1);
         var unprotected = world.Backend.Grains.GetGrain<ILocalProbeGrain>(Guid.NewGuid().ToString("N"));
         var before = await unprotected.WhereAsync();
 
         await world.Backend.Grains.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero);
 
         (await unprotected.WhereAsync()).Should().NotBe(before, "the collection has to have run");
-        (await ReportAsync(DeviceRows.Start.AddMinutes(20))).Should().Be(1);
+        (await ReportAsync(DeviceRows.Start.AddMinutes(20), 21)).Should().Be(1);
+        (await ReportAsync(DeviceRows.Start.AddMinutes(40), 22)).Should().Be(2);
     }
 
     [Fact]

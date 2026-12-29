@@ -147,13 +147,13 @@ Telemetry is stored change-only and is idempotent by its row key.
   value. Each ingest batch inserts its rows in one statement,
   `INSERT … ON CONFLICT ("RecordedAtUtc", "Id") DO NOTHING`, which the extension accepts because the conflict
   target is the time-keyed primary key. Nothing extra is indexed per insert.
-- Change-only storage across replicas. A reading is compared with the last value the receiving replica stored
-  for the series, held in memory (`TelemetryLastValues`). [The device grain](cluster.md#the-device-grain) answers each
-  report with the source's state version, which grows by one with every report of any replica; a version that does not
-  follow the last one this replica saw means another replica reported in between or the grain started again, and the
-  values of that source are dropped, so the next reading is stored. A drop, a
-  restart or [a reset of the grain](cluster.md#who-reports-to-the-grain) costs one extra row per series, which a utility
-  meter that sums deltas counts. The values move after the batch commits.
+- Change-only storage across replicas. A reading is compared with the last value the receiving replica stored for the
+  series, held in memory (`TelemetryLastValues`). [The device grain](cluster.md#the-device-grain) answers each report
+  with the source's state version, which grows by one with every report of any replica; a version that does not follow
+  the last one this replica saw means another replica reported in between, the grain started again or the source moved
+  to another device, and the values of that source are dropped, so the next reading is stored. A drop, a restart or [a
+  reset of the grain](cluster.md#who-reports-to-the-grain) costs one extra row per series, which a utility meter that
+  sums deltas counts. The values move after the batch commits.
 - Which replica ingests. Zigbee2MQTT and Home Assistant discovery each ingest on one lease-holding
   replica, and ESPHome on the connection owner. Zigbee2MQTT times a reading by `last_seen` when the
   bridge sends it; the others time readings at receipt.

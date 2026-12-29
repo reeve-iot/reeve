@@ -119,7 +119,7 @@ changed is stored before the report is pushed. Measured with 100 devices, a loca
 | Changed values, one workflow run waiting on each device | 6200 | 39% |
 | Changed values, one expression helper without a debounce on each device | 3100 | 49% |
 | Changed values, every other report starts the check of an automation's condition | not measured | 36% |
-| Changed values, two replicas, all devices held by the one that does not receive the reports | 4500 | 24% on the receiving replica, 23% on the other |
+| Changed values, two replicas, all devices held by the one that does not receive the reports | 4500 | 25% on the receiving replica, 23% on the other |
 
 The processor shares include the background work of the backend, about 5% once it has settled. The shares of the first two
 rows are those of a settled backend. The others were taken in the first minutes after its start, when it still does other
