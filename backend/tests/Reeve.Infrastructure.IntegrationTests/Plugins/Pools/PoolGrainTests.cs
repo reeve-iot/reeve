@@ -23,6 +23,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<PoolGrainCluster>, IDisposable
 {
     private static readonly TimeSpan Guard = TimeSpan.FromMinutes(1);
+    private const string Away = "Host=127.0.0.1;Port=1;Database=away;Username=none;Password=none;Timeout=2";
 
     private readonly string pool = $"pool-{Guid.NewGuid():N}"[..20];
     private readonly string type = $"fixture.{Guid.NewGuid():N}";
@@ -111,7 +112,7 @@ public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<Poo
     public async Task While_the_database_is_away_the_apply_fails_and_nothing_is_sent_to_the_pool()
     {
         var instance = await ArrangeAsync(first);
-        first.Database = "Host=127.0.0.1;Port=1;Database=away;Username=none;Password=none;Timeout=2";
+        first.Database = Away;
 
         var apply = () => first.Applies.ApplyAsync(pool, CancellationToken.None).WaitAsync(Guard);
         await apply.Should().ThrowAsync<Exception>();
@@ -302,6 +303,105 @@ public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<Poo
         (await ApplyAsync(first)).Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
     }
 
+    [Fact]
+    public async Task A_tick_over_a_settled_pool_sweeps_the_supervisor_and_neither_reads_the_database_nor_sends_a_set()
+    {
+        var instance = await SettledAsync();
+        await ChangeAsync(rows => rows.Where(row => row.Id == instance).ExecuteUpdateAsync(row => row.SetProperty(item => item.IsEnabled, false)));
+        first.Database = Away;
+
+        var kept = await KeepAsync(first);
+
+        kept.Observation.Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+        kept.Held.Should().BeEmpty();
+        kept.Unready.Should().BeEmpty();
+        kept.Refused.Should().BeEmpty();
+        cluster.Swept(pool).Should().Be(1);
+        cluster.SentTo(pool).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_tick_after_the_configuration_of_the_replica_changed_applies_the_set()
+    {
+        var instance = await SettledAsync();
+        await ChangeAsync(rows => rows.Where(row => row.Id == instance).ExecuteUpdateAsync(row => row.SetProperty(item => item.ConfigRevision, 7)));
+        first.Config.Publish();
+
+        await KeepAsync(first);
+        await KeepAsync(first);
+
+        cluster.SentTo(pool).Should().HaveCount(2);
+        cluster.SentTo(pool)[^1].Desired.Instances.Should().ContainSingle().Which.Build.ConfigurationVersion.Should().Be(7);
+        cluster.Swept(pool).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("held")]
+    [InlineData("refused")]
+    [InlineData("unready")]
+    public async Task A_tick_after_an_apply_that_left_an_instance_out_applies_again(string left)
+    {
+        var instance = await ArrangeAsync(first);
+        first.Config.Publish();
+        switch (left)
+        {
+            case "held":
+                var old = await KnownAsync(connected: true);
+                cluster.Answers[old] = () => Task.FromResult(Observed(instance, new InstanceState.Starting()));
+                break;
+            case "refused":
+                first.Loads[type] = new PooledTypeLoad.Refused("The manifest is missing.");
+                break;
+            default:
+                first.Loads[type] = new PooledTypeLoad.Behind();
+                break;
+        }
+
+        await ApplyAsync(first);
+        await KeepAsync(first);
+
+        cluster.SentTo(pool).Should().HaveCount(2);
+        cluster.Swept(pool).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_tick_whose_sweep_shows_other_instances_than_were_sent_applies_the_set()
+    {
+        var instance = await SettledAsync();
+        cluster.Answers[pool] = () => Task.FromResult(new PoolObserved("build", [], new ObservationStamp(Guid.Empty, 1, 2)));
+
+        await KeepAsync(first);
+
+        cluster.Swept(pool).Should().Be(1);
+        cluster.SentTo(pool).Should().HaveCount(2);
+        cluster.SentTo(pool)[^1].Desired.Instances.Should().ContainSingle().Which.InstanceId.Should().Be(instance);
+    }
+
+    [Fact]
+    public async Task A_tick_whose_sweep_fails_applies_the_set_at_once()
+    {
+        await SettledAsync();
+        cluster.Unsweepable[pool] = true;
+
+        await KeepAsync(first);
+
+        cluster.SentTo(pool).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task While_the_database_is_away_a_tick_that_has_to_apply_fails_and_sends_nothing()
+    {
+        await SettledAsync();
+        first.Database = Away;
+        cluster.Answers[pool] = () => Task.FromResult(new PoolObserved("build", [], new ObservationStamp(Guid.Empty, 1, 2)));
+
+        var keep = () => first.Applies.KeepAsync(pool, CancellationToken.None).WaitAsync(Guard);
+
+        await keep.Should().ThrowAsync<Exception>();
+        await keep.Should().ThrowAsync<Exception>();
+        cluster.SentTo(pool).Should().ContainSingle();
+    }
+
     public void Dispose()
     {
         foreach (var replica in new[] { first, second })
@@ -309,8 +409,22 @@ public sealed class PoolGrainTests(PoolGrainCluster cluster) : IClassFixture<Poo
             replica.Connected.Clear();
             replica.Alive.Clear();
             replica.Lost.Clear();
+            replica.Loads.Clear();
+            replica.Database = cluster.Database;
         }
     }
+
+    private async Task<Guid> SettledAsync()
+    {
+        var instance = await ArrangeAsync(first);
+        first.Config.Publish();
+        cluster.Answers[pool] = () => Task.FromResult(Observed(instance, new InstanceState.Starting()));
+        await ApplyAsync(first);
+        return instance;
+    }
+
+    private async Task<PoolApplied.Observed> KeepAsync(PoolReplica replica) =>
+        (await replica.Applies.KeepAsync(pool, CancellationToken.None).WaitAsync(Guard)).Should().BeOfType<PoolApplied.Observed>().Subject;
 
     private async Task<string> KnownAsync(bool connected)
     {
@@ -393,6 +507,12 @@ public sealed class PoolGrainCluster : IAsyncLifetime
 
     internal ConcurrentDictionary<string, bool> Unreachable { get; } = new();
 
+    internal ConcurrentDictionary<string, bool> Unsweepable { get; } = new();
+
+    private readonly ConcurrentDictionary<string, int> swept = new();
+
+    internal int Swept(string poolId) => swept.GetValueOrDefault(poolId);
+
     internal string Database { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
@@ -411,6 +531,8 @@ public sealed class PoolGrainCluster : IAsyncLifetime
                 var supervisors = new RecordingSupervisors(this, name);
                 services.AddSingleton<IPoolSupervisors>(supervisors);
                 services.AddSingleton(replica.Builds);
+                services.AddSingleton<IConfigView<PluginConfig>>(replica.Config);
+                services.AddBackendSiloService<IConfigView<PluginConfig>>();
                 services.AddSingleton(new PoolCopySearch(replica.Roster, supervisors, replica.LossAlerts, replica.Liveness, TimeProvider.System));
                 services.AddScoped(_ => Open(replica.Database));
                 services.AddBackendSiloService<IPoolClientRoster>();
@@ -463,6 +585,14 @@ public sealed class PoolGrainCluster : IAsyncLifetime
 
         public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<PoolObserved> SweepAsync(ConnectedPool pool, CancellationToken cancellationToken)
+        {
+            cluster.swept.AddOrUpdate(pool.PoolId, 1, (_, count) => count + 1);
+            return cluster.Unsweepable.ContainsKey(pool.PoolId)
+                ? throw new NotSupportedException("The pool does not know the method.")
+                : ObserveAsync(pool, cancellationToken);
+        }
+
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken) =>
             cluster.Answers.TryGetValue(pool.PoolId, out var answer) ? answer() : Task.FromResult(new PoolObserved("build", [], new ObservationStamp(Guid.Empty, 1, 0)));
 
@@ -504,6 +634,8 @@ internal sealed class PoolReplica
     public IPoolClientRoster Roster { get; } = Substitute.For<IPoolClientRoster>();
 
     public IPooledTypeBuilds Builds { get; } = Substitute.For<IPooledTypeBuilds>();
+
+    public FakePluginConfigView Config { get; } = new();
 
     public IPoolLossAlerts LossAlerts { get; } = Substitute.For<IPoolLossAlerts>();
 

@@ -170,6 +170,18 @@ public sealed class PoolInstanceReconcilerTests
         viewer.Ended.IsCancellationRequested.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task A_periodic_pass_keeps_every_connected_pool_and_takes_over_what_it_shows()
+    {
+        roster.Add("pool-b");
+
+        await Reconciler().KeepAsync(CancellationToken.None);
+
+        applies.Asked.Should().BeEquivalentTo(PoolId, "pool-b");
+        applies.Kept.Should().Equal(true, true);
+        registrations.Waited.Should().BeEquivalentTo(PoolId, "pool-b");
+    }
+
     private PooledBinding Viewer(string poolId)
     {
         var binding = new PooledBinding(PooledBindingKind.Viewer, Type, instance, PoolHostObservers.IdOf("replica-a", poolId), Substitute.For<IPluginHostServices>());
@@ -239,7 +251,7 @@ public sealed class PoolInstanceReconcilerTests
     }
 
     [Fact]
-    public async Task The_loop_applies_every_thirty_seconds_and_again_when_a_change_is_signalled()
+    public async Task The_loop_keeps_the_pool_every_thirty_seconds_and_applies_it_when_a_change_is_signalled()
     {
         var reconciler = Reconciler();
         await reconciler.StartAsync(CancellationToken.None);
@@ -253,6 +265,7 @@ public sealed class PoolInstanceReconcilerTests
             await applies.WaitForAsync(3).WaitAsync(Guard);
 
             applies.Asked.Should().HaveCount(3);
+            applies.Kept.Should().Equal(false, true, false);
             roster.Waiters.Should().Be(1, "one waiter for the next connection lasts across the turns of the loop");
         }
         finally
@@ -274,6 +287,7 @@ public sealed class PoolInstanceReconcilerTests
             await applies.WaitForAsync(2).WaitAsync(Guard);
 
             applies.Asked.Should().HaveCount(2);
+            applies.Kept.Should().Equal(false, false);
             roster.Waiters.Should().Be(2, "the loop waits for the connection after the one it took");
         }
         finally
@@ -333,6 +347,7 @@ public sealed class PoolInstanceReconcilerTests
     {
         private readonly Lock gate = new();
         private readonly List<string> asked = [];
+        private readonly List<bool> kept = [];
         private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
 
         public Dictionary<string, PoolApplied> Answers { get; } = [];
@@ -352,6 +367,17 @@ public sealed class PoolInstanceReconcilerTests
             }
         }
 
+        public IReadOnlyList<bool> Kept
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. kept];
+                }
+            }
+        }
+
         public Task WaitForAsync(int count)
         {
             lock (gate)
@@ -367,10 +393,15 @@ public sealed class PoolInstanceReconcilerTests
             }
         }
 
-        public async Task<PoolApplied> ApplyAsync(string poolId, CancellationToken cancellationToken)
+        public Task<PoolApplied> ApplyAsync(string poolId, CancellationToken cancellationToken) => AnswerAsync(poolId, false, cancellationToken);
+
+        public Task<PoolApplied> KeepAsync(string poolId, CancellationToken cancellationToken) => AnswerAsync(poolId, true, cancellationToken);
+
+        private async Task<PoolApplied> AnswerAsync(string poolId, bool keep, CancellationToken cancellationToken)
         {
             lock (gate)
             {
+                kept.Add(keep);
                 asked.Add(poolId);
                 foreach (var entry in waiting.Where(entry => asked.Count >= entry.Count).ToList())
                 {
@@ -412,6 +443,9 @@ public sealed class PoolInstanceReconcilerTests
         public Task NextAsync() => next.Task;
 
         public Task<SpreadAnswer> SpreadAsync(ConnectedPool pool, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<PoolObserved> SweepAsync(ConnectedPool pool, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Only the grain of the pool sweeps.");
 
         public Task<PoolObserved> ObserveAsync(ConnectedPool pool, CancellationToken cancellationToken)
         {

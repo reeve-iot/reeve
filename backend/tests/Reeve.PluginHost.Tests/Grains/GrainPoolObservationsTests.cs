@@ -74,6 +74,8 @@ public sealed class GrainPoolObservationsTests
 
         public Task<PoolObserved> Ensure(DesiredInstances desired) => throw new NotSupportedException();
 
+        public Task<PoolObserved> Sweep() => throw new NotSupportedException();
+
         public Task ReleaseType(string pluginTypeId) => throw new NotSupportedException();
 
         public Task<OperatorAnswer> Operate(Guid instanceId, InstanceOperation operation) => throw new NotSupportedException();
