@@ -14,4 +14,6 @@ internal sealed class DirectRepositorySyncs(Func<object> createService) : IRepos
     {
         public object? GetService(Type serviceType) => serviceType.IsInstanceOfType(service) ? service : null;
     }
+
+    public Task StartDueAsync() => Task.CompletedTask;
 }

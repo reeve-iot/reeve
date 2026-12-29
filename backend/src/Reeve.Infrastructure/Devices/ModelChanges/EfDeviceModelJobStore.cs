@@ -164,6 +164,15 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
         return rows.FirstOrDefault();
     }
 
+    public Task<TimeSpan?> NextAttemptInAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken)
+    {
+        var wanted = kinds.ToArray();
+        return db.Database.SqlQuery<TimeSpan?>($"""
+            SELECT min(next_attempt_at) - now() AS "Value" FROM core.device_model_jobs
+            WHERE kind = ANY({wanted}) AND state = 'queued'
+            """).SingleAsync(cancellationToken);
+    }
+
     public Task<int> FailExpiredRedescribeAsync(CancellationToken cancellationToken)
         => db.DeviceModelJobs
             .Where(j => j.Kind == DeviceModelJobKinds.Redescribe && j.State == DeviceModelJobStates.Queued

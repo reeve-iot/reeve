@@ -301,7 +301,7 @@ shows up as write load and table bloat: reindex and vacuum after shortening it. 
 and paginate by keyset on the composite ordering pair. Erasing one subject's entries is a
 [database operation](../operations/backup-and-restore.md#erasing-one-subject).
 
-The step `command-clean-up` (pending command timeouts and the old command-log purge) runs every minute, once in the
+The step `command-clean-up` (pending command timeouts and the old command-log purge) runs every hour, once in the
 home.
 
 A command log leaves the change tracker when its command ends, and `LogicalDevice` holds no collection of them. A
@@ -609,7 +609,7 @@ minute. The old backend keeps its objects until the purge, so those reads still 
 A switch is one row in `core.object_storage_migration` with the status `pending`, `copying`, `done` or `failed`. The
 first two mean that the switch is open. Starting it commits the row and tells the other replicas. Then it asks the
 maintenance step `storage-switch` to run at once ([background work](cluster.md#background-work)); the step also looks
-for an open row every minute. The run, in order:
+for an open row when the background work starts. The run, in order:
 
 1. It sets the row to `copying`.
 2. It asks every active replica, itself included, to read the storage state again and so to refuse writes. When the

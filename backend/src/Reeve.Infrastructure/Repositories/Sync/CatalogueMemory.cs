@@ -12,8 +12,9 @@ internal sealed class CatalogueMemory
 
     private IReadOnlyList<IndexConfig>? syncedIndexes;
 
-    public bool IsDue(CatalogueRow row, DateTimeOffset now) =>
-        LastAttempt(row) is not { } last || now >= last + DelayAfter(FailuresInARow(row));
+    public bool IsDue(CatalogueRow row, DateTimeOffset now) => DueAt(row) is not { } due || now >= due;
+
+    public DateTimeOffset? DueAt(CatalogueRow row) => LastAttempt(row) + DelayAfter(FailuresInARow(row));
 
     public void RecordFailure(CatalogueRow row, DateTimeOffset now) =>
         failures[row.Target] = new FailedSyncs(FailuresInARow(row) + 1, now);

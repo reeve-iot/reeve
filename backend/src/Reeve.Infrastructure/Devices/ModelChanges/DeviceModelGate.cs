@@ -151,6 +151,8 @@ public sealed class DeviceModelGate(
         var collapsePre = collapse is null ? null : await PreReadCollapseAsync(snapshot.Device, replaced, cancellationToken).ConfigureAwait(false);
         var collapsed = collapse is null ? null
             : await rekey.ApplyAsync(collapse, snapshot.Device, snapshot.Source, matched, cancellationToken).ConfigureAwait(false);
+        if (collapsed is not null)
+            ingestViewPending.Add(db, snapshot.Device);
         if (typeAssigned)
             await AssignDeviceTypeAsync(snapshot, matched, logicalType, cancellationToken).ConfigureAwait(false);
 
@@ -331,6 +333,7 @@ public sealed class DeviceModelGate(
             from state in states.DefaultIfEmpty()
             select state == null ? null : state.CapabilityDescriptorJson).ToListAsync(cancellationToken).ConfigureAwait(false);
         var perSource = others.Select(DeviceProjection.DeserializeAvailabilityDescriptor).Append(applied).ToList();
+        ingestViewPending.Add(db, snapshot.Device);
         return await new ChannelRenumberRewrite(db, drafts, logger).ApplyAsync(snapshot.Device, eventId, renumbered, perSource, now, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -400,6 +403,8 @@ public sealed class DeviceModelGate(
         if (DeviceProjection.DeserializeAvailabilityDescriptor(rawJson) is not { } descriptor) return null;
         var pre = await PreReadCollapseAsync(owner, replaced, cancellationToken).ConfigureAwait(false);
         var collapsed = await rekey.ApplyAsync(collapse, owner, sourceId, descriptor, cancellationToken).ConfigureAwait(false);
+        if (collapsed is not null)
+            ingestViewPending.Add(db, owner);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         var announcement = collapsed is null ? null
             : await CollapseAnnouncementAsync(owner, collapsed, pre, descriptor, null, cancellationToken).ConfigureAwait(false);

@@ -1,4 +1,7 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Application.Workflows;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Maintenance;
 
 namespace Reeve.Infrastructure.Repositories.Sync;
 
@@ -6,17 +9,47 @@ public interface IRepositorySyncs
 {
     Task<RepositorySyncResult> SyncAsync(
         RepositorySyncKind kind, Guid repositoryId, Guid? actorUserId, RepositorySyncTrigger trigger, CancellationToken cancellationToken);
+
+    Task StartDueAsync();
 }
 
-internal sealed class RepositorySyncs(IBackendCluster cluster) : IRepositorySyncs
+internal sealed partial class RepositorySyncs(IBackendCluster cluster, ILogger<RepositorySyncs> logger) : IRepositorySyncs
 {
-    public Task<RepositorySyncResult> SyncAsync(
+    public async Task<RepositorySyncResult> SyncAsync(
         RepositorySyncKind kind, Guid repositoryId, Guid? actorUserId, RepositorySyncTrigger trigger, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return cluster.Grains
-            .GetGrain<IRepositorySyncGrain>(new RepositorySyncTarget(kind, repositoryId).ToKey())
-            .SyncAsync(actorUserId, trigger)
-            .WaitAsync(cancellationToken);
+        try
+        {
+            return await cluster.Grains
+                .GetGrain<IRepositorySyncGrain>(new RepositorySyncTarget(kind, repositoryId).ToKey())
+                .SyncAsync(actorUserId, trigger)
+                .WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            if (trigger == RepositorySyncTrigger.Requested)
+            {
+                _ = StartDueAsync();
+            }
+        }
     }
+
+    public async Task StartDueAsync()
+    {
+        try
+        {
+            await cluster.Grains.GetGrain<IMaintenanceGrain>(0).StartNowAsync(CatalogueStep.Name);
+        }
+        catch (WorkflowHostStartingException)
+        {
+        }
+        catch (Exception exception)
+        {
+            LogNotStarted(logger, exception);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The catalogue could not be asked to sync what is due. A new repository is synced with the next one that is due; sync it by hand to have it at once.")]
+    private static partial void LogNotStarted(ILogger logger, Exception exception);
 }

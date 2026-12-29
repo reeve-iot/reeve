@@ -40,6 +40,8 @@ public sealed class IdleHomeFactory : ClusterAcceptanceFactory
                 .ExecuteUpdateAsync(update => update.SetProperty(repository => repository.LastFetchedUtc, now), cancellationToken);
             return new RepositorySyncResult.Synced();
         }
+
+        public Task StartDueAsync() => Task.CompletedTask;
     }
 }
 

@@ -11,7 +11,6 @@ public sealed class DeviceModelJobsStep(DeviceModelJobRunner runner) : IMaintena
 
     public async Task<StepOutcome> RunAsync(CancellationToken stop)
     {
-        await runner.DrainAsync(Kinds, stop).ConfigureAwait(false);
-        return new StepOutcome.Done();
+        return new StepOutcome.Done(NextIn: await runner.DrainAsync(Kinds, stop).ConfigureAwait(false));
     }
 }

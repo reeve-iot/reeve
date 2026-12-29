@@ -9,5 +9,5 @@ internal static class CatalogueSteps
     public static IServiceCollection AddCatalogueSteps(this IServiceCollection services, IConfiguration configuration) =>
         services
             .AddSingleton<CatalogueMemory>()
-            .AddMaintenanceStep<CatalogueStep>(CatalogueStep.Name, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30));
+            .AddMaintenanceStepOnRequest<CatalogueStep>(CatalogueStep.Name, TimeSpan.FromMinutes(30));
 }

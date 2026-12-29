@@ -75,6 +75,46 @@ public sealed class MaintenanceStepLineTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_step_without_a_period_waits_until_it_is_asked_again()
+    {
+        var line = LineWithoutPeriod();
+        step.Returns(new StepOutcome.Done(NextIn: TimeSpan.FromMinutes(20)));
+        await line.RunDueAsync();
+        step.Returns(new StepOutcome.Done());
+
+        await line.RunFreshAsync();
+
+        armed.Should().Equal(TimeSpan.Zero, TimeSpan.FromMinutes(20), Timeout.InfiniteTimeSpan);
+        line.Status.NextDue.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(20 * 60, 20 * 60)]
+    [InlineData(0, 1)]
+    [InlineData(-30, 1)]
+    public async Task A_step_that_names_its_next_run_is_due_then_but_not_at_once(int nextInSeconds, int dueInSeconds)
+    {
+        var line = LineWithoutPeriod();
+        step.Returns(new StepOutcome.Done(NextIn: TimeSpan.FromSeconds(nextInSeconds)));
+
+        await line.RunDueAsync();
+
+        armed.Should().Equal(TimeSpan.Zero, TimeSpan.FromSeconds(dueInSeconds));
+        line.Status.NextDue.Should().Be(time.GetUtcNow() + TimeSpan.FromSeconds(dueInSeconds));
+    }
+
+    [Fact]
+    public async Task A_failed_step_without_a_period_is_repeated_after_a_minute()
+    {
+        var line = LineWithoutPeriod();
+        step.Throws(new InvalidOperationException("the database is away"));
+
+        await line.RunDueAsync();
+
+        armed.Should().Equal(TimeSpan.Zero, TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
     public async Task A_press_during_a_run_answers_with_a_run_that_started_after_it()
     {
         var line = Line();
@@ -202,10 +242,16 @@ public sealed class MaintenanceStepLineTests : IAsyncDisposable
         await services.DisposeAsync();
     }
 
-    private MaintenanceStepLine Line(TimeSpan? period = null, TimeSpan? limit = null)
+    private MaintenanceStepLine Line(TimeSpan? period = null, TimeSpan? limit = null) =>
+        Line(new MaintenanceStepDefinition("tidy", period ?? Period, limit, typeof(ScriptedStep)));
+
+    private MaintenanceStepLine LineWithoutPeriod() =>
+        Line(new MaintenanceStepDefinition("tidy", Period: null, TimeLimit: null, typeof(ScriptedStep)));
+
+    private MaintenanceStepLine Line(MaintenanceStepDefinition definition)
     {
         var line = new MaintenanceStepLine(
-            new MaintenanceStepDefinition("tidy", period ?? Period, limit, typeof(ScriptedStep)),
+            definition,
             new Scopes(services),
             time,
             stopping.Token,

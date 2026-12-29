@@ -75,7 +75,7 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
         var history = new BlueprintInstallHistoryWriter(db, clock, objectStorageProvider, marketplaceOptions, logger);
 
         repositories = new BlueprintRepositoryAdministration(
-            db, auditWriter, clock, capabilities, indexesConfig,
+            db, auditWriter, clock, capabilities, indexesConfig, repositorySyncs,
             new BlueprintRepositoryUrlAdmission(hostPolicy, ssrfGuard, blockedEgressRecorder));
         synchronizer = new BlueprintRepositorySynchronizer(db, capabilities, auditWriter, repositorySyncs);
         syncUnit = new BlueprintRepositorySyncUnit(
