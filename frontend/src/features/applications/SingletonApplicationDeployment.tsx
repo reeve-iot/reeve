@@ -119,10 +119,11 @@ interface Review {
 }
 
 function RestoreReview({ app, restored }: { app: SingletonApplication; restored: readonly RetainedVolumeSummary[] }) {
+  const volumes = restored.map((volume) => `${volume.resourceName}, ${keptSince(volume)}`).join('; ')
   return (
     <Typography variant="body2" data-testid={`${app.labels.testId}-restore-review`}>
       {restored.length > 0
-        ? `The ${app.labels.subject} starts with the previous data in ${restored.map((volume) => `${volume.resourceName}, ${keptSince(volume)}`).join('; ')}.`
+        ? `The ${app.labels.subject} starts with the previous data in ${volumes}.`
         : `The ${app.labels.subject} starts with new, empty storage. The previous data stays kept.`}
     </Typography>
   )
