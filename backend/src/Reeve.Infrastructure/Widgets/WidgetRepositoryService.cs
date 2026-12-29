@@ -78,6 +78,7 @@ internal sealed class WidgetRepositoryService(
 
         db.WidgetRepositories.Add(repo);
         await db.SaveChangesAsync(cancellationToken);
+        _ = repositorySyncs.StartDueAsync();
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.created", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name }), cancellationToken);
 
@@ -160,6 +161,7 @@ internal sealed class WidgetRepositoryService(
 
         repo.UpdateSettings(request.Name, request.Branch, request.Path, request.RawUrlTemplate, request.Enabled);
         await db.SaveChangesAsync(cancellationToken);
+        _ = repositorySyncs.StartDueAsync();
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.updated", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name, repo.Url, repo.Branch, repo.Enabled }), cancellationToken);
 

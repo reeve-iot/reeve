@@ -6,7 +6,7 @@ public abstract record StepOutcome
     {
     }
 
-    public sealed record Done(string? Detail = null) : StepOutcome;
+    public sealed record Done(string? Detail = null, TimeSpan? NextIn = null) : StepOutcome;
 
     public sealed record MoreToDo : StepOutcome;
 }

@@ -25,14 +25,17 @@ public sealed class DeviceModelRedescribeJobStoreTests
     public async Task A_second_enqueue_for_a_source_returns_its_open_job(string openState)
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var store = Store(db);
+        var signal = Substitute.For<IDeviceModelJobSignal>();
+        var store = new EfDeviceModelJobStore(db, signal, TimeProvider.System);
         var sourceId = Guid.NewGuid();
         var first = await Enqueue(store, sourceId);
         await db.Database.ExecuteSqlAsync($"UPDATE core.device_model_jobs SET state={openState} WHERE id={first.Id}");
+        signal.ClearReceivedCalls();
 
         var second = await Enqueue(store, sourceId);
 
         second.Id.Should().Be(first.Id);
+        signal.Received(1).Pulse();
         (await db.DeviceModelJobs.AsNoTracking().CountAsync(job => job.SourceId == sourceId)).Should().Be(1);
     }
 

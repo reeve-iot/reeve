@@ -240,7 +240,7 @@ If that was the device's only source, the old device is retired, not deleted. A 
 - Capturing a scene from current state takes only controllable capabilities whose role is `Control`. Settings and diagnostics are configuration and are not replayed. A catalogue command (`cover.state`, `valve.state`, `vacuum.command`, `mediaplayer.command`) is captured only at one of its resting tokens, and not beside the capability that supersedes it.
 - Read-only capabilities are triggers, never scene actions or workflow setters.
 - A device's name has one writer, the rename endpoints.
-- Source health writes are deduplicated for five minutes, so an unchanged report does not touch the database.
+- Source health is written when it changes, so an unchanged report does not touch the database.
 
 ## Model findings
 
@@ -314,7 +314,7 @@ When a report both collapses sources and changes the reporting source's device t
 
 ### Command log maintenance
 
-The command cleanup job runs once a minute on one replica. It marks pending commands older than five minutes as timed out and deletes command history older than 90 days.
+The command cleanup job runs once an hour on one replica. It marks the pending commands that are older than five minutes at that time as timed out and deletes command history older than 90 days.
 
 ### Model events
 
@@ -359,7 +359,7 @@ The web app offers Rediscover in the More actions menu of a source's page when t
 
 ### Model event and job maintenance
 
-Model events and finished jobs are kept for `DeviceModel:EventRetention` (30 days; 1 to 3650 days) and outlive the device. The jobs are durable. The background steps `device-model-jobs` and `device-redescribe` run them, one at a time each, at once when a job is queued and every 30 seconds ([background steps](../operations/running-multiple-replicas.md#background-steps)). A failed job other than a redescribe is tried again after 10 seconds, and each further failure doubles the delay, up to an hour. The next run can take a retry up to 30 seconds after it is due. A job that a crashed or stopped replica left unfinished is taken again by the next run. See [Configuration](../operations/configuration.md) for the options.
+Model events and finished jobs are kept for `DeviceModel:EventRetention` (30 days; 1 to 3650 days) and outlive the device. The jobs are durable. The background steps `device-model-jobs` and `device-redescribe` run them, one at a time each, at once when a job is queued ([background steps](../operations/running-multiple-replicas.md#background-steps)). A failed job other than a redescribe is tried again after 10 seconds, and each further failure doubles the delay, up to an hour. A job that a crashed or stopped replica left unfinished is taken again by the next run. See [Configuration](../operations/configuration.md) for the options.
 
 A revalidation of a structural event is one job per event. Passthrough jobs for a device merge into one queued job, with the changed keys combined. After a report that leaves the descriptor unchanged, a device that still has an open Warning (other than `device.channel.labels-orphaned`) and no source awaiting description gets one settle scan. It judges the whole device at structural severity, so a warning no source resolves becomes an Error and disables its automation.
 

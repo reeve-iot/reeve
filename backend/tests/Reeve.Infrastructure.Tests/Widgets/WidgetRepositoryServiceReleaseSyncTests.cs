@@ -73,7 +73,7 @@ public sealed class WidgetRepositoryServiceReleaseSyncTests : IDisposable
             db: db, auditWriter: Substitute.For<IAuditWriter>(), clock: clock, httpClientFactory: factory,
             objectStorageProvider: storage, hostPolicy: null!, credentialStore: Substitute.For<IRepositoryCredentialStore>(),
             ociClient: null!, ssrfGuard: null!, blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
-            indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: null!);
+            indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>());
     }
 
     private static byte[] WidgetTar(string version, string tags = "[]", string description = "A clock", string name = "Clock", bool withManifest = true)

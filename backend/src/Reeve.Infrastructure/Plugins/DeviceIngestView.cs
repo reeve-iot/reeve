@@ -11,7 +11,8 @@ internal sealed record DeviceIngestSource(
     string ExternalId,
     SourceHealth Health,
     int Priority,
-    CapabilityAvailabilityDescriptor? Descriptor) : IFailoverCandidate;
+    CapabilityAvailabilityDescriptor? Descriptor,
+    bool OfflineByHost = false) : IFailoverCandidate;
 
 internal sealed class DeviceIngestView
 {
@@ -70,6 +71,7 @@ internal sealed class DeviceIngestView
                         s.ExternalId,
                         s.Health,
                         s.Priority,
+                        s.OfflineByHost,
                         DescriptorJson = s.CurrentState == null ? null : s.CurrentState.CapabilityDescriptorJson,
                     })
                     .ToList(),
@@ -93,7 +95,8 @@ internal sealed class DeviceIngestView
                     source.ExternalId,
                     source.Health,
                     source.Priority,
-                    DeviceProjection.DeserializeAvailabilityDescriptor(source.DescriptorJson));
+                    DeviceProjection.DeserializeAvailabilityDescriptor(source.DescriptorJson),
+                    source.OfflineByHost);
             }
         }
 

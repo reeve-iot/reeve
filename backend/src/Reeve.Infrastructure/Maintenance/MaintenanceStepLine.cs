@@ -17,6 +17,10 @@ internal sealed partial class MaintenanceStepLine(
 
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
 
+    private static readonly TimeSpan RetryWithoutPeriodAfter = TimeSpan.FromMinutes(1);
+
+    private static readonly TimeSpan SoonestNext = TimeSpan.FromSeconds(1);
+
     private Task? running;
     private Task<StepRun>? queued;
     private Action<TimeSpan> arm = _ => { };
@@ -74,7 +78,7 @@ internal sealed partial class MaintenanceStepLine(
         {
             var outcome = await Task.Run(() => ExecuteAsync(stop.Token), stop.Token);
             await RecordSuccessAsync();
-            ArmIn(outcome is StepOutcome.MoreToDo ? Shorter(ContinueAfter) : definition.Period);
+            ArmAfter(outcome);
             return new StepRun.Completed((outcome as StepOutcome.Done)?.Detail);
         }
         catch (Exception exception) when (stopping.IsCancellationRequested)
@@ -88,7 +92,7 @@ internal sealed partial class MaintenanceStepLine(
                 ? $"It did not finish within {definition.TimeLimit}."
                 : exception.Message;
             await RecordFailureAsync(exception, error);
-            ArmIn(Shorter(RetryAfter));
+            ArmIn(definition.Period is null ? RetryWithoutPeriodAfter : Shorter(RetryAfter));
             return new StepRun.Failed(error);
         }
     }
@@ -140,13 +144,31 @@ internal sealed partial class MaintenanceStepLine(
         }
     }
 
+    private void ArmAfter(StepOutcome outcome)
+    {
+        var next = outcome switch
+        {
+            StepOutcome.MoreToDo => ContinueAfter,
+            StepOutcome.Done { NextIn: { } nextIn } => nextIn > SoonestNext ? nextIn : SoonestNext,
+            _ => definition.Period,
+        };
+        if (next is { } delay)
+        {
+            ArmIn(Shorter(delay));
+        }
+        else
+        {
+            arm(Timeout.InfiniteTimeSpan);
+        }
+    }
+
     private void ArmIn(TimeSpan delay)
     {
         nextDue = time.GetUtcNow() + delay;
         arm(delay);
     }
 
-    private TimeSpan Shorter(TimeSpan delay) => delay < definition.Period ? delay : definition.Period;
+    private TimeSpan Shorter(TimeSpan delay) => definition.Period is { } period && period < delay ? period : delay;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The background step {Step} was stopped with the backend.")]
     private static partial void LogStopped(ILogger logger, Exception exception, string step);

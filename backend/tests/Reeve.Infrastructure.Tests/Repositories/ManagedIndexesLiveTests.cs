@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Tests.Configuration.Managed;
@@ -44,8 +45,10 @@ public sealed class ManagedIndexesLiveTests : IDisposable
         await BootAsync(Document(Item("acme")));
 
         harness.Write("indexes.json", Document(Item("acme"), Item("globex")));
+        harness.RepositorySyncs.ClearReceivedCalls();
         harness.Poll();
         Keys().Should().BeEquivalentTo("acme", "globex");
+        await harness.RepositorySyncs.Received(1).StartDueAsync();
 
         harness.Write("indexes.json", Document(Item("globex")));
         harness.Poll();
