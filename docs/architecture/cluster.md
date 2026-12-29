@@ -554,7 +554,7 @@ wait that is over or for a run that has finished.
 
 An attach that fails is logged and leaves the run parked: it may miss reports and then ends at its timeout. The same
 holds, without a log entry, when the replica of the run dies between the commit of the park and the attach while the
-device grain lives on another replica. A run that ends while its own grain is not active, for example by its timeout
+device grain lives on another replica, and when the park is committed but the answer of the database is lost. A run that ends while its own grain is not active, for example by its timeout
 after the run grain was collected or by a cancel, leaves its entry in the device grain. The next report of the property
 delivers to it, and the run grain detaches it then; on a device that reports nothing the entry stays until the device
 grain ends. A detach that fails is handled the same way.

@@ -20,13 +20,6 @@ Added:
 
 Changed:
 
-- **An idle home sends far fewer database queries.** The periodic checks of alerts, workloads, plugins, plugin pools,
-  adapter sessions, device setups and waiting notifications now work from what a replica holds in memory. A change
-  made directly in the database, past Reeve, is seen with the next change made through Reeve or after a restart. The
-  media plane is looked up again when something changes instead of every 10 seconds, and alerts past their retention
-  are removed once an hour instead of once a minute. The alerts about devices, missing references and sun triggers, and
-  the stop of automations that use a removed device, follow a change within seconds instead of being checked every
-  minute.
 - **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on
   it are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one
   processor a replica took about 7100 changed values per second instead of 530, and at 200 per second the median time
@@ -59,18 +52,23 @@ Changed:
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.
-- **An idle Reeve sends the database about half as many statements.** A database connection is no longer cleared each time
-  it is used again. The containers of plugins and applications are checked in full every 5 minutes instead of every
-  minute, next to the events of Docker and Kubernetes, which still act at once: a container that stops while its event is
-  lost is noticed up to 5 minutes later, and a deploy that hangs is reported after 10 to 15 minutes. A deploy or removal
-  that failed, for example because the image registry did not answer, is tried again after up to 5 minutes.
-  `Workloads:Reconciler:StatusResyncSeconds` sets the interval.
-  Repositories, changes of device models and a switch of the file store are no longer looked for every minute; each
-  starts when there is work. A device command that got no outcome, because the replica that sent it died, reads as
-  timed out after up to about an hour instead of 6 minutes. A replica that alone loses the database is taken out of the
-  cluster after two to two and a half minutes instead of about 30 seconds. The processes of a pool report every 15
-  seconds instead of every 5: a pool with a single process that crashed and returns at a new address is back after about
-  a minute.
+- **An idle home sends the database far fewer statements.** A home with two replicas and a plugin pool sent about
+  900 a minute with nothing to do; a home with three now sends about 105, and almost all of them are how the replicas and
+  pools notice each other.
+  The periodic checks work from what a replica holds in memory, work starts when there is some, and a connection is no
+  longer cleared each time it is used again. What you may notice:
+  - A change made directly in the database, past Reeve, is seen with the next change made through Reeve or after a
+    restart.
+  - The alerts about devices, missing references and sun triggers, and the stop of automations that use a removed device,
+    follow a change within seconds instead of being checked every minute.
+  - The containers of plugins and applications are checked in full every 5 minutes instead of every minute, next to the
+    events of Docker and Kubernetes, which still act at once. A container that stops while its event is lost is noticed
+    up to 5 minutes later, a deploy that hangs is reported after 10 to 15 minutes, and a deploy or removal that failed is
+    tried again after up to 5 minutes. `Workloads:Reconciler:StatusResyncSeconds` sets the interval.
+  - A device command that got no outcome, because the replica that sent it died, reads as timed out after up to about an
+    hour instead of 6 minutes. Alerts past their retention are removed once an hour.
+  - A replica that alone loses the database is taken out of the cluster after two to two and a half minutes instead of
+    about 30 seconds. A pool with a single process that crashed and returns at a new address is back after about a minute.
 
 Fixed:
 
