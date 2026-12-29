@@ -921,7 +921,7 @@ host that overwrites the static logger disconnects the sink of the host that sta
 
 Persist correctness-critical state to shared infrastructure. A local cache is fine only if it can be rebuilt from the shared store and tolerates a cold start. Never derive a cross-replica idempotency key from a per-replica stamp such as a capture time or a new row id: use the device-reported timestamp, or a hash of the raw payload, so the same event looks the same on every replica. Fleet-wide settings written at runtime go to the shared settings table, never to a file, because each pod has its own volume.
 
-The current state of a device is exempt, also where something decides on it, such as a lock, the privacy flag of a camera or a presence. [The device grain](cluster.md#the-device-grain) holds it and PostgreSQL gets it later, so a replica that is lost takes the last moments of it along, and the next report of the source brings the state up to date. Nothing else is exempt: health, descriptors and commands are stored before they count. History is stored after the grain took the state, so a batch whose history cannot be stored [loses the changes it carried](cluster.md#who-reports-to-the-grain).
+The current state of a device is exempt, also where something decides on it, such as a lock, the privacy flag of a camera or a presence. [The device grain](cluster.md#the-device-grain) holds it and PostgreSQL gets it later, so a replica that is lost takes the last moments of it along, and the next report of the source brings the state up to date. The value and evaluation status of a helper are exempt in the same way: [the helper grain](cluster.md#the-helper-grain) holds them, a condition or an expression decides on them, and a replica that is lost takes the last moments of them along. No later report brings a value set by hand back. A listener of the state feed never waits for a helper grain, because the grain announces a change while it takes it. Nothing else is exempt: health, descriptors and commands are stored before they count. History is stored after the grain took the state, so a batch whose history cannot be stored [loses the changes it carried](cluster.md#who-reports-to-the-grain).
 
 ### Access data is read from the `access` state
 
@@ -934,6 +934,20 @@ Every replica, a single replica included, is a silo of the backend cluster. Reev
 A holder cannot learn in time that it was replaced, so two activations can overlap while a silo is dying, and for as long as the cut lasts when it is [cut off from the database](cluster.md#a-silo-cut-off-from-the-database). Database effects are therefore conditioned on the stored row, and an effect outside the database is claimed there first or is safe to repeat. A workflow run's every commit is conditioned on its stored row. A plugin's connection lease is granted by the pool and ends when the instance's run ends. A flow step holds a turn of the flow's dialog grain, and what it writes after the turn or the flow ended is refused.
 
 What a person sees of the replicas, their builds included, comes from the membership of the backend cluster through [the fleet reader](cluster.md#replica-status-and-alerting). Anything that must tell one process of a replica from the next keys on `ReplicaProcessIdentity.Local.ProcessId`.
+
+### An object is a grain only when it holds something of its own
+
+This rule decides whether an object of the domain that has a row in PostgreSQL, such as a device, a helper, an automation, a workflow or a run, is also a grain. A grain that is not the object itself but runs work in one place, or excludes a second run or holder for an object, such as the sync of a repository or the session of an adapter, follows [exclusive work is a grain](#exclusive-work-is-a-grain).
+
+Such an object is a grain when at least one of these holds:
+
+- Its newest truth is born in memory, and PostgreSQL follows it. The current state of a device and the value of a helper are the examples.
+- Something about it must happen one at a time per key, and one conditional write in PostgreSQL cannot arbitrate it: the budget of a workflow, the steps of a run, the evaluation of a helper. The grain orders the calls; the state of a run and of a budget is still [decided in the run store](#a-grain-decides-nothing-about-a-runs-or-a-budgets-state).
+- It holds a timer or a running process: a workflow run.
+
+Otherwise it is a definition: a row in PostgreSQL, which a replica holds in memory where a hot path reads it ([configuration is read from the state in memory](#configuration-is-read-from-the-state-in-memory)), with a conditional write where something must hold once. An automation is a definition: its minimum interval and its schedule mark are conditional writes, the timer of its schedule belongs to [the one clock grain](automation.md#one-clock-grain-serves-every-schedule), and the part of it that lives is the run, which is a grain ([every fire takes the same steps](automation.md#every-fire-takes-the-same-steps)). A grain that would hold only copies of what lives elsewhere is a cache, and is judged by what each copy saves.
+
+The same line decides how a run that something outside it wakes is found. A run that waits on a device property attaches to the holder of the value, [the device grain](cluster.md#waiting-runs), which answers with the value it holds. A run that waits on a trigger waits for something that happens, so it is looked up in the wait index when the trigger fires ([waking a parked run](cluster.md#waking-a-parked-run)). A sleep, a timeout and a `WaitTemplate`, also one that reads a helper, are not found by anyone: the run grain wakes itself by a timer or a reminder.
 
 ### A replica that stops starts no further block
 

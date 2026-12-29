@@ -9,7 +9,7 @@ internal interface IWorkflowRunWaker
     Task<IReadOnlyList<Guid>> FireAsync(
         Guid triggerId,
         Func<IReadOnlyDictionary<string, object?>?> payload,
-        Func<CancellationToken, Task<bool>> shouldWake,
+        Func<bool> shouldWake,
         CancellationToken cancellationToken);
 
     Task<int> ReportAsync(

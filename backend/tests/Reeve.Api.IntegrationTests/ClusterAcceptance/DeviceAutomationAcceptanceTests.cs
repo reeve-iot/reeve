@@ -46,15 +46,15 @@ public sealed class DeviceAutomationAcceptanceTests(ClusterAcceptanceFactory fac
     {
         await RunAsync(async () =>
         {
-            var (a, b, c) = await ThreeHostsAsync();
+            var (a, b, replicaWithoutTheMark) = await ThreeHostsAsync();
             var camera = await DeviceAsync("interval");
             var triggers = await AutomationAsync(
                 "interval", DeviceAutomationProbe.OnMotion(camera, MinimumInterval), DeviceAutomationProbe.OnClick(camera));
 
-            await AssertOnlyTheFirstDetectionRunsAsync([a, b, c], camera, triggers);
+            await AssertOnlyTheFirstDetectionRunsAsync([a, b], camera, triggers);
 
-            await LetTheIntervalPassAsync(triggers[0]);
-            await DeviceAutomationProbe.StartMotionAsync(b, camera, "after-the-interval");
+            await MoveTheStoredMarkBeforeTheIntervalAsync(triggers[0]);
+            await DeviceAutomationProbe.StartMotionAsync(replicaWithoutTheMark, camera, "after-the-interval");
             (await DeviceAutomationProbe.SettledRunsAsync(factory.Hosts, triggers[0], 2, "the interval has passed, so the next detection fires"))
                 .Should().Be(2);
         });
@@ -88,13 +88,13 @@ public sealed class DeviceAutomationAcceptanceTests(ClusterAcceptanceFactory fac
             await DeviceAutomationProbe.ClickAsync(hosts[i], camera, $"after-stretch-{i}");
         }
 
-        (await DeviceAutomationProbe.SettledRunsAsync(hosts, motionThenClick[1], hosts.Count - 1, "each peer has handled the click that followed its detection"))
+        (await DeviceAutomationProbe.SettledRunsAsync(hosts, motionThenClick[1], hosts.Count - 1, "the peer has handled the click that followed its detection"))
             .Should().Be(hosts.Count - 1);
         (await DeviceAutomationProbe.SettledRunsAsync(hosts, motionThenClick[0], 1, "the first detection's run stays logged"))
-            .Should().Be(1, "the peers see new stretches, and the interval the first one took refuses them");
+            .Should().Be(1, "the peer sees a new stretch, and the interval the first one took refuses it");
     }
 
-    private async Task LetTheIntervalPassAsync(Guid trigger)
+    private async Task MoveTheStoredMarkBeforeTheIntervalAsync(Guid trigger)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

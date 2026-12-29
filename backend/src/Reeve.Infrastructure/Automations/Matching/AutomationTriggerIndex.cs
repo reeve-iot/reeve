@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations.Reconciling;
@@ -12,8 +13,11 @@ internal sealed partial class AutomationTriggerIndex
     private readonly ILookup<Guid, IndexedTrigger<StateChangeMatcher>> onHelperState;
     private readonly ILookup<Guid, IndexedTrigger<IDeviceEventMatcher>> onDeviceEvent;
 
+    private readonly FrozenDictionary<string, EnabledTrigger> webhooks;
+
     private AutomationTriggerIndex(Entries entries)
     {
+        webhooks = entries.Webhooks.ToFrozenDictionary(StringComparer.Ordinal);
         onDeviceState = entries.DeviceState.ToLookup(entry => entry.Watched, entry => entry.Trigger);
         onHelperState = entries.HelperState.ToLookup(entry => entry.Watched, entry => entry.Trigger);
         onDeviceEvent = entries.DeviceEvents.ToLookup(entry => entry.Watched, entry => entry.Trigger);
@@ -25,10 +29,15 @@ internal sealed partial class AutomationTriggerIndex
 
     public IEnumerable<IndexedTrigger<IDeviceEventMatcher>> OnDeviceEvent(Guid deviceId) => onDeviceEvent[deviceId];
 
-    public static AutomationTriggerIndex Build(AutomationState state, ILogger logger)
+    public EnabledTrigger? Webhook(string webhookId) => webhooks.GetValueOrDefault(webhookId);
+
+    public static AutomationTriggerIndex Build(AutomationState state, ILogger logger) => Build(state.EnabledTriggers, logger);
+
+    public static AutomationTriggerIndex Build(IEnumerable<EnabledTrigger> rows, ILogger logger)
     {
         var entries = new Entries();
-        foreach (var row in state.EnabledTriggers.Where(row => BuiltInTriggerTypes.IsDeviceBound(row.TriggerTypeId)))
+        foreach (var row in rows.Where(row =>
+            BuiltInTriggerTypes.IsDeviceBound(row.TriggerTypeId) || row.TriggerTypeId == BuiltInTriggerTypes.Webhook))
         {
             try
             {
@@ -72,6 +81,8 @@ internal sealed partial class AutomationTriggerIndex
 
         public List<(Guid Watched, IndexedTrigger<IDeviceEventMatcher> Trigger)> DeviceEvents { get; } = [];
 
+        public Dictionary<string, EnabledTrigger> Webhooks { get; } = new(StringComparer.Ordinal);
+
         public void Add(EnabledTrigger row, IReadOnlyDictionary<string, string> config, ILogger logger)
         {
             if (IsType(row.TriggerTypeId, BuiltInTriggerTypes.StateChange))
@@ -80,11 +91,26 @@ internal sealed partial class AutomationTriggerIndex
                 return;
             }
 
+            if (row.TriggerTypeId == BuiltInTriggerTypes.Webhook)
+            {
+                AddWebhook(row, config);
+                return;
+            }
+
             var matcher = EventMatcherFor(row.TriggerTypeId, config);
             DeviceEvents.Add((DeviceOf(config), new(row, matcher)));
             if (matcher.ConfigurationWarning is { } warning)
             {
                 LogConfigurationWarning(logger, row.Id, row.TriggerTypeId, row.AutomationId, warning);
+            }
+        }
+
+        private void AddWebhook(EnabledTrigger row, IReadOnlyDictionary<string, string> config)
+        {
+            if (config.TryGetValue("webhookId", out var webhookId)
+                && (!Webhooks.TryGetValue(webhookId, out var other) || row.Id < other.Id))
+            {
+                Webhooks[webhookId] = row;
             }
         }
 

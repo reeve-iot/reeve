@@ -90,6 +90,8 @@ public enum HelperEvaluationStatus
 
 public sealed class Helper
 {
+    public const long ValueVersionLeap = 1L << 20;
+
     private Helper() { }
 
     public Helper(
@@ -156,17 +158,13 @@ public sealed class Helper
 
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
+    public long ValueVersion { get; private set; }
+
     public void UpdateMetadata(string displayName, string configJson, DateTimeOffset updatedAtUtc)
     {
         if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("Display name is required.", nameof(displayName));
         DisplayName = displayName.Trim();
         ConfigJson = string.IsNullOrWhiteSpace(configJson) ? "{}" : configJson;
-        UpdatedAtUtc = updatedAtUtc;
-    }
-
-    public void SetValue(string valueJson, DateTimeOffset updatedAtUtc)
-    {
-        ValueJson = valueJson ?? string.Empty;
         UpdatedAtUtc = updatedAtUtc;
     }
 
@@ -185,41 +183,28 @@ public sealed class Helper
         UpdatedAtUtc = updatedAtUtc;
     }
 
-    public void ChangeValueType(HelperType type, string valueJson, DateTimeOffset updatedAtUtc)
+    public void ChangeValueType(HelperType type, string valueJson, long heldVersion, DateTimeOffset updatedAtUtc)
     {
         if (!IsValueType(Type) || !IsValueType(type))
             throw new InvalidOperationException("Only a Boolean, Number, Counter or DateTime helper changes to another of these.");
         Type = type;
         ValueJson = valueJson;
+        ValueVersion = heldVersion + ValueVersionLeap;
         UpdatedAtUtc = updatedAtUtc;
     }
 
-    public void ReplaceResultType(string resultType, DateTimeOffset updatedAtUtc)
+    public void ReplaceResultType(string resultType, long heldVersion, DateTimeOffset updatedAtUtc)
     {
         if (Type != HelperType.ExpressionDerived)
             throw new InvalidOperationException("Only an expression-derived helper has a result type.");
         ResultType = resultType;
         ValueJson = "null";
+        ValueVersion = heldVersion + ValueVersionLeap;
         UpdatedAtUtc = updatedAtUtc;
     }
 
     public static bool IsValueType(HelperType type) =>
         type is HelperType.Boolean or HelperType.Number or HelperType.Counter or HelperType.DateTime;
-
-    public bool RecordEvaluationOutcome(
-        HelperEvaluationStatus status,
-        string? detail,
-        DateTimeOffset evaluatedAtUtc)
-    {
-        var normalisedDetail = string.IsNullOrWhiteSpace(detail) ? null : detail.Trim();
-        if (LastEvaluationStatus == status && LastEvaluationDetail == normalisedDetail)
-            return false;
-
-        LastEvaluationStatus = status;
-        LastEvaluationDetail = normalisedDetail;
-        LastEvaluationStatusChangedAtUtc = evaluatedAtUtc;
-        return true;
-    }
 
     internal static Helper Hydrate(
         Guid id,

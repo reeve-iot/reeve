@@ -18,7 +18,7 @@ public sealed class AutomationFiresTests
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     [Fact]
-    public async Task A_fire_passes_interval_owner_wake_gate_and_start_in_this_order()
+    public async Task A_fire_passes_interval_owner_wake_and_start_in_this_order()
     {
         await using var rig = new AutomationFiresRig();
         var fire = (await rig.AutomationAsync(triggerId: rig.WaitedForTrigger)) with
@@ -30,12 +30,86 @@ public sealed class AutomationFiresTests
 
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
 
-        rig.Steps.Should().Equal("interval", "owner", "wake", "gate", "start");
+        rig.Steps.Should().Equal("interval", "owner", "wake", "start");
         rig.Marks.Asked.Should().Equal((fire.TriggerId, "person:porch", TimeSpan.FromMinutes(5)));
         var start = rig.Starts.Asked.Should().ContainSingle().Subject;
         start.Should().BeEquivalentTo(new AutomationRunStart(
             await rig.WorkflowOfAsync(fire.AutomationId), fire.AutomationId, fire.TriggerId, AutomationFiresRig.Occurred,
             fire.Payload, """{"Room":"hall"}""", RecordLogEntries: false, DroppedKeys: null));
+    }
+
+    [Fact]
+    public async Task A_fire_the_projection_agrees_with_starts_its_run_while_the_database_is_away()
+    {
+        await using var rig = new AutomationFiresRig();
+        var fire = await rig.AutomationAsync();
+        await rig.ProjectAsync();
+        rig.DatabaseAway = true;
+
+        (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
+
+        rig.Starts.Asked.Should().ContainSingle().Which.AutomationId.Should().Be(fire.AutomationId);
+    }
+
+    [Fact]
+    public async Task An_automation_the_projection_does_not_know_yet_starts_from_its_row()
+    {
+        await using var rig = new AutomationFiresRig();
+        await rig.ProjectAsync();
+        var fire = await rig.AutomationAsync();
+
+        (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
+    }
+
+    [Fact]
+    public async Task An_automation_the_projection_still_has_switched_off_starts_from_its_row()
+    {
+        await using var rig = new AutomationFiresRig();
+        var fire = await rig.AutomationAsync(enabled: false);
+        await rig.ProjectAsync();
+        await rig.SwitchAsync(fire.AutomationId, enabled: true);
+
+        (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
+    }
+
+    [Fact]
+    public async Task A_trigger_the_projection_holds_with_another_configuration_starts_from_its_row()
+    {
+        await using var rig = new AutomationFiresRig();
+        var before = await rig.AutomationAsync();
+        await rig.ProjectAsync();
+        var fire = await rig.ReconfigureAsync(before, """{"toValue":"true"}""");
+
+        (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
+    }
+
+    [Fact]
+    public async Task A_fire_the_projection_does_not_agree_with_is_refused_when_the_row_disagrees_too()
+    {
+        await using var rig = new AutomationFiresRig();
+        var off = await rig.AutomationAsync(enabled: false);
+        await rig.ProjectAsync();
+        var changed = await rig.AutomationAsync();
+
+        (await rig.Fires.FireAsync(off, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
+        (await rig.Fires.FireAsync(changed with { ConfigurationJson = """{"toValue":"old"}""" }, CancellationToken.None))
+            .Should().Be(AutomationFireResult.NotStarted);
+
+        rig.Starts.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_match_mode_of_the_projection_holds_an_all_match_automation_back()
+    {
+        await using var rig = new AutomationFiresRig();
+        var fire = await rig.AutomationAsync(alsoNeedsAnEvent: true);
+        await rig.ProjectAsync();
+        rig.DatabaseAway = true;
+
+        (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
+
+        rig.Starts.Asked.Should().BeEmpty();
+        rig.Steps.Should().BeEmpty();
     }
 
     [Fact]
@@ -56,17 +130,17 @@ public sealed class AutomationFiresTests
         await using var rig = new AutomationFiresRig();
         var device = Guid.NewGuid();
         var fire = (await rig.AutomationAsync(triggerId: rig.WaitedForTrigger)) with { FiringDeviceId = device };
-        var workflow = await rig.WorkflowOfAsync(fire.AutomationId);
-        rig.Owners.Hide(workflow, device);
+        var owner = await rig.OwnerOfAsync(fire.AutomationId);
+        rig.Owners.Hide(owner, device);
 
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
         rig.Steps.Should().Equal("owner", "owner");
         rig.Log.At(LogLevel.Information).Should().ContainSingle();
 
-        rig.Owners.Show(workflow, device);
+        rig.Owners.Show(owner, device);
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.Started);
-        rig.Owners.Hide(workflow, device);
+        rig.Owners.Hide(owner, device);
         await rig.Fires.FireAsync(fire, CancellationToken.None);
         rig.Log.At(LogLevel.Information).Should().HaveCount(2);
     }
@@ -77,7 +151,7 @@ public sealed class AutomationFiresTests
         await using var rig = new AutomationFiresRig();
         var device = Guid.NewGuid();
         var fire = (await rig.AutomationAsync(triggerId: rig.WaitedForTrigger)) with { FiringDeviceId = device };
-        rig.Owners.FailLookup(await rig.WorkflowOfAsync(fire.AutomationId), device);
+        rig.Owners.FailLookup(await rig.OwnerOfAsync(fire.AutomationId), device);
 
         (await rig.Fires.FireAsync(fire, CancellationToken.None)).Should().Be(AutomationFireResult.NotStarted);
 

@@ -561,10 +561,11 @@ channel-less switch has the never-commandable default endpoint 0, and `Unknown` 
 
 ### Rewrite rules for contributors
 
-Re-home, collapse, renumber and redescribe run in one gate transaction under advisory and row locks in a fixed order: the
-revalidation and workflow advisory locks first, then device rows, then automation rows, each ascending by id. Every path
-that records a source event takes the gate's locks before it locks a logical-device row. The gate never commits the
-transaction it was handed. A new writer of several workflow or automation rows must take them ascending.
+Re-home, collapse, renumber and redescribe run in one gate transaction under advisory and row locks in a fixed order:
+the revalidation and workflow advisory locks first, then device rows, then, in a collapse, the helper rows of the
+replaced devices, then automation rows, each ascending by id. Every path that records a source event takes the gate's
+locks before it locks a logical-device row. The gate never commits the transaction it was handed. A new writer of
+several workflow or automation rows must take them ascending.
 
 The gate's locks also lock every source row of the devices they cover, ascending by id, and are therefore taken before
 any device row. A health or discovery write saves its source row and then its device row without the gate; this order

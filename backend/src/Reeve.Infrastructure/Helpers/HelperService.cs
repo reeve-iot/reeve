@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +13,6 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -45,6 +43,7 @@ public sealed partial class HelperService : IHelperService
     private readonly IHelperEvaluationRequests _evaluationRequests;
     private readonly HelperTypedTreeCache _treeCache;
     private readonly HelperEvaluationContextBuilder _contextBuilder;
+    private readonly ILiveHelperValues _values;
 
     public HelperService(
         IServiceScopeFactory scopeFactory,
@@ -54,7 +53,8 @@ public sealed partial class HelperService : IHelperService
         IExpressionDependencyWalker dependencyWalker,
         IHelperEvaluationRequests evaluationRequests,
         HelperTypedTreeCache treeCache,
-        HelperEvaluationContextBuilder contextBuilder)
+        HelperEvaluationContextBuilder contextBuilder,
+        ILiveHelperValues values)
     {
         this.scopeFactory = scopeFactory;
         this.stateFeed = stateFeed;
@@ -64,6 +64,7 @@ public sealed partial class HelperService : IHelperService
         _evaluationRequests = evaluationRequests;
         _treeCache = treeCache;
         _contextBuilder = contextBuilder;
+        _values = values;
     }
 
     public async Task<HelperDto> CreateAsync(HelperCreateInput input, CancellationToken cancellationToken)
@@ -91,7 +92,7 @@ public sealed partial class HelperService : IHelperService
         var validatedConfig = ValidateAndCanonicaliseConfig(input.Type, input.ConfigJson);
         var validatedValue = input.Type == HelperType.ExpressionDerived
             ? (string.IsNullOrWhiteSpace(input.ValueJson) ? "null" : input.ValueJson)
-            : ValidateAndCoerceValue(input.Type, input.ValueJson, validatedConfig);
+            : HelperValueGrading.ValidateAndCoerceValue(input.Type, input.ValueJson, validatedConfig);
         var now = clock.UtcNow;
 
         var entityId = input.Id == Guid.Empty ? Guid.NewGuid() : input.Id;
@@ -104,7 +105,7 @@ public sealed partial class HelperService : IHelperService
 
             EnsureExpressionParses(input.ExpressionBody);
             deps = _dependencyWalker.DependenciesFromSource(input.ExpressionBody);
-            await EnsureResultTermAsync(scope, dbContext, input.ExpressionBody, declaredResult!, deps, cancellationToken)
+            await EnsureResultTermAsync(scope, input.ExpressionBody, declaredResult!, deps, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -203,10 +204,9 @@ public sealed partial class HelperService : IHelperService
 
         var newValueType = PlanValueTypeChange(entity, input);
         var validatedConfig = ValidateAndCanonicaliseConfig(newValueType ?? entity.Type, input.ConfigJson);
-        var validatedValue = newValueType is { } graded ? ValidateAndCoerceValue(graded, input.ValueJson!, validatedConfig) : null;
-        var previousValue = entity.ValueJson;
+        var validatedValue = newValueType is { } graded ? HelperValueGrading.ValidateAndCoerceValue(graded, input.ValueJson!, validatedConfig) : null;
         var now = clock.UtcNow;
-        entity.UpdateMetadata(input.DisplayName, validatedConfig, now);
+        entity.UpdateMetadata(input.DisplayName, KeptIfEqual(entity.ConfigJson, validatedConfig), now);
 
         var oldTerm = HelperTerms.Of(entity);
         var newTerm = NewTermOf(newValueType, retyping, input);
@@ -214,21 +214,22 @@ public sealed partial class HelperService : IHelperService
         using var proposal = newTerm is not null ? HelperResolver.Propose(entity.Id, newTerm) : null;
 
         IReadOnlySet<string>? newDeps = null;
+        string? previousValue = null;
         var bodyChanged = input.ExpressionBody != null && input.ExpressionBody.Trim() != entity.ExpressionBody;
         if (entity.Type == HelperType.ExpressionDerived && (bodyChanged || declaring || retyping))
         {
-            newDeps = await UpdateExpressionAsync(
+            (newDeps, previousValue) = await UpdateExpressionAsync(
                 scope, dbContext, entity, input, bodyChanged, declaring, retyping, proposal, termChanges, now, cancellationToken)
                 .ConfigureAwait(false);
         }
         else
         {
-            await UpdateValueAsync(
-                scope, dbContext, entity, input, newValueType, validatedValue, previousValue, proposal, termChanges, now, cancellationToken)
+            previousValue = await UpdateValueAsync(
+                scope, dbContext, entity, input, newValueType, validatedValue, proposal, termChanges, now, cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        if (retyping && entity.ValueJson != previousValue)
+        if (previousValue is not null && entity.ValueJson != previousValue)
             await EmitChangeAsync(entity, previousValue, entity.ValueJson, cancellationToken).ConfigureAwait(false);
 
         if (newDeps != null)
@@ -241,8 +242,16 @@ public sealed partial class HelperService : IHelperService
                 .Select(d => d.DependencyKey)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return ToDto(entity, depsForDto.Count > 0 ? depsForDto : null);
+        var dto = ToDto(entity, depsForDto.Count > 0 ? depsForDto : null);
+        if (previousValue is not null)
+            return dto;
+
+        var readings = await _values.ReadAnsweringAsync([id], cancellationToken).ConfigureAwait(false);
+        return WithHeld(dto, readings.GetValueOrDefault(id));
     }
+
+    private static string KeptIfEqual(string stored, string sent) =>
+        JsonElement.DeepEquals(JsonElement.Parse(stored), JsonElement.Parse(sent)) ? stored : sent;
 
     private static void RefuseInvalidResultTypeChange(Helper entity, HelperUpdateInput input, bool changesResultType)
     {
@@ -255,7 +264,7 @@ public sealed partial class HelperService : IHelperService
     private static string? NewTermOf(HelperType? newValueType, bool retyping, HelperUpdateInput input) =>
         newValueType is { } changed ? HelperTerms.Of(changed) : retyping ? input.ResultType : null;
 
-    private async Task<IReadOnlySet<string>> UpdateExpressionAsync(
+    private async Task<(IReadOnlySet<string> Dependencies, string? PreviousValue)> UpdateExpressionAsync(
         IServiceScope scope,
         ReeveDbContext dbContext,
         Helper entity,
@@ -283,7 +292,7 @@ public sealed partial class HelperService : IHelperService
                 "The helper has no result type, so its expression cannot be checked; declare one with the new expression.");
         try
         {
-            await EnsureResultTermAsync(scope, dbContext, body, declared, newDeps, cancellationToken)
+            await EnsureResultTermAsync(scope, body, declared, newDeps, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (HelperInvalidValueDomainException ex) when (retyping)
@@ -294,11 +303,9 @@ public sealed partial class HelperService : IHelperService
         if (declaring)
             entity.DeclareResultType(declared.ToString(), now);
         if (retyping)
-        {
             await RefuseUnlessDependentsAcceptAsync(scope, dbContext, entity, proposal!, termChanges, cancellationToken).ConfigureAwait(false);
-            entity.ReplaceResultType(declared.ToString(), now);
-        }
 
+        string? previousValue = null;
         entity.SetExpression(body, input.EvaluationDebounceMs ?? entity.EvaluationDebounceMs, now);
 
         await SerialiseDependencyWriteAsync(
@@ -313,21 +320,28 @@ public sealed partial class HelperService : IHelperService
                     .ToListAsync(cancellationToken).ConfigureAwait(false);
                 dbContext.HelperExpressionDependencies.RemoveRange(existingDeps);
                 AddDependencyRows(dbContext, entity.Id, newDeps, now);
+                if (retyping)
+                {
+                    var held = await RequireHeldAsync(id, cancellationToken).ConfigureAwait(false);
+                    previousValue = held.ValueJson;
+                    entity.ReplaceResultType(declared.ToString(), held.Version, now);
+                    WriteValueWithItsType(dbContext, entity);
+                }
+
                 await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             },
             cancellationToken).ConfigureAwait(false);
 
-        return newDeps;
+        return (newDeps, previousValue);
     }
 
-    private async Task UpdateValueAsync(
+    private async Task<string?> UpdateValueAsync(
         IServiceScope scope,
         ReeveDbContext dbContext,
         Helper entity,
         HelperUpdateInput input,
         HelperType? newValueType,
         string? validatedValue,
-        string previousValue,
         HelperTermProposal? proposal,
         bool termChanges,
         DateTimeOffset now,
@@ -335,15 +349,22 @@ public sealed partial class HelperService : IHelperService
     {
         if (entity.Type == HelperType.ExpressionDerived && input.EvaluationDebounceMs is { } debounce)
             entity.SetExpression(entity.ExpressionBody, debounce, now);
-        if (newValueType is { } toType)
+        if (newValueType is not null)
         {
             await RefuseUnlessDependentsAcceptAsync(scope, dbContext, entity, proposal!, termChanges, cancellationToken).ConfigureAwait(false);
-            entity.ChangeValueType(toType, validatedValue!, now);
+        }
+
+        string? previousValue = null;
+        if (newValueType is { } replacing)
+        {
+            var held = await RequireHeldAsync(entity.Id, cancellationToken).ConfigureAwait(false);
+            previousValue = held.ValueJson;
+            entity.ChangeValueType(replacing, validatedValue!, held.Version, now);
+            WriteValueWithItsType(dbContext, entity);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        if (newValueType is not null && entity.ValueJson != previousValue)
-            await EmitChangeAsync(entity, previousValue, entity.ValueJson, cancellationToken).ConfigureAwait(false);
+        return previousValue;
     }
 
     private static HelperType? PlanValueTypeChange(Helper entity, HelperUpdateInput input)
@@ -401,7 +422,7 @@ public sealed partial class HelperService : IHelperService
             try
             {
                 await EnsureResultTermAsync(
-                    scope, dbContext, reader.ExpressionBody, declared,
+                    scope, reader.ExpressionBody, declared,
                     _dependencyWalker.DependenciesFromSource(reader.ExpressionBody), cancellationToken).ConfigureAwait(false);
             }
             catch (HelperInvalidValueDomainException ex)
@@ -450,7 +471,7 @@ public sealed partial class HelperService : IHelperService
                 .Select(d => d.DependencyKey)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
         }
-        return ToDto(entity, deps);
+        return WithHeld(ToDto(entity, deps), await ReadHeldAsync(id, cancellationToken).ConfigureAwait(false));
     }
 
     public async Task<IReadOnlyCollection<HelperDto>> ListAsync(Guid? attachedToLogicalDeviceId, CancellationToken cancellationToken)
@@ -489,59 +510,52 @@ public sealed partial class HelperService : IHelperService
             }
         }
 
+        var readings = await _values.ReadAnsweringAsync([.. rows.Select(h => h.Id)], cancellationToken).ConfigureAwait(false);
         return rows.Select(h =>
         {
             depsByHelper.TryGetValue(h.Id, out var deps);
-            return ToDto(h, deps);
+            var dto = ToDto(h, deps);
+            return WithHeld(dto, readings.GetValueOrDefault(h.Id));
         }).ToArray();
     }
 
-    public async Task<HelperDto> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken)
+    public async Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken) =>
+        ChangeOf(id, await _values.SetAsync(id, valueJson, cancellationToken).ConfigureAwait(false));
+
+    public async Task<HelperValueChange> IncrementAsync(Guid id, long delta, CancellationToken cancellationToken) =>
+        ChangeOf(id, await _values.IncrementAsync(id, delta, cancellationToken).ConfigureAwait(false));
+
+    private static HelperValueChange ChangeOf(Guid id, HelperAnswer answer) => answer switch
     {
-        using var scope = scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        HelperAnswer.Held held => new HelperValueChange(id, held.Reading.ValueJson, held.Reading.UpdatedAtUtc),
+        HelperAnswer.Unknown => throw new HelperNotFoundDomainException($"Helper '{id}' not found."),
+        HelperAnswer.NotACounter refused => throw new HelperNotACounterDomainException(
+            $"Helper '{refused.Name}' is not a counter (type={refused.Type})."),
+        HelperAnswer.InvalidValue refused => throw new HelperInvalidValueDomainException(refused.Message),
+        _ => throw new InvalidOperationException($"Unknown helper answer {answer.GetType().Name}."),
+    };
 
-        var entity = await dbContext.Helpers
-            .SingleOrDefaultAsync(h => h.Id == id, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new HelperNotFoundDomainException($"Helper '{id}' not found.");
+    private async Task<HelperReading?> ReadHeldAsync(Guid id, CancellationToken cancellationToken) =>
+        (await _values.ReadAsync([id], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(id);
 
-        var previousValue = entity.ValueJson;
-        var gradedType = entity.Type;
-        var validatedValue = ValidateAndCoerceValue(gradedType, valueJson, entity.ConfigJson);
-        var now = clock.UtcNow;
-        entity.SetValue(validatedValue, now);
-        if (HelperDependencyGraph.IsRelational(dbContext))
-        {
-            var written = await dbContext.Helpers.Where(h => h.Id == id && h.Type == gradedType)
-                .ExecuteUpdateAsync(set => set.SetProperty(h => h.ValueJson, validatedValue).SetProperty(h => h.UpdatedAtUtc, now), cancellationToken)
-                .ConfigureAwait(false);
-            if (written == 0)
-                throw await dbContext.Helpers.AsNoTracking().AnyAsync(h => h.Id == id, cancellationToken).ConfigureAwait(false)
-                    ? new HelperInvalidValueDomainException($"Helper '{entity.Name}' changed type while the value was being written; send it again.")
-                    : new HelperNotFoundDomainException($"Helper '{id}' not found.");
-        }
-        else
-        {
-            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
+    private async Task<HelperReading> RequireHeldAsync(Guid id, CancellationToken cancellationToken) =>
+        await ReadHeldAsync(id, cancellationToken).ConfigureAwait(false)
+        ?? throw new HelperNotFoundDomainException($"Helper '{id}' not found.");
 
-        await EmitChangeAsync(entity, previousValue, validatedValue, cancellationToken).ConfigureAwait(false);
+    private static HelperDto WithHeld(HelperDto row, HelperReading? held) =>
+        held is null || held.Type.ToString() != row.Type || held.ResultType != row.ResultType
+            ? row
+            : row with
+            {
+                ValueJson = held.ValueJson,
+                UpdatedAtUtc = held.UpdatedAtUtc > row.UpdatedAtUtc ? held.UpdatedAtUtc : row.UpdatedAtUtc,
+                LastEvaluationStatus = held.Status.ToString(),
+                LastEvaluationDetail = held.Detail,
+                LastEvaluationStatusChangedAtUtc = held.StatusChangedAtUtc,
+            };
 
-        return ToDto(entity);
-    }
-
-    public async Task<HelperDto> IncrementAsync(Guid id, long delta, CancellationToken cancellationToken)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-
-        var entity = HelperDependencyGraph.IsRelational(dbContext)
-            ? await IncrementRelationalAsync(dbContext, id, delta, cancellationToken).ConfigureAwait(false)
-            : await IncrementInMemoryAsync(dbContext, id, delta, cancellationToken).ConfigureAwait(false);
-
-        return ToDto(entity);
-    }
+    private static void WriteValueWithItsType(ReeveDbContext dbContext, Helper entity) =>
+        dbContext.Entry(entity).Property(h => h.ValueJson).IsModified = true;
 
     private static async Task<IDbContextTransaction?> BeginDependencyWriteTransactionAsync(
         ReeveDbContext dbContext, CancellationToken cancellationToken)
@@ -579,80 +593,6 @@ public sealed partial class HelperService : IHelperService
                 new HelperExpressionDependency(Guid.NewGuid(), helperId, depKey, now));
         }
     }
-
-    private async Task<Helper> IncrementRelationalAsync(
-        ReeveDbContext dbContext,
-        Guid helperId,
-        long delta,
-        CancellationToken cancellationToken)
-    {
-        await using var tx = await dbContext.Database
-            .BeginTransactionAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        await dbContext.Database
-            .AdvisoryXactLockAsync(AdvisoryLockKey.FromHashedText(helperId.ToString("N")), cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
-
-        var entity = await LoadCounterAsync(dbContext, helperId, cancellationToken).ConfigureAwait(false);
-        var previousValue = entity.ValueJson;
-        var newValue = IncrementedValue(entity, delta);
-
-        var now = clock.UtcNow;
-        var written = await dbContext.Helpers.Where(h => h.Id == helperId && h.Type == HelperType.Counter)
-            .ExecuteUpdateAsync(set => set.SetProperty(h => h.ValueJson, newValue).SetProperty(h => h.UpdatedAtUtc, now), cancellationToken)
-            .ConfigureAwait(false);
-        if (written == 0)
-        {
-            throw await dbContext.Helpers.AsNoTracking().AnyAsync(h => h.Id == helperId, cancellationToken).ConfigureAwait(false)
-                ? new HelperNotACounterDomainException($"Helper '{entity.Name}' is not a counter.")
-                : new HelperNotFoundDomainException($"Helper '{helperId}' not found.");
-        }
-
-        entity.SetValue(newValue, now);
-        await tx.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-
-        await AnnounceIncrementAsync(entity, previousValue).ConfigureAwait(false);
-        return entity;
-    }
-
-    private async Task<Helper> IncrementInMemoryAsync(
-        ReeveDbContext dbContext,
-        Guid helperId,
-        long delta,
-        CancellationToken cancellationToken)
-    {
-        var entity = await LoadCounterAsync(dbContext, helperId, cancellationToken).ConfigureAwait(false);
-        var previousValue = entity.ValueJson;
-
-        entity.SetValue(IncrementedValue(entity, delta), clock.UtcNow);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        await AnnounceIncrementAsync(entity, previousValue).ConfigureAwait(false);
-        return entity;
-    }
-
-    private static async Task<Helper> LoadCounterAsync(
-        ReeveDbContext dbContext, Guid helperId, CancellationToken cancellationToken)
-    {
-        var entity = await dbContext.Helpers
-            .SingleOrDefaultAsync(h => h.Id == helperId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new HelperNotFoundDomainException($"Helper '{helperId}' not found.");
-        if (entity.Type != HelperType.Counter)
-            throw new HelperNotACounterDomainException(
-                $"Helper '{entity.Name}' is not a counter (type={entity.Type}).");
-        return entity;
-    }
-
-    private static string IncrementedValue(Helper entity, long delta) =>
-        ApplyCounterDelta(ParseCounterValue(entity.ValueJson), delta, ParseCounterConfig(entity.ConfigJson))
-            .ToString(CultureInfo.InvariantCulture);
-
-    private Task AnnounceIncrementAsync(Helper entity, string previousValue) =>
-        previousValue == entity.ValueJson
-            ? Task.CompletedTask
-            : EmitChangeAsync(entity, previousValue, entity.ValueJson, CancellationToken.None);
 
     private Task EmitChangeAsync(Helper entity, string previousValue, string newValue, CancellationToken cancellationToken)
         => HelperEventState.EmitChangeAsync(
@@ -722,7 +662,6 @@ public sealed partial class HelperService : IHelperService
 
     private async Task EnsureResultTermAsync(
         IServiceScope scope,
-        ReeveDbContext dbContext,
         string expressionBody,
         PortTerm declared,
         IReadOnlySet<string> dependencies,
@@ -821,175 +760,6 @@ public sealed partial class HelperService : IHelperService
             throw new HelperInvalidValueDomainException($"Config '{key}' must be a boolean.");
     }
 
-    internal static string ValidateAndCoerceValue(HelperType type, string valueJson, string configJson)
-    {
-        if (string.IsNullOrWhiteSpace(valueJson))
-            throw new HelperInvalidValueDomainException("Helper value is required.");
-
-        switch (type)
-        {
-            case HelperType.Boolean:
-                return CoerceBooleanValue(valueJson);
-            case HelperType.Number:
-                return CoerceNumberValue(valueJson, configJson);
-            case HelperType.Counter:
-                return CoerceCounterValue(valueJson, configJson);
-            case HelperType.DateTime:
-                return CoerceInstantToEpochSeconds(valueJson);
-            default:
-                return valueJson;
-        }
-    }
-
-    private static string CoerceBooleanValue(string valueJson)
-    {
-        using var doc = ParseJsonOrThrow(valueJson);
-        if (doc.RootElement.ValueKind is JsonValueKind.True) return "true";
-        if (doc.RootElement.ValueKind is JsonValueKind.False) return "false";
-        throw new HelperInvalidValueDomainException("Boolean helper accepts only true or false (received " + valueJson + ").");
-    }
-
-    private static string CoerceNumberValue(string valueJson, string configJson)
-    {
-        using var doc = ParseJsonOrThrow(valueJson);
-        if (doc.RootElement.ValueKind != JsonValueKind.Number || !doc.RootElement.TryGetDouble(out var n))
-            throw new HelperInvalidValueDomainException("Number helper requires a numeric value.");
-        if (!double.IsFinite(n))
-            throw new HelperInvalidValueDomainException("Number helper requires a finite numeric value.");
-        var config = ParseNumberConfig(configJson);
-        if (config.Min.HasValue && n < config.Min.Value)
-            throw new HelperInvalidValueDomainException("value_out_of_range: value below min.");
-        if (config.Max.HasValue && n > config.Max.Value)
-            throw new HelperInvalidValueDomainException("value_out_of_range: value above max.");
-        return n.ToString("R", CultureInfo.InvariantCulture);
-    }
-
-    private static string CoerceCounterValue(string valueJson, string configJson)
-    {
-        using var doc = ParseJsonOrThrow(valueJson);
-        if (doc.RootElement.ValueKind != JsonValueKind.Number || !doc.RootElement.TryGetInt64(out var n))
-            throw new HelperInvalidValueDomainException("Counter helper requires an integer value.");
-        var config = ParseCounterConfig(configJson);
-        if (config.Min.HasValue && n < config.Min.Value)
-            throw new HelperInvalidValueDomainException("value_out_of_range: value below min.");
-        if (config.Max.HasValue && n > config.Max.Value)
-            throw new HelperInvalidValueDomainException("value_out_of_range: value above max.");
-        return n.ToString(CultureInfo.InvariantCulture);
-    }
-
-    private static string CoerceInstantToEpochSeconds(string valueJson)
-    {
-        using var doc = ParseJsonOrThrow(valueJson);
-        var root = doc.RootElement;
-
-        long epochSeconds;
-        switch (root.ValueKind)
-        {
-            case JsonValueKind.Number:
-                if (!root.TryGetInt64(out epochSeconds))
-                    throw new HelperInvalidValueDomainException(
-                        "DateTime helper requires whole Unix seconds, not a fractional or out-of-range number.");
-                break;
-
-            case JsonValueKind.String:
-                var text = root.GetString();
-                if (!DateTimeOffset.TryParse(
-                        text,
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
-                        out var parsed))
-                {
-                    throw new HelperInvalidValueDomainException(
-                        "DateTime helper requires Unix seconds or an ISO-8601 timestamp.");
-                }
-                epochSeconds = parsed.ToUnixTimeSeconds();
-                break;
-
-            default:
-                throw new HelperInvalidValueDomainException(
-                    "DateTime helper requires Unix seconds or an ISO-8601 timestamp.");
-        }
-
-        if (epochSeconds < MinInstantEpochSeconds || epochSeconds > MaxInstantEpochSeconds)
-            throw new HelperInvalidValueDomainException(
-                "value_out_of_range: DateTime helper must fall between 1970-01-01 and 9999-12-31 UTC.");
-
-        return epochSeconds.ToString(CultureInfo.InvariantCulture);
-    }
-
-    private const long MinInstantEpochSeconds = 0;
-
-    private const long MaxInstantEpochSeconds = 253402300799;
-
-    private static JsonDocument ParseJsonOrThrow(string json)
-    {
-        try { return JsonDocument.Parse(json); }
-        catch (JsonException)
-        {
-            throw new HelperInvalidValueDomainException("Helper value is not valid JSON.");
-        }
-    }
-
-    private static NumberConfig ParseNumberConfig(string configJson)
-    {
-        if (string.IsNullOrWhiteSpace(configJson)) return default;
-        using var doc = JsonDocument.Parse(configJson);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object) return default;
-        double? min = root.TryGetProperty("min", out var minEl) && minEl.ValueKind == JsonValueKind.Number ? minEl.GetDouble() : null;
-        double? max = root.TryGetProperty("max", out var maxEl) && maxEl.ValueKind == JsonValueKind.Number ? maxEl.GetDouble() : null;
-        return new NumberConfig(min, max);
-    }
-
-    private static CounterConfig ParseCounterConfig(string configJson)
-    {
-        if (string.IsNullOrWhiteSpace(configJson)) return default;
-        using var doc = JsonDocument.Parse(configJson);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object) return default;
-        long? min = root.TryGetProperty("min", out var minEl) && minEl.ValueKind == JsonValueKind.Number && minEl.TryGetInt64(out var mi) ? mi : null;
-        long? max = root.TryGetProperty("max", out var maxEl) && maxEl.ValueKind == JsonValueKind.Number && maxEl.TryGetInt64(out var ma) ? ma : null;
-        bool wrap = root.TryGetProperty("wrapAround", out var wrEl) && wrEl.ValueKind == JsonValueKind.True;
-        return new CounterConfig(min, max, wrap);
-    }
-
-    private static long ParseCounterValue(string valueJson)
-    {
-        if (string.IsNullOrWhiteSpace(valueJson)) return 0;
-        if (long.TryParse(valueJson, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) return n;
-        try
-        {
-            using var doc = JsonDocument.Parse(valueJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Number && doc.RootElement.TryGetInt64(out var fromJson))
-                return fromJson;
-        }
-        catch (JsonException) { }
-        return 0;
-    }
-
-    private static long ApplyCounterDelta(long current, long delta, CounterConfig config)
-    {
-        var next = unchecked(current + delta);
-        if (config.Min.HasValue || config.Max.HasValue)
-        {
-            var min = config.Min ?? long.MinValue;
-            var max = config.Max ?? long.MaxValue;
-            if (config.WrapAround)
-            {
-                if (max <= min) return current;
-                var range = max - min + 1;
-                var rel = ((next - min) % range + range) % range;
-                next = min + rel;
-            }
-            else
-            {
-                if (next < min) next = min;
-                if (next > max) next = max;
-            }
-        }
-        return next;
-    }
-
     private static HelperDto ToDto(Helper h, IReadOnlyList<string>? dependencies = null) => new(
         h.Id,
         h.Type.ToString(),
@@ -1007,8 +777,4 @@ public sealed partial class HelperService : IHelperService
         LastEvaluationDetail: h.LastEvaluationDetail,
         LastEvaluationStatusChangedAtUtc: h.LastEvaluationStatusChangedAtUtc,
         ResultType: h.ResultType);
-
-    private readonly record struct NumberConfig(double? Min, double? Max);
-
-    private readonly record struct CounterConfig(long? Min, long? Max, bool WrapAround);
 }

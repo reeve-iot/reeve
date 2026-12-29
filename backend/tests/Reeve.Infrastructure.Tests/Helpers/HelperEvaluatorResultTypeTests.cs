@@ -9,7 +9,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins;
 using ReeveWorkflow.Core.Expressions;
 using Xunit;
 using Reeve.Tests.Shared;
@@ -28,43 +27,24 @@ public sealed class HelperEvaluatorResultTypeTests : IAsyncLifetime
     {
         _services = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
-            .AddSingleton<IHelperResolver>(new SourceNumber())
             .BuildServiceProvider();
         _evaluator = new HelperEvaluator(
-            _services.GetRequiredService<IServiceScopeFactory>(),
-            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
-            new FixedClock(Now),
+            new FakeHelperEvaluationResolvers(new SourceNumber()),
             Options.Create(new HelpersOptions()),
             HelperTestGraphs.Empty(),
-            new HelperTypedTreeCache(), HelperContexts.Builder(_services.GetRequiredService<IServiceScopeFactory>(), new FixedClock(Now), HomeConfigs.Default), NullLogger<HelperEvaluator>.Instance);
+            new HelperTypedTreeCache(),
+            HelperContexts.Builder(_services.GetRequiredService<IServiceScopeFactory>(), new FixedClock(Now), HomeConfigs.Default),
+            NullLogger<HelperEvaluator>.Instance);
         return ValueTask.CompletedTask;
     }
 
     public async ValueTask DisposeAsync() => await _services.DisposeAsync();
 
-    private async Task<Guid> SeedAsync(string body, string? resultType, string valueJson = "null", int debounceMs = 0)
-    {
-        var id = Guid.NewGuid();
-        await using var db = Open();
-        var helper = new Helper(id, HelperType.ExpressionDerived, "derived", "derived", valueJson, "{}", null, Guid.NewGuid(), Now,
-            resultType: resultType);
-        helper.SetExpression(body, debounceMs, Now);
-        db.Helpers.Add(helper);
-        await db.SaveChangesAsync();
-        return id;
-    }
+    private static HelperDefinition Definition(string body, string? resultType, int debounceMs = 0, Guid? id = null) =>
+        new(id ?? Guid.NewGuid(), "derived", null, HelperType.ExpressionDerived, resultType, body, debounceMs);
 
-    private async Task<Helper> EvaluateAsync(string body, string? resultType, string valueJson = "null")
-    {
-        var id = await SeedAsync(body, resultType, valueJson);
-
-        await _evaluator.EvaluateAsync(id, CancellationToken.None);
-        await using var read = Open();
-        return await read.Helpers.AsNoTracking().SingleAsync(h => h.Id == id);
-    }
-
-    private ReeveDbContext Open() =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(_databaseName).Options);
+    private Task<HelperEvaluation> EvaluateAsync(string body, string? resultType) =>
+        _evaluator.EvaluateAsync(Definition(body, resultType), CancellationToken.None);
 
     [Theory]
     [InlineData("${helper.source}", "Number", "3")]
@@ -73,10 +53,10 @@ public sealed class HelperEvaluatorResultTypeTests : IAsyncLifetime
     [InlineData("\"v\" + \"w\"", "String", "\"vw\"")]
     public async Task A_result_of_the_declared_term_or_its_non_null_form_is_stored(string body, string declared, string stored)
     {
-        var helper = await EvaluateAsync(body, declared);
+        var evaluation = await EvaluateAsync(body, declared);
 
-        helper.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.Ok);
-        helper.ValueJson.Should().Be(stored);
+        evaluation.Status.Should().Be(HelperEvaluationStatus.Ok);
+        evaluation.ValueJson.Should().Be(stored);
     }
 
     [Theory]
@@ -85,20 +65,20 @@ public sealed class HelperEvaluatorResultTypeTests : IAsyncLifetime
     [InlineData("${helper.source} > 2", "Number")]
     public async Task A_result_of_another_term_is_not_stored_and_the_status_names_the_mismatch(string body, string declared)
     {
-        var helper = await EvaluateAsync(body, declared);
+        var evaluation = await EvaluateAsync(body, declared);
 
-        helper.ValueJson.Should().Be("null");
-        helper.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.EvaluationError);
-        helper.LastEvaluationDetail.Should().Contain("expression-result-type-mismatch");
+        evaluation.ValueJson.Should().BeNull();
+        evaluation.Status.Should().Be(HelperEvaluationStatus.EvaluationError);
+        evaluation.Detail.Should().Contain("expression-result-type-mismatch");
     }
 
     [Fact]
     public async Task A_null_result_under_a_nullable_declared_type_is_written_as_the_value()
     {
-        var helper = await EvaluateAsync("${helper.maybe}", "String?", valueJson: "\"rainbow\"");
+        var evaluation = await EvaluateAsync("${helper.maybe}", "String?");
 
-        helper.ValueJson.Should().Be("null");
-        helper.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.Ok);
+        evaluation.ValueJson.Should().Be("null");
+        evaluation.Status.Should().Be(HelperEvaluationStatus.Ok);
     }
 
     [Theory]
@@ -107,29 +87,29 @@ public sealed class HelperEvaluatorResultTypeTests : IAsyncLifetime
     [InlineData("${device.Nowhere.light.brightness}", "Number")]
     public async Task A_helper_that_fails_is_debounced_like_any_other(string body, string? declared)
     {
-        var id = await SeedAsync(body, declared, debounceMs: 60_000);
+        var evaluation = await _evaluator.EvaluateAsync(Definition(body, declared, debounceMs: 60_000), CancellationToken.None);
 
-        (await _evaluator.EvaluateAsync(id, CancellationToken.None)).Should().Be(TimeSpan.FromMinutes(1));
+        evaluation.Debounce.Should().Be(TimeSpan.FromMinutes(1));
     }
 
     [Fact]
     public async Task A_helper_with_no_declared_result_type_is_not_evaluated_and_shows_why()
     {
-        var helper = await EvaluateAsync("${helper.source}", null);
+        var evaluation = await EvaluateAsync("${helper.source}", null);
 
-        helper.ValueJson.Should().Be("null");
-        helper.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.EvaluationError);
-        helper.LastEvaluationDetail.Should().Contain("result type");
+        evaluation.ValueJson.Should().BeNull();
+        evaluation.Status.Should().Be(HelperEvaluationStatus.EvaluationError);
+        evaluation.Detail.Should().Contain("result type");
     }
 
     [Fact]
     public async Task A_helper_whose_expression_reads_a_device_key_nothing_declares_shows_the_refusal()
     {
-        var helper = await EvaluateAsync("${device.Nowhere.light.brightness}", "Number");
+        var evaluation = await EvaluateAsync("${device.Nowhere.light.brightness}", "Number");
 
-        helper.ValueJson.Should().Be("null");
-        helper.LastEvaluationStatus.Should().Be(HelperEvaluationStatus.UnresolvedReference);
-        helper.LastEvaluationDetail.Should().Contain("device.Nowhere.light.brightness");
+        evaluation.ValueJson.Should().BeNull();
+        evaluation.Status.Should().Be(HelperEvaluationStatus.UnresolvedReference);
+        evaluation.Detail.Should().Contain("device.Nowhere.light.brightness");
     }
 
     private sealed class FixedClock(DateTimeOffset utcNow) : Reeve.Application.Abstractions.ISystemClock

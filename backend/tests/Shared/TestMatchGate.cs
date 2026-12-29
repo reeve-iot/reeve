@@ -1,50 +1,54 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Automations.Triggers;
-using Reeve.Infrastructure.Devices.MissingReferences;
 
 namespace Reeve.Tests.Shared;
 
 internal static class TestMatchGate
 {
-    public static AutomationTriggerMatchGate Over(IServiceScopeFactory scopeFactory, IWorkflowOwnerDeviceView? ownerDeviceView = null) =>
-        new(scopeFactory, new TriggerStateConditionRegistry([]), NoRemovedDevices, ownerDeviceView ?? EveryDeviceVisible,
-            NullLogger<AutomationTriggerMatchGate>.Instance);
+    public static AutomationTriggerMatchGate Over(
+        IServiceScopeFactory scopeFactory,
+        IWorkflowOwnerDeviceView? ownerDeviceView = null,
+        IConfigView<AutomationState>? automations = null) =>
+        new(scopeFactory, automations ?? NothingProjected, new TriggerStateConditionRegistry([]),
+            ownerDeviceView ?? EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
 
-    public static IRemovedDeviceRunCheck NoRemovedDevices { get; } = new NoRemovedDeviceCheck();
+    public static IConfigView<AutomationState> NothingProjected { get; } = new UnloadedAutomations();
 
     public static IWorkflowOwnerDeviceView EveryDeviceVisible { get; } = new HidingOwnerDeviceView();
 
-    private sealed class NoRemovedDeviceCheck : IRemovedDeviceRunCheck
+    private sealed class UnloadedAutomations : IConfigView<AutomationState>
     {
-        public Task<bool> StoppedForRemovedDeviceAsync(Guid automationId, CancellationToken cancellationToken) => Task.FromResult(false);
+        public AutomationState? TryGet() => null;
     }
 }
 
 internal sealed class HidingOwnerDeviceView : IWorkflowOwnerDeviceView
 {
-    private readonly HashSet<(Guid WorkflowId, Guid DeviceId)> _hiddenFromWorkflows = [];
-    private readonly HashSet<(Guid WorkflowId, Guid DeviceId)> _unreadable = [];
+    private readonly HashSet<(Guid OwnerId, Guid DeviceId)> _hidden = [];
+    private readonly HashSet<(Guid OwnerId, Guid DeviceId)> _unreadable = [];
     private readonly HashSet<Guid> _ownersThatLostView = [];
 
-    public void Hide(Guid workflowId, Guid deviceId)
+    public void Hide(Guid ownerId, Guid deviceId)
     {
-        lock (_hiddenFromWorkflows) _hiddenFromWorkflows.Add((workflowId, deviceId));
+        lock (_hidden) _hidden.Add((ownerId, deviceId));
     }
 
-    public void FailLookup(Guid workflowId, Guid deviceId)
+    public void FailLookup(Guid ownerId, Guid deviceId)
     {
-        lock (_hiddenFromWorkflows) _unreadable.Add((workflowId, deviceId));
+        lock (_hidden) _unreadable.Add((ownerId, deviceId));
     }
 
-    public void Show(Guid workflowId, Guid deviceId)
+    public void Show(Guid ownerId, Guid deviceId)
     {
-        lock (_hiddenFromWorkflows)
+        lock (_hidden)
         {
-            _hiddenFromWorkflows.Remove((workflowId, deviceId));
-            _unreadable.Remove((workflowId, deviceId));
+            _hidden.Remove((ownerId, deviceId));
+            _unreadable.Remove((ownerId, deviceId));
         }
     }
 
@@ -53,25 +57,25 @@ internal sealed class HidingOwnerDeviceView : IWorkflowOwnerDeviceView
         lock (_ownersThatLostView) _ownersThatLostView.Add(ownerId);
     }
 
-    public Task<OwnerDeviceAnswer> OwnerMayViewAsync(Guid workflowId, Guid deviceId)
+    public Task<OwnerDeviceAnswer> OwnerMayViewAsync(Guid ownerId, Guid deviceId)
     {
-        lock (_hiddenFromWorkflows)
+        lock (_hidden)
             return Task.FromResult(
-                _unreadable.Contains((workflowId, deviceId)) ? OwnerDeviceAnswer.Unknown
-                : _hiddenFromWorkflows.Contains((workflowId, deviceId)) ? OwnerDeviceAnswer.MayNotView
+                _unreadable.Contains((ownerId, deviceId)) ? OwnerDeviceAnswer.Unknown
+                : _hidden.Contains((ownerId, deviceId)) ? OwnerDeviceAnswer.MayNotView
                 : OwnerDeviceAnswer.MayView);
     }
 
     public bool DeviceSetLookupThrows { get; set; }
 
     public Task<IReadOnlySet<Guid>> DevicesOwnerMayViewAsync(
-        Guid workflowId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken)
+        Guid ownerId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken)
     {
         if (DeviceSetLookupThrows)
             return Task.FromException<IReadOnlySet<Guid>>(new InvalidOperationException("The owner lookup failed."));
-        lock (_hiddenFromWorkflows)
+        lock (_hidden)
             return Task.FromResult<IReadOnlySet<Guid>>(deviceIds
-                .Where(deviceId => !_hiddenFromWorkflows.Contains((workflowId, deviceId)) && !_unreadable.Contains((workflowId, deviceId)))
+                .Where(deviceId => !_hidden.Contains((ownerId, deviceId)) && !_unreadable.Contains((ownerId, deviceId)))
                 .ToHashSet());
     }
 

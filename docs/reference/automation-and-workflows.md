@@ -227,19 +227,24 @@ A start comes from one of four sources. Each event is evaluated once, on the rep
 | Webhook call | `Webhook` | The replica that receives the call |
 | Clock | `Cron`, `Sun` | The one replica that runs [the clock](#schedules-and-missed-occurrences) |
 
-Every replica holds the device and geofence triggers in memory, taken from the configuration it has loaded. A webhook is
-looked up in PostgreSQL at each call. An edit to an automation or a trigger is in effect on the replica that saved it when
-the save is answered, and on the others within moments. Before a run starts, the match gate reads the automation from PostgreSQL once more, so a disabled or
-edited trigger never starts a run from an older copy, and the run uses the workflow, the inputs and the debug mode the
-automation holds at that moment.
+Every replica holds the automations and their triggers in memory, taken from the configuration it has loaded. An edit
+to an automation or a trigger is in effect on the replica that saved it when the save is answered, and on the others
+normally moments later. Until then another replica can still start an automation that was switched off or edited, with
+the workflow, inputs and debug mode it had before, and a replaced webhook secret stays valid there. An `All` automation
+whose other triggers were edited or removed elsewhere is started or held back by the older set for as long. A replica
+that missed the message keeps its earlier state until it reconciles, as with every other setting. Before a fire or a
+webhook call is refused because this copy does not agree with it, the row in PostgreSQL is read and decides, so a new or
+just enabled automation starts for a schedule or a webhook call at once. A device, helper or location report starts it as
+soon as the replica that takes the report has loaded it.
 
 One event that matches two triggers is two fires and starts two runs.
 
-**A device the workflow's owner may not view.** A trigger bound to one device (`StateChange` on a device, `DeviceEvent`,
-`CameraMotion`, `CameraObjectDetected`, `CameraPlateRecognized` or `CameraSoundDetected`) asks, when it fires, whether the owner of the automation's workflow
-may view that device. The check is the one the device read blocks use, including time windows. If the owner may not view
-the device, the fire is dropped: it starts no run and wakes no parked run. The drop is logged once per automation and
-device until the owner may view the device again. A failed lookup drops its fires with a warning.
+**A device the automation's owner may not view.** A trigger bound to one device (`StateChange` on a device,
+`DeviceEvent`, `CameraMotion`, `CameraObjectDetected`, `CameraPlateRecognized` or `CameraSoundDetected`) asks, when it
+fires, whether the owner of the automation may view that device. The check is the one the device read blocks use,
+including time windows. If the owner may not view the device, the fire is dropped: it starts no run and wakes no
+parked run. The drop is logged once per automation and device until the owner may view the device again. A failed
+lookup drops its fires with a warning.
 
 ### Schedules and missed occurrences
 
@@ -335,7 +340,8 @@ that cannot detect never fires.
   match `zone=driveway`.
 - The object, sound and motion triggers have a minimum interval (`cooldownSeconds`). The plate trigger has none. The
   interval counts per trigger and, for objects, per object class and zone, for sounds per sound class. The time of the
-  last fire is stored in PostgreSQL, so the interval holds across replicas and restarts. A fire takes the interval before
+  last fire is stored in PostgreSQL, so the interval holds across replicas and restarts. A replica remembers it and refuses
+  without asking the database while the interval runs; a shortened interval applies at once. A fire takes the interval before
   its run starts, so a run that the match gate or the concurrency mode refuses still spends it.
 - A plate is a claim made by whatever published to the camera's broker, which listens anonymously on the workload
   network. A wrong firing can open a gate.
@@ -381,10 +387,10 @@ Every fire takes these steps in this order:
 | Step | What happens |
 |---|---|
 | Minimum interval | A camera trigger with a minimum interval ends here while the interval runs. |
-| Device access | The fire ends here if the owner of the workflow may not view the firing device. |
+| Device access | The fire ends here if the owner of the automation may not view the firing device. |
 | Payload | Keys that break the limits above are dropped. |
-| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. A disabled, deleted or edited trigger wakes nothing. A wake that fails is logged and does not stop the start. |
-| Match gate | The run is skipped when the automation or the trigger has been disabled, deleted or edited since the fire, or when a named device was removed and the automation is stopped (see [Removed device stop](#removed-device-stop)); a failed check for removed devices lets the run start. An `All` automation checks its other triggers now. |
+| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. Once the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, a fire from before the change wakes nothing. A wake that fails is logged and does not stop the start. |
+| Match gate | The run is skipped when the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, since the fire. An automation stopped for a removed device counts as disabled (see [Removed device stop](#removed-device-stop)). An `All` automation checks its other triggers now. |
 | Start | The run starts with the fire, the automation's inputs and its debug flag. The concurrency mode decides what happens if a run is already going (see [Concurrency](#concurrency)). The step ends when the start is accepted, queued or refused, and never waits for the end of the run. |
 
 | Rule | Detail |
@@ -409,7 +415,7 @@ outside crossing later finds inside satisfied and runs. One physical situation s
 
 Only `StateChange` (a device canonical capability or a helper value) can answer "satisfied now?". `DeviceEvent`,
 `Webhook`, `Cron`, `Sun`, `Camera*` and `Geofence*` cannot, because an event has no
-value outside its own instant. A sibling bound to a device the workflow's owner may not view counts as not satisfied,
+value outside its own instant. A sibling bound to a device the automation's owner may not view counts as not satisfied,
 and its state is not read, so the run cannot leak the device state one bit per fire. A failed lookup counts those
 siblings as not satisfied.
 
@@ -419,9 +425,9 @@ siblings as not satisfied.
 | An `X → Y` state change counts as an event | It can be the one edge but never answers as a sibling. |
 | A leaf that cannot be evaluated holds the run back | Device deleted, value never reported, an evaluator that threw. The skip is logged, no audit row is written. |
 | A disabled trigger is not a leaf | It is neither counted at admission nor consulted at fire time. Wakes still go out on a held-back fire. |
-| The firing trigger is checked at fire time | Its type and configuration must equal those the event was matched with, or the run is refused. The run then uses the workflow, inputs and debug mode the automation holds at that moment. |
-| Siblings are read at fire time | A sibling edit takes effect at once. |
-| An automation that cannot be read does not run | The gate and the run both need PostgreSQL. Every uncertainty about a sibling holds the run back too. |
+| The firing trigger is checked at fire time | Its type and configuration must equal those the event was matched with, or the run is refused. The run then uses the workflow, inputs and debug mode the automation holds at that moment on the replica that starts it. |
+| Siblings are read at fire time | A sibling edit takes effect at once on the replica that saved it, and on another once it has loaded the edit. |
+| An automation that cannot be read does not run | The run needs PostgreSQL, and so does the gate when the copy in memory does not agree with the fire. Every uncertainty about a sibling holds the run back too. |
 
 Time-of-day and sun windows are not available as `All` leaves: a window that opens needs a scheduled wake at its
 boundary, or "inside below 20 and after sunset" would go silent when sunset arrives after the temperature crossed.
@@ -868,7 +874,9 @@ Prefer `WaitForTrigger` when a purpose-built trigger exists. It is event-driven 
 trigger fire or its timeout ends one. A fire reads the parked runs at that moment, so a run parked a moment ago, or by a
 peer replica, is still woken. A `TriggerIds` entry that parses as a GUID is stored in
 lower-case hyphenated form, so a hand-typed upper-case or braced id still works. Every id must be a trigger on one of
-the workflow owner's own automations. Any other id, another user's trigger included, fails the node.
+the workflow owner's own automations. Any other id, another user's trigger included, fails the node. The check uses the
+configuration the replica has loaded, and reads PostgreSQL for an id it does not confirm. A trigger deleted moments ago
+on another replica can therefore still be accepted, and the wait then ends at its timeout.
 
 **`TriggerData` after a resume is JSON text, not a Json value.** A downstream block wired to `TriggerData` receives the
 envelope's JSON as a `String`. Hand it to a `String` input, or read a field with `ParseJson`. (`${trigger.<field>}`
@@ -945,7 +953,8 @@ The budget is **5 requests per 10 seconds per webhook id on each replica**, so a
 than about once every two seconds to one replica gets 429. The limiter runs before the id is looked up, so unknown ids
 are counted too.
 
-Any replica takes the call. It stores the call, decides the start and then answers:
+Any replica takes the call. It finds the webhook in the configuration it has loaded, and reads PostgreSQL before it
+refuses an unknown id or a wrong secret. It then stores the call, decides the start and answers:
 
 | Status | Meaning |
 |---|---|
@@ -959,7 +968,7 @@ than the start takes, and that calls again, can start two runs; raise its timeou
 
 | Config field | Type | Required | Notes |
 |---|---|---|---|
-| `webhookId` | Text | yes | Becomes the path segment. An id that a trigger of another user holds is refused when the trigger is saved, and so is an id with leading or trailing whitespace. |
+| `webhookId` | Text | yes | Becomes the path segment. An id that a trigger of another user holds is refused when the trigger is saved, and so are an id with leading or trailing whitespace and an id that is not a JSON string. When two triggers of one user carry an id, the one with the lower trigger id answers. |
 | `secret` | Password | no | Compared in constant time against the `X-Webhook-Secret` header. |
 
 **A webhook is a fire signal, not a data channel.** The body is **not** mapped into workflow input ports, and the
@@ -1196,15 +1205,18 @@ removed."; a device whose name is no longer known is given by its id). A device-
 becomes this reason. An automation the operator switched off, or one off for its workflow's inputs, keeps its state.
 Each stop raises one `automation.disabled` alert.
 
-The stop runs from three places:
+The stop runs from two places:
 
 - **Removal.** After a device is deleted (device removal, plugin uninstall, instance removal, a plugin reporting a
   device gone, a merge or the retired-device purge), the host sweeps every running automation that names it.
 - **Maintenance.** The `device-follow-ups` maintenance step, once a minute, sweeps every running automation, which also covers
   references that exist at startup.
-- **Run.** Before admitting a run, the match gate checks whether the automation is stopped for a removed device and
-  skips the run if so. A clean answer is reused for up to a minute, until this replica sees another removal. A failed
-  check lets the run start.
+
+A fire does not check for removed devices. The automation is normally stopped within a minute of the removal, and a
+replica refuses its fires once it has loaded the stop
+([configuration writes](../architecture/cluster.md#configuration-writes)). Until then a trigger that fires may still
+start a run. The blocks before the one that uses the removed device take effect, and the run fails at that block if it
+reaches it.
 
 A sub-workflow's blocks and wired or expression targets are not checked ahead of time, so a run that reaches a removed
 device there still fails and is logged as one warning line.
@@ -1215,6 +1227,6 @@ target's id. Published versions are not rewritten, so an automation whose publis
 stopped after the merge commits until its rewritten draft is published.
 
 Enabling a stopped automation by hand clears the reason. If a removed device still stops it, the next maintenance pass
-or fire stops it again, and `Repairable` stays false meanwhile. Resuming is refused while a device-model block holds
+stops it again, and `Repairable` stays false meanwhile. Resuming is refused while a device-model block holds
 the automation. Demo automations the reseed rebuilt resume once no missing device is left, with an
 `automation.resumed` audit row.

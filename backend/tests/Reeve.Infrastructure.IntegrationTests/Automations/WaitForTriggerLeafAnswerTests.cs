@@ -2,7 +2,9 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Automations.Blocks;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
@@ -16,7 +18,22 @@ public sealed class WaitForTriggerLeafAnswerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 17, 10, 30, 0, TimeSpan.Zero);
 
-    private sealed record Seeded(WorkflowBlockContext Context, Guid OwnTriggerId, Guid SecondOwnTriggerId, Guid ForeignTriggerId);
+    private sealed record Seeded(
+        WorkflowBlockContext Context, Guid OwnTriggerId, Guid SecondOwnTriggerId, Guid ForeignTriggerId,
+        ReeveDbContext Db, AutomationView View, CommandCounter Queries);
+
+    private sealed class AutomationView : IConfigView<AutomationState>
+    {
+        public AutomationState? State { get; set; }
+
+        public AutomationState? TryGet() => State;
+    }
+
+    private static async Task ProjectAsync(Seeded seeded)
+    {
+        var (automations, triggers) = await AutomationStateLoader.LoadAsync(seeded.Db, CancellationToken.None);
+        seeded.View.State = AutomationState.Build(automations, triggers);
+    }
 
     private static async Task<Seeded> SeedAsync(string dbName)
     {
@@ -28,8 +45,11 @@ public sealed class WaitForTriggerLeafAnswerTests
         var own = await SeedTriggerAsync(db, owner);
         var secondOwn = await SeedTriggerAsync(db, owner);
         var foreign = await SeedTriggerAsync(db, other);
+        var queries = new CommandCounter();
+        var view = new AutomationView();
         var services = new ServiceCollection()
-            .AddScoped(_ => TestDbContextFactory.Create(dbName, ensureFresh: false, ensureCreated: false))
+            .AddSingleton<IConfigView<AutomationState>>(view)
+            .AddScoped(_ => TestDbContextFactory.Create(dbName, ensureFresh: false, ensureCreated: false, [queries]))
             .BuildServiceProvider();
         var context = new WorkflowBlockContext
         {
@@ -38,7 +58,7 @@ public sealed class WaitForTriggerLeafAnswerTests
             Logger = NullLogger.Instance,
             Services = services,
         };
-        return new Seeded(context, own, secondOwn, foreign);
+        return new Seeded(context, own, secondOwn, foreign, db, view, queries);
     }
 
     private static async Task<Guid> SeedTriggerAsync(ReeveDbContext db, Guid ownerId)
@@ -130,6 +150,42 @@ public sealed class WaitForTriggerLeafAnswerTests
 
         (await act.Should().ThrowAsync<ArgumentException>())
             .WithMessage($"Trigger '{seeded.ForeignTriggerId}' is not a trigger of this workflow owner's automations.");
+    }
+
+    [Fact]
+    public async Task Triggers_the_projection_confirms_are_waited_on_without_a_query()
+    {
+        var seeded = await SeedAsync(nameof(Triggers_the_projection_confirms_are_waited_on_without_a_query));
+        await ProjectAsync(seeded);
+
+        var wait = await AnswerAsync(seeded, $"{seeded.OwnTriggerId},{seeded.SecondOwnTriggerId}", new FakeTimeProvider(Now));
+
+        wait.Keys.Should().HaveCount(2);
+        seeded.Queries.Total.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_trigger_the_projection_does_not_know_yet_is_accepted_from_its_row()
+    {
+        var seeded = await SeedAsync(nameof(A_trigger_the_projection_does_not_know_yet_is_accepted_from_its_row));
+        seeded.View.State = AutomationState.Build([], []);
+
+        var wait = await AnswerAsync(seeded, seeded.OwnTriggerId.ToString(), new FakeTimeProvider(Now));
+
+        wait.Keys.Should().Equal(seeded.OwnTriggerId.ToString("D"));
+        seeded.Queries.Total.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_trigger_the_projection_holds_for_another_owner_is_refused()
+    {
+        var seeded = await SeedAsync(nameof(A_trigger_the_projection_holds_for_another_owner_is_refused));
+        await ProjectAsync(seeded);
+
+        var act = () => new WaitForTriggerBlock(new FakeTimeProvider(Now)).ExecuteOrWaitAsync(
+            Inputs(seeded.ForeignTriggerId.ToString()), seeded.Context, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
     }
 
     [Fact]
