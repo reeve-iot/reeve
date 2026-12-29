@@ -70,7 +70,7 @@ public sealed class TriggerDataSecretSinksTests
         public Task<IReadOnlyList<Guid>> FireAsync(
             Guid triggerId,
             Func<IReadOnlyDictionary<string, object?>?> payload,
-            Func<CancellationToken, Task<bool>> shouldWake,
+            Func<bool> shouldWake,
             CancellationToken cancellationToken)
         {
             Delivered.Add(JsonSerializer.Serialize(payload()));

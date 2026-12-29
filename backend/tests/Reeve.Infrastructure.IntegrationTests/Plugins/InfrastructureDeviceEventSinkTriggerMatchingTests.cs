@@ -88,7 +88,7 @@ public sealed class InfrastructureDeviceEventSinkTriggerMatchingTests
     private TriggerFeedSubscriber SubscriberFor(
         Guid deviceId, InfrastructureDeviceStateFeed states, InfrastructureDeviceEventFeed events, TestClock clock)
     {
-        var automation = new AutomationRow(Guid.NewGuid(), true, Guid.NewGuid(), null, false, Guid.NewGuid());
+        var automation = new AutomationRow(Guid.NewGuid(), true, Guid.NewGuid(), null, false, Guid.NewGuid(), AutomationTriggerMatchMode.Any);
         var trigger = new TriggerRow(
             Guid.NewGuid(), automation.Id, BuiltInTriggerTypes.StateChange,
             $$"""{"deviceId":"{{deviceId}}","canonicalCapabilityKey":"switch.channels[0].isOn","toValue":"true"}""", true);

@@ -261,7 +261,7 @@ device were silent for that owner, and stays parked until its timeout or a repor
 The read, the fire, the sibling check and the wake use one resolution, `IAuthorizationService.GetEffectiveDeviceAccessAsync(...).CanView`
 and its batched form `FilterViewersAsync`, which share one code path: the hidden and view-only overrides, the role
 permissions, another member's presence device and the owner's time windows at the home's local time of the check.
-The automation lookups run without the caller's ambient identity, so a fire raised inside a personal-access-token
+These lookups run without the caller's ambient identity, so a fire raised inside a personal-access-token
 request is answered from the owner's roles, not from that token's scopes.
 The raw-property write (`POST /api/devices/{id}/raw-properties` and `SetRawDeviceProperty`) takes only the
 target's controllable capabilities and the unmapped properties its source declares writable, never an arbitrary

@@ -16,6 +16,7 @@ public sealed class TriggerMarksTests : IAsyncLifetime
     private static readonly DateTimeOffset Moment = TriggerMarkSeed.Moment;
 
     private readonly FakeTimeProvider time = new(Moment);
+    private readonly CommandCounter commands = new();
     private ReeveDbContext db = null!;
     private ServiceProvider provider = null!;
     private ITriggerMarks marks = null!;
@@ -27,7 +28,8 @@ public sealed class TriggerMarksTests : IAsyncLifetime
         var connectionString = db.Database.GetConnectionString()!;
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(time);
-        services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString).UseTimescaleDb());
+        services.AddDbContext<ReeveDbContext>(options =>
+            options.UseNpgsql(connectionString).UseTimescaleDb().AddInterceptors(commands));
         services.AddTriggerMarks();
         provider = services.BuildServiceProvider();
         marks = provider.GetRequiredService<ITriggerMarks>();
@@ -102,6 +104,44 @@ public sealed class TriggerMarksTests : IAsyncLifetime
         (await db.TriggerMarks.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
         (await AdvanceAsync(Moment.AddMinutes(1))).Should().BeFalse();
         (await TakeAsync("person:porch")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_replica_that_took_an_interval_refuses_the_next_take_without_a_statement()
+    {
+        await TakeAsync("person:porch");
+        var sent = commands.Total;
+
+        (await TakeAsync("person:porch")).Should().BeFalse();
+
+        commands.Total.Should().Be(sent);
+    }
+
+    [Fact]
+    public async Task Another_replica_is_refused_by_the_database_once_and_then_from_memory()
+    {
+        await TakeAsync("person:porch");
+        var other = new TriggerMarks(provider.GetRequiredService<IServiceScopeFactory>(), time);
+        var sent = commands.Total;
+
+        (await other.TryTakeIntervalAsync(triggerId, "person:porch", Interval, TestContext.Current.CancellationToken)).Should().BeFalse();
+        commands.Total.Should().Be(sent + 1);
+        (await other.TryTakeIntervalAsync(triggerId, "person:porch", Interval, TestContext.Current.CancellationToken)).Should().BeFalse();
+        commands.Total.Should().Be(sent + 1);
+
+        time.Advance(Interval);
+        (await other.TryTakeIntervalAsync(triggerId, "person:porch", Interval, TestContext.Current.CancellationToken)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_shorter_interval_applies_at_once()
+    {
+        await TakeAsync("person:porch");
+        time.Advance(TimeSpan.FromMinutes(2));
+
+        (await TakeAsync("person:porch")).Should().BeFalse();
+        (await marks.TryTakeIntervalAsync(
+            triggerId, "person:porch", TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken)).Should().BeTrue();
     }
 
     private Task<bool> AdvanceAsync(DateTimeOffset handledUpTo) =>

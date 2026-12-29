@@ -644,9 +644,8 @@ public sealed class AutomationService(
         if (!string.Equals(triggerTypeId, WebhookTriggerTypeId, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var webhookId = ExtractWebhookIdFromConfig(configurationJson);
-        if (string.IsNullOrWhiteSpace(webhookId))
-            return;
+        var webhookId = ExtractWebhookIdFromConfig(configurationJson)
+            ?? throw new ArgumentException("A webhook identifier must be text in quotation marks.", nameof(configurationJson));
 
         if (webhookId != webhookId.Trim())
             throw new ArgumentException("A webhook identifier cannot start or end with whitespace.", nameof(configurationJson));

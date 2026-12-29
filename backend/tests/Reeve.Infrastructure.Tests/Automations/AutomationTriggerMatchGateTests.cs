@@ -116,14 +116,13 @@ public sealed class AutomationTriggerMatchGateTests
         world.AddTrigger("StateChange", configurationJson: $$"""{"deviceId":"{{deviceId}}","toValue":"true"}""");
         world.Save();
         world.Condition.Answer = true;
-        var workflowId = world.RunNow().WorkflowId;
-        world.Owners.Hide(workflowId, deviceId);
+        world.Owners.Hide(world.OwnerId, deviceId);
 
         (await world.AdmitAsync(world.Fire(firing)))
             .Should().BeNull("the run would tell the workflow the hidden device's state");
         world.Condition.Calls.Should().Be(0, "the hidden device's state is not read");
 
-        world.Owners.Show(workflowId, deviceId);
+        world.Owners.Show(world.OwnerId, deviceId);
 
         (await world.AdmitAsync(world.Fire(firing)))
             .Should().NotBeNull("a sibling on a device the owner may view holds as before");
@@ -239,17 +238,6 @@ public sealed class AutomationTriggerMatchGateTests
         run.Should().NotBe(before);
     }
 
-    [Fact]
-    public async Task When_the_row_cannot_be_read_the_wake_is_let_out()
-    {
-        var scopes = Substitute.For<IServiceScopeFactory>();
-        scopes.CreateScope().Returns(_ => throw new InvalidOperationException("the database is away"));
-
-        (await Reeve.Tests.Shared.TestMatchGate.Over(scopes)
-                .AllowsWakeAsync(Guid.NewGuid(), new ArmedTriggerIdentity("StateChange", "{}"), CancellationToken.None))
-            .Should().BeTrue();
-    }
-
     [Theory]
     [InlineData("configuration", false)]
     [InlineData("type", false)]
@@ -262,11 +250,11 @@ public sealed class AutomationTriggerMatchGateTests
         await using var world = World.Create(AutomationTriggerMatchMode.Any);
         var firing = world.AddTrigger("StateChange");
         world.Save();
-        var armed = world.Armed(firing);
+        var fire = world.Fire(firing);
 
         world.Edit(firing, edit);
 
-        (await world.Gate.AllowsWakeAsync(firing, armed, CancellationToken.None)).Should().Be(wakes);
+        (await world.WakesAsync(fire)).Should().Be(wakes);
     }
 
     [Fact]
@@ -277,12 +265,12 @@ public sealed class AutomationTriggerMatchGateTests
         var off = world.AddTrigger("StateChange", enabled: false);
         world.Save();
 
-        (await world.Gate.AllowsWakeAsync(firing, world.Armed(firing), CancellationToken.None)).Should().BeTrue();
-        (await world.Gate.AllowsWakeAsync(off, world.Armed(off), CancellationToken.None)).Should().BeFalse();
-        (await world.Gate.AllowsWakeAsync(Guid.NewGuid(), world.Armed(firing), CancellationToken.None)).Should().BeFalse();
+        (await world.WakesAsync(world.Fire(firing))).Should().BeTrue();
+        (await world.WakesAsync(world.Fire(off))).Should().BeFalse();
+        (await world.WakesAsync(world.Fire(firing) with { TriggerId = Guid.NewGuid() })).Should().BeFalse();
 
         world.DisableAutomation();
-        (await world.Gate.AllowsWakeAsync(firing, world.Armed(firing), CancellationToken.None)).Should().BeFalse();
+        (await world.WakesAsync(world.Fire(firing))).Should().BeFalse();
     }
 
     [Fact]
@@ -331,6 +319,7 @@ public sealed class AutomationTriggerMatchGateTests
         private readonly ReeveDbContext _db;
 
         public Guid AutomationId { get; }
+        public Guid OwnerId => _db.Automations.AsNoTracking().Single(a => a.Id == AutomationId).CreatedByUserId;
         public StubCondition Condition { get; } = new();
         public StubRemovedDevices RemovedDevices { get; } = new();
         public Reeve.Tests.Shared.HidingOwnerDeviceView Owners { get; } = new();
@@ -352,6 +341,7 @@ public sealed class AutomationTriggerMatchGateTests
 
             Gate = new AutomationTriggerMatchGate(
                 scopeFactory,
+                Reeve.Tests.Shared.TestMatchGate.NothingProjected,
                 new TriggerStateConditionRegistry([Condition]),
                 RemovedDevices, Owners, NullLogger<AutomationTriggerMatchGate>.Instance);
         }
@@ -392,6 +382,9 @@ public sealed class AutomationTriggerMatchGateTests
 
         public async Task<AutomationRunParameters?> AdmitAsync(AutomationFire fire) =>
             await Gate.AdmitRunAsync(fire, await Gate.LoadAsync(fire.AutomationId, CancellationToken.None), CancellationToken.None);
+
+        public async Task<bool> WakesAsync(AutomationFire fire) =>
+            Gate.AllowsWake(fire, await Gate.SubjectForAsync(fire, CancellationToken.None));
 
         public AutomationRunParameters RunNow() =>
             _db.Automations.AsNoTracking().Where(a => a.Id == AutomationId)

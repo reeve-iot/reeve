@@ -1287,6 +1287,23 @@ public sealed class AutomationServiceTests
     }
 
     [Theory]
+    [InlineData("4711")]
+    [InlineData("true")]
+    [InlineData("""["door"]""")]
+    public async Task AddTriggerAsync_refuses_a_webhook_id_that_is_not_text(string webhookId)
+    {
+        var (service, db) = CreateService(nameof(AddTriggerAsync_refuses_a_webhook_id_that_is_not_text) + webhookId.GetHashCode());
+        var userId = Guid.NewGuid();
+        var (_, automation) = await SeedAutomationAsync(db, userId);
+
+        var add = async () => await service.AddTriggerAsync(userId, automation.Id,
+            new CreateAutomationTriggerRequest("Webhook", $$"""{"webhookId":{{webhookId}}}"""));
+
+        await add.Should().ThrowAsync<ArgumentException>().WithMessage("*must be text*");
+        db.AutomationTriggers.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("@@@@")]
     [InlineData("99 99 99 99 99")]
     [InlineData("not a cron")]

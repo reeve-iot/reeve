@@ -29,6 +29,9 @@ Changed:
   database password and the signing key already were. The secret files of declared workload settings are still read again.
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
+- **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
+  or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
+  you replace stays valid there for as long.
 
 Fixed:
 
@@ -38,6 +41,8 @@ Fixed:
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened
   instead of stopping the device from appearing or updating, and a source can still be detached from such a device.
+- **A webhook id sent to the API as a number or another value that is not text is refused.** It was saved without the
+  check that no other user holds the id.
 
 Upgrading from 1.7.4:
 

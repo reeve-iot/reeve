@@ -21,7 +21,7 @@ public sealed class WorkflowOwnerDeviceViewTests
     private static readonly DateTimeOffset Now = new(2026, 9, 10, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task A_device_hidden_from_a_workflows_owner_is_refused_to_its_fires_and_its_parked_runs_and_left_to_the_others()
+    public async Task A_device_hidden_from_an_owner_is_refused_to_its_fires_and_its_parked_runs_and_left_to_the_others()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var deviceId = Guid.NewGuid();
@@ -30,14 +30,14 @@ public sealed class WorkflowOwnerDeviceViewTests
         var hiddenWorkflow = await SeedOwnedWorkflowAsync(db, Hidden(deviceId));
         var view = new WorkflowOwnerDeviceView(Scopes(db), NullLogger<WorkflowOwnerDeviceView>.Instance);
 
-        (await view.OwnerMayViewAsync(viewerWorkflow, deviceId)).Should().Be(OwnerDeviceAnswer.MayView, "the owner's role lets it view the device");
-        (await view.OwnerMayViewAsync(hiddenWorkflow, deviceId)).Should().Be(OwnerDeviceAnswer.MayNotView, "the device is hidden from this owner");
+        (await view.OwnerMayViewAsync(OwnerOf(db, viewerWorkflow), deviceId)).Should().Be(OwnerDeviceAnswer.MayView, "the owner's role lets it view the device");
+        (await view.OwnerMayViewAsync(OwnerOf(db, hiddenWorkflow), deviceId)).Should().Be(OwnerDeviceAnswer.MayNotView, "the device is hidden from this owner");
         (await view.OwnersWhoMayViewAsync([OwnerOf(db, viewerWorkflow), OwnerOf(db, hiddenWorkflow)], deviceId, CancellationToken.None))
             .Should().BeEquivalentTo([OwnerOf(db, viewerWorkflow)]);
     }
 
     [Fact]
-    public async Task One_batch_of_owners_answers_each_owner_by_its_own_override_and_time_window()
+    public async Task Each_owner_is_answered_by_its_own_override_and_time_window()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var deviceId = Guid.NewGuid();
@@ -51,13 +51,15 @@ public sealed class WorkflowOwnerDeviceViewTests
         var rolelessWorkflow = await SeedOwnedWorkflowAsync(db, (_, _) => { }, withRole: false);
         var view = new WorkflowOwnerDeviceView(Scopes(db), NullLogger<WorkflowOwnerDeviceView>.Instance);
 
-        var answers = await Task.WhenAll(
-            view.OwnerMayViewAsync(viewerWorkflow, deviceId),
-            view.OwnerMayViewAsync(hiddenWorkflow, deviceId),
-            view.OwnerMayViewAsync(insideWorkflow, deviceId),
-            view.OwnerMayViewAsync(outsideWorkflow, deviceId),
-            view.OwnerMayViewAsync(hiddenWorkflow, otherDeviceId),
-            view.OwnerMayViewAsync(rolelessWorkflow, deviceId));
+        OwnerDeviceAnswer[] answers =
+        [
+            await view.OwnerMayViewAsync(OwnerOf(db, viewerWorkflow), deviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, hiddenWorkflow), deviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, insideWorkflow), deviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, outsideWorkflow), deviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, hiddenWorkflow), otherDeviceId),
+            await view.OwnerMayViewAsync(OwnerOf(db, rolelessWorkflow), deviceId),
+        ];
 
         answers.Should().Equal(
             [
@@ -70,7 +72,7 @@ public sealed class WorkflowOwnerDeviceViewTests
                 deviceId,
                 CancellationToken.None))
             .Should().BeEquivalentTo([OwnerOf(db, viewerWorkflow), OwnerOf(db, insideWorkflow)]);
-        (await view.DevicesOwnerMayViewAsync(hiddenWorkflow, [deviceId, otherDeviceId], CancellationToken.None))
+        (await view.DevicesOwnerMayViewAsync(OwnerOf(db, hiddenWorkflow), [deviceId, otherDeviceId], CancellationToken.None))
             .Should().BeEquivalentTo([otherDeviceId]);
     }
 
@@ -90,8 +92,8 @@ public sealed class WorkflowOwnerDeviceViewTests
                 .GetEffectiveDeviceAccessAsync(ownerId, deviceId)).CanView
             .Should().BeFalse("a token without permissions, read from the ambient caller, would refuse the device");
 
-        var answer = await view.OwnerMayViewAsync(workflowId, deviceId);
-        var devices = await view.DevicesOwnerMayViewAsync(workflowId, [deviceId], CancellationToken.None);
+        var answer = await view.OwnerMayViewAsync(ownerId, deviceId);
+        var devices = await view.DevicesOwnerMayViewAsync(ownerId, [deviceId], CancellationToken.None);
         var owners = await view.OwnersWhoMayViewAsync([ownerId], deviceId, CancellationToken.None);
 
         answer.Should().Be(OwnerDeviceAnswer.MayView, "a fire is answered from the owner's roles, not from the caller's token");

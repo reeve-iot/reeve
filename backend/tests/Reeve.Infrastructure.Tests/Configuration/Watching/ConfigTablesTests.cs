@@ -28,6 +28,7 @@ public sealed class ConfigTablesTests
         { "UPDATE auth.users_archive SET \"Status\" = 1", [] },
         { "SELECT l.\"FriendlyName\" FROM core.logical_devices AS l FOR UPDATE", [] },
         { "UPDATE core.logical_devices SET \"UpdatedAtUtc\" = now() WHERE \"Id\" = @a; UPDATE automation.automations SET \"IsEnabled\" = TRUE WHERE \"Id\" = @b", [ConfigGroup.Automations] },
+        { "UPDATE automation.automations AS a SET \"TriggerMatchMode\" = @mode WHERE a.\"Id\" = @id", [ConfigGroup.Automations] },
         { "update CORE.Logical_Devices set friendlyname = @p where id = @id", [ConfigGroup.Devices] },
         { "UPDATE \"core\".\"logical_devices\" SET \"FriendlyName\" = @p WHERE \"Id\" = @id", [ConfigGroup.Devices] },
         { "UPDATE ONLY core.logical_devices AS l SET \"DeviceType\" = @p", [ConfigGroup.Devices] },

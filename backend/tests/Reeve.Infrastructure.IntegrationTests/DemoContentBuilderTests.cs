@@ -413,6 +413,27 @@ public sealed partial class DemoContentBuilderTests
     }
 
     [Fact]
+    public async Task BuildAsync_gives_an_automation_over_another_users_workflow_to_that_workflows_owner()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(BuildAsync_gives_an_automation_over_another_users_workflow_to_that_workflows_owner), ensureCreated: false);
+        await TestDbContextFactory.MigrateEveryChainAsync(dbContext);
+        var (target, inventory, rooms) = await SeedInventoryAsync(dbContext);
+        var other = new User(Guid.NewGuid(), "other", "Other", "other@test.local", UserStatus.Active, false);
+        dbContext.Users.Add(other);
+        await dbContext.SaveChangesAsync();
+        var existing = SeededWorkflow.New(Guid.NewGuid(), "Doorbell", null, "{}", null, null, true, other.Id, Now);
+        await dbContext.SeedWorkflowAsync(existing);
+
+        await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
+
+        var automations = await dbContext.Automations.AsNoTracking().ToListAsync();
+        automations.Where(automation => automation.WorkflowId == existing.Id)
+            .Should().NotBeEmpty().And.OnlyContain(automation => automation.CreatedByUserId == other.Id);
+        automations.Where(automation => automation.WorkflowId != existing.Id)
+            .Should().NotBeEmpty().And.OnlyContain(automation => automation.CreatedByUserId == target.OwnerUserId);
+    }
+
+    [Fact]
     public async Task BuildAsync_is_idempotent()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(BuildAsync_is_idempotent), ensureCreated: false);
