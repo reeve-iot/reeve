@@ -16,6 +16,10 @@ Added:
 
 Changed:
 
+- **An idle home sends far fewer database queries.** The periodic checks of alerts, workloads, plugin pools and adapter
+  sessions now work from what a replica holds in memory. A change made directly in the database, past Reeve, is seen with
+  the next change made through Reeve or after a restart. The media plane is looked up again when something changes
+  instead of every 10 seconds, and alerts past their retention are removed once an hour instead of once a minute.
 - **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on
   it are held in memory, and states are stored together within 250 ms. In a measurement with 100 devices and one
   processor a replica took about 7100 changed values per second instead of 530, and at 200 per second the median time

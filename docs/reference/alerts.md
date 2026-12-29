@@ -75,7 +75,7 @@ Alerts live in `core.alerts`, one row per fingerprint. Snoozes and silences live
 - An unwritable raise (text over the column size, metadata that is not JSON, a non-UTC time, a severity the kind does not allow) throws to the producer.
 - An explicit operation on a fingerprint first writes that fingerprint's buffered raises, so it is not overtaken by them. A transient failure of that write fails the operation. A permanent one (Postgres data and integrity errors) is logged and the buffered raise is dropped.
 - A raise for a plugin instance that no longer exists is dropped.
-- Once a minute the [health pass](#the-health-pass) deletes expired snoozes and purges alerts that are not active and were last seen longer ago than `Alerts:Retention` (default 30 days).
+- The [health pass](#the-health-pass) deletes expired snoozes within a minute of their end, and once an hour purges alerts that are not active and were last seen longer ago than `Alerts:Retention` (default 30 days).
 
 ## Delivery
 
@@ -384,10 +384,15 @@ the checks after it still run.
 | [Replica status reports](#replica-status-reports) | 30 s |
 | [Cluster and workload conditions](#cluster-and-workload-conditions) | 30 s |
 | Failed workloads | 30 s |
-| Expired snoozes and old alerts | 1 min |
+| Expired snoozes | 1 min |
+| Old alerts | 1 h |
 | Gateway diagnostics of old sessions | 1 h |
 
 A snooze therefore ends up to a minute after its time.
+
+The checks take open alerts, workload rows, retained volumes and pools from
+[the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do leaves the
+tables alone. The exceptions are the hourly purge and the read of the pools' cluster membership.
 
 ## Cluster and workload conditions
 
