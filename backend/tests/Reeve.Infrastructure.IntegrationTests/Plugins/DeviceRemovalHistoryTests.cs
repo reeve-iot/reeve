@@ -221,22 +221,45 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task History_is_deleted_in_bounded_batches_until_none_is_left()
+    public async Task History_is_deleted_with_one_statement_per_table()
     {
         var statements = new DeleteCounter();
-        await using var db = TestDbContextFactory.Create(nameof(History_is_deleted_in_bounded_batches_until_none_is_left), interceptors: [statements]);
+        await using var db = TestDbContextFactory.Create(nameof(History_is_deleted_with_one_statement_per_table), interceptors: [statements]);
         var deviceId = Guid.NewGuid();
         var otherId = Guid.NewGuid();
         await SeedHistoryAsync(db, deviceId);
         await SeedHistoryAsync(db, otherId);
         statements.Reset();
 
-        var deleted = await LogicalDeviceRemoval.DeleteHistoryAsync(db, deviceId, CancellationToken.None, batchSize: 7);
+        var deleted = await LogicalDeviceRemoval.DeleteHistoryAsync(db, deviceId, CancellationToken.None);
 
         deleted.Should().Be(3 * RowsPerKind, "all rows of one device across three tables");
-        statements.Count.Should().Be(3 * (RowsPerKind / 7 + 1), "a batch of 7 per statement, and one short batch ends each table");
+        statements.Count.Should().Be(3, "one statement by device id for each table");
         await AssertHistoryAsync(db, deviceId, expected: 0);
         await AssertHistoryAsync(db, otherId, expected: RowsPerKind);
+    }
+
+    [Fact]
+    public async Task The_sweep_deletes_history_from_compressed_chunks_without_decompressing_them()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(The_sweep_deletes_history_from_compressed_chunks_without_decompressing_them));
+        var orphanId = Guid.NewGuid();
+        var liveId = Guid.NewGuid();
+        LogicalDeviceTestBuilder.AddLogicalDevice(db, liveId, "ext-live", "Live", "Light", null, DeviceAvailability.Online, At);
+        await db.SaveChangesAsync();
+        await SeedHistoryAsync(db, orphanId);
+        await SeedHistoryAsync(db, liveId);
+        await db.Database.OpenConnectionAsync();
+        await db.Database.ExecuteSqlRawAsync("SELECT compress_chunk(chunk) FROM show_chunks('telemetry.device_telemetry') AS chunk;");
+        var chunks = await TelemetryChunksAsync(db);
+        chunks.Total.Should().BeGreaterThan(0);
+        chunks.Compressed.Should().Be(chunks.Total, "the precondition: every telemetry row is in a compressed chunk");
+        await db.Database.ExecuteSqlRawAsync("SET timescaledb.max_tuples_decompressed_per_dml_transaction = 1;");
+
+        await SweepToCompletionAsync(db);
+
+        await AssertHistoryAsync(db, orphanId, expected: 0);
+        await AssertHistoryAsync(db, liveId, expected: RowsPerKind);
     }
 
     [Fact]
@@ -312,15 +335,18 @@ public sealed class DeviceRemovalHistoryTests
     [Fact]
     public async Task The_sweep_finishes_a_cleanup_that_was_cut_short()
     {
-        await using var db = TestDbContextFactory.Create(nameof(The_sweep_finishes_a_cleanup_that_was_cut_short));
+        using var cut = new CancellationTokenSource();
+        await using var db = TestDbContextFactory.Create(nameof(The_sweep_finishes_a_cleanup_that_was_cut_short),
+            interceptors: [new CancelAfterFirstDelete(cut)]);
         var removedId = Guid.NewGuid();
         await SeedHistoryAsync(db, removedId);
-        var partial = await LogicalDeviceRemoval.DeleteHistoryAsync(db, removedId, CancellationToken.None, maxBatchesPerTable: 1, batchSize: 7);
-        partial.Should().Be(3 * 7, "one batch of 7 per three tables");
-        var beforeSweep = (await db.TelemetrySamples.CountAsync(s => s.LogicalDeviceId == removedId))
-            + (await db.DeviceStateEvents.CountAsync(e => e.LogicalDeviceId == removedId))
-            + (await db.DeviceEventLogs.CountAsync(e => e.LogicalDeviceId == removedId));
-        beforeSweep.Should().Be(3 * (RowsPerKind - 7), "one batch per table, so 33 rows remain per table");
+
+        var partial = async () => await LogicalDeviceRemoval.DeleteHistoryAsync(db, removedId, cut.Token);
+
+        await partial.Should().ThrowAsync<OperationCanceledException>();
+        (await db.TelemetrySamples.CountAsync(s => s.LogicalDeviceId == removedId)).Should().Be(0);
+        (await db.DeviceStateEvents.CountAsync(e => e.LogicalDeviceId == removedId)).Should().Be(RowsPerKind);
+        (await db.DeviceEventLogs.CountAsync(e => e.LogicalDeviceId == removedId)).Should().Be(RowsPerKind);
 
         await SweepToCompletionAsync(db);
 
@@ -417,19 +443,22 @@ public sealed class DeviceRemovalHistoryTests
     }
 
     [Fact]
-    public async Task The_sweep_deletes_buckets_a_refresh_rebuilt_from_raw_rows_a_cut_short_pass_left()
+    public async Task The_sweep_deletes_buckets_a_refresh_rebuilt_after_a_cut_short_pass()
     {
-        await using var db = TestDbContextFactory.Create(nameof(The_sweep_deletes_buckets_a_refresh_rebuilt_from_raw_rows_a_cut_short_pass_left));
+        using var cut = new CancellationTokenSource();
+        await using var db = TestDbContextFactory.Create(nameof(The_sweep_deletes_buckets_a_refresh_rebuilt_after_a_cut_short_pass),
+            interceptors: [new CancelAfterFirstDelete(cut)]);
         var orphanId = Guid.NewGuid();
         await SeedHistoryAndAggregateAsync(db, orphanId);
-        await LogicalDeviceRemoval.DeleteHistoryAsync(db, orphanId, CancellationToken.None, maxBatchesPerTable: 1, batchSize: 7);
+        var partial = async () => await LogicalDeviceRemoval.DeleteHistoryAsync(db, orphanId, cut.Token);
+        await partial.Should().ThrowAsync<OperationCanceledException>();
         await LogicalDeviceRemoval.DeleteAggregateRowsAsync(db, orphanId, CancellationToken.None);
         db.TelemetrySamples.Add(new TelemetrySample(Guid.NewGuid(), orphanId, DateTimeOffset.UtcNow.AddDays(-2 * RowsPerKind), "temperature", 1, null, null, "C", null));
         db.TelemetrySamples.Add(new TelemetrySample(Guid.NewGuid(), orphanId, DateTimeOffset.UtcNow.AddHours(-2), "temperature", 1, null, null, "C", null));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         await RefreshAggregateAsync(db);
-        (await AggregateRowsAsync(db, orphanId)).Should().BeGreaterThan(0, "the precondition: the refresh rebuilt buckets from the leftover raw rows");
+        (await AggregateRowsAsync(db, orphanId)).Should().BeGreaterThan(0, "the precondition: the refresh rebuilt buckets from raw rows");
 
         await SweepToCompletionAsync(db);
 
@@ -455,6 +484,15 @@ public sealed class DeviceRemovalHistoryTests
         await db.TelemetrySamples.Where(s => s.LogicalDeviceId == deviceId).ExecuteDeleteAsync();
         await db.DeviceStateEvents.Where(e => e.LogicalDeviceId == deviceId).ExecuteDeleteAsync();
         await db.DeviceEventLogs.Where(e => e.LogicalDeviceId == deviceId).ExecuteDeleteAsync();
+    }
+
+    private static async Task<(long Total, long Compressed)> TelemetryChunksAsync(ReeveDbContext db)
+    {
+        const string chunks = "SELECT count(*) AS \"Value\" FROM timescaledb_information.chunks " +
+            "WHERE hypertable_schema = 'telemetry' AND hypertable_name = 'device_telemetry'";
+        var total = await db.Database.SqlQueryRaw<long>(chunks).SingleAsync();
+        var compressed = await db.Database.SqlQueryRaw<long>(chunks + " AND is_compressed").SingleAsync();
+        return (total, compressed);
     }
 
     private static async Task<long> SweepToCompletionAsync(ReeveDbContext db)
@@ -673,6 +711,20 @@ public sealed class DeviceRemovalHistoryTests
             }
 
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class CancelAfterFirstDelete(CancellationTokenSource source) : DbCommandInterceptor
+    {
+        public override ValueTask<int> NonQueryExecutedAsync(
+            System.Data.Common.DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.TrimStart().StartsWith("DELETE", StringComparison.OrdinalIgnoreCase))
+            {
+                source.Cancel();
+            }
+
+            return base.NonQueryExecutedAsync(command, eventData, result, cancellationToken);
         }
     }
 

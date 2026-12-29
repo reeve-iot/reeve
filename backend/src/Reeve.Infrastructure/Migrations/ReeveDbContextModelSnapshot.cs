@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229151603_HoldHelperValueInGrain";
+    public override string LastMigrationId => "20261229192549_CompressDeviceTelemetry";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4157,6 +4157,11 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("device_telemetry", "telemetry");
 
                 b
+                    .HasAnnotation("TimescaleDB:CompressionOrderBy", "RecordedAtUtc ASC, Id ASC")
+                    .HasAnnotation("TimescaleDB:CompressionPolicy:After", "14 days")
+                    .HasAnnotation("TimescaleDB:CompressionSegmentBy", "LogicalDeviceId, MetricName")
+                    .HasAnnotation("TimescaleDB:EnableCompression", true)
+                    .HasAnnotation("TimescaleDB:HasCompressionPolicy", true)
                     .HasAnnotation("TimescaleDB:HasRetentionPolicy", true)
                     .HasAnnotation("TimescaleDB:IsHypertable", true)
                     .HasAnnotation("TimescaleDB:MigrateData", true)

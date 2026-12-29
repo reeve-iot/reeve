@@ -33,7 +33,7 @@ backend is the same database.
 
 The host's schema is a chain of migrations in `backend/src/Reeve.Infrastructure/Migrations` with one model
 snapshot. The first, `InitialSchema`, creates the tables, the hypertables, the continuous aggregate, and the
-refresh, compression and retention policies. The workflow, workloads and cluster libraries own their tables and histories, and boot
+refresh and retention policies. The workflow, workloads and cluster libraries own their tables and histories, and boot
 migrates them in a fixed order: the cluster runner, the workflow library's migrator, the host's migrations, then
 the workloads migrator. The host's keys and indexes point at library tables, so the library goes first
 ([rule](constraints.md#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock)).
@@ -85,7 +85,7 @@ every test factory and the design-time factory included, registers the Timescale
 
 | Hypertable | Time column | Retention | Compression |
 |---|---|---|---|
-| `telemetry.device_telemetry` | `RecordedAtUtc` | 90 days | none |
+| `telemetry.device_telemetry` | `RecordedAtUtc` | 90 days | after 14 days |
 | `telemetry.device_telemetry_hourly` (continuous aggregate) | hour bucket | 1825 days | none |
 | `telemetry.device_state_events` | `OccurredAtUtc` | 90 days | none |
 | `telemetry.device_event_logs` | `OccurredAtUtc` | 90 days | none |
@@ -117,9 +117,15 @@ every test factory and the design-time factory included, registers the Timescale
   device index is `(logical_device_id, "MetricName", "RecordedAtUtc", "Id")`, matching the keyset order of
   `GetSamplesAsync`; location history pages by `(RecordedAtUtc, Id)` for the same reason. Compare both
   `plan_cache_mode` variants with `tools/sql-plan-compare` when adding such a read.
-- No history hypertable has a compression policy. Adding one to telemetry means re-verifying the
-  idempotent insert below against compressed chunks on the deployed extension version, and `DELETE` on
-  compressed chunks (which the history sweep issues) needs TimescaleDB 2.11 or later.
+- Only `telemetry.device_telemetry` has a compression policy. It segments by `(logical_device_id, "MetricName")`,
+  the series every read filters on, and orders by `(RecordedAtUtc, Id)`, the keyset order of those reads. The
+  [idempotent insert](#telemetry-ingest) works on compressed chunks.
+- A `DELETE` on compressed telemetry filters by segment columns only, so that it removes whole segments without
+  decompressing them. Any other predicate makes the extension decompress the matching rows first, and a large
+  delete then fails on its limit of decompressed tuples per transaction.
+- The compression window (14 days) stays above the hourly aggregate's refresh window (7 days), so that the chunks
+  the refresh policy reads and late readings normally land in are uncompressed.
+- The primary key starts with `RecordedAtUtc`, so `device_telemetry` has no separate index on the time column.
 
 ### First and last from LINQ
 
@@ -364,11 +370,15 @@ long.
   its own, walked through its materialisation hypertable, so a device whose raw rows have aged out still has its
   buckets deleted; buckets are deleted from the materialisation hypertable, not the view, and a later refresh does not
   bring them back because the raw rows are gone.
-- It deletes in batches of a few thousand rows, each its own short statement outside any transaction, holding no
-  device or plugin lock. Limits are per table per pass so one backlog cannot hold up others. It checks cancellation
-  between batches. An orphan whose delete fails does not stop the others, and the run then reports the failure.
-  Batches are raw SQL: EF's `Take().ExecuteDelete()` renders `DELETE … WHERE EXISTS`, which PostgreSQL plans
-  with an extra aggregate, so a batch is chosen through the device index and deleted by key, one device at a time.
+- It works one device at a time, outside any transaction, holding no device or plugin lock. Each of the three raw
+  history tables is cleared by one statement that filters by the device id alone, which on compressed telemetry
+  removes whole segments ([time-series storage](#time-series-storage)).
+- The aggregate's materialisation hypertable is not compressed. Its buckets are deleted in batches of a few thousand
+  rows, up to a limit per pass so one backlog cannot hold up others. Batches are raw SQL: EF's
+  `Take().ExecuteDelete()` renders `DELETE … WHERE EXISTS`, which PostgreSQL plans with an extra aggregate, so a
+  batch is chosen through the device index and deleted by key.
+- The sweep checks cancellation between statements. An orphan whose delete fails does not stop the others, and the
+  run then reports the failure.
 - A removed device's history normally starts to go within ten minutes, not when the call returns. Rows written for a
   device after its removal are orphans too, and a live device's history is never an orphan's.
 
@@ -877,7 +887,7 @@ the new host. Workflows are shared by the per-workflow or bundle export, and aut
 | Audit cleanup spikes CPU rather than dropping chunks | Audit retention is a bulk delete on a regular table, so it bloats. |
 | Replicas collide on start-up with duplicate-key errors | Several are applying schema and seed at once without the boot lock; the lock serialises them and the loser re-runs the idempotent initializer. |
 | Devices and their history are gone after a plugin was removed | The removal was an instance delete: every source of those devices belonged to that instance, so the aggregates were hard-deleted and the sweep removed their history. Devices with a second source only lost that source. Uninstalling the type cascades nothing and is refused while any instance exists. |
-| A removed device's history is still in the database | The maintenance step `device-history-orphans` deletes it, every ten minutes and in bounded amounts. |
+| A removed device's history is still in the database | The maintenance step `device-history-orphans` deletes it, every ten minutes, a limited number of devices per run. |
 | The instance does not start | The process writes the reason as its last log line, `[start] <type>: <message>`, exits with code 75 and is started again by the container runtime. A database that cannot be reached is waited for first (`Database:StartupWaitSeconds`). See [troubleshooting](../operations/troubleshooting.md#the-backend-restarts-again-and-again). |
 | The status line shows Attention while the Alerts badge is zero | A box is in `Attention` on its own facts (for example a version split), which raises no alert. |
 
