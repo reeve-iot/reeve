@@ -262,7 +262,8 @@ It takes a start in this order, and each step runs only after the one before it 
 
 1. `Open` on the workflow grain arms its backstop.
 2. The call depth is checked.
-3. The root's current version and the current version of every workflow it may call are read, once each.
+3. The root's current version and the current version of every workflow it may call are taken from the
+   [workflows group](#groups-with-special-rules), once each.
 4. The host's start admission is asked about the root.
 5. The scripting permission of the owner of each of those versions is asked.
 6. Each version is compiled from the text the store holds, so that a resume compiles the same program.
@@ -894,7 +895,7 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 [hint bus](#the-hint-bus) says what changed, and a replica that missed one reads every group again as soon as it learns of that ([loss and reconcile](#the-hint-bus)).
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
-Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane and workloads. Each group is
+Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads and workflows. Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
@@ -942,6 +943,24 @@ settings store with the same overlay.
 - The binding of the deployment secret to the sole provider is recorded by a boot step on every replica and by every save
   of the OIDC settings.
 - `UpdateOidcAsync` calls `EnsureWritable()` after its permission check.
+
+**Workflows.** The `Workflows` group holds, per workflow, what a start reads of its row (name, owner, current version,
+import warnings, timeout, retry policy, run mode and limits) and whether it is switched off. It holds no definition, so
+saving a draft reloads nothing. A published version never changes: a replica reads it from PostgreSQL the first time it
+is asked for and keeps it, up to 1024 versions, after which it forgets them all. A draft is rewritten in place and is
+read every time. The engine's store (`IWorkflowStore`) answers from the two, for a start, the activation of a run and
+the compiler alike. The library's kernel still reads mode and limits from the row when it decides a run.
+
+The other replicas see a change moments after the one that saved it:
+
+- They can start the previous version, or a workflow that was just switched off, until they have loaded the change.
+- A publish there judges a calling workflow against the signature its callee had before.
+- A new workflow can be started on them at once: before a workflow that a replica does not hold is answered as not
+  found, its row is read from PostgreSQL. Until the change arrives the replica takes it as switched on, and leaves what
+  is decided about its runs out of the run counts and the admission audit.
+- A version that retention deleted stays usable on a replica that keeps it. A run pinned to it that activates on
+  another replica ends as `run_image_program_mismatch`.
+- A deleted workflow cannot be run: the run is refused when it is stored.
 
 **Trusted signing keys.** They belong to no group. Every verification and an instance start's revoked-key rule
 read `integration.trusted_signing_keys` on every call, so a trust or revoke reaches every replica on its next read. When the deployment declares
