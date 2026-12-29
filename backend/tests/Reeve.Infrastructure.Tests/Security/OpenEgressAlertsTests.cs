@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Security;
@@ -30,7 +31,7 @@ public sealed class OpenEgressAlertsTests
         var open = new OpenEgressAlerts();
         var denial = EgressAlertFingerprint.TryCreate(new BlockedEgressSignal(
             "a.example", 443, null, null, "PluginHostNotAllowlisted", "plugin", "acme.x", null, null, null))!;
-        open.Replace([OpenEgressAlerts.AlertKey.From(denial.Parameters)!.Value], OpenEgressAlerts.BeginRefresh());
+        open.Replace([OpenEgressAlerts.AlertKey.From(denial.Parameters)!.Value], Stopwatch.GetTimestamp());
 
         open.CallAllowed(EgressAlertSubject.Of("plugin", "acme.y", null), null, "a.example", 443);
         var instance = Guid.NewGuid();
@@ -51,7 +52,7 @@ public sealed class OpenEgressAlertsTests
         open.MarkOpen(Denial("cleared.example"));
         open.MarkOpen(Denial("active.example"));
 
-        open.Replace([Key("active.example"), Key("new.example")], OpenEgressAlerts.BeginRefresh());
+        open.Replace([Key("active.example"), Key("new.example")], Stopwatch.GetTimestamp());
 
         open.Contains(Denial("cleared.example")).Should().BeFalse();
         open.Contains(Denial("active.example")).Should().BeTrue();
@@ -63,7 +64,7 @@ public sealed class OpenEgressAlertsTests
     public void An_alert_raised_after_a_refresh_began_survives_it_because_the_read_may_have_missed_it()
     {
         var open = new OpenEgressAlerts();
-        var readStartedAt = OpenEgressAlerts.BeginRefresh();
+        var readStartedAt = Stopwatch.GetTimestamp();
         open.MarkOpen(Denial("raised-meanwhile.example"));
 
         open.Replace([], readStartedAt);
@@ -76,7 +77,7 @@ public sealed class OpenEgressAlertsTests
     {
         var open = new OpenEgressAlerts();
         open.MarkOpen(Denial("a.example"));
-        open.Replace([], OpenEgressAlerts.BeginRefresh());
+        open.Replace([], Stopwatch.GetTimestamp());
 
         open.CallAllowed("core:webhook", null, "a.example", 443);
 

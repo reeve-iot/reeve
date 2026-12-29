@@ -101,7 +101,7 @@ public sealed class PoolDegradedAlertPassTests
 
     private async Task ReconcileAsync(ReeveDbContext db, ReplicaStatusAlertReconciler reconciler)
     {
-        await using var workloads = WorkloadsTestContext.For(db);
+        var workloads = WorkloadsTestContext.For(db);
         openAlerts.Publish(AlertsConfigGroup.Build(await AlertsConfigGroup.LoadAsync(db, CancellationToken.None)));
         var stored = await DeploymentsConfigGroup.LoadAsync(db, workloads, CancellationToken.None);
         deployments.Publish(new DeploymentState(stored.Applications, stored.Workloads, stored.Groups, stored.RetainedVolumes, stored.Pools));
