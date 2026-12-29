@@ -60,6 +60,8 @@ public sealed class ConfigurationBindingTests
         Setting<CameraMotionOptions>("CameraMotion:PtzQuietSeconds", "33", o => o.PtzQuietSeconds, 33),
         Setting<Reeve.Infrastructure.Workloads.Gateway.WorkloadGatewayOptions>("Workloads:Gateway:HelloTimeoutSeconds", "11", o => o.HelloTimeout, TimeSpan.FromSeconds(11)),
         Setting<Reeve.Infrastructure.Plugins.Workloads.WorkloadOrphanSweepOptions>("Workloads:OrphanSweep:MaxOrphansPerPass", "9", o => o.MaxOrphansPerPass, 9),
+        Setting<Reeve.Workloads.Core.WorkloadReconcilerOptions>("Workloads:Reconciler:StatusResyncSeconds", "45", o => o.StatusResyncSeconds, 45),
+        Setting<Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions>("Workloads:UpdateWalk:IdleFallbackSeconds", "46", o => o.IdleFallbackSeconds, 46),
         Setting<CameraMediaOptions>("Cameras:Media:MaxViewersPerCamera", "6", o => o.MaxViewers, 6),
         Setting<CameraMediaPlaneOptions>("Cameras:MediaPlane:IngestCapacity", "9", o => o.IngestCapacity, 9),
         Setting<HostingOptions>("Hosting:StartupTimeoutSeconds", "120", o => o.StartupTimeoutSeconds, 120),

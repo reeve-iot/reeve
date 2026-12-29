@@ -9,6 +9,8 @@ using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.Engine;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Infrastructure.Workloads.Managed;
+using Reeve.Workloads.Core;
+using Reeve.Workloads.Core.Update;
 using Reeve.Workloads.DependencyInjection;
 
 namespace Reeve.Infrastructure.DependencyInjection;
@@ -41,6 +43,8 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<WorkloadsEngineSeat>();
         services.AddBackendSiloService<WorkloadsEngineSeat>();
         services.AddHomeSingleton<IWorkloadsEngineGrain>();
+        services.Configure<WorkloadReconcilerOptions>(options => options.StatusResyncSeconds = 300);
+        services.Configure<WorkloadUpdateWalkOptions>(options => options.IdleFallbackSeconds = 600);
         return services
             .AddReeveWorkloads(configuration, ports => ports
                 .Use<Reeve.Workloads.Abstractions.Providers.IWorkloadParameterReferenceResolver,
