@@ -6,17 +6,17 @@
   <ItemGroup>
     <PackageVersion Include="Appium.WebDriver" Version="9.1.0" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
-    <PackageVersion Include="AWSSDK.Core" Version="4.1.100.3" />
-    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.2" />
+    <PackageVersion Include="AWSSDK.Core" Version="4.1.100.4" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.3" />
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB" Version="10.6.1" />
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB.Design" Version="10.6.1" />
     <PackageVersion Include="CommunityToolkit.Maui" Version="18.0.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageVersion Include="Corvus.Text.Json.Validator" Version="5.8.18" />
+    <PackageVersion Include="Corvus.Text.Json.Validator" Version="5.8.19" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="coverlet.msbuild" Version="10.1.1" />
     <PackageVersion Include="Cronos" Version="0.13.0" />
-    <PackageVersion Include="Docker.DotNet.Enhanced" Version="4.6.0" />
+    <PackageVersion Include="Docker.DotNet.Enhanced" Version="4.7.0" />
     <PackageVersion Include="Fido2" Version="4.3.3" />
     <PackageVersion Include="Fido2.AspNet" Version="4.3.3" />
     <PackageVersion Include="Fido2.Models" Version="4.3.3" />
@@ -100,8 +100,8 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
     <PackageVersion Include="Otp.NET" Version="1.4.1" />
     <PackageVersion Include="Plugin.Fingerprint" Version="3.0.0-beta.1" />
-    <PackageVersion Include="Sentry.AspNetCore" Version="7.1.0" />
-    <PackageVersion Include="Sentry.Serilog" Version="7.1.0" />
+    <PackageVersion Include="Sentry.AspNetCore" Version="7.1.1" />
+    <PackageVersion Include="Sentry.Serilog" Version="7.1.1" />
     <PackageVersion Include="Serilog.AspNetCore" Version="11.0.1" />
     <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.1" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
