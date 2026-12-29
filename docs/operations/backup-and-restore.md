@@ -150,23 +150,92 @@ Moving works the way a recovery from total loss does: take a backup, provision t
 the directory or bucket of a filesystem or S3 object-storage provider at the location the provider names. Restore the
 Data Protection key table and keep the application discriminator (see [Encrypted values and the key
 ring](#encrypted-values-and-the-key-ring)), or every stored secret becomes unreadable. Carry retained workload volumes
-over as a snapshot or archive, or adopt them on the new host as in [Workload volumes survived, the database did
-not](#workload-volumes-survived-the-database-did-not). Passkeys keep working only when the new host serves the same
+over as a snapshot or archive, and restore them under the same names before the backend starts: a workload whose volume
+is missing gets a new, empty one, or fails to deploy when the volume was bound by a restore at install. On Kubernetes
+the restored claims must be bound before the backend starts. An unbound claim whose StorageClass differs from the one
+Reeve sets is deleted and created again, empty. Passkeys keep working only when the new host serves the same
 relying-party identifier, the same domain.
 
 ### Workload volumes survived, the database did not
 
-A fresh installation writes a new installation identifier, so it never matches the labels on the retained
-volumes. Use the adopt-from-a-previous-installation path in the deploy wizard: it lists volumes carrying a
-foreign installation identifier, verifies the ownership evidence (labels, image reference, volume binding)
-before any forced write, relabels the claim into the current installation and binds it to the new instance.
-It refuses a volume that is not present, lets only one instance claim a given retained name, and needs
-`workloads.approve`.
+Restoring a backup of the database is the only way to have Reeve reconnect the volumes itself. The restored rows carry
+the workload instance identifiers that the volume names are built from, so each workload finds its own volume again.
 
-Where the orchestrator is unavailable, the manual provider is the fallback: install the plugin, select the
-manual provider, set the externally reachable gateway address, render the artifacts and run them by hand
-with the retained data mounted at the workload's mount path. The named-volume scheme stays the same, so the
-volume can be adopted back by label later.
+Without a backup, a workload deployed from the empty database is a new instance and starts with a new, empty volume.
+Nothing in the UI binds an old volume to it:
+
+- The Restore step of the install wizard offers only volumes recorded in the database when a workload was removed.
+  An empty database has none, and a restore that names any other volume is refused.
+- **Adopt existing workloads**, under Integrations → Workloads (Kubernetes only), sets the current installation
+  identifier on the old objects and leaves them with their old workload instance. No new instance uses them, and the
+  old volumes can no longer be told apart by their installation identifier. Do not adopt here.
+
+Copy the data into the new volume instead. The old volume stays as it is until you delete it.
+
+On Kubernetes:
+
+1. List the objects of the old installation. The name of a claim holds the plugin, the workload and the volume.
+
+   ```bash
+   kubectl get deploy,ds,pvc -n <workloads namespace> -L reeve-iot.dev/installation -L reeve-iot.dev/workload-instance
+   ```
+
+2. Remove each old workload, which may hold the ports, the devices and the volume the new one needs. The command leaves
+   the claims alone. Deleting a claim deletes its data unless its StorageClass retains volumes.
+
+   ```bash
+   kubectl delete deploy,ds,job,svc,secret -n <workloads namespace> -l reeve-iot.dev/workload-instance=<old instance>
+   ```
+
+3. Install the plugin again and wait until its workload has run once, so that its new claim is bound. The list of the
+   first step now shows the new claim with the new installation identifier.
+4. Pause the new workload in Reeve and wait until its pod is gone.
+5. Run a pod that mounts both claims and replaces the content of the new one. Two volumes bound to different nodes
+   cannot be mounted by one pod; move that data through an archive.
+
+   ```yaml
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: copy-workload-volume
+     namespace: <workloads namespace>
+   spec:
+     restartPolicy: Never
+     containers:
+       - name: copy
+         image: busybox:1.37
+         command: ["sh", "-c", "find /to -mindepth 1 -delete && cp -a /from/. /to/ && ls -lnA /to"]
+         volumeMounts:
+           - { name: from, mountPath: /from, readOnly: true }
+           - { name: to, mountPath: /to }
+     volumes:
+       - name: from
+         persistentVolumeClaim: { claimName: <old claim> }
+       - name: to
+         persistentVolumeClaim: { claimName: <new claim> }
+   ```
+
+6. Read the pod's log, delete the pod and resume the workload. Delete the old claim once the workload runs with its data.
+
+On Docker, list the volumes with the installation each belongs to, before you install the plugin again. Every volume
+listed now is an old one:
+
+```bash
+docker volume ls --filter label=dev.reeve-iot.workload-instance --format '{{.Name}} {{.Label "dev.reeve-iot.installation"}}'
+```
+
+Remove the old containers from the Orphans card, which keeps their named volumes. Install the plugin, wait until its
+workload has run once, pause it and list the volumes again: the new one carries another installation identifier. The two
+names differ only in their last characters, and the copy erases the volume mounted at `/to`, so check that it is the new
+one:
+
+```bash
+docker run --rm -v <old volume>:/from:ro -v <new volume>:/to busybox:1.37 sh -c 'find /to -mindepth 1 -delete && cp -a /from/. /to/'
+```
+
+With the Manual provider you apply the artifact yourself. Stop and remove the old workload first, keeping its volume: the
+new artifact has another name and does not replace it, so both would write to the volume. Then put the name of the old
+volume into the new artifact, and do so again each time you render it.
 
 ### A restored database with workloads mid-update
 

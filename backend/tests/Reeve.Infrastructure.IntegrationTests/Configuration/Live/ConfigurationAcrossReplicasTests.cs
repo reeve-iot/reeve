@@ -45,10 +45,14 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        messages.AreLost = true;
         cluster = await BackendTestCluster.StartAsync(0);
         var setup = new SiloSetup { Clock = clock, Services = Configure };
         first = await cluster.AddSiloAsync(setup);
         second = await cluster.AddSiloAsync(setup);
+        await SecondHasReconciledAsync(1, "it did not reload when it subscribed");
+        messages.AreLost = false;
+        await SecondHasReconciledAsync(2, "it did not reload when the first replica met it");
     }
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
@@ -69,7 +73,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
 
         await RenameHomeAsync("Hill House");
 
-        await Spin.UntilAsync(() => messages.Lost > 0, Generous);
+        await Spin.UntilAsync(() => messages.LostChanges > 0, Generous);
         Home(second).Current.Name.Should().NotBe("Hill House");
         messages.AreLost = false;
         await Spin.UntilAsync(() => Home(second).Current.Name == "Hill House", Generous);
@@ -127,6 +131,9 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         }
     }
 
+    private Task SecondHasReconciledAsync(int times, string because) =>
+        Spin.UntilAsync(() => second.Main.GetRequiredService<ObservedBus>().Reconciled == times, Generous, because);
+
     private Task AnnounceAsync(ConfigGroup group) =>
         first.Main.GetRequiredService<IConfigChanges>().PublishAsync(group, CancellationToken.None);
 
@@ -171,11 +178,12 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             (provider, options) => options.UseNpgsql(Database()).UseTimescaleDb().AddInterceptors(provider.GetServices<IInterceptor>()),
             optionsLifetime: ServiceLifetime.Singleton);
         services.AddClusterBus();
-        services.AddSingleton<IClusterBus>(provider =>
+        services.AddSingleton(provider =>
         {
-            provider.GetRequiredService<ReplicaLink>().Received += (_, _) => messages.Take();
-            return provider.GetRequiredService<ClusterBus>();
+            provider.GetRequiredService<ReplicaLink>().Received += (channel, _) => messages.Take(channel);
+            return new ObservedBus(provider.GetRequiredService<ClusterBus>());
         });
+        services.AddSingleton<IClusterBus>(provider => provider.GetRequiredService<ObservedBus>());
         services.AddSingleton(Registry());
         services.AddSingleton<IReplicaIdentity>(new ReplicaIdentity("replica"));
         services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup();
@@ -193,15 +201,39 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     private sealed class Messages
     {
         public volatile bool AreLost;
-        public volatile int Lost;
+        public volatile int LostChanges;
 
-        public void Take()
+        public void Take(string channel)
         {
-            if (AreLost)
+            if (!AreLost)
             {
-                Interlocked.Increment(ref Lost);
-                throw new InvalidOperationException("unreachable");
+                return;
             }
+
+            if (channel == ClusterChannels.ConfigurationChanged)
+            {
+                Interlocked.Increment(ref LostChanges);
+            }
+
+            throw new InvalidOperationException("unreachable");
         }
+    }
+
+    private sealed class ObservedBus(IClusterBus bus) : IClusterBus
+    {
+        private int reconciled;
+
+        public int Reconciled => Volatile.Read(ref reconciled);
+
+        public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
+            bus.PublishAsync(channel, payload, cancellationToken);
+
+        public IDisposable Subscribe<T>(
+            string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null) =>
+            bus.Subscribe(channel, handler, onReconcile is null ? null : async ct =>
+            {
+                await onReconcile(ct);
+                Interlocked.Increment(ref reconciled);
+            });
     }
 }
