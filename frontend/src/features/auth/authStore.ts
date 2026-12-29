@@ -85,6 +85,16 @@ export function usePermissions(): string[] {
   return useAuthStore((state) => state.user?.permissions ?? NO_PERMISSIONS)
 }
 
+export const INTEGRATION_VIEW_PERMISSIONS = ['integrations.view', 'integrations.manage']
+
+export function useCanViewIntegrations() {
+  return useHasAnyPermission(...INTEGRATION_VIEW_PERMISSIONS)
+}
+
+export function useCanManageIntegrations() {
+  return useHasAnyPermission('integrations.manage')
+}
+
 export function useCanSeeHouseholdLocations() {
   return useHasAnyPermission('locations.view', 'home.manage')
 }

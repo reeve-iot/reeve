@@ -45,7 +45,7 @@ function criticalityTone(criticality: string) {
   return 'default' as const
 }
 
-export function RetainedDataPanel({ canApprove }: { canApprove: boolean }) {
+export function RetainedDataPanel({ canApprove, canManage }: { canApprove: boolean; canManage: boolean }) {
   const queryClient = useQueryClient()
   const listQuery = useQuery({
     queryKey: workloadQueryKeys.retainedVolumesAll,
@@ -98,7 +98,7 @@ export function RetainedDataPanel({ canApprove }: { canApprove: boolean }) {
         <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
           Detached volumes awaiting a decision
         </Typography>
-        {workloadOperationsOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
+        {workloadOperationsOn || !canManage ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
         <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
           Volumes retained after a workload was uninstalled or relocated. To REUSE one, reinstall the plugin and
           pick it on the wizard&apos;s Restore step. Dismiss removes a volume from this list and the restore offers
@@ -133,7 +133,7 @@ export function RetainedDataPanel({ canApprove }: { canApprove: boolean }) {
                 <TableCell>Size</TableCell>
                 <TableCell>Provider</TableCell>
                 <TableCell>Retained</TableCell>
-                <TableCell align="right">Actions</TableCell>
+                {canManage ? <TableCell align="right">Actions</TableCell> : null}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -180,42 +180,44 @@ export function RetainedDataPanel({ canApprove }: { canApprove: boolean }) {
                         )}
                       </Stack>
                     </TableCell>
-                    <TableCell align="right">
-                      <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                        <Tooltip title={workloadOperationsOn ? '' : CAPABILITY_SWITCHED_OFF_TITLE}>
-                          <span>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              onClick={() => {
-                                setActionError(null)
-                                setDismissTarget(v)
-                              }}
-                              disabled={!workloadOperationsOn || dismissMutation.isPending}
-                              data-testid={`retained-dismiss-${v.id}`}
-                            >
-                              Dismiss
-                            </Button>
-                          </span>
-                        </Tooltip>
-                        <Tooltip title={!workloadOperationsOn ? CAPABILITY_SWITCHED_OFF_TITLE : canApprove ? '' : 'Requires the workloads.approve permission'}>
-                          <span>
-                            <Button
-                              size="small"
-                              color="error"
-                              variant="outlined"
-                              onClick={() => {
-                                setActionError(null)
-                                setPurgeTarget(v)
-                              }}
-                              disabled={!canApprove || !workloadOperationsOn || purgeMutation.isPending}
-                            >
-                              Purge
-                            </Button>
-                          </span>
-                        </Tooltip>
-                      </Stack>
-                    </TableCell>
+                    {canManage ? (
+                      <TableCell align="right">
+                        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                          <Tooltip title={workloadOperationsOn ? '' : CAPABILITY_SWITCHED_OFF_TITLE}>
+                            <span>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={() => {
+                                  setActionError(null)
+                                  setDismissTarget(v)
+                                }}
+                                disabled={!workloadOperationsOn || dismissMutation.isPending}
+                                data-testid={`retained-dismiss-${v.id}`}
+                              >
+                                Dismiss
+                              </Button>
+                            </span>
+                          </Tooltip>
+                          <Tooltip title={!workloadOperationsOn ? CAPABILITY_SWITCHED_OFF_TITLE : canApprove ? '' : 'Requires the workloads.approve permission'}>
+                            <span>
+                              <Button
+                                size="small"
+                                color="error"
+                                variant="outlined"
+                                onClick={() => {
+                                  setActionError(null)
+                                  setPurgeTarget(v)
+                                }}
+                                disabled={!canApprove || !workloadOperationsOn || purgeMutation.isPending}
+                              >
+                                Purge
+                              </Button>
+                            </span>
+                          </Tooltip>
+                        </Stack>
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 )
               })}

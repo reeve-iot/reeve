@@ -853,3 +853,42 @@ describe('The Matter bridge pages under the capability switches', () => {
     for (const toggle of await screen.findAllByRole('switch')) expect(toggle).toBeEnabled()
   })
 })
+
+describe('the bridge pages for a user who only views integrations', () => {
+  beforeEach(() => {
+    useAuthStore.setState((state) => ({ user: { ...state.user!, permissions: ['integrations.view'] } }))
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
+    vi.spyOn(apiClient.matterBridge, 'getDevices').mockResolvedValue(DEVICES)
+  })
+
+  it('shows the configuration locked and without a save button', async () => {
+    wrap(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByDisplayValue('Reeve')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument()
+  })
+
+  it('lists devices without a way to expose or resync them', async () => {
+    wrap(<MatterBridgeDevicesPage />)
+
+    expect(await screen.findByText('Living room lamp')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /resync/i })).not.toBeInTheDocument()
+    for (const toggle of screen.getAllByRole('switch')) expect(toggle).toBeDisabled()
+  })
+
+  it('lists ecosystems without pairing or unpairing', async () => {
+    wrap(<MatterBridgeEcosystemsPage />)
+
+    expect(await screen.findByText('Living room hub')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /add an ecosystem|unpair/i })).not.toBeInTheDocument()
+  })
+
+  it('shows the setup help without asking for the bridge identity', async () => {
+    const getIdentity = vi.spyOn(apiClient.matterBridge, 'getIdentity')
+    wrap(<MatterBridgeSetupHelpPage />)
+
+    expect((await screen.findAllByText(/pairing/i)).length).toBeGreaterThan(0)
+    expect(getIdentity).not.toHaveBeenCalled()
+    expect(screen.queryByText('Bridge identity')).not.toBeInTheDocument()
+  })
+})

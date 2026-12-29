@@ -71,7 +71,7 @@ public sealed class PluginViewControllerTests
     {
         var manager = Substitute.For<IPluginInstanceManager>();
         var authz = Substitute.For<IAuthorizationService>();
-        authz.EnsurePermissionAsync(UserId, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>())
+        authz.EnsurePermissionAsync(UserId, Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => throw new UnauthorizedAccessException("denied"));
         var controller = CreateController(manager, WithUser(UserId), authz);
 

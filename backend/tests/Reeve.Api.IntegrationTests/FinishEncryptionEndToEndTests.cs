@@ -81,9 +81,9 @@ public sealed class FinishEncryptionEndToEndTests
         var instance = await response.Content.ReadFromJsonAsync<PluginInstanceResponse>();
         instance.Should().NotBeNull();
         instance!.Config.Should().ContainKey("secret");
-        instance.Config["secret"].Should().Be("***",
+        instance.Config.Should().ContainKey("secret").WhoseValue.Should().Be("***",
             "GET /api/plugins/instances/{id} must redact sensitive config-flow fields with ***");
-        instance.Config["username"].Should().Be("alice-second",
+        instance.Config.Should().ContainKey("username").WhoseValue.Should().Be("alice-second",
             "non-sensitive fields are passed through untouched");
 
         var listResp = await client.GetAsync("/api/plugins/instances");
@@ -135,7 +135,7 @@ public sealed class FinishEncryptionEndToEndTests
         var getBody = await getResp.Content.ReadAsStringAsync();
         getBody.Should().NotContain(updateSentinel);
         var inst = await getResp.Content.ReadFromJsonAsync<PluginInstanceResponse>();
-        inst!.Config["secret"].Should().Be("***");
+        inst!.Config.Should().ContainKey("secret").WhoseValue.Should().Be("***");
     }
 
     [Fact]
@@ -182,8 +182,8 @@ public sealed class FinishEncryptionEndToEndTests
         var body = await getResp.Content.ReadAsStringAsync();
         body.Should().NotContain(sentinel);
         var inst = await getResp.Content.ReadFromJsonAsync<PluginInstanceResponse>();
-        inst!.Config["SmtpPassword"].Should().Be("***");
-        inst.Config["SmtpHost"].Should().Be("smtp.example.com");
+        inst!.Config.Should().ContainKey("SmtpPassword").WhoseValue.Should().Be("***");
+        inst.Config.Should().ContainKey("SmtpHost").WhoseValue.Should().Be("smtp.example.com");
     }
 
     [Fact]
@@ -221,8 +221,8 @@ public sealed class FinishEncryptionEndToEndTests
         }
 
         var get = await client.GetFromJsonAsync<PluginInstanceResponse>($"/api/plugins/instances/{instanceId}");
-        get!.Config["secret"].Should().Be("***");
-        get.Config["username"].Should().Be("alice");
+        get!.Config.Should().ContainKey("secret").WhoseValue.Should().Be("***");
+        get.Config.Should().ContainKey("username").WhoseValue.Should().Be("alice");
     }
 
     private async Task<Guid> DriveStubConfigFlowToFinishAsync(string sensitiveSentinel, string usernameValue)

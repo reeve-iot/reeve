@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Formats.Tar;
 using System.Text;
 using AwesomeAssertions;
@@ -99,6 +100,24 @@ public sealed class OciTarExtractorTests : IDisposable
         var act = () => OciTarExtractor.ExtractAsync(BuildTar(), dir, "", 1_000_000);
 
         await act.Should().ThrowAsync<OciTarExtractionException>();
+    }
+
+    [Fact]
+    public async Task Unpacks_a_gzip_archive_from_a_stream_and_leaves_the_stream_open()
+    {
+        using var archive = new MemoryStream();
+        await using (var gzip = new GZipStream(archive, CompressionMode.Compress, leaveOpen: true))
+        {
+            await gzip.WriteAsync(BuildTar(("Hello.dll", Encoding.UTF8.GetBytes("DLL"))));
+        }
+
+        archive.Position = 0;
+
+        var found = await OciTarExtractor.ExtractAsync(archive, dir, Path.Combine(dir, "Hello.dll"), 1_000_000);
+
+        found.Should().BeTrue();
+        (await File.ReadAllTextAsync(Path.Combine(dir, "Hello.dll"))).Should().Be("DLL");
+        archive.CanRead.Should().BeTrue();
     }
 
     [Fact]

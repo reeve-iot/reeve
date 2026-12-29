@@ -17,8 +17,19 @@ public sealed class AdminConnectionRegistryTests
 
         await registry.RecheckAsync(_ => Codes(PermissionCodes.HomeManage));
 
-        left.Should().Equal(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage));
+        left.Should().BeEquivalentTo(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage), AdminHubGroups.IntegrationViewers);
         registry.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_manager_who_stays_a_viewer_keeps_receiving_what_viewers_receive()
+    {
+        Connect(Guid.NewGuid(), PermissionCodes.IntegrationsManage);
+
+        await registry.RecheckAsync(_ => Codes(PermissionCodes.IntegrationsView));
+
+        joined.Should().Equal(AdminHubGroups.Permission(PermissionCodes.IntegrationsView));
+        left.Should().Equal(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage));
     }
 
     [Fact]
@@ -77,7 +88,7 @@ public sealed class AdminConnectionRegistryTests
 
         await registry.RecheckAsync(_ => Codes());
 
-        left.Should().Equal(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage));
+        left.Should().BeEquivalentTo(AdminHubGroups.Permission(PermissionCodes.IntegrationsManage), AdminHubGroups.IntegrationViewers);
         registry.Count.Should().Be(1);
 
         fails = false;

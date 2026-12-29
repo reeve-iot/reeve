@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Reeve.Api.Controllers;
 using Reeve.Contracts;
+using Reeve.Contracts.Workloads;
+using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Alerts;
 using IssueSeverity = Reeve.Domain.Entities.IssueSeverity;
@@ -26,6 +28,7 @@ public sealed class SystemStatusDecisionsTests
 
     [Theory]
     [InlineData(PermissionCodes.HomeManage, new[] { "cluster", "delivery", "certificates" })]
+    [InlineData(PermissionCodes.IntegrationsView, new[] { "plugins", "workloads", "gateway", "version" })]
     [InlineData(PermissionCodes.IntegrationsManage, new[] { "plugins", "workloads", "gateway", "version", "certificates" })]
     [InlineData(PermissionCodes.SecretsBind, new[] { "security", "secrets", "certificates" })]
     [InlineData(PermissionCodes.AutomationsManage, new[] { "automations" })]
@@ -35,6 +38,59 @@ public sealed class SystemStatusDecisionsTests
     {
         SystemStatusBoxAccess.Filter(new HashSet<string>([permission], StringComparer.Ordinal))
             .Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
+    public void A_plugins_box_loses_every_text_a_plugin_wrote_and_nothing_else()
+    {
+        var fault = new SystemPluginFault("reeve-1", Guid.NewGuid(), "acme", "Cannot reach broker.local.");
+        var wait = new SystemPluginSecretWait("reeve-1", Guid.NewGuid(), "vault:home/broker is missing");
+        var issue = new SystemPluginHealthIssue("reeve-1", Guid.NewGuid(), "Degraded", "ref:vault:app#KEY", "Plugin");
+        var box = new SystemStatusBox("plugins", "Attention", "1 waiting",
+            new SystemPluginsDetail([fault], [wait]) { Unhealthy = [issue] });
+
+        var shown = SystemStatusDecisions.WithoutFreeText(box);
+
+        shown.State.Should().Be("Attention");
+        var detail = shown.Detail.Should().BeOfType<SystemPluginsDetail>().Which;
+        detail.Faults.Should().Equal(fault with { Message = null });
+        detail.WaitingForSecrets.Should().Equal(wait with { Reason = null });
+        detail.Unhealthy.Should().Equal(issue with { Message = null });
+    }
+
+    [Fact]
+    public void A_workloads_box_loses_its_state_and_volume_messages()
+    {
+        var workload = new SystemWorkloadState(Guid.NewGuid(), "Failed", true, Guid.NewGuid(), "broker", "Broker", "broker.local refused");
+        var volume = new WorkloadVolumeStatus { VolumeId = "data", MountPath = "/data", ResizeState = WorkloadVolumeResizeState.Missing, ResizeMessage = "node-1.lan" };
+        var box = new SystemStatusBox("workloads", "Attention", "1 failed",
+            new SystemWorkloadsDetail([workload], [new SystemWorkloadVolumeDetail(workload.Id, false, [volume], "node-1.lan is gone")], 0));
+
+        var detail = SystemStatusDecisions.WithoutFreeText(box).Detail.Should().BeOfType<SystemWorkloadsDetail>().Which;
+
+        detail.Workloads.Should().Equal(workload with { StateMessage = null });
+        var volumes = detail.Volumes.Should().ContainSingle().Which;
+        volumes.Message.Should().BeNull();
+        volumes.Volumes.Should().ContainSingle().Which.Should().Be(volume with { ResizeMessage = null });
+    }
+
+    [Fact]
+    public void A_gateway_box_loses_the_detail_of_a_handshake_failure()
+    {
+        var failure = new WorkloadHandshakeFailureDto
+        {
+            InstanceId = Guid.NewGuid(),
+            LastAttemptState = "Refused",
+            LastAttemptDetail = "broker.local answered",
+            LastDisconnectCause = "None",
+        };
+        var box = new SystemStatusBox("gateway", "Attention", "1 failure", new SystemGatewayDetail([], 0, [failure], 0, 1, []));
+
+        var detail = SystemStatusDecisions.WithoutFreeText(box).Detail.Should().BeOfType<SystemGatewayDetail>().Which;
+
+        var shown = detail.RecentHandshakeFailures.Should().ContainSingle().Which;
+        shown.LastAttemptDetail.Should().BeNull();
+        shown.LastAttemptState.Should().Be("Refused");
     }
 
     [Fact]

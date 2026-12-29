@@ -465,13 +465,10 @@ public sealed class PluginMarketplaceService(
     private async Task EnsureBrowsePermissionAsync(Guid actorUserId, CancellationToken cancellationToken)
     {
         var codes = await authorizationService.GetPermissionCodesAsync(actorUserId, cancellationToken);
-        if (codes.Contains(PermissionCodes.IntegrationsRead)
-            || codes.Contains(PermissionCodes.IntegrationsManage))
+        if (!codes.Contains(PermissionCodes.IntegrationsRead))
         {
-            return;
+            await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
         }
-
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsRead, cancellationToken);
     }
 
     private async Task EnsureSourceRepositoryExistsAsync(PluginInstallation installation, CancellationToken cancellationToken)

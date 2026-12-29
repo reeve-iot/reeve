@@ -51,10 +51,11 @@ public sealed partial class MatterBridgeIntegrationService(
 
     public async Task<MatterBridgeStatusResponse> GetStatusAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        var access = await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
 
         var options = await LoadOptionsAsync(cancellationToken);
-        return await BuildStatusAsync(options, cancellationToken);
+        var status = await BuildStatusAsync(options, cancellationToken);
+        return access == IntegrationAccess.Manage ? status : ShownToViewer(status);
     }
 
     public async Task<MatterBridgeStatusResponse> UpdateConfigAsync(Guid actorUserId, UpdateMatterBridgeConfigRequest request, CancellationToken cancellationToken = default)
@@ -147,7 +148,7 @@ public sealed partial class MatterBridgeIntegrationService(
 
     public async Task<MatterBridgeDevicesResponse> GetDevicesAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        var access = await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
 
         var options = await LoadOptionsAsync(cancellationToken);
         var bridgeIdentityId = options.BridgeIdentityId ?? await ResolveDefaultBridgeIdentityAsync(cancellationToken);
@@ -156,7 +157,10 @@ public sealed partial class MatterBridgeIntegrationService(
             return new MatterBridgeDevicesResponse(options.ExposeCoordinators, []);
         }
 
-        var visible = await deviceService.GetTypedDevicesAsync(bridgeIdentityId.Value, cancellationToken);
+        var bridged = await deviceService.GetTypedDevicesAsync(bridgeIdentityId.Value, cancellationToken);
+        var visible = access == IntegrationAccess.Manage
+            ? bridged
+            : await OnlyAccessibleAsync(actorUserId, bridged, cancellationToken);
         var exposureByDevice = await LoadExposureFlagsAsync(cancellationToken);
 
         var devices = new List<MatterBridgeExposableDevice>();
@@ -429,9 +433,12 @@ public sealed partial class MatterBridgeIntegrationService(
 
     public async Task<MatterBridgeScenesResponse> GetScenesAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        var access = await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
+        var shown = access == IntegrationAccess.Manage
+            ? dbContext.Scenes
+            : dbContext.Scenes.Where(await authorizationService.GetAccessibleScenesFilterAsync(actorUserId, cancellationToken));
 
-        var scenes = await dbContext.Scenes
+        var scenes = await shown
             .AsNoTracking()
             .OrderBy(scene => scene.Name)
             .ToListAsync(cancellationToken);
@@ -474,6 +481,26 @@ public sealed partial class MatterBridgeIntegrationService(
             IsEnabled: scene.IsEnabled,
             IsExposed: request.IsExposed);
     }
+
+    private async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> OnlyAccessibleAsync(
+        Guid userId, IReadOnlyCollection<TypedDeviceSummaryResponse> devices, CancellationToken cancellationToken)
+    {
+        var accessible = await dbContext.LogicalDevices
+            .Where(await authorizationService.GetAccessibleDevicesFilterAsync(userId, cancellationToken))
+            .Select(device => device.Id)
+            .ToHashSetAsync(cancellationToken);
+        return [.. devices.Where(device => accessible.Contains(device.Id))];
+    }
+
+    private static MatterBridgeStatusResponse ShownToViewer(MatterBridgeStatusResponse status) => status with
+    {
+        HealthMessage = null,
+        Commissioning = status.Commissioning is { } commissioning
+            ? commissioning with { QrCodePayload = null, ManualPairingCode = null }
+            : null,
+        Fabrics = [.. status.Fabrics.Select(fabric => fabric with { Label = null })],
+        Preflight = [.. status.Preflight.Select(item => item with { Detail = null })],
+    };
 
     private async Task<MatterBridgeOptions> LoadOptionsAsync(CancellationToken cancellationToken)
     {

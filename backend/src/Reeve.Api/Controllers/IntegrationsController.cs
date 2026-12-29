@@ -61,7 +61,7 @@ public sealed class IntegrationsController(
     }
 
     [HttpGet("matter-bridge")]
-    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
     public Task<ActionResult<MatterBridgeStatusResponse>> GetMatterBridge(CancellationToken cancellationToken) =>
         RunMatterBridge(userId => matterBridgeIntegrationService.GetStatusAsync(userId, cancellationToken));
 
@@ -81,7 +81,7 @@ public sealed class IntegrationsController(
         RunMatterBridge(userId => matterBridgeIntegrationService.UpdateIdentityAsync(userId, request, cancellationToken));
 
     [HttpGet("matter-bridge/devices")]
-    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
     public Task<ActionResult<MatterBridgeDevicesResponse>> GetMatterBridgeDevices(CancellationToken cancellationToken) =>
         RunMatterBridge(userId => matterBridgeIntegrationService.GetDevicesAsync(userId, cancellationToken));
 
@@ -101,7 +101,7 @@ public sealed class IntegrationsController(
         RunMatterBridge(userId => matterBridgeIntegrationService.SetDeviceOnOffKindAsync(userId, id, request, cancellationToken));
 
     [HttpGet("matter-bridge/scenes")]
-    [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
+    [Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
     public Task<ActionResult<MatterBridgeScenesResponse>> GetMatterBridgeScenes(CancellationToken cancellationToken) =>
         RunMatterBridge(userId => matterBridgeIntegrationService.GetScenesAsync(userId, cancellationToken));
 

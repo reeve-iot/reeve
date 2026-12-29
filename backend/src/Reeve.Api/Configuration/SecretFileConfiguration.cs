@@ -73,10 +73,7 @@ internal static class SecretFileConfiguration
 
         ApplyPasswords(configuration, data, selected);
 
-        if (selected.Count > 0) configuration.Sources.Add(new ReloadingFileSource(selected
-            .Where(pair => pair.Value.Form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) && !IsListKey(pair.Key))
-            .ToDictionary(pair => pair.Key, pair => pair.Value.Value, StringComparer.OrdinalIgnoreCase), data, time));
-        else if (data.Count > 0) configuration.AddInMemoryCollection(data);
+        configuration.AddInMemoryCollection(data);
         return bindings;
     }
 
@@ -271,61 +268,5 @@ internal static class SecretFileConfiguration
         if (value.EndsWith("\r\n", StringComparison.Ordinal)) value = value[..^2];
         else if (value.EndsWith('\n')) value = value[..^1];
         return value;
-    }
-
-    private sealed class ReloadingFileSource(Dictionary<string, string> paths, Dictionary<string, string?> initial, TimeProvider time) : IConfigurationSource
-    {
-        public IConfigurationProvider Build(IConfigurationBuilder builder) => new ReloadingFileProvider(paths, initial, time);
-    }
-
-    private sealed class ReloadingFileProvider : ConfigurationProvider, IDisposable
-    {
-        private readonly Lock gate = new();
-        private readonly Dictionary<string, string> paths;
-        private readonly Dictionary<string, string?> values;
-        private readonly ITimer timer;
-        private int refreshing;
-
-        public ReloadingFileProvider(Dictionary<string, string> paths, Dictionary<string, string?> initial, TimeProvider time)
-        {
-            this.paths = paths;
-            values = new(initial, StringComparer.OrdinalIgnoreCase);
-            timer = time.CreateTimer(_ => Refresh(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        }
-
-        public override void Load()
-        {
-            lock (gate) Data = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
-            timer.Change(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-        }
-
-        public void Dispose() => timer.Dispose();
-
-        private void Refresh()
-        {
-            if (Interlocked.Exchange(ref refreshing, 1) != 0) return;
-            try
-            {
-                foreach (var (key, path) in paths)
-                {
-                    try
-                    {
-                        if (!File.Exists(path)) continue;
-                        var next = Read(path);
-                        if (string.IsNullOrWhiteSpace(next)) continue;
-                        lock (gate)
-                        {
-                            if (values.TryGetValue(key, out var old) && old == next) continue;
-                            values[key] = next;
-                            Data = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
-                        }
-                        OnReload();
-                    }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
-                }
-            }
-            finally { Volatile.Write(ref refreshing, 0); }
-        }
     }
 }

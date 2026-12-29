@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed class ScopedObjectStorageAdapter : IObjectStorage
+internal sealed class ScopedObjectStorageAdapter : IObjectStorage, ICopiedObjectStorage
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly Func<IObjectStorageProvider, IObjectStorage> _namespaceSelector;
@@ -77,6 +77,13 @@ internal sealed class ScopedObjectStorageAdapter : IObjectStorage
 
         ms.Position = 0;
         return ms;
+    }
+
+    public async Task<bool> CopyToAsync(string key, Stream destination, CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var store = StoreIn(scope);
+        return await store.CopyToAsync(key, destination, ct).ConfigureAwait(false);
     }
 
     public async Task PutStreamAsync(string key, Stream source, long? sizeHint = null, PutOptions? options = null, CancellationToken ct = default)

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Common;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
 
 namespace Reeve.Api.Controllers;
 
@@ -18,6 +19,9 @@ public abstract class ReeveControllerBase : ControllerBase
     }
 
     protected Guid CurrentUserId => TryGetCurrentUserId(out var userId) ? userId : Guid.Empty;
+
+    protected bool MayManageIntegrations =>
+        User.HasClaim(AuthenticationConstants.PermissionsClaim, PermissionCodes.IntegrationsManage);
 
     protected static ProblemDetails CreateProblem(int statusCode, string detail)
     {

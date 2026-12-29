@@ -7,11 +7,12 @@ The backend exposes five SignalR hubs:
 | `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, logical-device lifecycle |
 | `WorkflowExecutionHub` | `/hubs/workflows` | Per-workflow node start and finish events for the editor's live replay |
 | `WorkflowDebugHub` | `/hubs/workflow-debug` | Step-through debugger state and snapshots |
-| `AdminUpdatesHub` | `/hubs/admin` | Workload-status updates (`integrations.manage`), recovery updates (`home.manage`) and `AlertsChanged` (the view permission of the alert's kind) |
+| `AdminUpdatesHub` | `/hubs/admin` | Workload-status updates (`integrations.view` or `integrations.manage`), recovery updates (`home.manage`) and `AlertsChanged` (the view permission of the alert's kind) |
 | `WorkloadLogStreamHub` | `/hubs/workload-logs` | Live log lines of a workload instance (`integrations.manage`); `StreamLogs` follows the log, `StreamReplicaLogs` that of one named replica; the hub polls the provider every 2 seconds and sends only lines that extend what was already sent |
 
 The admin hub has no single admin group. A connection joins one `perm:{code}` group for each realtime permission
-it holds (`integrations.manage`, `home.manage` and the view permission of every alert kind), so a message reaches
+it holds (`integrations.manage`, `home.manage` and the view permission of every alert kind), and one group shared by the
+holders of `integrations.view` or `integrations.manage`, which receives only `WorkloadStatusChanged` (without its state message), so a message reaches
 exactly the holders of the permission that guards the same data over REST. `AlertsChanged` for an alert whose kind is
 filtered by a device, automation or workflow goes to per-user `alerts_user:{id}` groups instead, which a connection joins while it holds the view
 permission of a device, automation or workflow alert kind, because who may see that alert depends on the subject and not on a permission code alone.

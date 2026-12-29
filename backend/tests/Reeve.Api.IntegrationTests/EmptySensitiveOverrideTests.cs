@@ -61,7 +61,7 @@ public sealed class EmptySensitiveOverrideTests
             "so the read path falls back to the schema-derived sensitive set");
 
         var fetched = await service.GetInstanceAsync(adminId, created.Id, CancellationToken.None);
-        fetched.Config["SmtpPassword"].Should().Be("***",
+        fetched.Config.Should().ContainKey("SmtpPassword").WhoseValue.Should().Be("***",
             "symmetric pin: GET must mask the schema-declared sensitive field for a " +
             "whitespace-only override (read/write symmetry with the encryption path)");
 
@@ -108,7 +108,7 @@ public sealed class EmptySensitiveOverrideTests
             "symmetric pin: new[]{\"\"} normalises to null and the column must remain NULL");
 
         var fetched = await service.GetInstanceAsync(adminId, created.Id, CancellationToken.None);
-        fetched.Config["SmtpPassword"].Should().Be("***",
+        fetched.Config.Should().ContainKey("SmtpPassword").WhoseValue.Should().Be("***",
             "symmetric pin: GET must mask the schema-declared sensitive field for a " +
             "single empty-string override (read/write symmetry)");
     }
@@ -194,12 +194,12 @@ public sealed class EmptySensitiveOverrideTests
             "FcmServiceAccountJson must be encrypted in the DB row");
 
         var fetched = await service.GetInstanceAsync(adminId, created.Id, CancellationToken.None);
-        fetched.Config["SmtpPassword"].Should().Be("***",
+        fetched.Config.Should().ContainKey("SmtpPassword").WhoseValue.Should().Be("***",
             "schema-declared sensitive field must be masked");
-        fetched.Config["FcmServiceAccountJson"].Should().Be("***",
+        fetched.Config.Should().ContainKey("FcmServiceAccountJson").WhoseValue.Should().Be("***",
             "schema-declared sensitive field must be masked");
 
-        fetched.Config["SmtpHost"].Should().Be("smtp.get-sym.example",
+        fetched.Config.Should().ContainKey("SmtpHost").WhoseValue.Should().Be("smtp.get-sym.example",
             "non-sensitive field must remain visible on GET");
 
         var instance = await dbContext.PluginInstances.AsNoTracking().SingleAsync(pi => pi.Id == created.Id);

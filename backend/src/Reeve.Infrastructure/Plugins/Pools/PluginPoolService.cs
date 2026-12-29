@@ -470,7 +470,7 @@ public sealed partial class PluginPoolService(
 
     public async Task<IReadOnlyList<PluginPoolView>> ListAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
         var rows = await db.PluginPools.AsNoTracking()
             .Select(pool => new { pool.Id, pool.Name, pool.RequiredProcesses, pool.Replicas, pool.IsDefault, pool.ApplicationId })
             .ToListAsync(cancellationToken);
@@ -490,7 +490,7 @@ public sealed partial class PluginPoolService(
     public async Task<PluginPoolDetailsView> GetDetailsAsync(
         Guid actorUserId, string poolId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        var access = await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         var types = TypesOf((await TypesByPoolAsync(cancellationToken)).Placed, row.Id);
         var table = await ReadMembershipAsync(row.Id, cancellationToken);
@@ -499,12 +499,21 @@ public sealed partial class PluginPoolService(
             row.Id, [.. types.SelectMany(type => type.View.Instances).Select(instance => instance.InstanceId)], cancellationToken);
         var python = await PoolPython.ReadAsync(workloadInstances, row.Id, row.ApplicationId, cancellationToken);
         var pool = ViewOf(row.Id, row.Name, row.IsDefault, types, row.RequiredProcesses, row.Replicas, ActiveCount(table, now), row.ApplicationId, python);
-        return PoolDetailsComposition.Compose(pool, table, now, runtime);
+        return ShownTo(access, PoolDetailsComposition.Compose(pool, table, now, runtime));
     }
+
+    private static PluginPoolDetailsView ShownTo(IntegrationAccess access, PluginPoolDetailsView details) => access switch
+    {
+        IntegrationAccess.Manage => details,
+        _ => details with
+        {
+            Instances = [.. details.Instances.Select(instance => instance with { HealthMessage = null, FaultMessage = null })],
+        },
+    };
 
     public async Task<IReadOnlyList<PluginPoolTypeView>> ListUnplacedAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, cancellationToken);
         return [.. (await TypesByPoolAsync(cancellationToken)).Unplaced.Select(type => type.View)];
     }
 

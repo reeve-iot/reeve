@@ -33,10 +33,12 @@ public sealed record WorkloadSettingsResponse
     public required IReadOnlyList<WorkloadProviderInfo> Providers { get; init; }
 
     [JsonPropertyName("workloadProviders")]
-    public required WorkloadProvidersConfig WorkloadProviders { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public required WorkloadProvidersConfig? WorkloadProviders { get; init; }
 
     [JsonPropertyName("workloadOrchestrator")]
-    public required WorkloadOrchestratorConfig WorkloadOrchestrator { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public required WorkloadOrchestratorConfig? WorkloadOrchestrator { get; init; }
 
     [JsonPropertyName("reconciliationPaused")]
     public required bool ReconciliationPaused { get; init; }

@@ -18,7 +18,7 @@ import TableRow from '@mui/material/TableRow'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import type { PluginManifest } from '../../contracts/pluginRepositoryContracts'
 import type { PluginRepositoryRelease } from '../../contracts/generated/plugins'
@@ -49,31 +49,32 @@ export function PluginRepositoryDetailPage() {
   const id = params.id ?? ''
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
+  const canView = useCanViewIntegrations()
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const poolList = usePluginPoolList(canManage)
 
   const reposQuery = useQuery({
     queryKey: queryKeys.pluginRepositories,
     queryFn: ({ signal }) => apiClient.pluginRepositories.list(signal),
-    enabled: canManage,
+    enabled: canView,
   })
 
   const releasesQuery = useQuery({
     queryKey: queryKeys.pluginRepositoryReleases(id),
     queryFn: ({ signal }) => apiClient.pluginRepositories.listReleases(id, signal),
-    enabled: canManage && Boolean(id),
+    enabled: canView && Boolean(id),
   })
 
   const detailQuery = useQuery({
     queryKey: queryKeys.pluginMarketplaceDetail(id),
     queryFn: ({ signal }) => apiClient.pluginMarketplace.detail(id, signal),
-    enabled: canManage && Boolean(id),
+    enabled: canView && Boolean(id),
     retry: false,
   })
 
   const [installTarget, setInstallTarget] = useState<PluginRepositoryRelease | null>(null)
 
-  if (!canManage) {
+  if (!canView) {
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="warning" role="alert">
@@ -193,20 +194,22 @@ export function PluginRepositoryDetailPage() {
                       <PluginReleasePython python={release.python} />
                     </TableCell>
                     <TableCell align="right">
-                      <Button
-                        size="small"
-                        variant="contained"
-                        onClick={() => setInstallTarget(release)}
-                        disabled={release.isYanked || action.disabled || Boolean(release.platformRefusal ?? release.python?.refusal) || !pluginInstallOn || poolList.installBlocked || dialogTarget === null}
-                        title={
-                          pluginInstallOn
-                            ? (installStateUnreadable ? INSTALL_STATE_UNREADABLE_TEXT : poolList.installBlockedReason ?? release.platformRefusal ?? release.python?.refusal ?? undefined)
-                            : CAPABILITY_SWITCHED_OFF_TITLE
-                        }
-                        data-testid={`release-action-${release.version}`}
-                      >
-                        {action.label}
-                      </Button>
+                      {canManage ? (
+                        <Button
+                          size="small"
+                          variant="contained"
+                          onClick={() => setInstallTarget(release)}
+                          disabled={release.isYanked || action.disabled || Boolean(release.platformRefusal ?? release.python?.refusal) || !pluginInstallOn || poolList.installBlocked || dialogTarget === null}
+                          title={
+                            pluginInstallOn
+                              ? (installStateUnreadable ? INSTALL_STATE_UNREADABLE_TEXT : poolList.installBlockedReason ?? release.platformRefusal ?? release.python?.refusal ?? undefined)
+                              : CAPABILITY_SWITCHED_OFF_TITLE
+                          }
+                          data-testid={`release-action-${release.version}`}
+                        >
+                          {action.label}
+                        </Button>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 )
@@ -216,7 +219,7 @@ export function PluginRepositoryDetailPage() {
         </TableContainer>
       )}
 
-      {dialogTarget && (
+      {canManage && dialogTarget && (
         <PluginInstallDialog
           open={Boolean(installTarget)}
           seedKey={installTarget?.id ?? null}

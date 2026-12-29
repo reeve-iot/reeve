@@ -9,9 +9,11 @@ import type { OnReviewUpdate } from './updateReviewSeam'
 export function WorkloadUpdateBanner({
   moduleInstanceId,
   onReviewUpdate,
+  canManage,
 }: {
   moduleInstanceId: string
   onReviewUpdate: OnReviewUpdate
+  canManage: boolean
 }) {
   const parkedQuery = useQuery({
     queryKey: workloadQueryKeys.updatesParked(moduleInstanceId),
@@ -34,7 +36,7 @@ export function WorkloadUpdateBanner({
   const instanceQuery = useQuery({
     queryKey: queryKeys.pluginInstance(moduleInstanceId),
     queryFn: () => apiClient.plugins.getInstance(moduleInstanceId),
-    enabled: !!parked || !!activeIntent,
+    enabled: canManage && (!!parked || !!activeIntent),
   })
   const pluginTypeId = instanceQuery.data?.pluginTypeId ?? null
 
@@ -43,7 +45,7 @@ export function WorkloadUpdateBanner({
       <Alert
         severity="warning"
         data-testid="workload-update-parked-banner"
-        action={
+        action={canManage ? (
           <Button
             color="inherit"
             size="small"
@@ -58,10 +60,9 @@ export function WorkloadUpdateBanner({
           >
             Review &amp; approve
           </Button>
-        }
+        ) : undefined}
       >
-        Update to <strong>{parked.pendingApprovalVersion}</strong> is parked — review &amp; approve it to
-        proceed.
+        Update to <strong>{parked.pendingApprovalVersion}</strong> is parked{canManage ? ' — review & approve it to proceed' : ''}.
       </Alert>
     )
   }
@@ -71,7 +72,7 @@ export function WorkloadUpdateBanner({
       <Alert
         severity="info"
         data-testid="workload-update-active-banner"
-        action={
+        action={canManage ? (
           <Button
             color="inherit"
             size="small"
@@ -82,7 +83,7 @@ export function WorkloadUpdateBanner({
           >
             View
           </Button>
-        }
+        ) : undefined}
       >
         Update to <strong>{activeIntent.toVersion}</strong> is in progress ({activeIntent.phase}).
       </Alert>

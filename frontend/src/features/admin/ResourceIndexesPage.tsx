@@ -41,7 +41,7 @@ import { createRepositoryCredentialRequestSchema, type RepositoryCredential } fr
 import { PageHeader } from '../../components/PageHeader'
 import { ManagedFeatureNotice } from '../../components/ManagedFeatureNotice'
 import { ManagedSection, ManagedSwitch } from '../../components/ManagedSection'
-import { useIsCapabilityOn, useIsFeatureManaged } from '../auth/authStore'
+import { useCanManageIntegrations, useIsCapabilityOn, useIsFeatureManaged } from '../auth/authStore'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { featureKeys } from '../../contracts/featureKeys'
 
@@ -478,6 +478,7 @@ function RepositoryCredentialsSection({
 
 export function ResourceIndexesPage() {
   const managed = useIsFeatureManaged(featureKeys.indexes)
+  const canManage = useCanManageIntegrations()
   const [addOpen, setAddOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<ResourceIndex | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null)
@@ -491,6 +492,7 @@ export function ResourceIndexesPage() {
   const credentialsQuery = useQuery({
     queryKey: queryKeys.repositoryCredentials,
     queryFn: ({ signal }) => apiClient.repositoryCredentials.list(signal),
+    enabled: canManage,
   })
 
   const deleteMutation = useMutation({
@@ -534,7 +536,7 @@ export function ResourceIndexesPage() {
           subtitle="One publisher's list of plugins, widgets and blueprints."
           help="Index entries take precedence over the same resource added standalone."
           primaryAction={
-            managed ? undefined : (
+            managed || !canManage ? undefined : (
               <Button variant="contained" onClick={() => setAddOpen(true)}>
                 Add index
               </Button>
@@ -562,7 +564,7 @@ export function ResourceIndexesPage() {
               <TableCell align="right">Entries</TableCell>
               <TableCell>Last sync</TableCell>
               <TableCell>Enabled</TableCell>
-              <TableCell align="right">Actions</TableCell>
+              {canManage ? <TableCell align="right">Actions</TableCell> : null}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -603,42 +605,45 @@ export function ResourceIndexesPage() {
                 </TableCell>
                 <TableCell>
                   <ManagedSwitch
+                    disabled={!canManage}
                     checked={index.enabled}
                     onChange={(e) => toggleMutation.mutate({ id: index.id, enabled: e.target.checked })}
                   />
                 </TableCell>
-                <TableCell align="right">
-                  <Tooltip title="Sync now">
-                    <span>
-                      <IconButton
-                        size="small"
-                        disabled={syncingIds.has(index.id)}
-                        onClick={() => void handleSync(index.id)}
-                        aria-label="sync now"
-                      >
-                        {syncingIds.has(index.id) ? <CircularProgress size={16} /> : <SyncIcon fontSize="small" />}
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  {managed ? null : (
-                    <>
-                      <Tooltip title="Edit">
-                        <IconButton size="small" onClick={() => setEditTarget(index)} aria-label="edit">
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Delete">
+                {canManage ? (
+                  <TableCell align="right">
+                    <Tooltip title="Sync now">
+                      <span>
                         <IconButton
                           size="small"
-                          onClick={() => setDeleteTarget({ id: index.id, name: index.name })}
-                          aria-label="delete"
+                          disabled={syncingIds.has(index.id)}
+                          onClick={() => void handleSync(index.id)}
+                          aria-label="sync now"
                         >
-                          <DeleteIcon fontSize="small" />
+                          {syncingIds.has(index.id) ? <CircularProgress size={16} /> : <SyncIcon fontSize="small" />}
                         </IconButton>
-                      </Tooltip>
-                    </>
-                  )}
-                </TableCell>
+                      </span>
+                    </Tooltip>
+                    {managed ? null : (
+                      <>
+                        <Tooltip title="Edit">
+                          <IconButton size="small" onClick={() => setEditTarget(index)} aria-label="edit">
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Delete">
+                          <IconButton
+                            size="small"
+                            onClick={() => setDeleteTarget({ id: index.id, name: index.name })}
+                            aria-label="delete"
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </>
+                    )}
+                  </TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>
@@ -646,17 +651,21 @@ export function ResourceIndexesPage() {
       </TableContainer>
       </ManagedSection>
 
-      <Divider sx={{ my: 4 }} />
-      <RepositoryCredentialsSection credentials={credentials} isError={credentialsQuery.isError} />
+      {canManage ? (
+        <>
+          <Divider sx={{ my: 4 }} />
+          <RepositoryCredentialsSection credentials={credentials} isError={credentialsQuery.isError} />
 
-      <AddIndexDialog open={addOpen} onClose={() => setAddOpen(false)} credentials={credentials} />
+          <AddIndexDialog open={addOpen} onClose={() => setAddOpen(false)} credentials={credentials} />
 
-      <EditIndexDialog
-        index={editTarget}
-        open={editTarget !== null}
-        onClose={() => setEditTarget(null)}
-        credentials={credentials}
-      />
+          <EditIndexDialog
+            index={editTarget}
+            open={editTarget !== null}
+            onClose={() => setEditTarget(null)}
+            credentials={credentials}
+          />
+        </>
+      ) : null}
 
       <Dialog open={deleteTarget !== null} onClose={() => setDeleteTarget(null)}>
         <DialogTitle>Delete index</DialogTitle>

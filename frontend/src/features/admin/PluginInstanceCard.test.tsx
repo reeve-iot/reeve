@@ -109,6 +109,29 @@ describe('PluginInstanceCard', () => {
     expect(screen.queryByText(/unknown/i)).not.toBeInTheDocument()
   })
 
+  it('tells a viewer only that the last delete failed', () => {
+    const deleting = buildPluginInstance({
+      ...instance,
+      deletingSinceUtc: '2026-07-21T10:00:00Z',
+      deletionCause: '(details withheld)',
+    })
+    renderWithProviders(<PluginInstanceCard instance={deleting} pluginType={pluginType} canManage={false} {...handlers} />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/^The last delete attempt failed\.$/)
+  })
+
+  it.each([
+    ['artifactRejectedReason', 'artifact-rejected-badge', 'This backend refused the package.'],
+    ['hostUpgradeReason', 'host-upgrade-badge', 'This backend is too old to run the package.'],
+  ])('gives a viewer only the state behind %s', async (field, badge, state) => {
+    const refused = buildPluginInstance({ ...instance, [field]: '(details withheld)' })
+    renderWithProviders(<PluginInstanceCard instance={refused} pluginType={pluginType} canManage={false} {...handlers} />)
+
+    await userEvent.hover(screen.getByTestId(badge))
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(new RegExp(`^${state.replace('.', '\\.')}$`))
+  })
+
   it('badges a too-old backend', () => {
     const blocked = buildPluginInstance({
       ...instance,

@@ -20,6 +20,7 @@ import {
   type MatterBridgeOnOffKind,
   matterBridgeOnOffKindSchema,
 } from '../../../contracts/matterBridgeContracts'
+import { useCanManageIntegrations } from '../../auth/authStore'
 import { MatterBridgeShell } from './shared'
 import { formatDeviceType } from './format'
 import { MatterBridgeScenesSection } from './MatterBridgeScenesSection'
@@ -106,6 +107,7 @@ function OnOffKindSelect({
 
 export function MatterBridgeDevicesPage() {
   const queryClient = useQueryClient()
+  const canManage = useCanManageIntegrations()
   const devicesQuery = useQuery({
     queryKey: queryKeys.matterBridge.devices,
     queryFn: ({ signal }) => apiClient.matterBridge.getDevices(signal),
@@ -168,14 +170,16 @@ export function MatterBridgeDevicesPage() {
                 Visible to the bridge identity and of an eligible Matter device type.
               </Typography>
             </Box>
-            <Button
-              variant="outlined"
-              size="small"
-              disabled={resyncMutation.isPending}
-              onClick={() => resyncMutation.mutate()}
-            >
-              {resyncMutation.isPending ? 'Resyncing…' : 'Resync'}
-            </Button>
+            {canManage ? (
+              <Button
+                variant="outlined"
+                size="small"
+                disabled={resyncMutation.isPending}
+                onClick={() => resyncMutation.mutate()}
+              >
+                {resyncMutation.isPending ? 'Resyncing…' : 'Resync'}
+              </Button>
+            ) : null}
           </Stack>
 
           {resyncMutation.isSuccess && (
@@ -240,7 +244,7 @@ export function MatterBridgeDevicesPage() {
                       <Box sx={{ gridArea: 'kind', minWidth: 0 }}>
                         <OnOffKindSelect
                           device={device}
-                          disabled={onOffKindMutation.isPending}
+                          disabled={!canManage || onOffKindMutation.isPending}
                           onSave={(onOffKind) => onOffKindMutation.mutate({ id: device.logicalDeviceId, onOffKind })}
                         />
                       </Box>
@@ -254,12 +258,12 @@ export function MatterBridgeDevicesPage() {
                   <Stack direction="row" spacing={2} sx={{ alignItems: 'center', minWidth: 0 }}>
                     <ExportedNameField
                       device={device}
-                      disabled={nameMutation.isPending}
+                      disabled={!canManage || nameMutation.isPending}
                       onSave={(exportedName) => nameMutation.mutate({ id: device.logicalDeviceId, exportedName })}
                     />
                     <Switch
                       checked={device.isExposed}
-                      disabled={exposureMutation.isPending}
+                      disabled={!canManage || exposureMutation.isPending}
                       slotProps={{ input: { 'aria-label': `Expose ${device.friendlyName}` } }}
                       onChange={(event) =>
                         exposureMutation.mutate({ id: device.logicalDeviceId, isExposed: event.target.checked })

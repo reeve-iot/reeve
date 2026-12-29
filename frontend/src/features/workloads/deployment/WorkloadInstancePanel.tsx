@@ -117,11 +117,15 @@ export function WorkloadInstancePanel({
 
           <WorkloadResourceLimitsPanel id={instance.id} canManage={canManage && operationsOn} />
 
-          <Divider />
-          <WorkloadLogsPanel id={instance.id} provider={instance.provider ?? null} />
+          {canManage ? (
+            <>
+              <Divider />
+              <WorkloadLogsPanel id={instance.id} provider={instance.provider ?? null} />
 
-          <Divider />
-          <WorkloadSessionDiagnosticsPanel id={instance.id} />
+              <Divider />
+              <WorkloadSessionDiagnosticsPanel id={instance.id} />
+            </>
+          ) : null}
 
           <Divider />
           <WorkloadTokenRotatePanel
@@ -130,10 +134,14 @@ export function WorkloadInstancePanel({
             canManage={canManage && operationsOn}
           />
 
-          <Divider />
-          <WorkloadArtifactsPanel id={instance.id} pluginTypeId={instance.pluginTypeId} canApprove={canApprove} />
+          {canManage ? (
+            <>
+              <Divider />
+              <WorkloadArtifactsPanel id={instance.id} pluginTypeId={instance.pluginTypeId} canApprove={canApprove} />
+            </>
+          ) : null}
 
-          {canApprove && isRelocatable(instance.provider) ? (
+          {canManage && canApprove && isRelocatable(instance.provider) ? (
             <>
               <Divider />
               <Box>

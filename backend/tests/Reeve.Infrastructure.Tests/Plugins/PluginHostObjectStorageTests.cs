@@ -11,12 +11,25 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 
 public sealed class PluginHostObjectStorageTests
 {
-    private static IServiceScopeFactory BuildScopeFactory(InMemoryObjectStorageBackend backend)
+    private static IServiceScopeFactory BuildScopeFactory(IObjectStorageBackend backend)
     {
         var services = new ServiceCollection();
         services.AddScoped<IObjectStorageProvider>(_ => TestObjectStorageHelpers.CreateProvider(backend));
         var sp = services.BuildServiceProvider();
         return sp.GetRequiredService<IServiceScopeFactory>();
+    }
+
+    [Fact]
+    public async Task Copying_an_object_goes_to_the_backends_own_copy_without_opening_a_read()
+    {
+        var scopeFactory = BuildScopeFactory(new CopyOnlyBackend());
+        var adapter = new ScopedObjectStorageAdapter(scopeFactory, "example.test.alpha");
+        using var destination = new MemoryStream();
+
+        var found = await adapter.CopyToAsync("fabric/001", destination, CancellationToken.None);
+
+        found.Should().BeTrue();
+        Encoding.UTF8.GetString(destination.ToArray()).Should().Be("example.test.alpha:fabric/001");
     }
 
     [Fact]
@@ -194,5 +207,29 @@ public sealed class PluginHostObjectStorageTests
         using var ms = new MemoryStream();
         await readStream.CopyToAsync(ms);
         ms.ToArray().Should().Equal(originalBytes, "the round-tripped bytes must be identical to the written bytes");
+    }
+
+    private sealed class CopyOnlyBackend : IObjectStorageBackend
+    {
+        public string Name => "copy-only";
+
+        public long MaxObjectSizeBytes => ObjectStorageLimitDefaults.DefaultDbMaxObjectSizeBytes;
+
+        public async Task<bool> CopyToAsync(string ns, string key, Stream destination, CancellationToken ct)
+        {
+            await destination.WriteAsync(Encoding.UTF8.GetBytes($"{ns}:{key}"), ct);
+            return true;
+        }
+
+        public Task<Stream?> OpenReadAsync(string ns, string key, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<ObjectMetadata?> GetMetadataAsync(string ns, string key, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<bool> DeleteAsync(string ns, string key, CancellationToken ct) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<(string Namespace, string Key, long Size, bool Sensitive)> EnumerateAsync(string? ns = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 }

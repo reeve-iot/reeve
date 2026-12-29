@@ -3926,7 +3926,7 @@ backend of the same version string.
 ### What a pool request answers
 
 `IPluginPoolService` answers these requests besides the assignment, and `PluginPoolsController` reaches them at
-`api/plugins/pools` behind the policy `integrations.manage`. A pool is a Reeve application of the built-in type
+`api/plugins/pools`. Reading needs `integrations.view` or `integrations.manage`, every write `integrations.manage`. A pool is a Reeve application of the built-in type
 `plugin-pool` ([applications](applications.md)): the pool row names its application (`ApplicationId`), and the
 application's workload runs the pool process. Deploying a pool checks the capability `PluginInstall` and then the
 permission `IntegrationsManage`, as the assignment does, and the application's deploy checks `workloads.approve`.
@@ -4142,7 +4142,8 @@ is refused after the type's builds are listed once more.
 
 A replica whose loaded builds do not match the digest looks up the installation record of the type, only for the pool the
 type is assigned to, and opens the recorded artifact through `IPluginBuilds`. The artifact comes from object storage, or
-from the recorded release when storage has no usable copy, which puts it back. Its bytes must hash to the recorded digest before
+from the recorded release when storage has no usable copy, which puts it back. A stored artifact is copied to a temporary file as a
+stream and unpacked from there; only one downloaded again is held in memory first. Its bytes must hash to the recorded digest before
 they are unpacked, the archive passes the same path and size checks as an install, and the entry assembly must hash to the
 value the manifest declares. Under `Plugins:RequireSignature` only an installation recorded as `Verified` is served this
 way. Callers that ask at the same time share one unpack. The files are unpacked into a directory of the process below the

@@ -542,7 +542,7 @@ export const pluginInstanceResponseSchema = z.object({
   lastSuccessfulCheckAtUtc: z.iso.datetime({ offset: true }).nullable(),
   healthMessage: z.string().nullable(),
   createdAtUtc: z.iso.datetime({ offset: true }),
-  config: z.record(z.string(), z.string()),
+  config: z.record(z.string(), z.string()).nullable().optional(),
   signatureStatus: pluginSignatureStatusSchema.default(0),
   loadedAssemblySha256: z.string().nullable().optional(),
   instanceActions: z.array(pluginInstanceActionDescriptorSchema).nullable().default([]),

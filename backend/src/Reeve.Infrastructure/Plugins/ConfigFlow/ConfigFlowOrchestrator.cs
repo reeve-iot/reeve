@@ -592,6 +592,7 @@ public sealed partial class ConfigFlowOrchestrator(
 
     public async Task<(string FlowId, ConfigFlowStep FirstStep)> StartOptionsFlowAsync(Guid userId, Guid instanceId, CancellationToken ct)
     {
+        await authorizationService.EnsurePermissionAsync(userId, Reeve.Domain.Permissions.PermissionCodes.IntegrationsManage, ct);
         var current = await pluginManagementService.GetInstanceAsync(userId, instanceId, ct);
 
         var factory = await ResolveTypeAsync(current.PluginTypeId, ct)
@@ -681,6 +682,7 @@ public sealed partial class ConfigFlowOrchestrator(
     public async Task<(string FlowId, ConfigFlowStep FirstStep)> StartActionFlowAsync(
         Guid userId, Guid instanceId, string actionId, CancellationToken ct)
     {
+        await authorizationService.EnsurePermissionAsync(userId, Reeve.Domain.Permissions.PermissionCodes.IntegrationsManage, ct);
         _ = await pluginManagementService.GetInstanceAsync(userId, instanceId, ct);
 
         var startAnswer = await flows.ActionStartAsync(instanceId, actionId, ct);

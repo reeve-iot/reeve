@@ -28,7 +28,7 @@ function wrap(canApprove: boolean) {
   return render(
     <AppThemeProvider>
       <QueryClientProvider client={qc}>
-        <RetainedDataPanel canApprove={canApprove} />
+        <RetainedDataPanel canApprove={canApprove} canManage />
       </QueryClientProvider>
     </AppThemeProvider>,
   )

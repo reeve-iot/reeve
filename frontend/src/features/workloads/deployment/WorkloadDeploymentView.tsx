@@ -86,7 +86,7 @@ export function WorkloadDeploymentView({
   return (
     <Stack spacing={2}>
       {forgetResultDialog}
-      <WorkloadUpdateBanner moduleInstanceId={moduleInstanceId} onReviewUpdate={onReviewUpdate} />
+      <WorkloadUpdateBanner moduleInstanceId={moduleInstanceId} onReviewUpdate={onReviewUpdate} canManage={canManage} />
 
       {health ? (
         <Paper variant="outlined" sx={{ p: 2 }}>

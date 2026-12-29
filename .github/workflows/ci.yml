@@ -188,8 +188,9 @@ jobs:
         run: dotnet test backend/tests/Reeve.PluginHost.Native.Tests/Reeve.PluginHost.Native.Tests.csproj --verbosity=minimal --blame-hang-timeout 300s --blame-hang-dump-type none
       - name: Launcher in the pool image
         run: |
-          dotnet build backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj -o "$RUNNER_TEMP/pool-tests"
-          sh backend/native/launch/test-in-pool-image.sh "$RUNNER_TEMP/pool-tests"
+          project=backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj
+          dotnet build "$project"
+          sh backend/native/launch/test-in-pool-image.sh "$(dotnet msbuild "$project" -getProperty:TargetDir)"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: matrix.arch == 'amd64'
         with:

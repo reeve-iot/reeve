@@ -111,6 +111,7 @@
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />
+    <Compile Include="..\Shared\PluginArtifactStoreReads.cs" Link="Shared\PluginArtifactStoreReads.cs" />
     <Compile Include="..\Shared\NativePackage.cs" Link="Shared\NativePackage.cs" />
     <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
     <Compile Include="..\Shared\HotPathComparison.cs" Link="Shared\HotPathComparison.cs" />

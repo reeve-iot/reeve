@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -11,6 +12,8 @@ using Reeve.Application.Integrations;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Tests.Authorization;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
@@ -75,7 +78,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         }
 
         var store = NewSettingsStore(db);
-        var authz = Substitute.For<IAuthorizationService>();
+        var authz = PermissionHolder.Of(PermissionCodes.IntegrationsManage);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
         var host = Substitute.For<IMatterBridgeIntegrationHost>();
@@ -95,9 +98,8 @@ public sealed class MatterBridgeIntegrationServiceTests
         return new Harness(service, db, store, authz, host, sessions, deviceService, requests);
     }
 
-    private static void DenyPermission(IAuthorizationService authz, Guid userId) =>
-        authz.EnsurePermissionAsync(userId, Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new UnauthorizedAccessException("denied")));
+    private static void DenyPermission(IAuthorizationService authz) =>
+        PermissionHolder.Grant(authz);
 
     private static User SeedAdmin(ReeveDbContext db, string userName = "admin")
     {
@@ -126,10 +128,10 @@ public sealed class MatterBridgeIntegrationServiceTests
     }
 
     [Fact]
-    public async Task Every_endpoint_requires_integrations_manage()
+    public async Task Every_endpoint_refuses_a_caller_without_an_integrations_code()
     {
         var h = Build();
-        DenyPermission(h.Authz, actorUserId);
+        DenyPermission(h.Authz);
 
         await FluentActions.Awaiting(() => h.Service.GetStatusAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
         await FluentActions.Awaiting(() => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(false, null, null, null, null, null, false, null))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -1038,6 +1040,105 @@ public sealed class MatterBridgeIntegrationServiceTests
 
         h.Host.ReceivedCalls().Should().BeEmpty();
         h.Requests.Asked.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(PermissionCodes.IntegrationsView, null)]
+    [InlineData(PermissionCodes.IntegrationsManage, "MT:OPEN")]
+    public async Task The_pairing_code_of_an_open_window_is_shown_to_a_manager_and_not_to_a_viewer(string held, string? expected)
+    {
+        var h = Build();
+        PermissionHolder.Grant(h.Authz, held);
+        SeedAdmin(h.Db);
+        h.Host.LastCommissioningState.Returns(new MatterBridgeCommissioningState(
+            Commissioned: false, WindowOpen: true, VendorId: 0xFFF1, ProductId: 0x8001,
+            QrCodePayload: "MT:OPEN", ManualPairingCode: "MT:OPEN"));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Commissioning!.WindowOpen.Should().BeTrue();
+        status.Commissioning.QrCodePayload.Should().Be(expected);
+        status.Commissioning.ManualPairingCode.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(PermissionCodes.IntegrationsView, false)]
+    [InlineData(PermissionCodes.IntegrationsManage, true)]
+    public async Task The_label_a_paired_controller_wrote_is_shown_only_to_a_manager(string held, bool shown)
+    {
+        var h = Build();
+        PermissionHolder.Grant(h.Authz, held);
+        SeedAdmin(h.Db);
+        h.Host.LastCommissioningState.Returns(new MatterBridgeCommissioningState(
+            Commissioned: true, WindowOpen: false, VendorId: 0xFFF1, ProductId: 0x8001,
+            QrCodePayload: null, ManualPairingCode: null));
+        h.Host.LastFabricList.Returns(new MatterBridgeFabricList(
+            [new MatterBridgeFabricDescriptor(1, 0x1349, "1", "Kitchen hub at 192.168.1.20")]));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Fabrics.Should().ContainSingle().Which.Label.Should().Be(shown ? "Kitchen hub at 192.168.1.20" : null);
+        status.Preflight.Should().NotBeEmpty();
+        status.Preflight.Any(item => item.Detail is not null).Should().Be(shown);
+        if (!shown)
+        {
+            status.HealthMessage.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task A_viewer_sees_of_the_bridged_devices_and_scenes_only_those_it_may_access()
+    {
+        var h = Build();
+        PermissionHolder.Grant(h.Authz, PermissionCodes.IntegrationsView);
+        var admin = SeedAdmin(h.Db);
+        var lamp = SeedDevice(h.Db, Guid.NewGuid(), "Lamp", DeviceType.Light);
+        var door = SeedDevice(h.Db, Guid.NewGuid(), "Door", DeviceType.Lock);
+        var evening = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, admin.Id, DateTimeOffset.UtcNow);
+        var away = new Scene(Guid.NewGuid(), "Away", null, null, null, true, admin.Id, DateTimeOffset.UtcNow);
+        h.Db.Scenes.AddRange(evening, away);
+        await h.Db.SaveChangesAsync();
+        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>())
+            .Returns(new[] { Summary(lamp.Id, "Lamp", DeviceType.Light), Summary(door.Id, "Door", DeviceType.Lock) });
+        h.Authz.GetAccessibleDevicesFilterAsync(actorUserId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Expression<Func<LogicalDevice, bool>>>(device => device.Id == lamp.Id));
+        h.Authz.GetAccessibleScenesFilterAsync(actorUserId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Expression<Func<Scene, bool>>>(scene => scene.Id == evening.Id));
+
+        var devices = await h.Service.GetDevicesAsync(actorUserId);
+        var scenes = await h.Service.GetScenesAsync(actorUserId);
+
+        devices.Devices.Should().ContainSingle().Which.LogicalDeviceId.Should().Be(lamp.Id);
+        scenes.Scenes.Should().ContainSingle().Which.SceneId.Should().Be(evening.Id);
+    }
+
+    [Fact]
+    public async Task A_viewer_may_change_nothing_about_the_bridge()
+    {
+        var h = Build();
+        PermissionHolder.Grant(h.Authz, PermissionCodes.IntegrationsView);
+        Func<Task>[] writes =
+        [
+            () => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(false, null, null, null, null, null, false, null)),
+            () => h.Service.GetIdentityAsync(actorUserId),
+            () => h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(Guid.NewGuid())),
+            () => h.Service.SetDeviceExposureAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeDeviceExposureRequest(true)),
+            () => h.Service.SetDeviceNameAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeDeviceNameRequest("Name")),
+            () => h.Service.SetDeviceOnOffKindAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeDeviceOnOffKindRequest("plug")),
+            () => h.Service.SetSceneExposureAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeSceneExposureRequest(true)),
+            () => h.Service.ResyncExposureAsync(actorUserId),
+            () => h.Service.OpenCommissioningWindowAsync(actorUserId),
+            () => h.Service.RotatePairingCodeAsync(actorUserId),
+            () => h.Service.RemoveFabricAsync(actorUserId, 1),
+        ];
+
+        foreach (var write in writes)
+        {
+            await write.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+
+        h.Host.ReceivedCalls().Should().BeEmpty();
+        h.Db.AuditEntries.Should().BeEmpty();
     }
 
     private Func<Task> OpeningTheWindow(Harness h) => () => h.Service.OpenCommissioningWindowAsync(actorUserId);

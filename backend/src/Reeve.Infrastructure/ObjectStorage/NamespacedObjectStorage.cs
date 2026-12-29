@@ -4,7 +4,7 @@ using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Infrastructure.ObjectStorage;
 
-internal sealed class NamespacedObjectStorage : IObjectStorage
+internal sealed class NamespacedObjectStorage : IObjectStorage, ICopiedObjectStorage
 {
     private readonly ObjectStorageStateCache _states;
     private readonly IObjectStorageBackendResolver _backends;
@@ -68,6 +68,13 @@ internal sealed class NamespacedObjectStorage : IObjectStorage
         ObjectStorageKeyValidator.ValidateKey(key);
         var backend = await ActiveAsync(ct).ConfigureAwait(false);
         return await backend.OpenReadAsync(_namespace, key, ct).ConfigureAwait(false);
+    }
+
+    public async Task<bool> CopyToAsync(string key, Stream destination, CancellationToken ct)
+    {
+        ObjectStorageKeyValidator.ValidateKey(key);
+        var backend = await ActiveAsync(ct).ConfigureAwait(false);
+        return await backend.CopyToAsync(_namespace, key, destination, ct).ConfigureAwait(false);
     }
 
     public async Task PutStreamAsync(string key, Stream source, long? sizeHint = null, PutOptions? options = null, CancellationToken ct = default)

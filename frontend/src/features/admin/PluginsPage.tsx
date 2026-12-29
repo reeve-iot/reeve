@@ -19,7 +19,7 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
-import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { useCanViewIntegrations, useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { toneToChipColor } from '../ui/statusTone'
 import type { ConfigFlowStep as ConfigFlowStepDtoForOptions } from '../../contracts/generated/configFlow'
 import type { PluginInstanceResponse, PluginOperation, PluginTypeResponse } from '../../contracts/generated/plugins'
@@ -114,7 +114,7 @@ function renderPluginTypeCard(
   pluginType: PluginTypeResponse,
   operation: PluginOperation | undefined,
   pluginInstallOn: boolean,
-  onAddInstance: (pluginType: PluginTypeResponse) => void,
+  onAddInstance: ((pluginType: PluginTypeResponse) => void) | null,
 ) {
   return (
     <Paper
@@ -176,16 +176,18 @@ function renderPluginTypeCard(
           <Alert severity="error">{pluginType.loadError}</Alert>
         ) : null}
         <PluginOperationLine operation={operation} instanceId={null} />
-        <Button
-          variant="contained"
-          size="small"
-          disabled={!pluginType.isLoaded || !pluginInstallOn}
-          title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-          onClick={() => onAddInstance(pluginType)}
-          sx={{ alignSelf: 'flex-start' }}
-        >
-          Add instance
-        </Button>
+        {onAddInstance ? (
+          <Button
+            variant="contained"
+            size="small"
+            disabled={!pluginType.isLoaded || !pluginInstallOn}
+            title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+            onClick={() => onAddInstance(pluginType)}
+            sx={{ alignSelf: 'flex-start' }}
+          >
+            Add instance
+          </Button>
+        ) : null}
       </Stack>
     </Paper>
   )
@@ -198,7 +200,7 @@ interface TypesTabProps {
   filteredTypes: PluginTypeResponse[]
   operationOf: (pluginTypeId: string) => PluginOperation | undefined
   pluginInstallOn: boolean
-  onAddInstance: (pluginType: PluginTypeResponse) => void
+  onAddInstance: ((pluginType: PluginTypeResponse) => void) | null
 }
 
 function renderTypesTab({ filter, onFilterChange, types, filteredTypes, operationOf, pluginInstallOn, onAddInstance }: TypesTabProps) {
@@ -450,7 +452,7 @@ interface InstancesTabProps {
   loadError: Error | null
   addDisabled: boolean
   pluginInstallOn: boolean
-  onAdd: () => void
+  onAdd: (() => void) | null
   renderInstance: (instance: PluginInstanceResponse) => ReactNode
 }
 
@@ -469,14 +471,16 @@ function renderInstancesTab(props: InstancesTabProps) {
             Configured integrations and their current health.
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          onClick={onAdd}
-          disabled={addDisabled}
-          title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-        >
-          Add instance
-        </Button>
+        {onAdd ? (
+          <Button
+            variant="contained"
+            onClick={onAdd}
+            disabled={addDisabled}
+            title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+          >
+            Add instance
+          </Button>
+        ) : null}
       </Box>
 
       {loadError ? (
@@ -503,6 +507,7 @@ export function PluginsPage() {
   const navigate = useNavigate()
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
+  const canView = useCanViewIntegrations()
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
 
   const typesQuery = useQuery({ queryKey: queryKeys.pluginTypes, queryFn: ({ signal }) => apiClient.plugins.getTypes(signal) })
@@ -516,11 +521,11 @@ export function PluginsPage() {
   const workloadsQuery = useQuery({
     queryKey: workloadQueryKeys.list(),
     queryFn: ({ signal }) => apiClient.workloads.list(undefined, signal),
-    enabled: canManage,
+    enabled: canView,
     throwOnError: false,
   })
   useWorkloadRealtimeSync()
-  const operationOf = usePluginOperations(canManage)
+  const operationOf = usePluginOperations(canView)
 
   const [activeTab, setActiveTab] = useState<TabValue>('instances')
   const [formMode, setFormMode] = useState<FormMode>(null)
@@ -575,6 +580,17 @@ export function PluginsPage() {
     createMutation.reset()
     updateMutation.reset()
     setFormMode(next)
+  }
+
+  function submitInstanceForm(mode: InstanceFormMode, data: Parameters<InstanceFormPanelProps['onSubmit']>[0]) {
+    if (mode.kind === 'create') {
+      createMutation.mutate({
+        pluginTypeId: mode.pluginType.pluginTypeId,
+        ...data,
+      })
+    } else {
+      updateMutation.mutate({ instanceId: mode.instance.id, payload: data })
+    }
   }
 
   const deleteMutation = useMutation({
@@ -680,7 +696,7 @@ export function PluginsPage() {
   const location = useLocation()
   useEffect(() => {
     const handoff = location.state as PluginHandoff
-    if (!isActionableHandoff(handoff, types.length, pluginInstallOn)) return
+    if (!canManage || !isActionableHandoff(handoff, types.length, pluginInstallOn)) return
     const pluginType = findPluginType(handoff.configurePluginTypeId)
     if (pluginType) {
       if (pluginType.supportsConfigFlow) {
@@ -694,16 +710,16 @@ export function PluginsPage() {
     }
     void navigate(location.pathname + location.search, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- findPluginType/navigate are stable; re-run when state or loaded types change
-  }, [location.state, types, pluginInstallOn])
+  }, [location.state, types, pluginInstallOn, canManage])
 
-  if (!canManage) {
+  if (!canView) {
     return (
       <Box sx={{ p: 3 }}>
         <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
         <Alert severity="warning" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Plugin management is restricted</Typography>
           <Typography variant="body2" color="textSecondary">
-            The current role does not include integrations.manage permission.
+            The current role includes neither the integrations.view nor the integrations.manage permission.
           </Typography>
         </Alert>
       </Box>
@@ -721,6 +737,10 @@ export function PluginsPage() {
       </Box>
     )
   }
+
+  const adding = canManage
+    ? { ofType: handleAddInstance, browseTypes: () => setActiveTab('types') }
+    : { ofType: null, browseTypes: null }
 
   return (
     <Stack spacing={3} sx={{ p: 3 }}>
@@ -755,7 +775,7 @@ export function PluginsPage() {
               filteredTypes,
               operationOf,
               pluginInstallOn,
-              onAddInstance: handleAddInstance,
+              onAddInstance: adding.ofType,
             })
           : null}
 
@@ -767,23 +787,14 @@ export function PluginsPage() {
                     createError: createMutation.error,
                     updateError: updateMutation.error,
                     onCancel: () => openForm(null),
-                    onSubmit: (data) => {
-                      if (formMode.kind === 'create') {
-                        createMutation.mutate({
-                          pluginTypeId: formMode.pluginType.pluginTypeId,
-                          ...data,
-                        })
-                      } else {
-                        updateMutation.mutate({ instanceId: formMode.instance.id, payload: data })
-                      }
-                    },
+                    onSubmit: (data) => submitInstanceForm(formMode, data),
                   })
                 : null,
               instances,
               loadError: instancesQuery.error,
               addDisabled: types.length === 0 || !pluginInstallOn,
               pluginInstallOn,
-              onAdd: () => setActiveTab('types'),
+              onAdd: adding.browseTypes,
               renderInstance: (instance) =>
                 renderInstanceCard(instance, {
                   operation: operationOf(instance.pluginTypeId),

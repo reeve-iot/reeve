@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Reeve.Infrastructure.Plugins;
@@ -23,8 +24,16 @@ public sealed class TestPluginArtifactStore(
         return Task.CompletedTask;
     }
 
-    public Task<byte[]?> GetAsync(string digest, CancellationToken cancellationToken = default)
-        => Task.FromResult(objects.TryGetValue(PluginArtifactStore.KeyFor(digest), out var content) ? content : null);
+    public async Task<bool> CopyToAsync(string digest, Stream destination, CancellationToken cancellationToken = default)
+    {
+        if (!objects.TryGetValue(PluginArtifactStore.KeyFor(digest), out var content))
+        {
+            return false;
+        }
+
+        await destination.WriteAsync(content, cancellationToken);
+        return true;
+    }
 
     public Task<DateTimeOffset?> GetLastWrittenUtcAsync(string digest, CancellationToken cancellationToken = default)
         => Task.FromResult(writtenAtUtc.TryGetValue(PluginArtifactStore.KeyFor(digest), out var when)

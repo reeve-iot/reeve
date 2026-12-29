@@ -100,7 +100,7 @@ public sealed partial class PluginManagementService(
 
     public async Task<IReadOnlyCollection<PluginTypeResponse>> GetPluginTypesAsync(Guid actorUserId, CancellationToken ct)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
+        await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, ct);
 
         var factories = pluginRegistry.GetAll();
 
@@ -212,7 +212,7 @@ public sealed partial class PluginManagementService(
 
     public async Task<IReadOnlyCollection<PluginInstanceResponse>> GetInstancesAsync(Guid actorUserId, CancellationToken ct)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
+        var access = await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, ct);
 
         var instances = await dbContext.PluginInstances
             .OperatorVisible()
@@ -237,7 +237,7 @@ public sealed partial class PluginManagementService(
             var health = healthById[instance.Id];
             statuses.TryGetValue(instance.Id, out var status);
             installationByType.TryGetValue(instance.PluginTypeId, out var installation);
-            result.Add(MapInstanceResponse(instance, maskedConfig, health, status, installation: installation));
+            result.Add(ShownTo(access, MapInstanceResponse(instance, maskedConfig, health, status, installation: installation)));
         }
 
         return result;
@@ -245,7 +245,10 @@ public sealed partial class PluginManagementService(
 
     public async Task<IReadOnlyCollection<PluginNavEntryResponse>> GetNavigationEntriesAsync(Guid actorUserId, CancellationToken ct)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
+        if (await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, ct) != IntegrationAccess.Manage)
+        {
+            return [];
+        }
 
         var enabledInstances = await dbContext.PluginInstances
             .OperatorVisible()
@@ -324,7 +327,7 @@ public sealed partial class PluginManagementService(
 
     public async Task<PluginInstanceResponse> GetInstanceAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
+        var access = await authorizationService.EnsureMayViewIntegrationsAsync(actorUserId, ct);
 
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
 
@@ -334,13 +337,31 @@ public sealed partial class PluginManagementService(
 
         var manifestJson = await ResolveDeploymentManifestJsonAsync(instanceId, ct);
 
-        return MapInstanceResponse(
+        return ShownTo(access, MapInstanceResponse(
             instance, maskedConfig, health, status, manifestJson,
             await FindInstallationAsync(instance.PluginTypeId, ct)) with
         {
             ConfigHosts = await ResolveConfigHostsAsync(instance, ct),
-        };
+        });
     }
+
+    private static PluginInstanceResponse ShownTo(IntegrationAccess access, PluginInstanceResponse instance) => access switch
+    {
+        IntegrationAccess.Manage => instance,
+        _ => instance with
+        {
+            Config = null,
+            ConfigHosts = null,
+            SecretWaitReason = null,
+            HealthMessage = null,
+            ReplicaHealthMessage = null,
+            InstanceActions = null,
+            Views = null,
+            HostUpgradeReason = WithheldText.Of(instance.HostUpgradeReason),
+            ArtifactRejectedReason = WithheldText.Of(instance.ArtifactRejectedReason),
+            DeletionCause = WithheldText.Of(instance.DeletionCause),
+        },
+    };
 
     private async Task<IReadOnlyCollection<PluginInstanceConfigHostDto>> ResolveConfigHostsAsync(
         PluginInstance instance, CancellationToken ct)

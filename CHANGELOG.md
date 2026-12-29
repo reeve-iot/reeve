@@ -14,6 +14,16 @@ Added:
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
   does not work.
 
+Changed:
+
+- **The backend needs less memory to hand plugin files to a pool.** It no longer holds a plugin's whole artifact in memory
+  while it unpacks it. Two settings that lower its memory further on a small machine are described under
+  [sizing](docs/operations/requirements.md#less-memory-for-the-backend).
+- **A changed secret file needs a restart.** The file of `Plugins:GitHubToken` is read when Reeve starts, as those of the
+  database password and the signing key already were. The secret files of declared workload settings are still read again.
+- **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
+- **Sending plugin files to a pool allocates less memory.**
+
 Fixed:
 
 - **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be

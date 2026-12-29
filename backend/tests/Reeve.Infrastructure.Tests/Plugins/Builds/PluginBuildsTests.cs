@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using AwesomeAssertions;
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
 using Reeve.PluginPackaging;
 using Xunit;
@@ -41,6 +43,66 @@ public sealed class PluginBuildsTests
         var build = await stored.Builds.OpenAsync(assembly, CancellationToken.None);
 
         build.Files.Files.Should().ContainSingle().Which.Path.Should().Be(StoredBuild.Entry);
+    }
+
+    [Fact]
+    public async Task A_gzip_compressed_layer_from_the_store_is_opened()
+    {
+        await using var stored = new StoredBuild();
+        using var compressed = new MemoryStream();
+        await using (var gzip = new GZipStream(compressed, CompressionMode.Compress, leaveOpen: true))
+        {
+            await gzip.WriteAsync(stored.Layer);
+        }
+
+        var layer = compressed.ToArray();
+        var artifact = stored.Artifact with { ArtifactSha256 = StoredBuild.Sha256(layer) };
+        await stored.Store.PutAsync(artifact.ArtifactSha256, layer);
+
+        var build = await stored.Builds.OpenAsync(artifact, CancellationToken.None);
+
+        build.Files.Files.Select(file => file.Path).Should().Equal(StoredBuild.Entry, StoredBuild.Dependency);
+    }
+
+    [Fact]
+    public async Task A_store_that_fails_halfway_through_the_copy_leaves_nothing_of_it_in_the_downloaded_build()
+    {
+        await using var stored = new StoredBuild();
+        var assembly = stored.Artifact with { ArtifactSha256 = stored.Artifact.AssemblySha256 };
+        stored.Store.WrittenBeforeFailing = new byte[stored.EntryBytes.Length * 2];
+        stored.Release.Content = stored.EntryBytes;
+
+        var build = await stored.Builds.OpenAsync(assembly, CancellationToken.None);
+
+        (await File.ReadAllBytesAsync(build.EntryPath)).Should().Equal(stored.EntryBytes);
+        stored.Store.WrittenBeforeFailing = null;
+        (await stored.Store.GetAsync(assembly.ArtifactSha256)).Should().Equal(stored.EntryBytes);
+    }
+
+    [Fact]
+    public async Task A_temporary_directory_that_cannot_take_the_artifact_refuses_the_open_and_leaves_the_stored_object_alone()
+    {
+        await using var stored = new StoredBuild();
+        stored.Store.CopyFailure = new PluginFilesUnreadableException("The temporary directory is full.");
+        stored.Release.Content = stored.Layer;
+        var puts = stored.Store.Puts;
+
+        var refusal = await RefusalOf(stored, stored.Artifact);
+
+        refusal.Message.Should().Contain("The temporary directory is full.");
+        stored.Release.Downloads.Should().Be(0);
+        stored.Store.Puts.Should().Be(puts);
+    }
+
+    [Fact]
+    public async Task No_copy_of_the_artifact_is_left_beside_the_builds_after_a_success_or_a_refusal()
+    {
+        await using var stored = new StoredBuild();
+        var root = await RootOf(stored);
+
+        await RefusalOf(stored, stored.Artifact with { AssemblySha256 = new string('b', 64) });
+
+        Directory.GetFiles(root).Should().BeEmpty();
     }
 
     [Fact]

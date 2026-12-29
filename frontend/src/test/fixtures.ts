@@ -117,6 +117,7 @@ export const permissionCatalog: Permission[] = [
   ['users.manage', 'Users Manage'],
   ['roles.manage', 'Roles Manage'],
   ['permissions.view', 'Permissions View'],
+  ['integrations.view', 'Integrations View'],
   ['integrations.manage', 'Integrations Manage'],
   ['audit.view', 'Audit View'],
   ['automations.manage', 'Automations Manage'],

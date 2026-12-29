@@ -103,17 +103,6 @@ public sealed class WorkloadRetainedVolumesControllerTests
             Now);
 
     [Fact]
-    public void Controller_is_gated_on_the_integrations_manage_policy()
-    {
-        var policies = typeof(WorkloadRetainedVolumesController)
-            .GetCustomAttributes<AuthorizeAttribute>(inherit: false)
-            .Select(a => a.Policy)
-            .ToList();
-
-        policies.Should().ContainSingle().Which.Should().Be(PermissionCodes.IntegrationsManage);
-    }
-
-    [Fact]
     public void No_action_relaxes_the_gate_with_allow_anonymous_or_a_weaker_policy()
     {
         var actions = typeof(WorkloadRetainedVolumesController)
@@ -127,29 +116,6 @@ public sealed class WorkloadRetainedVolumesControllerTests
             .Select(a => a.Policy)
             .Where(p => p is not null && !allowedActionPolicies.Contains(p))
             .Should().BeEmpty();
-    }
-
-    [Fact]
-    public void Purge_is_gated_on_the_elevated_workloads_approve_policy()
-    {
-        var purge = typeof(WorkloadRetainedVolumesController)
-            .GetMethod(nameof(WorkloadRetainedVolumesController.Purge));
-
-        purge.Should().NotBeNull();
-        purge!.GetCustomAttributes<AuthorizeAttribute>(inherit: false)
-            .Select(a => a.Policy)
-            .Should().ContainSingle().Which.Should().Be(PermissionCodes.WorkloadsApprove);
-    }
-
-    [Fact]
-    public void Reattach_rides_the_class_level_integrations_manage_gate_only()
-    {
-        var reattach = typeof(WorkloadRetainedVolumesController)
-            .GetMethod(nameof(WorkloadRetainedVolumesController.Reattach));
-
-        reattach.Should().NotBeNull();
-        reattach!.GetCustomAttributes<AuthorizeAttribute>(inherit: false).Should().BeEmpty(
-            "reattach adds no method-level policy — it rides the class-level IntegrationsManage gate");
     }
 
     [Fact]

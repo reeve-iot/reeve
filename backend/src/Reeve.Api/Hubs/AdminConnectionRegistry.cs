@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Reeve.Domain.Alerts;
+using Reeve.Domain.Permissions;
 
 namespace Reeve.Api.Hubs;
 
@@ -32,6 +33,7 @@ public sealed class AdminConnectionRegistry(ILogger<AdminConnectionRegistry>? lo
     {
         var groups = codes.Order(StringComparer.Ordinal).Select(AdminHubGroups.Permission).ToList();
         var effective = scope ?? AdminConnectionScope.Session;
+        if (codes.Any(PermissionCodes.IntegrationViewers.Contains)) groups.Add(AdminHubGroups.IntegrationViewers);
         if (effective.MaySeeSubjectAlerts(codes, UserGroupViewPermissions)) groups.Add(AdminHubGroups.User(userId));
         if (effective.MaySeeSubjectAlerts(codes, SceneUserGroupViewPermissions)) groups.Add(AdminHubGroups.SceneUser(userId));
         return groups;

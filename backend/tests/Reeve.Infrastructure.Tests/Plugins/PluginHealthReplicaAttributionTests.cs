@@ -10,6 +10,8 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Tests.Authorization;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -149,7 +151,7 @@ public sealed class PluginHealthReplicaAttributionTests
                 db,
                 DataProtectionProvider.Create(nameof(PluginHealthReplicaAttributionTests)),
                 NullLogger<IntegrationSettingsStore>.Instance),
-            Substitute.For<IAuthorizationService>(),
+            PermissionHolder.Of(PermissionCodes.IntegrationsManage),
             clock,
             new StaticOptionsMonitor<PluginsOptions>(new PluginsOptions()),
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
