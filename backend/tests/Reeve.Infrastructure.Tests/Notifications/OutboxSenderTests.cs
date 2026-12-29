@@ -139,6 +139,20 @@ public sealed class OutboxSenderTests
     }
 
     [Fact]
+    public async Task A_wait_tells_a_kick_from_a_tick_also_when_the_kick_finds_a_tick_waiting()
+    {
+        kick.Tick();
+        (await kick.WaitAsync(CancellationToken.None).WaitAsync(Patience)).Should().BeFalse();
+
+        kick.Kick();
+        (await kick.WaitAsync(CancellationToken.None).WaitAsync(Patience)).Should().BeTrue();
+
+        kick.Tick();
+        kick.Kick();
+        (await kick.WaitAsync(CancellationToken.None).WaitAsync(Patience)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_rescheduled_row_is_delivered_by_a_later_tick()
     {
         deliveries = new ComputedConfigView<DeliveryState>(() => new DeliveryState(outbox.Pending.Count > 0));

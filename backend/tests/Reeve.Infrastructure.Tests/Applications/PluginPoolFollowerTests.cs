@@ -11,6 +11,7 @@ using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
+using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Infrastructure.Tests.Applications;
 
@@ -139,6 +140,25 @@ public sealed class PluginPoolFollowerTests
         deployments.Set(Deployed("9.9.7", GarageId, AtticId));
         await follower.FollowAsync(TestContext.Current.CancellationToken);
         deployments.Set(Deployed("9.9.7", GarageId));
+        await follower.FollowAsync(TestContext.Current.CancellationToken);
+
+        await applications.Received(2).PreviewPluginPoolsUpdateAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Pools_judged_as_current_are_judged_again_once_a_pool_has_workload_rows()
+    {
+        PreviewReturns(null);
+        var follower = Follower();
+        await follower.FollowAsync(TestContext.Current.CancellationToken);
+
+        deployments.Set(DeploymentStates.Of(
+            applications: [new DeployedApplication(GarageId, PluginPoolApplication.TypeId, true, DateTimeOffset.UnixEpoch),
+                new DeployedApplication(AtticId, PluginPoolApplication.TypeId, true, DateTimeOffset.UnixEpoch)],
+            workloads: [new DeployedWorkload(
+                Guid.NewGuid(), GarageId, PluginPoolApplication.TypeId, "host", WorkloadInstanceState.Healthy, null, null,
+                DateTimeOffset.UnixEpoch)],
+            groups: [new InstalledGroup(PluginPoolApplication.TypeId, "built-in", "9.9.8")]));
         await follower.FollowAsync(TestContext.Current.CancellationToken);
 
         await applications.Received(2).PreviewPluginPoolsUpdateAsync(Arg.Any<CancellationToken>());

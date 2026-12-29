@@ -123,8 +123,11 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_writer_of_an_alert_or_of_a_workload_row_does_not_wait_for_the_reload()
+    public async Task The_writer_of_an_alert_a_workload_row_an_outbox_row_or_an_operation_does_not_wait_for_the_reload()
     {
+        await using var seeding = services.CreateAsyncScope();
+        var db = seeding.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var (sink, notification) = await SeedNotificationAsync(db);
         groups.Hold();
 
         await RaiseAsync("first").WaitAsync(Hang);
@@ -132,6 +135,10 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         var workloads = scope.ServiceProvider.GetRequiredService<WorkloadsDbContext>();
         workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "a-module", "a-workload", Now));
         await workloads.SaveChangesAsync().WaitAsync(Hang);
+        db.AlertDeliveryOutbox.Add(PendingRow(sink, notification));
+        await db.SaveChangesAsync().WaitAsync(Hang);
+        db.PluginOperations.Add(Operation());
+        await db.SaveChangesAsync().WaitAsync(Hang);
 
         groups.Release();
     }
@@ -139,23 +146,12 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
     [Fact]
     public async Task An_outbox_row_is_pending_until_it_is_completed_and_a_claim_or_a_retry_announces_nothing()
     {
-        var sink = Guid.NewGuid();
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.SeedPluginInstance(sink);
-        var user = new User(Guid.NewGuid(), "reader", "Reader", "reader@reeve.test", UserStatus.Active, false);
-        db.Users.Add(user);
-        await db.SaveChangesAsync();
+        var (sink, notification) = await SeedNotificationAsync(db);
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeFalse();
 
-        var notification = new UserNotificationRow { UserId = user.Id, Title = "t", Message = "m", Level = "info", CreatedAtUtc = Now };
-        db.UserNotifications.Add(notification);
-        await db.SaveChangesAsync();
-        db.AlertDeliveryOutbox.Add(new AlertDeliveryOutboxRow
-        {
-            UserNotificationId = notification.Id, SinkInstanceId = sink, Title = "t", Message = "m", Level = "info", State = "Pending",
-            CreatedAtUtc = Now, NextAttemptAtUtc = Now, ExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(1),
-        });
+        db.AlertDeliveryOutbox.Add(PendingRow(sink, notification));
         await db.SaveChangesAsync();
         await groups.NextAsync(ConfigGroup.Deliveries);
         (await LoadedAsync<DeliveryState>(ConfigGroup.Deliveries)).Pending.Should().BeTrue();
@@ -165,7 +161,9 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         var claimed = (await outbox.ClaimAsync([sink], [])).Single();
         await outbox.BeginAttemptAsync(claimed.Id, claimed.ClaimToken!.Value);
         await outbox.RescheduleAsync(claimed.Id, claimed.ClaimToken.Value, TimeSpan.Zero, new IOException("no answer"));
-        commands.Taken().SelectMany(ConfigTables.For(db.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.Deliveries);
+        var sent = commands.Taken();
+        sent.Should().NotBeEmpty();
+        sent.SelectMany(ConfigTables.For(db.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.Deliveries);
 
         var again = (await outbox.ClaimAsync([sink], [])).Single();
         await outbox.MarkSentAsync(again.Id, again.ClaimToken!.Value);
@@ -184,9 +182,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         var idle = await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep);
         (idle.OperationsOpen, idle.GrantsStaged, idle.OnboardingOpen, idle.EndedUpdates.Count).Should().Be((false, false, false, 0));
 
-        var operation = new PluginOperation(
-            PluginOperationKind.Install, "acme.agent", Guid.NewGuid(), null, "1.0.0", Guid.NewGuid(), "replica-1", Now);
-        db.PluginOperations.Add(operation);
+        db.PluginOperations.Add(Operation());
         await db.SaveChangesAsync();
         await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).OperationsOpen.Should().BeTrue();
@@ -195,29 +191,57 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         grant.SetGrantsForUpdate(["http.outbound"], [], ["*"], "2.0.0", Now);
         db.PluginGrants.Add(grant);
         await db.SaveChangesAsync();
+        await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).GrantsStaged.Should().BeTrue();
 
         workloads.WorkloadUpdateIntents.Add(WorkloadUpdateIntent.Create(Guid.NewGuid(), instance, "1.0.0", "2.0.0", DateTimeOffset.UtcNow));
         await workloads.SaveChangesAsync();
+        await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).EndedUpdates.Should().BeEmpty();
         await workloads.WorkloadUpdateIntents.ExecuteUpdateAsync(
             update => update.SetProperty(intent => intent.CompletedAtUtc, DateTimeOffset.UtcNow));
+        await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).EndedUpdates.Should().ContainSingle()
             .Which.PluginInstanceId.Should().Be(instance);
 
         var session = OnboardingSession.Create("session-1", Guid.NewGuid(), "matter", instance, Now);
         db.OnboardingSessions.Add(session);
         await db.SaveChangesAsync();
+        await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).OnboardingOpen.Should().BeTrue();
         await db.OnboardingSessions.ExecuteUpdateAsync(
             update => update.SetProperty(row => row.Status, OnboardingSessionStatus.Cancelled));
+        await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).OnboardingOpen.Should().BeFalse();
 
         var key = Convert.ToBase64String(Enumerable.Repeat((byte)7, TrustedSigningKey.PublicKeyBytes).ToArray());
         db.TrustedSigningKeys.Add(new TrustedSigningKey(Guid.NewGuid(), key, "acme", SeedIds.HostBuildTrusterId, Now, null));
         await db.SaveChangesAsync();
+        await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).TrustedKeys.Trusted.Should().Contain(entry => entry.PublicKeyMlDsa65 == key);
     }
+
+    private static async Task<(Guid Sink, long Notification)> SeedNotificationAsync(ReeveDbContext db)
+    {
+        var sink = Guid.NewGuid();
+        db.SeedPluginInstance(sink);
+        var user = new User(Guid.NewGuid(), "reader", "Reader", "reader@reeve.test", UserStatus.Active, false);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        var notification = new UserNotificationRow { UserId = user.Id, Title = "t", Message = "m", Level = "info", CreatedAtUtc = Now };
+        db.UserNotifications.Add(notification);
+        await db.SaveChangesAsync();
+        return (sink, notification.Id);
+    }
+
+    private static AlertDeliveryOutboxRow PendingRow(Guid sink, long notification) => new()
+    {
+        UserNotificationId = notification, SinkInstanceId = sink, Title = "t", Message = "m", Level = "info", State = "Pending",
+        CreatedAtUtc = Now, NextAttemptAtUtc = Now, ExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(1),
+    };
+
+    private static PluginOperation Operation() => new(
+        PluginOperationKind.Install, "acme.agent", Guid.NewGuid(), null, "1.0.0", Guid.NewGuid(), "replica-1", Now);
 
     private static AlertFingerprint Fingerprint(string feature) => AlertFingerprint.Create(
         AlertKindCatalog.All["configuration.pending"], new Dictionary<string, string?> { ["feature"] = feature });

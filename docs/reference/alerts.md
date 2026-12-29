@@ -384,6 +384,7 @@ the checks after it still run.
 | [Replica status reports](#replica-status-reports) | 30 s |
 | [Cluster and workload conditions](#cluster-and-workload-conditions) | 30 s |
 | Failed workloads | 30 s |
+| Devices kept for meters | 30 s |
 | Expired snoozes | 1 min |
 | Old alerts | 1 h |
 | Gateway diagnostics of old sessions | 1 h |
@@ -392,7 +393,8 @@ A snooze therefore ends up to a minute after its time.
 
 The checks take open alerts, workload rows, retained volumes and pools from
 [the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do leaves the
-tables alone. The exceptions are the hourly purge and the read of the pools' cluster membership.
+tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership and, while a
+`device.kept_for_meters` alert is open, the read of the kept devices.
 
 ## Cluster and workload conditions
 

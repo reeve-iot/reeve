@@ -1,8 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Workloads;
-using Reeve.Application.Configuration;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Plugins;
 
@@ -89,7 +89,7 @@ public sealed partial class PluginPoolFollower(
     private static string Judged(DeploymentState state) => string.Join(
         ',',
         state.ApplicationsOfType(PluginPoolApplication.TypeId).Select(application => application.Id).Order()
-            .Select(id => id.ToString("N"))
+            .Select(id => $"{id:N}:{state.WorkloadsOf(id).Count > 0}")
             .Prepend(state.Group(PluginPoolApplication.TypeId)?.InstalledVersion ?? string.Empty));
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The plugin pools lag this build's manifest ({FromVersion} to {ToVersion}), and the update widens their consent or is held, so it waits for a review in Extensions > Plugins > Pools.")]

@@ -4,13 +4,14 @@ using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Configuration.Watching;
 
 public sealed class ConfigTablesTests
 {
-    private static readonly ConfigTables Tables = Load();
+    private static readonly ConfigTables[] Tables = Load();
 
     public static TheoryData<string, ConfigGroup[]> Statements => new()
     {
@@ -50,6 +51,16 @@ public sealed class ConfigTablesTests
         { "UPDATE automation.helpers SET \"Type\" = @type", [ConfigGroup.Helpers] },
         { "UPDATE automation.helpers SET \"ResultType\" = @result", [ConfigGroup.Helpers] },
         { "UPDATE automation.helpers SET \"ConfigJson\" = @config", [ConfigGroup.Helpers] },
+        { "UPDATE core.alert_delivery_outbox AS o SET state = @state WHERE o.id = @id", [ConfigGroup.Deliveries] },
+        { "UPDATE integration.plugin_operations AS o SET finished_utc = @at WHERE o.id = @id", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.plugin_grants AS g SET update_restore_point_json = NULL WHERE g.\"Id\" = @id", [ConfigGroup.Upkeep] },
+        { "UPDATE workloads.workload_update_intents AS i SET completed_at_utc = @at WHERE i.id = @id", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.onboarding_sessions AS s SET \"Status\" = @status WHERE s.\"Id\" = @id", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"PublicKeyMlDsa65\" = @key", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"SignedByIdentifier\" = @signer", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"Note\" = @note", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"TrustedAtUtc\" = @at", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"RevokedAtUtc\" = @at", [ConfigGroup.Upkeep] },
         { HelperValueWriter.WriteSql, [] },
         { HelperGrain.ClaimSql, [] },
     };
@@ -57,11 +68,13 @@ public sealed class ConfigTablesTests
     [Theory]
     [MemberData(nameof(Statements))]
     public void A_statement_belongs_to_the_groups_whose_columns_it_writes(string sql, ConfigGroup[] groups) =>
-        Tables.GroupsWrittenBy(sql).Should().BeEquivalentTo(groups);
+        Tables.SelectMany(tables => tables.GroupsWrittenBy(sql)).Distinct().Should().BeEquivalentTo(groups);
 
-    private static ConfigTables Load()
+    private static ConfigTables[] Load()
     {
         using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unused").Options);
-        return ConfigTables.For(db.Model);
+        using var workloads = new WorkloadsDbContext(
+            new DbContextOptionsBuilder<WorkloadsDbContext>().UseNpgsql("Host=unused").Options, new WorkloadsStoreOptions());
+        return [ConfigTables.For(db.Model), ConfigTables.For(workloads.Model)];
     }
 }
