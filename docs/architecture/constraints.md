@@ -785,6 +785,12 @@ dashboards, meters, tariffs) read the primary, so a list shows a change its writ
 authorization, security and rate-limiting reads, and every read-after-create, go to the primary. A revoked token
 or stale permission served from a lagging replica is a security defect.
 
+The one exception is the token on the two calls a pool's silo repeats every 15 s: reading the pool's membership table and
+writing its own alive time. They take the owner of the token from the configuration in memory. A replica that has not
+loaded a rotation yet still takes them with the old token, which shows the addresses of that pool's own silos and moves
+an alive time in its own rows. Every other call of a pool, the certificate, the grain state and a row of the table
+included, reads the token from the primary.
+
 ### Secrets at rest use purpose-isolated protectors
 
 Each subsystem encrypts through its own data-protection purpose over a database-backed key ring shared by every
