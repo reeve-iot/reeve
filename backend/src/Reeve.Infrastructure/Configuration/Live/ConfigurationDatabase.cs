@@ -44,6 +44,8 @@ public sealed class ConfigurationRead(NpgsqlConnection connection, IServiceProvi
 
     public NpgsqlConnection Connection => connection;
 
+    public TimeProvider Time => services.GetRequiredService<TimeProvider>();
+
     public ReeveDbContext Db => db ??= InSnapshot(new ReeveDbContext(OnConnection<ReeveDbContext>()));
 
     public WorkflowDbContext Workflows => workflows ??= InSnapshot(new WorkflowDbContext(OnConnection<WorkflowDbContext>()));

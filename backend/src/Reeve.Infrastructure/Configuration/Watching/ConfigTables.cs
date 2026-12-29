@@ -96,6 +96,16 @@ internal sealed partial class ConfigTables
         Of<RetainedVolume>(
             ConfigGroup.Deployments, e => e.ClaimedByWorkloadInstanceId, e => e.ReattachedAtUtc, e => e.PurgedAtUtc,
             e => e.ResourceName, e => e.VolumeId),
+
+        Of<AlertDeliveryOutboxRow>(ConfigGroup.Deliveries, e => e.State),
+
+        Of<PluginOperation>(ConfigGroup.Upkeep, e => e.FinishedUtc),
+        Of<PluginGrant>(ConfigGroup.Upkeep, e => e.UpdateRestorePointJson),
+        Of<WorkloadUpdateIntent>(ConfigGroup.Upkeep, e => e.CompletedAtUtc),
+        Of<OnboardingSession>(ConfigGroup.Upkeep, e => e.Status),
+        Of<TrustedSigningKey>(
+            ConfigGroup.Upkeep, e => e.PublicKeyMlDsa65, e => e.SignedByIdentifier, e => e.Note, e => e.TrustedAtUtc,
+            e => e.RevokedAtUtc),
     ];
 
     private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);

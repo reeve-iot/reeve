@@ -193,7 +193,8 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
         return Task.WhenAll(groups.Where(group => !NoWriterWaitsFor(group)).Select(AnnounceAsync));
     }
 
-    private static bool NoWriterWaitsFor(ConfigGroup group) => group is ConfigGroup.Alerts or ConfigGroup.Deployments;
+    private static bool NoWriterWaitsFor(ConfigGroup group) => 
+        group is ConfigGroup.Alerts or ConfigGroup.Deployments or ConfigGroup.Deliveries or ConfigGroup.Upkeep;
 
     private async Task AnnounceAsync(ConfigGroup group)
     {
