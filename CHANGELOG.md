@@ -37,6 +37,9 @@ Changed:
 - **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
   or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
   you replace stays valid there for as long.
+- **A workflow starts with fewer database statements.** With more than one replica, another one can for a moment still
+  start a workflow that you just switched off, or the version before the one you just published, until it has loaded the
+  change.
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and by the check that runs every minute. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.

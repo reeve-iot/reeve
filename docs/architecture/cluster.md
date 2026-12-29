@@ -279,6 +279,7 @@ workflow with an execution timeout or a retry policy of more than one attempt
 | What happened | The caller gets | History row |
 |---|---|---|
 | The silo of this replica is not up yet | `WorkflowHostStartingException` | No |
+| The workflows group is not loaded on this replica | `ConfigurationNotLoadedException`, 503 | No |
 | Too deep | `WorkflowCallDepthExceededException` | No |
 | No such workflow, no published version or unresolved import references | The library's not-found or validation exception | No |
 | The host refuses the root or a called workflow | `WorkflowStartRefusedException` with the host's code | No |
@@ -956,12 +957,11 @@ The other replicas see a change moments after the one that saved it:
 
 - They can start the previous version, or a workflow that was just switched off, until they have loaded the change.
 - A publish there judges a calling workflow against the signature its callee had before.
-- A new workflow can be started on them at once: before a workflow that a replica does not hold is answered as not
-  found, its row is read from PostgreSQL. Until the change arrives the replica takes it as switched on, and leaves what
+- A new workflow can be started on them at once: a workflow that a replica does not hold, or holds without a published
+  version, is read from PostgreSQL. Until the change arrives the replica takes it as switched on, and leaves what
   is decided about its runs out of the run counts and the admission audit.
-- A version that retention deleted stays usable on a replica that keeps it. A run pinned to it that activates on
-  another replica ends as `run_image_program_mismatch`.
-- A deleted workflow cannot be run: the run is refused when it is stored.
+- A deleted workflow is not run: the run is refused when it is stored. This holds for the workflow that is started. A
+  workflow that calls a deleted one can still be started for a moment.
 
 **Trusted signing keys.** They belong to no group. Every verification and an instance start's revoked-key rule
 read `integration.trusted_signing_keys` on every call, so a trust or revoke reaches every replica on its next read. When the deployment declares
