@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Devices;
 
@@ -87,7 +88,8 @@ public sealed class DeviceServiceSessionLossLabelTests : IDisposable
             accessContexts: TestAccessContexts.Create(db, authorization, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance));
+            sessionLoss: new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance),
+            liveStates: new FakeLiveDeviceStates());
     }
 
     private async Task SeedViewerAsync()

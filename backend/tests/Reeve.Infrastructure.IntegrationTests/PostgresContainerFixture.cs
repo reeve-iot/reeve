@@ -113,6 +113,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
+        await Devices.Grains.SharedDeviceSilo.StopAsync();
         await TestDbContextFactory.DropCreatedDatabasesAsync();
 
         if (!UseCiServices)

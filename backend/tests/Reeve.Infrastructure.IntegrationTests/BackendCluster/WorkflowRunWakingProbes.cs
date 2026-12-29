@@ -74,7 +74,11 @@ internal sealed class PropertyWaitBlock(string typeId, string valueType, string 
 
     public const string TokensTypeId = "tokens-property-wait";
 
+    public const string BrightnessTypeId = "brightness-property-wait";
+
     public const string Temperature = "thermostat.currentTemperature";
+
+    public const string Brightness = "light.brightness";
 
     public const string Rooms = "vacuum.rooms";
 

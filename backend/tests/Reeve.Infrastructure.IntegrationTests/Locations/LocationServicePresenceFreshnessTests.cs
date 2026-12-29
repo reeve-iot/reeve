@@ -6,6 +6,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
+using Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.Geofences;
 using Reeve.Infrastructure.Locations;
 using Reeve.Infrastructure.Persistence;
@@ -40,7 +41,14 @@ public class LocationServicePresenceFreshnessTests
             new GeofenceFireRig(userId),
             systemClock,
             HomeConfigs.Over(dbContext),
-            NullLogger<LocationService>.Instance);
+            NullLogger<LocationService>.Instance,
+            new SharedSiloDeviceStates(() => dbContext.Database.GetConnectionString()!));
+    }
+
+    private async Task ReportFixAsync(UpdateUserLocationRequest request)
+    {
+        await service.UpdateLocationAsync(userId, null, request, CancellationToken.None);
+        await SharedDeviceSilo.FlushAsync();
     }
 
     private static UpdateUserLocationRequest Request(double latitude, DateTimeOffset at, double longitude = 18.6) =>
@@ -67,7 +75,7 @@ public class LocationServicePresenceFreshnessTests
     [Fact]
     public async Task A_fix_records_the_state_row_even_when_the_home_has_no_coordinates()
     {
-        await service.UpdateLocationAsync(userId, null, Request(54.1, now), CancellationToken.None);
+        await ReportFixAsync(Request(54.1, now));
 
         var state = await ReadPresenceStateAsync();
 
@@ -78,10 +86,10 @@ public class LocationServicePresenceFreshnessTests
     [Fact]
     public async Task A_later_fix_advances_the_state_row_when_the_home_has_no_coordinates()
     {
-        await service.UpdateLocationAsync(userId, null, Request(54.1, now), CancellationToken.None);
+        await ReportFixAsync(Request(54.1, now));
 
         clockNow = now.AddMinutes(30);
-        await service.UpdateLocationAsync(userId, null, Request(54.2, clockNow), CancellationToken.None);
+        await ReportFixAsync(Request(54.2, clockNow));
 
         var state = await ReadPresenceStateAsync();
 
@@ -93,11 +101,11 @@ public class LocationServicePresenceFreshnessTests
     public async Task A_fix_with_no_home_keeps_the_presence_value_the_device_already_had()
     {
         SeedHomeAt(54.1, 18.6);
-        await service.UpdateLocationAsync(userId, null, Request(54.1, now), CancellationToken.None);
+        await ReportFixAsync(Request(54.1, now));
 
         SeedHomeAt(null, null);
         clockNow = now.AddMinutes(30);
-        await service.UpdateLocationAsync(userId, null, Request(54.1, clockNow), CancellationToken.None);
+        await ReportFixAsync(Request(54.1, clockNow));
 
         var state = await ReadPresenceStateAsync();
 
@@ -114,7 +122,7 @@ public class LocationServicePresenceFreshnessTests
     {
         SeedHomeAt(54.1, 18.6);
 
-        await service.UpdateLocationAsync(userId, null, Request(54.1, now), CancellationToken.None);
+        await ReportFixAsync(Request(54.1, now));
 
         var state = await ReadPresenceStateAsync();
 
@@ -127,10 +135,10 @@ public class LocationServicePresenceFreshnessTests
     public async Task A_fix_older_than_the_reporters_latest_is_history_and_does_not_change_presence()
     {
         SeedHomeAt(54.1, 18.6);
-        await service.UpdateLocationAsync(userId, null, Request(54.1, now), CancellationToken.None);
+        await ReportFixAsync(Request(54.1, now));
 
         clockNow = now.AddMinutes(1);
-        await service.UpdateLocationAsync(userId, null, Request(55.5, now.AddMinutes(-20)), CancellationToken.None);
+        await ReportFixAsync(Request(55.5, now.AddMinutes(-20)));
 
         var state = await ReadPresenceStateAsync();
         state!.RawPayloadJson!.RootElement.GetProperty("presence").GetString()
@@ -141,7 +149,7 @@ public class LocationServicePresenceFreshnessTests
             .Should().Be(2, "the late fix is still kept as history");
 
         clockNow = now.AddMinutes(2);
-        await service.UpdateLocationAsync(userId, null, Request(55.5, clockNow), CancellationToken.None);
+        await ReportFixAsync(Request(55.5, clockNow));
 
         (await ReadPresenceStateAsync())!.RawPayloadJson!.RootElement.GetProperty("presence").GetString()
             .Should().Be("away", "a newer fix still drives presence");
@@ -153,20 +161,19 @@ public class LocationServicePresenceFreshnessTests
         SeedHomeAt(54.1, 18.6);
         var phoneAhead = TimeSpan.FromMinutes(10);
 
-        await service.UpdateLocationAsync(userId, null,
-            Request(54.1, now + phoneAhead) with { SentAtUtc = now + phoneAhead }, CancellationToken.None);
+        await ReportFixAsync(
+            Request(54.1, now + phoneAhead) with { SentAtUtc = now + phoneAhead });
 
         clockNow = now.AddSeconds(1);
-        await service.UpdateLocationAsync(userId, null,
-            Request(55.5, now.AddMinutes(-4) + phoneAhead) with { SentAtUtc = clockNow + phoneAhead },
-            CancellationToken.None);
+        await ReportFixAsync(
+            Request(55.5, now.AddMinutes(-4) + phoneAhead) with { SentAtUtc = clockNow + phoneAhead });
 
         (await ReadPresenceStateAsync())!.RawPayloadJson!.RootElement.GetProperty("presence").GetString()
             .Should().Be("home", "the backlog fix was captured before the newest one, whatever the phone's clock says");
 
         clockNow = now.AddMinutes(1);
-        await service.UpdateLocationAsync(userId, null,
-            Request(55.5, clockNow + phoneAhead) with { SentAtUtc = clockNow + phoneAhead }, CancellationToken.None);
+        await ReportFixAsync(
+            Request(55.5, clockNow + phoneAhead) with { SentAtUtc = clockNow + phoneAhead });
 
         (await ReadPresenceStateAsync())!.RawPayloadJson!.RootElement.GetProperty("presence").GetString()
             .Should().Be("away", "a fix captured after the newest one drives presence at once");
@@ -177,7 +184,7 @@ public class LocationServicePresenceFreshnessTests
     {
         SeedHomeAt(0, 0);
 
-        await service.UpdateLocationAsync(userId, null, Request(0, now, longitude: 0), CancellationToken.None);
+        await ReportFixAsync(Request(0, now, longitude: 0));
 
         var state = await ReadPresenceStateAsync();
 

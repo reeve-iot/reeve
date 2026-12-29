@@ -12,6 +12,8 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
@@ -85,7 +87,7 @@ public sealed class DeviceServiceCommandTargetCodeTests
             Substitute.For<IAuditWriter>(), authorizationService: authorizationService, currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(db, authorizationService, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
 
         var act = async () => await service.SendCanonicalCommandBypassingAccessAsync(
             Guid.NewGuid(), deviceId, new CanonicalDeviceCommandRequest(type, values));

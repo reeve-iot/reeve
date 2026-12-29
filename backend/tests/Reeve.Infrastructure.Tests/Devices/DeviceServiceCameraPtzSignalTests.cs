@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.Tests.Devices;
@@ -226,7 +227,7 @@ public sealed class DeviceServiceCameraPtzSignalTests
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: new RecordingWindow(journal, windowFails),
-            logger: logger, sessionLoss: TestSessionLoss.None());
+            logger: logger, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
 
         return new World(service, deviceId, journal, logger);
     }

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Automations;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Workflows.Waking;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
@@ -54,6 +55,7 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
     private readonly WorkflowRunEligibility eligibility;
     private readonly int imageWarningBytes;
     private readonly MachineDebugOptions debugging;
+    private readonly DevicePropertyWaits propertyWaits;
 
     public WorkflowRunKernels(
         IMachineRunStore store,
@@ -68,9 +70,11 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         IWorkflowRunMetrics metrics,
         IWorkflowExecutionNotifier notifier,
         IOptions<DebugOptions> debugOptions,
-        InterruptedRunHold hold)
+        InterruptedRunHold hold,
+        DevicePropertyWaits propertyWaits)
     {
         this.hold = hold;
+        this.propertyWaits = propertyWaits;
         this.notifier = notifier;
         this.store = store;
         this.scopes = scopes;
@@ -96,18 +100,20 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         var httpCalls = new WorkflowRunHttpCalls(executionId);
         var observer = new WorkflowRunObserver(imageWarningBytes, execution, metrics, notifier, observerLogger, httpCalls);
         var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution, hold, httpCalls);
-        var kernel = new MachineRunKernel(
+        MachineRunKernel? kernel = null;
+        var wait = new WorkflowRunDeviceWait(executionId, propertyWaits, delivery => kernel!.Deliver(delivery));
+        kernel = new MachineRunKernel(
             executionId,
             new MachineRunKernelServices(
-                httpCalls.Storing(store), runner, leaves, schedule, eligibility, programs, observer,
+                new WorkflowRunStore(store, httpCalls, wait), runner, leaves, schedule, eligibility, programs, observer,
                 new MachineKernelOptions { RetryInterval = retryInterval, BlockUnavailableGiveUp = giveUp }));
-        return new WorkflowRunKernel(kernel, observer, leaves, execution, debugging);
+        return new WorkflowRunKernel(kernel, observer, leaves, execution, debugging, wait);
     }
 }
 
 internal sealed class WorkflowRunKernel(
     MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves, WorkflowRunExecutionCount execution,
-    MachineDebugOptions debugging) : IWorkflowRunKernel
+    MachineDebugOptions debugging, WorkflowRunDeviceWait wait) : IWorkflowRunKernel
 {
     public Guid? WorkflowId => observer.WorkflowId;
 
@@ -117,7 +123,11 @@ internal sealed class WorkflowRunKernel(
 
     public MachineRunSignal Wake() => kernel.Wake();
 
-    public MachineRunSignal Deliver(MachineRunDelivery delivery) => kernel.Deliver(delivery);
+    public MachineRunSignal Deliver(MachineRunDelivery delivery)
+    {
+        wait.Delivered(delivery.Key, delivery.WaitSequence);
+        return kernel.Deliver(delivery);
+    }
 
     public MachineRunSignal Cancel() => kernel.Cancel();
 

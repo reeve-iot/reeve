@@ -32,7 +32,7 @@ internal sealed partial class HelperEvaluator : IHelperEvaluator
         IOptions<HelpersOptions> helpersOptions,
         HelperGraphs graphs,
         HelperTypedTreeCache treeCache,
-        IFeatureConfig<HomeConfig> homeConfig,
+        HelperEvaluationContextBuilder contextBuilder,
         ILogger<HelperEvaluator> logger)
     {
         _scopeFactory = scopeFactory;
@@ -40,7 +40,7 @@ internal sealed partial class HelperEvaluator : IHelperEvaluator
         _clock = clock;
         _graphs = graphs;
         _treeCache = treeCache;
-        _contextBuilder = new HelperEvaluationContextBuilder(clock, homeConfig);
+        _contextBuilder = contextBuilder;
         _logger = logger;
         _passSlots = new SemaphoreSlim(Math.Max(1, helpersOptions.Value.WorkerMaxParallel));
     }
@@ -123,7 +123,7 @@ internal sealed partial class HelperEvaluator : IHelperEvaluator
         var referencedDeviceNames = HelperDependencyKeys.DeviceNames(depKeys);
 
         var expressionScope = await _contextBuilder
-            .BuildAsync(dbContext, helperResolver, referencedDeviceNames, helper.ExpressionBody!, cancellationToken);
+            .BuildAsync(helperResolver, referencedDeviceNames, helper.ExpressionBody!, cancellationToken);
 
         var inputs = new HelperTypingInputs(helper.ExpressionBody!, helper.ResultType!, expressionScope.TypingSignature);
         var tree = _treeCache.TryGet(helper.Id, inputs);

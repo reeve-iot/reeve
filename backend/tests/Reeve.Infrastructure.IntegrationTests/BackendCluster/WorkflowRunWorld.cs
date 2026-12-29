@@ -15,8 +15,10 @@ using Orleans;
 using Orleans.Configuration;
 using Orleans.Core.Internal;
 using Orleans.Runtime;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
-using Reeve.Application.Automations;
+using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.BackendCluster;
@@ -714,6 +716,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddOptions<WorkflowOptions>();
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
+        services.AddSingleton<ILiveDeviceStates>(new FakeLiveDeviceStates());
+        services.AddSingleton(TestMatchGate.EveryDeviceVisible);
+        services.AddSingleton(IngestViewCaching.Standalone(Substitute.For<ISystemClock>()));
         services.AddWorkflowRunGrain();
         var lifetime = lifetimes.GetOrAdd(name, _ => new SiloHostLifetime());
         services.AddSingleton(provider =>
@@ -760,6 +765,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         new WaitForDurationBlockFactory(),
         new PropertyWaitBlock(PropertyWaitBlock.NumberTypeId, PropertyTargets.NumberTerm, PropertyWaitBlock.Temperature, Board),
         new PropertyWaitBlock(PropertyWaitBlock.TokensTypeId, PropertyTargets.TokenSetTerm, PropertyWaitBlock.Rooms, Board),
+        new PropertyWaitBlock(PropertyWaitBlock.BrightnessTypeId, PropertyTargets.NumberTerm, PropertyWaitBlock.Brightness, Board),
         .. settings.ExtraBlocks,
     ];
 
@@ -862,7 +868,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         "SubWorkflow" => new() { ["WorkflowId"] = JsonSerializer.SerializeToElement(calls.ToString()) },
         CheckedWaitBlock.FlagAndNumber => Predicate("expr:${item} && ${value} == 7"),
         CheckedWaitBlock.TextAndNumber => Predicate("expr:${item} == \"on\" && ${value} == 7"),
-        PropertyWaitBlock.NumberTypeId or PropertyWaitBlock.TokensTypeId => Predicate("expr:true"),
+        PropertyWaitBlock.NumberTypeId or PropertyWaitBlock.TokensTypeId or PropertyWaitBlock.BrightnessTypeId => Predicate("expr:true"),
         "WaitTemplate" => new()
         {
             [WaitTemplateBlockFactory.ExpressionInput] = JsonSerializer.SerializeToElement("expr:false"),
@@ -881,6 +887,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         new(CheckedWaitBlock.TextAndNumber, "String", silo, Board),
         new(CheckedWaitBlock.Unchecked, null, silo, Board),
     ];
+
+    public Task DeleteRunAsync(Guid id) =>
+        ExecuteAsync($"DELETE FROM automation.machine_runs WHERE execution_id = '{id}'");
 
     private async Task ExecuteAsync(string sql)
     {

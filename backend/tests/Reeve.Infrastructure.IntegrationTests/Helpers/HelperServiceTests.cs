@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
 
@@ -386,7 +387,7 @@ public sealed class HelperServiceTests
             ExpressionDependencyWalker.Instance,
             new NoOpHelperEvaluationRequests(),
             new HelperTypedTreeCache(),
-                HomeConfigs.Default);
+                HelperContexts.Builder(scopeFactory, clock, HomeConfigs.Default));
     }
 
     private static string BuildConnectionString(ReeveDbContext seedContext)

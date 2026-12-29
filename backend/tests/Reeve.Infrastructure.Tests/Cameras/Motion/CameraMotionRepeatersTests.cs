@@ -134,7 +134,7 @@ public sealed class CameraMotionRepeatersTests
                 new DeviceIngestViewPending(),
                 new FakeDeviceView());
 
-            Repeaters = new CameraMotionRepeaters(InstanceId, scopes, _views, (_, _) => Task.FromResult(StillMoves), Time, Log);
+            Repeaters = new CameraMotionRepeaters(InstanceId, scopes, _views, (_, _, _) => Task.FromResult(StillMoves), Time, Log);
         }
 
         public static Guid SourceRow(string externalId) =>

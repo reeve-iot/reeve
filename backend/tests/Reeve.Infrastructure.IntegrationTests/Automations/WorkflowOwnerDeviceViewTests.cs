@@ -11,7 +11,6 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
-using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.IntegrationTests.Automations;
@@ -27,14 +26,14 @@ public sealed class WorkflowOwnerDeviceViewTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var deviceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(db, deviceId, "zigbee/hall", "Hall lamp", "Light", null, DeviceAvailability.Online, Now);
-        var (viewerWorkflow, viewerRun) = await SeedOwnedRunAsync(db, (_, _) => { });
-        var (hiddenWorkflow, hiddenRun) = await SeedOwnedRunAsync(db, Hidden(deviceId));
+        var viewerWorkflow = await SeedOwnedWorkflowAsync(db, (_, _) => { });
+        var hiddenWorkflow = await SeedOwnedWorkflowAsync(db, Hidden(deviceId));
         var view = new WorkflowOwnerDeviceView(Scopes(db), NullLogger<WorkflowOwnerDeviceView>.Instance);
 
         (await view.OwnerMayViewAsync(viewerWorkflow, deviceId)).Should().Be(OwnerDeviceAnswer.MayView, "the owner's role lets it view the device");
         (await view.OwnerMayViewAsync(hiddenWorkflow, deviceId)).Should().Be(OwnerDeviceAnswer.MayNotView, "the device is hidden from this owner");
-        (await view.RunsWhoseOwnerMayViewAsync([viewerRun, hiddenRun], deviceId, CancellationToken.None))
-            .Should().BeEquivalentTo([viewerRun]);
+        (await view.OwnersWhoMayViewAsync([OwnerOf(db, viewerWorkflow), OwnerOf(db, hiddenWorkflow)], deviceId, CancellationToken.None))
+            .Should().BeEquivalentTo([OwnerOf(db, viewerWorkflow)]);
     }
 
     [Fact]
@@ -45,11 +44,11 @@ public sealed class WorkflowOwnerDeviceViewTests
         var otherDeviceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(db, deviceId, "zigbee/hall", "Hall lamp", "Light", null, DeviceAvailability.Online, Now);
         LogicalDeviceTestBuilder.AddLogicalDevice(db, otherDeviceId, "zigbee/porch", "Porch lamp", "Light", null, DeviceAvailability.Online, Now);
-        var (viewerWorkflow, viewerRun) = await SeedOwnedRunAsync(db, (_, _) => { });
-        var (hiddenWorkflow, hiddenRun) = await SeedOwnedRunAsync(db, Hidden(deviceId));
-        var (insideWorkflow, insideRun) = await SeedOwnedRunAsync(db, Window(deviceId, new TimeOnly(8, 0), new TimeOnly(17, 0)));
-        var (outsideWorkflow, outsideRun) = await SeedOwnedRunAsync(db, Window(deviceId, new TimeOnly(20, 0), new TimeOnly(22, 0)));
-        var (rolelessWorkflow, rolelessRun) = await SeedOwnedRunAsync(db, (_, _) => { }, withRole: false);
+        var viewerWorkflow = await SeedOwnedWorkflowAsync(db, (_, _) => { });
+        var hiddenWorkflow = await SeedOwnedWorkflowAsync(db, Hidden(deviceId));
+        var insideWorkflow = await SeedOwnedWorkflowAsync(db, Window(deviceId, new TimeOnly(8, 0), new TimeOnly(17, 0)));
+        var outsideWorkflow = await SeedOwnedWorkflowAsync(db, Window(deviceId, new TimeOnly(20, 0), new TimeOnly(22, 0)));
+        var rolelessWorkflow = await SeedOwnedWorkflowAsync(db, (_, _) => { }, withRole: false);
         var view = new WorkflowOwnerDeviceView(Scopes(db), NullLogger<WorkflowOwnerDeviceView>.Instance);
 
         var answers = await Task.WhenAll(
@@ -66,8 +65,11 @@ public sealed class WorkflowOwnerDeviceViewTests
                 OwnerDeviceAnswer.MayView, OwnerDeviceAnswer.MayNotView,
             ],
             "each owner is answered by its own roles, override and window, and a device hidden from one owner says nothing of another device");
-        (await view.RunsWhoseOwnerMayViewAsync([viewerRun, hiddenRun, insideRun, outsideRun, rolelessRun], deviceId, CancellationToken.None))
-            .Should().BeEquivalentTo([viewerRun, insideRun]);
+        (await view.OwnersWhoMayViewAsync(
+                [.. new[] { viewerWorkflow, hiddenWorkflow, insideWorkflow, outsideWorkflow, rolelessWorkflow }.Select(id => OwnerOf(db, id))],
+                deviceId,
+                CancellationToken.None))
+            .Should().BeEquivalentTo([OwnerOf(db, viewerWorkflow), OwnerOf(db, insideWorkflow)]);
         (await view.DevicesOwnerMayViewAsync(hiddenWorkflow, [deviceId, otherDeviceId], CancellationToken.None))
             .Should().BeEquivalentTo([otherDeviceId]);
     }
@@ -78,8 +80,8 @@ public sealed class WorkflowOwnerDeviceViewTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var deviceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(db, deviceId, "zigbee/hall", "Hall lamp", "Light", null, DeviceAvailability.Online, Now);
-        var (workflowId, runId) = await SeedOwnedRunAsync(db, (_, _) => { });
-        var ownerId = db.WorkflowStore().Workflows.Single(workflow => workflow.Id == workflowId).CreatedByUserId;
+        var workflowId = await SeedOwnedWorkflowAsync(db, (_, _) => { });
+        var ownerId = OwnerOf(db, workflowId);
         var caller = new AmbientCaller();
         var view = new WorkflowOwnerDeviceView(Scopes(db, caller), NullLogger<WorkflowOwnerDeviceView>.Instance);
 
@@ -90,11 +92,11 @@ public sealed class WorkflowOwnerDeviceViewTests
 
         var answer = await view.OwnerMayViewAsync(workflowId, deviceId);
         var devices = await view.DevicesOwnerMayViewAsync(workflowId, [deviceId], CancellationToken.None);
-        var runs = await view.RunsWhoseOwnerMayViewAsync([runId], deviceId, CancellationToken.None);
+        var owners = await view.OwnersWhoMayViewAsync([ownerId], deviceId, CancellationToken.None);
 
         answer.Should().Be(OwnerDeviceAnswer.MayView, "a fire is answered from the owner's roles, not from the caller's token");
         devices.Should().BeEquivalentTo([deviceId]);
-        runs.Should().BeEquivalentTo([runId]);
+        owners.Should().BeEquivalentTo([ownerId]);
     }
 
     private static ClaimsPrincipal TokenWithoutPermissions(Guid ownerId) =>
@@ -119,7 +121,7 @@ public sealed class WorkflowOwnerDeviceViewTests
     private static Action<ReeveDbContext, Guid> Window(Guid deviceId, TimeOnly start, TimeOnly end) =>
         (db, ownerId) => db.DeviceAccessTimeWindows.Add(new DeviceAccessTimeWindow(Guid.NewGuid(), ownerId, deviceId, Now.DayOfWeek, start, end));
 
-    private static async Task<(Guid WorkflowId, Guid ExecutionLogId)> SeedOwnedRunAsync(
+    private static async Task<Guid> SeedOwnedWorkflowAsync(
         ReeveDbContext db, Action<ReeveDbContext, Guid> access, bool withRole = true)
     {
         var ownerId = Guid.NewGuid();
@@ -133,12 +135,12 @@ public sealed class WorkflowOwnerDeviceViewTests
         var workflow = SeededWorkflow.New(Guid.NewGuid(), $"Owned by {ownerId:N}", null, "{}", null, null, true, ownerId, Now);
 #pragma warning restore CS0618
         await db.SeedWorkflowAsync(workflow);
-        var executionLogId = Guid.NewGuid();
-        db.WorkflowStore().WorkflowExecutionLogs.Add(new WorkflowExecutionLog(
-            executionLogId, null, workflow.Id, workflow.CurrentVersionId!.Value, null, WorkflowExecutionStatus.Running, Now, 1));
         await db.SaveBothAsync();
-        return (workflow.Id, executionLogId);
+        return workflow.Id;
     }
+
+    private static Guid OwnerOf(ReeveDbContext db, Guid workflowId) =>
+        db.WorkflowStore().Workflows.Single(workflow => workflow.Id == workflowId).CreatedByUserId;
 
     private static IServiceScopeFactory Scopes(ReeveDbContext db, ICurrentUserAccessor? caller = null)
     {

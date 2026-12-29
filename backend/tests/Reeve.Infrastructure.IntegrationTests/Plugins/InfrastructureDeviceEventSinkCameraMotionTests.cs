@@ -13,6 +13,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
@@ -651,8 +652,11 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
         public Task MoveSourceToTargetAsync() =>
             MoveSourceToTargetAsync(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(provider).Options);
 
-        public Task MoveSourceToTargetBehindTheSinksBackAsync() =>
-            MoveSourceToTargetAsync(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+        public async Task MoveSourceToTargetBehindTheSinksBackAsync()
+        {
+            await MoveSourceToTargetAsync(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+            await provider.GetRequiredService<ILiveDeviceStates>().ResetAsync([CamId]);
+        }
 
         private async Task MoveSourceToTargetAsync(DbContextOptions<ReeveDbContext> options)
         {

@@ -1,8 +1,5 @@
-using System.Data;
-using System.Data.Common;
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -38,6 +35,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         var services = new ServiceCollection();
         Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
         services.AddGateAnnouncementFakes();
+        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TelemetryLastValues>();
         services.AddSingleton(runtime);
@@ -290,8 +288,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
     [Fact]
     public async Task A_realtime_push_that_hangs_does_not_hold_up_the_next_state_batch()
     {
-        await using var fixture = await CreateFixtureAsync(ContractSourceHealth.Online, simulateMidBatchMerge: true);
-        fixture.StateWriteInterceptor!.StateWriteResult = 1;
+        await using var fixture = await CreateFixtureAsync(ContractSourceHealth.Online);
         var hanging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var pushes = 0;
         fixture.Notifier.NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>())
@@ -305,12 +302,12 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         {
             await fixture.Sink.DeviceStateChangedAsync(fixture.SourceKey, "{\"level\":1}", CancellationToken.None);
             await Spin.UntilAsync(() => Volatile.Read(ref pushes) == 1);
-            var writesBeforeSecond = fixture.StateWriteInterceptor.StateWriteLogicalDeviceIds.Count;
+            var writesBeforeSecond = fixture.LiveStates.ReportCalls.Length;
             await fixture.Sink.DeviceStateChangedAsync(fixture.SourceKey, "{\"level\":2}", CancellationToken.None);
             await Spin.UntilAsync(() => fixture.Sink.PendingRealtimePushCount == 2,
                 because: "the second batch is stored and its push queued while the first push still hangs");
 
-            fixture.StateWriteInterceptor.StateWriteLogicalDeviceIds.Count.Should().BeGreaterThan(writesBeforeSecond);
+            fixture.LiveStates.ReportCalls.Length.Should().BeGreaterThan(writesBeforeSecond);
             Volatile.Read(ref pushes).Should().Be(1);
         }
         finally
@@ -368,17 +365,22 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
     [Fact]
     public async Task State_report_keeps_a_topic_alias_after_its_source_is_merged_mid_batch()
     {
-        await using var fixture = await CreateFixtureAsync(simulateMidBatchMerge: true);
+        await using var fixture = await CreateFixtureAsync();
         fixture.Sink.CacheLogicalSource(fixture.SourceKey, fixture.Resolution, TopicAlias);
         var moved = fixture.Resolution with { LogicalDeviceId = Guid.NewGuid() };
-        fixture.StateWriteInterceptor!.OnStateUpsert = () => fixture.MoveOwner(moved);
+        fixture.LiveStates.NotMine.Add((fixture.LogicalDeviceId, fixture.SourceId));
+        fixture.LiveStates.Answering = _ =>
+        {
+            fixture.MoveOwner(moved);
+            return Task.CompletedTask;
+        };
 
         await fixture.ReportJsonStateAsync(TopicAlias, "{}");
-        fixture.StateWriteInterceptor.OnStateUpsert = null;
-        fixture.StateWriteInterceptor.StateWriteResult = 1;
+        fixture.LiveStates.Answering = null;
         await fixture.ReportJsonStateAsync(TopicAlias, "{}");
 
-        fixture.StateWriteInterceptor.StateWriteLogicalDeviceIds.Should().Equal(fixture.LogicalDeviceId, moved.LogicalDeviceId);
+        fixture.LiveStates.ReportCalls.Select(call => call.LogicalDeviceId).Should()
+            .Equal(fixture.LogicalDeviceId, moved.LogicalDeviceId);
     }
 
     [Fact]
@@ -697,7 +699,6 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
     private static async Task<SinkFixture> CreateFixtureAsync(
         ContractSourceHealth storedHealth = ContractSourceHealth.Offline,
         bool recordInvalidatesView = true,
-        bool simulateMidBatchMerge = false,
         IDeviceModelGate? modelGate = null)
     {
         var instanceId = Guid.NewGuid();
@@ -711,7 +712,6 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         var viewLoads = new StrongBox<int>();
         var otherViews = new System.Collections.Concurrent.ConcurrentDictionary<Guid, DeviceIngestView>();
         var nullViews = new System.Collections.Concurrent.ConcurrentDictionary<Guid, int>();
-        var stateWriteInterceptor = simulateMidBatchMerge ? new StateWriteInterceptor() : null;
         DeviceIngestViewCache? ingestViewCache = null;
         runtime.FindByExternalIdAsync(instanceId, sourceKey, Arg.Any<CancellationToken>())
             .Returns(new PluginDeviceRuntimeResolution(logicalDeviceId, sourceId, sourceKey, false, false));
@@ -730,18 +730,15 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         var services = new ServiceCollection();
         Reeve.Infrastructure.DependencyInjection.ServiceCollectionExtensions.AddDeviceModelGate(services);
         services.AddGateAnnouncementFakes();
+        var liveStates = new FakeLiveDeviceStates();
+        services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(liveStates);
         if (modelGate is not null) services.AddSingleton(modelGate);
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TelemetryLastValues>();
         services.AddSingleton(runtime);
         services.AddSingleton(notifier);
         var databaseName = Guid.NewGuid().ToString();
-        services.AddDbContext<ReeveDbContext>(options =>
-        {
-            if (stateWriteInterceptor is null) options.UseInMemoryDatabase(databaseName);
-            else options.UseNpgsql("Host=localhost;Database=unused;Username=unused;Password=unused")
-                .AddInterceptors(new ConnectionOpenInterceptor(), stateWriteInterceptor);
-        });
+        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(databaseName));
         ingestViewCache = new DeviceIngestViewCache(
             (id, cancellationToken) =>
             {
@@ -765,9 +762,8 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
 
         var device = new LogicalDevice(logicalDeviceId, "Sensor", "Sensor", null, source, clock.UtcNow);
         device.RecordSourceHealth(source.Id, (Reeve.Domain.Entities.SourceHealth)storedHealth, clock.UtcNow);
-        if (stateWriteInterceptor is null)
+        await using (var db = provider.GetRequiredService<ReeveDbContext>())
         {
-            await using var db = provider.GetRequiredService<ReeveDbContext>();
             db.LogicalDevices.Add(device);
             await db.SaveChangesAsync();
         }
@@ -794,7 +790,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             (id, count) => nullViews[id] = count,
             () => runtime.FindByExternalIdAsync(instanceId, sourceKey, Arg.Any<CancellationToken>())
                 .Returns((PluginDeviceRuntimeResolution?)null),
-            stateWriteInterceptor,
+            liveStates,
             moved =>
             {
                 runtime.FindByExternalIdAsync(instanceId, sourceKey, Arg.Any<CancellationToken>()).Returns(moved);
@@ -846,7 +842,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         Action<PluginDeviceRuntimeResolution> addOtherDevice,
         Action<Guid, int> returnNullForNextViews,
         Action removeSourceOnRefresh,
-        StateWriteInterceptor? stateWriteInterceptor,
+        FakeLiveDeviceStates liveStates,
         Action<PluginDeviceRuntimeResolution> moveOwner) : IAsyncDisposable
     {
         public ServiceProvider Provider { get; } = provider;
@@ -858,7 +854,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         public Guid SourceId { get; } = sourceId;
         public string SourceKey { get; } = sourceKey;
         public Guid InstanceId { get; } = instanceId;
-        public StateWriteInterceptor? StateWriteInterceptor { get; } = stateWriteInterceptor;
+        public FakeLiveDeviceStates LiveStates { get; } = liveStates;
 
         public PluginDeviceRuntimeResolution Resolution =>
             new(LogicalDeviceId, SourceId, SourceKey, false, false);
@@ -900,47 +896,5 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             await Sink.DisposeAsync();
             Provider.Dispose();
         }
-    }
-
-    private sealed class StateWriteInterceptor : DbCommandInterceptor
-    {
-        public Action? OnStateUpsert { get; set; }
-        public long StateWriteResult { get; set; }
-        public List<Guid> StateWriteLogicalDeviceIds { get; } = [];
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command,
-            CommandEventData eventData,
-            InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            if (command.CommandText.Contains("INSERT INTO core.device_current_states", StringComparison.Ordinal))
-            {
-                OnStateUpsert?.Invoke();
-                var logicalDeviceId = command.Parameters.Cast<DbParameter>()
-                    .Single(parameter => parameter.ParameterName == "logical_device_id").Value;
-                StateWriteLogicalDeviceIds.Add((Guid)logicalDeviceId!);
-                var versions = new DataTable();
-                versions.Columns.Add("StateVersion", typeof(long));
-                versions.Columns.Add("OldTypedStateJson", typeof(string));
-                versions.Rows.Add(StateWriteResult, DBNull.Value);
-                return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(versions.CreateDataReader()));
-            }
-
-            var ownership = new DataTable();
-            ownership.Columns.Add("exists", typeof(bool));
-            ownership.Rows.Add(false);
-            return ValueTask.FromResult(InterceptionResult<DbDataReader>.SuppressWithResult(ownership.CreateDataReader()));
-        }
-    }
-
-    private sealed class ConnectionOpenInterceptor : DbConnectionInterceptor
-    {
-        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
-            DbConnection connection,
-            ConnectionEventData eventData,
-            InterceptionResult result,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(InterceptionResult.Suppress());
     }
 }

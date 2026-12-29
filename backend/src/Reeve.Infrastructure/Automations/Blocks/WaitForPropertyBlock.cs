@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Reeve.Application.Automations;
+using Reeve.Infrastructure.Workflows.Waking;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Model;
@@ -50,8 +51,7 @@ public sealed class WaitForPropertyBlock(TimeProvider time) : IWorkflowBlockPlug
             });
         }
 
-        var deviceKey = target.DeviceId.ToString("D");
-        string[] keys = [deviceKey, $"{deviceKey}/{target.Key}"];
+        string[] keys = [PropertyWaitKey.OfDevice(target.DeviceId), PropertyWaitKey.Of(target.DeviceId, target.Key)];
         var host = PropertyTargets.ToJson(target);
         var now = time.GetUtcNow();
         var timeoutAtUtc = now.AddSeconds(timeoutSeconds);

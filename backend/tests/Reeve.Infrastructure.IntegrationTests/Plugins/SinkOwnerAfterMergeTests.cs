@@ -20,6 +20,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.Building;
 using Reeve.Workloads.Testing;
+using Reeve.Tests.Shared;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
@@ -221,7 +222,7 @@ public sealed class SinkOwnerAfterMergeTests
             var gate = GateTestKit.Gate(operatorDb, new EfDeviceModelJobStore(operatorDb, signal, TimeProvider.System), signal);
             return new LogicalDeviceService(operatorDb, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
                 NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
+                Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
         }
 
         private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IDeviceRealtimeNotifier notifier)

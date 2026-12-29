@@ -13,22 +13,28 @@ public sealed class DeviceIngestViewPending
 
     internal void AddLocal(DbContext context, Guid logicalDeviceId) => Of(context).Local.Add(logicalDeviceId);
 
-    internal bool TryTake(DbContext context, out Guid[] logicalDeviceIds, out Guid[] sourceIds, out Guid[] localOnlyIds)
+    internal void AddReset(DbContext context, Guid logicalDeviceId) => Of(context).Resets.Add(logicalDeviceId);
+
+    internal bool TryTake(
+        DbContext context, out Guid[] logicalDeviceIds, out Guid[] sourceIds, out Guid[] localOnlyIds, out Guid[] resetIds)
     {
-        if (sets.TryGetValue(context, out var set) && (set.Devices.Count > 0 || set.Sources.Count > 0 || set.Local.Count > 0))
+        if (sets.TryGetValue(context, out var set) && (set.Devices.Count > 0 || set.Sources.Count > 0 || set.Local.Count > 0 || set.Resets.Count > 0))
         {
             logicalDeviceIds = set.Devices.ToArray();
             sourceIds = set.Sources.ToArray();
             localOnlyIds = set.Local.Where(id => !set.Devices.Contains(id)).ToArray();
+            resetIds = set.Resets.ToArray();
             set.Devices.Clear();
             set.Sources.Clear();
             set.Local.Clear();
+            set.Resets.Clear();
             return true;
         }
 
         logicalDeviceIds = [];
         sourceIds = [];
         localOnlyIds = [];
+        resetIds = [];
         return false;
     }
 
@@ -41,5 +47,7 @@ public sealed class DeviceIngestViewPending
         public HashSet<Guid> Sources { get; } = [];
 
         public HashSet<Guid> Local { get; } = [];
+
+        public HashSet<Guid> Resets { get; } = [];
     }
 }

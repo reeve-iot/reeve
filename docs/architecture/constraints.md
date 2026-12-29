@@ -620,8 +620,9 @@ bypasses failover.
 
 ### State is stored per source
 
-Each source's current-state row holds the canonical typed state (the only state non-plugin code reads), the raw
-vendor payload verbatim and that source's capability descriptor. Reading the raw payload above the source
+The state of each source is the canonical typed state (the only state non-plugin code reads) and the raw vendor payload
+verbatim. [The device grain](cluster.md#the-device-grain) holds the current one, and the source's current-state row
+follows it. The row also holds that source's capability descriptor. Reading the raw payload above the source
 boundary is a layering violation.
 
 ### A camera event's source does not matter
@@ -633,13 +634,13 @@ that stretch.
 
 ### Realtime ordering rules
 
-- Ingestion is serialised per source. A state report older than the stored one does not publish its value to the
-  realtime notification or either state feed, though telemetry still appends. The guard is a source-time
-  monotonic conditional upsert under a row lock, so it also rejects an older write from another replica. A
-  consumer that orders one device's state across replicas uses the per-source state version, never a capture
-  time.
-- A plugin instance hands every realtime push for a device to the instance's realtime queue after the write
-  commits. It never awaits a send or sends inline beside the queue. The queue is bounded, drops its oldest push when full and counts the drop, since a push is a hint the client can recover from and a reading is not.
+- Ingestion is serialised per source. A state report older than the held one does not publish its value to the
+  realtime notification or either state feed, though telemetry still appends. The device grain compares the source
+  times, one report after the other, so it also rejects an older report from another replica. A consumer that orders
+  one device's state across replicas uses the per-source state version, never a capture time.
+- A plugin instance hands the realtime push of a state to the instance's realtime queue after the device grain has
+  accepted the state and the batch's history has committed. The current-state row is stored later, so whoever reads the
+  state because of a push asks the grain, or lays the unwritten rows over what it read. The instance never awaits a send or sends inline beside the queue. The queue is bounded, drops its oldest push when full and counts the drop, since a push is a hint the client can recover from and a reading is not.
 
 ### A bridged cluster is declared before it is written
 
@@ -794,10 +795,11 @@ the batch is flushed, not when the context is disposed.
 
 ### Change-only telemetry forgets a source another replica wrote
 
-Change-only telemetry is judged against the values the receiving replica remembers. Every state write passes its
-`state_version` to `TelemetryLastValues.Observe`, which drops the values of the source when the version does not
-follow the last one seen. A path that raises the version without observing it costs one extra row; a path that
-stores telemetry without raising it would leave another replica skipping a changed value.
+Change-only telemetry is judged against the values the receiving replica remembers. Every state the device grain accepts
+raises the version of its source, and ingest passes that version to `TelemetryLastValues.Observe`, which drops the values
+of the source when the version does not follow the last one seen. A path that raises the version without observing it
+costs one extra row, and so does a new activation of the grain; a path that stores telemetry without raising it would
+leave another replica skipping a changed value.
 
 ## Host composition
 
@@ -918,6 +920,8 @@ host that overwrites the static logger disconnects the sink of the host that sta
 ### No correctness-critical state in one replica's memory
 
 Persist correctness-critical state to shared infrastructure. A local cache is fine only if it can be rebuilt from the shared store and tolerates a cold start. Never derive a cross-replica idempotency key from a per-replica stamp such as a capture time or a new row id: use the device-reported timestamp, or a hash of the raw payload, so the same event looks the same on every replica. Fleet-wide settings written at runtime go to the shared settings table, never to a file, because each pod has its own volume.
+
+The current state of a device is exempt, also where something decides on it, such as a lock, the privacy flag of a camera or a presence. [The device grain](cluster.md#the-device-grain) holds it and PostgreSQL gets it later, so a replica that is lost takes the last moments of it along, and the next report of the source brings the state up to date. Nothing else is exempt: health, descriptors and commands are stored before they count. History is stored after the grain took the state, so a batch whose history cannot be stored [loses the changes it carried](cluster.md#who-reports-to-the-grain).
 
 ### Access data is read from the `access` state
 

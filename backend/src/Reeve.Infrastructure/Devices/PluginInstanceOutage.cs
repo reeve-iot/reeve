@@ -11,6 +11,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Devices.Grains;
 
 using DomainSourceHealth = Reeve.Domain.Entities.SourceHealth;
 
@@ -39,6 +40,7 @@ public sealed partial class PluginInstanceOutage(
     IDeviceRealtimeNotifier availabilityNotifier,
     DeviceIngestViewCache ingestViews,
     IOptions<AutomationFreshnessOptions> freshnessOptions,
+    ILiveDeviceStates liveStates,
     ILogger<PluginInstanceOutage> logger) : IPluginInstanceOutage
 {
     public Task RecordAsync(Guid instanceId, CancellationToken cancellationToken) =>
@@ -140,6 +142,7 @@ public sealed partial class PluginInstanceOutage(
 
     private async Task NotifyAsync(List<Guid> deviceIds, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        var unwritten = liveStates.Unwritten();
         var devices = await dbContext.LogicalDevices.AsNoTracking()
             .Include(d => d.Sources)
                 .ThenInclude(s => s.CurrentState)
@@ -151,7 +154,7 @@ public sealed partial class PluginInstanceOutage(
             try
             {
                 await notifier.NotifyLogicalDeviceChangedAsync(
-                    new LogicalDeviceChangedEvent(device.Id, device.ToDto(now, freshnessOptions.Value)), cancellationToken);
+                    new LogicalDeviceChangedEvent(device.Id, device.ToDto(now, freshnessOptions.Value, unwritten)), cancellationToken);
                 await availabilityNotifier.NotifyDeviceAvailabilityChangedAsync(
                     new DeviceAvailabilityChangedEvent(device.Id, device.Availability.ToString(), device.UpdatedAtUtc), cancellationToken);
             }

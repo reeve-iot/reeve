@@ -23,6 +23,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.Infrastructure.Devices.Grains;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
 namespace Reeve.Infrastructure.Devices;
@@ -40,6 +41,7 @@ public sealed class DeviceService(
     ICameraPtzQuietWindow ptzQuietWindow,
     ILogger<DeviceService> logger,
     SessionLossReader sessionLoss,
+    ILiveDeviceStates liveStates,
     ReeveReadDbContext? readDbContext = null,
     Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.AutomationFreshnessOptions>? freshnessOptions = null) : IDeviceService, Reeve.PluginAbstractions.Devices.IDeviceService, IPrivilegedDeviceCommandDispatcher, ICommandAssignmentPreflight, ISourceTargetedCommandDispatcher
 {
@@ -161,6 +163,26 @@ public sealed class DeviceService(
         return await SetRawPropertiesCoreAsync(userId, device, targetSource: null, properties, cancellationToken);
     }
 
+    private async Task<IReadOnlyList<CanonicalUnmappedProperty>?> ReadUnmappedPropertiesAsync(
+        LogicalDevice device, DeviceSource? targetSource, CancellationToken cancellationToken)
+    {
+        var source = targetSource ?? device.Sources.FirstOrDefault(candidate => candidate.Id == device.ActiveSourceId);
+        if (source is null)
+        {
+            return null;
+        }
+
+        var reading = await liveStates.ReadAsync([device.AsAsked()], cancellationToken);
+        if (reading[device.Id].Sources.FirstOrDefault(state => state.SourceId == source.Id) is not { } held)
+        {
+            return CanonicalDeviceStateReader.Read(source)?.Device.UnmappedProperties;
+        }
+
+        using var typedState = held.TypedStateJson is { } typed ? JsonDocument.Parse(typed) : null;
+        var descriptor = CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(source.CurrentState?.CapabilityDescriptorJson);
+        return CanonicalDeviceStateReader.ReadTypedState(typedState, descriptor)?.Device.UnmappedProperties;
+    }
+
     private async Task<DeviceCommandResponse> SetRawPropertiesCoreAsync(
         Guid userId,
         LogicalDevice device,
@@ -191,9 +213,7 @@ public sealed class DeviceService(
                     .Where(capability => capability.IsControllable)
                     .Select(capability => capability.CapabilityKey))
             .ToArray();
-        var unmapped = (targetSource is null
-            ? CanonicalDeviceStateReader.Read(device)
-            : CanonicalDeviceStateReader.Read(targetSource))?.Device.UnmappedProperties;
+        var unmapped = await ReadUnmappedPropertiesAsync(device, targetSource, cancellationToken);
 
         if (!RawPropertyKeys.AnyWritable(controllableCapabilities, unmapped))
         {
@@ -549,6 +569,7 @@ public sealed class DeviceService(
             await inputPlugin.SendDeviceCommandAsync(source.ExternalId, deviceCommand, cancellationToken);
             logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
             await dbContext.SaveChangesAsync(cancellationToken);
+            await ReportAcceptedAsync(deviceId, new AcceptedDeviceCommand(payloadJson, now));
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
             response = CommandOutcome(logEntry);
         }
@@ -590,6 +611,18 @@ public sealed class DeviceService(
         await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
 
         return response;
+    }
+
+    private async Task ReportAcceptedAsync(Guid logicalDeviceId, AcceptedDeviceCommand command)
+    {
+        try
+        {
+            await liveStates.AcceptedAsync(logicalDeviceId, command);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "The accepted command of device {DeviceId} could not be reported to its grain.", logicalDeviceId);
+        }
     }
 
     public async Task<DeviceCommandResponse> SendCanonicalCommandFromValuesAsync(
@@ -1195,9 +1228,11 @@ public sealed class DeviceService(
             query = query.Where(d => deviceIdsWithOverrides.Contains(d.Id));
         }
 
+        var unwritten = liveStates.Unwritten();
         var devices = await query
             .OrderBy(entity => entity.FriendlyName)
             .ToListAsync(cancellationToken);
+        unwritten.ShowOn(devices);
 
         var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);
@@ -1302,6 +1337,7 @@ public sealed class DeviceService(
         }
 
         await EnsureVisibleWithinPatScopeAsync(deviceId, cancellationToken);
+        await liveStates.ShowLiveAsync(device, cancellationToken);
 
         var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);
@@ -1321,6 +1357,7 @@ public sealed class DeviceService(
             ? null
             : await authorizationService.FilterDevicesWithinPatScopeAsync(principal, deviceIds, cancellationToken);
 
+        var unwritten = liveStates.Unwritten();
         var devices = await dbContext.LogicalDevices
             .AsNoTracking()
             .AsSplitQuery()
@@ -1331,6 +1368,7 @@ public sealed class DeviceService(
             .Include(entity => entity.ChannelLabels)
             .Where(d => deviceIds.Contains(d.Id))
             .ToListAsync(cancellationToken);
+        unwritten.ShowOn(devices);
 
         var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);

@@ -357,7 +357,7 @@ A `Webhook` trigger is only a signal. The body of an accepted call is stored for
 into workflow inputs. A call refused for its secret is not stored. An accepted call is answered with 202 once its start is
 decided, and with 503 when it could not be stored or started.
 
-A `StateChange` trigger compares a report with the stored state it replaced, so it fires on the first real change after it
+A `StateChange` trigger compares a report with the state it replaced, so it fires on the first real change after it
 is created, edited or enabled and after a restart. The first report of a device has nothing to compare with and does not
 fire. The target value is required, and the form does not save
 without it.
@@ -905,7 +905,7 @@ Resync of the exposure snapshot is served by the replica the bridge is connected
   optimistic value until the next state frame.
 - Saved bridge settings apply on the replica that runs the link, and a 30 s reconcile repairs a missed one.
 - Live state reaches an ecosystem without a device read per change, and a report that changes nothing sends
-  nothing. A lost state message is healed from the database within 45 s.
+  nothing. A lost state message is healed from the held state of the devices within 45 s.
 - A device whose sources are all offline turns unreachable in the ecosystem with the next periodic snapshot (about
   45 s, at most about 90 s). It keeps its endpoint and last shape, so a rename, room, type or label edit reaches
   controllers only once the device is `Online` again.

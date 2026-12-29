@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Locations;
 
@@ -36,7 +37,8 @@ public class LocationServicePresenceMappingTests
             new GeofenceFireRig(userId),
             systemClock,
             HomeConfigs.Over(dbContext),
-            NullLogger<LocationService>.Instance);
+            NullLogger<LocationService>.Instance,
+            new FakeLiveDeviceStates());
     }
 
     private UpdateUserLocationRequest Request(DeviceKind deviceKind, string? reporterLabel) =>

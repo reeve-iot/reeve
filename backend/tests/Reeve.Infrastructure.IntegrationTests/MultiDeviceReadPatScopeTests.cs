@@ -18,6 +18,8 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -222,7 +224,7 @@ public sealed class MultiDeviceReadPatScopeTests
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(dbContext, authz, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
 
         return (service, accessor, user, inScope, outOfScope);
     }

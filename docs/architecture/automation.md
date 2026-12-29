@@ -229,13 +229,14 @@ record to say why.
 ### State-change triggers
 
 - A missing canonical value is a clean non-fire, never a raw-payload comparison.
-- The previous value is read from the row that the sink's upsert replaced, and the current one from the report itself. No
-  trigger remembers a value and none is read back from the database, so two changes in one ingest batch keep the
+- The previous value is read from the state that the report replaced in the device grain, and the current one from the
+  report itself. No trigger remembers a value and none is read back from the database, so two changes in one ingest batch keep the
   intermediate edge and the first alarm of a CO, smoke or leak automation after a restart fires.
-- A first report, or one whose replaced row holds no typed state for the capability, has no previous value and does not
+- A first report, or one whose replaced state holds no typed state for the capability, has no previous value and does not
   fire. A repeated report has no edge.
-- A batch that fails before its commit is processed again, and the repeated upserts then find no difference. The feed
-  messages collected before the failure are therefore still sent, so the edge is not lost.
+- A batch that fails before its commit is processed again, and the repeated reports then find no difference. The feed
+  messages collected before the failure are therefore still sent, so the edge is not lost. A report whose device grain
+  took it but did not answer in time is repeated the same way, and its edge is lost.
 - An absent operator means equality, and an unrecognised one makes the trigger silent. An absent value satisfies
   nothing, not even `ne`.
 - A change older than the configured maximum age has its side effect dropped, and the state is still stored. A later
@@ -440,8 +441,10 @@ A workflow chain that triggers itself (A triggers B triggers A) is refused, and 
 A helper is named persistent state, standalone or attached to a logical device, never a device source. Its slug is
 immutable. `${helper.*}` resolves one segment as a standalone helper and two as a live device's helper. An expression
 can name a device only by a friendly name unique among live devices, so a device rename wakes every helper registered
-against the old name. Attached helpers cascade away with their device. Helper writes ride the device event sink as
-synthetic events, which is how ordinary state-change triggers fire on them.
+against the old name. Each replica also wakes, once its own configuration has reloaded, the helpers whose device name
+resolves differently, so an evaluation that ran before the reload is repeated. Attached helpers cascade away with their
+device. Helper writes ride the device event sink as synthetic events, which is how ordinary state-change triggers fire
+on them.
 
 A write that changes a helper's expression is checked for cycles under a transaction-scoped advisory lock that reads the
 whole graph, so a helper another replica committed meanwhile is visible. A cycle is refused with 422 naming the path.
@@ -460,8 +463,9 @@ Expressions are parsed and size-checked at write time.
   `Helpers:TimeTickIntervalSeconds`. Once the clock's replica has started, and when the set of replicas changes, the
   clock requests every helper with a dependency, again until each was reached, so a change that a dead replica had not
   evaluated is caught up.
-- Every pass reads the helper, its inputs and its stored value from PostgreSQL. The change event is emitted after the
-  commit, and the value is written only when it changed.
+- Every pass reads the helper, the helpers it depends on and its stored value from PostgreSQL, and the values of devices
+  from [the device grain](cluster.md#the-device-grain). The change event is emitted after the commit, and the value is
+  written only when it changed.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.

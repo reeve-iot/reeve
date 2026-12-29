@@ -20,8 +20,8 @@ public interface IWorkflowOwnerDeviceView
     Task<IReadOnlySet<Guid>> DevicesOwnerMayViewAsync(
         Guid workflowId, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken);
 
-    Task<IReadOnlySet<Guid>> RunsWhoseOwnerMayViewAsync(
-        IReadOnlyCollection<Guid> executionLogIds, Guid deviceId, CancellationToken cancellationToken);
+    Task<IReadOnlySet<Guid>> OwnersWhoMayViewAsync(
+        IReadOnlyCollection<Guid> ownerIds, Guid deviceId, CancellationToken cancellationToken);
 }
 
 public sealed class WorkflowOwnerDeviceView(
@@ -56,11 +56,11 @@ public sealed class WorkflowOwnerDeviceView(
         return visible.Select(pair => pair.DeviceId).ToHashSet();
     }
 
-    public Task<IReadOnlySet<Guid>> RunsWhoseOwnerMayViewAsync(
-        IReadOnlyCollection<Guid> executionLogIds, Guid deviceId, CancellationToken cancellationToken) =>
-        executionLogIds.Count == 0
+    public Task<IReadOnlySet<Guid>> OwnersWhoMayViewAsync(
+        IReadOnlyCollection<Guid> ownerIds, Guid deviceId, CancellationToken cancellationToken) =>
+        ownerIds.Count == 0
             ? Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>())
-            : WithoutAmbientCaller(() => RunsWhoseOwnerMayViewCoreAsync(executionLogIds, deviceId, cancellationToken));
+            : WithoutAmbientCaller(() => OwnersWhoMayViewCoreAsync(ownerIds, deviceId, cancellationToken));
 
     private static Task<T> WithoutAmbientCaller<T>(Func<Task<T>> lookup)
     {
@@ -84,20 +84,14 @@ public sealed class WorkflowOwnerDeviceView(
         return Task.Run(work);
     }
 
-    private async Task<IReadOnlySet<Guid>> RunsWhoseOwnerMayViewCoreAsync(
-        IReadOnlyCollection<Guid> executionLogIds, Guid deviceId, CancellationToken cancellationToken)
+    private async Task<IReadOnlySet<Guid>> OwnersWhoMayViewCoreAsync(
+        IReadOnlyCollection<Guid> ownerIds, Guid deviceId, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var owners = await scope.ServiceProvider.GetRequiredService<WorkflowDbContext>().WorkflowExecutionLogs
-            .AsNoTracking()
-            .Where(log => executionLogIds.Contains(log.Id))
-            .Select(log => new { log.Id, log.Workflow.CreatedByUserId })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
         var viewers = await scope.ServiceProvider.GetRequiredService<IAuthorizationService>()
-            .FilterViewersAsync(owners.Select(run => new DeviceViewer(run.CreatedByUserId, deviceId)).Distinct().ToArray(), cancellationToken)
+            .FilterViewersAsync(ownerIds.Distinct().Select(ownerId => new DeviceViewer(ownerId, deviceId)).ToArray(), cancellationToken)
             .ConfigureAwait(false);
-        return owners.Where(run => viewers.Contains(new DeviceViewer(run.CreatedByUserId, deviceId))).Select(run => run.Id).ToHashSet();
+        return viewers.Select(viewer => viewer.UserId).ToHashSet();
     }
 
     private async Task DrainAsync()

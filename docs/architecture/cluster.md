@@ -117,6 +117,10 @@ after every other hosted service has stopped, so a service can still call grains
 30 s (`BackendSilo.StopBudget`), and ends with the one `Hosting:ShutdownTimeoutSeconds` budget (45 s), of which it is a
 part. A host that fails to start after its silo joined takes the silo out of the cluster when it is disposed.
 
+Work that has to follow the last grain call implements `IAfterSiloStop` in the main container. `BackendSiloHost` calls it
+once the silo has stopped, inside the same 30 s. A call that fails or runs out of time is logged and does not fail the
+stop. The writer of [the device grain](#the-device-grain) stores there what is still left.
+
 Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
 times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
 (`SiloMembership`), so that a silo that falls silent, by a power loss or a cut network, is declared dead after about 10 s:
@@ -451,14 +455,16 @@ debugger call answers as for a session that does not exist.
 `WorkflowRunWaker` wakes the machine runs that are parked on a trigger or a device property. A trigger fire and a device
 report call it.
 
-It finds the runs in the wait index of the run store (`IMachineRunStore.FindWaitersAsync`). The index keys are the ones
-the blocks name, with no prefix: a trigger id, and for a property wait the device id and `{deviceId}/{propertyKey}`. Every
-delivery carries the wait sequence of the waiter the index returned, and the kernel drops one whose sequence or key is not
-the run's, so a repeated or late delivery does nothing and one fire never passes two waits.
+A trigger fire finds the runs in the wait index of the run store (`IMachineRunStore.FindWaitersAsync`). A device report
+does not read the index: it gets the runs that wait on the properties it carries from
+[the device grain](#the-device-grain), so it sends no statement to find them. The keys are the ones the blocks name, with
+no prefix: a trigger id, and for a property wait the device id and `{deviceId}/{propertyKey}`. Every delivery carries the
+wait sequence of the waiter, and the kernel drops one whose sequence or key is not the run's, so a repeated or late
+delivery does nothing and one fire never passes two waits.
 
 A fire asks its gate and builds its payload only when a run waits for the trigger. The lookup is complete before the
-fire is answered, so a run the same fire starts afterwards is not woken by it. A device report makes one lookup over the
-keys of the values it holds, and wakes only the runs whose workflow owner may view the device at that moment.
+fire is answered, so a run the same fire starts afterwards is not woken by it. A device report wakes only the runs whose
+workflow owner may view the device at that moment.
 
 The waker does not wait for a delivery to be taken. `WorkflowRunCalls` keeps one ordered lane for each run, which the run
 grain also uses for what it hands back, and the workflow grain for a user's cancel whose first call failed. The first call of an empty lane is sent at once. A call that fails, for example
@@ -479,6 +485,133 @@ suppressed on that one call).
 Every silo of the backend cluster has to run the same directory: a silo with the local directory and one with the
 distributed directory do not agree on where an activation is registered. A release that changes the directory therefore
 ships a migration, an empty one if it needs no other.
+
+### The device grain
+
+`DeviceGrain`, one per logical device, holds the device's current state in memory: for each source the raw payload, the
+typed state, the captured and the observed instant and the state version. It also holds the workflow runs that wait on a
+property of the device, and the commands the device accepted in the last two seconds. It prefers the replica of its first
+caller (`[PreferLocalPlacement]`) and calls no other grain. It stays there (`[KeepAlive]`) until a reset or the stop of its
+replica, however seldom the device reports: a new activation raises the state version, and the next reading of every
+series would then be stored although it repeats the last one.
+
+A call to the grain gives up after 2 s, so a replica that died does not hold a command answer, a change to a device or a
+source's lock for half a minute. A reset that takes longer still finishes on the grain; only the caller stops waiting.
+
+- **Activation** reads the sources of the device and their stored state in one query. Then it rebuilds the waiting runs
+  from the wait index of the run store: one lookup by the device id and, only when a run waits on the device, one by the
+  keys of the catalogue properties and of the declared channel members, with the owners of the runs found. A run whose
+  property is not declared any more is named in a warning and ends at its timeout. The commands are not stored, so an
+  activation starts without them.
+- **`Report`** takes several reports in order and answers each: accepted, with the new version, the typed state it
+  replaced and the runs that wait on a property it carries; older than the held state; or not a source of this device. A
+  report is older only when both instants are known and its own is the earlier one. For a source it does not know, the
+  grain reads the sources of the device once more.
+- **`Read`** takes the sources the caller expects and answers the held state of each source, the accepted commands and
+  the waiting runs.
+  When one of the named sources is unknown to the grain, it reads the sources of the device once more, as `Report` does.
+- **The state version** goes up by one with each accepted report. An activation, and a source learned later, continue at
+  the stored version plus 2^20. A version therefore does not go back when a replica is lost with states it had not
+  stored, which matters to the [plugin pools](plugins.md) and the Matter bridge: they drop a state whose version is not
+  above the last they saw. The versions repeat only when two activations follow each other and no state of the device
+  was stored between them.
+- **`Attach` and `Detach`** name a run and its wait sequence. A later wait of the run replaces an earlier one, and a
+  detach removes only the wait it names. `Attach` answers with the held state. [The run grain](#the-workflow-run-grain)
+  calls both, described below.
+- **`Reset`** has the replica's writer store everything it holds and deactivates the grain, also when that write fails.
+- **The end of an activation**, by a reset or by the stop of its replica, waits until the writer has stored everything it
+  holds, so the next activation on another replica reads the last state. When that write fails, a warning names the device,
+  and the next activation answers the stored state until the device reports again.
+
+#### Waiting runs
+
+The run grain attaches a run after it committed a park on a device property. It reads the value the device's active source
+holds from the answer and delivers it to the run when the source has one and the workflow's owner may view the device, so
+a value reported between the block's first read and the park, and still held, reaches the run. A value that another report
+replaced before the park is not seen. The run grain detaches a wait when the run leaves the park, and when a delivery
+arrives for a wait that is over or for a run that has finished.
+
+An attach that fails is logged and leaves the run parked: it may miss reports and then ends at its timeout. The same
+holds, without a log entry, when the replica of the run dies between the commit of the park and the attach while the
+device grain lives on another replica. A run that ends while its own grain is not active, for example by its timeout
+after the run grain was collected or by a cancel, leaves its entry in the device grain. The next report of the property
+delivers to it, and the run grain detaches it then; on a device that reports nothing the entry stays until the device
+grain ends. A detach that fails is handled the same way.
+
+An availability report reads the held state, with the waiting runs, before it stores the health. A run that attaches
+between that read and the publish misses the switch of the active source until the next report.
+
+#### Who asks the grain
+
+Code that decides something from the current state asks the grain, through `ILiveDeviceStates`: the property blocks, the
+state conditions of triggers, helper expressions, the Matter bridge, camera media access, the availability and
+descriptor handling of the plugin event sink, the motion repeater of a camera, the read of one device, raw property
+commands and a location report that leaves the presence as it is. A list of many devices reads PostgreSQL and lays over
+it the rows this replica's writer has not stored yet; it asks no grain, so a change another replica holds appears in it once that replica has stored it.
+
+Code that needs the descriptor and not the values reads PostgreSQL: the device model gate, the exposure of a device
+without an active source, and the check of a state trigger's capability key when an automation is saved.
+
+An accepted typed command is reported to the grain after its log entry is saved; when that report fails, the command
+stays accepted and a warning is logged. A read the grain does not answer fails the operation that asked; the stored row
+does not stand in for it. When the grain answers but holds no state for a source, a reader that loaded the device keeps
+the row it loaded, and a condition or a helper sees no value.
+
+#### Who reports to the grain
+
+The event sink of a plugin instance and `LocationService`, which reports the presence of a phone. Nothing else writes the
+state columns of the current-state row; the device model gate writes the descriptor and the last-seen time into the same
+row, with one statement that also creates it, without a state and with version 0.
+
+The sink takes a batch in three steps. It prepares every update, health included, sends one report per device to all
+grains of the batch in parallel, and then derives telemetry, state events and pushes from the answers. It holds the locks
+of the batch's sources from the first step until the last, because an availability report takes the same lock: without it
+a push could say "online" for a source that went offline in between.
+
+A grain that does not answer fails only its own device. The newest update of each of its sources goes back to its slot
+in the queue, the rest of the batch is stored, and the next pass follows after a second. This never counts toward the
+limit after which an update is dropped as poison. It happens for some seconds after another replica died. Until the cluster has
+noticed the loss, such a device holds every pass it is in for the response timeout, so the other devices of that plugin
+instance are late by a few seconds as well. The repeated update carries the
+state only, so the telemetry of the first attempt is not stored; a report the grain took without the answer arriving in
+time is taken again and shows no change, so its state event and its trigger are missing.
+
+When the history of a batch cannot be stored, all its updates go back to their slots. Their states are held by then, so
+the repeat shows no change: the pushes to the feeds were sent the first time, but the telemetry and the state events of
+that batch are missing.
+
+An availability report reads the held state before it stores the health. When the read fails the health has not changed, and
+the plugin's next availability report is taken in full. A location report asks the grain before it stores the location:
+when the grain does not answer, the request fails and the phone sends the report again. Only the first report of a phone
+has stored something by then, its device and its location, because the grain has to find the device. Its repeat then
+counts as a second fix at the same place, so the geofences it already stood in are noted only with the next crossing.
+
+**Reset follows the commit.** When a change removes a device, or deletes or moves one of its sources, the grain of the
+device that lost it is reset after the transaction commits, or after the save when there is no transaction. A rollback
+resets nothing, and a reset that fails is logged as a warning while the change stays. A source that moves within the
+writer's window loses its last state that was not stored: the row is refused because the source no longer belongs to the
+device. The next activation raises the state version, so the next reading of each series of the device, and of a moved
+source, is stored even when it repeats the last row, and [a meter that sums deltas counts
+it](security/known-limitations.md#operational-notes).
+
+#### States are stored later
+
+A report causes no database statement by itself. `DeviceStateWriter`, one per replica, holds the newest state of each
+source that is not stored yet. The first change starts a delay of 250 ms, after which one statement stores every changed
+state. A report that changes nothing but the time is stored one minute after the last write of its source, whether or
+not another report follows, and within 250 ms when this replica has not written the source in the last minute. A raw
+payload that carries a time of its own counts as a change. While nothing waits, the writer has no timer and opens no
+connection.
+
+The statement writes a row only if the source still belongs to the device and the version is above the stored one. A row
+refused for its version is logged as a warning: two activations of the grain reported at the same time, or the answer to
+an earlier write of the same row was lost with its connection. A write that
+fails keeps its rows, and the next attempt follows after 250 ms. When PostgreSQL rejects a value, the rows of that write
+are stored one by one, and the rejected one is dropped with a warning that names its source.
+
+A replica that stops stores what is left [after its silo has stopped](#start-and-stop). A replica that is lost takes
+with it at most the last 250 ms of changes and the last minute of unchanged reports, or everything since the database
+stopped answering; the next report of the source brings the state up to date. No other mechanism protects a single write.
 
 ## Replica identity
 

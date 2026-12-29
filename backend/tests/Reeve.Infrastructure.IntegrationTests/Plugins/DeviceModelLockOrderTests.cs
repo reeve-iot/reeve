@@ -30,6 +30,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Testing;
+using Reeve.Tests.Shared;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -282,7 +283,7 @@ public sealed class DeviceModelLockOrderTests
         var clock = new TestClock(Now.AddMinutes(1));
         return new PluginDeviceRuntimeService(db, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
             Substitute.For<IDeviceRealtimeNotifier>(), NullLogger<PluginDeviceRuntimeService>.Instance,
-            IngestViewCaching.Standalone(clock), Options.Create(new AutomationFreshnessOptions()));
+            IngestViewCaching.Standalone(clock), new FakeLiveDeviceStates(), Options.Create(new AutomationFreshnessOptions()));
     }
 
     private static PluginInstanceOutage Outage(ReeveDbContext db, ILogicalDeviceRealtimeNotifier? notifier = null)
@@ -292,6 +293,7 @@ public sealed class DeviceModelLockOrderTests
         return new PluginInstanceOutage(db, gate, clock,
             notifier ?? Substitute.For<ILogicalDeviceRealtimeNotifier>(), Substitute.For<IDeviceRealtimeNotifier>(),
             IngestViewCaching.Standalone(clock), Options.Create(new AutomationFreshnessOptions()),
+            new FakeLiveDeviceStates(),
             NullLogger<PluginInstanceOutage>.Instance);
     }
 
@@ -738,7 +740,7 @@ public sealed class DeviceModelLockOrderTests
         var (gate, signal) = Gate(db);
         return new LogicalDeviceService(db, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
     }
 
     private static PluginManagementService PluginManagement(ReeveDbContext db)

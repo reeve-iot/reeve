@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
 
@@ -159,7 +160,7 @@ public sealed class PluginInstanceOutageTests
         {
             var driver = new PluginDeviceRuntimeService(
                 driverDb, _clock, _notifier, new NoOpDeviceRealtimeNotifier(), NullLogger<PluginDeviceRuntimeService>.Instance,
-                provider.GetRequiredService<DeviceIngestViewCache>(), Options.Create(new AutomationFreshnessOptions()));
+                provider.GetRequiredService<DeviceIngestViewCache>(), new FakeLiveDeviceStates(), Options.Create(new AutomationFreshnessOptions()));
             await driver.RecordSourceHealthAsync(_alone, aloneSource, ContractSourceHealth.Offline, _clock.UtcNow);
         }
 

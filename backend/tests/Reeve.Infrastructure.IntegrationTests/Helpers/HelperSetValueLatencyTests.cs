@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
 
@@ -168,7 +169,7 @@ public sealed class HelperSetValueLatencyTests
                 ExpressionDependencyWalker.Instance,
                 new NoOpHelperEvaluationRequests(),
                 new HelperTypedTreeCache(),
-                HomeConfigs.Default);
+                HelperContexts.Builder(scopeFactory, clock, HomeConfigs.Default));
 
             var userId = Guid.NewGuid();
             await seedContext.SeedUserAsync(userId);

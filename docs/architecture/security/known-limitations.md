@@ -577,9 +577,11 @@ visible.
 These entries are about running Reeve rather than about security. They explain figures, messages and short
 interruptions that an administrator may meet.
 
-- **One extra telemetry row after a restart or hand-over.** The last stored values live in the memory of the replica
-  that receives the reports, so the first reading of each series after a restart is stored even when it repeats the
-  last row. A meter that sums deltas counts it.
+- **One extra telemetry row after a restart, a hand-over or a change of sources.** The last stored values live in the
+  memory of the replica that receives the reports, so the first reading of each series after a restart is stored even
+  when it repeats the last row. The same holds when the replica that holds the device stops, for a source that was moved
+  to another device, and for the remaining sources of a device that lost one. A meter that sums deltas counts such a
+  row.
 - **A discovery scan speaks for one replica.** It reports success when it completes on the replica that ran it; "scan
   completed" does not mean every device everywhere was looked for.
 - **Inbound Matter bridge frames travel over the bus only.** A frame lost between replicas is not sent again, and the

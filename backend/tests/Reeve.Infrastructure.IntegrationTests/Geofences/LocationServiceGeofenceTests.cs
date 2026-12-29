@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.IntegrationTests;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Geofences;
 
@@ -41,7 +42,8 @@ public class LocationServiceGeofenceTests
             _fires,
             _systemClock,
             HomeConfigs.Over(_dbContext),
-            NullLogger<LocationService>.Instance);
+            NullLogger<LocationService>.Instance,
+            new FakeLiveDeviceStates());
 
         _systemClock.UtcNow.Returns(DateTimeOffset.UtcNow);
     }

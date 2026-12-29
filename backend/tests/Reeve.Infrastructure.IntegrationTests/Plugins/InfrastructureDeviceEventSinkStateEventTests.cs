@@ -3,7 +3,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
@@ -202,31 +201,16 @@ public sealed class InfrastructureDeviceEventSinkStateEventTests
     }
 
     [Fact]
-    public async Task A_report_that_waits_on_the_rows_lock_diffs_against_the_value_the_holder_committed()
+    public async Task A_report_diffs_against_the_value_another_replica_reported()
     {
-        await using var h = await Harness.CreateAsync("Light", LightDescriptor());
+        await using var h = await Harness.CreateAsync("Light", LightDescriptor(), replicas: 2);
         await h.ReportLightAsync(isOn: true, At);
-        var flippedAt = At.AddSeconds(5);
+        await h.ReportLightAsync(isOn: false, At.AddSeconds(5), replica: 1);
 
-        await using var holder = new NpgsqlConnection(h.ConnectionString);
-        await holder.OpenAsync();
-        await using var transaction = await holder.BeginTransactionAsync();
-        await using (var update = new NpgsqlCommand(
-            "UPDATE core.device_current_states SET typed_state_json = jsonb_set(typed_state_json, '{isOn}', 'false'::jsonb), source_observed_at_utc = @at " +
-            "WHERE typed_state_json ? 'isOn' AND device_source_id IN (SELECT \"Id\" FROM core.device_sources WHERE \"LogicalDeviceId\" = @device)",
-            holder, transaction))
-        {
-            update.Parameters.AddWithValue("at", flippedAt);
-            update.Parameters.AddWithValue("device", h.DeviceId);
-            (await update.ExecuteNonQueryAsync()).Should().Be(1, "the holder must lock the very row the sink upserts");
-        }
+        await h.ReportLightAsync(isOn: false, At.AddSeconds(10));
 
-        var pending = h.ReportLightAsync(isOn: false, At.AddSeconds(5));
-        await h.WaitUntilBlockedOnCurrentStatesAsync();
-        await transaction.CommitAsync();
-        await pending;
-
-        (await h.RowsAsync()).Should().BeEmpty("the waiting upsert replaced the holder's false with false, so nothing changed");
+        var row = (await h.RowsAsync()).Should().ContainSingle("the second false changed nothing").Subject;
+        (row.PreviousValue, row.NewValue).Should().Be(("true", "false"));
     }
 
     private sealed class WarningLog : ILogger<InfrastructureDeviceEventSink>
@@ -272,8 +256,6 @@ public sealed class InfrastructureDeviceEventSinkStateEventTests
         public TestClock Clock { get; } = new(At);
 
         public Guid DeviceId { get; private set; }
-
-        public string ConnectionString => db.Database.GetConnectionString()!;
 
         public IReadOnlyList<string> Warnings => [.. warnings.Messages];
 
@@ -374,20 +356,6 @@ public sealed class InfrastructureDeviceEventSinkStateEventTests
             Clock.UtcNow = At;
             await sinks[replica].DeviceStateChangedAsync(source, state, rawVendorPayload: null, CancellationToken.None);
             await sinks[replica].WaitForSinkFlushAsync();
-        }
-
-        public async Task WaitUntilBlockedOnCurrentStatesAsync()
-        {
-            await using var probe = new NpgsqlConnection(ConnectionString);
-            await probe.OpenAsync();
-            await using var command = new NpgsqlCommand(
-                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%device_current_states%' AND pid <> pg_backend_pid()", probe);
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while ((long)(await command.ExecuteScalarAsync())! == 0)
-            {
-                DateTime.UtcNow.Should().BeBefore(deadline, "the sink's upsert must queue behind the held row lock");
-                await Task.Delay(25);
-            }
         }
 
         public async Task<List<double>> BrightnessReadingsAsync()

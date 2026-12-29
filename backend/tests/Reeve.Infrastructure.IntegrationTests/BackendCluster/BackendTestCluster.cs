@@ -59,7 +59,9 @@ internal sealed class BackendTestCluster : IAsyncDisposable
 
     public static async Task<BackendTestCluster> StartAsync(int siloCount, SiloSetup setup)
     {
-        var database = await TestDbContextFactory.CreateAsync();
+        var database = setup.PinnedStore
+            ? await TestDbContextFactory.CreatePinnedAsync()
+            : await TestDbContextFactory.CreateAsync();
         var store = new NpgsqlConnectionStringBuilder(OrleansDatabaseOptions.InSchema(database.Database.GetConnectionString()!))
         {
             Pooling = true,
@@ -239,6 +241,8 @@ internal sealed record SiloSetup
 
     public bool DrainsBeforeStop { get; init; }
 
+    public bool PinnedStore { get; init; }
+
     public string? StoreConnectionString { get; init; }
 }
 
@@ -253,6 +257,7 @@ internal sealed class ClusterSilo : IHostedLifecycleService
     private readonly IHost main;
     private IHost? silo;
     private bool siloStopped;
+    private bool killed;
 
     public ClusterSilo(BackendSiloName name, SiloSetup setup, string storeConnectionString, X509Certificate2 certificate, X509Certificate2 ca)
     {
@@ -310,6 +315,7 @@ internal sealed class ClusterSilo : IHostedLifecycleService
 
     public async Task KillAsync()
     {
+        killed = true;
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await QuietlyAsync(StopSiloAsync(cancelled.Token));
@@ -376,6 +382,15 @@ internal sealed class ClusterSilo : IHostedLifecycleService
         siloStopped = true;
         await stopped.CancelAsync();
         await silo.StopAsync(cancellationToken);
+        if (killed)
+        {
+            return;
+        }
+
+        foreach (var work in Main.GetServices<IAfterSiloStop>())
+        {
+            await work.AfterSiloStopAsync(cancellationToken);
+        }
     }
 
     private void Extend(ISiloBuilder builder)

@@ -29,7 +29,7 @@ public sealed class AdjustHueBlock : IWorkflowBlockPlugin
 
         var target = new PropertyRef(deviceId, AdjustHueBlockFactory.ColorKey);
         var reading = await PropertyBlockTargets.ReadDeviceAsync(target, context, cancellationToken);
-        var recent = await RecentCommandedValue.ReadAsync(target, context, cancellationToken, LampLight.TemperatureKey);
+        var recent = RecentCommandedValue.Of(reading.Commands, target.Key, LampLight.TemperatureKey);
         var reported = reading.State.GetValueOrDefault(target.Key)?.Color;
         var shown = LampLight.Of(recent, reading) switch
         {

@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Geofences;
 
@@ -48,7 +49,8 @@ public class LocationServiceGeofenceCoalescingTests
             fires,
             systemClock,
             HomeConfigs.Over(dbContext),
-            NullLogger<LocationService>.Instance);
+            NullLogger<LocationService>.Instance,
+            new FakeLiveDeviceStates());
     }
 
     private Guid AddHomeGeofence()
@@ -135,7 +137,8 @@ public class LocationServiceGeofenceCoalescingTests
             fires,
             secondClock,
             HomeConfigs.Over(secondContext),
-            NullLogger<LocationService>.Instance);
+            NullLogger<LocationService>.Instance,
+            new FakeLiveDeviceStates());
 
         await ReportAsync("install-a", AwayLat, AwayLon, now);
         secondClock.UtcNow.Returns(now);
