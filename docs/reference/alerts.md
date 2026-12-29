@@ -117,7 +117,7 @@ A plugin instance is a known sink once a replica has seen it running as a notifi
 
 ### Sender
 
-Every replica runs the same sender. It looks for due rows every five seconds, and at once when the replica itself has just stored a user notification.
+Every replica runs the same sender. It looks for due rows every five seconds while a row is pending, and at once when the replica itself has just stored a user notification.
 
 - A pass claims up to 20 due rows of each sink in id order for two minutes, and renews the claim for each row it reaches. A row another replica has claimed is passed over, so replicas share the work without an owner.
 - Sinks are served in parallel and the rows of one sink one after the other. A sink that is slow or failing holds up only its own rows.
@@ -189,7 +189,7 @@ A Warning event for the device a source left. It is raised after a re-home or a 
 A Warning condition. A plugin reported the last source of a device as removed while a utility meter reads from it. The host keeps the device and the source, records the source offline and raises: "'{device}' was removed by its plugin and is kept, unavailable, because utility meters read from it: {meters}." The meter names are those at the removal.
 
 - The fix is to point the meters at another device or delete them, then delete the device.
-- The one-minute maintenance pass clears the alert once the device is gone or one of its sources is back online, which a new report from its plugin causes.
+- The health check, every 30 seconds, clears the alert once the device is gone or one of its sources is back online, which a new report from its plugin causes.
 - Re-pointing or deleting the meters does not clear it, because the device still has to be deleted.
 
 ### `device.exposure_changed`

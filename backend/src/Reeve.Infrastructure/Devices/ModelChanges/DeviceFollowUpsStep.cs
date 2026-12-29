@@ -20,8 +20,6 @@ public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintena
             services.GetRequiredService<RemovedDeviceAutomations>().StopAsync(new Dictionary<Guid, string>(), stop)),
         ("removed-device reference alerts", (services, stop) =>
             services.GetRequiredService<MissingReferenceAlerts>().ReconcileAsync(stop)),
-        ("kept-for-meters device alerts", (services, stop) =>
-            services.GetRequiredService<IDeviceKeptForMetersAlerts>().ReconcileAsync(stop)),
         ("sun-trigger location alert", (services, stop) =>
             services.GetRequiredService<SunTriggerLocationAlert>().ReconcileAsync(stop)),
         ("C# Script plugin alert", (services, stop) =>

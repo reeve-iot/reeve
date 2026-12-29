@@ -7,6 +7,7 @@ using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Tests.Plugins.Repairs;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Devices.MissingReferences;
@@ -19,7 +20,10 @@ public sealed class DeviceKeptForMetersAlertsTests
     private readonly IDeviceKeptForMetersFacts facts = Substitute.For<IDeviceKeptForMetersFacts>();
 
     private DeviceKeptForMetersAlerts Create(IAlertRegistry? registry = null) =>
-        new(facts, registry ?? store, store, new TestClock(Now), NullLogger<DeviceKeptForMetersAlerts>.Instance);
+        new(
+            facts, registry ?? store, new ComputedConfigView<OpenAlertState>(() => AlertStates.Open(store.ListOpenAsync(
+                [DeviceKeptForMetersAlerts.Code]).Result)),
+            new TestClock(Now), NullLogger<DeviceKeptForMetersAlerts>.Instance);
 
     [Fact]
     public async Task A_kept_device_raises_one_open_warning_on_the_device_naming_its_meters()

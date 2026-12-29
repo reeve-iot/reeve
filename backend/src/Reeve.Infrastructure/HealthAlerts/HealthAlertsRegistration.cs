@@ -17,6 +17,7 @@ internal static class HealthAlertsRegistration
         services.AddHealthAlertCheck<ReplicaStatusAlertCheck>();
         services.AddHealthAlertCheck<ClusterWorkloadAlertCheck>();
         services.AddHealthAlertCheck<FailedWorkloadAlertCheck>();
+        services.AddHealthAlertCheck<DeviceKeptForMetersCheck>();
         services.AddHealthAlertCheck<AlertMaintenanceCheck>();
         services.AddHealthAlertCheck<AlertPurgeCheck>();
         services.AddHealthAlertCheck<GatewayDiagnosticsCheck>();

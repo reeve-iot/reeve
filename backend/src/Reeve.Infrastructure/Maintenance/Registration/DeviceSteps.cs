@@ -12,6 +12,7 @@ internal static class DeviceSteps
     public static IServiceCollection AddDeviceSteps(this IServiceCollection services, IConfiguration configuration) => services
         .AddMaintenanceStep<CommandCleanUpStep>("command-clean-up", TimeSpan.FromMinutes(1))
         .AddMaintenanceStep<OnboardingSessionsStep>("onboarding-sessions", TimeSpan.FromMinutes(1))
+        .AddMaintenanceStep<OnboardingPurgeStep>("onboarding-purge", TimeSpan.FromDays(1))
         .AddMaintenanceStep<DeviceModelJobsStep>(DeviceModelJobsStep.Name, TimeSpan.FromSeconds(30), Timeout.InfiniteTimeSpan)
         .AddMaintenanceStep<DeviceRedescribeStep>(DeviceRedescribeStep.Name, TimeSpan.FromSeconds(30), Timeout.InfiniteTimeSpan)
         .AddMaintenanceStep<DeviceModelRetentionStep>("device-model-retention", TimeSpan.FromHours(1))

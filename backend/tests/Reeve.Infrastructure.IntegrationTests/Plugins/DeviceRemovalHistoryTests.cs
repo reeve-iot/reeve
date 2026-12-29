@@ -138,10 +138,17 @@ public sealed class DeviceRemovalHistoryTests
         arranged.SeedContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Main meter", UtilityType.Electricity, arranged.DeviceId,
             "energy", "kWh", MeasurementKind.CumulativeCounter, null, null, true, null, At));
         await arranged.SeedContext.SaveChangesAsync();
+        var healthAtRaise = new List<SourceHealth>();
+        arranged.KeptAlerts
+            .When(alerts => alerts.KeptAsync(
+                Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => healthAtRaise.AddRange(arranged.SeedContext.DeviceSources.AsNoTracking()
+                .Where(source => source.ExternalId == arranged.ExternalId).Select(source => source.Health).ToList()));
 
         var act = async () => await arranged.Sink.DeviceRemovedAsync(arranged.ExternalId, CancellationToken.None);
 
         await act.Should().NotThrowAsync();
+        healthAtRaise.Should().Equal(SourceHealth.Offline);
         var device = await arranged.SeedContext.LogicalDevices.AsNoTracking().Include(d => d.Sources)
             .SingleAsync(d => d.Id == arranged.DeviceId);
         device.Sources.Should().ContainSingle(source => source.ExternalId == arranged.ExternalId)

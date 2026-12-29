@@ -16,8 +16,8 @@ Added:
 
 Changed:
 
-- **An idle home sends far fewer database queries.** The periodic checks of alerts, workloads, plugin pools and adapter
-  sessions now work from what a replica holds in memory. A change made directly in the database, past Reeve, is seen with
+- **An idle home sends far fewer database queries.** The periodic checks of alerts, workloads, plugins, plugin pools,
+  adapter sessions, device setups and waiting notifications now work from what a replica holds in memory. A change made directly in the database, past Reeve, is seen with
   the next change made through Reeve or after a restart. The media plane is looked up again when something changes
   instead of every 10 seconds, and alerts past their retention are removed once an hour instead of once a minute.
 - **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on

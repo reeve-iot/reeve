@@ -145,7 +145,8 @@ System status, tab Cluster, box "Background work" shows each step with its last 
 | `discovery-scan` | Scan the network for devices | `Discovery:IntervalSeconds` (5 minutes), and on "Scan now" | New devices appear among the discovered devices. The network of the replica that runs the step is scanned, and every running plugin that finds devices is asked, in whichever pool it runs. |
 | `secret-references` | Check the secrets for changes | `SecretReferences:RefreshIntervalSeconds` (15 minutes), and on "Refresh secret references" | A plugin restarts once when a secret it uses has changed. |
 | `command-clean-up` | Close and delete old device commands | 1 minute | A device command without an outcome after 5 minutes reads as timed out. Commands older than 90 days are deleted. |
-| `onboarding-sessions` | Close expired device setups | 1 minute | A device setup that nobody finished ends as expired or failed. Old ones are deleted. |
+| `onboarding-sessions` | Close expired device setups | 1 minute | A device setup that nobody finished ends as expired or failed. |
+| `onboarding-purge` | Delete old device setups | 1 day | Finished device setups past their retention are deleted. |
 | `device-follow-ups` | Follow up on changed devices | 1 minute | Alerts about devices are raised and cleared, and automations that use a removed device stop. |
 | `device-model-jobs` | Apply changes of device models | 30 seconds, and at once when there is work | After a device changed, the automations, scenes and workflows that use it are checked, and devices that replace others take over from them. |
 | `device-redescribe` | Read devices again on request | 30 seconds, and at once when there is work | A device is read again after you press Rediscover. |

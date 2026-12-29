@@ -11,6 +11,7 @@ public sealed class DeviceStepsTests(MaintenanceStepWorld world) : IClassFixture
     [Theory]
     [InlineData("command-clean-up")]
     [InlineData("onboarding-sessions")]
+    [InlineData("onboarding-purge")]
     [InlineData("device-model-jobs")]
     [InlineData("device-redescribe")]
     [InlineData("device-model-retention")]
