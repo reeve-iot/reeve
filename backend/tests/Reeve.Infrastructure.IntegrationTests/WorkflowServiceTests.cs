@@ -512,7 +512,7 @@ public sealed class WorkflowServiceTests
         scope.ServiceProvider.Returns(provider);
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         scopeFactory.CreateScope().Returns(scope);
-        return new AutomationTriggerMatchGate(scopeFactory, new TriggerStateConditionRegistry([]), Reeve.Tests.Shared.TestMatchGate.NoRemovedDevices, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
+        return new AutomationTriggerMatchGate(scopeFactory, Reeve.Tests.Shared.TestMatchGate.NothingProjected, new TriggerStateConditionRegistry([]), Reeve.Tests.Shared.TestMatchGate.NoRemovedDevices, Reeve.Tests.Shared.TestMatchGate.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
     }
 
     private static async Task<AutomationRunParameters?> AdmittedAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId, Guid triggerId)

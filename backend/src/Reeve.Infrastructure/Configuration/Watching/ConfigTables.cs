@@ -54,7 +54,8 @@ internal sealed partial class ConfigTables
         Of<HelperExpressionDependency>(ConfigGroup.Helpers, e => e.HelperId, e => e.DependencyKey),
 
         Of<Automation>(
-            ConfigGroup.Automations, e => e.IsEnabled, e => e.WorkflowId, e => e.InputParametersJson, e => e.IsDebugMode, e => e.CreatedByUserId),
+            ConfigGroup.Automations, e => e.IsEnabled, e => e.WorkflowId, e => e.InputParametersJson, e => e.IsDebugMode, e => e.CreatedByUserId,
+            e => e.TriggerMatchMode),
         Of<AutomationTrigger>(
             ConfigGroup.Automations, e => e.AutomationId, e => e.TriggerTypeId, e => e.ConfigurationJson, e => e.IsEnabled),
 

@@ -23,6 +23,8 @@ public sealed class WebhookManagementServiceTests
         var triggers = new WebhookTriggerService(
             NullLogger<WebhookTriggerService>.Instance,
             ScopeFactoryForTests.Handing(db),
+            WebhookForTests.NothingProjected(),
+            WebhookForTests.Protector(),
             fires ?? Substitute.For<IAutomationFires>());
         return new WebhookManagementService(
             db, triggers, Substitute.For<IHttpContextAccessor>(),

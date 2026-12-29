@@ -140,6 +140,7 @@ internal static class ReeveMachinePostgresWorlds
                     var db = provider.GetRequiredService<ReeveDbContext>();
                     return new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), provider.GetRequiredService<ISystemClock>());
                 });
+                services.AddSingleton(TestMatchGate.NothingProjected);
                 options.Configure?.Invoke(services, built);
             },
         };

@@ -155,12 +155,12 @@ public sealed class HelperGrainTests : IAsyncLifetime
     {
         await EvaluateAsync(new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.Ok, ValueJson: "3"));
         await Writer.FlushAsync(CancellationToken.None);
-        var before = commands.Count;
+        var before = commands.Total;
 
         await EvaluateAsync(new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.Ok, ValueJson: "3"));
         await Writer.FlushAsync(CancellationToken.None);
 
-        commands.Count.Should().Be(before);
+        commands.Total.Should().Be(before);
         ChangesOf(helper).Should().Equal(("0", "3"));
     }
 
