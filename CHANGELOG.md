@@ -55,7 +55,8 @@ Changed:
   reminder of its own, a run is stored and given its place in one step, and the result of a block is stored together
   with the start of the next one. With more than one replica, another one can for a moment still start a workflow that
   you just switched off, or the version before the one you just published, until it has loaded the change. A start that
-  could not be stored answers 503 with `workflow_start_not_stored` and may be repeated.
+  could not be stored answers 503 with `workflow_start_not_stored` and may be repeated. A run that an
+  earlier release stored without deciding its place is decided when this release starts.
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.

@@ -261,6 +261,7 @@ never synced. A failed repository waits for its own retry. The install side neve
   The admin list and detail, the list of a workflow's active runs, the uninstall check of a plugin's blocks and the check
   before a helper's type change read the run store.
 - `WorkflowBootSweep` reconciles every workflow that has an unfinished run, one after another, once the silo is active.
+  It also decides a run that an earlier release stored without a place.
   It never delays or fails the start.
 
 ### The front door
