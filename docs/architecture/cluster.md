@@ -610,7 +610,8 @@ that batch are missing.
 
 An availability report reads the held state before it stores the health. When the read fails the health has not changed, and
 the plugin's next availability report is taken in full. A location report asks the grain before it stores the location:
-when the grain does not answer, the request fails and the phone sends the report again. Only the first report of a phone
+when the grain does not answer, the request fails and the phone sends the report again. If the grain took the presence
+and only its answer was lost, the repeat shows no change, so the state event and the presence trigger are missing. Only the first report of a phone
 has stored something by then, its device and its location, because the grain has to find the device. Its repeat then
 counts as a second fix at the same place, so the geofences it already stood in are noted only with the next crossing.
 
