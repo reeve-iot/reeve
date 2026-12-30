@@ -22,51 +22,37 @@ internal sealed partial class WorkflowGrain(
 
     private static readonly TimeSpan DebugMarkLifetime = TimeSpan.FromHours(24);
 
-    [SingleNodeState("Lives in the workflow's one activation. It only lets a repeated Admit give the same answer; without it the answer is Missing.")]
+    [SingleNodeState("Lives in the workflow's one activation. It only tells a caller that waits why its run was refused; without it the answer is Missing.")]
     private readonly RememberedRefusals refusals = new(clock.Time);
 
     [SingleNodeState("Lives in the workflow's one activation. It only marks the run of a debug session when it is told to run; a lost activation sends it unmarked and it runs without its debugger.")]
     private readonly ExpiringEntries<Guid, bool> debugged = new(clock.Time);
 
     private bool armed;
-    private bool openedSinceTick;
 
-    public async Task Open(Guid? debugRunId = null)
+    public async Task<WorkflowStartAnswer> Start(WorkflowRunStart start)
     {
-        await ArmAsync();
-        if (debugRunId is { } runId)
+        var workflowId = this.GetPrimaryKey();
+        if (start.Debugged)
         {
-            debugged.Set(runId, true, DebugMarkLifetime);
+            debugged.Set(start.ExecutionId, true, DebugMarkLifetime);
         }
 
-        openedSinceTick = true;
-    }
-
-    public async Task<WorkflowStartAnswer> Admit(Guid executionId)
-    {
-        var actions = await ReconcileCoreAsync();
-        if (refusals.Find(executionId) is { } refusal)
+        MachineWorkflowActions actions;
+        try
         {
-            return refusal;
+            await ArmAsync();
+            actions = await Kernel().StartAsync(start.AdmissionTo(workflowId), CancellationToken.None);
+        }
+        catch (Exception fault) when (fault is not MachineRunStoreException { Code: MachineRunStoreRules.StartUnconfirmed })
+        {
+            debugged.Remove(start.ExecutionId);
+            LogNotStored(logger, fault, workflowId, start.ExecutionId);
+            return new WorkflowStartAnswer.NotStored();
         }
 
-        if (actions.Run.Any(row => row.ExecutionId == executionId))
-        {
-            return new WorkflowStartAnswer.Started();
-        }
-
-        foreach (var audit in actions.Audit)
-        {
-            switch (audit)
-            {
-                case MachineWorkflowAudit.Queued queued when queued.Row.ExecutionId == executionId:
-                    return new WorkflowStartAnswer.Queued();
-                case MachineWorkflowAudit.RestartPending pending when pending.Row.ExecutionId == executionId:
-                    return new WorkflowStartAnswer.RestartPending();
-            }
-        }
-
-        return await AnswerFromRowAsync(executionId, actions.Failures.FirstOrDefault());
+        await CarryOutAsync(actions);
+        return AnswerOf(start.ExecutionId, actions);
     }
 
     public Task PlaceReleased() => ReconcileCoreAsync();
@@ -113,12 +99,10 @@ internal sealed partial class WorkflowGrain(
     {
         armed = true;
         var actions = await ReconcileCoreAsync();
-        if (!actions.Backstop && !openedSinceTick)
+        if (!actions.Backstop)
         {
             await DisarmAsync();
         }
-
-        openedSinceTick = false;
     }
 
     private MachineWorkflowKernel Kernel() =>
@@ -139,9 +123,15 @@ internal sealed partial class WorkflowGrain(
 
     private async Task<MachineWorkflowActions> ReconcileRunsAsync()
     {
-        var workflowId = this.GetPrimaryKey();
         await ArmAsync();
         var actions = await Kernel().ReconcileAsync(CancellationToken.None);
+        await CarryOutAsync(actions);
+        return actions;
+    }
+
+    private async Task CarryOutAsync(MachineWorkflowActions actions)
+    {
+        var workflowId = this.GetPrimaryKey();
         Remember(actions.Audit);
         AnswerPlaced(actions);
         foreach (var failure in actions.Failures)
@@ -164,8 +154,23 @@ internal sealed partial class WorkflowGrain(
         {
             _ = SendRunAsync(row.ExecutionId);
         }
+    }
 
-        return actions;
+    private WorkflowStartAnswer AnswerOf(Guid executionId, MachineWorkflowActions actions)
+    {
+        if (refusals.Find(executionId) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (actions.Run.Any(row => row.ExecutionId == executionId))
+        {
+            return new WorkflowStartAnswer.Started();
+        }
+
+        return actions.Audit.Any(audit => audit is MachineWorkflowAudit.RestartPending pending && pending.Row.ExecutionId == executionId)
+            ? new WorkflowStartAnswer.RestartPending()
+            : new WorkflowStartAnswer.Queued();
     }
 
     private void Remember(IReadOnlyList<MachineWorkflowAudit> audits)
@@ -192,7 +197,7 @@ internal sealed partial class WorkflowGrain(
         }
     }
 
-    private async Task<WorkflowStartAnswer> AnswerFromRowAsync(Guid executionId, Exception? failure = null)
+    private async Task<WorkflowStartAnswer> AnswerFromRowAsync(Guid executionId)
     {
         if (await store.FindAsync(executionId) is not { } snapshot)
         {
@@ -205,18 +210,9 @@ internal sealed partial class WorkflowGrain(
             MachineRunState.Queued => new WorkflowStartAnswer.Queued(),
             MachineRunState.RestartPending => new WorkflowStartAnswer.RestartPending(),
             MachineRunState.Running or MachineRunState.Parked or MachineRunState.Finished => new WorkflowStartAnswer.Started(),
-            MachineRunState.Admitted => throw StillAdmitted(executionId, failure),
             var state => throw new InvalidOperationException($"Unknown run state {state}."),
         };
     }
-
-    private InvalidOperationException StillAdmitted(Guid executionId, Exception? failure) => failure is null
-        ? new InvalidOperationException(
-            $"Run {executionId} is still admitted after the workflow was reconciled: it belongs to another workflow than {this.GetPrimaryKey()}, "
-            + "or it was admitted while the reconcile ran.")
-        : new InvalidOperationException(
-            $"Run {executionId} is still admitted after the workflow {this.GetPrimaryKey()} was reconciled, and the reconcile could not decide every run.",
-            failure);
 
     private async Task SendRunAsync(Guid executionId)
     {
@@ -288,6 +284,9 @@ internal sealed partial class WorkflowGrain(
             await this.UnregisterReminder(reminder);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Workflow {WorkflowId}: run {ExecutionId} was not stored and does not start.")]
+    private static partial void LogNotStored(ILogger logger, Exception exception, Guid workflowId, Guid executionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: a waiting run could not be decided or promoted; the next reconcile tries again.")]
     private static partial void LogNotDecided(ILogger logger, Exception exception, Guid workflowId);

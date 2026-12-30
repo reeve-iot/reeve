@@ -94,6 +94,7 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
 
     public SiloSetup Setup(Action<ISiloBuilder>? extend = null) => new()
     {
+        Loggers = new LoggerFactory([Logs]),
         Services = collection =>
         {
             AddWorkflowStore(collection);
@@ -147,6 +148,16 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
 
     public async Task<Guid> AdmitAsync(Guid workflowId)
     {
+        var admission = await AdmissionAsync(workflowId);
+        await Store.AdmitAsync(admission);
+        return admission.ExecutionId;
+    }
+
+    public async Task<WorkflowRunStart> NewRunAsync(Guid workflowId, bool debugged = false) =>
+        WorkflowRunStart.Of(await AdmissionAsync(workflowId), debugged);
+
+    private async Task<MachineRunAdmission> AdmissionAsync(Guid workflowId)
+    {
         var versionId = Guid.NewGuid();
         await using (var scope = services.CreateAsyncScope())
         {
@@ -168,18 +179,13 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
             MachineLinkGates.AllowAll, new MachineLinkStartChecks(blocks, options, clock.GetUtcNow()), CancellationToken.None);
         var runner = new MachineLeafRunner(
             blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, options, TimeSpan.FromSeconds(5), null, compiled.Compilation);
-        var executionId = Guid.NewGuid();
         var started = MachineCore.Start(
             linked,
             runner.PolicyFor(linked.Program),
-            new MachineRunStart(executionId, Owner, new Dictionary<string, object?>(), null, null, [], null, null),
+            new MachineRunStart(Guid.NewGuid(), Owner, new Dictionary<string, object?>(), null, null, [], null, null),
             clock.GetUtcNow());
-        await MachineRunAdmissions.AdmitAsync(
-            Store,
-            started,
-            new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true),
-            CancellationToken.None);
-        return executionId;
+        return MachineRunAdmissions.Of(
+            started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true));
     }
 
     public async Task<MachineRunRow?> RowAsync(Guid executionId) => (await Store.FindAsync(executionId))?.Row;

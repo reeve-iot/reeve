@@ -91,7 +91,7 @@ public sealed class FrontDoorScriptStarterTests
     {
         Exception thrown = lost
             ? new WorkflowOutcomeLostException(workflowId, runId, null)
-            : WorkflowStartUnansweredException.AdmitFailed(workflowId, runId, new TimeoutException());
+            : WorkflowStartUnansweredException.OutcomeUnknown(workflowId, runId, new TimeoutException());
         calls.CallAsync(Arg.Any<WorkflowCall>(), Arg.Any<CancellationToken>()).ThrowsAsync(thrown);
 
         var start = StartAsync;

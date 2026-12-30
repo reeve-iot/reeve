@@ -33,7 +33,6 @@ internal static class WorkflowStartRegistration
         provider.GetRequiredService<MachineLeafRunner>(),
         provider.GetRequiredService<IWorkflowBlocks>(),
         provider.GetWorkflowExecutorOptions(),
-        provider.GetRequiredService<IMachineRunStore>(),
         provider.GetRequiredService<IOptions<WorkflowOptions>>(),
         provider.GetRequiredService<TimeProvider>(),
         provider.GetRequiredService<ILogger<WorkflowStartAdmitter>>());

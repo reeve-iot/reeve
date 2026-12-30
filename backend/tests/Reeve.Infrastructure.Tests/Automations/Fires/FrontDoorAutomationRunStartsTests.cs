@@ -67,7 +67,6 @@ public sealed class FrontDoorAutomationRunStartsTests : IAsyncDisposable
         { "started", AutomationFireResult.Started },
         { "queued", AutomationFireResult.Queued },
         { "restart", AutomationFireResult.Queued },
-        { "cancelled", AutomationFireResult.NotStarted },
         { "not_started", AutomationFireResult.NotStarted },
     };
 
@@ -80,7 +79,6 @@ public sealed class FrontDoorAutomationRunStartsTests : IAsyncDisposable
             "started" => new WorkflowStartResult.Started(_run),
             "queued" => new WorkflowStartResult.Queued(_run),
             "restart" => new WorkflowStartResult.RestartPending(_run),
-            "cancelled" => new WorkflowStartResult.Cancelled(_run),
             _ => new WorkflowStartResult.NotStarted("skipped", "single_mode_already_running"),
         });
 
@@ -130,10 +128,10 @@ public sealed class FrontDoorAutomationRunStartsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_run_that_is_stored_but_undecided_counts_as_queued_and_is_logged_with_its_trigger()
+    public async Task A_start_whose_outcome_is_unknown_counts_as_queued_and_is_logged_with_its_trigger()
     {
         var start = Start();
-        Fail(WorkflowStartUnansweredException.AdmitFailed(start.WorkflowId, _run, new TimeoutException()));
+        Fail(WorkflowStartUnansweredException.OutcomeUnknown(start.WorkflowId, _run, new TimeoutException()));
 
         (await _sut.StartAsync(start, CancellationToken.None)).Should().Be(AutomationFireResult.Queued);
 
@@ -142,10 +140,10 @@ public sealed class FrontDoorAutomationRunStartsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_run_the_workflow_no_longer_holds_reaches_the_caller()
+    public async Task A_run_that_could_not_be_stored_reaches_the_caller()
     {
         var start = Start();
-        Fail(WorkflowStartUnansweredException.RunGone(start.WorkflowId, _run));
+        Fail(WorkflowStartUnansweredException.NotStored(start.WorkflowId, _run));
 
         var act = () => _sut.StartAsync(start, CancellationToken.None);
 

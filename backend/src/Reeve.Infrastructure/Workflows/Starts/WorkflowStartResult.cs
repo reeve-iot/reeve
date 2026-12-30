@@ -12,7 +12,5 @@ internal abstract record WorkflowStartResult
 
     public sealed record RestartPending(Guid ExecutionId) : WorkflowStartResult;
 
-    public sealed record Cancelled(Guid ExecutionId) : WorkflowStartResult;
-
     public sealed record NotStarted(string Outcome, string Reason) : WorkflowStartResult;
 }

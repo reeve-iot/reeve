@@ -235,27 +235,25 @@ never synced. A failed repository waits for its own retry. The install side neve
 `WorkflowGrain`, one per workflow, decides when the workflow library's kernel is asked about that workflow's budget. Only
 [the front door](#the-front-door) starts a run through it.
 
-- `Open` is the call before a run is admitted. It arms the backstop. `Admit` reconciles and answers what became of the
-  run: started, queued, waiting for a restart, refused, cancelled before it got a place, or missing. `PlaceReleased`,
-  `Reconcile` and `Cancel` are the other calls, and `Placed` waits until a queued or restart-pending run has a place or
+- `Start` takes a run the front door has compiled and admitted. It arms the backstop, stores the run and decides its place
+  in one transaction, and answers what became of it: started, queued, waiting for a restart, refused, or not stored.
+  `PlaceReleased`, `Reconcile` and `Cancel` are the other calls, and `Placed` waits until a queued or restart-pending run has a place or
   never gets one ([waiting callers](#a-caller-that-waits-for-the-outcome)).
 - A reconcile asks the kernel to decide, records the decisions, and tells the run grains to cancel or to run. The grain
   never awaits a run grain. Every reconcile tells every running run to run again, so a lost message is sent again.
 - A run the kernel could not decide or promote is logged as a warning and tried again at the next reconcile. The
   decisions the reconcile did reach stand, and the running runs are still told to run.
-- The backstop is a reminder of one minute, armed before the first reconcile of an activation. A tick reconciles, and
-  disarms the reminder when no run needs it and no `Open` came since the tick before. It covers a front door that died
-  between admission and `Admit`, unless the grain's silo is lost as well between `Open` and the stored row. A new
-  activation does not know of that `Open`, so a tick that comes before the row disarms the reminder, and the run is
-  decided at the next start of the workflow or the next start of a silo.
+- The backstop is a reminder of one minute, armed before the first start or reconcile of an activation. A tick reconciles,
+  and disarms the reminder when no run needs it. It covers a silo that is lost after a run was stored and before the run
+  was told to run.
 - The same reminder covers a running run that has not parked yet, which holds no reminder of its own: every tick tells
   it to run, so one that is lost with its silo is driven again within about a minute.
-- Refusals are kept in memory for five minutes, so that a second `Admit` answers the same.
+- Refusals are kept in memory for five minutes, so that a caller waiting in `Placed` learns why its run was refused.
 - After the kernel's commit, started, refused, queued and restart-pending runs are counted in the supersession metric. A refusal
   also goes to the log and to the audit sink, and so does a start that stood aside for a newer one, which is remembered
   like a refusal. A run that started after waiting in the queue or for a restart goes to the audit sink.
 - A reconcile that fails after the commit loses these records, never the run itself, because running runs are told to
-  run at every reconcile. A remembered refusal is lost with them, so a repeated `Admit` answers that the run is missing. A failing sink,
+  run at every reconcile. A remembered refusal is lost with them, so `Placed` answers that the run is missing. A failing sink,
   meter or read is logged and does not change the decision.
 - The cancel endpoints reach `Cancel` for a run that has a row in the run store. A run that waits for a place ends at
   once; for a running or parked one the grain forwards the cancel to the run grain, and the endpoint answers success
@@ -272,16 +270,15 @@ triggers, webhooks, schedules, script calls, the execute endpoint and debug sess
 
 It takes a start in this order, and each step runs only after the one before it passed:
 
-1. `Open` on the workflow grain arms its backstop.
-2. The call depth is checked.
-3. The root's current version and the current version of every workflow it may call are taken from the
+1. The call depth is checked.
+2. The root's current version and the current version of every workflow it may call are taken from the
    [workflows group](#groups-with-special-rules), once each.
-4. The host's start admission is asked about the root.
-5. The scripting permission of the owner of each of those versions is asked.
-6. Each version is compiled from the text the store holds, so that a resume compiles the same program.
-7. The arguments are admitted, then the node validator judges each version.
-8. The program is linked, which asks the host's start admission about each called workflow.
-9. The run is stored as an admitted row, and `Admit` on the workflow grain answers what became of it.
+3. The host's start admission is asked about the root.
+4. The scripting permission of the owner of each of those versions is asked.
+5. Each version is compiled from the text the store holds, so that a resume compiles the same program.
+6. The arguments are admitted, then the node validator judges each version.
+7. The program is linked, which asks the host's start admission about each called workflow.
+8. `Start` on the workflow grain stores the run with its place and answers what became of it.
 
 A called workflow that is switched off, whose owner may not use a privileged block it holds, or that has import
 references this installation could not resolve, refuses the whole start, not only the node that calls it. So does a called
@@ -300,29 +297,31 @@ workflow with an execution timeout or a retry policy of more than one attempt
 | A version does not compile, or the compile cannot be answered | The library's exception for it | Yes |
 | Arguments, a node or the link are refused | `WorkflowStartFindingsException` with the findings | Yes |
 | The run would end while it starts: no blocks, or a container refused at its entry | `WorkflowStartRefusedException`, `machine_run_ends_at_start` | No |
-| Admitted | Started, queued, restart pending or cancelled, with the run's id | When the run gets a place |
+| Admitted | Started, queued or restart pending, with the run's id | When the run gets a place |
 | Skipped or dropped by the budget | Not started, with the outcome and reason | No |
 | Over the budget with overflow `Error` | `WorkflowConcurrencyException` | No |
+| The run could not be stored | `WorkflowStartUnansweredException`, `workflow_start_not_stored` | No |
+| The workflow grain gave no answer | `WorkflowStartUnansweredException`, `workflow_start_undecided` | If the run was stored, when it gets a place |
 
 A history row of a refusal has ended, carries the reason and one entry for each diagnostic or finding, and belongs to no
 run. A run that would end while it starts and was asked for by a trigger writes the audit entry
 `automation.run.refused_at_start`, because no caller is there to read the error: give the workflow a block, or fix the
 container that refuses its entry.
 
-`WorkflowStartUnansweredException` carries the workflow's and the run's id, and its `Kind` tells its two meanings
-apart. Over HTTP both carry the ids as `workflowId` and `executionId`.
+`WorkflowStartUnansweredException` carries the workflow's and the run's id, and its `Kind` tells its three meanings
+apart. Over HTTP each carries the ids as `workflowId` and `executionId`.
 
-- `Undecided` (504, `workflow_start_undecided`): `Admit` failed. The run is stored and the workflow grain's `backstop`
-  decides it ([except when the grain's silo was lost too](#the-workflow-grain)), so do not start the workflow again. Look
-  the run up in the history of the workflow. A queued run appears there once it gets a place; one that never does was
-  refused by the budget or cancelled while it waited.
+- `Undecided` (504, `workflow_start_undecided`): `Start` gave no answer, because its silo was lost, the call timed out or
+  the database lost the answer of the commit. The run may be stored, and then the workflow grain's `backstop` drives it
+  within about a minute. Look the run up in the history of the workflow before starting it again. A queued run appears
+  there once it gets a place; one that never does was not stored, was refused by the budget or was cancelled while it
+  waited.
+- `NotStored` (503, `workflow_start_not_stored`): the grain could not store the run, and says why in the log. No run
+  exists, and the workflow may be started again.
 - `RunGone` (409, `workflow_run_gone`): the grain no longer holds the run. It was refused or removed and did not start,
   and it may be started again.
 
-`machine_run_ends_at_start` answers 400. Two other faults reach the caller as they are. When `Open` fails with an Orleans
-error, nothing was stored. When the database fails while the run is stored, it is unknown whether the run was stored. The `backstop` decides a stored run within about a
-minute (with the same exception), and it appears in the history once it gets a place, so wait for that before starting
-the workflow again.
+`machine_run_ends_at_start` answers 400.
 
 A trigger, webhook or clock start counts `Undecided` as queued and logs a warning, so that a webhook does not answer 503
 and start the run twice.

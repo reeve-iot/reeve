@@ -72,8 +72,6 @@ internal sealed partial class FrontDoorAutomationRunStarts(
                 return AutomationFireResult.Started;
             case WorkflowStartResult.Queued or WorkflowStartResult.RestartPending:
                 return AutomationFireResult.Queued;
-            case WorkflowStartResult.Cancelled:
-                return AutomationFireResult.NotStarted;
             default:
                 throw new InvalidOperationException($"Unknown workflow start result {result}.");
         }
@@ -94,6 +92,6 @@ internal sealed partial class FrontDoorAutomationRunStarts(
         RecordLogEntries = start.RecordLogEntries,
     };
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Run {ExecutionId} of workflow {WorkflowId} for trigger {TriggerId} is stored, and the workflow did not say whether it starts. It is decided without this fire, so the trigger is not fired again; look the run up in its history.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The start of run {ExecutionId} of workflow {WorkflowId} for trigger {TriggerId} gave no answer, so the run may be stored. The trigger is not fired again; look the run up in the history of the workflow.")]
     private static partial void LogStartUndecided(ILogger logger, Exception exception, Guid workflowId, Guid executionId, Guid triggerId);
 }

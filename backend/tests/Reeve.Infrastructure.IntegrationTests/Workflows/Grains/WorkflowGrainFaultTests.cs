@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using Xunit;
@@ -28,7 +30,7 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
 
         await world.Workflow(workflowId).Reconcile();
 
-        (await placed.WaitAsync(Generous)).Should().BeOfType<Infrastructure.Workflows.Grains.WorkflowStartAnswer.Started>();
+        (await placed.WaitAsync(Generous)).Should().BeOfType<WorkflowStartAnswer.Started>();
         (await world.RowAsync(second))!.State.Should().Be(MachineRunState.Running);
     }
 
@@ -47,20 +49,44 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_admit_of_a_run_that_could_not_be_decided_carries_the_failure()
+    public async Task A_start_the_store_could_not_take_is_answered_as_not_stored_and_logged()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
-        var running = await world.AdmitAsync(workflowId);
-        await world.Workflow(workflowId).Admit(running);
-        await world.Signals.NextRunAsync(running);
-        var executionId = await world.AdmitAsync(workflowId);
         store.FailBeforeDecision = true;
+        var start = await world.NewRunAsync(workflowId);
 
-        var admit = () => world.Workflow(workflowId).Admit(executionId);
+        var answer = await world.Workflow(workflowId).Start(start);
 
-        (await admit.Should().ThrowAsync<InvalidOperationException>()).WithInnerException<TimeoutException>();
-        (await world.RowAsync(executionId))!.State.Should().Be(MachineRunState.Admitted);
-        await world.Signals.NextRunAsync(running);
+        answer.Should().BeOfType<WorkflowStartAnswer.NotStored>();
+        (await world.RowAsync(start.ExecutionId)).Should().BeNull();
+        world.Logs.Entries.Should().ContainSingle(entry =>
+            entry.Level == LogLevel.Error && entry.Message.Contains(start.ExecutionId.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_start_whose_commit_lost_its_answer_fails_the_call_and_the_backstop_tells_the_stored_run_to_run()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
+        store.LoseStartAnswer = true;
+        var start = await world.NewRunAsync(workflowId);
+
+        var call = () => world.Workflow(workflowId).Start(start);
+
+        await call.Should().ThrowAsync<Exception>();
+        (await world.ReminderCountAsync()).Should().Be(1);
+        await world.TickAsync(workflowId);
+        await world.Signals.NextRunAsync(start.ExecutionId);
+    }
+
+    [Fact]
+    public async Task A_start_that_is_stored_and_then_fails_to_promote_is_answered_as_queued()
+    {
+        var (workflowId, _, _) = await OneRunningOneQueuedAsync();
+        store.FailPromotion = true;
+
+        var answer = await world.Workflow(workflowId).Start(await world.NewRunAsync(workflowId));
+
+        answer.Should().BeOfType<WorkflowStartAnswer.Queued>();
     }
 
     [Fact]
@@ -93,14 +119,14 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     private async Task<(Guid WorkflowId, Guid Running, Guid Queued)> OneRunningOneQueuedAsync()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
-        var first = await world.AdmitAsync(workflowId);
-        await world.Workflow(workflowId).Admit(first);
-        var second = await world.AdmitAsync(workflowId);
-        (await world.Workflow(workflowId).Admit(second)).Should().BeOfType<Infrastructure.Workflows.Grains.WorkflowStartAnswer.Queued>();
-        return (workflowId, first, second);
+        var first = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(first);
+        var second = await world.NewRunAsync(workflowId);
+        (await world.Workflow(workflowId).Start(second)).Should().BeOfType<WorkflowStartAnswer.Queued>();
+        return (workflowId, first.ExecutionId, second.ExecutionId);
     }
 
-    private async Task<Task<Infrastructure.Workflows.Grains.WorkflowStartAnswer>> WaitingForPlaceAsync(Guid workflowId, Guid executionId)
+    private async Task<Task<WorkflowStartAnswer>> WaitingForPlaceAsync(Guid workflowId, Guid executionId)
     {
         var looked = store.NextReadOf(executionId);
         var placed = world.Workflow(workflowId).Placed(executionId, CancellationToken.None);
@@ -119,10 +145,31 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
 
         public bool FailListing { get; set; }
 
+        public bool FailPromotion { get; set; }
+
+        public bool LoseStartAnswer { get; set; }
+
         public Task NextReadOf(Guid executionId)
         {
             watched = executionId;
             return read.Task;
+        }
+
+        public async Task<MachineRunDecision> StartAsync(
+            MachineRunAdmission admission,
+            DateTimeOffset now,
+            Func<MachineRunSnapshot, MachineRunHistory> opening,
+            CancellationToken cancellationToken = default)
+        {
+            if (FailBeforeDecision)
+            {
+                throw Lost();
+            }
+
+            var decision = await inner.StartAsync(admission, now, opening, cancellationToken);
+            return LoseStartAnswer
+                ? throw new MachineRunStoreException(MachineRunStoreRules.StartUnconfirmed, "The answer was lost.")
+                : decision;
         }
 
         public Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default) =>
@@ -142,7 +189,7 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
             DateTimeOffset now,
             Func<MachineRunSnapshot, MachineRunHistory> opening,
             CancellationToken cancellationToken = default) =>
-            FailBeforeDecision
+            FailBeforeDecision || FailPromotion
                 ? Task.FromException<MachineRunPromotion>(Lost())
                 : CommittedAsync(inner.PromoteAsync(workflowId, now, opening, cancellationToken));
 

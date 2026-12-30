@@ -19,6 +19,10 @@ internal sealed class WorkflowRunStore(IMachineRunStore inner, WorkflowRunHttpCa
         return snapshot;
     }
 
+    public Task<MachineRunDecision> StartAsync(
+        MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default) =>
+        inner.StartAsync(admission, now, opening, cancellationToken);
+
     public Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default) =>
         inner.AdmitAsync(admission, cancellationToken);
 

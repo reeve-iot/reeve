@@ -10,7 +10,7 @@ using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Starts;
 
-internal sealed record WorkflowAdmittedRun(Guid ExecutionId, MachineProgram Program);
+internal sealed record WorkflowAdmittedRun(MachineRunAdmission Admission, MachineProgram Program);
 
 internal sealed class WorkflowStartAdmitter(
     WorkflowStartGuards guards,
@@ -18,7 +18,6 @@ internal sealed class WorkflowStartAdmitter(
     MachineLeafRunner runner,
     IWorkflowBlocks blocks,
     WorkflowGraphExecutorOptions executorOptions,
-    IMachineRunStore store,
     IOptions<WorkflowOptions> options,
     TimeProvider time,
     ILogger<WorkflowStartAdmitter> logger)
@@ -35,19 +34,15 @@ internal sealed class WorkflowStartAdmitter(
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            await MachineRunAdmissions.AdmitAsync(
-                store, step,
-                new MachineRunColumns(
-                    root.Workflow.CreatedByUserId, command.Fire?.AutomationId, command.Kind, options.Value.TraceMode,
-                    command.RecordLogEntries),
-                CancellationToken.None);
+            var admission = MachineRunAdmissions.Of(step, new MachineRunColumns(
+                root.Workflow.CreatedByUserId, command.Fire?.AutomationId, command.Kind, options.Value.TraceMode,
+                command.RecordLogEntries));
+            return new WorkflowAdmittedRun(admission, program);
         }
         catch (MachineKernelException refusal) when (refusal.Code == MachineKernelRules.RunEndsAtStart)
         {
             throw await recorder.RefusedAtStartAsync(scope, command, root.Workflow, refusal);
         }
-
-        return new WorkflowAdmittedRun(start.ExecutionId, program);
     }
 
     private MachineRunStart StartOf(WorkflowStartCommand command, Workflow workflow) => new(

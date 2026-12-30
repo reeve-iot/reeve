@@ -29,14 +29,13 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     public async Task A_parallel_start_is_granted_told_to_run_and_covered_by_the_backstop()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel, maxConcurrentRuns: 2);
-        await world.Workflow(workflowId).Open();
-        var run = await world.AdmitAsync(workflowId);
+        var run = await world.NewRunAsync(workflowId);
 
-        var answer = await world.Workflow(workflowId).Admit(run);
+        var answer = await world.Workflow(workflowId).Start(run);
 
         answer.Should().BeOfType<WorkflowStartAnswer.Started>();
-        await world.Signals.NextRunAsync(run);
-        (await world.HistoryOpenedAsync(run)).Should().BeTrue();
+        await world.Signals.NextRunAsync(run.ExecutionId);
+        (await world.HistoryOpenedAsync(run.ExecutionId)).Should().BeTrue();
         (await world.ReminderCountAsync()).Should().Be(1);
         AssertCountedOnce();
 
@@ -57,13 +56,12 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Single);
         await StartAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
+        var second = await world.NewRunAsync(workflowId);
 
-        var answer = await world.Workflow(workflowId).Admit(second);
+        var answer = await world.Workflow(workflowId).Start(second);
 
         answer.Should().Be(new WorkflowStartAnswer.Refused("skipped", "single_mode_already_running"));
-        (await world.RowAsync(second)).Should().BeNull();
-        (await world.Workflow(workflowId).Admit(second)).Should().Be(answer);
+        (await world.RowAsync(second.ExecutionId)).Should().BeNull();
         AuditOf(WorkflowAuditEventKinds.RunSkipped).Should().ContainSingle()
             .Which.Should().Be(("Single", 1, "Drop", "skipped", "single_mode_already_running"));
         world.Metrics.Received(1).RecordSupersession(workflowId, "Single", "skipped");
@@ -74,15 +72,15 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Single);
         await StartAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
+        var second = await world.NewRunAsync(workflowId);
         world.Audit.Fails = true;
 
-        var answer = await world.Workflow(workflowId).Admit(second);
+        var answer = await world.Workflow(workflowId).Start(second);
 
         answer.Should().Be(new WorkflowStartAnswer.Refused("skipped", "single_mode_already_running"));
         AuditOf(WorkflowAuditEventKinds.RunSkipped).Should().ContainSingle();
         world.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Information
-            && entry.Message.Contains($"{second} not started: mode=Single outcome=skipped reason=single_mode_already_running", StringComparison.Ordinal));
+            && entry.Message.Contains($"{second.ExecutionId} not started: mode=Single outcome=skipped reason=single_mode_already_running", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -91,9 +89,9 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Single);
         var first = await StartAsync(workflowId);
         await world.ParkOnSleepAsync(first);
-        var second = await world.AdmitAsync(workflowId);
+        var second = await world.NewRunAsync(workflowId);
 
-        var answer = await world.Workflow(workflowId).Admit(second);
+        var answer = await world.Workflow(workflowId).Start(second);
 
         answer.Should().Be(new WorkflowStartAnswer.Refused("skipped", "single_mode_parked_sleep"));
     }
@@ -104,21 +102,20 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
         var grain = world.Workflow(workflowId);
         var first = await StartAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
-        var third = await world.AdmitAsync(workflowId);
-        (await grain.Admit(second)).Should().BeOfType<WorkflowStartAnswer.Queued>();
-        (await grain.Admit(third)).Should().BeOfType<WorkflowStartAnswer.Queued>();
-        (await grain.Admit(second)).Should().BeOfType<WorkflowStartAnswer.Queued>();
+        var second = await world.NewRunAsync(workflowId);
+        var third = await world.NewRunAsync(workflowId);
+        (await grain.Start(second)).Should().BeOfType<WorkflowStartAnswer.Queued>();
+        (await grain.Start(third)).Should().BeOfType<WorkflowStartAnswer.Queued>();
 
         await world.FinishAsync(first);
         await grain.PlaceReleased();
-        await world.Signals.NextRunAsync(second);
-        (await world.RowAsync(third))!.State.Should().Be(MachineRunState.Queued);
+        await world.Signals.NextRunAsync(second.ExecutionId);
+        (await world.RowAsync(third.ExecutionId))!.State.Should().Be(MachineRunState.Queued);
 
-        await world.FinishAsync(second);
+        await world.FinishAsync(second.ExecutionId);
         await grain.PlaceReleased();
-        await world.Signals.NextRunAsync(third);
-        (await world.RowAsync(third))!.State.Should().Be(MachineRunState.Running);
+        await world.Signals.NextRunAsync(third.ExecutionId);
+        (await world.RowAsync(third.ExecutionId))!.State.Should().Be(MachineRunState.Running);
         world.Metrics.Received(2).RecordSupersession(workflowId, "Queued", "queued");
         world.Metrics.Received(1).RecordSupersession(workflowId, "Queued", "started");
         var promoted = ("Queued", 1, "Drop", "queued", "queued_then_started");
@@ -134,11 +131,11 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued, maxQueuedRuns: 1, overflow: overflow);
         await StartAsync(workflowId);
-        var queued = await world.AdmitAsync(workflowId);
-        await world.Workflow(workflowId).Admit(queued);
-        var third = await world.AdmitAsync(workflowId);
+        var queued = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(queued);
+        var third = await world.NewRunAsync(workflowId);
 
-        var answer = await world.Workflow(workflowId).Admit(third);
+        var answer = await world.Workflow(workflowId).Start(third);
 
         answer.Should().Be(new WorkflowStartAnswer.Refused(outcome, "queue_full"));
         world.Metrics.Received(1).RecordSupersession(workflowId, "Queued", outcome);
@@ -159,15 +156,15 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Restart);
         var grain = world.Workflow(workflowId);
         var first = await StartAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
+        var second = await world.NewRunAsync(workflowId);
 
-        (await grain.Admit(second)).Should().BeOfType<WorkflowStartAnswer.RestartPending>();
+        (await grain.Start(second)).Should().BeOfType<WorkflowStartAnswer.RestartPending>();
         await world.Signals.NextCancelAsync(first);
         AuditOf(WorkflowAuditEventKinds.RunRestarted).Should().BeEmpty();
         await world.FinishAsync(first);
         await grain.PlaceReleased();
 
-        await world.Signals.NextRunAsync(second);
+        await world.Signals.NextRunAsync(second.ExecutionId);
         world.Metrics.Received(1).RecordSupersession(workflowId, "Restart", "restarted");
         world.Metrics.Received(2).RecordSupersession(workflowId, "Restart", "started");
         AuditOf(WorkflowAuditEventKinds.RunRestarted).Should().ContainSingle()
@@ -180,37 +177,24 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Restart);
         var grain = world.Workflow(workflowId);
         var first = await StartAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
-        await grain.Admit(second);
-        var third = await world.AdmitAsync(workflowId);
+        var second = await world.NewRunAsync(workflowId);
+        await grain.Start(second);
+        var third = await world.NewRunAsync(workflowId);
 
-        (await grain.Admit(third)).Should().BeOfType<WorkflowStartAnswer.RestartPending>();
+        (await grain.Start(third)).Should().BeOfType<WorkflowStartAnswer.RestartPending>();
 
-        (await world.RowAsync(second)).Should().BeNull();
-        var refused = (await grain.Admit(second)).Should().BeOfType<WorkflowStartAnswer.Refused>().Subject;
+        (await world.RowAsync(second.ExecutionId)).Should().BeNull();
+        var refused = (await grain.Placed(second.ExecutionId, CancellationToken.None)).Should().BeOfType<WorkflowStartAnswer.Refused>().Subject;
         refused.Outcome.Should().Be("skipped");
         refused.Reason.Should().NotBeNullOrEmpty();
         world.Metrics.Received(1).RecordSupersession(workflowId, "Restart", "skipped");
         AuditOf(WorkflowAuditEventKinds.RunSkipped).Should().ContainSingle()
             .Which.Reason.Should().Be(refused.Reason);
         world.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Information
-            && entry.Message.Contains($"{second} not started: mode=Restart outcome=skipped reason={refused.Reason}", StringComparison.Ordinal));
+            && entry.Message.Contains($"{second.ExecutionId} not started: mode=Restart outcome=skipped reason={refused.Reason}", StringComparison.Ordinal));
         await world.FinishAsync(first);
         await grain.PlaceReleased();
-        await world.Signals.NextRunAsync(third);
-    }
-
-    [Fact]
-    public async Task A_row_whose_front_door_died_is_decided_at_the_tick()
-    {
-        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
-        await world.Workflow(workflowId).Open();
-        var run = await world.AdmitAsync(workflowId);
-
-        await world.TickAsync(workflowId);
-
-        await world.Signals.NextRunAsync(run);
-        (await world.RowAsync(run))!.State.Should().Be(MachineRunState.Running);
+        await world.Signals.NextRunAsync(third.ExecutionId);
     }
 
     [Fact]
@@ -218,8 +202,8 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
         var first = await StartAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
-        await world.Workflow(workflowId).Admit(second);
+        var second = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(second);
         var grain = world.Workflow(workflowId).GetGrainId();
         var address = await world.Grains.GetGrain<IManagementGrain>(0).GetActivationAddress(world.Workflow(workflowId));
         var holder = world.Cluster.Silos.Single(silo =>
@@ -243,22 +227,36 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
             Generous,
             "the workflow grain was not activated again on the remaining silo");
 
-        await world.Signals.NextRunAsync(second);
+        await world.Signals.NextRunAsync(second.ExecutionId);
     }
 
     [Fact]
-    public async Task A_tick_with_nothing_to_do_disarms_the_backstop_except_right_after_an_open()
+    public async Task A_tick_with_nothing_to_do_disarms_the_backstop_and_the_next_start_arms_it_again()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
-        await world.Workflow(workflowId).Open();
-
+        var run = await StartAsync(workflowId);
         await world.TickAsync(workflowId);
         (await world.ReminderCountAsync()).Should().Be(1);
+        await world.FinishAsync(run);
+
         await world.TickAsync(workflowId);
+
         (await world.ReminderCountAsync()).Should().Be(0);
-
-        await world.Workflow(workflowId).Reconcile();
+        await StartAsync(workflowId);
         (await world.ReminderCountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_run_an_earlier_release_admitted_and_left_undecided_is_decided_at_the_next_start()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
+        var left = await world.AdmitAsync(workflowId);
+
+        var answer = await world.Workflow(workflowId).Start(await world.NewRunAsync(workflowId));
+        await world.Workflow(workflowId).Reconcile();
+
+        answer.Should().BeOfType<WorkflowStartAnswer.Started>();
+        (await world.RowAsync(left))!.State.Should().Be(MachineRunState.Queued);
     }
 
     [Fact]
@@ -266,8 +264,8 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
         var first = await StartAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
-        await world.Workflow(workflowId).Admit(second);
+        var second = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(second);
 
         await world.TickAsync(workflowId);
         await world.TickAsync(workflowId);
@@ -276,7 +274,7 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         await world.FinishAsync(first);
         await world.TickAsync(workflowId);
         (await world.ReminderCountAsync()).Should().Be(1);
-        await world.FinishAsync(second);
+        await world.FinishAsync(second.ExecutionId);
         await world.TickAsync(workflowId);
         (await world.ReminderCountAsync()).Should().Be(0);
     }
@@ -286,8 +284,8 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Restart);
         var first = await StartAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
-        await world.Workflow(workflowId).Admit(second);
+        var second = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(second);
         await world.Signals.NextCancelAsync(first);
         await world.Signals.NextRunAsync(first);
         await world.Signals.NextRunAsync(first);
@@ -304,51 +302,29 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
         var grain = world.Workflow(workflowId);
         var running = await StartAsync(workflowId);
-        var queued = await world.AdmitAsync(workflowId);
-        await grain.Admit(queued);
+        var queued = await world.NewRunAsync(workflowId);
+        await grain.Start(queued);
 
-        (await grain.Cancel(queued)).Should().Be(WorkflowCancelAnswer.Cancelled);
+        (await grain.Cancel(queued.ExecutionId)).Should().Be(WorkflowCancelAnswer.Cancelled);
         (await grain.Cancel(running)).Should().Be(WorkflowCancelAnswer.ForwardedToRun);
         await world.Signals.NextCancelAsync(running);
-        (await grain.Cancel(queued)).Should().Be(WorkflowCancelAnswer.AlreadyFinished);
+        (await grain.Cancel(queued.ExecutionId)).Should().Be(WorkflowCancelAnswer.AlreadyFinished);
         (await grain.Cancel(Guid.NewGuid())).Should().Be(WorkflowCancelAnswer.Missing);
-    }
-
-    [Fact]
-    public async Task A_start_cancelled_before_it_got_a_place_is_answered_as_cancelled()
-    {
-        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
-        var run = await world.AdmitAsync(workflowId);
-        await world.Workflow(workflowId).Cancel(run);
-
-        var answer = await world.Workflow(workflowId).Admit(run);
-
-        answer.Should().BeOfType<WorkflowStartAnswer.Cancelled>();
     }
 
     [Fact]
     public async Task Of_two_concurrent_single_starts_from_two_silos_exactly_one_is_started()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Single);
-        var first = await world.AdmitAsync(workflowId);
-        var second = await world.AdmitAsync(workflowId);
+        var first = await world.NewRunAsync(workflowId);
+        var second = await world.NewRunAsync(workflowId);
 
         var answers = await Task.WhenAll(
-            world.Cluster.Silos[0].Grains.GetGrain<IWorkflowGrain>(workflowId).Admit(first),
-            world.Cluster.Silos[1].Grains.GetGrain<IWorkflowGrain>(workflowId).Admit(second));
+            world.Cluster.Silos[0].Grains.GetGrain<IWorkflowGrain>(workflowId).Start(first),
+            world.Cluster.Silos[1].Grains.GetGrain<IWorkflowGrain>(workflowId).Start(second));
 
         answers.OfType<WorkflowStartAnswer.Started>().Should().ContainSingle();
         answers.OfType<WorkflowStartAnswer.Refused>().Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task A_run_that_does_not_exist_is_missing()
-    {
-        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
-
-        var answer = await world.Workflow(workflowId).Admit(Guid.NewGuid());
-
-        answer.Should().BeOfType<WorkflowStartAnswer.Missing>();
     }
 
     [Fact]
@@ -375,9 +351,9 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Restart);
         var first = await StartAsync(workflowId);
         world.Signals.FailCancelOf(first);
-        var second = await world.AdmitAsync(workflowId);
+        var second = await world.NewRunAsync(workflowId);
 
-        var answer = await world.Workflow(workflowId).Admit(second);
+        var answer = await world.Workflow(workflowId).Start(second);
 
         answer.Should().BeOfType<WorkflowStartAnswer.RestartPending>();
         await world.Signals.NextCancelAsync(first);
@@ -387,10 +363,9 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
 
     private async Task<Guid> StartAsync(Guid workflowId)
     {
-        await world.Workflow(workflowId).Open();
-        var run = await world.AdmitAsync(workflowId);
-        (await world.Workflow(workflowId).Admit(run)).Should().BeOfType<WorkflowStartAnswer.Started>();
-        return run;
+        var run = await world.NewRunAsync(workflowId);
+        (await world.Workflow(workflowId).Start(run)).Should().BeOfType<WorkflowStartAnswer.Started>();
+        return run.ExecutionId;
     }
 
     private IEnumerable<(string Mode, int MaxConcurrentRuns, string Overflow, string Outcome, string Reason)> AuditOf(string kind) =>
@@ -410,14 +385,15 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
 public sealed class WorkflowGrainBackstopTests
 {
     [Fact]
-    public async Task The_stored_reminder_decides_a_row_that_nobody_asked_about()
+    public async Task The_stored_reminder_tells_a_running_run_to_run_again()
     {
         await using var world = await WorkflowGrainWorld.StartAsync(TimeSpan.FromSeconds(1));
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Parallel);
-        var run = await world.AdmitAsync(workflowId);
+        var run = await world.NewRunAsync(workflowId);
 
-        await world.Workflow(workflowId).Open();
+        await world.Workflow(workflowId).Start(run);
 
-        await world.Signals.NextRunAsync(run);
+        await world.Signals.NextRunAsync(run.ExecutionId);
+        await world.Signals.NextRunAsync(run.ExecutionId);
     }
 }

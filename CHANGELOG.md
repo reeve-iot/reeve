@@ -47,13 +47,15 @@ Changed:
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1170)).
 - **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
   that could use it. A workload you deployed yourself keeps running, as before.
+- **Reeve SDK 1.18.0.** The host provides SDK 1.18.0, so a plugin whose manifest requires it installs.
 - **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
   or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
   you replace stays valid there for as long.
 - **A workflow starts and runs with fewer database statements and commits.** A run that does not wait writes no
-  reminder of its own, and the result of a block is stored together with the start of the next one. With more than one
-  replica, another one can for a moment still start a workflow that you just switched off, or the version before the one
-  you just published, until it has loaded the change.
+  reminder of its own, a run is stored and given its place in one step, and the result of a block is stored together
+  with the start of the next one. With more than one replica, another one can for a moment still start a workflow that
+  you just switched off, or the version before the one you just published, until it has loaded the change. A start that
+  could not be stored answers 503 with `workflow_start_not_stored` and may be repeated.
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.
