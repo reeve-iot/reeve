@@ -1245,7 +1245,8 @@ The backend reads the refusals of a slot as follows. `instance_exists` and `prev
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
 was stopped and disposed; the second one also means that a call of the old copy or its dispose still runs.
 `instance_unknown` means the pool has no live instance under that id, which is what a call after a dispose or a lost
-silo meets.
+silo meets. `instance_restarted` means that the call names an incarnation (`PoolCall.Incarnation`) and that another one
+runs, or none yet; the plugin was not called. Only the device states of an adapter session name one.
 
 `plugin.create` runs the plugin factory on the thread pool and its handler awaits it with the call's token. A
 constructor that hangs holds one pool thread, and the backend's start fails at the 30 s lifecycle budget. The answer to
@@ -1478,7 +1479,9 @@ such read decides. A refusal reads the rows from PostgreSQL first, unless such a
 pool. The replica then builds the host services and the event sink of the instance, one build at a time, and keeps them.
 It ends them when the instance is disabled, deleted or moved or its type is uninstalled, and builds them again on the
 next call when the configuration revision, the grant or the type entry changed. An event sink that ends first writes the
-states that wait, for at most five seconds. A call whose meta holds a value that is not a `Guid` in that format, the id
+states that wait, announces them to the feeds and sends the live updates that wait, for at most five seconds together;
+what is left after that is dropped with one warning that counts it. Only a changed active source that is still not
+announced then gets up to five seconds more. A call whose meta holds a value that is not a `Guid` in that format, the id
 of a binding that is gone, or the id of a binding whose subject is not the one the request names is refused
 `instance_unknown`; the message names no instance. A binding has a kind. A Type binding belongs to a type scope, with
 the subject id the scope was opened with, and a Viewer binding to one live view of a camera, with the instance id as its
@@ -3600,7 +3603,9 @@ built with a limit (the backend's observer and both dispatchers of a pool proces
 of its own, one for the whole pool however many processes the pool has, so a burst waits in the backend and is not
 refused by the pool. A call names its route in `PoolCallOptions`,
 and `PoolCallRoute` turns it into the grain it names. A call of an instance carries the instance id and no binding
-(`PoolRoute.Instance`) and goes to `IPluginInstanceGrain` keyed by that id, from any replica. A call of a scope carries
+(`PoolRoute.Instance`) and goes to `IPluginInstanceGrain` keyed by that id, from any replica. It may also name the
+incarnation it is meant for, and the grain refuses it as `instance_restarted` while another one or none runs; a pool of an
+older build ignores the name and takes the call. A call of a scope carries
 its binding (`PoolRoute.Binding`) and goes to `ITypeScopeGrain` keyed by `ScopeKeys.Of(type id, binding id)`. A call
 without a route, or with a binding that is unknown or has ended, is refused without reaching a grain
 (`instance_unknown`, `session_ended`). The pool client comes from `IPoolClients.For`; a pool that is not connected
@@ -3911,7 +3916,7 @@ pool's fault, `Unconfirmed`): a start is unconfirmed only when neither came with
 
 **Endpoints of a pooled instance.** A proxy serves plugin endpoints only when the instance exposes the endpoint contract and the type's effective grant holds `http.endpoints`. The effective grant is resolved from the plugin configuration: the repository is the type's installation row, or the repository id of development builds when there is none, the stored row is the one of that repository (a row of another repository is ignored), and the requested set is the loaded type's. A development build with no row is granted what it requests.
 
-**A fresh snapshot after a start.** When an observation first lists an instance as running, or in another incarnation than before, the applier asks the workload sessions of that instance's workloads that this replica holds to close and reconnect, so that the plugin that just started receives their full device state again (a session another replica holds is asked by that replica, which observes the same start). Without it, a session that connected while the instance was not running keeps its frames from a plugin that was not there to ingest them, and no device is discovered.
+**A fresh snapshot after a start.** When an observation first lists an instance as running, or in another incarnation than before, or in the same one after a pool loss that blocked its workload frames, the applier asks the workload sessions of that instance's workloads that this replica holds to close and reconnect, so that the plugin that just started receives their full device state again (a session another replica holds is asked by that replica, which observes the same start). Without it, a session that connected while the instance was not running keeps its frames from a plugin that was not there to ingest them, and no device is discovered.
 
 **The supervisor state.** The applier derives one closed state per observed instance from the phase and, for a failed one, the fault code: `Starting`, `Running` (the supervisor's confirmation of a restart reads as running), `Stopping`, `BackingOff` (a failed start or stop that the supervisor retries with back-off), `Refused` (`InstanceFaults.IsRefusal`: the replica's own refusal of the type, listed by `Refuse`), `Unknown` (`InstanceFaults.IsUnknownOutcome`), and `PoolUnreachable` for an instance of a pool that is lost everywhere. A stopped instance has none. The instance manager keeps it beside the standing fault and adds it as the optional `SupervisorState` of that instance's entry in the replica's published plugin health; the entry of an instance that no supervisor drives leaves it out. The system status API carries the state of the picked report as the optional `supervisorState` of a faulted instance and of an unhealthy one, and the status page shows it beside the health.
 

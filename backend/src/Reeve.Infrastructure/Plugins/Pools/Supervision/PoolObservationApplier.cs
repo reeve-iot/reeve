@@ -35,19 +35,19 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
 
     public void Apply(string poolId, PoolObserved observed)
     {
-        var restarted = new List<Guid>();
+        var resyncs = new List<Resync>();
         lock (gate)
         {
             if (order.Admits(poolId, observed.Stamp))
             {
-                Adopt(poolId, observed, restarted);
+                Adopt(poolId, observed, resyncs);
             }
         }
 
         var manager = managerOf();
-        foreach (var instanceId in restarted)
+        foreach (var resync in resyncs)
         {
-            _ = manager.RequestSessionResyncAsync(instanceId);
+            _ = ResyncWhenDueAsync(manager, resync);
         }
     }
 
@@ -79,7 +79,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         }
     }
 
-    private void Adopt(string poolId, PoolObserved observed, List<Guid> restarted)
+    private void Adopt(string poolId, PoolObserved observed, List<Resync> resyncs)
     {
         var manager = managerOf();
         var seen = observed.Instances.Select(instance => instance.InstanceId).ToHashSet();
@@ -92,7 +92,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
             var typeId = TypeOf(instance.InstanceId);
             if (typeId is not null)
             {
-                Settle(manager, poolId, instance, typeId, restarted);
+                Settle(manager, poolId, instance, typeId, resyncs);
             }
         }
 
@@ -142,7 +142,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         }
     }
 
-    private void Settle(PluginInstanceManager manager, string poolId, ObservedInstance instance, string typeId, List<Guid> restarted)
+    private void Settle(PluginInstanceManager manager, string poolId, ObservedInstance instance, string typeId, List<Resync> resyncs)
     {
         var id = instance.InstanceId;
         var before = recorded.GetValueOrDefault(id);
@@ -154,7 +154,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         PublishState(manager, id, SupervisorStates.Of(instance.State));
         recorded[id] = instance.State switch
         {
-            InstanceState.Running observedRunning => OnRunning(manager, poolId, id, typeId, observedRunning, before, restarted),
+            InstanceState.Running observedRunning => OnRunning(manager, poolId, id, typeId, observedRunning, before, resyncs),
             InstanceState.Failed failed => OnFailed(manager, poolId, id, typeId, failed, before),
             InstanceState.Starting => OnStarting(manager, poolId, id, typeId, before),
             InstanceState.Stopped => OnStopped(manager, poolId, id, typeId, before),
@@ -195,7 +195,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         }
     }
 
-    private Recorded OnRunning(PluginInstanceManager manager, string poolId, Guid id, string typeId, InstanceState.Running running, Recorded? before, List<Guid> restarted)
+    private Recorded OnRunning(PluginInstanceManager manager, string poolId, Guid id, string typeId, InstanceState.Running running, Recorded? before, List<Resync> resyncs)
     {
         manager.FaultedPlugins.TryRemove(id, out _);
         if (before is { Phase: Phase.Running } && before.Incarnation == running.Incarnation)
@@ -206,7 +206,7 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         if (before is { Phase: Phase.Unreachable } && before.Incarnation == running.Incarnation)
         {
             manager.RuntimeRecords.SetFinal(id, typeId, VersionOf(running), InstanceStatus.Running);
-            ResumeIngestion(manager, id);
+            resyncs.Add(new Resync(id, ResumeIngestion(manager, id)));
             return new Recorded(poolId, typeId, Phase.Running, running.Incarnation, null);
         }
 
@@ -214,8 +214,8 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         var version = VersionOf(running);
         manager.RuntimeRecords.SetFinal(id, typeId, version, InstanceStatus.Running);
         LogRunning(logger, id, typeId);
-        ResumeIngestion(manager, id);
-        restarted.Add(id);
+        _ = ResumeIngestion(manager, id);
+        resyncs.Add(new Resync(id, Task.FromResult(true)));
         return new Recorded(poolId, typeId, Phase.Running, running.Incarnation, null);
     }
 
@@ -260,7 +260,15 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         return new Recorded(poolId, typeId, Phase.Stopped, 0, null);
     }
 
-    private static void ResumeIngestion(PluginInstanceManager manager, Guid id) => _ = manager.WorkloadIngestion.TryActivateAsync(id).AsTask();
+    private static Task<bool> ResumeIngestion(PluginInstanceManager manager, Guid id) => manager.WorkloadIngestion.TryActivateAsync(id).AsTask();
+
+    private static async Task ResyncWhenDueAsync(PluginInstanceManager manager, Resync resync)
+    {
+        if (await resync.Due.ConfigureAwait(false))
+        {
+            await manager.RequestSessionResyncAsync(resync.InstanceId).ConfigureAwait(false);
+        }
+    }
 
     private static void RetireIngestion(PluginInstanceManager manager, Guid id) =>
         _ = manager.WorkloadIngestion.RetireAsync(id, blockFutureResolutions: false).AsTask();
@@ -278,6 +286,8 @@ internal sealed partial class PoolObservationApplier(Func<PluginInstanceManager>
         Refused,
         Unreachable,
     }
+
+    private readonly record struct Resync(Guid InstanceId, Task<bool> Due);
 
     private sealed record Recorded(string PoolId, string TypeId, Phase Phase, long Incarnation, string? Message);
 

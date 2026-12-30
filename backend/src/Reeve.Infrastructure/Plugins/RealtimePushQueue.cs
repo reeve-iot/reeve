@@ -24,6 +24,7 @@ internal sealed class RealtimePushQueue : IAsyncDisposable
     private long failures;
     private long lastFailureLogTicks = long.MinValue;
     private int disposed;
+    private TaskCompletionSource? sent;
 
     internal RealtimePushQueue(
         int capacity,
@@ -76,7 +77,7 @@ internal sealed class RealtimePushQueue : IAsyncDisposable
                     return;
                 }
                 Release(oldest);
-                Interlocked.Decrement(ref pending);
+                Settle();
                 dropped("evicted");
             }
             queuedBytes += bytes;
@@ -90,6 +91,21 @@ internal sealed class RealtimePushQueue : IAsyncDisposable
     {
         queuedBytes -= entry.Bytes;
         processBudget.Release(entry.Bytes);
+    }
+
+    private void Settle()
+    {
+        if (Interlocked.Decrement(ref pending) == 0) sent?.TrySetResult();
+    }
+
+    internal Task SendWaitingAsync(CancellationToken cancellationToken)
+    {
+        lock (gate)
+        {
+            if (pending == 0) return Task.CompletedTask;
+            sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return sent.Task.WaitAsync(cancellationToken);
+        }
     }
 
     private async Task DrainAsync(CancellationToken cancellationToken)
@@ -118,7 +134,7 @@ internal sealed class RealtimePushQueue : IAsyncDisposable
             finally
             {
                 entry = default;
-                Interlocked.Decrement(ref pending);
+                lock (gate) Settle();
             }
         }
     }
@@ -151,7 +167,7 @@ internal sealed class RealtimePushQueue : IAsyncDisposable
             while (queue.TryDequeue(out var entry))
             {
                 Release(entry);
-                Interlocked.Decrement(ref pending);
+                Settle();
             }
         }
         stopping.Dispose();

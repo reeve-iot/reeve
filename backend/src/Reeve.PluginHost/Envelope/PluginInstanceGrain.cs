@@ -3,6 +3,7 @@ using Orleans.Concurrency;
 using Orleans.Runtime;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Lifecycle;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Envelope;
 
@@ -60,13 +61,21 @@ internal sealed class PluginInstanceGrain(
     public Task<InstanceHealth> Health() => lifecycle.HealthAsync();
 
     public Task<CallResult> Call(PoolCall call, CancellationToken cancellationToken = default) =>
-        runtime.CallInstanceAsync(this.GetPrimaryKey(), call, cancellationToken);
+        call.Incarnation is { } meant && lifecycle.RunningIncarnation != meant
+            ? Task.FromResult(MeantForAnotherRun())
+            : runtime.CallInstanceAsync(this.GetPrimaryKey(), call, cancellationToken);
 
     public Task Feed(FeedDelivery delivery)
     {
         runtime.Lifecycle.Instances.Feed(this.GetPrimaryKey(), delivery);
         return Task.CompletedTask;
     }
+
+    private static CallResult MeantForAnotherRun() =>
+        new CallResult.Failed(new Fault(
+            PluginCallCodes.InstanceRestarted,
+            "The call is meant for an incarnation of the instance that does not run.",
+            new Dictionary<string, string>()));
 
     private Task EndedAsync(long incarnation, Fault fault)
     {

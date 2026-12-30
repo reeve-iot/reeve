@@ -28,7 +28,7 @@ public sealed class GrainFunnelTests
         var caller = new GrainPoolCaller(PoolId, clients, new PooledBindings(), "backend-test", new FakeTimeProvider(), _ => grains);
         var instance = Guid.NewGuid();
 
-        var answer = await new GrainFunnel(caller, instance).CallAsync(
+        var answer = await new GrainFunnel(caller, instance, 7).CallAsync(
             "plugin.input.resync", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty,
             TimeSpan.FromSeconds(5), PoolOwners.Instance(instance), PoolCallClass.Normal, CancellationToken.None);
 
@@ -37,6 +37,26 @@ public sealed class GrainFunnelTests
         route.Should().Be(new PoolCallRoute.Instance(instance));
         call.Binding.Should().BeNull();
         call.Target.Should().Be("plugin.input.resync");
+        call.Deadline.Should().Be(TimeSpan.FromSeconds(5));
+        call.Incarnation.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_call_meant_for_the_incarnation_of_the_proxy_names_it()
+    {
+        var grains = new Recording();
+        var clients = Substitute.For<IPoolClients>();
+        clients.For(PoolId).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
+        var caller = new GrainPoolCaller(PoolId, clients, new PooledBindings(), "backend-a", new FakeTimeProvider(), _ => grains);
+        var instance = Guid.NewGuid();
+
+        await new GrainFunnel(caller, instance, 7).CallThisIncarnationAsync(
+            "plugin.adapter.state", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty,
+            TimeSpan.FromSeconds(5), PoolOwners.Instance(instance), CancellationToken.None);
+
+        var (route, call) = grains.Calls.Should().ContainSingle().Which;
+        route.Should().Be(new PoolCallRoute.Instance(instance));
+        call.Incarnation.Should().Be(7);
         call.Deadline.Should().Be(TimeSpan.FromSeconds(5));
     }
 
@@ -54,7 +74,7 @@ public sealed class GrainFunnelTests
         var clients = Substitute.For<IPoolClients>();
         clients.For(PoolId).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
         using var caller = new GrainPoolCaller(PoolId, clients, new PooledBindings(), "backend-test", clock, _ => grains);
-        Task<PoolEmpty> ReadHealth(Guid instance) => new GrainFunnel(caller, instance).CallAsync(
+        Task<PoolEmpty> ReadHealth(Guid instance) => new GrainFunnel(caller, instance, 7).CallAsync(
             LifecycleTargets.Health, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty,
             PoolDeadlines.Health, PoolOwners.Instance(instance), PoolCallClass.Urgent, CancellationToken.None);
         var hanging = Enumerable.Range(0, PoolCallLimits.MaxUrgentOutstanding).Select(_ => ReadHealth(Guid.NewGuid())).ToList();

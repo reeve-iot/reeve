@@ -408,7 +408,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task An_instance_running_again_once_its_pool_is_reached_again_lifts_the_block_on_its_workload_frames_without_a_resync()
+    public async Task An_instance_running_again_once_its_pool_is_reached_again_lifts_the_block_on_its_workload_frames_and_asks_for_a_fresh_snapshot()
     {
         applier.Apply(Pool, Observed(Running(1)));
         await resyncs.NextAsync();
@@ -420,7 +420,7 @@ public sealed class PoolObservationApplierTests : IAsyncDisposable
         applier.Apply(Pool, Observed(Running(1)));
 
         (await ingestion.ResolvesAsync()).Should().BeTrue();
-        resyncs.Asked.Should().Be(1);
+        (await resyncs.NextAsync()).Should().Be(instance, "a snapshot that came under the block never reached the instance");
     }
 
     [Fact]

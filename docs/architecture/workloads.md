@@ -428,7 +428,7 @@ Each session looks after its own token, on the replica that holds its socket:
 
 A plugin reload leaves the adapter sessions of the instance open and refuses no new one. After an instance
 starts, session resync sends a CLOSE frame to each session this replica holds so each sidecar reconnects
-with a full snapshot. For a pooled plugin every replica sends it for the sessions it holds when the pool's observation first lists the instance as running, or in another incarnation than before ([the supervisor's observation](plugins.md#the-pool-supervisor-and-the-instance-lifecycle)). Before it does, the replica lifts the block it put on the instance's workload frames when it stopped the instance or when the pool released the binding this replica had issued. The pool may take the new spec from a peer, and only the replica that answers a spec lifts the block itself, so without this the sessions held here would reconnect into a replica that drops every frame they send. An instance the observation lists as running again in the same incarnation once its pool is reached again has the block lifted without a resync. A frame that reaches the instance while it is reloading or restarting fails its call and is dropped with the sink's rate-limited log line, and the resync that follows the start re-asserts it. How the swap is placed across replicas is on [cluster](cluster.md).
+with a full snapshot. For a pooled plugin every replica sends it for the sessions it holds when the pool's observation first lists the instance as running, or in another incarnation than before ([the supervisor's observation](plugins.md#the-pool-supervisor-and-the-instance-lifecycle)). Before it does, the replica lifts the block it put on the instance's workload frames when it stopped the instance or when the pool released the binding this replica had issued. The pool may take the new spec from a peer, and only the replica that answers a spec lifts the block itself, so without this the sessions held here would reconnect into a replica that drops every frame they send. An instance the observation lists as running again in the same incarnation once its pool is reached again has the block lifted, and its sessions are asked to reconnect only when there was a block, because a snapshot that came under it reached nothing. A frame that reaches the instance while it is reloading or restarting fails its call and is dropped, and the resync that follows the start re-asserts it. How the swap is placed across replicas is on [cluster](cluster.md).
 
 ### Every replica knows where a session is
 
@@ -444,6 +444,9 @@ that answer.
   with it and their sidecars reconnect to another one.
 - The server's own work is not peer silence. A sink call still running after three liveness windows (270 s
   at the default heartbeat) is stalled: the session closes with the cause `DispatchStalled`.
+- A session whose snapshot the server could not handle, for example because the database did not answer, closes with
+  the cause `SnapshotNotHandled`, and the sidecar sends the snapshot again when it reconnects. A frame of another kind that
+  fails is dropped and the session stays.
 
 The adapter outage singleton runs the session-outage pass every 30 s on one replica of the home. It takes the enabled
 instances and their workload rows from [the state in memory](cluster.md#configuration-writes) and reads the tables again
@@ -486,6 +489,15 @@ never mis-attributed.
   connected or could not be reached (a pool restarting, for example) logs at Warning instead, under its own 10-minute
   mute per plugin instance, so that it does not hide an Error of the same instance: the start of the instance after the
   pool returns resyncs the sessions and re-asserts the dropped frame.
+- The states of a session belong to one incarnation of the plugin instance: the one this replica observed when the first
+  SNAPSHOT frame of the session came (`AdapterSessionStates`). Every state, of a snapshot or live, names that
+  incarnation in its call, and the pool refuses it when another one runs or none has started yet
+  ([the call envelope](plugins.md#the-envelope-transport)). A new incarnation does not know the devices before
+  a snapshot told it, so it would report the state without a type, the device would lose its typed state, and the change
+  would start no automation. The refused state is dropped, noted once per session at Information, and comes again with the
+  snapshot after the resync, typed and with the previous value still in place. A session whose snapshot met no running
+  instance has its states dropped the same way, and one that sends a state before any snapshot gets a warning.
+  Discoveries, health and private DATA frames go to whichever incarnation runs, because no snapshot repeats a DATA frame.
 - A frame for an instance that is not running is dropped with a warning that names the instance and says nothing can
   interpret the frame.
 - When a pooled instance is deleted, a replica that neither served the delete nor answered the instance's spec keeps its

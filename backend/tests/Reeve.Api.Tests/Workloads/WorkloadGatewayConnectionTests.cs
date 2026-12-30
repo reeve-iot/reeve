@@ -52,13 +52,27 @@ public sealed class WorkloadGatewayConnectionTests
     }
 
     [Fact]
-    public async Task A_throwing_sink_does_not_tear_down_the_session()
+    public async Task A_session_whose_snapshot_the_sink_could_not_handle_closes_so_that_the_adapter_sends_it_again()
+    {
+        using var socket = new FakeWebSocket();
+        var connection = NewConnection(socket, new ThrowingSink());
+        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
+        socket.CompleteInbound();
+
+        await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
+
+        connection.IsClosed.Should().BeTrue();
+        connection.ServerCloseCause.Should().Be(WorkloadSessionDisconnectCause.SnapshotNotHandled);
+    }
+
+    [Fact]
+    public async Task A_state_the_sink_could_not_handle_does_not_tear_down_the_session()
     {
         using var socket = new FakeWebSocket();
         var connection = NewConnection(socket, new ThrowingSink());
 
-        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
-        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
+        socket.EnqueueInbound(StateFrame());
+        socket.EnqueueInbound(StateFrame());
         socket.CompleteInbound();
 
         await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
@@ -266,18 +280,21 @@ public sealed class WorkloadGatewayConnectionTests
         socket.SentFrames.Should().BeEmpty("a session judged dead is closed, not pinged");
     }
 
+    private static string StateFrame() =>
+        SessionProtocol.Serialize(SessionProtocol.CreateData(new DeviceStateMessage("lamp", new Dictionary<string, object> { ["on"] = true }), SessionDataKinds.State));
+
     private sealed class BlockingSnapshotSink : IWorkloadSessionSink
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default)
+        public async ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default)
         {
             Entered.TrySetResult();
             await Release.Task;
         }
 
-        public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken ct = default) => ValueTask.CompletedTask;
@@ -293,8 +310,8 @@ public sealed class WorkloadGatewayConnectionTests
     private sealed class RecordingSink : IWorkloadSessionSink
     {
         public List<SessionEnvelope> DataFrames { get; } = new();
-        public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken ct = default) => ValueTask.CompletedTask;
@@ -307,8 +324,8 @@ public sealed class WorkloadGatewayConnectionTests
 
     private sealed class ThrowingSink : IWorkloadSessionSink
     {
-        public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => throw new InvalidOperationException("boom");
-        public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken ct = default) => throw new InvalidOperationException("boom");
+        public ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => throw new InvalidOperationException("boom");
+        public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken ct = default) => throw new InvalidOperationException("boom");
         public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken ct = default) => throw new InvalidOperationException("boom");
         public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken ct = default) => throw new InvalidOperationException("boom");
         public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken ct = default) => throw new InvalidOperationException("boom");

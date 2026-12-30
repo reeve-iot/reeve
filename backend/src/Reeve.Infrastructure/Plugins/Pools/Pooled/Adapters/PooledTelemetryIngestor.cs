@@ -12,21 +12,26 @@ internal sealed class PooledTelemetryIngestor(IPooledInstance owner) : IAdapterT
     public async Task IngestDiscoveredDeviceAsync(DiscoveredDeviceMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
-        await IngestAsync(AdapterTargets.Discovered, JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DiscoveredDeviceMessage), cancellationToken).ConfigureAwait(false);
+        await owner.CallAsync(
+            AdapterTargets.Discovered,
+            Request(JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DiscoveredDeviceMessage)),
+            PoolPluginJson.Default.AdapterMessageRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolDeadlines.Call,
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task IngestDeviceStateAsync(DeviceStateMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
-        await IngestAsync(AdapterTargets.State, JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DeviceStateMessage), cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task IngestAsync(string target, JsonElement message, CancellationToken cancellationToken) =>
-        await owner.CallAsync(
-            target,
-            new AdapterMessageRequest(owner.InstanceId, message),
+        await owner.CallThisIncarnationAsync(
+            AdapterTargets.State,
+            Request(JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DeviceStateMessage)),
             PoolPluginJson.Default.AdapterMessageRequest,
             PoolProtocolJson.Default.PoolEmpty,
             PoolDeadlines.Call,
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private AdapterMessageRequest Request(JsonElement message) => new(owner.InstanceId, message);
 }

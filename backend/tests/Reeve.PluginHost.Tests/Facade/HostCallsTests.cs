@@ -469,6 +469,7 @@ public sealed class HostCallsTests
         PluginCallCodes.HostTypeMissing,
         PluginCallCodes.InstanceExists,
         PluginCallCodes.PreviousCopyRunning,
+        PluginCallCodes.InstanceRestarted,
         PluginCallCodes.CapabilityMissing,
         PluginCallCodes.PluginFailed,
         PluginCallCodes.PluginNotSupported,

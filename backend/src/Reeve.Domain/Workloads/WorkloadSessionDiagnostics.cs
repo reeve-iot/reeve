@@ -35,7 +35,9 @@ public enum WorkloadSessionDisconnectCause
 
     Superseded = 6,
 
-    DispatchStalled = 7
+    DispatchStalled = 7,
+
+    SnapshotNotHandled = 8
 }
 
 public sealed class WorkloadSessionDiagnostics

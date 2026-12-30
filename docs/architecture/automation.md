@@ -238,6 +238,9 @@ record to say why.
   intermediate edge and the first alarm of a CO, smoke or leak automation after a restart fires.
 - A first report, or one whose replaced state holds no typed state for the capability, has no previous value and does not
   fire. A repeated report has no edge.
+- A state that an adapter sends while its plugin instance starts or moves to another pool process is taken from the
+  snapshot after the start ([workloads](workloads.md#adapter-frames-enter-the-device-pipeline)), so its automation runs a few
+  seconds late. A value that changed and changed back before that snapshot is not seen.
 - A batch that fails before its commit is processed again, and the repeated reports then find no difference. The feed
   messages collected before the failure are therefore still sent, so the edge is not lost. A report whose device grain
   took it but did not answer in time is repeated the same way, and its edge is lost.

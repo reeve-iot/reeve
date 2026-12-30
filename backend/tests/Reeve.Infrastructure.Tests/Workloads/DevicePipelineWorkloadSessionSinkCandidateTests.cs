@@ -121,7 +121,7 @@ public sealed class DevicePipelineWorkloadSessionSinkCandidateTests
             },
             States: Array.Empty<DeviceStateMessage>());
 
-        await sink.OnSnapshotAsync(WorkloadInstance, snapshot);
+        await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstance), snapshot);
 
         candidates.Received(1).TryEnqueue(Arg.Is<DiscoveryCandidateEnvelope>(e => e.Identifier == "AA:BB:CC:DD:EE:01"));
         await pipeline.Received(1).DeviceDiscoveredAsync(

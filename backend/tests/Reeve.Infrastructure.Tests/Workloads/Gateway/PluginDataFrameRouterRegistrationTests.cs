@@ -55,7 +55,7 @@ public sealed class PluginDataFrameRouterRegistrationTests
         var sink = provider.GetRequiredService<DevicePipelineWorkloadSessionSink>();
 
         var frame = new DeviceStateMessage("ext-1", new Dictionary<string, object> { ["power"] = "on" });
-        await sink.OnDeviceStateAsync(workloadInstanceId, frame);
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(workloadInstanceId), frame);
 
         await ((IAdapterTelemetryIngestor)plugin).Received(1).IngestDeviceStateAsync(
             Arg.Is<DeviceStateMessage>(m => ReferenceEquals(m, frame)), Arg.Any<CancellationToken>());

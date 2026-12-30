@@ -20,11 +20,11 @@ public sealed class PoolCallSerializationTests
     private static readonly Serializer<PoolCallWithoutCaller> Older = Services.GetRequiredService<Serializer<PoolCallWithoutCaller>>();
 
     [Fact]
-    public void A_pool_process_that_does_not_know_the_caller_reads_the_rest_of_the_call()
+    public void A_pool_process_that_knows_neither_the_caller_nor_the_incarnation_reads_the_rest_of_the_call()
     {
         var binding = Guid.NewGuid();
 
-        var read = Older.Deserialize(Current.SerializeToArray(new PoolCall("plugin.test", Payload, binding, TimeSpan.FromSeconds(30), "backend-a")))!;
+        var read = Older.Deserialize(Current.SerializeToArray(new PoolCall("plugin.test", Payload, binding, TimeSpan.FromSeconds(30), "backend-a", 7)))!;
 
         read.Target.Should().Be("plugin.test");
         read.Payload.ToArray().Should().Equal(Payload);
@@ -44,6 +44,7 @@ public sealed class PoolCallSerializationTests
         read.Binding.Should().Be(binding);
         read.Deadline.Should().Be(TimeSpan.FromSeconds(30));
         read.Caller.Should().BeNull();
+        read.Incarnation.Should().BeNull();
     }
 }
 

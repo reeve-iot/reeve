@@ -468,6 +468,67 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
     }
 
     [Fact]
+    public async Task An_ending_sink_announces_what_still_waits_in_the_feed_queue()
+    {
+        await using var fixture = CreateFixture(FullBudget, FullBudget, Overhead);
+        var gate = new ProcessGate();
+        var published = new ConcurrentQueue<string>();
+        fixture.Sink.EnqueueFeedPublishForTest("running", gate.WaitAsync, FeedItemBytes);
+        await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        fixture.Sink.EnqueueFeedPublishForTest("last", _ => { published.Enqueue("last"); return Task.CompletedTask; }, FeedItemBytes);
+
+        var stopped = fixture.Sink.DisposeAsync().AsTask();
+        gate.Release();
+        await stopped.WaitAsync(TimeSpan.FromSeconds(10));
+
+        published.Should().Equal("last");
+        fixture.Logged(LogLevel.Warning).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_ending_sink_sends_the_live_updates_that_still_wait()
+    {
+        await using var fixture = CreateFixture(FullBudget, FullBudget, Overhead);
+        var gate = new ProcessGate();
+        var sent = new ConcurrentQueue<string>();
+        fixture.Sink.EnqueueRealtimePushForTest(gate.WaitAsync, 1);
+        await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        fixture.Sink.EnqueueRealtimePushForTest(_ => { sent.Enqueue("last"); return Task.CompletedTask; }, 1);
+
+        var stopped = fixture.Sink.DisposeAsync().AsTask();
+        gate.Release();
+        await stopped.WaitAsync(TimeSpan.FromSeconds(10));
+
+        sent.Should().Equal("last");
+        fixture.Logged(LogLevel.Warning).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_ending_sink_waits_for_a_subscriber_or_a_live_update_that_never_ends_until_the_bound_and_warns_once(bool subscriber)
+    {
+        await using var fixture = CreateFixture(FullBudget, FullBudget, Overhead);
+        var gate = new ProcessGate();
+        if (subscriber)
+        {
+            fixture.Sink.EnqueueFeedPublishForTest("running", gate.WaitAsync, FeedItemBytes);
+        }
+        else
+        {
+            fixture.Sink.EnqueueRealtimePushForTest(gate.WaitAsync, 1);
+        }
+
+        await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var stopped = fixture.Sink.DisposeAsync().AsTask();
+        fixture.Clock.Advance(InfrastructureDeviceEventSink.EndingBound);
+        await stopped.WaitAsync(TimeSpan.FromSeconds(10));
+
+        fixture.Logged(LogLevel.Warning).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Disposing_sink_returns_feed_publishes_still_queued_to_the_process_budget()
     {
         await using var first = CreateFixture(FullBudget, FullBudget, Overhead);
@@ -862,7 +923,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         public Task StopAsync()
         {
             var stopped = Sink.DisposeAsync().AsTask();
-            Clock.Advance(InfrastructureDeviceEventSink.LastWriteBound);
+            Clock.Advance(InfrastructureDeviceEventSink.EndingBound);
             return stopped;
         }
 

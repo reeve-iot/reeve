@@ -16,6 +16,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
 
     private readonly WebSocket socket;
     private readonly IWorkloadSessionSink sink;
+    private readonly AdapterSessionStates states;
     private readonly TimeProvider time;
     private readonly ILogger logger;
     private readonly MessageDeduplicator deduplicator = new();
@@ -44,6 +45,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         this.sink = sink;
         this.time = time;
         this.logger = logger;
+        states = new AdapterSessionStates(instanceId);
         InstanceId = instanceId;
         SessionId = sessionId;
         HeartbeatSeconds = HeartbeatPolicy.DefaultHeartbeatSeconds;
@@ -319,6 +321,13 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
         {
+            if (envelope.Type == SessionFrameType.Snapshot && !IsClosed && !token.IsCancellationRequested)
+            {
+                LogSnapshotNotHandled(logger, ex, SessionId, InstanceId);
+                await CloseAsync("snapshot not handled", WorkloadSessionDisconnectCause.SnapshotNotHandled, CancellationToken.None);
+                return;
+            }
+
             NoteSinkDrop(envelope, ex);
         }
     }
@@ -377,10 +386,13 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         if (read is { IsSuccess: true, Payload: { } snapshot })
         {
             await sink.OnSnapshotAsync(
-                InstanceId,
+                states,
                 new SnapshotPayloadEnvelope(snapshot.Devices ?? [], snapshot.States ?? []),
                 token);
+            return;
         }
+
+        LogSnapshotUnreadable(logger, SessionId, InstanceId);
     }
 
     private async Task RouteByDataKindAsync(SessionEnvelope envelope, string dataKind, CancellationToken token)
@@ -388,7 +400,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         switch (dataKind)
         {
             case SessionDataKinds.State when SessionProtocol.TryReadPayload<DeviceStateMessage>(envelope) is { IsSuccess: true, Payload: { ExternalId.Length: > 0 } state }:
-                await sink.OnDeviceStateAsync(InstanceId, state, token);
+                await sink.OnDeviceStateAsync(states, state, token);
                 return;
             case SessionDataKinds.Discovered when SessionProtocol.TryReadPayload<DiscoveredDeviceMessage>(envelope) is { IsSuccess: true, Payload: { ExternalId.Length: > 0 } discovered }:
                 await sink.OnDiscoveredDeviceAsync(InstanceId, discovered, token);
@@ -412,7 +424,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
     {
         if (SessionProtocol.TryReadPayload<DeviceStateMessage>(envelope) is { IsSuccess: true, Payload: { } state } && LooksLikeState(state))
         {
-            await sink.OnDeviceStateAsync(InstanceId, state, token);
+            await sink.OnDeviceStateAsync(states, state, token);
             return;
         }
 
@@ -467,6 +479,12 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Workload session {SessionId}: a {Type} frame dispatch abandoned as stalled ended.")]
     private static partial void LogStalledDispatchEnded(ILogger logger, Exception exception, Guid sessionId, SessionFrameType type);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workload session {SessionId} of instance {InstanceId} closes: its snapshot could not be handled, and without it the plugin does not know the devices. The adapter sends it again when it reconnects.")]
+    private static partial void LogSnapshotNotHandled(ILogger logger, Exception exception, Guid sessionId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workload session {SessionId} of instance {InstanceId} sent a snapshot that cannot be read; it is dropped, and so are the device states of the session until it sends one that can be read. Check that the adapter's version fits the plugin.")]
+    private static partial void LogSnapshotUnreadable(ILogger logger, Guid sessionId, Guid instanceId);
 
     [LoggerMessage(Message = "Workload session {SessionId} sink threw handling a {Type} frame; dropping the frame and keeping the session (drop {DropCount} of this kind on this session; only the first is a Warning).")]
     private static partial void LogSinkThrew(ILogger logger, LogLevel level, Exception exception, Guid sessionId, SessionFrameType type, int dropCount);

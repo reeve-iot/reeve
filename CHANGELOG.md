@@ -146,6 +146,12 @@ Fixed:
   The costs are the same.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A change reported while a plugin starts no longer gets lost.** When a plugin with an adapter (Zigbee2MQTT, Z-Wave,
+  Bluetooth, virtual devices) started, was updated or moved to another pool process, a report of that moment, such as an
+  alarm of a leak sensor, could start no automation and leave no trace in the history. It now arrives a few seconds late.
+  A value that changes and changes back within those seconds is still not seen.
+- **The last states a plugin reports before it stops reach automations and helpers.** They were stored, but could be left
+  unannounced.
 - **A camera preview made of still pictures asks far less of the media plane.** Every picture, one a second, asked the
   plugin and sent the media plane three to four requests to prepare it. That now happens once a minute per camera.
 - **A changed camera password reaches the media plane after a restart of the backend.** The media plane kept the old

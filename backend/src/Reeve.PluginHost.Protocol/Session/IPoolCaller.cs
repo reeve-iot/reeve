@@ -14,7 +14,7 @@ public abstract record PoolRoute
     {
     }
 
-    public sealed record Instance(Guid InstanceId, bool MayRepeat = false) : PoolRoute;
+    public sealed record Instance(Guid InstanceId, bool MayRepeat = false, long? Incarnation = null) : PoolRoute;
 
     public sealed record Binding(Guid BindingId, string? HomeHint = null) : PoolRoute;
 
