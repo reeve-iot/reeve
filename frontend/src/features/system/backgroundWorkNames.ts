@@ -9,7 +9,7 @@ const NAMES: Record<string, string> = {
   'device-model-jobs': 'Apply changes of device models',
   'device-model-retention': 'Delete retired devices',
   'device-redescribe': 'Read devices again on request',
-  'discovery-clean-up': 'Delete old discovered devices',
+  'discovery-clean-up': 'Delete old hardware records',
   'discovery-scan': 'Scan the network for devices',
   'idle-sign-ins': 'Keep unused plugin sign-ins alive',
   'media-paths': 'Remove unused camera streams',

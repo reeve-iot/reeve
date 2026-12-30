@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.BabyMonitor;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.Motion;
@@ -21,19 +22,13 @@ public static class BabyMonitorServiceCollectionExtensions
         services.AddScoped<IBabyMonitorUseAccess, BabyMonitorUseAccess>();
         services.AddScoped<IBabyMonitorSessionService, BabyMonitorSessionService>();
         services.AddScoped<IBabyMonitorProfileService, BabyMonitorProfileService>();
-        services.AddSingleton<IBabyMonitorProfileSource, BabyMonitorProfileSource>();
         services.AddSingleton<IBabyMonitorCameraReader, BabyMonitorCameraReader>();
         services.AddSingleton<IBabyMonitorPictureProbe, BabyMonitorPictureProbe>();
-        services.AddSingleton<IBabyMonitorCameraIndex>(sp => new BabyMonitorCameraIndex(
-            sp.GetRequiredService<IBabyMonitorProfileSource>(),
-            sp.GetRequiredService<IOptions<BabyMonitorOptions>>(),
-            sp.GetRequiredService<ILogger<BabyMonitorCameraIndex>>(),
-            TimeProvider.System));
         services.AddSingleton<BabyMonitorSoundIngest>();
         services.AddSingleton<IBabyMonitorListeningIngest>(sp => sp.GetRequiredService<BabyMonitorSoundIngest>());
         services.AddHostedService<BabyMonitorSoundIngestHostedService>();
         services.AddSingleton(sp => new BabyMonitorRooms(
-            sp.GetRequiredService<IBabyMonitorProfileSource>(),
+            sp.GetRequiredService<IConfigView<BabyMonitorHousehold>>(),
             sp.GetRequiredService<IBabyMonitorCameraReader>(),
             sp.GetRequiredService<ICameraMotionReader>(),
             sp.GetRequiredService<IBabyMonitorPictureProbe>(),

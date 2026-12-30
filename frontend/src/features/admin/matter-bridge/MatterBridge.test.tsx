@@ -78,7 +78,6 @@ const STATUS: MatterBridgeStatusResponse = {
     productId: 0x8000,
     fabricLabel: 'Reeve',
     exposeCoordinators: false,
-    commandTimeoutMs: 5000,
   },
   healthStatus: 'ConfiguredNotChecked',
   healthMessage: null,

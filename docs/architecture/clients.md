@@ -71,7 +71,7 @@ A client never ages a reading itself and never reads the freshness label to deci
 - `availability`: Offline or Orphaned is unreachable. Online and Unknown are reachable.
 - The additive `silent` flag on the typed device summary. It is true only for a sensor or presence reporter whose last report is older than `Automations:Freshness:SilentAfterSeconds` (24 h by default).
 
-A light, switch, outlet, camera or cover reports on change, so a quiet one is healthy. A silent device is greyed, left out of the summary and its averages, and makes no open or closed claim. The phone applies the same verdict through `DeviceReachability`. Basic surfaces that judge availability from the typed-device list (Start, the Basic energy overview, the drawer, the room widget) re-read it every five minutes while mounted, because no push frame carries the transition. Server-side freshness is in [device model](device-model.md). Never hide a device because it has no quick action or reads unavailable.
+A light, switch, outlet, camera or cover reports on change, so a quiet one is healthy. A silent device is greyed, left out of the summary and its averages, and makes no open or closed claim. The phone applies the same verdict through `DeviceReachability`. Surfaces that judge availability from the typed-device list (Start, the Basic energy overview, the drawer, the room widget, the device widget and page of a sensor, the list of logical devices) re-read it every five minutes while mounted, because no push frame carries the transition. Server-side freshness is in [device model](device-model.md). Never hide a device because it has no quick action or reads unavailable.
 
 ### A capability's command nature comes from the catalogue
 

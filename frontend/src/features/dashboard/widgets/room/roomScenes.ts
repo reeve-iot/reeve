@@ -1,4 +1,4 @@
-import type { SceneResponse } from '../../../../contracts/generated/automations'
+import type { SceneSummaryResponse } from '../../../../contracts/generated/automations'
 
 export interface RoomSceneRef {
   id: string
@@ -7,8 +7,8 @@ export interface RoomSceneRef {
   color: string | null
 }
 
-export function inferRoomScenes(scenes: SceneResponse[], roomDeviceIds: ReadonlySet<string>): RoomSceneRef[] {
+export function inferRoomScenes(scenes: SceneSummaryResponse[], roomDeviceIds: ReadonlySet<string>): RoomSceneRef[] {
   return scenes
-    .filter((s) => s.isEnabled && s.actions.some((a) => roomDeviceIds.has(a.deviceId)))
+    .filter((s) => s.isEnabled && s.deviceIds.some((id) => roomDeviceIds.has(id)))
     .map((s) => ({ id: s.id, name: s.name, icon: s.icon, color: s.color }))
 }

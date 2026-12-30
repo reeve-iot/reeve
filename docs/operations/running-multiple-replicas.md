@@ -157,7 +157,7 @@ System status, tab Cluster, box "Background work" shows each step with its last 
 | `workload-orphans` | Remove workloads without a plugin | `Workloads:OrphanSweep:Interval` (5 minutes) | Workloads that no plugin and no application owns are removed. The step is missing from the list when `Workloads:OrphanSweep:Enabled` is `false`. |
 | `storage-class-seed` | Set the storage class of workloads | 1 day | `Workloads:DefaultStorageClassName` is written to the workload settings while they have never been saved. |
 | `blueprint-validation` | Check the installed blueprints | 1 day | An installed blueprint that names a device or another part that is gone turns `BindingError`, and its workflow is switched off. |
-| `discovery-clean-up` | Delete old discovered devices | 1 day | Discovered devices that have expired are deleted. |
+| `discovery-clean-up` | Delete old hardware records | 1 day | A hardware device of a node that was not seen for `Discovery:InventoryTtlMinutes` is no longer offered. |
 | `audit-retention` | Delete old audit entries | 1 day | Audit entries older than `Audit:RetentionDays` are deleted. |
 | `blocked-egress-retention` | Delete old blocked requests | 1 day | Old entries of blocked requests are deleted. |
 | `workload-token-retention` | Delete old workload tokens | 1 day | Workload tokens that were revoked or expired more than 90 days ago are deleted. |

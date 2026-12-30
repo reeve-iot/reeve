@@ -143,5 +143,42 @@ public sealed class PoolEnvelopeRuntimeTests : IAsyncLifetime
         after.Should().BeOfType<CallResult.Ok>();
     }
 
+    [Fact]
+    public async Task Every_calling_backend_process_has_the_places_of_a_pool_process_to_itself_and_calls_without_a_name_share_theirs()
+    {
+        var limit = PoolCallLimits.MaxConcurrentInbound;
+        var release = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new SemaphoreSlim(0);
+        PoolHandlerRegistry Holding()
+        {
+            var handlers = new PoolHandlerRegistry();
+            handlers.Handle("test.hold", (_, _, _) =>
+            {
+                entered.Release();
+                return release.Task;
+            });
+            handlers.Seal();
+            return handlers;
+        }
+
+        var lifecycle = new PoolHandlerRegistry();
+        lifecycle.Seal();
+        await using var runtime = new PoolEnvelopeRuntime(Holding(), Holding(), lifecycle, new BindingHomes(), TimeProvider.System, NullLogger.Instance, ScriptedLifecycle.Idle(), InertScopeHost.Instance);
+        Task<CallResult> OnInstance(string? caller) => runtime.CallInstanceAsync(key, Call("test.hold", "{}") with { Caller = caller }, CancellationToken.None);
+        Task<CallResult> OnScope(string? caller) => runtime.CallScopeAsync("fixture.plugin", key, Call("test.hold", "{}") with { Caller = caller }, CancellationToken.None);
+        var callers = new[] { "backend-a", "backend-b", null };
+        var held = callers.SelectMany(caller => Enumerable.Range(0, limit).SelectMany(_ => new[] { OnInstance(caller), OnScope(caller) })).ToList();
+        for (var index = 0; index < held.Count; index++)
+        {
+            (await entered.WaitAsync(TimeSpan.FromSeconds(60))).Should().BeTrue();
+        }
+
+        var over = await Task.WhenAll(callers.SelectMany(caller => new[] { OnInstance(caller), OnScope(caller) }));
+        release.SetResult(JsonSerializer.SerializeToElement(1));
+
+        over.Should().AllSatisfy(result => result.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PoolCallCodes.Busy));
+        (await Task.WhenAll(held)).Should().AllBeOfType<CallResult.Ok>();
+    }
+
     private static PoolCall Call(string target, string payload) => new(target, Encoding.UTF8.GetBytes(payload), null, null);
 }

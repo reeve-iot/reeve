@@ -220,7 +220,25 @@ new FakeDeviceView());
     }
 
     [Fact]
-    public async Task A_source_moved_between_devices_evicts_both_here_and_publishes_nothing()
+    public async Task A_backup_source_moved_between_devices_evicts_both_here_and_publishes_nothing()
+    {
+        var (first, _) = await TrackCachedAsync();
+        var (second, _) = await TrackCachedAsync();
+        var backup = AttachNew(first, "backup", Now.AddMinutes(1));
+        _db.ChangeTracker.DetectChanges();
+        _db.ChangeTracker.AcceptAllChanges();
+
+        first.DetachSource(backup.Id, Now.AddMinutes(2));
+        second.AttachSource(backup, Now.AddMinutes(2));
+        await SaveAsync();
+
+        await AssertRereadOnceAsync(first.Id);
+        await AssertRereadOnceAsync(second.Id);
+        _bus.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_active_source_moved_between_devices_evicts_both_here_and_publishes_the_device_that_switched()
     {
         var (first, moved) = await TrackCachedAsync();
         var (second, _) = await TrackCachedAsync();
@@ -232,7 +250,9 @@ new FakeDeviceView());
 
         await AssertRereadOnceAsync(first.Id);
         await AssertRereadOnceAsync(second.Id);
-        _bus.Published.Should().BeEmpty();
+        _bus.Published.Should().ContainSingle()
+            .Which.Payload.Should().BeOfType<DeviceIngestViewInvalidation>()
+            .Which.LogicalDeviceIds.Should().Equal(first.Id);
     }
 
     [Fact]
@@ -502,11 +522,12 @@ new FakeDeviceView());
         return (device, source);
     }
 
-    private void AttachNew(LogicalDevice device, string externalId, DateTimeOffset at)
+    private DeviceSource AttachNew(LogicalDevice device, string externalId, DateTimeOffset at)
     {
         var added = new DeviceSource(Guid.NewGuid(), externalId, "Light", null, Now);
         device.AttachSource(added, at);
         _db.Entry(added).State = EntityState.Added;
+        return added;
     }
 
     private async Task AssertRereadOnceAsync(Guid id)

@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.PluginAbstractions;
@@ -9,7 +10,7 @@ namespace Reeve.Infrastructure.Tests.BabyMonitor;
 
 public sealed class BabyMonitorSoundIngestTests
 {
-    private readonly IBabyMonitorCameraIndex index = Substitute.For<IBabyMonitorCameraIndex>();
+    private readonly FakeConfigView<BabyMonitorHousehold> households = new();
     private readonly FakeBabyMonitorCluster cluster = new();
     private readonly BabyMonitorTestLogger<BabyMonitorSoundIngest> log = new();
     private readonly BabyMonitorSoundIngest ingest;
@@ -19,12 +20,29 @@ public sealed class BabyMonitorSoundIngestTests
 
     public BabyMonitorSoundIngestTests()
     {
-        ingest = new BabyMonitorSoundIngest(index, cluster, log);
-        index.GetAsync(Arg.Any<CancellationToken>()).Returns(new BabyMonitorCameraTargets(
-            new Dictionary<Guid, IReadOnlyList<(Guid ProfileId, IReadOnlySet<string> SoundClasses)>>
-            {
-                [camera] = [(crying, Classes("crying")), (barking, Classes("barking"))],
-            }));
+        ingest = new BabyMonitorSoundIngest(households, cluster, log);
+        households.Publish(new BabyMonitorHousehold([Profile(crying, "crying"), Profile(barking, "barking")]));
+    }
+
+    [Fact]
+    public async Task Before_the_profiles_are_loaded_a_report_reaches_no_room()
+    {
+        var early = new BabyMonitorSoundIngest(new FakeConfigView<BabyMonitorHousehold>(), cluster, log);
+
+        await early.OnEventAsync(Sound(camera, "crying"), CancellationToken.None);
+        await early.OnListeningAsync(camera, "crying", CancellationToken.None);
+
+        cluster.Of(crying).ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_profile_that_lost_its_sound_class_hears_no_further_sound_of_it()
+    {
+        households.Publish(new BabyMonitorHousehold([Profile(crying, "speech")]));
+
+        await ingest.OnEventAsync(Sound(camera, "crying"), CancellationToken.None);
+
+        cluster.Of(crying).ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -60,7 +78,10 @@ public sealed class BabyMonitorSoundIngestTests
         log.Warnings.Should().ContainSingle();
     }
 
-    private static HashSet<string> Classes(string soundClass) => new(StringComparer.OrdinalIgnoreCase) { soundClass };
+    private BabyMonitorProfileSnapshot Profile(Guid id, string soundClass) =>
+        new(id, "Nursery", camera, new Dictionary<Guid, string>(),
+            new BabyMonitorRules(id, 1, camera, new HashSet<string> { soundClass }, 1, TimeSpan.Zero, .5,
+                false, TimeSpan.FromSeconds(20), TimeSpan.FromMinutes(3), null));
 
     private static DeviceEventSnapshot Sound(Guid cameraId, string? soundClass, string eventType = DeviceEventTypeTokens.CameraSoundDetected) =>
         new(cameraId, eventType, new DeviceEventPayload(Confidence: .83) { SoundClass = soundClass }, DateTimeOffset.UnixEpoch);

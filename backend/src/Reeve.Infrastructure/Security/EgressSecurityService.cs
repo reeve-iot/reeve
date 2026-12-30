@@ -266,7 +266,7 @@ public sealed class EgressSecurityService(
         if (filter.FromUtc.HasValue)
             query = query.Where(e => e.LastSeenUtc >= filter.FromUtc.Value);
         if (filter.ToUtc.HasValue)
-            query = query.Where(e => e.LastSeenUtc <= filter.ToUtc.Value);
+            query = query.Where(e => e.FirstSeenUtc <= filter.ToUtc.Value);
         return query;
     }
 

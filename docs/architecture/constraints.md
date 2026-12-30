@@ -411,8 +411,12 @@ contract is synchronous there.
 Every call the backend makes into a pool goes through the `IPoolCaller` that `GrainPoolCallers` builds for the pool: a
 call on the grain of the instance or the scope, through the replica's client of the pool. It answers a closed
 `CallResult` and the failure mapping below it turns each case into the exception the caller knows. A pool the replica has
-no connected client for fails the call with `session_ended` and the reason, without sending anything. A new caller takes
-`GrainPoolCallers` and never a client or a grain reference of its own.
+no connected client for fails the call with `session_ended` and the reason, without sending anything. That caller sends
+the calls of instances and scopes through a gate, one for each pool on each backend replica: a call beyond 48 at once, or
+beyond 16 of one owner, waits in the backend instead of being sent and refused. Feeds, the describe of a type and the
+open, the probe and the close of a scope are grain methods that take no such place. A new caller takes
+`GrainPoolCallers` and never a client or a grain reference of its own, because a call that passes the gate by is refused
+as `busy` in a burst.
 
 ### A host endpoint serves an instance on any replica and a binding on its own
 
@@ -922,7 +926,7 @@ when its silo cannot start or is declared dead. No code restarts a silo inside a
 
 ### Which singletons may live on one replica
 
-A few singletons outlive requests on one replica. They are the camera codec memory, the media plane's hardware probe and decorator and the repairs orchestrator. Anything else kept in one replica's memory is a
+A few singletons outlive requests on one replica. They are the camera codec memory, the remembered origins of camera stills, the media plane's hardware probe and decorator and the repairs orchestrator. Anything else kept in one replica's memory is a
 [multi-replica hazard](#no-correctness-critical-state-in-one-replicas-memory). A mutable per-process coordination
 dictionary in the infrastructure layer is either propagated through the cluster or safe to lose with its replica.
 
@@ -941,7 +945,7 @@ The current state of a device is exempt, also where something decides on it, suc
 
 ### Access data is read from the `access` state
 
-What a user may see or do is decided from the `access` state the replica holds, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica has reloaded the state. A user the state does not hold has no rights; only the session's grant source asks the database for such a user. The household time zone is the one input from another state, the home. A replica without a loaded state refuses an access check with 503 and skips a push. A replica cut off from the database decides from the last state it loaded.
+What a user may see or do is decided from the `access` state the replica holds, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica has reloaded the state. A user the state does not hold has no rights; only the grant source of a session or of a token's owner asks the database for such a user. Whether the owner of a personal access token is active is read with the token's row. The household time zone is the one input from another state, the home. A replica without a loaded state refuses an access check with 503 and skips a push. A replica cut off from the database decides from the last state it loaded.
 
 ### Exclusive work is a grain
 
@@ -1006,7 +1010,7 @@ Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveA
 
 ### Configuration is read from the state in memory
 
-Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, and never queries the tables for it on a request path ([configuration writes](cluster.md#configuration-writes)). A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table. The `Alerts`, `Deployments`, `Deliveries` and `Upkeep` groups serve periodic passes, which read them in place of the tables, and `Deployments` also the look-up of the deployed Matter bridge. A pass that has no state does nothing, except the outbox sender, which claims rows while its group is not loaded.
+Code reads configuration through `IConfigView<TState>`, or `IFeatureConfig<TConfig>` for feature configuration, and never queries the tables for it on a request path ([configuration writes](cluster.md#configuration-writes)). A write service calls `EnsureWritable()` right after its permission check. The trusted signing keys are the exception: every verification reads them from the table. The `Alerts`, `Deployments`, `Deliveries` and `Upkeep` groups serve periodic passes, which read them in place of the tables, and `Deployments` also the look-up of the deployed Matter bridge and a plugin's calls to its own workload. A pass that has no state does nothing, except the outbox sender, which claims rows while its group is not loaded.
 
 - `Current` answers the state and throws `ConfigurationNotLoadedException`, answered as 503, while the replica has none. `TryGet` answers null instead. Background code uses `TryGet` and does nothing on null.
 - A state is immutable and replaced as a whole. Two reads of a view can answer different states, so an action that needs one consistent state reads it once and passes the object on. States of different groups are not in step with each other.

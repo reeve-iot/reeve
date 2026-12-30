@@ -3,9 +3,11 @@ using Reeve.Infrastructure.Alerts.Reconciling;
 using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Automations.Reconciling;
+using Reeve.Infrastructure.BabyMonitor.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Devices.Live;
 using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.Geofences.Reconciling;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -44,5 +46,7 @@ public static class ConfigurationGroups
         .AddDeploymentsConfigGroup()
         .AddDeliveriesConfigGroup()
         .AddUpkeepConfigGroup()
-        .AddReferencesConfigGroup();
+        .AddReferencesConfigGroup()
+        .AddGeofencesConfigGroup()
+        .AddBabyMonitorConfigGroup();
 }

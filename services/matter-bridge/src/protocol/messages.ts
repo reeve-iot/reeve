@@ -45,6 +45,7 @@ export interface MatterBridgeCanonicalCommand {
   logicalDeviceId: string;
   fabricIndex: number;
   request: CanonicalDeviceCommandRequest;
+  answerWithinMs?: number;
 }
 
 export interface MatterBridgeSceneActivate {

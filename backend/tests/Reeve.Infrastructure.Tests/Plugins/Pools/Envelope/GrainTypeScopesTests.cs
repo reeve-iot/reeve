@@ -299,7 +299,7 @@ public sealed class GrainTypeScopesTests : IAsyncLifetime
         return new(
             TestPluginBuilds.Over(InertFileLists.Instance, PooledFactories.Hashes),
             assignments,
-            () => new GrainPoolCallers(clients ?? EnvelopeCluster.ClientsOf(client), bindings, TimeProvider.System),
+            () => new GrainPoolCallers(clients ?? EnvelopeCluster.ClientsOf(client), bindings, "backend-test", TimeProvider.System),
             bindings,
             Reeve.Infrastructure.Tests.Plugins.Pools.Egress.PooledEgressParts.WithoutGates,
             Options.Create(new PluginsOptions()),

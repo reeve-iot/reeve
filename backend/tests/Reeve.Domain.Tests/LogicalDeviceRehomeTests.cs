@@ -12,7 +12,6 @@ public sealed class LogicalDeviceRehomeTests
     {
         var source = Source("Light");
         var old = new LogicalDevice(Guid.NewGuid(), "Light", "Pinned lamp", Guid.NewGuid(), source, Now, true);
-        old.SelectActiveSource(Now.AddSeconds(1));
 
         var result = LogicalDevice.RehomeSource(old, source.Id, "Switch", null, Guid.NewGuid(), Now.AddMinutes(1));
 

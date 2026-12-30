@@ -18,7 +18,12 @@ public interface IAlertRegistry
     Task<bool> RemoveSuppressionAsync(string fingerprint, AlertSuppressionMode mode, DateTimeOffset now, CancellationToken cancellationToken = default);
 }
 
-public sealed record OpenAlertRef(string Fingerprint, string Kind, IReadOnlyDictionary<string, string> Parameters, string? MetadataJson);
+public sealed record OpenAlertRef(
+    string Fingerprint, string Kind, IReadOnlyDictionary<string, string> Parameters, string? MetadataJson, string? Message = null)
+{
+    public bool Says(string message, string? metadataJson) =>
+        string.Equals(Message, message, StringComparison.Ordinal) && AlertRules.SameDocument(MetadataJson, metadataJson);
+}
 
 public interface IOpenAlertReader
 {

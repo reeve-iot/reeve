@@ -831,7 +831,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
             flows: TestPluginFlows.InProcess(pluginInstanceManager),
-            lifecycleWriter: lifecycleWriter);
+            lifecycleWriter: lifecycleWriter, switches: new RecordingSourceSwitches());
 
         return (service, dbContext, instanceId, workloadInstanceId);
     }

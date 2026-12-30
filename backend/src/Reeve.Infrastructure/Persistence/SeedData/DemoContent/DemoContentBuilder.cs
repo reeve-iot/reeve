@@ -1333,8 +1333,9 @@ public sealed partial class DemoContentBuilder(
         foreach (var item in seed.PendingAutomations)
         {
             if (!owned.TryGetValue(item.Id, out var automation) || automation.WorkflowId != item.WorkflowId) continue;
-            if (!misses[automation.Id].Any(miss => miss.Location.StartsWith("trigger:", StringComparison.Ordinal)
-                                                   || miss.Location.StartsWith("input:", StringComparison.Ordinal))) continue;
+            if (!misses[automation.Id].Any(miss => miss.Kind is MissingReferenceKind.Device or MissingReferenceKind.Helper
+                                                   && (miss.Location.StartsWith("trigger:", StringComparison.Ordinal)
+                                                       || miss.Location.StartsWith("input:", StringComparison.Ordinal)))) continue;
             var request = new UpdateAutomationRequest(automation.Name, automation.Description, automation.WorkflowId, item.InputParametersJson,
                 automation.FolderId, item.Triggers.Select(trigger => new UpdateAutomationTriggerItem(null, trigger.TypeId, trigger.ConfigJson)).ToList());
             try

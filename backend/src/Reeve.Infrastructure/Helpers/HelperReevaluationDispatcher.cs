@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
+using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -11,7 +12,7 @@ namespace Reeve.Infrastructure.Helpers;
 
 public sealed partial class HelperReevaluationDispatcher : IHostedService
 {
-    private readonly IDeviceStateFeed _stateFeed;
+    private readonly IDeviceStateWriteFeed _stateFeed;
     private readonly HelperGraphs _graphs;
     private readonly IHelperEvaluationRequests _requests;
     private readonly HelperMetrics _metrics;
@@ -21,10 +22,10 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     private readonly TimeSpan _staleTtl;
     private readonly TimeSpan _sourceTimeWindow;
 
-    private readonly Func<DeviceStateSnapshot, CancellationToken, Task> _handler;
+    private readonly Func<DeviceStateSnapshot, DeviceStateWrite?, CancellationToken, Task> _handler;
 
     public HelperReevaluationDispatcher(
-        IDeviceStateFeed stateFeed,
+        IDeviceStateWriteFeed stateFeed,
         HelperGraphs graphs,
         IHelperEvaluationRequests requests,
         HelperMetrics metrics,
@@ -58,35 +59,35 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         return Task.CompletedTask;
     }
 
-    private Task OnStateSnapshotAsync(DeviceStateSnapshot snapshot, CancellationToken cancellationToken)
+    private Task OnStateSnapshotAsync(DeviceStateSnapshot snapshot, DeviceStateWrite? write, CancellationToken cancellationToken)
     {
-        if (StateFreshnessGate.IsStale(snapshot, _clock, _staleTtl, _sourceTimeWindow, out var staleAge))
-        {
-            LogHelperStaleStateDropped(_logger, snapshot.LogicalDeviceId, staleAge.TotalSeconds, _staleTtl.TotalSeconds);
+        if (write is { SwitchedTheActiveSource: true })
             return Task.CompletedTask;
-        }
 
         if (_graphs.TryGet() is not { } graph)
             return Task.CompletedTask;
 
+        var isLate = StateFreshnessGate.IsStale(snapshot, _clock, _staleTtl, _sourceTimeWindow, out _);
+        var input = new ChangedHelperInput(snapshot.LogicalDeviceId, isLate ? snapshot.SourceTimestampUtc : null);
         if (snapshot.SourceId.StartsWith(HelperEventConstants.SourceIdPrefix, StringComparison.Ordinal))
-            DispatchForHelper(snapshot, graph);
+            DispatchForHelper(snapshot, graph, input);
         else
-            DispatchForDevice(snapshot, graph);
+            DispatchForDevice(snapshot, graph, input);
         return Task.CompletedTask;
     }
 
-    private void DispatchForDevice(DeviceStateSnapshot snapshot, HelperGraph graph)
+    private void DispatchForDevice(DeviceStateSnapshot snapshot, HelperGraph graph, ChangedHelperInput input)
     {
         var affectedHelpers = graph.DependentsOfDevice(snapshot.LogicalDeviceId);
         if (affectedHelpers.Count == 0)
         {
             return;
         }
-        Request(affectedHelpers, HelperTriggerSource.Device, graph.DeviceNameOf(snapshot.LogicalDeviceId) ?? snapshot.LogicalDeviceId.ToString());
+        Request(affectedHelpers, HelperTriggerSource.Device, graph.DeviceNameOf(snapshot.LogicalDeviceId) ?? snapshot.LogicalDeviceId.ToString(),
+            input);
     }
 
-    private void DispatchForHelper(DeviceStateSnapshot snapshot, HelperGraph graph)
+    private void DispatchForHelper(DeviceStateSnapshot snapshot, HelperGraph graph, ChangedHelperInput input)
     {
         var envelope = HelperEventState.TryParse(snapshot.StateJson, out var parsedEnvelope) ? parsedEnvelope : null;
         var helperName = NormalizeNonEmpty(envelope?.HelperName);
@@ -113,14 +114,15 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         Request(
             affectedHelpers,
             HelperTriggerSource.Helper,
-            attachedKey != null ? $"{standaloneKey} | {attachedKey}" : standaloneKey);
+            attachedKey != null ? $"{standaloneKey} | {attachedKey}" : standaloneKey,
+            input);
     }
 
-    private void Request(IReadOnlySet<Guid> affectedHelpers, string triggerSource, string lookupDescription)
+    private void Request(IReadOnlySet<Guid> affectedHelpers, string triggerSource, string lookupDescription, ChangedHelperInput input)
     {
         foreach (var helperId in affectedHelpers)
         {
-            _ = _requests.RequestAsync(helperId);
+            _ = _requests.RequestAsync(helperId, input);
             _metrics.RecordEvaluationTriggered(triggerSource);
         }
 
@@ -144,9 +146,6 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Dispatched {Count} helper re-evaluation request(s) for '{Lookup}' (trigger: {Source}).")]
     private static partial void LogReevaluationDispatched(ILogger logger, int count, string lookup, string source);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "HelperReevaluation: dropping stale state for device {LogicalDeviceId} before recompute (source age {AgeSeconds:F1}s > TTL {TtlSeconds:F0}s).")]
-    private static partial void LogHelperStaleStateDropped(ILogger logger, Guid logicalDeviceId, double ageSeconds, double ttlSeconds);
 }
 
 public static class HelperTriggerSource

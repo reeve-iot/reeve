@@ -573,7 +573,7 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["fixture.plugin"] = "1.0.0" });
         var clients = Substitute.For<IPoolClients>();
         clients.For(EnvelopeCluster.PoolId).Returns(new PoolClientResult.Connected(client));
-        var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System);
+        var callers = new GrainPoolCallers(clients, bindings, "backend-test", TimeProvider.System);
         return new PooledProxies(registry, () => callers, new FixedPluginConfig(), TimeProvider.System);
     }
 }

@@ -79,6 +79,7 @@ public sealed class DefaultSubFacadeWiringObservationViewTests
             NullLoggerFactory.Instance,
             _sessions,
             new Reeve.Infrastructure.Security.OpenEgressAlerts(),
-            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()));
+            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginEgressOptions()),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>());
     }
 }

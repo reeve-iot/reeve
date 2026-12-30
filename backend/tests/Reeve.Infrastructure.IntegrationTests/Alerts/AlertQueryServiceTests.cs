@@ -547,6 +547,26 @@ public sealed class AlertQueryServiceTests
     }
 
     [Fact]
+    public async Task An_open_alert_is_listed_by_its_last_change_and_a_resolved_one_by_its_end()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var user = await SeedAdminAsync(db);
+        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        Task<AlertRecord> Volume(string id, DateTimeOffset at) =>
+            RaiseAsync(db, "workload.volumes_awaiting_decision", new() { ["volumeId"] = id }, IssueSeverity.Warning, at);
+        var stoodLong = await Volume("stood-long", T0.AddDays(-60));
+        var stoodShort = await Volume("stood-short", T0.AddDays(-5));
+        var older = await Volume("older", T0.AddDays(-3));
+        var newer = await Volume("newer", T0.AddDays(-2));
+        await registry.ClearAsync(stoodShort.Fingerprint, T0.AddDays(-4));
+        await registry.ClearAsync(stoodLong.Fingerprint, T0.AddDays(-1));
+
+        var page = await Service(db).ListAsync(Viewer(user, PermissionCodes.IntegrationsManage), new AlertListQuery());
+
+        page.Items.Select(item => item.Alert.Id).Should().Equal(stoodLong.Id, newer.Id, older.Id, stoodShort.Id);
+    }
+
+    [Fact]
     public async Task The_severity_ceiling_and_the_suppression_mode_leave_a_page_and_a_total_that_hold_only_matching_alerts()
     {
         await using var db = await TestDbContextFactory.CreateAsync();

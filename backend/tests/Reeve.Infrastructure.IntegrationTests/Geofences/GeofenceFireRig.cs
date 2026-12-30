@@ -33,7 +33,7 @@ internal sealed class GeofenceFireRig(Guid userId) : IAutomationFires, IConfigVi
     {
         foreach (var entered in new[] { true, false })
         {
-            var automation = new AutomationRow(Guid.NewGuid(), true, Guid.NewGuid(), null, false, userId, AutomationTriggerMatchMode.Any);
+            var automation = new AutomationRow(Guid.NewGuid(), "Auto", true, Guid.NewGuid(), null, false, userId, AutomationTriggerMatchMode.Any);
             var trigger = new TriggerRow(
                 Guid.NewGuid(),
                 automation.Id,

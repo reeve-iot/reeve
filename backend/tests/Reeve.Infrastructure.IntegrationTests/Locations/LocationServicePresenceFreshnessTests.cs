@@ -39,6 +39,7 @@ public class LocationServicePresenceFreshnessTests
             new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()),
             new GeofenceFireRig(userId),
             new GeofenceFireRig(userId),
+            new StoredGeofences(dbContext),
             systemClock,
             HomeConfigs.Over(dbContext),
             NullLogger<LocationService>.Instance,

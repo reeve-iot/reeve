@@ -19,29 +19,32 @@ internal sealed partial class AutomationClock(
     public static readonly TimeSpan PauseWithoutHome = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(30);
 
-    public async Task<ClockTick> TickAsync(IReadOnlyList<ClockTrigger> lastRead, CancellationToken cancellationToken)
+    public async Task<ClockTick> TickAsync(ClockTick last, CancellationToken cancellationToken)
     {
         if (home.Current is not { } settings)
         {
-            return new ClockTick(lastRead, PauseWithoutHome);
+            return last with { Pause = PauseWithoutHome };
         }
 
-        var (triggers, isFresh) = await ReadAsync(lastRead, cancellationToken);
         var clock = ClockOf(settings);
+        var holds = last.IsCurrent && !PagesOf(last.Triggers, time.GetUtcNow(), clock).Any(entry => entry.Page.MovesMark);
+        var (triggers, isCurrent) = holds ? (last.Triggers, true) : await ReadAsync(last.Triggers, cancellationToken);
         var now = time.GetUtcNow();
-        var pages = triggers
-            .Select(trigger => (Trigger: trigger, Page: PageOf(trigger, now, clock)))
-            .ToList();
+        var pages = PagesOf(triggers, now, clock);
         await Task.WhenAll(pages.Select(entry => HandleAsync(entry.Trigger, entry.Page, now, clock.Zone, cancellationToken)));
-        if (isFresh)
+        if (isCurrent && !holds)
         {
-            await ReconcileFaultsAsync(triggers, cancellationToken);
+            isCurrent = await ReconcileFaultsAsync(triggers, cancellationToken);
         }
 
-        return new ClockTick(triggers, PauseUntil(pages.Min(entry => entry.Page.Next)));
+        return new ClockTick(triggers, isCurrent, PauseUntil(pages.Min(entry => entry.Page.Next)));
     }
 
-    private async Task<(IReadOnlyList<ClockTrigger> Triggers, bool IsFresh)> ReadAsync(
+    private static List<(ClockTrigger Trigger, SchedulePage Page)> PagesOf(
+        IReadOnlyList<ClockTrigger> triggers, DateTimeOffset now, HomeClock clock) =>
+        [.. triggers.Select(trigger => (trigger, PageOf(trigger, now, clock)))];
+
+    private async Task<(IReadOnlyList<ClockTrigger> Triggers, bool IsCurrent)> ReadAsync(
         IReadOnlyList<ClockTrigger> lastRead, CancellationToken cancellationToken)
     {
         try
@@ -125,15 +128,16 @@ internal sealed partial class AutomationClock(
         }
     }
 
-    private async Task ReconcileFaultsAsync(IReadOnlyList<ClockTrigger> triggers, CancellationToken cancellationToken)
+    private async Task<bool> ReconcileFaultsAsync(IReadOnlyList<ClockTrigger> triggers, CancellationToken cancellationToken)
     {
         try
         {
-            await alerts.ReconcileFaultsAsync(triggers, cancellationToken);
+            return await alerts.ReconcileFaultsAsync(triggers, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogFaultsNotReconciled(logger, exception);
+            return false;
         }
     }
 
@@ -159,4 +163,7 @@ internal sealed partial class AutomationClock(
     private static partial void LogFaultsNotReconciled(ILogger logger, Exception exception);
 }
 
-internal sealed record ClockTick(IReadOnlyList<ClockTrigger> Triggers, TimeSpan Pause);
+internal sealed record ClockTick(IReadOnlyList<ClockTrigger> Triggers, bool IsCurrent, TimeSpan Pause)
+{
+    public static ClockTick NotRead { get; } = new([], IsCurrent: false, TimeSpan.Zero);
+}

@@ -629,19 +629,21 @@ public sealed partial class AlertCoreTests
     }
 
     [Fact]
-    public void Retention_uses_strict_last_seen_age_the_configured_period_and_never_removes_active_rows()
+    public void Retention_uses_the_strict_age_of_the_last_change_or_the_end_the_configured_period_and_never_removes_active_rows()
     {
         foreach (var days in new[] { 7, 30 })
         {
             var retention = TimeSpan.FromDays(days);
             var threshold = Now - retention;
-            AlertRules.ShouldPurge(false, threshold.AddTicks(-1), Now, retention).Should().BeTrue();
-            AlertRules.ShouldPurge(false, threshold, Now, retention).Should().BeFalse();
-            AlertRules.ShouldPurge(true, threshold.AddYears(-1), Now, retention).Should().BeFalse();
+            AlertRules.ShouldPurge(false, threshold.AddTicks(-1), null, Now, retention).Should().BeTrue();
+            AlertRules.ShouldPurge(false, threshold, null, Now, retention).Should().BeFalse();
+            AlertRules.ShouldPurge(false, threshold.AddYears(-1), threshold.AddTicks(-1), Now, retention).Should().BeTrue();
+            AlertRules.ShouldPurge(false, threshold.AddYears(-1), threshold, Now, retention).Should().BeFalse();
+            AlertRules.ShouldPurge(true, threshold.AddYears(-1), null, Now, retention).Should().BeFalse();
         }
 
-        AlertRules.ShouldPurge(false, Now.AddDays(-10), Now, TimeSpan.FromDays(7)).Should().BeTrue();
-        AlertRules.ShouldPurge(false, Now.AddDays(-10), Now, TimeSpan.FromDays(30)).Should().BeFalse();
+        AlertRules.ShouldPurge(false, Now.AddDays(-10), null, Now, TimeSpan.FromDays(7)).Should().BeTrue();
+        AlertRules.ShouldPurge(false, Now.AddDays(-10), null, Now, TimeSpan.FromDays(30)).Should().BeFalse();
     }
 
     [Fact]
@@ -649,8 +651,8 @@ public sealed partial class AlertCoreTests
     {
         var alert = Open(Cond);
         var local = Now.ToOffset(TimeSpan.FromHours(1));
-        var zero = () => AlertRules.ShouldPurge(false, Now, Now, TimeSpan.Zero);
-        var purge = () => AlertRules.ShouldPurge(false, local, Now, TimeSpan.FromDays(1));
+        var zero = () => AlertRules.ShouldPurge(false, Now, null, Now, TimeSpan.Zero);
+        var purge = () => AlertRules.ShouldPurge(false, local, null, Now, TimeSpan.FromDays(1));
         var clear = () => AlertTransition.Clear(alert, local);
         var acknowledge = () => AlertTransition.Acknowledge(alert, User, local);
         var snooze = () => AlertTransition.Snooze(alert, TimeSpan.FromHours(1), null, User, null, local);

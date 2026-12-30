@@ -92,7 +92,7 @@ public sealed class CallsForOneIncarnationTests : IAsyncLifetime
         (await instance.Start(Build(1)).WaitAsync(Guard)).Should().BeOfType<InstanceState.Running>().Which.Incarnation;
 
     private Task<CallResult> CallAsync(long? incarnation) =>
-        instance.Call(new PoolCall(AdapterTargets.State, Encoding.UTF8.GetBytes($$"""{"instanceId":"{{id}}"}"""), null, null, incarnation)).WaitAsync(Guard);
+        instance.Call(new PoolCall(AdapterTargets.State, Encoding.UTF8.GetBytes($$"""{"instanceId":"{{id}}"}"""), null, null, Incarnation: incarnation)).WaitAsync(Guard);
 
     private static void ShouldBeRefused(CallResult result) =>
         result.Should().BeOfType<CallResult.Failed>().Which.Fault.Code.Should().Be(PluginCallCodes.InstanceRestarted);

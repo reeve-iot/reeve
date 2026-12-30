@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Contracts;
+using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
@@ -261,7 +262,8 @@ public sealed class OAuthFlowTests : IAsyncLifetime
         using var scope = derivedFactory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         db.PluginInstances.Single(instance => instance.Id == instanceId).RequiresReauth.Should().BeTrue();
-        db.AlertRows.Single(alert => alert.PluginInstanceId == instanceId).Active.Should().BeTrue();
+        var signInAlert = PluginIssueAlerts.FingerprintOf(instanceId, OAuthReauthAlert.Code).Hash;
+        db.AlertRows.Single(alert => alert.Fingerprint == signInAlert).Active.Should().BeTrue();
     }
 
     private DateTimeOffset HostNow() => derivedFactory.Services.GetRequiredService<TimeProvider>().GetUtcNow();

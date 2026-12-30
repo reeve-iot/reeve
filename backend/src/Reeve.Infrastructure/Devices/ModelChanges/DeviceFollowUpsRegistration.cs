@@ -4,6 +4,7 @@ using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Geofences.Reconciling;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Live;
@@ -19,6 +20,7 @@ public static class DeviceFollowUpsRegistration
         services.AddConfigReaction<ReferenceState>(sp => Ask<ReferenceState>(sp));
         services.AddConfigReaction<AutomationState>(sp => Ask<AutomationState>(sp));
         services.AddConfigReaction<HelperState>(sp => Ask<HelperState>(sp));
+        services.AddConfigReaction<GeofenceState>(sp => Ask<GeofenceState>(sp));
         services.AddConfigReaction<PluginConfig>(sp =>
             PluginConfigGroup.OnChangeOf(config => config.Types, Ask<PluginConfig>(sp)));
         services.AddSingleton<IHostedService, HomeFollowUpsWorker>();

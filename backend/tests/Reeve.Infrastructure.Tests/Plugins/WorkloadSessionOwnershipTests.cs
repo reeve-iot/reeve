@@ -28,7 +28,8 @@ public sealed class WorkloadSessionOwnershipTests
         repo.ListByPluginInstanceAsync(CallerPluginInstance, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(ownedInstances));
         var registry = Substitute.For<IWorkloadSessionRegistry>();
-        return (new WorkloadCommandSender(CallerPluginInstance, repo, registry), registry);
+        return (new WorkloadCommandSender(
+            CallerPluginInstance, Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>(), repo, registry), registry);
     }
 
     [Fact]

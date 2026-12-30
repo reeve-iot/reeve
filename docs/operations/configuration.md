@@ -211,7 +211,8 @@ every open request before any hosted service stops. The unbounded endpoints (the
 `/ws/workloads`, the camera sockets, the progressive camera stream and the Matter
 bridge's media stream) therefore end the moment the host begins stopping: a WebSocket gets a going-away close (1001)
 and the adapter or viewer reconnects to a peer. A bounded download (a snapshot, an event clip) runs to its own
-deadline; an event clip's is 60 s, so a slow clip in flight can spend the whole budget before a service stops. Kestrel
+deadline, which counts the wait for the camera. An event clip's is 60 s, and a viewer who pauses it adds to that, so a
+clip in flight can spend the whole budget before a service stops. Kestrel
 then cuts it, and the connection is aborted rather than closed as complete. Any endpoint that holds a
 request open until its client leaves has to end on the stop too, or every rollout spends the whole budget on
 it and the ownership leases are never released.
@@ -495,7 +496,7 @@ entry the repository's host must be on it too.
 | `SsrfGuard:RequestTimeout` | `00:00:15` | Request timeout |
 | `EgressLog:RetentionDays` | `90` | How long blocked-egress rows are kept |
 | `EgressLog:ChannelCapacity` | `10000` | Refusals buffered for the writer; beyond it a refusal is dropped and counted |
-| `EgressLog:FlushWindow` | `00:00:02` | How often the buffer is written. Above zero, at most 5 minutes |
+| `EgressLog:FlushWindow` | `00:00:02` | How often the buffer is written. A repeat within the hour raises the count of its row. Above zero, at most 5 minutes |
 | `EgressLog:FlushBatchSize` | `100` | Rows per write |
 | `EgressLog:PerHostPerWindowCap` | `50` | Refusals of one host recorded per window; the rest are counted, not stored |
 
@@ -693,7 +694,7 @@ The settings of the workload gateway and the orchestrator are on the
 |---|---|---|
 | `Discovery:IntervalSeconds` | `300` | How often the step `discovery-scan` scans |
 | `Discovery:CandidateTtlMinutes` | `60` | How long an unclaimed candidate survives |
-| `Discovery:MaxCandidates` | `1000` | Candidates kept at once |
+| `Discovery:MaxCandidates` | `1000` | Candidates kept at once. A full list takes a new one only in place of one not seen for two scan intervals |
 | `Discovery:InventoryTtlMinutes` | `10080` | How long a hardware-inventory row counts as present. Only a manual scan stamps rows, so a device unplugged right after a scan is still offered for a week |
 | `Discovery:Mdns:ServiceTypes__<n>` | `_esphomelib._tcp.local`, `_hap._tcp.local`, `_googlecast._tcp.local`, `_workstation._tcp.local` | mDNS service types browsed for candidates, in addition to those that installed plugins match. `[]` turns the browsing off |
 
@@ -774,7 +775,7 @@ alert catalogue.
 | `TelemetryIngest:SourceTimeWindow` | `00:02:00` | Above zero, at most a day. A reading is stored under the device's own timestamp only when that lies this close to the moment it was received, in either direction, and is no further than this behind the series' latest stored reading. Otherwise it is stored under the receive time. The same window bounds how current device state is ordered and how far ahead of receipt a device time can keep state fresh. A wider window keeps more readings at their true time but lets a skewed bridge clock move rows into another billing period |
 | `Audit:RetentionDays` | `365` | 1-3650. Enforced by the daily step `audit-retention`, which also runs after every start |
 | `Audit:LogSensitiveData` | `true` | `false` writes audit entries without sign-in data: the source address, the user name typed at sign-in, and the account identifier (subject) and email address from an identity provider ([audit trail](../architecture/security/secrets-and-audit.md#the-audit-trail)). Entries already stored keep theirs. Read at start-up. Not a chart value: set `Audit__LogSensitiveData` through `backend.extraEnv`, on Compose in an override file of your own |
-| `Alerts:Retention` | `30.00:00:00` | How long an alert whose condition has ended is kept after it was last seen; between `1.00:00:00` and `3650.00:00:00`, and a value outside that range stops start-up. An alert whose condition is still active is never purged, and silences and snoozes outlive the alert row |
+| `Alerts:Retention` | `30.00:00:00` | How long an alert whose condition has ended is kept after its end, or after its last raise when that is later; between `1.00:00:00` and `3650.00:00:00`, and a value outside that range stops start-up. An alert whose condition is still active is never purged, and silences and snoozes outlive the alert row |
 | `DeviceModel:EventRetention` | `30.00:00:00` | Retention for model events and finished jobs; between `1.00:00:00` and `3650.00:00:00` |
 | `DeviceModel:RedescribeCallTimeout` | `00:02:00` | Longest one plugin redescribe call may take |
 | `Workflow:Retention:MaxVersionsPerWorkflow` | `50` | 1-10000. Superseded versions kept per workflow, newest first |
@@ -834,7 +835,7 @@ under a session lock in PostgreSQL, so one replica performs it at a time.
 | `Workflow:TraceMode` | `Errors` | How much of a run the engine traces: `Errors` or `Full` |
 | `Workflow:MaxPayloadValueBytes` | `1024` | Size bound the engine applies to a payload value it records. Above 0 |
 | `Workflow:WaitPollIntervalSeconds` | `5` | How often a parked `WaitTemplate` is evaluated again; a block's `PollIntervalSecondsOverride` is not read. 5-3600 |
-| `Automations:Freshness:StaleTtlSeconds` | `120` | A state change older than this may not fire automations |
+| `Automations:Freshness:StaleTtlSeconds` | `120` | A state change older than this may not fire automations, nor may the change of a helper computed from it |
 | `Automations:Freshness:SensorLabelTtlSeconds` | `1800` | When a sensor that reports on a cadence reads stale in the interface and its source health decays |
 | `Automations:Freshness:PresenceLabelTtlSeconds` | `900` | The same for a presence reporter. Every other device type has no silence window and is judged by its driver's availability |
 | `Automations:Freshness:SilentAfterSeconds` | `86400` | After this, a sensor's or presence reporter's last value is not shown as current |
@@ -901,7 +902,6 @@ actions report whether they worked.
 | `BabyMonitor:HealthFailingSeconds` | `60` | 2-600. How long a camera must fail before the profile lists a fault in `State.Health`; clearing takes half of it. Lowering it trades false alarms for speed |
 | `BabyMonitor:PictureProbeIntervalSeconds` | `30` | 5-300. How often each watched camera's picture is checked; a picture run is broken by a silence of 2.5 times this |
 | `BabyMonitor:PictureProbeWarmupSeconds` | `180` | 0-86400. How long after a replica starts, or after a camera's plugin is re-enabled, a plugin that is not running is not counted as a fault |
-| `BabyMonitor:CameraIndexRefreshSeconds` | `10` | 1-300. How long a replica's camera-to-profile index serves sound detections before reloading; a new profile, camera or sound class starts receiving sounds within this |
 | `BabyMonitor:TestAlertCooldownSeconds` | `30` | 1-3600. Minimum gap between test alarms from one session |
 | `BabyMonitor:MaxSessionsPerProfile` | `16` | 1-64. A start beyond it answers 409 |
 
@@ -959,8 +959,8 @@ its default.
 |---|---|---|
 | `MaxViewersPerCamera` | `3` | Concurrent live viewers per camera on one replica. Each replica counts its own viewers, so three replicas together admit three times this number |
 | `MaxEventMediaPerCamera` | `4` | Concurrent event media (clips) per camera. A budget of its own, never the viewer one: a clip is exempt from the API concurrency limiter, so this budget is what bounds it. Counted per replica as well |
-| `SnapshotTimeoutSeconds` | `5` | End-to-end snapshot deadline. A snapshot takes no viewer slot |
-| `EventClipTimeoutSeconds` | `60` | Deadline of an event clip, body included |
+| `SnapshotTimeoutSeconds` | `5` | How long a snapshot may wait for the camera in all, body included. A snapshot takes no viewer slot |
+| `EventClipTimeoutSeconds` | `60` | How long an event clip may wait for the camera in all, body included. The time a viewer pauses it does not count |
 | `StreamHeadTimeoutSeconds` | `15` | How long a camera socket waits for a usable stream header, so a workload that answers headers and then goes quiet cannot hold a viewer slot |
 | `ParameterSetGraceSeconds` | `6` | How long a socket waits for the parameter sets before the first keyframe. Should exceed one keyframe interval; a stream that never sends them is served as its container describes it |
 

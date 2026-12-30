@@ -17,6 +17,8 @@ internal sealed class MatterHostParts
 
     public MatterBridgeStateSignal Signal { get; init; } = new();
 
+    public IMatterBridgeDeviceReader DeviceReader { get; init; } = Substitute.For<IMatterBridgeDeviceReader>();
+
     public IPluginHostServicesFactory HostServices { get; init; } = Creating(Services());
 
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
@@ -43,7 +45,7 @@ internal sealed class MatterHostParts
             sessions.Workloads,
             Substitute.For<IMatterBridgeSessionChannel>(),
             new FakeClusterBus(),
-            Substitute.For<IMatterBridgeLiveStateReader>(),
+            DeviceReader,
             Views.Matter,
             Views.Devices,
             Views.Access,

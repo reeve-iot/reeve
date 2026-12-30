@@ -249,7 +249,7 @@ internal sealed class BackendReplica(IClusterClient client, string replicaId, Po
     public PoolHostObserver Observer { get; } = observer;
 
     public GrainPoolCaller Caller(TimeProvider? clock = null) =>
-        new(EnvelopeCluster.PoolId, EnvelopeCluster.ClientsOf(Client), Bindings, clock ?? TimeProvider.System);
+        new(EnvelopeCluster.PoolId, EnvelopeCluster.ClientsOf(Client), Bindings, ReplicaId, clock ?? TimeProvider.System);
 
     public PooledBinding Bind(PooledBindingKind kind, string pluginTypeId, Guid subjectId)
     {

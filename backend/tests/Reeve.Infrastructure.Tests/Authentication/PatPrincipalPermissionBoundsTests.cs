@@ -4,13 +4,16 @@ using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Authentication;
 
@@ -42,6 +45,67 @@ public sealed class PatPrincipalPermissionBoundsTests
         PermissionsOf(principal).Should().BeEquivalentTo([PermissionCodes.DevicesView]);
         PermissionsOf(principal).Should().NotContain(PermissionCodes.DevicesControl);
     }
+
+    [Fact]
+    public async Task A_right_the_memory_no_longer_holds_is_gone_from_the_token_on_the_next_request()
+    {
+        var (arranged, userId) = await ArrangeMemberWithOnlyAsync(PermissionCodes.DevicesView, PermissionCodes.DevicesControl);
+        var issued = await arranged.IssueAsync(userId, "script", null);
+        var access = Substitute.For<IConfigView<AccessState>>();
+        var service = Service(access, new DatabaseUserGrantSource(dbContext));
+
+        access.TryGet().Returns(StateOf(userId, PermissionCodes.DevicesView, PermissionCodes.DevicesControl));
+        PermissionsOf((await service.ResolveAsync(issued.RawToken, "Pat")).Principal!)
+            .Should().BeEquivalentTo([PermissionCodes.DevicesView, PermissionCodes.DevicesControl]);
+
+        access.TryGet().Returns(StateOf(userId, PermissionCodes.DevicesView));
+        PermissionsOf((await service.ResolveAsync(issued.RawToken, "Pat")).Principal!)
+            .Should().BeEquivalentTo([PermissionCodes.DevicesView]);
+    }
+
+    [Theory]
+    [InlineData(UserStatus.Disabled)]
+    [InlineData(UserStatus.Pending)]
+    public async Task An_owner_who_is_not_active_is_refused_although_the_memory_still_holds_the_rights(UserStatus status)
+    {
+        var (arranged, userId) = await ArrangeMemberWithOnlyAsync(PermissionCodes.DevicesView);
+        var issued = await arranged.IssueAsync(userId, "script", null);
+        var service = Service(AccessViews.Of(StateOf(userId, PermissionCodes.DevicesView)), new DatabaseUserGrantSource(dbContext));
+        var owner = await dbContext.Users.SingleAsync(user => user.Id == userId);
+        dbContext.Entry(owner).Property(user => user.Status).CurrentValue = status;
+        await dbContext.SaveChangesAsync();
+
+        var result = await service.ResolveAsync(issued.RawToken, "Pat");
+
+        result.Reason.Should().Be(PatRejectionReason.Revoked);
+        result.TokenId.Should().Be(issued.Token.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_replica_that_does_not_know_the_owner_reads_the_rights_from_the_database(bool isLoaded)
+    {
+        var (service, userId) = await ArrangeMemberWithOnlyAsync(PermissionCodes.DevicesView);
+        var issued = await service.IssueAsync(userId, "script", null);
+        var state = isLoaded ? StateOf(Guid.NewGuid(), PermissionCodes.DevicesControl) : null;
+
+        var result = await Service(AccessViews.Of(state), new DatabaseUserGrantSource(dbContext)).ResolveAsync(issued.RawToken, "Pat");
+
+        PermissionsOf(result.Principal!).Should().BeEquivalentTo([PermissionCodes.DevicesView]);
+    }
+
+    private static AccessState StateOf(Guid userId, params string[] codes) =>
+        AccessState.Build(new AccessRows([(userId, UserStatus.Active)], [.. codes.Select(code => (userId, code))], [], [], []));
+
+    private PersonalAccessTokenService Service(IConfigView<AccessState> access, IUserGrantSource grants) => new(
+        dbContext,
+        systemClock,
+        Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
+        Substitute.For<IHubCredentialRevocationNotifier>(),
+        Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
+        access,
+        grants);
 
     private static string ScopeJson(params string[] permissionCodes) =>
         PatScopeJson.Serialize(new PatScope(
@@ -75,13 +139,7 @@ public sealed class PatPrincipalPermissionBoundsTests
         dbContext.UserRoles.Add(new UserRole(userId, role.Id, DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync();
 
-        var service = new PersonalAccessTokenService(
-            dbContext,
-            systemClock,
-            Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
-
-        return (service, userId);
+        return (Service(AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext)), userId);
     }
 
     private static ReeveDbContext CreateInMemoryDbContext()

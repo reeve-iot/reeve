@@ -4,13 +4,20 @@ import { pluralize } from './plural'
 
 type RemovedTargetRef = Pick<MissingReferenceResponse, 'kind' | 'targetId'>
 
+const TARGET_KINDS = ['device', 'helper', 'scene', 'workflow', 'geofence'] as const
+
+type TargetKind = (typeof TARGET_KINDS)[number]
+
+export function targetKind(kind: string): TargetKind {
+  return TARGET_KINDS.find((known) => known === kind) ?? 'device'
+}
+
 export function describeRemovedTargets(references: readonly RemovedTargetRef[]): string {
-  const devices = new Set(references.filter((reference) => reference.kind !== 'helper').map((reference) => reference.targetId)).size
-  const helpers = new Set(references.filter((reference) => reference.kind === 'helper').map((reference) => reference.targetId)).size
-  const parts: string[] = []
-  if (devices > 0) parts.push(pluralize(devices, 'removed device'))
-  if (helpers > 0) parts.push(pluralize(helpers, 'removed helper'))
-  return parts.join(' and ')
+  const parts = TARGET_KINDS
+    .map((kind) => [kind, new Set(references.filter((reference) => targetKind(reference.kind) === kind).map((reference) => reference.targetId)).size] as const)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => pluralize(count, `removed ${kind}`))
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
 }
 
 export function describeRemovedDeviceActions(count: number): string {

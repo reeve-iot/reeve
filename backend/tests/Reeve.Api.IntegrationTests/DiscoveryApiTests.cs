@@ -1,23 +1,18 @@
 using System.Net.Http.Json;
-using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery;
-using Reeve.Infrastructure.ObjectStorage;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginAbstractions.ObjectStorage;
-using DiscoveredCandidateEntity = Reeve.Domain.Entities.DiscoveredCandidate;
 
 namespace Reeve.Api.IntegrationTests;
 
 [Collection("IntegrationTests")]
 public sealed class DiscoveryApiTests : IDisposable
 {
+    private const string Lamp = "device1._esphomelib._tcp.local";
+
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
@@ -53,135 +48,24 @@ public sealed class DiscoveryApiTests : IDisposable
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
+        await SeeAsync(Found("mdns", "device1._esphomelib._tcp.local"), Found("ssdp", "device-uuid-123"));
 
-        var mdnsCandidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            "mdns",
-            "device1._esphomelib._tcp.local",
-            null,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow.AddHours(1));
-
-        var ssdpCandidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            "ssdp",
-            "device-uuid-123",
-            null,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow.AddHours(1));
-
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.DiscoveredCandidates.Add(mdnsCandidate);
-        db.DiscoveredCandidates.Add(ssdpCandidate);
-        await db.SaveChangesAsync();
-
-        var response = await client.GetAsync("api/discovery/candidates?type=mdns");
-
-        response.EnsureSuccessStatusCode();
-        var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
-        candidates.Should().HaveCount(1);
-        candidates[0].Type.Should().Be("mdns");
+        (await ListAsync("?type=mdns")).Should().ContainSingle().Which.Type.Should().Be("mdns");
     }
 
     [Fact]
-    public async Task GetCandidates_excludes_dismissed_by_default()
+    public async Task A_dismissed_candidate_is_listed_only_on_request()
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
+        await SeeAsync(Found("mdns", Lamp));
+        var candidate = (await ListAsync()).Single();
 
-        var candidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            "mdns",
-            "device1._esphomelib._tcp.local",
-            null,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow.AddHours(1));
+        var dismissed = await client.PostAsync($"api/discovery/candidates/{candidate.Id}/dismiss", null);
 
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.DiscoveredCandidates.Add(candidate);
-        await db.SaveChangesAsync();
-
-        candidate.Dismiss(factory.Clock.UtcNow);
-        await db.SaveChangesAsync();
-
-        var response = await client.GetAsync("api/discovery/candidates");
-
-        response.EnsureSuccessStatusCode();
-        var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
-        candidates.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task GetCandidates_includes_dismissed_when_requested()
-    {
-        await factory.ResetDatabaseAsync();
-        await factory.SeedHouseholdMemberAsync();
-
-        var candidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            "mdns",
-            "device1._esphomelib._tcp.local",
-            null,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow.AddHours(1));
-
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.DiscoveredCandidates.Add(candidate);
-        await db.SaveChangesAsync();
-
-        candidate.Dismiss(factory.Clock.UtcNow);
-        await db.SaveChangesAsync();
-
-        var response = await client.GetAsync("api/discovery/candidates?dismissed=true");
-
-        response.EnsureSuccessStatusCode();
-        var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
-        candidates.Should().HaveCount(1);
-        candidates[0].DismissedAtUtc.Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task DismissCandidate_sets_dismissed_flag()
-    {
-        await factory.ResetDatabaseAsync();
-        await factory.SeedHouseholdMemberAsync();
-
-        var candidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            "mdns",
-            "device1._esphomelib._tcp.local",
-            null,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow.AddHours(1));
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            db.DiscoveredCandidates.Add(candidate);
-            await db.SaveChangesAsync();
-        }
-
-        var dismissResponse = await client.PostAsync(
-            $"api/discovery/candidates/{candidate.Id}/dismiss",
-            null);
-
-        dismissResponse.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var updated = await db.DiscoveredCandidates.FindAsync(candidate.Id);
-            updated.Should().NotBeNull();
-            updated.DismissedAtUtc.Should().NotBeNull();
-        }
+        dismissed.StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+        (await ListAsync()).Should().BeEmpty();
+        (await ListAsync("?dismissed=true")).Should().ContainSingle().Which.DismissedAtUtc.Should().NotBeNull();
     }
 
     [Fact]
@@ -244,38 +128,11 @@ public sealed class DiscoveryApiTests : IDisposable
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
+        await SeeAsync(Found("mdns", "device2._esphomelib._tcp.local"));
+        factory.Clock.UtcNow += TimeSpan.FromHours(1);
+        await SeeAsync(Found("mdns", Lamp));
 
-        var now = factory.Clock.UtcNow;
-        var validCandidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            "mdns",
-            "device1._esphomelib._tcp.local",
-            null,
-            now,
-            now,
-            now.AddHours(1));
-
-        var expiredCandidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            "mdns",
-            "device2._esphomelib._tcp.local",
-            null,
-            now.AddHours(-2),
-            now.AddHours(-1),
-            now.AddSeconds(-1));
-
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.DiscoveredCandidates.Add(validCandidate);
-        db.DiscoveredCandidates.Add(expiredCandidate);
-        await db.SaveChangesAsync();
-
-        var response = await client.GetAsync("api/discovery/candidates?type=mdns");
-
-        response.EnsureSuccessStatusCode();
-        var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
-        candidates.Should().HaveCount(1);
-        candidates[0].Id.Should().Be(validCandidate.Id);
+        (await ListAsync("?type=mdns")).Should().ContainSingle().Which.Identifier.Should().Be(Lamp);
     }
 
     [Fact]
@@ -283,42 +140,12 @@ public sealed class DiscoveryApiTests : IDisposable
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
+        await SeeAsync(new DiscoveredCandidate("mdns", Lamp, null, new Dictionary<string, object?>
+        {
+            ["host"] = "192.168.1.100", ["port"] = 6053, ["txt"] = "serial=1234", ["rawTxt"] = "serial=1234",
+        }));
 
-        const string type = "mdns";
-        const string identifier = "device1._esphomelib._tcp.local";
-
-        var candidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            type,
-            identifier,
-            null,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow,
-            factory.Clock.UtcNow.AddHours(1));
-
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.DiscoveredCandidates.Add(candidate);
-        await db.SaveChangesAsync();
-
-        var objectStorage = scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>().ForCore("discovery");
-        const string metadataJson = """{"host":"192.168.1.100","port":6053,"addresses":["192.168.1.100"]}""";
-        await objectStorage.PutBytesAsync(
-            DiscoveredCandidateEntity.MetadataKey(type, identifier),
-            Encoding.UTF8.GetBytes(metadataJson));
-
-        var response = await client.GetAsync("api/discovery/candidates");
-
-        response.EnsureSuccessStatusCode();
-        var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
-        candidates.Should().HaveCount(1);
-
-        var json = candidates[0].MetadataJson;
-        json.Should().Contain("host");
-        json.Should().Contain("port");
-        json.Should().NotContain("txt");
-        json.Should().NotContain("TXT");
-        json.Should().NotContain("rawTxt");
+        (await ListAsync()).Should().ContainSingle().Which.MetadataJson.Should().Be("""{"host":"192.168.1.100","port":6053}""");
     }
 
     [Fact]
@@ -326,34 +153,25 @@ public sealed class DiscoveryApiTests : IDisposable
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
+        await SeeAsync(Found("mdns", Lamp));
+        var first = (await ListAsync()).Single();
+        factory.Clock.UtcNow += TimeSpan.FromMinutes(1);
 
-        var now = factory.Clock.UtcNow;
-        var laterTime = now.AddMinutes(1);
-        var candidate = new DiscoveredCandidateEntity(
-            Guid.NewGuid(),
-            "mdns",
-            "device1._esphomelib._tcp.local",
-            null,
-            now,
-            now,
-            now.AddHours(1));
+        await SeeAsync(Found("mdns", Lamp));
 
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.DiscoveredCandidates.Add(candidate);
-        await db.SaveChangesAsync();
-
-        var firstSeenUtc = candidate.FirstSeenUtc;
-
-        candidate.UpdateSeen(laterTime, laterTime.AddHours(1), null);
-        await db.SaveChangesAsync();
-
-        var response = await client.GetAsync("api/discovery/candidates");
-
-        response.EnsureSuccessStatusCode();
-        var candidates = await response.Content.ReadFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>();
-        candidates.Should().HaveCount(1);
-        candidates[0].FirstSeenUtc.Should().Be(firstSeenUtc);
-        candidates[0].LastSeenUtc.Should().BeAfter(firstSeenUtc);
+        var again = (await ListAsync()).Should().ContainSingle().Which;
+        again.FirstSeenUtc.Should().Be(first.FirstSeenUtc);
+        again.LastSeenUtc.Should().BeAfter(first.LastSeenUtc);
     }
+
+    private async Task SeeAsync(params DiscoveredCandidate[] found)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<DiscoveryCandidateWriter>().WriteAsync(found, CancellationToken.None);
+    }
+
+    private async Task<IReadOnlyList<DiscoveryCandidateResponse>> ListAsync(string query = "") =>
+        (await client.GetFromJsonAsync<IReadOnlyList<DiscoveryCandidateResponse>>($"api/discovery/candidates{query}"))!;
+
+    private static DiscoveredCandidate Found(string type, string identifier) => new(type, identifier, null, new Dictionary<string, object?>());
 }

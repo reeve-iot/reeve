@@ -93,6 +93,7 @@ public sealed partial class SceneService(
             ModelFindingCount = errors.GetValueOrDefault(s.Id),
             ModelWarningCount = warnings.GetValueOrDefault(s.Id),
             MissingDeviceActionCount = missing[s.Id].Count(),
+            DeviceIds = [.. visible[s.Id].Select(action => action.LogicalDeviceId).Distinct()],
         }).ToArray();
     }
 

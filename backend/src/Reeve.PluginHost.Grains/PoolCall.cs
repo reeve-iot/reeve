@@ -8,4 +8,5 @@ public sealed record PoolCall(
     [property: Id(1)] ReadOnlyMemory<byte> Payload,
     [property: Id(2)] Guid? Binding,
     [property: Id(3)] TimeSpan? Deadline,
-    [property: Id(4)] long? Incarnation = null);
+    [property: Id(4)] string? Caller = null,
+    [property: Id(5)] long? Incarnation = null);

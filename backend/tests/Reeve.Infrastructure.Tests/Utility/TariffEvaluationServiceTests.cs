@@ -20,7 +20,7 @@ public sealed class TariffEvaluationServiceTests
 
     public TariffEvaluationServiceTests()
     {
-        _service = new TariffEvaluationService(_consumptionService, _formulaEngine, _coefficientResolver, HomeConfigs.Default, _logger);
+        _service = new TariffEvaluationService(_consumptionService, _formulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
     }
 
     private static TariffVariable Variable(TariffPlan plan, string name, TariffVariableKind kind, double? constant = null, string? mapping = null)
@@ -123,7 +123,7 @@ public sealed class TariffEvaluationServiceTests
         var (plan, rate) = SimpleScheduledPlan(mapping: null);
         rate.AddRule(new ScheduledCoefficientRule(Guid.NewGuid(), rate.Id, 0, 0, new TimeOnly(22, 0), new TimeOnly(6, 0), 0.5, null, null));
         var home = HomeConfigs.Of(new HomeConfig("Home", null, null, 100, homeZone, null, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), home, _logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), home, TimeProvider.System, _logger);
         var meter = CumulativeMeter();
         var from = new DateTimeOffset(2026, 1, 15, 0, 0, 0, TimeSpan.Zero);
         var to = from.AddDays(1);
@@ -144,7 +144,7 @@ public sealed class TariffEvaluationServiceTests
         var (plan, rate) = SimpleScheduledPlan(mapping: null);
         const byte MondayToFriday = 0b0111110;
         rate.AddRule(new ScheduledCoefficientRule(Guid.NewGuid(), rate.Id, 0, MondayToFriday, new TimeOnly(22, 0), new TimeOnly(6, 0), 0.5, null, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, _logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
         var meter = CumulativeMeter();
         var from = new DateTimeOffset(2026, 1, 16, 12, 0, 0, TimeSpan.Zero);
         var to = from.AddDays(1);
@@ -171,7 +171,7 @@ public sealed class TariffEvaluationServiceTests
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
         plan.SetFormula(new TariffFormula(Guid.NewGuid(), plan.Id, "0", variableName));
         plan.AddVariable(Variable(plan, variableName, TariffVariableKind.BillingPeriodValue));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, _logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, 3, 27, 23, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, 3, 29, 22, 0, 0, TimeSpan.Zero);
 
@@ -190,7 +190,7 @@ public sealed class TariffEvaluationServiceTests
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, billingDay,
             TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerBillingPeriod, null, null, 10.0, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, fromMonth, fromDay, 0, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, toMonth, toDay, 0, 0, 0, TimeSpan.Zero);
 
@@ -210,7 +210,7 @@ public sealed class TariffEvaluationServiceTests
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerMonth, null, null, 10.0, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, fromMonth, fromDay, 0, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, toMonth, toDay, 0, 0, 0, TimeSpan.Zero);
 
@@ -228,7 +228,7 @@ public sealed class TariffEvaluationServiceTests
         plan.AddVariable(Variable(plan, "subscription", TariffVariableKind.Constant, constant: 20.0));
         plan.AddVariable(Variable(plan, "daily", TariffVariableKind.Constant, constant: 1.0));
         plan.AddVariable(Variable(plan, "days_in_period", TariffVariableKind.BillingPeriodValue));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -243,7 +243,7 @@ public sealed class TariffEvaluationServiceTests
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerDay, null, null, 2.0, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, _logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, 3, 28, 23, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, 3, 29, 22, 0, 0, TimeSpan.Zero);
 
@@ -261,7 +261,7 @@ public sealed class TariffEvaluationServiceTests
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerDay, null, null, 1.0, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), home, logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), home, TimeProvider.System, logger);
         var from = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         var result = await service.EvaluateAsync(plan, from, from.AddHours(12), [], fixedCostOnly: true);
@@ -325,7 +325,7 @@ public sealed class TariffEvaluationServiceTests
     public async Task EvaluateAsync_Buckets_MultiplicativePerPeriodTerm_KeepsRealValueInEveryBucket()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -365,7 +365,7 @@ public sealed class TariffEvaluationServiceTests
     public async Task EvaluateAsync_Buckets_DivisivePerPeriodTerm_ProducesFiniteTotal()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -406,7 +406,7 @@ public sealed class TariffEvaluationServiceTests
     public async Task EvaluateAsync_Buckets_AdditivePerPeriodTerm_RealEngine_AppliedExactlyOnce()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -446,7 +446,7 @@ public sealed class TariffEvaluationServiceTests
     public async Task EvaluateAsync_Buckets_AdditiveTermCoupledToSeededPeriodVar_AppliedOnceWithRealContext()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -487,7 +487,7 @@ public sealed class TariffEvaluationServiceTests
     public async Task EvaluateAsync_Buckets_NonLinearInUsageTerm_NotAliasedAsAdditive()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -528,7 +528,7 @@ public sealed class TariffEvaluationServiceTests
     public async Task EvaluateAsync_Buckets_PrefetchedSamples_PrependsPreWindowAnchor()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -636,7 +636,7 @@ public sealed class TariffEvaluationServiceTests
     public async Task A_calculated_usage_row_converted_to_a_fixed_zero_costs_what_the_stored_row_cost(string expression, bool timeOfDay)
     {
         const int StoredCalculatedUsageKind = 1;
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), _coefficientResolver, HomeConfigs.Default, _logger);
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
         var to = from.AddHours(3);
         var meter = CumulativeMeter();

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.BabyMonitor.Evaluation;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cameras.Motion;
@@ -10,7 +11,7 @@ using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.Tests.BabyMonitor;
 
-internal sealed class BabyMonitorRoomRig : IBabyMonitorMessageSender, IBabyMonitorRoomStore, IBabyMonitorProfileSource
+internal sealed class BabyMonitorRoomRig : IBabyMonitorMessageSender, IBabyMonitorRoomStore, IConfigView<BabyMonitorHousehold>
 {
     public static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
 
@@ -75,7 +76,7 @@ internal sealed class BabyMonitorRoomRig : IBabyMonitorMessageSender, IBabyMonit
     {
         var rooms = new BabyMonitorRooms(
             this, Cameras, Motion, Pictures, this, Microsoft.Extensions.Options.Options.Create(Options), Time, Time.GetUtcNow(), Log);
-        var room = await rooms.OpenAsync(Profile?.Id ?? Guid.NewGuid(), saved, this, CancellationToken.None);
+        var room = rooms.Open(Profile?.Id ?? Guid.NewGuid(), saved, this);
         await room.Settled;
         return room;
     }
@@ -108,9 +109,7 @@ internal sealed class BabyMonitorRoomRig : IBabyMonitorMessageSender, IBabyMonit
 
     public Task ClearAsync() => Write(null);
 
-    Task<BabyMonitorHousehold> IBabyMonitorProfileSource.LoadAsync(CancellationToken ct) => throw new NotSupportedException();
-
-    Task<BabyMonitorProfileSnapshot?> IBabyMonitorProfileSource.LoadAsync(Guid profileId, CancellationToken ct) => Task.FromResult(Profile);
+    public BabyMonitorHousehold? TryGet() => new(Profile is null ? [] : [Profile]);
 
     private Task Write(BabyMonitorSavedRoom? room)
     {

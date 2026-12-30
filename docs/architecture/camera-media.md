@@ -72,12 +72,14 @@ Event clips and stills are bounded and are not tracked.
 
 ### A snapshot has an end-to-end deadline; a live stream has none
 
-The proxy opens the upstream response under a deadline that bounds the whole exchange, body included,
+The proxy opens the upstream response under a deadline that bounds the whole answer of the camera, body included,
 because `ConnectTimeout` covers only the connection attempt: a workload that accepts the connection and never
 sends headers would otherwise hold the request, and the browser, open forever. Snapshots pass a deadline
 (five seconds by default) and live streams pass none, because a client-wide `HttpClient.Timeout` would cut a
 live body mid-flight; the viewer's disconnect ends a stream. The deadline is owned by the response and
-disposed with it.
+disposed with it. It counts only the time spent waiting for the camera, so a viewer who pauses a clip or reads it slowly
+does not use it up. A picture or clip it cuts short is never delivered as a complete one: the request answers 503 when
+nothing has been sent yet and is aborted otherwise, and the Matter bridge gets a failed snapshot.
 
 ### Media responses are `no-store`, and the upstream's status is restated
 
@@ -574,7 +576,7 @@ reads as a fault.
 ## Measured constraints
 
 - Concurrent viewers per camera and replica default to three; event media to four, counted apart.
-- An event clip has an end-to-end deadline of sixty seconds; an event snapshot shares the live snapshot's five. The
+- An event clip may wait sixty seconds for the camera in all; an event snapshot shares the live snapshot's five. The
   proxy's connect timeout is five seconds.
 - A camera socket lags by roughly 0.8 seconds at the live edge; it speeds up by 8% above 0.8 seconds behind and seeks
   above 3 seconds behind, keeping 8 seconds of played video for the seek to land in.

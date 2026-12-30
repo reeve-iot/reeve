@@ -326,7 +326,7 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
             Guid pluginInstanceId, string externalId, CancellationToken cancellationToken = default) =>
             inner.FindByExternalIdAsync(pluginInstanceId, externalId, cancellationToken);
 
-        public Task RecordSourceHealthAsync(
+        public Task<bool> RecordSourceHealthAsync(
             Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health,
             DateTimeOffset? timestamp = null, Action<Func<CancellationToken, Task>>? deferPush = null,
             CancellationToken cancellationToken = default)

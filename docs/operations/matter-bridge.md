@@ -174,7 +174,6 @@ Open **Admin, Matter Bridge, Overview**, tick **Enable Matter bridge** and fill 
 | Instance ID | yes | `matter-bridge-1` by default. A label for the bridge in the backend's logs. The sidecar's session is bound to the installation's single bridge integration, not to this label (see [Stricter separation](#stricter-separation)) |
 | Fabric label | no | A label written into the fabric metadata, such as `Home` |
 | Vendor ID, Product ID | yes | The Matter attestation identity. The test chain uses `0xFFF1` and `0x8001`. Change the vendor id only for the Google console step or with production attestation |
-| Command timeout (ms) | yes | How long a Matter actuation waits for the backend to accept it before failing back to the controller. Default `3000` |
 | Expose Coordinators by default | no | Off by default. A Coordinator device can also be opted in on the Devices tab |
 
 Save. The **Bridge health** card shows the sidecar link only; a deployed bridge that has never been
@@ -447,7 +446,7 @@ bridge is connected to.
 
 | Area | Effect behind round-robin |
 |---|---|
-| Matter bridge state | The link sends exposed-device state for devices with an active source on link start or session open, sends what differs from the held state when a replica appears, probes at most every 45 s, and resends every exposed device within 90 s of a bridge reconnect on any replica and at the latest 10 min 45 s after its previous resend, which bounds a state frame lost on the last hop. The other replicas publish the state changes they see, and the link drops those of devices that are not exposed |
+| Matter bridge state | The link sends the exposed devices with their current state when it starts, when the bridge connects, when the connection to the cluster bus returns, and 25 s after the last send, which bounds a state frame lost on the last hop. The other replicas publish the state changes they see, and the link drops those of devices that are not exposed |
 | Matter button presses | A press seen by a replica the bridge is not connected to is published to the one it is connected to. It is lost while the bridge is connecting to another replica and when the two replicas cannot reach each other. `reeve_matter_bridge_button_presses_total{outcome}` counts the outcomes |
 
 ## Settings reference
@@ -459,7 +458,6 @@ bridge is connected to.
 | Bridge port | `5540` | Operational and commissioning traffic, over **both UDP and TCP**. At least one ecosystem requires this exact port. TCP carries live camera video signalling; without it cameras pair and never play |
 | Bridge storage path | volume mount | Must be deployment-stable. A fresh identifier each boot is a fresh, uncommissioned node |
 | `exposeCoordinators` | `false` | Coordinators are opt-in; the unknown device type is never exposed |
-| `commandTimeoutMs` | `3000` | Inbound command timeout |
 | Commissioning window | 900 seconds | Each window mints a fresh single-use code; windows are closed at rest |
 | Media ticket lifetime | about 2 minutes | Minted per view for the Matter bridge, revocable only by expiry |
 | Media UDP port | `5541` | All media sessions multiplex onto this one pinned port, so the ports a firewall must name do not grow with viewers |

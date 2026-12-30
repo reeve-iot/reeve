@@ -163,7 +163,8 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
 
         var version = (previous?.StateVersion ?? 0) + 1;
         reported[(logicalDeviceId, report.SourceId)] = new HeldSourceState(
-            report.SourceId, report.RawPayloadJson, report.TypedStateJson, report.CapturedAtUtc, report.ObservedAtUtc, version);
+            report.SourceId, report.RawPayloadJson, report.TypedStateJson, report.CapturedAtUtc, report.ObservedAtUtc, version,
+            report.ReportedAtUtc);
         return new DeviceReportAnswer.Accepted(version, previous?.TypedStateJson, []);
     }
 

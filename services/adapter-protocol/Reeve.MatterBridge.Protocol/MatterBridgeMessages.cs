@@ -41,12 +41,14 @@ public sealed record MatterBridgeStateMessage(
     string? Availability = null);
 
 /// <summary>A Matter-originated command sent back to the backend as canonical intent, replacing the base
-/// adapter command: the direction is reversed and the payload is a canonical request.</summary>
+/// adapter command: the direction is reversed and the payload is a canonical request. A command whose sender waits
+/// for the answer carries how long it waits; the backend refuses to start it later than that.</summary>
 public sealed record MatterBridgeCanonicalCommand(
     string CorrelationId,
     string LogicalDeviceId,
     int FabricIndex,
-    CanonicalDeviceCommandRequest Request);
+    CanonicalDeviceCommandRequest Request,
+    int? AnswerWithinMs = null);
 
 /// <summary>A Matter-originated scene activation. Scenes are not a device type and have no capability
 /// key, so a dedicated record is used rather than a canonical command request.</summary>

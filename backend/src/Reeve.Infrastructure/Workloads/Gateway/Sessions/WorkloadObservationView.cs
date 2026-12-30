@@ -1,3 +1,5 @@
+using Reeve.Application.Generations;
+using Reeve.Application.Workloads;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 
@@ -5,6 +7,7 @@ namespace Reeve.Infrastructure.Workloads.Gateway.Sessions;
 
 internal sealed class WorkloadObservationView(
     Guid pluginInstanceId,
+    IConfigView<DeploymentState> deployments,
     IWorkloadInstanceRepository instanceRepository,
     IWorkloadSessionRegistry sessionRegistry) : IWorkloadObservationView
 {
@@ -14,14 +17,24 @@ internal sealed class WorkloadObservationView(
 
     public async ValueTask<ObservationFreshness> GetFreshnessAsync(Guid instanceId, CancellationToken ct = default)
     {
-        var owned = await instanceRepository.ListByPluginInstanceAsync(pluginInstanceId, ct).ConfigureAwait(false);
-        if (owned.All(instance => instance.Id != instanceId))
+        if (!await OwnsAsync(instanceId, ct).ConfigureAwait(false))
         {
             return Unavailable;
         }
 
         var location = await sessionRegistry.LocateAsync(instanceId, ct).ConfigureAwait(false);
         return location is AdapterSessionLocation.Here or AdapterSessionLocation.At ? Live : Unavailable;
+    }
+
+    private async ValueTask<bool> OwnsAsync(Guid instanceId, CancellationToken ct)
+    {
+        if (deployments.TryGet()?.Workload(instanceId) is { } held)
+        {
+            return held.GroupInstanceId == pluginInstanceId;
+        }
+
+        var stored = await instanceRepository.ListByPluginInstanceAsync(pluginInstanceId, ct).ConfigureAwait(false);
+        return stored.Any(instance => instance.Id == instanceId);
     }
 
     public ValueTask<ObservationFreshness> CatchUpAsync(Guid instanceId, TimeSpan timeout, CancellationToken ct = default) =>

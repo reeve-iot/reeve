@@ -393,7 +393,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
                 scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>(),
                 scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>(),
                 Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.AutomationFreshnessOptions()),
-                new FakeLiveDeviceStates(),
+                new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
                 Substitute.For<ILogger<PluginInstanceOutage>>());
             (await outage.RecordSessionAbsentAsync(instanceId, clock.UtcNow, CancellationToken.None)).Should().HaveCount(1);
         }

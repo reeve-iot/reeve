@@ -151,7 +151,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         services.AddSingleton<InfrastructureDeviceEventFeed>();
         services.AddSingleton(Substitute.For<IPluginDeviceOwnershipIndex>());
         services.AddSingleton(Substitute.For<IPluginSystemUserResolver>());
-        services.AddSingleton(Substitute.For<IMatterBridgeLiveStateReader>());
+        services.AddSingleton(VisibleDevice());
         services.AddSingleton(HostServices());
         services.AddSingleton(ViewOf(new MatterBridgeState(
             new MatterBridgeOptions(Enabled: true, BridgeIdentityId: bridgeUserId),
@@ -195,12 +195,11 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         return workloads;
     }
 
-    private IPluginHostServicesFactory HostServices()
+    private static IPluginHostServicesFactory HostServices()
     {
-        var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(bridgeUserId, Arg.Any<CancellationToken>()).Returns([VisibleDevice()]);
         var services = Substitute.For<IPluginHostServices>();
-        services.TryGet<IDeviceReadAccess>().Returns(read);
+        services.TryGet<IDeviceReadAccess>().Returns(Substitute.For<IDeviceReadAccess>());
+        services.GrantedDeviceTypes.Returns(PluginDeviceTypeScope.AllTypes);
         var factory = Substitute.For<IPluginHostServicesFactory>();
         factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(services);
         return factory;
@@ -214,45 +213,11 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         return view;
     }
 
-    private DeviceSummary VisibleDevice() => new()
+    private IMatterBridgeDeviceReader VisibleDevice()
     {
-        Id = deviceId,
-        SourceId = "source",
-        FriendlyName = "Lamp",
-        DeviceType = nameof(DeviceType.Light),
-        Availability = "Online",
-        RoomId = null,
-        RoomName = null,
-        CategoryId = null,
-        CategoryKey = null,
-        CategoryName = null,
-        CapturedAtUtc = DateTimeOffset.UnixEpoch,
-        LastSeenAtUtc = DateTimeOffset.UnixEpoch,
-        Freshness = "Fresh",
-        IsControllable = true,
-        EffectiveAccess = new EffectiveDeviceAccess
-        {
-            DeviceId = deviceId,
-            CanView = true,
-            CanControl = true,
-            ResolutionSource = "Role",
-            OverrideMode = null,
-            IsTimeRestricted = false,
-            IsWithinAllowedWindow = true,
-        },
-        UnmappedProperties = [],
-        Capabilities = null,
-        AvailabilityDescriptor = null,
-        CanonicalState = null,
-        PluginTypeId = null,
-        PluginDisplayName = null,
-        LocationSubject = null,
-        Silent = false,
-        RetiredAtUtc = null,
-        ReplacedByDeviceId = null,
-        ReplacedByFriendlyName = null,
-        ReplacementRemoved = false,
-        ExcludeFromAverageTemperature = false,
-        LastEvent = null,
-    };
+        var reader = Substitute.For<IMatterBridgeDeviceReader>();
+        reader.ReadVisibleAsync(bridgeUserId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<Guid, MatterBridgeDeviceContent> { [deviceId] = new("Online", null, null) });
+        return reader;
+    }
 }

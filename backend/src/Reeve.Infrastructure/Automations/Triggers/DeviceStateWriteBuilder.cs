@@ -11,7 +11,8 @@ public static class DeviceStateWriteBuilder
         long version,
         bool reportedCanonicalState,
         string? replacedTypedStateJson,
-        CapabilityAvailabilityDescriptor? descriptor)
+        CapabilityAvailabilityDescriptor? descriptor,
+        bool switchedTheActiveSource = false)
     {
         if (!fromActiveSource) return null;
 
@@ -20,6 +21,9 @@ public static class DeviceStateWriteBuilder
             version,
             reportedCanonicalState && replacedTypedStateJson is not null
                 ? CanonicalCapabilityValueReader.ReaderOfTypedState(replacedTypedStateJson, descriptor)
-                : null);
+                : null)
+        {
+            SwitchedTheActiveSource = switchedTheActiveSource,
+        };
     }
 }

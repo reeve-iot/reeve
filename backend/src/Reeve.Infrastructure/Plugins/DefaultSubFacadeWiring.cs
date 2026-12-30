@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Generations;
+using Reeve.Application.Workloads;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Egress;
@@ -34,7 +36,8 @@ internal sealed class DefaultSubFacadeWiring(
     ILoggerFactory loggerFactory,
     Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry workloadSessionRegistry,
     OpenEgressAlerts openEgressAlerts,
-    IOptions<PluginEgressOptions> egressOptions) : ISubFacadeWiring
+    IOptions<PluginEgressOptions> egressOptions,
+    IConfigView<DeploymentState> deployments) : ISubFacadeWiring
 {
     private readonly PluginCacheExpiry _cacheExpiry = new(TimeProvider.System);
 
@@ -153,10 +156,12 @@ internal sealed class DefaultSubFacadeWiring(
                 case PluginPermissions.WorkloadsCommand:
                     bag[typeof(IWorkloadCommandSender)] = new WorkloadCommandSender(
                         instanceId,
+                        deployments,
                         new ScopeResolvingWorkloadInstanceRepository(scopeFactory),
                         workloadSessionRegistry);
                     bag[typeof(IWorkloadObservationView)] = new WorkloadObservationView(
                         instanceId,
+                        deployments,
                         new ScopeResolvingWorkloadInstanceRepository(scopeFactory),
                         workloadSessionRegistry);
                     break;

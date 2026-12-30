@@ -131,7 +131,8 @@ Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.A
 Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
 
 `IdleHomeTests` keeps the number of SQL statements of an idle home down. It runs three backends and a pool of two silos
-and the default pool with one, with the production periods, lets them settle for a minute, and then reads for three
+and the default pool with one, with the production periods, except for a discovery scan every 15 seconds that
+finds the same ten unknown devices, lets them settle for a minute, and then reads for three
 minutes from `pg_stat_statements` how often each statement ran. A statement that ran more than once and is not in
 `IdleStatements`, or that ran more often than its entry there allows, fails the test and is named. A statement that is
 not in the list and ran only once in those three minutes passes. Before you add an entry for a new poll, look for the

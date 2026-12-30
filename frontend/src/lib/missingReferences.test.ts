@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from './apiErrors'
-import { isRemovedTarget } from './missingReferences'
+import { describeRemovedTargets, isRemovedTarget } from './missingReferences'
+
+describe('describeRemovedTargets', () => {
+  const removed = (...kinds: string[]) => describeRemovedTargets(kinds.map((kind, index) => ({ kind, targetId: String(index) })))
+
+  it('names each kind of removed target once', () => {
+    expect(removed('geofence')).toBe('1 removed geofence')
+    expect(removed('helper', 'device', 'device')).toBe('2 removed devices and 1 removed helper')
+    expect(removed('workflow', 'scene', 'device')).toBe('1 removed device, 1 removed scene and 1 removed workflow')
+  })
+
+  it('counts a target named in two places once', () => {
+    expect(describeRemovedTargets([{ kind: 'scene', targetId: 's' }, { kind: 'scene', targetId: 's' }])).toBe('1 removed scene')
+  })
+})
 
 describe('isRemovedTarget', () => {
   it.each([

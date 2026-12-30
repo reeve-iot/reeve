@@ -12,13 +12,15 @@ internal sealed class BabyMonitorProfileGrain(
     private BabyMonitorRoom room = null!;
     private IGrainTimer? ticking;
 
-    public override async Task OnActivateAsync(CancellationToken cancellationToken)
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        room = await rooms.OpenAsync(this.GetPrimaryKey(), saved.RecordExists ? saved.State : null, new Store(saved), cancellationToken);
+        room = rooms.Open(this.GetPrimaryKey(), saved.RecordExists ? saved.State : null, new Store(saved));
         if (room.IsEvaluating)
         {
             KeepTicking();
         }
+
+        return Task.CompletedTask;
     }
 
     public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
@@ -54,11 +56,7 @@ internal sealed class BabyMonitorProfileGrain(
 
     public Task ProfileChangedAsync()
     {
-        if (room.IsEvaluating)
-        {
-            room.ReadProfileAgain();
-        }
-        else
+        if (!room.IsEvaluating)
         {
             DeactivateOnIdle();
         }

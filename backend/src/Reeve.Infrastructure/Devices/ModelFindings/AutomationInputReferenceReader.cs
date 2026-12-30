@@ -8,6 +8,8 @@ namespace Reeve.Infrastructure.Devices.ModelFindings;
 
 internal static class AutomationInputReferenceReader
 {
+    private const string SceneTerm = "Scene";
+
     private readonly record struct Binding(string Parameter, Guid DeviceId, PropertyRef? Target);
 
     public static IReadOnlySet<Guid> BoundDevices(string? valuesJson, string? parametersJson) =>
@@ -15,6 +17,19 @@ internal static class AutomationInputReferenceReader
 
     public static IReadOnlyList<(string Parameter, Guid DeviceId)> BoundDeviceParameters(string? valuesJson, string? parametersJson) =>
         Bindings(valuesJson, parametersJson).Select(binding => (binding.Parameter, binding.DeviceId)).ToArray();
+
+    public static IReadOnlyList<(string Parameter, Guid SceneId)> BoundSceneParameters(string? valuesJson, string? parametersJson)
+    {
+        var values = ReadValues(valuesJson);
+        var bound = new List<(string, Guid)>();
+        foreach (var (name, type) in DeclaredTypes(parametersJson))
+        {
+            if (type.TrimEnd('?') == SceneTerm && values.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String
+                && Guid.TryParse(StoredJsonString.Read(value), out var sceneId) && sceneId != Guid.Empty)
+                bound.Add((name, sceneId));
+        }
+        return bound;
+    }
 
     public static IReadOnlyList<DeviceReference> Read(Guid automationId, string? valuesJson, string? parametersJson,
         string? definitionJson, IReadOnlyDictionary<Guid, string> deviceTypes) =>

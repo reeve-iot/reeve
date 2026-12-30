@@ -1,14 +1,9 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Discovery;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
@@ -16,7 +11,7 @@ using Reeve.Infrastructure.Plugins.Pools.Envelope;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.Infrastructure.Tests.Automations;
-using Reeve.Infrastructure.Tests.ObjectStorage;
+using Reeve.Infrastructure.Tests.Discovery;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Grains;
@@ -51,7 +46,7 @@ public sealed class PooledCapabilityLookupTests
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0", [OtherType] = "1.0.0" });
         var clients = Substitute.For<IPoolClients>();
         clients.For(Pool).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
-        var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System, _ => grains);
+        var callers = new GrainPoolCallers(clients, bindings, "backend-test", TimeProvider.System, _ => grains);
         proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
         manager = TestPluginInstanceManagers.Build(remote: proxies, registry: registry);
     }
@@ -61,19 +56,14 @@ public sealed class PooledCapabilityLookupTests
     {
         var instance = Guid.NewGuid();
         Runs(Running(instance, Type, InstanceContracts.Discovery));
-        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseInMemoryDatabase("pooled-discovery-" + Guid.NewGuid().ToString("N")).Options);
+        var candidates = new RecordingDiscoveryCandidates();
         var audit = Substitute.For<IAuditWriter>();
-        var writer = new DiscoveryCandidateWriter(
-            db, TestObjectStorageHelpers.CreateProvider(new InMemoryObjectStorageBackend()).ForCore("discovery"), registry, audit,
-            Options.Create(new DiscoveryOptions()), TestDomainMetrics.Create(), Substitute.For<ISystemClock>(),
-            NullLogger<DiscoveryCandidateWriter>.Instance);
+        var writer = new DiscoveryCandidateWriter(registry, candidates.Cluster);
         var scan = new DiscoveryScanStep([], manager, writer, audit, TestDomainMetrics.Create(), NullLogger<DiscoveryScanStep>.Instance);
 
         await scan.RunAsync(CancellationToken.None);
 
-        var found = await db.DiscoveredCandidates.AsNoTracking().ToListAsync();
-        found.Should().ContainSingle().Which.Identifier.Should().Be("lamp-1");
+        candidates.Seen.Should().ContainSingle().Which.Identifier.Should().Be("lamp-1");
         grains.Asked.Should().Equal(new PoolCallRoute.Instance(instance));
     }
 

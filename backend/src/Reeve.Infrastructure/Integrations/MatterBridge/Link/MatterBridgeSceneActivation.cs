@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Generations;
 using Reeve.Application.Scenes;
 using Reeve.Infrastructure.Automations.Blocks;
@@ -17,16 +16,11 @@ internal sealed class MatterBridgeSceneActivation(
     IServiceScopeFactory scopeFactory,
     IConfigView<MatterBridgeState> bridge,
     MatterBridgeLinkSender sender,
-    CancellationTokenSource linkStop,
+    Func<TimeProvider> time,
     ILogger logger)
 {
-    internal async Task OnSceneActivateFrameAsync(SessionEnvelope envelope)
-    {
-        if (MatterBridgeSessionFrames.TryReadSceneActivate(envelope) is { IsSuccess: true, Payload: { } activate })
-        {
-            await HandleSceneActivateAsync(activate).ConfigureAwait(false);
-        }
-    }
+    internal Task RefuseAsync(MatterBridgeSceneActivate activate, string errorCode, string message) =>
+        SendResponseAsync(MatterBridgeProjection.ToErrorResponse(activate.CorrelationId, errorCode, message, durationMs: null));
 
     private void RequireSceneControlGrant()
     {
@@ -36,7 +30,7 @@ internal sealed class MatterBridgeSceneActivation(
 
     private bool IsSceneExported(Guid sceneId) => bridge.TryGet()?.ExportedScenes.ContainsKey(sceneId) ?? false;
 
-    private async Task HandleSceneActivateAsync(MatterBridgeSceneActivate activate)
+    internal async Task HandleAsync(MatterBridgeSceneActivate activate)
     {
         var sw = Stopwatch.StartNew();
         MatterBridgeCommandResponse response;
@@ -51,14 +45,21 @@ internal sealed class MatterBridgeSceneActivation(
             response = await ActivateAsync(activate, sceneId, sw).ConfigureAwait(false);
         }
 
+        await SendResponseAsync(response).ConfigureAwait(false);
+    }
+
+    private async Task SendResponseAsync(MatterBridgeCommandResponse response)
+    {
+        using var limit = new CancellationTokenSource(MatterBridgeAcceptedAction.Limit, time());
         await sender.SendCommandAsync(
             MatterBridgeCommandKinds.SceneResponse,
             MatterBridgeSessionFrames.CreateSceneResponseCommand(response, Guid.NewGuid()),
-            response, linkStop.Token).ConfigureAwait(false);
+            response, limit.Token).ConfigureAwait(false);
     }
 
     private async Task<MatterBridgeCommandResponse> ActivateAsync(MatterBridgeSceneActivate activate, Guid sceneId, Stopwatch sw)
     {
+        using var limit = new CancellationTokenSource(MatterBridgeAcceptedAction.Limit, time());
         try
         {
             if (!IsSceneExported(sceneId))
@@ -70,7 +71,7 @@ internal sealed class MatterBridgeSceneActivation(
             RequireSceneControlGrant();
             using var scope = scopeFactory.CreateScope();
             var result = await scope.ServiceProvider.GetRequiredService<ISceneService>()
-                .ActivateSceneAsync(options.BridgeIdentityId!.Value, sceneId, linkStop.Token)
+                .ActivateSceneAsync(options.BridgeIdentityId!.Value, sceneId, limit.Token)
                 .ConfigureAwait(false);
             if (result is { DispatchedActionCount: 0, SkippedActions.Count: > 0 })
             {
@@ -86,6 +87,12 @@ internal sealed class MatterBridgeSceneActivation(
                 sceneId);
             return MatterBridgeProjection.ToErrorResponse(
                 activate.CorrelationId, "Rejected", ex.Message, sw.Elapsed.TotalMilliseconds);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            return MatterBridgeProjection.ToErrorResponse(
+                activate.CorrelationId, MatterBridgeAcceptedAction.UnconfirmedReason, MatterBridgeAcceptedAction.UnconfirmedMessage,
+                sw.Elapsed.TotalMilliseconds);
         }
         catch (Exception ex)
         {

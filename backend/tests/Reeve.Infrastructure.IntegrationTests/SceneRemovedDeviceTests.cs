@@ -58,6 +58,7 @@ public sealed class SceneRemovedDeviceTests
         detail.Actions.Single(action => action.DeviceId == kept).DeviceMissing.Should().BeFalse();
         summary.ActionCount.Should().Be(2);
         summary.MissingDeviceActionCount.Should().Be(1);
+        summary.DeviceIds.Should().BeEquivalentTo([kept, removed]);
     }
 
     [Fact]

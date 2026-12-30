@@ -114,8 +114,8 @@ the type of an existing endpoint after an override change and shows the new type
   rebuilds endpoints from it with stable ids, and one device that cannot be constructed does not crash-loop the pod.
 - A rebuild happens only when the fields used to construct an endpoint change. An offline device keeps its stored
   shape and only turns unreachable. A device first seen while offline is exposed from its newest-seen source with no
-  state. Reachability of a device whose sources are all offline reaches the ecosystem through the periodic exposure
-  snapshot, normally within 45 seconds and up to about 90 seconds.
+  state. When the last source of a device goes offline, or one returns, the bridge is sent a new exposure snapshot
+  without waiting for the periodic one.
 - State frames carry a sequence number that is monotonic per backend link. Stale or out-of-order frames are dropped. A
   device's pending frame is replaced by its newest. A snapshot is applied to a device only when it is newer than the
   device's last applied frame.
@@ -123,8 +123,11 @@ the type of an existing endpoint after an override change and shows the new type
   the backend's acknowledgement and fail on refusal or timeout, so matter.js rolls the attribute back and a controller
   never shows "locked" unless the backend accepted it. Continuous controls (level, colour, setpoints, fan percentage)
   commit optimistically and are reconciled by the next state frame. An acknowledgement means the command was
-  accepted, not that the device did it. A command waiting for acceptance times out after 3 seconds
-  (`CommandTimeoutMs`) and surfaces as a Matter failure.
+  accepted, not that the device did it. A command waiting for acceptance times out after 3 seconds and surfaces as a
+  Matter failure. It carries that time (`answerWithinMs`), and the backend refuses it with `TooLate` when it could not
+  start within it, so a lock does not open after the controller has reported a failure. The one exception is a link that takes
+  longer than that to start: only the first command that waits for it is refused, because the time of those behind it
+  counts from the moment the link runs.
 - Scene activation is fire-and-forget: a momentary On that resets itself, with Off deliberately inert, because a scene
   cannot be un-run.
 - Button presses arrive on the device-event feed. Only an exposed, visible scene controller with a button index is
@@ -152,6 +155,16 @@ bridge, so there is one link, and no replica has to forward a frame to another.
   next state frame.
 - Every 30 seconds each replica compares its link with where the bridge is connected, which repairs a missed event and
   retries a link that failed to start.
+- The link runs what the bridge asks for in queues: one per device for commands, one per scene, one per camera for
+  pictures and one for media tickets, one for the commissioning state and one for the fabric list. Requests in one queue
+  run one after another in the order they came. A device that does not answer delays only its own commands. A queue holds
+  32 waiting requests; the next one is refused at once with `Busy`, and a commissioning state or a fabric list is dropped
+  with a warning.
+- Order holds within a queue only. A scene and a command to one of its devices, or two scenes that share a device, run
+  side by side when they arrive together, and either can reach the device last.
+- A command or a scene that started runs to its end, for at most 30 seconds, and is answered even when the link stops
+  meanwhile; only the end of the replica's process cuts it off. A request that still waits when the link stops does not
+  run, and the log says so.
 - Each inbound correlation id is claimed atomically. A redelivery re-emits the cached response, or is dropped while
   the first apply is in flight.
 - Commissioning state and the fabric list are persisted as a read-through cache, so a replica the bridge is
@@ -159,11 +172,9 @@ bridge, so there is one link, and no replica has to forward a frame to another.
 - A replica the bridge is not connected to publishes the state changes and button presses it sees on the cluster bus
   channels `matter_bridge_live_state` and `matter_bridge_button_press`, and the link sends on what is exposed. Nothing is
   published while the bridge is connected here, or nowhere.
-- The link also reads the held state of the exposed devices when it starts, when a replica appears and every
-  45 seconds, and sends devices whose source or state version differs from what the bridge holds. That heals a lost
-  state message. It forces a resend of every exposed device on the second consecutive
-  probe that reads a new bridge session id, and at least 10 minutes after the previous forced pass. A lost button press
-  is not repeated.
+- A lost state message is healed by the exposure snapshot, which carries the current state of every exposed device. The
+  link sends it when it starts, when a bridge session opens, when the connection to the cluster bus returns and
+  25 seconds after the last one. A lost button press is not repeated.
 - Configuration and exposure changes do not travel on the bus. Every replica reads them through `IConfigView<>`, and
   `Changed` of the view wakes the link's configuration pass and rebuild.
   See [Configuration is read from the state in memory](../architecture/constraints.md#configuration-is-read-from-the-state-in-memory).
@@ -173,9 +184,17 @@ grant does. A rebuild takes each state once at its start, and changes that arriv
 rebuild with the newest state. The result goes to the bridge only when it differs from the last one the bridge
 received. A resync sends it in any case, and so does a rebuild 25 seconds after the last send, which a tick asks for
 when nothing else does. That heals what a lost request left behind.
-The state of the bridge covers the stored descriptors of the exposed devices, so a descriptor change reaches the
-link on whichever replica it runs, without waiting for the tick. A state report changes no descriptor and wakes
-nothing.
+A rebuild reads nothing from the database while the replica holds what it needs: names, rooms, area labels and
+exposure come from the configuration in memory, descriptors and availability from the device views the replica keeps,
+and values from the device grains. Views that were dropped are loaded again with one statement, whatever the number of
+devices.
+The state of the bridge covers the stored descriptors, the rooms and the area labels of the exposed devices, so a
+change of any of them reaches the link on whichever replica it runs, without waiting for the tick. A state report that
+changes neither the descriptor nor the health of its source wakes nothing.
+A replica that drops the view of an exposed device asks its link for a rebuild. Every change of a source's health, of
+the active source or of a channel label drops that view on every replica, so the rebuild always reads what was stored.
+After a snapshot was sent, the next change waits until a second has passed, so the devices of a plugin that return one by
+one share a snapshot a second. A resync does not wait.
 
 `reeve_matter_bridge_button_presses_total{outcome}` counts button presses: `delivered`, `deduplicated` and
 `send_failed` on the replica the bridge is connected to, and `forwarded` on any other.

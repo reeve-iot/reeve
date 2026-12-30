@@ -739,8 +739,8 @@ The blocks of a plugin run in the pool, and the backend registers them from the 
 - Inputs and outputs each fit into one call of 1 MiB of JSON, and a node whose block exceeds it
   fails with `plugin-block-input-too-large` or `block-output-too-large` while nothing else is affected.
 - At most 16 executions of one plugin's blocks run at once per replica and the wait counts toward the node's timeout.
-  The executions of the blocks of all pooled plugins together take at most 32 of the 48 places that all calls of a
-  replica share, so the instance calls of the replica keep their places however many block executions run long.
+  The executions of the blocks of all plugins of a pool together take at most 32 of the 48 places that all calls of a
+  replica to that pool share, so the instance calls of the replica keep their places however many block executions run long.
 - The call has no deadline of its own, and the node's timeout cancels the token you are given, so a block that throws
   `OperationCanceledException` while its token is live fails the node as any other exception.
 - A failure that is not coded, an `HttpRequestException` or a `TaskCanceledException` reaches the workflow as

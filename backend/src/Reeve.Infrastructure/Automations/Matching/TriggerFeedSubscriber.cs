@@ -69,7 +69,7 @@ internal sealed partial class TriggerFeedSubscriber(
     private void MatchHelper(AutomationTriggerIndex index, DeviceStateSnapshot report)
     {
         var triggers = index.OnHelperState(report.LogicalDeviceId);
-        if (!triggers.Any() || !HelperEventState.TryParse(report.StateJson, out var change) || change is null)
+        if (!triggers.Any() || IsStale(report, "helper") || !HelperEventState.TryParse(report.StateJson, out var change) || change is null)
         {
             return;
         }
@@ -83,7 +83,7 @@ internal sealed partial class TriggerFeedSubscriber(
     private void MatchDevice(AutomationTriggerIndex index, DeviceStateSnapshot report, DeviceStateWrite? write)
     {
         var triggers = index.OnDeviceState(report.LogicalDeviceId);
-        if (!triggers.Any() || IsStale(report))
+        if (!triggers.Any() || IsStale(report, "device"))
         {
             return;
         }
@@ -94,7 +94,7 @@ internal sealed partial class TriggerFeedSubscriber(
         }
     }
 
-    private bool IsStale(DeviceStateSnapshot report)
+    private bool IsStale(DeviceStateSnapshot report, string subject)
     {
         var staleTtl = freshness.Value.StaleTtl;
         if (!StateFreshnessGate.IsStale(report, clock, staleTtl, telemetryIngest.Value.SourceTimeWindow, out var age))
@@ -102,7 +102,7 @@ internal sealed partial class TriggerFeedSubscriber(
             return false;
         }
 
-        LogStaleReport(logger, report.LogicalDeviceId, age.TotalSeconds, staleTtl.TotalSeconds);
+        LogStaleReport(logger, subject, report.LogicalDeviceId, age.TotalSeconds, staleTtl.TotalSeconds);
         return true;
     }
 
@@ -116,6 +116,6 @@ internal sealed partial class TriggerFeedSubscriber(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "A state of device {DeviceId} starts no automation: it was observed {AgeSeconds:F1}s ago, and the limit is {TtlSeconds:F0}s.")]
-    private static partial void LogStaleReport(ILogger logger, Guid deviceId, double ageSeconds, double ttlSeconds);
+    [LoggerMessage(Level = LogLevel.Information, Message = "A state of {Subject} {Id} starts no automation: it comes from a report observed {AgeSeconds:F1}s ago, and the limit is {TtlSeconds:F0}s.")]
+    private static partial void LogStaleReport(ILogger logger, string subject, Guid id, double ageSeconds, double ttlSeconds);
 }

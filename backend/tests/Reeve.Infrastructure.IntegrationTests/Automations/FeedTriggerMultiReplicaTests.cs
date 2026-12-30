@@ -84,7 +84,7 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime
         foreach (var replica in replicas.Take(2))
         {
             await HelperEventState.EmitChangeAsync(
-                replica.States, Watched, "hall", null, "off", "on", DateTimeOffset.UtcNow, CancellationToken.None);
+                replica.States, Watched, "hall", null, "off", "on", DateTimeOffset.UtcNow, null, CancellationToken.None);
         }
 
         (await RunsAsync()).Should().HaveCount(2);

@@ -251,6 +251,8 @@ public sealed class SceneEditAccessTests : IDisposable
 
         before.ActionCount.Should().Be(2);
         after.ActionCount.Should().Be(1);
+        before.DeviceIds.Should().BeEquivalentTo([lamp, frontDoor]);
+        after.DeviceIds.Should().Equal(lamp);
     }
 
     [Fact]

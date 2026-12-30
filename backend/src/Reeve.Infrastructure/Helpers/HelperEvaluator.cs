@@ -94,7 +94,14 @@ internal sealed partial class HelperEvaluator : IHelperEvaluator
 
         var expressionScope = await _contextBuilder
             .BuildAsync(_resolvers.ForPass(), referencedDeviceNames, helper.ExpressionBody!, cancellationToken);
+        var outcome = await EvaluateInScopeAsync(helper, declared, expressionScope, depKeys, cancellationToken);
+        return outcome with { FreshDevices = expressionScope.FreshDevices };
+    }
 
+    private async Task<HelperEvaluation> EvaluateInScopeAsync(
+        HelperDefinition helper, PortTerm declared, HelperExpressionScope expressionScope, IReadOnlySet<string> depKeys,
+        CancellationToken cancellationToken)
+    {
         var inputs = new HelperTypingInputs(helper.ExpressionBody!, helper.ResultType!, expressionScope.TypingSignature);
         var tree = _treeCache.TryGet(helper.Id, inputs);
         if (tree is null)

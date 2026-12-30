@@ -30,7 +30,9 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     private readonly IWorkloadSessionRegistry sessions;
     private readonly MatterBridgeConfigViews views;
     private readonly MatterBridgeStateSignal stateSignal;
+    private readonly IMatterBridgeDeviceReader deviceReader;
     private readonly ILogger<MatterBridgeIntegrationHost> logger;
+    private readonly TimeProvider time;
     private readonly MatterBridgeLinkSupervisor supervisor;
     private readonly MatterBridgeConfigReconcileLoop configLoop;
     private readonly Lazy<Task> stop;
@@ -51,7 +53,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         IApplicationWorkloadLocator workloads,
         IMatterBridgeSessionChannel sessionChannel,
         IClusterBus clusterBus,
-        IMatterBridgeLiveStateReader liveStateReader,
+        IMatterBridgeDeviceReader deviceReader,
         IConfigView<MatterBridgeState> bridgeView,
         IConfigView<DeviceState> deviceView,
         IConfigView<AccessState> accessView,
@@ -66,12 +68,13 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         this.sessions = sessions;
         views = new MatterBridgeConfigViews(bridgeView, deviceView, accessView, pluginView);
         this.stateSignal = stateSignal;
+        this.deviceReader = deviceReader;
         this.logger = logger;
-        var time = timeProvider ?? TimeProvider.System;
+        time = timeProvider ?? TimeProvider.System;
 
         var factory = new MatterBridgeLinkFactory(
             new MatterBridgeLinkFactory.Feeds(deviceStateFeed, typedDeviceStateFeed, deviceEventFeed, ownershipIndex),
-            new MatterBridgeLinkFactory.Channels(sessionChannel, clusterBus, liveStateReader),
+            new MatterBridgeLinkFactory.Channels(sessionChannel, clusterBus, deviceReader),
             new MatterBridgeLinkFactory.Services(
                 serviceScopeFactory, loggerFactory, hostServicesFactory, systemUserResolver, systemClock, metrics, systemAlertBus),
             views,
@@ -86,9 +89,10 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
     public async ValueTask IngestDataAsync(SessionEnvelope envelope, CancellationToken cancellationToken = default)
     {
+        var receivedAt = time.GetTimestamp();
         if (await supervisor.LinkForFrameAsync(cancellationToken).ConfigureAwait(false) is { } running)
         {
-            await running.IngestDataAsync(envelope, cancellationToken).ConfigureAwait(false);
+            await running.IngestDataAsync(envelope, receivedAt).ConfigureAwait(false);
             return;
         }
 
@@ -151,6 +155,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         views.Bridge.Changed += OnLinkInputChanged;
         views.Devices.Changed += OnExposureInputChanged;
         views.Access.Changed += OnExposureInputChanged;
+        deviceReader.Outdated += OnDevicesOutdated;
         stateSignalSubscription = stateSignal.Subscribe(OnLinkInputChanged);
 
         configLoop.Start();
@@ -171,6 +176,15 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
     private void OnExposureInputChanged() => supervisor.Link?.OnExposureInputChanged();
 
+    private void OnDevicesOutdated(DeviceIngestViewInvalidation outdated)
+    {
+        if (outdated.All || outdated.SourceIds.Length > 0
+            || (views.Bridge.TryGet() is { } bridge && Array.Exists(outdated.LogicalDeviceIds, bridge.ExposedDevices.ContainsKey)))
+        {
+            OnExposureInputChanged();
+        }
+    }
+
     private void OnLinkInputChanged()
     {
         configLoop.Wake();
@@ -181,7 +195,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     {
         if (supervisor.Link is not { } running) return;
         running.ResetContentDedupBaseline();
-        running.HealOnSessionOpened();
+        running.RequestRebuild();
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => stop.Value;
@@ -193,6 +207,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         views.Bridge.Changed -= OnLinkInputChanged;
         views.Devices.Changed -= OnExposureInputChanged;
         views.Access.Changed -= OnExposureInputChanged;
+        deviceReader.Outdated -= OnDevicesOutdated;
         stateSignalSubscription?.Dispose();
         await configLoop.StopAsync().ConfigureAwait(false);
         await supervisor.StopAsync().ConfigureAwait(false);
@@ -206,6 +221,9 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
     internal sealed partial class RunningLink : IAsyncDisposable
     {
+        private const string BusyReason = "Busy";
+        private const string BusyMessage = "Too many requests are already waiting for this device or scene. Nothing ran.";
+
         private readonly MatterBridgeOptions options;
         internal MatterBridgeOptions Options => options;
 
@@ -228,13 +246,13 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         private readonly MatterBridgeLinkSender sender;
         private readonly MatterBridgeStateDelivery delivery;
-        private readonly MatterBridgeLiveStateHealer healer;
         private readonly MatterBridgeButtonPressDelivery presses;
         private readonly MatterBridgeExposureBuilder exposure;
         private readonly MatterBridgeCommissioning commissioning;
         private readonly MatterBridgeCommandHandler commands;
         private readonly MatterBridgeCameraRequests camera;
         private readonly MatterBridgeSceneActivation scenes;
+        private readonly MatterBridgeRequestLanes lanes = new();
 
         internal IReadOnlyDictionary<Guid, DeviceType> ExposedVisibleDevicesForTest => delivery.ExposedVisibleDevices;
 
@@ -242,7 +260,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         internal TimeSpan PeriodicRebuildInterval { get; init; } = TimeSpan.FromSeconds(25);
 
-        internal TimeSpan ForcedResyncInterval { get; init; } = TimeSpan.FromMinutes(10);
+        internal TimeSpan ExposureSpacing { get; init; } = TimeSpan.FromSeconds(1);
 
         private readonly SemaphoreSlim rebuildSignal = new(0, 1);
         private int rebuildRequested;
@@ -264,7 +282,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             InfrastructureDeviceEventFeed deviceEventFeed,
             InfrastructureTypedDeviceStateFeed typedDeviceStateFeed,
             IClusterBus clusterBus,
-            IMatterBridgeLiveStateReader liveStateReader,
+            IMatterBridgeDeviceReader deviceReader,
             MatterBridgeConfigViews views,
             DomainMetrics metrics,
             Func<CancellationToken, Task> reconcileExposure,
@@ -283,17 +301,16 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             var sequence = new MatterBridgeLinkSequence(systemClock);
             sender = new MatterBridgeLinkSender(sessionChannel);
             delivery = new MatterBridgeStateDelivery(() => LinkActive, sender, sequence, logger);
-            healer = new MatterBridgeLiveStateHealer(
-                () => LinkActive, sessionChannel, liveStateReader, delivery, () => TimeProvider, logger);
             presses = new MatterBridgeButtonPressDelivery(
                 () => PressesOpen, () => TimeProvider, metrics, delivery, sender, sequence, logger);
             exposure = new MatterBridgeExposureBuilder(
-                options, () => GrantState, () => DeviceRead, views, liveStateReader, sequence, delivery);
+                options, () => GrantState, () => GrantedTypes, views, deviceReader, sequence, delivery);
             commissioning = new MatterBridgeCommissioning(
                 () => LinkActive, scopeFactory, systemClock, sessionChannel, sender, cts, () => TimeProvider, logger);
-            commands = new MatterBridgeCommandHandler(options, hostServices, sender, cts, logger);
+            commands = new MatterBridgeCommandHandler(options, hostServices, sender, () => TimeProvider, logger);
             camera = new MatterBridgeCameraRequests(options, scopeFactory, systemClock, sender, cts, logger);
-            scenes = new MatterBridgeSceneActivation(options, hostServices, scopeFactory, views.Bridge, sender, cts, logger);
+            scenes = new MatterBridgeSceneActivation(
+                options, hostServices, scopeFactory, views.Bridge, sender, () => TimeProvider, logger);
 
             stateHandler = HandleTypedStateAsync;
             eventHandler = presses.HandleDeviceEventAsync;
@@ -301,18 +318,15 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         internal string Instance => options.InstanceId;
 
-        private IDeviceReadAccess DeviceRead =>
-            hostServices.TryGet<IDeviceReadAccess>()
-                ?? throw new InvalidOperationException("Matter bridge requires the 'devices.read' capability.");
+        private PluginDeviceTypeScope GrantedTypes =>
+            hostServices.TryGet<IDeviceReadAccess>() is null
+                ? throw new InvalidOperationException("Matter bridge requires the 'devices.read' capability.")
+                : hostServices.GrantedDeviceTypes;
 
         public Task StartAsync(CancellationToken ct)
         {
             typedDeviceStateFeed.SubscribeCanonical(stateHandler);
-            liveStateSubscription = clusterBus.Subscribe<MatterBridgeLiveState>(ClusterChannels.MatterBridgeLiveState, OnRelayedStateAsync, async token =>
-            {
-                await reconcileExposure(token).ConfigureAwait(false);
-                await HealLiveStateAsync(token).ConfigureAwait(false);
-            });
+            liveStateSubscription = clusterBus.Subscribe<MatterBridgeLiveState>(ClusterChannels.MatterBridgeLiveState, OnRelayedStateAsync, reconcileExposure);
 
             deviceEventFeed.Subscribe(eventHandler);
             pressSubscription = clusterBus.Subscribe<MatterBridgeButtonPress>(
@@ -327,8 +341,6 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             }
             return Task.CompletedTask;
         }
-
-        internal Task HealLiveStateAsync(CancellationToken ct, bool force = false) => healer.HealAsync(force, ct);
 
         internal void RequestRebuild()
         {
@@ -349,20 +361,15 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         private async Task RunRebuildLoopAsync(CancellationToken token)
         {
-            healer.StartForcedResyncClock();
-            var initialHealPending = true;
             while (!token.IsCancellationRequested)
             {
-                var periodic = false;
-                if (Volatile.Read(ref rebuildRequested) == 0)
+                var periodic = await WaitForRebuildAsync(token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) break;
+
+                if (!periodic && Volatile.Read(ref resendRequested) == 0)
                 {
-                    using var waits = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    var signalled = rebuildSignal.WaitAsync(waits.Token);
-                    var elapsed = Task.Delay(PeriodicRebuildInterval, TimeProvider, waits.Token);
-                    var first = await Task.WhenAny(signalled, elapsed).ConfigureAwait(false);
-                    await waits.CancelAsync().ConfigureAwait(false);
+                    await SpaceFromLastExposureAsync(token).ConfigureAwait(false);
                     if (token.IsCancellationRequested) break;
-                    periodic = first == elapsed;
                 }
 
                 Interlocked.Exchange(ref rebuildRequested, 0);
@@ -372,22 +379,34 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                 rebuildSignal.Wait(0);
                 try
                 {
-                    var installed = await RebuildOnceAsync(token, resend).ConfigureAwait(false);
-                    if (installed && initialHealPending)
-                    {
-                        initialHealPending = false;
-                        await HealLiveStateAsync(token, force: true).ConfigureAwait(false);
-                    }
-                    else if (periodic)
-                    {
-                        await HealLiveStateAsync(token, force: healer.ForcedResyncDue(ForcedResyncInterval)).ConfigureAwait(false);
-                    }
+                    await RebuildOnceAsync(token, resend).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
                 catch (Exception ex)
                 {
                     logger.LogWarning(ex, "Matter bridge exposure rebuild failed; the next request or tick retries.");
                 }
+            }
+        }
+
+        private async Task<bool> WaitForRebuildAsync(CancellationToken token)
+        {
+            if (Volatile.Read(ref rebuildRequested) != 0) return false;
+
+            using var waits = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var signalled = rebuildSignal.WaitAsync(waits.Token);
+            var elapsed = Task.Delay(PeriodicRebuildInterval, TimeProvider, waits.Token);
+            var first = await Task.WhenAny(signalled, elapsed).ConfigureAwait(false);
+            await waits.CancelAsync().ConfigureAwait(false);
+            return first == elapsed;
+        }
+
+        private async Task SpaceFromLastExposureAsync(CancellationToken token)
+        {
+            var left = ExposureSpacing - TimeProvider.GetElapsedTime(sentExposureAt);
+            if (left > TimeSpan.Zero)
+            {
+                await Task.Delay(left, TimeProvider, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
 
@@ -415,27 +434,11 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         internal void ResetContentDedupBaseline() => delivery.ResetContentDedupBaseline();
 
-        internal void HealOnSessionOpened()
-        {
-            if (Volatile.Read(ref disposed) != 0) return;
-            sentExposure = null;
-            try
-            {
-                var token = cts.Token;
-                _ = UnflowedStart.Run(() => HealLiveStateAsync(token, force: true));
-            }
-            catch (ObjectDisposedException) { }
-        }
-
-        internal int CompletedHealPassCount => healer.CompletedHealPassCount;
-
-        internal Task WaitForHealIdleForTestAsync() => healer.WaitForIdleAsync();
-
         private bool LinkActive => started || sender.ObservedForTest;
 
         private bool PressesOpen => LinkActive && Volatile.Read(ref disposed) == 0;
 
-        private Task<bool> HandleTypedStateAsync(
+        private Task HandleTypedStateAsync(
             TypedDeviceSnapshot snapshot,
             IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> canonicalState,
             InfrastructureTypedDeviceStateFeed.CanonicalStateStamp stamp,
@@ -447,37 +450,73 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         internal MatterBridgeStateMessage BuildStateMessage(MatterBridgeLiveState state) => delivery.BuildStateMessage(state);
 
-        public async ValueTask IngestDataAsync(SessionEnvelope envelope, CancellationToken ct = default)
+        public ValueTask IngestDataAsync(SessionEnvelope envelope, long? receivedAt = null) =>
+            new(RouteAsync(envelope, receivedAt ?? TimeProvider.GetTimestamp()));
+
+        private Task RouteAsync(SessionEnvelope envelope, long receivedAt)
         {
+            switch (envelope.DataKind)
+            {
+                case MatterBridgeDataKinds.CanonicalCommand
+                    when MatterBridgeSessionFrames.TryReadCanonicalCommand(envelope) is { IsSuccess: true, Payload: { } command }:
+                    return QueueAsync(envelope, $"device:{command.LogicalDeviceId}",
+                        () => commands.HandleAsync(command, receivedAt),
+                        () => commands.RefuseAsync(command, BusyReason, BusyMessage));
+                case MatterBridgeDataKinds.SceneActivate
+                    when MatterBridgeSessionFrames.TryReadSceneActivate(envelope) is { IsSuccess: true, Payload: { } activate }:
+                    return QueueAsync(envelope, $"scene:{activate.SceneId}",
+                        () => scenes.HandleAsync(activate),
+                        () => scenes.RefuseAsync(activate, BusyReason, BusyMessage));
+                case MatterBridgeDataKinds.SnapshotRequest
+                    when MatterBridgeSessionFrames.TryReadSnapshotRequest(envelope) is { IsSuccess: true, Payload: { } picture }:
+                    return QueueAsync(envelope, $"picture:{picture.LogicalDeviceId}",
+                        () => camera.HandleAsync(picture),
+                        () => camera.RefuseAsync(picture, BusyReason, BusyMessage));
+                case MatterBridgeDataKinds.MediaTicketRequest
+                    when MatterBridgeSessionFrames.TryReadMediaTicketRequest(envelope) is { IsSuccess: true, Payload: { } ticket }:
+                    return QueueAsync(envelope, $"ticket:{ticket.LogicalDeviceId}",
+                        () => camera.HandleAsync(ticket),
+                        () => camera.RefuseAsync(ticket, BusyReason, BusyMessage));
+                case MatterBridgeDataKinds.Commissioning:
+                    return QueueAsync(envelope, "commissioning",
+                        () => commissioning.OnCommissioningFrameAsync(envelope), () => DropAsync(envelope));
+                case MatterBridgeDataKinds.FabricList:
+                    return QueueAsync(envelope, "fabrics",
+                        () => commissioning.OnFabricListFrameAsync(envelope), () => DropAsync(envelope));
+                case MatterBridgeDataKinds.FabricEvent:
+                    commissioning.OnFabricEventFrame(envelope);
+                    return Task.CompletedTask;
+                case MatterBridgeDataKinds.CanonicalCommand:
+                case MatterBridgeDataKinds.SceneActivate:
+                case MatterBridgeDataKinds.SnapshotRequest:
+                case MatterBridgeDataKinds.MediaTicketRequest:
+                    return Task.CompletedTask;
+                default:
+                    LogUnroutedDataFrame(logger, envelope.DataKind);
+                    return Task.CompletedTask;
+            }
+        }
+
+        private Task QueueAsync(SessionEnvelope envelope, string lane, Func<Task> handle, Func<Task> refuse) =>
+            lanes.TryEnqueue(lane, () => ProcessAsync(envelope, handle)) ? Task.CompletedTask : ProcessAsync(envelope, refuse);
+
+        private Task DropAsync(SessionEnvelope envelope)
+        {
+            LogInboundFrameDropped(logger, envelope.DataKind, MatterBridgeRequestLanes.MaxWaiting);
+            return Task.CompletedTask;
+        }
+
+        private async Task ProcessAsync(SessionEnvelope envelope, Func<Task> process)
+        {
+            if (cts.IsCancellationRequested)
+            {
+                LogInboundFrameNotStarted(logger, envelope.DataKind);
+                return;
+            }
+
             try
             {
-                switch (envelope.DataKind)
-                {
-                    case MatterBridgeDataKinds.CanonicalCommand:
-                        await commands.OnCanonicalCommandFrameAsync(envelope).ConfigureAwait(false);
-                        break;
-                    case MatterBridgeDataKinds.SceneActivate:
-                        await scenes.OnSceneActivateFrameAsync(envelope).ConfigureAwait(false);
-                        break;
-                    case MatterBridgeDataKinds.SnapshotRequest:
-                        await camera.OnSnapshotRequestFrameAsync(envelope).ConfigureAwait(false);
-                        break;
-                    case MatterBridgeDataKinds.MediaTicketRequest:
-                        await camera.OnMediaTicketRequestFrameAsync(envelope).ConfigureAwait(false);
-                        break;
-                    case MatterBridgeDataKinds.Commissioning:
-                        await commissioning.OnCommissioningFrameAsync(envelope).ConfigureAwait(false);
-                        break;
-                    case MatterBridgeDataKinds.FabricList:
-                        await commissioning.OnFabricListFrameAsync(envelope).ConfigureAwait(false);
-                        break;
-                    case MatterBridgeDataKinds.FabricEvent:
-                        commissioning.OnFabricEventFrame(envelope);
-                        break;
-                    default:
-                        LogUnroutedDataFrame(logger, envelope.DataKind);
-                        break;
-                }
+                await process().ConfigureAwait(false);
             }
             catch (OperationCanceledException ex) when (cts.IsCancellationRequested)
             {
@@ -493,8 +532,13 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             }
         }
 
-        internal ValueTask IngestDataForTestAsync<T>(string dataKind, T record) =>
-            IngestDataAsync(SessionProtocol.CreateData(record, dataKind), CancellationToken.None);
+        internal async ValueTask IngestDataForTestAsync<T>(string dataKind, T record)
+        {
+            await IngestDataAsync(SessionProtocol.CreateData(record, dataKind)).ConfigureAwait(false);
+            await WaitForRequestsIdleForTestAsync().ConfigureAwait(false);
+        }
+
+        internal Task WaitForRequestsIdleForTestAsync() => lanes.WaitForIdleForTestAsync();
 
         internal void SetPublishObserverForTest(Action<string, object?> observer) => sender.SetPublishObserverForTest(observer);
 
@@ -563,6 +607,12 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge received an unrouted DATA frame with dataKind {DataKind}; dropping.")]
         private static partial void LogUnroutedDataFrame(ILogger logger, string? dataKind);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Matter bridge stopped before it processed an inbound {DataKind} DATA frame; nothing ran.")]
+        private static partial void LogInboundFrameNotStarted(ILogger logger, string? dataKind);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Matter bridge dropped an inbound {DataKind} DATA frame: {Waiting} are already waiting.")]
+        private static partial void LogInboundFrameDropped(ILogger logger, string? dataKind, int waiting);
 
         [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge stopped while processing an inbound {DataKind} DATA frame.")]
         private static partial void LogInboundFrameStopped(ILogger logger, Exception exception, string? dataKind);

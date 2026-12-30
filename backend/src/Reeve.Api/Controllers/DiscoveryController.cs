@@ -1,21 +1,15 @@
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Contracts;
-using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Maintenance;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.PluginAbstractions.ObjectStorage;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Api.Controllers;
@@ -25,13 +19,13 @@ namespace Reeve.Api.Controllers;
 [Route("api/discovery")]
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class DiscoveryController(
-    ReeveDbContext dbContext,
     IBackendCluster cluster,
     IAuditWriter auditWriter,
     ISystemClock systemClock,
-    PluginRegistry pluginRegistry,
-    [FromKeyedServices("core:discovery")] IObjectStorage discoveryStorage) : ReeveControllerBase
+    PluginRegistry pluginRegistry) : ReeveControllerBase
 {
+    private IDiscoveryCandidatesGrain Candidates => cluster.Grains.GetGrain<IDiscoveryCandidatesGrain>(0);
+
     /// <summary>Lists active discovered device candidates; 403 without integrations.manage.</summary>
     [HttpGet("candidates")]
     public async Task<ActionResult<IReadOnlyList<DiscoveryCandidateResponse>>> GetCandidates(
@@ -45,51 +39,18 @@ public sealed class DiscoveryController(
                 CreateProblem(StatusCodes.Status403Forbidden, "integrations.manage permission is required to list discovered candidates."));
         }
 
-        var now = systemClock.UtcNow;
-        var query = dbContext.DiscoveredCandidates
-            .AsNoTracking()
-            .Where(c => c.ExpiresAtUtc > now);
-
-        if (!string.IsNullOrWhiteSpace(type))
-        {
-            query = query.Where(c => c.Type == type);
-        }
-
-        if (!dismissed)
-        {
-            query = query.Where(c => c.DismissedAtUtc == null);
-        }
-
-        var rawCandidates = await query
-            .OrderByDescending(c => c.LastSeenUtc)
-            .Select(c => new
-            {
-                c.Id,
-                c.Type,
-                c.Identifier,
-                c.SuggestedPluginTypeId,
-                c.FirstSeenUtc,
-                c.LastSeenUtc,
-                c.ExpiresAtUtc,
-                c.DismissedAtUtc,
-            })
-            .ToListAsync(cancellationToken);
-
+        var held = await Candidates.ListAsync();
+        var shown = held.Where(candidate =>
+            (string.IsNullOrWhiteSpace(type) || candidate.Type == type) && (dismissed || candidate.DismissedAtUtc is null));
         var matcherIndex = pluginRegistry.MatcherIndex;
 
-        var candidates = new List<DiscoveryCandidateResponse>(rawCandidates.Count);
-        foreach (var c in rawCandidates)
+        var candidates = new List<DiscoveryCandidateResponse>(held.Length);
+        foreach (var c in shown)
         {
-            var storageKey = DiscoveredCandidate.MetadataKey(c.Type, c.Identifier);
-            var metadataBytes = await discoveryStorage.GetBytesAsync(storageKey, cancellationToken);
-            var metadataJson = metadataBytes is null
-                ? "{}"
-                : Encoding.UTF8.GetString(metadataBytes);
-
             IReadOnlyDictionary<string, string>? resolvedPrefill = null;
             if (c.SuggestedPluginTypeId is not null)
             {
-                var metadata = DeserializeMetadata(metadataJson);
+                var metadata = DeserializeMetadata(c.MetadataJson);
                 var matchResult = matcherIndex.MatchWithPrefill(new Reeve.PluginAbstractions.Discovery.DiscoveredCandidate(
                     c.Type, c.Identifier, c.SuggestedPluginTypeId, metadata));
                 if (matchResult?.Prefill is { } prefillTemplate)
@@ -103,7 +64,7 @@ public sealed class DiscoveryController(
                 c.Type,
                 c.Identifier,
                 c.SuggestedPluginTypeId,
-                metadataJson,
+                c.MetadataJson,
                 c.FirstSeenUtc,
                 c.LastSeenUtc,
                 c.ExpiresAtUtc,
@@ -114,8 +75,8 @@ public sealed class DiscoveryController(
         return Ok(candidates);
     }
 
-    /// <summary>Dismisses a candidate. Dismissed candidates stay until expiry, excluded from the
-    /// default listing, so re-discovery does not re-surface them.</summary>
+    /// <summary>Dismisses a candidate. A dismissed candidate is left out of the default listing until it has
+    /// not been seen for a day after its expiry.</summary>
     [HttpPost("candidates/{id:guid}/dismiss")]
     public async Task<IActionResult> DismissCandidate(Guid id, CancellationToken cancellationToken)
     {
@@ -130,14 +91,11 @@ public sealed class DiscoveryController(
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
 
-        var candidate = await dbContext.DiscoveredCandidates.FindAsync([id], cancellationToken);
-        if (candidate == null)
+        var candidate = await Candidates.DismissAsync(id);
+        if (candidate is null)
         {
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, $"Candidate {id} not found."));
         }
-
-        candidate.Dismiss(systemClock.UtcNow);
-        await dbContext.SaveChangesAsync(cancellationToken);
 
         await auditWriter.WriteAsync(new ApplicationAuditEntry(
             userId,

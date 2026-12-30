@@ -397,3 +397,70 @@ describe('TemperatureSensorDisplay keeps Diagnostic-role readings with the devic
     expect(screen.queryByTestId('sensor-voltage')).toBeNull()
   })
 })
+
+describe('TemperatureSensorDisplay without a trustworthy detection', () => {
+  const HAZARDS = [
+    { key: 'sensor.leakDetected', clear: 'Dry', detected: 'Wet' },
+    { key: 'sensor.gasDetected', clear: 'Clear', detected: 'Gas' },
+    { key: 'sensor.freezeDetected', clear: 'Clear', detected: 'Freezing' },
+    { key: 'sensor.tamperDetected', clear: 'OK', detected: 'Tamper' },
+    { key: 'sensor.contactOpen', clear: 'Closed', detected: 'Open' },
+    { key: 'sensor.motionDetected', clear: 'Clear', detected: 'Motion' },
+  ]
+  const testIdOf = (key: string) => key.replace('sensor.', 'sensor-')
+
+  function detector(key: string, toggle: boolean | null, overrides: Partial<TypedSensorDevice> = {}): TypedSensorDevice {
+    const capability: CapabilityAvailability = { key, kind: CapabilityKind.Toggle, controllable: false, label: key }
+    return { ...canonicalSensor([capability], { [key]: toggle === null ? null : { kind: CapabilityKind.Toggle, toggle } }), ...overrides }
+  }
+
+  const UNTRUSTED: { name: string; toggle: boolean | null; overrides: Partial<TypedSensorDevice> }[] = [
+    { name: 'offline', toggle: false, overrides: { availability: 'Offline' } },
+    { name: 'silent', toggle: false, overrides: { silent: true } },
+    { name: 'never reported', toggle: null, overrides: { canonicalState: null } },
+    { name: 'answering without a value', toggle: null, overrides: {} },
+  ]
+  const CASES = HAZARDS.flatMap((hazard) => UNTRUSTED.flatMap((state) => [false, true].map((compact) => ({ ...hazard, ...state, compact }))))
+
+  it.each(CASES)('$key says Unknown when $name (compact: $compact)', ({ key, clear, toggle, overrides, compact }) => {
+    render(<TemperatureSensorDisplay device={detector(key, toggle, overrides)} compact={compact} />)
+
+    const reading = within(screen.getByTestId(testIdOf(key)))
+    expect(reading.getByText('Unknown')).toBeInTheDocument()
+    expect(reading.queryByText(clear)).not.toBeInTheDocument()
+  })
+
+  it.each(HAZARDS)('$key is clear while the sensor answers and stays detected when it stops', ({ key, clear, detected }) => {
+    for (const compact of [false, true]) {
+      const { rerender, unmount } = render(<TemperatureSensorDisplay device={detector(key, false)} compact={compact} />)
+      expect(within(screen.getByTestId(testIdOf(key))).getByText(clear)).toBeInTheDocument()
+
+      for (const overrides of [{ availability: 'Offline' }, { silent: true }]) {
+        rerender(<TemperatureSensorDisplay device={detector(key, true, overrides)} compact={compact} />)
+        expect(screen.getByTestId(testIdOf(key))).toHaveTextContent(new RegExp(`^${detected}`))
+      }
+      unmount()
+    }
+  })
+
+  it.each([false, true])('paints an unknown detection like no clear one (compact: %s)', (compact) => {
+    const colourOf = (text: string) => getComputedStyle(screen.getByText(text)).color
+    const { rerender } = renderWithProviders(<TemperatureSensorDisplay device={detector('sensor.leakDetected', false)} compact={compact} />)
+    const clearColour = colourOf('Dry')
+
+    rerender(<TemperatureSensorDisplay device={detector('sensor.leakDetected', false, { silent: true })} compact={compact} />)
+    expect(colourOf('Unknown')).not.toBe(clearColour)
+  })
+
+  it('keeps the last measurement of a silent sensor next to its unknown detection', () => {
+    const leakCap: CapabilityAvailability = { key: 'sensor.leakDetected', kind: CapabilityKind.Toggle, controllable: false, label: 'Leak' }
+    const device = canonicalSensor([tempCap, leakCap], {
+      'sensor.temperature': { kind: CapabilityKind.Number, number: 21.5 },
+      'sensor.leakDetected': { kind: CapabilityKind.Toggle, toggle: false },
+    })
+    render(<TemperatureSensorDisplay device={{ ...device, silent: true }} />)
+
+    expect(screen.getByTestId('sensor-temperature')).toHaveTextContent('21.5 °C')
+    expect(screen.getByTestId('sensor-leakDetected')).toHaveTextContent('Unknown')
+  })
+})

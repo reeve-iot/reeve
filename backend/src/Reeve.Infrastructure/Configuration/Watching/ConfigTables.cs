@@ -59,8 +59,8 @@ internal sealed partial class ConfigTables
         Of<HelperExpressionDependency>(ConfigGroup.Helpers, e => e.HelperId, e => e.DependencyKey),
 
         Of<Automation>(
-            ConfigGroup.Automations, e => e.IsEnabled, e => e.WorkflowId, e => e.InputParametersJson, e => e.IsDebugMode, e => e.CreatedByUserId,
-            e => e.TriggerMatchMode),
+            ConfigGroup.Automations, e => e.Name, e => e.IsEnabled, e => e.WorkflowId, e => e.InputParametersJson, e => e.IsDebugMode,
+            e => e.CreatedByUserId, e => e.TriggerMatchMode),
         Of<AutomationTrigger>(
             ConfigGroup.Automations, e => e.AutomationId, e => e.TriggerTypeId, e => e.ConfigurationJson, e => e.IsEnabled),
 
@@ -70,6 +70,8 @@ internal sealed partial class ConfigTables
         Of<Scene>(ConfigGroup.Matter, e => e.Name, e => e.IsEnabled),
         Of<DeviceAreaLabel>(ConfigGroup.Matter, e => e.AreaId, e => e.Label),
         Of<DeviceSource>(ConfigGroup.Matter, e => e.LogicalDeviceId),
+        Of<LogicalDevice>(ConfigGroup.Matter, e => e.RoomId),
+        Of<Room>(ConfigGroup.Matter, e => e.Name),
         Of<DeviceCurrentState>(ConfigGroup.Matter, e => e.CapabilityDescriptorJson),
 
         Of<EgressAllowlistEntry>(ConfigGroup.Egress, e => e.Kind, e => e.Pattern, e => e.Enabled),
@@ -77,6 +79,7 @@ internal sealed partial class ConfigTables
         Of<Home>(
             ConfigGroup.Home, e => e.Name, e => e.Latitude, e => e.Longitude, e => e.RadiusMeters, e => e.TimeZoneId, e => e.Locale,
             e => e.Currency),
+        Of<Geofence>(ConfigGroup.Geofences, e => e.Latitude, e => e.Longitude, e => e.RadiusMeters),
         Of<ResourceIndex>(
             ConfigGroup.Indexes, e => e.Name, e => e.Url, e => e.Branch, e => e.Priority, e => e.Enabled, e => e.CredentialId),
         Of<IntegrationSetting>(ConfigGroup.SignIn, e => e.ValueJson),
@@ -90,7 +93,7 @@ internal sealed partial class ConfigTables
             e => e.OverflowBehavior),
         Of<WorkflowEnabledState>(ConfigGroup.Workflows, e => e.IsEnabled),
 
-        Of<AlertRow>(ConfigGroup.Alerts, e => e.State, e => e.Active, e => e.MetadataJson),
+        Of<AlertRow>(ConfigGroup.Alerts, e => e.State, e => e.Active, e => e.MetadataJson, e => e.Message),
         Of<AlertSuppressionRow>(ConfigGroup.Alerts, e => e.Mode, e => e.UntilUtc),
         Of<PluginInstance>(ConfigGroup.Alerts),
 
@@ -124,6 +127,11 @@ internal sealed partial class ConfigTables
         Of<SharedDashboard>(ConfigGroup.References, e => e.Name, e => e.DefinitionJson),
         Of<Automation>(ConfigGroup.References, e => e.Name, e => e.DisabledReason),
         Of<DeviceModelFinding>(ConfigGroup.References, e => e.ClearedAtUtc, e => e.Severity),
+
+        Of<BabyMonitorProfile>(ConfigGroup.BabyMonitor, e => e.Version, e => e.CameraDeviceId),
+        Of<BabyMonitorProfileMember>(ConfigGroup.BabyMonitor),
+        Of<LogicalDevice>(ConfigGroup.BabyMonitor, e => e.RetiredAtUtc),
+        Of<User>(ConfigGroup.BabyMonitor, e => e.Status, e => e.DisplayName),
     ];
 
     private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);

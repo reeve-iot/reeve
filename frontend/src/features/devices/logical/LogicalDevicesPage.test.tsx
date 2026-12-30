@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within, cleanup } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within, cleanup } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
@@ -15,6 +15,7 @@ import { logicalDevicesFixture, testIds, typedDevicesFixture } from '../../../te
 import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { flushPending } from '../../../test/settle'
+import { BASIC_AVAILABILITY_REFETCH_MS } from '../typedDevicesQuery'
 import { resetViewModeStore } from '../../viewMode/viewModeStore'
 
 const CARD = '[data-testid="logical-device-card"]'
@@ -495,5 +496,36 @@ describe('LogicalDevicesPage', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /favourites: Hall Sensor$/ })).toBeEnabled()
     })
+  })
+})
+
+describe('Logical devices page left open', () => {
+  const leak = (silent: boolean) => (typed: TypedDeviceSummary): TypedDeviceSummary =>
+    typed.id !== testIds.logicalHallSensor
+      ? typed
+      : {
+          ...typed,
+          availability: 'Online',
+          silent,
+          availabilityDescriptor: {
+            deviceType: 'Sensor',
+            capabilities: [{ key: 'sensor.leakDetected', kind: CapabilityKind.Toggle, controllable: false, label: 'Leak', isCritical: false }],
+          },
+          canonicalState: { 'sensor.leakDetected': { kind: CapabilityKind.Toggle, toggle: false } },
+        }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('stops calling a leak sensor dry once the list says it went silent', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true })
+    serveTypedDevicesOnLogicalIds(leak(false))
+    await renderApp({ path: '/app/logical-devices' })
+    expect(await screen.findByText('Dry')).toBeInTheDocument()
+
+    serveTypedDevicesOnLogicalIds(leak(true))
+    await act(() => vi.advanceTimersByTimeAsync(BASIC_AVAILABILITY_REFETCH_MS + 1_000))
+
+    expect(await screen.findByText('Unknown')).toBeInTheDocument()
+    expect(screen.queryByText('Dry')).not.toBeInTheDocument()
   })
 })

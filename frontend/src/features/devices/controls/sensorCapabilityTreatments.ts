@@ -41,9 +41,10 @@ import { CapabilityKind } from '../../../contracts/capabilityAvailability'
 import { numberValue, toggleValue, formatCanonicalNumber } from './capabilityRendering'
 import type { CapabilityModelEntry } from './capabilityRendering'
 import { isDiagnosticCapability } from '../capabilityRole'
+import { UNKNOWN_DETECTION_LABEL, detectionOf } from '../detection'
 import { formatRemainingTime } from './applianceState'
 
-export type TonePalette = 'success.main' | 'warning.main' | 'error.main' | 'text.primary' | 'text.disabled'
+export type TonePalette = 'success.main' | 'warning.main' | 'error.main' | 'text.primary' | 'text.secondary' | 'text.disabled'
 export type ToneBg = 'success.50' | 'warning.50' | 'error.50' | 'surface.inset' | 'info.50' | 'primary.50'
 export type ToneBorder = 'success.200' | 'warning.200' | 'error.200' | 'divider' | 'info.200' | 'primary.200'
 
@@ -70,6 +71,7 @@ const BAD: TileColors = { fg: 'error.main', bg: 'error.50', border: 'error.200' 
 const NEUTRAL: TileColors = { fg: 'text.primary', bg: 'surface.inset', border: 'divider' }
 const SATURATED: TileColors = { fg: 'text.primary', bg: 'info.50', border: 'info.200' }
 const DISABLED: TileColors = { fg: 'text.disabled', bg: 'surface.inset', border: 'divider' }
+const UNKNOWN: TileColors = { fg: 'text.secondary', bg: 'surface.inset', border: 'divider' }
 
 function co2Tone(entry: CapabilityModelEntry): TileColors {
   const v = numberValue(entry)
@@ -612,4 +614,26 @@ export function getTreatment(entry: CapabilityModelEntry): SensorTreatment {
     },
     tone: () => NEUTRAL,
   }
+}
+
+function isDetection(entry: CapabilityModelEntry): boolean {
+  return SENSOR_TREATMENTS[entry.key]?.group === 'security'
+}
+
+export function withoutUntrustedClears(
+  model: ReadonlyMap<string, CapabilityModelEntry>,
+  unavailable: boolean,
+): Map<string, CapabilityModelEntry> {
+  return new Map(
+    [...model].map(([key, entry]) => [
+      key,
+      isDetection(entry) && detectionOf([toggleValue(entry)], unavailable) === 'unknown' ? { ...entry, value: null } : entry,
+    ]),
+  )
+}
+
+export function getSensorCardTreatment(entry: CapabilityModelEntry): SensorTreatment {
+  const treatment = getTreatment(entry)
+  if (!isDetection(entry) || toggleValue(entry) !== null) return treatment
+  return { ...treatment, format: () => UNKNOWN_DETECTION_LABEL, tone: () => UNKNOWN }
 }

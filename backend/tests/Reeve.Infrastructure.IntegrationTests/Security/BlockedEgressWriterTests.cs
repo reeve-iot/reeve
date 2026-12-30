@@ -1,3 +1,4 @@
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,7 +16,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Security;
 public sealed class BlockedEgressWriterTests
 {
     private static (BlockedEgressWriter Writer, BlockedEgressRecorder Recorder) Build(
-        ReeveDbContext dbContext, EgressLogOptions options)
+        ReeveDbContext dbContext, EgressLogOptions options, TestClock? clock = null)
     {
         var recorder = new BlockedEgressRecorder(Options.Create(options));
 
@@ -26,7 +27,7 @@ public sealed class BlockedEgressWriterTests
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         var writer = new BlockedEgressWriter(
-            recorder, scopeFactory, Options.Create(options), new TestClock(DateTimeOffset.UtcNow),
+            recorder, scopeFactory, Options.Create(options), clock ?? new TestClock(DateTimeOffset.UtcNow),
             NullLogger<BlockedEgressWriter>.Instance, new OpenEgressAlerts());
 
         return (writer, recorder);
@@ -53,6 +54,106 @@ public sealed class BlockedEgressWriterTests
         rows[0].OccurrenceCount.Should().Be(n);
         rows[0].Host.Should().Be("evil.example");
         rows[0].FirstSeenUtc.Should().BeOnOrBefore(rows[0].LastSeenUtc);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(100)]
+    public async Task A_target_refused_over_and_over_fills_one_row_an_hour(int windows)
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var hour = new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero);
+        var clock = new TestClock(hour);
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 }, clock);
+
+        for (var window = 0; window < windows; window++)
+        {
+            clock.UtcNow = hour.AddSeconds(2 * window);
+            recorder.Record(Signal());
+            recorder.Record(Signal());
+            await writer.FlushOnceAsync(CancellationToken.None);
+        }
+
+        clock.UtcNow = hour.AddHours(1);
+        recorder.Record(Signal());
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        var rows = await db.BlockedEgressEvents.AsNoTracking().OrderBy(row => row.FirstSeenUtc).ToListAsync();
+        rows.Select(row => (row.FirstSeenUtc, row.LastSeenUtc, row.OccurrenceCount)).Should().Equal(
+            (hour, hour.AddSeconds(2 * (windows - 1)), 2 * windows),
+            (hour.AddHours(1), hour.AddHours(1), 1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Refusals_of_two_workflow_runs_keep_a_row_each(bool inOneWindow)
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        Guid[] runs = [Guid.NewGuid(), Guid.NewGuid()];
+
+        foreach (var run in runs)
+        {
+            recorder.Record(Signal() with { WorkflowExecutionId = run });
+            if (!inOneWindow)
+            {
+                await writer.FlushOnceAsync(CancellationToken.None);
+            }
+        }
+
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        (await db.BlockedEgressEvents.AsNoTracking().Select(row => row.WorkflowExecutionId!.Value).ToListAsync()).Should().BeEquivalentTo(runs);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(40)]
+    public async Task A_window_of_repeated_refusals_is_one_read_and_one_write_whatever_the_number_of_targets(int targets)
+    {
+        await using var source = await TestDbContextFactory.CreateAsync();
+        var commands = new CommandCounter();
+        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseNpgsql(source.Database.GetConnectionString())
+            .UseTimescaleDb()
+            .AddInterceptors(commands)
+            .Options);
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        await RefuseAllAsync();
+        var before = commands.Total;
+
+        await RefuseAllAsync();
+
+        (commands.Total - before).Should().Be(2);
+        (await db.BlockedEgressEvents.AsNoTracking().Select(row => row.OccurrenceCount).ToListAsync())
+            .Should().HaveCount(targets).And.OnlyContain(count => count == 2);
+
+        async Task RefuseAllAsync()
+        {
+            for (var target = 0; target < targets; target++)
+            {
+                recorder.Record(Signal(host: $"host-{target}.example"));
+            }
+
+            await writer.FlushOnceAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task A_row_that_is_gone_is_written_again()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        recorder.Record(Signal());
+        await writer.FlushOnceAsync(CancellationToken.None);
+        await db.BlockedEgressEvents.ExecuteDeleteAsync();
+        db.ChangeTracker.Clear();
+
+        recorder.Record(Signal());
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        (await db.BlockedEgressEvents.AsNoTracking().SingleAsync()).OccurrenceCount.Should().Be(1);
     }
 
     [Fact]

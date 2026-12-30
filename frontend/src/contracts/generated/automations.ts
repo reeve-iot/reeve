@@ -707,6 +707,7 @@ export const sceneSummaryResponseSchema = z.object({
   modelFindingCount: z.number().int().default(0),
   modelWarningCount: z.number().int().default(0),
   missingDeviceActionCount: z.number().int().default(0),
+  deviceIds: z.array(guidSchema).default([]),
 })
 export type SceneSummaryResponse = z.infer<typeof sceneSummaryResponseSchema>
 

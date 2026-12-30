@@ -181,7 +181,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
                 {
                     _storedHealth = call.ArgAt<ContractSourceHealth>(2);
                     _views.Invalidate([LogicalDeviceId]);
-                    return Task.CompletedTask;
+                    return Task.FromResult(false);
                 });
 
             var services = new ServiceCollection();

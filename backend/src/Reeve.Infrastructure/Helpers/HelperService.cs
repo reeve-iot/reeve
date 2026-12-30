@@ -603,6 +603,7 @@ public sealed partial class HelperService : IHelperService
             previousValue,
             newValue,
             clock.UtcNow,
+            lateReportAtUtc: null,
             cancellationToken);
 
     private static void ValidateName(string name)

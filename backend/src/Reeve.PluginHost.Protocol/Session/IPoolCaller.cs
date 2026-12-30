@@ -21,7 +21,7 @@ public abstract record PoolRoute
     public sealed record Replica(string ReplicaId) : PoolRoute;
 }
 
-public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, PoolCallClass Class = PoolCallClass.Normal, PoolRoute? Route = null, string? Work = null)
+public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, PoolCallClass Class = PoolCallClass.Normal, PoolRoute? Route = null, string? Work = null, bool DeadlineFromSend = false)
 {
     public Guid? Binding => Route is PoolRoute.Binding binding ? binding.BindingId : null;
 }

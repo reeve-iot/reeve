@@ -8,5 +8,4 @@ public sealed record MatterBridgeOptions(
     int ProductId = 0x8001,
     string? FabricLabel = null,
     bool ExposeCoordinators = false,
-    int CommandTimeoutMs = 3000,
     int MediaTicketLifetimeSeconds = 120);

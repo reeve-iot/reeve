@@ -12,6 +12,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -21,7 +22,7 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
     [Fact]
     public async Task RevokeAsync_publishes_the_pat_id_after_the_revocation_is_durable()
     {
-        var db = await CreateDbContextWithInterceptorAsync(new SelectCountInterceptor("unused"));
+        var db = await CreateDbContextWithInterceptorAsync(new RowCounter());
         await using (db)
         {
             var userId = Guid.NewGuid();
@@ -31,7 +32,7 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
             var notifier = Substitute.For<IHubCredentialRevocationNotifier>();
             var clock = Substitute.For<ISystemClock>();
             clock.UtcNow.Returns(DateTimeOffset.UtcNow);
-            var service = new PersonalAccessTokenService(db, clock, NullLogger<PersonalAccessTokenService>.Instance, notifier, DeploymentCapabilities.All);
+            var service = new PersonalAccessTokenService(db, clock, NullLogger<PersonalAccessTokenService>.Instance, notifier, DeploymentCapabilities.All, AccessViews.Over(db), new DatabaseUserGrantSource(db));
             var issued = await service.IssueAsync(userId, "revoke", null);
             notifier.ClearReceivedCalls();
             var connectionString = db.Database.GetConnectionString()!;
@@ -52,7 +53,7 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
     [Fact]
     public async Task RevokeAllForUserAsync_publishes_each_pat_id_after_the_revocations_are_durable()
     {
-        var db = await CreateDbContextWithInterceptorAsync(new SelectCountInterceptor("unused"));
+        var db = await CreateDbContextWithInterceptorAsync(new RowCounter());
         await using (db)
         {
             var userId = Guid.NewGuid();
@@ -62,7 +63,7 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
             var notifier = Substitute.For<IHubCredentialRevocationNotifier>();
             var clock = Substitute.For<ISystemClock>();
             clock.UtcNow.Returns(DateTimeOffset.UtcNow);
-            var service = new PersonalAccessTokenService(db, clock, NullLogger<PersonalAccessTokenService>.Instance, notifier, DeploymentCapabilities.All);
+            var service = new PersonalAccessTokenService(db, clock, NullLogger<PersonalAccessTokenService>.Instance, notifier, DeploymentCapabilities.All, AccessViews.Over(db), new DatabaseUserGrantSource(db));
             var first = await service.IssueAsync(userId, "first", null);
             var second = await service.IssueAsync(userId, "second", null);
             notifier.ClearReceivedCalls();
@@ -90,7 +91,7 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
     public async Task A_pat_commit_failure_publishes_no_revocation_hint(bool revokeAll)
     {
         var interceptor = new FailNextSaveInterceptor();
-        var db = await CreateDbContextWithInterceptorAsync(new SelectCountInterceptor("unused"), interceptor);
+        var db = await CreateDbContextWithInterceptorAsync(new RowCounter(), interceptor);
         await using (db)
         {
             var userId = Guid.NewGuid();
@@ -100,7 +101,7 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
             var notifier = Substitute.For<IHubCredentialRevocationNotifier>();
             var clock = Substitute.For<ISystemClock>();
             clock.UtcNow.Returns(DateTimeOffset.UtcNow);
-            var service = new PersonalAccessTokenService(db, clock, NullLogger<PersonalAccessTokenService>.Instance, notifier, DeploymentCapabilities.All);
+            var service = new PersonalAccessTokenService(db, clock, NullLogger<PersonalAccessTokenService>.Instance, notifier, DeploymentCapabilities.All, AccessViews.Over(db), new DatabaseUserGrantSource(db));
             var issued = await service.IssueAsync(userId, "failure", null);
             notifier.ClearReceivedCalls();
             interceptor.FailNext = true;
@@ -116,72 +117,53 @@ public sealed class PersonalAccessTokenServiceIntegrationTests
         }
     }
 
-    [Fact]
-    public async Task ResolveAsync_issues_a_single_SELECT_per_call()
+    [Theory]
+    [MemberData(nameof(OwnerRoles))]
+    public async Task Requests_with_a_token_read_the_row_of_the_token_only_whatever_its_owner_may_do(Guid roleId)
     {
-        var interceptor = new SelectCountInterceptor("personal_access_tokens");
-        await using var dbContext = await CreateDbContextWithInterceptorAsync(interceptor);
-
+        const int requests = 20;
+        var reads = new RowCounter();
+        await using var db = await CreateDbContextWithInterceptorAsync(reads);
         var userId = Guid.NewGuid();
-        dbContext.Users.Add(new User(userId, "queryuser", "Query User", "queryuser@example.com", UserStatus.Active, false));
-        dbContext.UserRoles.Add(new UserRole(userId, SeedIds.HouseholdMemberRoleId, DateTimeOffset.UtcNow));
-        await dbContext.SaveChangesAsync();
-
+        db.Users.Add(new User(userId, "owner", "Owner", null, UserStatus.Active, false));
+        db.UserRoles.Add(new UserRole(userId, roleId, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
-        var service = new PersonalAccessTokenService(dbContext, clock, NullLogger<PersonalAccessTokenService>.Instance, Substitute.For<IHubCredentialRevocationNotifier>(), DeploymentCapabilities.All);
-        var issued = await service.IssueAsync(userId, "ac-token", null);
+        var service = new PersonalAccessTokenService(db, clock, NullLogger<PersonalAccessTokenService>.Instance, Substitute.For<IHubCredentialRevocationNotifier>(), DeploymentCapabilities.All, AccessViews.Of(AccessViews.Read(db)), new DatabaseUserGrantSource(db));
+        var issued = await service.IssueAsync(userId, "script", null);
+        reads.Reset();
 
-        interceptor.Reset();
-        var result = await service.ResolveAsync(issued.RawToken, "Pat");
+        for (var request = 0; request < requests; request++)
+        {
+            (await service.ResolveAsync(issued.RawToken, "Pat")).Succeeded.Should().BeTrue();
+        }
 
-        result.Succeeded.Should().BeTrue();
-        interceptor.SelectsAgainstTrackedTable.Should().Be(
-            1,
-            "ResolveAsync must materialise the token + owner + roles + permissions graph in a single SELECT. Observed commands: " +
-            string.Join("\n---\n", interceptor.CapturedCommands));
+        (reads.Statements, reads.Rows).Should().Be((requests, requests));
     }
 
-    private sealed class SelectCountInterceptor(string trackedTable) : DbCommandInterceptor
+    public static TheoryData<Guid> OwnerRoles => [SeedIds.HouseholdMemberRoleId, SeedIds.AdministratorRoleId];
+
+    private sealed class RowCounter : DbCommandInterceptor
     {
-        private readonly string trackedTable = trackedTable;
-        private int count;
-        private readonly List<string> captured = new();
+        public int Statements { get; private set; }
 
-        public int SelectsAgainstTrackedTable => count;
+        public int Rows { get; private set; }
 
-        public IReadOnlyList<string> CapturedCommands => captured;
+        public void Reset() => (Statements, Rows) = (0, 0);
 
-        public void Reset()
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
-            count = 0;
-            captured.Clear();
+            Statements++;
+            return base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
         }
 
-        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        public override InterceptionResult DataReaderDisposing(DbCommand command, DataReaderDisposingEventData eventData, InterceptionResult result)
         {
-            CountIfRelevant(command);
-            return base.ReaderExecuting(command, eventData, result);
-        }
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            CountIfRelevant(command);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        private void CountIfRelevant(DbCommand command)
-        {
-            var text = command.CommandText ?? string.Empty;
-            if (text.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
-                && text.Contains(trackedTable, StringComparison.OrdinalIgnoreCase))
-            {
-                Interlocked.Increment(ref count);
-                lock (captured)
-                {
-                    captured.Add(text);
-                }
-            }
+            const int readPastTheLastRow = 1;
+            Rows += eventData.ReadCount - readPastTheLastRow;
+            return base.DataReaderDisposing(command, eventData, result);
         }
     }
 
