@@ -90,6 +90,8 @@ Fixed:
 - **Deleted users and merged devices leave nothing behind.** Deleting a user now deletes their personal dashboards, and
   merging two devices removes the merge suggestions of the device that is merged away. The upgrade removes such
   leftovers that already exist.
+- **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
+  could refuse the new pool, and the instance then started 30 seconds or more later.
 
 Upgrading from 1.7.4:
 
