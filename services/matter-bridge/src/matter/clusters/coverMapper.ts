@@ -59,7 +59,7 @@ function coverTilt(descriptor: CapabilityAvailabilityDescriptor): CoverTilt | un
   return {
     key: KEY_TILT_ANGLE,
     toOpenPercent: (value) => ((value - min) / (max - min)) * 100,
-    fromOpenPercent: (openPercent) => min + (openPercent / 100) * (max - min),
+    fromOpenPercent: (openPercent) => Math.round(min + (openPercent / 100) * (max - min)),
   };
 }
 

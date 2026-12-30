@@ -422,11 +422,13 @@ as `busy` in a burst.
 ### A call that waits for a workload's answer holds no place that reading the answer needs
 
 A workload session is read one frame at a time, and the answer to a command arrives behind the frames the workload sent
-before it. A call that waits for that answer therefore never holds a place that delivering those frames needs, in either
+before it. A call that itself waits for that answer therefore never holds a place that delivering those frames needs, in either
 direction, however many instances are busy. From the backend to a pool, the adapter frame calls have the class
 `WorkloadFrame` with a lane of its own, apart from the places of commands, blocks and flows. From a pool to the backend,
 an awaited workload command runs under the work `workload-answers`, apart from the places of the instance's other host
-calls, among them its device reports. A new call that waits for a workload's answer keeps this rule.
+calls, among them its device reports. A new call that waits for a workload's answer keeps this rule. A call that waits for
+it indirectly, such as a peer call or a command a plugin sends to another plugin's device, holds an ordinary place; the
+limit of 16 for one owner and the call's deadline bound what such calls can hold up.
 
 ### A host endpoint serves an instance on any replica and a binding on its own
 

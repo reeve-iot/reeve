@@ -17,7 +17,7 @@ import { ReeveRawServer, reeveRawDefaults } from "./reeveRaw.js";
 import { singleRef, type MemberRef } from "../identifiers.js";
 import { batteryPercentToHalfPercent } from "../valueKinds.js";
 import { CanonicalStateFrame, hasCapability, readNumber, readText, readToggle, StateBuilder } from "./mapperShared.js";
-import { alarmStateToExpressed, detectToAlarmState } from "./smokeCoMapper.js";
+import { conditionToExpressed, detectToAlarmState, isRaised } from "./smokeCoMapper.js";
 
 export class GasMapper implements DeviceMapper {
   readonly deviceType = "GasDetector" as const;
@@ -118,7 +118,19 @@ function projectAlarmAndConcentration(
   gasActive: boolean,
 ): void {
   if (hasCapability(descriptor, "gasdetector.alarmState") && alarmState !== undefined) {
-    b.cluster("smokeCoAlarm", "expressedState", alarmStateToExpressed(alarmState, false, gasActive, false));
+    b.cluster(
+      "smokeCoAlarm",
+      "expressedState",
+      conditionToExpressed({
+        alarmState,
+        smokeActive: false,
+        coActive: gasActive,
+        hasSmokeChannel: false,
+        reportsDetection: hasCapability(descriptor, "gasdetector.gasDetected"),
+        faultDetected: isRaised(canonicalState, descriptor, "gasdetector.faultDetected"),
+        endOfLife: isRaised(canonicalState, descriptor, "gasdetector.endOfLife"),
+      }),
+    );
   }
 
   if (hasCapability(descriptor, "gasdetector.gasConcentration")) {

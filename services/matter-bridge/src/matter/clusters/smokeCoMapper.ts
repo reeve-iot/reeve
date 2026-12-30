@@ -25,19 +25,40 @@ export function detectToAlarmState(detected: boolean, alarmState: string | undef
   return alarmState === "warning" ? SmokeCoAlarm.AlarmState.Warning : SmokeCoAlarm.AlarmState.Critical;
 }
 
-export function alarmStateToExpressed(
-  alarmState: string | undefined,
-  smokeActive: boolean,
-  coActive: boolean,
-  hasSmokeChannel: boolean,
-): SmokeCoAlarm.ExpressedState {
-  if (alarmState === "normal" || alarmState === undefined) {
+export interface DetectorCondition {
+  readonly alarmState: string;
+  readonly smokeActive: boolean;
+  readonly coActive: boolean;
+  readonly hasSmokeChannel: boolean;
+  readonly reportsDetection: boolean;
+  readonly faultDetected: boolean;
+  readonly endOfLife: boolean;
+}
+
+export function conditionToExpressed(condition: DetectorCondition): SmokeCoAlarm.ExpressedState {
+  const { alarmState, smokeActive, coActive, hasSmokeChannel, reportsDetection } = condition;
+  const detected = smokeActive || coActive || (!reportsDetection && alarmState === "critical");
+  if (!detected && condition.faultDetected) {
+    return SmokeCoAlarm.ExpressedState.HardwareFault;
+  }
+  if (!detected && condition.endOfLife) {
+    return SmokeCoAlarm.ExpressedState.EndOfService;
+  }
+  if (alarmState === "normal") {
     return SmokeCoAlarm.ExpressedState.Normal;
   }
   if (!hasSmokeChannel || (coActive && !smokeActive)) {
     return SmokeCoAlarm.ExpressedState.CoAlarm;
   }
   return SmokeCoAlarm.ExpressedState.SmokeAlarm;
+}
+
+export function isRaised(
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  key: string,
+): boolean {
+  return hasCapability(descriptor, key) && readToggle(canonicalState, key) === true;
 }
 
 export function sensitivityToMatter(token: string | undefined): SmokeCoAlarm.Sensitivity | undefined {
@@ -147,7 +168,17 @@ export class SmokeCoMapper implements DeviceMapper {
       b.cluster(
         "smokeCoAlarm",
         "expressedState",
-        alarmStateToExpressed(alarmState, smokeActive, coActive, hasSmokeAlarm(descriptor)),
+        conditionToExpressed({
+          alarmState,
+          smokeActive,
+          coActive,
+          hasSmokeChannel: hasSmokeAlarm(descriptor),
+          reportsDetection:
+            hasCapability(descriptor, "smokecodetector.smokeDetected") ||
+            hasCapability(descriptor, "smokecodetector.coDetected"),
+          faultDetected: isRaised(canonicalState, descriptor, "smokecodetector.faultDetected"),
+          endOfLife: isRaised(canonicalState, descriptor, "smokecodetector.endOfLife"),
+        }),
       );
     }
 

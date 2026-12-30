@@ -40,7 +40,7 @@ function cap(key: string, extra: Partial<CapabilityAvailability> = {}): Capabili
 
 const position = cap("cover.position");
 const tiltPercent = cap("cover.tiltPercent");
-const tiltAngle = cap("cover.tiltAngle", { min: -90, max: 90 });
+const tiltAngle = cap("cover.tiltAngle", { min: 30, max: 210 });
 const coverState = cap("cover.state", { kind: "Enum" });
 const deviceClass = cap("cover.deviceClass", { kind: "Enum", controllable: false });
 
@@ -159,7 +159,7 @@ describe("tilting covers on a live Matter node", () => {
 
   it.each([
     ["tiltPercent", tiltPercent, { "cover.tiltPercent": num(20) }, 8000],
-    ["ranged tiltAngle", tiltAngle, { "cover.tiltAngle": num(45) }, 2500],
+    ["ranged tiltAngle", tiltAngle, { "cover.tiltAngle": num(165) }, 2500],
   ])("shows both the reported lift and the reported %s", async (_name, tilt, tiltState, expected) => {
     const device = cover([position, tilt]);
     const endpoint = await bridge.expose(device);
@@ -245,8 +245,18 @@ describe("tilting covers on a live Matter node", () => {
     const sent = bridge.sink.awaited[0]!.request.values[0]!;
     await bridge.report(device, { "cover.tiltAngle": num(sent.numberValue!) });
 
-    expect(sent).toEqual({ key: "cover.tiltAngle", kind: "Number", numberValue: 45 });
+    expect(sent).toEqual({ key: "cover.tiltAngle", kind: "Number", numberValue: 165 });
     expect(covering(endpoint).currentPositionTiltPercent100ths).toBe(2500);
+  });
+
+  it("publishes a whole tilt angle", async () => {
+    const endpoint = await bridge.expose(cover([position, cap("cover.tiltAngle", { min: 0, max: 180 })]));
+
+    await command(endpoint, "goToTiltPercentage", { tiltPercent100thsValue: 3400 });
+
+    expect(bridge.sink.awaited.map((c) => c.request.values)).toEqual([
+      [{ key: "cover.tiltAngle", kind: "Number", numberValue: 119 }],
+    ]);
   });
 
   it("refuses a tilt command for a read-only tilt", async () => {

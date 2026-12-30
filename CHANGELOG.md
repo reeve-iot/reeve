@@ -127,9 +127,9 @@ Fixed:
   30 seconds after it was given. Workflow blocks of plugins wait in the same way: at most 16 blocks of one plugin and 32
   of all plugins of a pool run at once for a replica, and the wait counts toward the timeout of the node. The backend and
   the plugin pools have to run this release for a home with more than one replica to have the full effect.
-- **Many commands at once to a plugin with its own workload no longer time out.** With about 60 or more at the same
-  moment, for example to Z-Wave or Matter devices, some failed after 10 to 30 seconds although the devices carried them
-  out: the commands and the state reports of the plugin waited for each other. The backend and the plugin pools have to
+- **Many commands at once to a plugin with its own workload no longer block its state reports.** With about 60 or more at
+  the same moment, for example to Z-Wave or Matter devices, the commands and the reports waited for each other, and some
+  commands failed after 10 to 30 seconds although the devices carried them out. The backend and the plugin pools have to
   run this release.
 - **Blinds with tilt work in Matter apps.** A cover that can tilt always looked fully open. It now shows its position and
   its tilt, and the tilt can be set from the app. If an app keeps showing the old controls, [recreate the
