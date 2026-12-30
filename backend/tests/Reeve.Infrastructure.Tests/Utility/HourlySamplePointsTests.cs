@@ -66,6 +66,17 @@ public class HourlySamplePointsTests
             .Should().BeApproximately((HourlyPower[3] / 2 + HourlyPower[4]) / 1000.0, 1e-6);
     }
 
+    [Fact]
+    public void PowerHours_AcrossHoursWithoutARow_AreJoinedByALineAndMarkedAsAnEstimate()
+    {
+        var hourly = HourlySamplePoints.Of(MeasurementKind.InstantaneousPower, [PowerHour(0, 1000), PowerHour(4, 3000)]).ToList();
+
+        var result = ConsumptionCalculator.Calculate(hourly, MeasurementKind.InstantaneousPower, "W");
+
+        result.NormalizedValue.Should().BeApproximately(1 + 3 * 2 + 3, 1e-6);
+        result.Flags.Should().Equal(UsageQualityFlag.SparseSamples, UsageQualityFlag.PartialEstimate);
+    }
+
     [Theory]
     [InlineData(MeasurementKind.DeltaUsage)]
     [InlineData(MeasurementKind.CumulativeCounter)]
@@ -115,6 +126,8 @@ public class HourlySamplePointsTests
     {
         HourlySamplePoints.FirstHourAtOrAfter(DateTimeOffset.Parse(at)).Should().Be(DateTimeOffset.Parse(expected));
     }
+
+    private static DeviceTelemetryHourlyRow PowerHour(int hour, double average) => new() { Bucket = At(hour), Avg = average, Count = 1 };
 
     private static DateTimeOffset At(int hour) => Start.AddHours(hour);
 

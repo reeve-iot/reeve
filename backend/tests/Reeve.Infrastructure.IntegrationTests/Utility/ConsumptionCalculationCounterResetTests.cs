@@ -26,7 +26,7 @@ public sealed class ConsumptionCalculationCounterResetTests
 
         var meter = new UtilityMeter(Guid.NewGuid(), "Meter", UtilityType.Electricity, deviceId, "energy", "kWh",
             MeasurementKind.CumulativeCounter, null, null, true, null, Start);
-        var service = new ConsumptionCalculationService(db);
+        var service = new ConsumptionCalculationService(db, TimeProvider.System);
         return await service.CalculateAsync(meter, Start, Start.AddDays(1), CancellationToken.None);
     }
 

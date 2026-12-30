@@ -252,17 +252,17 @@ public sealed class CountedMeterSelectionTests
 
         public UtilityPreviewService Preview()
         {
-            var consumption = new ConsumptionCalculationService(db);
+            var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
             return new UtilityPreviewService(db, Evaluator(consumption), consumption, new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
         }
 
         public UtilityAggregationService Aggregation()
         {
-            var consumption = new ConsumptionCalculationService(db);
+            var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
             return new UtilityAggregationService(db, consumption, Evaluator(consumption), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
         }
 
         private static TariffEvaluationService Evaluator(ConsumptionCalculationService consumption) =>
-            new(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, NullLogger<TariffEvaluationService>.Instance);
+            new(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, NullLogger<TariffEvaluationService>.Instance);
     }
 }

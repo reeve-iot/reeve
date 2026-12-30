@@ -80,6 +80,16 @@ public class HourlyReadPlanTests
     }
 
     [Theory]
+    [InlineData("14:30", "13:00")]
+    [InlineData("14:50", "13:00")]
+    [InlineData("15:00", "14:00")]
+    public void Buckets_PowerWithARawReadingAfterTheRangeInItsLastHour_LeaveThatHourToTheRawReadings(string firstRaw, string last)
+    {
+        HourlyReadPlan.Buckets(Power, From, To, T(firstRaw), rawReadings: 0)
+            .Should().Be((T("10:00"), T(last)));
+    }
+
+    [Theory]
     [InlineData(null, "14:30")]
     [InlineData("15:00", "14:30")]
     [InlineData("14:30", "14:30")]

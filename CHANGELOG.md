@@ -68,6 +68,9 @@ Changed:
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.
+- **A connected Matter bridge no longer reads the database every 25 seconds.** The picture of the home it is sent comes
+  from memory. A device that is moved to another room, or a room that is renamed, reaches the ecosystem at once, and a
+  device that stops answering shows as unreachable within about 25 seconds.
 - **An idle home sends the database far fewer statements.** A home with two replicas and a plugin pool sent about
   900 a minute with nothing to do; a home with three now sends about 105, and almost all of them are how the replicas and
   pools notice each other.
@@ -86,11 +89,22 @@ Changed:
     hour instead of 6 minutes. Alerts past their retention are removed once an hour.
   - A replica that alone loses the database is taken out of the cluster after two to two and a half minutes instead of
     about 30 seconds. A pool with a single process that crashed and returns at a new address is back after about a minute.
+- **Discovered devices cost the database nothing while nothing changes.** Every scan read and wrote each unknown device in
+  the network, and a scan of 50 took 101 to 201 statements. The list is now held in memory and stored only when a device
+  appears, changes, is dismissed or is gone. The limit `Discovery:MaxCandidates` holds at once instead of once a day, a
+  device that is present keeps its place in a full list, and a dismissed device stays dismissed until it has been away
+  for a day.
 - **Old workload tokens are deleted.** Tokens that were revoked or expired more than 90 days ago are deleted once a day,
   and the API no longer lists them. The audit log still shows when a token was issued, rotated or revoked.
 
 Fixed:
 
+- **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
+  drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
+  too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
+  or until the last report of an offline device. **Totals, costs and budgets of the last 90 days change with the
+  upgrade**; older periods are still read from hourly averages. When a device fell silent and came back, its last value
+  is counted for the whole silence ([the meter rules](docs/reference/utility-resources.md#meters)).
 - **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be
   followed by another on the same connection, which the device had already closed.
 - **A workload with a volume group can write its new volume on Docker.** When the image already had a directory at the
@@ -109,8 +123,13 @@ Fixed:
   camera pictures and pairing messages waited up to 30 seconds for each such device. Every device now has a queue of its
   own, and a command the controller has already reported as failed no longer runs late. The bridge's "Command timeout"
   field, which had no effect, is gone.
+- **A cost with a time-of-day rate no longer warns about hours that are still to come.** When a rate changed later in the
+  day, the Utilities widget said that the sensor reported nothing, or reported infrequently, although the meter worked.
+  The costs are the same.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A changed camera password reaches the media plane after a restart of the backend.** The media plane kept the old
+  password and the camera had no picture until the media plane was restarted.
 - **A camera that stops in the middle of a picture no longer holds the request.** The time limit of a snapshot, a
   detection's still and its clip now covers the whole picture. Such a camera could also hold every other request of
   the Matter bridge for minutes.

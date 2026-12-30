@@ -17,7 +17,7 @@ public sealed class TariffEvaluationTests
 
     public TariffEvaluationTests()
     {
-        _service = new TariffEvaluationService(_consumptionService, _formulaEngine, _coefficientResolver, HomeConfigs.Default, _logger);
+        _service = new TariffEvaluationService(_consumptionService, _formulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
     }
 
     [Fact]

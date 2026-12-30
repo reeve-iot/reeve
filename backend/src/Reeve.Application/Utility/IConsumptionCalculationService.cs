@@ -37,7 +37,7 @@ public static class UsageQualityFlagDescriptions
              .Distinct();
 }
 
-public sealed record SamplePoint(DateTimeOffset RecordedAtUtc, double NumericValue);
+public sealed record SamplePoint(DateTimeOffset RecordedAtUtc, double NumericValue, bool LineToNext = false);
 
 public sealed record UsageResult(
     double RawValue,

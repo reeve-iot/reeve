@@ -2,7 +2,6 @@ using System.Security.Claims;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Orleans;
 using Reeve.Api.Controllers;
@@ -14,21 +13,16 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Maintenance;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.ObjectStorage;
 using Xunit;
 
 namespace Reeve.Api.Tests.Controllers;
 
-public sealed class DiscoveryControllerScanTests : IDisposable
+public sealed class DiscoveryControllerScanTests
 {
     private static readonly Guid UserId = Guid.Parse("a1a1a1a1-1111-4111-8111-111111111111");
     private static readonly DateTimeOffset Now = new(2026, 7, 14, 12, 0, 0, TimeSpan.Zero);
-
-    private readonly ReeveDbContext db = new(new DbContextOptionsBuilder<ReeveDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
 
     private readonly IBackendCluster cluster = Substitute.For<IBackendCluster>();
     private readonly IMaintenanceGrain maintenance = Substitute.For<IMaintenanceGrain>();
@@ -40,8 +34,6 @@ public sealed class DiscoveryControllerScanTests : IDisposable
         grains.GetGrain<IMaintenanceGrain>(0).Returns(maintenance);
         cluster.Grains.Returns(grains);
     }
-
-    public void Dispose() => db.Dispose();
 
     [Fact]
     public async Task A_finished_scan_answers_when_it_ended_and_how_many_devices_it_saw()
@@ -107,12 +99,10 @@ public sealed class DiscoveryControllerScanTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         return new DiscoveryController(
-            db,
             cluster,
             audit,
             clock,
-            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
-            Substitute.For<IObjectStorage>())
+            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])))
         {
             ControllerContext = new ControllerContext
             {
