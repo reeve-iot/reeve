@@ -48,6 +48,8 @@ Changed:
   database password and the signing key already were. The secret files of declared workload settings are still read again.
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
+- **A tap in the Android Device Controls panel no longer waits for the whole device list.** The app sends the command at
+  once and afterwards reads only the device it was sent to.
 - **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker. On the Manual provider,
   one with an adapter session has to be rendered and redeployed
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1171)).

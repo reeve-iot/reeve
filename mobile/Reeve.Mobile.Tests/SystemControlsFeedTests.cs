@@ -412,17 +412,17 @@ public sealed class SystemControlsFeedTests
     }
 
     [Fact]
-    public async Task A_command_re_reads_the_snapshot_so_the_panel_shows_the_outcome_without_a_push()
+    public async Task A_command_re_reads_its_device_so_the_panel_shows_the_outcome_without_a_push()
     {
         var served = Light(isOn: false, capturedAtUtc: Start);
         using var h = new Harness(served);
-        h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([served]);
+        h.Api.DeviceHandler = (_, _) => Task.FromResult(AsDetail(served));
         h.Feed.CommandSettleWait = () => new TaskCompletionSource().Task;
         using var subscription = h.Subscribe(LightId.ToString());
         await subscription.DrainAsync();
 
         served = Light(isOn: true, capturedAtUtc: Start.AddSeconds(1));
-        h.Feed.RereadAfterCommand();
+        h.Feed.RereadAfterCommand(LightId);
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Should().ContainSingle().Which.IsOn.Should().BeTrue();
@@ -433,19 +433,19 @@ public sealed class SystemControlsFeedTests
     {
         var served = Light(isOn: false, capturedAtUtc: Start);
         using var h = new Harness(served);
-        h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([served]);
+        h.Api.DeviceHandler = (_, _) => Task.FromResult(AsDetail(served));
         var settled = new TaskCompletionSource();
         h.Feed.CommandSettleWait = () => settled.Task;
         using var subscription = h.Subscribe(LightId.ToString());
         await subscription.DrainAsync();
 
-        h.Feed.RereadAfterCommand();
+        h.Feed.RereadAfterCommand(LightId);
         await subscription.DrainAsync();
         h.Sink.LastBatch.Single().IsOn.Should().BeFalse("the device has not reported the write yet");
 
         served = Light(isOn: true, capturedAtUtc: Start.AddSeconds(1));
         settled.SetResult();
-        await subscription.DrainAsync();
+        await h.Sink.DeliveredUntilAsync(() => h.Sink.LastBatch.Single().IsOn);
 
         h.Sink.LastBatch.Single().IsOn.Should().BeTrue();
     }
@@ -458,19 +458,19 @@ public sealed class SystemControlsFeedTests
         using var subscription = h.Subscribe(LightId.ToString());
         await subscription.DrainAsync();
 
-        var onTheWire = new TaskCompletionSource<IReadOnlyCollection<TypedDeviceSummaryResponse>>();
+        var onTheWire = new TaskCompletionSource<TypedDeviceDetailResponse>();
         var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        h.Api.DevicesHandler = _ =>
+        h.Api.DeviceHandler = (_, _) =>
         {
             readStarted.TrySetResult();
             return onTheWire.Task;
         };
-        h.Feed.RereadAfterCommand();
+        h.Feed.RereadAfterCommand(LightId);
         await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(), Light().AvailabilityDescriptor, State(("light.isOn", Toggle(false))), Start.AddSeconds(5)));
-        onTheWire.SetResult([Light(isOn: true, capturedAtUtc: Start.AddSeconds(1))]);
+        onTheWire.SetResult(AsDetail(Light(isOn: true, capturedAtUtc: Start.AddSeconds(1))));
         await subscription.DrainAsync();
 
         h.Feed.TryGetPublished(LightId.ToString(), out var published).Should().BeTrue();
@@ -532,9 +532,9 @@ public sealed class SystemControlsFeedTests
         h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), null, State(("light.isOn", Toggle(false))), Start.AddSeconds(5)));
         await subscription.DrainAsync();
 
-        h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
-            [Light(isOn: true, capturedAtUtc: Start.AddSeconds(1))]);
-        h.Feed.RereadAfterCommand();
+        h.Api.DeviceHandler = (_, _) => Task.FromResult(
+            AsDetail(Light(isOn: true, capturedAtUtc: Start.AddSeconds(1))));
+        h.Feed.RereadAfterCommand(LightId);
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Single().IsOn.Should().BeTrue("the read left after the push was applied");
@@ -559,8 +559,8 @@ public sealed class SystemControlsFeedTests
         await subscription.DrainAsync();
         var batches = h.Sink.BatchCount;
 
-        h.Api.DevicesHandler = _ => Task.FromException<IReadOnlyCollection<TypedDeviceSummaryResponse>>(failure);
-        h.Feed.RereadAfterCommand();
+        h.Api.DeviceHandler = (_, _) => Task.FromException<TypedDeviceDetailResponse>(failure);
+        h.Feed.RereadAfterCommand(LightId);
         await subscription.DrainAsync();
 
         h.Sink.BatchCount.Should().Be(batches, "the command succeeded; only the follow-up read failed");
@@ -597,7 +597,7 @@ public sealed class SystemControlsFeedTests
     }
 
     [Fact]
-    public async Task A_command_re_reads_the_household_once_however_many_subscriptions_are_live()
+    public async Task A_command_re_reads_its_device_once_however_many_subscriptions_are_live()
     {
         using var h = new Harness(Light(isOn: false), TwoGangOutlet());
         h.Feed.CommandSettleWait = () => new TaskCompletionSource().Task;
@@ -605,13 +605,13 @@ public sealed class SystemControlsFeedTests
         using var outlet = h.Subscribe(GangControlId(OutletId, 1));
         await light.DrainAsync();
         await outlet.DrainAsync();
-        var reads = h.DeviceListReads;
+        var reads = h.DeviceReads;
 
-        h.Feed.RereadAfterCommand();
+        h.Feed.RereadAfterCommand(LightId);
         await light.DrainAsync();
         await outlet.DrainAsync();
 
-        h.DeviceListReads.Should().Be(reads + 1);
+        h.DeviceReads.Should().Be(reads + 1);
     }
 
     [Fact]
@@ -627,19 +627,20 @@ public sealed class SystemControlsFeedTests
         };
         using var subscription = h.Subscribe(LightId.ToString());
         await subscription.DrainAsync();
-        h.Feed.RereadAfterCommand();
-        h.Feed.RereadAfterCommand();
-        h.Feed.RereadAfterCommand();
+        h.Feed.RereadAfterCommand(LightId);
+        h.Feed.RereadAfterCommand(LightId);
+        h.Feed.RereadAfterCommand(LightId);
         await subscription.DrainAsync();
-        var reads = h.DeviceListReads;
+        var reads = h.DeviceReads;
 
         foreach (var wait in waits)
         {
             wait.SetResult();
         }
 
+        await h.Sink.DeliveredUntilAsync(() => h.DeviceReads > reads);
         await subscription.DrainAsync();
-        h.DeviceListReads.Should().Be(reads + 1, "only the last command's settle read runs");
+        h.DeviceReads.Should().Be(reads + 1, "only the last command's settle read runs");
     }
 
     [Fact]
@@ -1262,9 +1263,9 @@ public sealed class SystemControlsFeedTests
         await second.DrainAsync();
         h.Sink.Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         secondSink.Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([OneGangOutlet(2)]);
+        h.Api.DeviceHandler = (_, _) => Task.FromResult(AsDetail(OneGangOutlet(2)));
 
-        h.Feed.RereadAfterCommand();
+        h.Feed.RereadAfterCommand(OutletId);
         await h.Sink.Entered.Task;
         await secondSink.Entered.Task;
         await first.DrainAsync();

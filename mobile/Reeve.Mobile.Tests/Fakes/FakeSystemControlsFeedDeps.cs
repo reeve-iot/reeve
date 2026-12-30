@@ -187,6 +187,7 @@ internal sealed class RecordingControlsSink
 {
     private readonly object gate = new();
     private int active;
+    private TaskCompletionSource delivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public List<IReadOnlyList<SystemControlDescriptor>> Batches { get; } = [];
 
@@ -222,6 +223,20 @@ internal sealed class RecordingControlsSink
         }
     }
 
+    public async Task DeliveredUntilAsync(Func<bool> condition)
+    {
+        while (true)
+        {
+            var next = Volatile.Read(ref delivered).Task;
+            if (condition())
+            {
+                return;
+            }
+
+            await next.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
     public void OnNext(IReadOnlyList<SystemControlDescriptor> descriptors)
     {
         if (Interlocked.Increment(ref active) > 1)
@@ -237,6 +252,9 @@ internal sealed class RecordingControlsSink
                 ThreadIds.Add(Environment.CurrentManagedThreadId);
             }
 
+            Interlocked
+                .Exchange(ref delivered, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+                .SetResult();
             Entered?.TrySetResult();
             Hold?.Wait();
         }
