@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.WebUtilities;
@@ -7,10 +8,12 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Auditing;
+using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using AppAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -21,7 +24,9 @@ public sealed class PersonalAccessTokenService(
     ISystemClock systemClock,
     ILogger<PersonalAccessTokenService> logger,
     IHubCredentialRevocationNotifier revocations,
-    IDeploymentCapabilities capabilities) : IPersonalAccessTokenService
+    IDeploymentCapabilities capabilities,
+    IConfigView<AccessState> access,
+    IUserGrantSource grantSource) : IPersonalAccessTokenService
 {
     private const int RawTokenByteLength = 32;
     private static readonly TimeSpan LastUsedDebounce = TimeSpan.FromMinutes(5);
@@ -102,45 +107,50 @@ public sealed class PersonalAccessTokenService(
         }
 
         var hash = ComputeHash(rawToken);
-        return Resolve(await WithOwnerPermissions().SingleOrDefaultAsync(t => t.TokenHash == hash, cancellationToken), schemeName);
+        return await ResolveAsync(token => token.TokenHash == hash, schemeName, cancellationToken);
     }
 
-    public async Task<PatResolveResult> ResolveByIdAsync(Guid tokenId, string schemeName, CancellationToken cancellationToken = default) =>
-        Resolve(await WithOwnerPermissions().SingleOrDefaultAsync(t => t.Id == tokenId, cancellationToken), schemeName);
+    public Task<PatResolveResult> ResolveByIdAsync(Guid tokenId, string schemeName, CancellationToken cancellationToken = default) =>
+        ResolveAsync(token => token.Id == tokenId, schemeName, cancellationToken);
 
-    private IQueryable<PersonalAccessToken> WithOwnerPermissions() => dbContext.PersonalAccessTokens
-        .AsNoTracking()
-        .Include(t => t.User.UserRoles)
-            .ThenInclude(ur => ur.Role.RolePermissions)
-                .ThenInclude(rp => rp.Permission)
-        .AsSingleQuery();
-
-    private PatResolveResult Resolve(PersonalAccessToken? token, string schemeName)
+    private async Task<PatResolveResult> ResolveAsync(
+        Expression<Func<PersonalAccessToken, bool>> isPresented, string schemeName, CancellationToken cancellationToken)
     {
+        var token = await dbContext.PersonalAccessTokens.AsNoTracking().SingleOrDefaultAsync(isPresented, cancellationToken);
         if (token is null)
         {
             return PatResolveResult.Failure(PatRejectionReason.NotFound);
         }
 
-        var now = systemClock.UtcNow;
         if (token.RevokedAtUtc is not null)
         {
             return PatResolveResult.Failure(PatRejectionReason.Revoked, token.Id);
         }
 
-        if (token.ExpiresAtUtc.HasValue && token.ExpiresAtUtc.Value <= now)
+        if (token.ExpiresAtUtc.HasValue && token.ExpiresAtUtc.Value <= systemClock.UtcNow)
         {
             return PatResolveResult.Failure(PatRejectionReason.Expired, token.Id);
         }
 
-        var user = token.User;
-        if (user is null || user.Status != UserStatus.Active)
+        return await PermissionsOfOwnerAsync(token.UserId, cancellationToken) is { } permissions
+            ? PatResolveResult.Success(token.Id, BuildPrincipal(token, permissions, schemeName))
+            : PatResolveResult.Failure(PatRejectionReason.Revoked, token.Id);
+    }
+
+    private async Task<IReadOnlyCollection<string>?> PermissionsOfOwnerAsync(Guid ownerId, CancellationToken cancellationToken)
+    {
+        var state = access.TryGet();
+        if (state?.StatusOf(ownerId) is { } status && status != UserStatus.Active)
         {
-            return PatResolveResult.Failure(PatRejectionReason.Revoked, token.Id);
+            return null;
         }
 
-        var principal = BuildPrincipal(user, schemeName, token);
-        return PatResolveResult.Success(token.Id, principal);
+        if (state?.RoleCodesOf(ownerId) is { Count: > 0 } codes)
+        {
+            return codes;
+        }
+
+        return (await grantSource.ReadAsync(ownerId, cancellationToken))?.Permissions;
     }
 
     public async Task<bool> RevokeAsync(Guid userId, Guid tokenId, PatAudit audit, CancellationToken cancellationToken = default)
@@ -335,67 +345,33 @@ public sealed class PersonalAccessTokenService(
         return PatAuthenticationDefaults.TokenPrefix + first;
     }
 
-    private static ClaimsPrincipal BuildPrincipal(User user, string schemeName, PersonalAccessToken? token = null)
+    private static ClaimsPrincipal BuildPrincipal(
+        PersonalAccessToken token, IReadOnlyCollection<string> ownerPermissions, string schemeName)
     {
-        var roles = user.UserRoles.Select(ur => ur.Role).ToArray();
-        var userPermissions = AuthorizationPolicyEvaluator.ResolvePermissions(roles);
-
-        IReadOnlyCollection<string> effectivePermissions = userPermissions;
-        PatScope? scope = null;
-        if (token is not null && !string.IsNullOrWhiteSpace(token.ScopesJson))
-        {
-            scope = PatScopeJson.TryParse(token.ScopesJson);
-            if (scope is not null)
-            {
-                effectivePermissions = scope.Permissions.Intersect(userPermissions);
-            }
-        }
-
-        if (token is not null)
-        {
-            effectivePermissions = PatCapabilityCeiling.Clamp(effectivePermissions);
-        }
-
-        var orderedRoles = roles
-            .Select(r => r.Name)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
+        var scope = string.IsNullOrWhiteSpace(token.ScopesJson) ? null : PatScopeJson.TryParse(token.ScopesJson);
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new(ClaimTypes.Name, user.UserName),
+            new(ClaimTypes.NameIdentifier, token.UserId.ToString()),
             new(AuthenticationConstants.TokenTypeClaim, AuthenticationConstants.AccessTokenType),
+            new(PatScopeClaims.TokenIdClaim, token.Id.ToString()),
         };
 
-        foreach (var role in orderedRoles)
-        {
-            claims.Add(new Claim(AuthenticationConstants.RolesClaim, role));
-        }
-
-        foreach (var permission in effectivePermissions)
+        foreach (var permission in PatCapabilityCeiling.Clamp(scope?.Permissions.Intersect(ownerPermissions) ?? ownerPermissions))
         {
             claims.Add(new Claim(AuthenticationConstants.PermissionsClaim, permission));
         }
 
-        if (token is not null)
+        if (scope is not null)
         {
-            claims.Add(new Claim(PatScopeClaims.TokenIdClaim, token.Id.ToString()));
-
-            if (scope is not null)
-            {
-                claims.Add(new Claim(PatScopeClaims.ScopeJsonClaim, PatScopeJson.Serialize(scope)));
-            }
-
-            if (!string.IsNullOrWhiteSpace(token.IpAllowlistJson))
-            {
-                claims.Add(new Claim(PatScopeClaims.IpAllowlistJsonClaim, token.IpAllowlistJson));
-            }
+            claims.Add(new Claim(PatScopeClaims.ScopeJsonClaim, PatScopeJson.Serialize(scope)));
         }
 
-        var identity = new ClaimsIdentity(claims, schemeName);
-        return new ClaimsPrincipal(identity);
+        if (!string.IsNullOrWhiteSpace(token.IpAllowlistJson))
+        {
+            claims.Add(new Claim(PatScopeClaims.IpAllowlistJsonClaim, token.IpAllowlistJson));
+        }
+
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, schemeName));
     }
 
     private static PersonalAccessTokenResponse ToResponse(PersonalAccessToken entity)

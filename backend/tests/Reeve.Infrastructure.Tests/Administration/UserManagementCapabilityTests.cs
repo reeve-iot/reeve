@@ -20,6 +20,7 @@ using Reeve.Infrastructure.RateLimiting;
 using Reeve.Tests.Shared.Fakes;
 using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Administration;
 
@@ -160,10 +161,10 @@ public sealed class UserManagementCapabilityTests : IAsyncDisposable
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
         var tokens = new PersonalAccessTokenService(
             _dbContext, clock, NullLogger<PersonalAccessTokenService>.Instance,
-            Substitute.For<IHubCredentialRevocationNotifier>(), Off);
+            Substitute.For<IHubCredentialRevocationNotifier>(), Off, AccessViews.Over(_dbContext), new DatabaseUserGrantSource(_dbContext));
         var issued = await new PersonalAccessTokenService(
             _dbContext, clock, NullLogger<PersonalAccessTokenService>.Instance,
-            Substitute.For<IHubCredentialRevocationNotifier>(), DeploymentCapabilities.All)
+            Substitute.For<IHubCredentialRevocationNotifier>(), DeploymentCapabilities.All, AccessViews.Over(_dbContext), new DatabaseUserGrantSource(_dbContext))
             .IssueAsync(new PatIssueRequest(_targetId, "ci", null));
 
         var act = () => tokens.RevokeAllForUserAsync(_targetId, AdminRevokeAll);
@@ -180,7 +181,7 @@ public sealed class UserManagementCapabilityTests : IAsyncDisposable
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
         PersonalAccessTokenService Tokens(IDeploymentCapabilities capabilities) => new(
             _dbContext, clock, NullLogger<PersonalAccessTokenService>.Instance,
-            Substitute.For<IHubCredentialRevocationNotifier>(), capabilities);
+            Substitute.For<IHubCredentialRevocationNotifier>(), capabilities, AccessViews.Over(_dbContext), new DatabaseUserGrantSource(_dbContext));
         await Tokens(DeploymentCapabilities.All).IssueAsync(new PatIssueRequest(_targetId, "one", null));
         await Tokens(DeploymentCapabilities.All).IssueAsync(new PatIssueRequest(_targetId, "two", null));
 

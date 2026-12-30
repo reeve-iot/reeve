@@ -54,7 +54,7 @@ public sealed class PatAuthenticationHandlerIpTests
         scopeFactory.CreateScope().Returns(scope);
 
         var handler = new PatAuthenticationHandler(
-            optionsMonitor, NullLoggerFactory.Instance, UrlEncoder.Default, tokenService, auditWriter, scopeFactory);
+            optionsMonitor, NullLoggerFactory.Instance, UrlEncoder.Default, tokenService, auditWriter, new PatRejectionWindow(TimeProvider.System), scopeFactory);
 
         var scheme = new AuthenticationScheme(PatAuthenticationDefaults.SchemeName, null, typeof(PatAuthenticationHandler));
         var httpContext = new DefaultHttpContext();
