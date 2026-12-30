@@ -254,8 +254,8 @@ lookup drops its fires with a warning.
 ### Schedules and missed occurrences
 
 One clock serves `Cron` and `Sun` triggers for the whole installation. It runs on one replica and moves to another when
-that replica stops. It reads the enabled schedules when it starts, when an automation changes and after a
-schedule was due.
+that replica stops. It reads the enabled schedules when it starts, when an automation changes and when a
+schedule is due.
 
 Each schedule has a stored mark: the time up to which its occurrences are handled. The clock moves the mark forward
 before it starts a run, and only the caller that moved it starts one. An occurrence therefore starts at most once, also

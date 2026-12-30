@@ -237,7 +237,7 @@ names, then "and N more". A workflow that calls a named one does not start eithe
 A Warning condition for each enabled automation with an enabled trigger that can never fire: its type does not exist, or
 its schedule or configuration is invalid.
 
-- The replica that runs the clock checks every enabled trigger when it starts, when an automation changes and at least every 60 seconds. It raises the alert at the first check that finds such a trigger.
+- The replica that runs the clock checks every enabled trigger when it starts, when an automation changes and when a schedule is due. It raises the alert at the first check that finds such a trigger.
 - The message and metadata hold the count of such triggers and the reasons, for example that a trigger type does not exist.
 - It clears once every trigger of the automation is valid, or the trigger or automation is removed or disabled.
 - A sun trigger that waits for the home location raises `home.location_missing` instead.

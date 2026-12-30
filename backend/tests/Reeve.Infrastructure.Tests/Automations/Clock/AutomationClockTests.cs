@@ -20,6 +20,7 @@ namespace Reeve.Infrastructure.Tests.Automations.Clock;
 public sealed class AutomationClockTests : IDisposable
 {
     private const string AtSeven = """{"cronExpression":"0 7 * * *"}""";
+    private const string AtEight = """{"cronExpression":"0 8 * * *"}""";
 
     private static readonly DateTimeOffset Seven = new(2026, 5, 4, 7, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset LongAgo = Seven.AddDays(-30);
@@ -274,27 +275,45 @@ public sealed class AutomationClockTests : IDisposable
     }
 
     [Fact]
-    public async Task A_schedule_that_ran_is_read_again_once()
+    public async Task A_schedule_is_read_before_and_after_its_run()
     {
         home.Install(UtcHome());
-        stored.Add("Cron", """{"cronExpression":"0 8 * * *"}""", mark: Seven);
+        stored.Add("Cron", AtEight, mark: Seven);
 
         await TickUntilAsync(Seven.AddHours(3));
 
         fires.Fired.Should().ContainSingle();
-        stored.Reads.Should().Be(2);
+        stored.Reads.Should().Be(3);
     }
 
     [Fact]
-    public async Task A_schedule_that_another_activation_has_handled_is_read_again()
+    public async Task A_schedule_that_another_activation_ran_meanwhile_is_not_reported_as_missed()
     {
         home.Install(UtcHome());
-        stored.Add("Cron", AtSeven, mark: Seven.AddDays(-1));
-        stored.RefuseMarks = true;
+        var trigger = stored.Add("Cron", AtEight, mark: Seven);
+        await TickAsync();
+        await stored.TryAdvanceAsync(trigger.Id, Seven.AddHours(1), CancellationToken.None);
+        time.Advance(TimeSpan.FromMinutes(75));
 
-        var refused = await TickAsync();
+        await TickAsync();
 
-        refused.IsCurrent.Should().BeFalse();
+        fires.Fired.Should().BeEmpty();
+        OpenAlerts(ClockAlerts.MissedKind).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_schedule_that_was_removed_before_the_clock_heard_of_it_does_not_run()
+    {
+        home.Install(UtcHome());
+        var trigger = stored.Add("Cron", AtEight, mark: Seven);
+        await TickAsync();
+        stored.Remove(trigger);
+        stored.TakeChange();
+        time.Advance(TimeSpan.FromHours(1));
+
+        await TickAsync();
+
+        fires.Fired.Should().BeEmpty();
     }
 
     [Fact]
