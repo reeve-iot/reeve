@@ -146,6 +146,55 @@ public sealed class CameraStreamResultTests
         context.HttpContext.Response.ContentType.Should().Contain("problem+json");
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, false)]
+    [InlineData(HttpStatusCode.OK, true)]
+    [InlineData(HttpStatusCode.NoContent, false)]
+    [InlineData(HttpStatusCode.ResetContent, true)]
+    [InlineData(HttpStatusCode.PartialContent, true)]
+    public async Task An_empty_picture_answers_that_the_camera_is_unavailable(HttpStatusCode upstream, bool video)
+    {
+        var (context, body) = Context();
+        var incomplete = 0;
+
+        await new CameraStreamResult(
+                Upstream(Jpeg([]), upstream),
+                video ? CameraMediaKind.Video : CameraMediaKind.Image,
+                onIncomplete: () => incomplete++)
+            .ExecuteResultAsync(context);
+
+        var response = context.HttpContext.Response;
+        response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        response.ContentType.Should().Be("application/problem+json");
+        response.Headers.ContentSecurityPolicy.Should().BeEmpty();
+        response.Headers.XContentTypeOptions.Should().BeEmpty();
+        response.Headers.CacheControl.ToString().Should().Contain("no-store");
+        JsonDocument.Parse(body.ToArray()).RootElement.GetProperty("detail").GetString()
+            .Should().Be("The camera is not available right now");
+        incomplete.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(300_000, 7)]
+    [InlineData(300_000, 300_000)]
+    public async Task A_picture_that_arrives_in_pieces_is_passed_on_byte_for_byte(int length, int piece)
+    {
+        var (context, body) = Context();
+        var picture = Enumerable.Range(0, length).Select(i => (byte)(i % 251)).ToArray();
+        var incomplete = 0;
+
+        await new CameraStreamResult(
+                Upstream(new StreamContent(new PiecewiseStream(picture, piece))),
+                CameraMediaKind.Image,
+                onIncomplete: () => incomplete++)
+            .ExecuteResultAsync(context);
+
+        context.HttpContext.Response.StatusCode.Should().Be(200);
+        body.ToArray().Should().Equal(picture);
+        incomplete.Should().Be(0);
+    }
+
     [Fact]
     public async Task A_viewer_who_disconnects_mid_stream_is_not_an_error()
     {
@@ -265,6 +314,12 @@ public sealed class CameraStreamResultTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+    }
+
+    private sealed class PiecewiseStream(byte[] content, int piece) : MemoryStream(content)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => base.ReadAsync(buffer[..Math.Min(piece, buffer.Length)], cancellationToken);
     }
 
     private sealed class CutAfterFirstChunkStream : Stream

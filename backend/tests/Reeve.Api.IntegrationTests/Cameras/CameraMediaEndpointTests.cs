@@ -172,6 +172,18 @@ public sealed class CameraMediaEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Returns_503_when_the_workload_answers_with_an_empty_picture()
+    {
+        var camera = await ArrangeCameraAsync(new CameraMediaOrigin(
+            workload.BaseUri, "/api/empty.jpeg", "/api/stream.mp4"));
+
+        var response = await client.GetAsync($"api/devices/{camera}/camera/snapshot");
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+    }
+
+    [Fact]
     public async Task Gives_up_on_a_workload_that_accepts_the_connection_and_then_says_nothing()
     {
         var camera = await ArrangeCameraAsync(new CameraMediaOrigin(
