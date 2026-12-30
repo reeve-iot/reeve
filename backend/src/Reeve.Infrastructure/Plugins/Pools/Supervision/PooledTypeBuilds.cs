@@ -49,7 +49,7 @@ internal sealed class RegistryPooledTypeBuilds(
     }
 
     public async Task<PluginBuildRef?> InstalledAsync(string pluginTypeId, PoolReplicaId asking, CancellationToken cancellationToken) =>
-        IsAssigned(pluginTypeId, asking) ? await installed.FindAsync(pluginTypeId, cancellationToken).ConfigureAwait(false) : null;
+        observers().PoolOf(asking) is { } poolId ? await installed.FindAsync(pluginTypeId, poolId, cancellationToken).ConfigureAwait(false) : null;
 
     private bool IsAssigned(string pluginTypeId, PoolReplicaId asking) =>
         observers().PoolOf(asking) is { } poolId && string.Equals(assignments.PoolOf(pluginTypeId), poolId, StringComparison.Ordinal);

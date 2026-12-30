@@ -40,6 +40,8 @@ internal sealed class ScriptedInstanceFacts : IPooledInstanceFacts
         Changed?.Invoke();
     }
 
+    public void Announce() => Changed?.Invoke();
+
     public InstanceReading Current(Guid instanceId) => new(Memory, null);
 
     public Task<InstanceReading> LoadAsync(Guid instanceId, CancellationToken cancellationToken)

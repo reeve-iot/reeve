@@ -203,7 +203,7 @@ public sealed class PooledInstanceHostsTests
     }
 
     [Fact]
-    public async Task A_refused_instance_is_read_from_the_database_at_most_once_in_five_seconds()
+    public async Task A_refused_instance_is_read_from_the_database_at_most_once_in_five_seconds_per_pool()
     {
         facts.Publish(Facts() with { IsEnabled = false });
         await RefusalOf("pool-a");
@@ -216,9 +216,9 @@ public sealed class PooledInstanceHostsTests
 
         var after = await RefusalOf("pool-a");
 
-        within.Should().Be(1);
+        within.Should().Be(2);
         after.Should().BeNull();
-        facts.Reads.Should().Be(2);
+        facts.Reads.Should().Be(3);
     }
 
     [Fact]
@@ -230,7 +230,64 @@ public sealed class PooledInstanceHostsTests
         facts.Publish(Facts() with { IsEnabled = false });
 
         (await RefusalOf("pool-a")).Should().Be(PluginCallCodes.InstanceUnknown);
-        facts.Reads.Should().Be(1);
+        facts.Reads.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_row_read_for_one_pool_does_not_refuse_the_pool_the_type_moved_to_while_memory_is_behind()
+    {
+        facts.Memory = null;
+        (await RefusalOf("pool-a")).Should().BeNull();
+        facts.Memory = Facts();
+        facts.Rows = Facts("pool-b");
+
+        (await RefusalOf("pool-b")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_pool_the_type_moved_to_is_admitted_from_the_rows_while_memory_still_has_no_row()
+    {
+        facts.Memory = null;
+        (await RefusalOf("pool-a")).Should().BeNull();
+        facts.Rows = Facts("pool-b");
+
+        (await RefusalOf("pool-b")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_instance_disabled_and_enabled_again_is_admitted_from_the_rows_while_memory_is_behind()
+    {
+        facts.Memory = null;
+        (await RefusalOf("pool-a")).Should().BeNull();
+        facts.Publish(Facts() with { IsEnabled = false });
+        facts.Rows = Facts();
+
+        (await RefusalOf("pool-a")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pool_that_lagging_memory_still_names_does_not_take_the_instance_back_from_the_pool_the_rows_name()
+    {
+        facts.Rows = Facts("pool-b");
+        var host = await hosts.GetAsync(instance, "pool-b", CancellationToken.None);
+
+        var refused = await RefusalOf("pool-a");
+        var after = await hosts.GetAsync(instance, "pool-b", CancellationToken.None);
+
+        refused.Should().Be(PluginCallCodes.InstanceUnknown);
+        after.Should().BeSameAs(host);
+        host.Binding.Ended.IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_host_the_backend_built_from_the_rows_survives_a_change_that_does_not_concern_it_while_memory_is_behind()
+    {
+        facts.Memory = null;
+        var host = await hosts.GetAsync(instance, null, CancellationToken.None);
+
+        facts.Announce();
+
+        host.Binding.Ended.IsCancellationRequested.Should().BeFalse();
     }
 
     [Fact]

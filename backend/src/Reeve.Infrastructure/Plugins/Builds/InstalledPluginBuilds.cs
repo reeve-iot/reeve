@@ -9,18 +9,19 @@ namespace Reeve.Infrastructure.Plugins.Builds;
 
 internal interface IInstalledPluginBuilds
 {
-    Task<PluginBuildRef.Artifact?> FindAsync(string pluginTypeId, CancellationToken cancellationToken);
+    Task<PluginBuildRef.Artifact?> FindAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken);
 }
 
 internal sealed class InstalledPluginBuilds(
     IServiceScopeFactory scopes, IHostRuntimeVersion host, IOptions<PluginsOptions> options) : IInstalledPluginBuilds
 {
-    public async Task<PluginBuildRef.Artifact?> FindAsync(string pluginTypeId, CancellationToken cancellationToken)
+    public async Task<PluginBuildRef.Artifact?> FindAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken)
     {
-        var canonical = pluginTypeId.Trim().ToLowerInvariant();
         await using var scope = scopes.CreateAsyncScope();
-        var installed = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginInstallations.AsNoTracking()
-            .Where(row => row.PluginTypeId == canonical)
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var installed = await db.PluginInstallations.AsNoTracking()
+            .Where(row => row.PluginTypeId == pluginTypeId
+                && db.PluginPoolAssignments.Any(assignment => assignment.PluginTypeId == pluginTypeId && assignment.PoolId == poolId))
             .OrderByDescending(row => row.UpdatedAtUtc)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         return installed is null || (options.Value.RequireSignature && installed.SignatureStatus != SignatureStatus.Verified)

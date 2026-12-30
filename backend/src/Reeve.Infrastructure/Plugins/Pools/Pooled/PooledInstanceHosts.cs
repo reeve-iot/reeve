@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Envelope;
@@ -21,12 +22,13 @@ internal sealed partial class PooledInstanceHosts : IPooledInstanceHosts
     private readonly TimeProvider clock;
     private readonly ILogger<PooledInstanceHosts> logger;
     private readonly Lock readGate = new();
+    private long readsStarted;
 
     [SingleNodeState("The host services and event sinks this process built for the plugin instances it was asked to serve. A peer replica builds its own from the same rows, and a restarted process builds them again on the first call.")]
     private readonly ConcurrentDictionary<Guid, Slot> slots = new();
 
     [SingleNodeState("The rows this process read in the last seconds before it refused a call, so that a caller that repeats a refused call does not repeat the read. A peer replica reads for the calls it refuses itself, and a restarted process reads again.")]
-    private readonly ConcurrentDictionary<Guid, RowRead> reads = new();
+    private readonly ConcurrentDictionary<Guid, ImmutableDictionary<Asker, RowRead>> reads = new();
 
     public PooledInstanceHosts(
         IPooledInstanceFacts facts,
@@ -67,20 +69,19 @@ internal sealed partial class PooledInstanceHosts : IPooledInstanceHosts
     internal async ValueTask<InstanceAdmission> AdmitAsync(Guid instanceId, string? askingPoolId, CancellationToken cancellationToken)
     {
         var current = facts.Current(instanceId);
-        var recent = RecentRead(instanceId);
-        var settled = Settled(recent, current);
-        var known = settled ?? current;
+        var asker = new Asker(askingPoolId);
+        var known = Deciding(instanceId, current);
         if (InstanceRefusals.Of(instanceId, known.Facts, askingPoolId) is not { } refusal)
         {
             return new InstanceAdmission(known, null, JustRead: false);
         }
 
-        if (settled is not null || (recent is not null && recent.Seen != current.Facts))
+        if (RecentRead(instanceId, asker, current.Facts) is { Rows.IsCompletedSuccessfully: true })
         {
             return Refused(instanceId, known, refusal, justRead: false);
         }
 
-        var read = StartRead(instanceId, current.Facts, out var started);
+        var read = StartRead(instanceId, asker, current.Facts, out var started);
         var stored = await read.Rows.WaitAsync(cancellationToken).ConfigureAwait(false);
         return InstanceRefusals.Of(instanceId, stored.Facts, askingPoolId) is { } confirmed
             ? Refused(instanceId, stored, confirmed, started)
@@ -185,8 +186,7 @@ internal sealed partial class PooledInstanceHosts : IPooledInstanceHosts
     {
         foreach (var instanceId in slots.Keys)
         {
-            var current = facts.Current(instanceId);
-            DropUnserved(instanceId, (Settled(RecentRead(instanceId), current) ?? current).Facts);
+            DropUnserved(instanceId, Deciding(instanceId, facts.Current(instanceId)).Facts);
         }
     }
 
@@ -209,31 +209,51 @@ internal sealed partial class PooledInstanceHosts : IPooledInstanceHosts
         }
     }
 
-    private RowRead? RecentRead(Guid instanceId) =>
-        reads.TryGetValue(instanceId, out var read) && IsRecent(read) ? read : null;
+    private InstanceReading Deciding(Guid instanceId, InstanceReading current)
+    {
+        RowRead? newest = null;
+        if (reads.TryGetValue(instanceId, out var ofInstance))
+        {
+            foreach (var (_, read) in ofInstance)
+            {
+                if (read.Rows.IsCompletedSuccessfully && IsCurrent(read, current.Facts) && (newest is null || read.Number > newest.Number))
+                {
+                    newest = read;
+                }
+            }
+        }
+
+        return newest is null ? current : newest.Rows.Result;
+    }
+
+    private RowRead? RecentRead(Guid instanceId, Asker asker, InstanceRowFacts? seen) =>
+        reads.TryGetValue(instanceId, out var ofInstance) && ofInstance.TryGetValue(asker, out var read) && IsCurrent(read, seen)
+            ? read
+            : null;
+
+    private bool IsCurrent(RowRead read, InstanceRowFacts? seen) => IsRecent(read) && read.Seen == seen;
 
     private bool IsRecent(RowRead read) => clock.GetElapsedTime(read.StartedAt) < RereadInterval;
 
-    private static InstanceReading? Settled(RowRead? recent, InstanceReading current) =>
-        recent is { Rows.IsCompletedSuccessfully: true } && recent.Seen == current.Facts ? recent.Rows.Result : null;
-
-    private RowRead StartRead(Guid instanceId, InstanceRowFacts? seen, out bool started)
+    private RowRead StartRead(Guid instanceId, Asker asker, InstanceRowFacts? seen, out bool started)
     {
         lock (readGate)
         {
             started = false;
-            if (RecentRead(instanceId) is { } recent)
+            if (RecentRead(instanceId, asker, seen) is { } recent)
             {
                 return recent;
             }
 
-            foreach (var expired in reads.Where(pair => !IsRecent(pair.Value)).ToList())
+            foreach (var expired in reads.Where(pair => !pair.Value.Values.Any(IsRecent)).ToList())
             {
                 reads.TryRemove(expired);
             }
 
             started = true;
-            return reads[instanceId] = new RowRead(clock.GetTimestamp(), seen, Task.Run(() => facts.LoadAsync(instanceId, CancellationToken.None)));
+            var read = new RowRead(++readsStarted, clock.GetTimestamp(), seen, Task.Run(() => facts.LoadAsync(instanceId, CancellationToken.None)));
+            reads[instanceId] = reads.GetValueOrDefault(instanceId, ImmutableDictionary<Asker, RowRead>.Empty).SetItem(asker, read);
+            return read;
         }
     }
 
@@ -275,5 +295,7 @@ internal sealed partial class PooledInstanceHosts : IPooledInstanceHosts
         public PooledInstanceHost Host { get; } = host;
     }
 
-    private sealed record RowRead(long StartedAt, InstanceRowFacts? Seen, Task<InstanceReading> Rows);
+    private readonly record struct Asker(string? PoolId);
+
+    private sealed record RowRead(long Number, long StartedAt, InstanceRowFacts? Seen, Task<InstanceReading> Rows);
 }

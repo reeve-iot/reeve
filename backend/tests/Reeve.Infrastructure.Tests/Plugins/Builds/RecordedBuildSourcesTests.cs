@@ -23,6 +23,7 @@ public sealed class RecordedBuildSourcesTests : IDisposable
 {
     private const string TypeId = "acme.recorded";
     private const string Version = "1.1.0";
+    private const string PoolId = "pool-a";
 
     private static readonly byte[] Content = "the released artifact"u8.ToArray();
     private static readonly string Digest = StoredBuild.Sha256(Content);
@@ -84,9 +85,10 @@ public sealed class RecordedBuildSourcesTests : IDisposable
     {
         await InstallAsync(SignatureStatus.Unsigned, Digest);
 
-        (await Installed().FindAsync(TypeId.ToUpperInvariant(), CancellationToken.None))
+        (await Installed().FindAsync(TypeId.ToUpperInvariant(), PoolId, CancellationToken.None)).Should().BeNull();
+        (await Installed().FindAsync(TypeId, PoolId, CancellationToken.None))
             .Should().Be(new PluginBuildRef.Artifact(TypeId, Digest, repositoryId, Version, "Acme.dll", EntryDigest));
-        (await Installed().FindAsync("acme.other", CancellationToken.None)).Should().BeNull();
+        (await Installed().FindAsync("acme.other", PoolId, CancellationToken.None)).Should().BeNull();
     }
 
     [Theory]
@@ -98,7 +100,7 @@ public sealed class RecordedBuildSourcesTests : IDisposable
         options.RequireSignature = true;
         await InstallAsync(status, Digest);
 
-        (await Installed().FindAsync(TypeId, CancellationToken.None) is not null).Should().Be(offered);
+        (await Installed().FindAsync(TypeId, PoolId, CancellationToken.None) is not null).Should().Be(offered);
     }
 
     [Fact]
@@ -106,7 +108,7 @@ public sealed class RecordedBuildSourcesTests : IDisposable
     {
         await InstallAsync(SignatureStatus.Unsigned, null);
 
-        (await Installed().FindAsync(TypeId, CancellationToken.None)).Should().BeNull();
+        (await Installed().FindAsync(TypeId, PoolId, CancellationToken.None)).Should().BeNull();
     }
 
     private InstalledPluginBuilds Installed() =>
@@ -148,6 +150,7 @@ public sealed class RecordedBuildSourcesTests : IDisposable
         installation.SetSignature(status, null);
         installation.SetArtifactSnapshot(artifactSha256, Manifest);
         db.PluginInstallations.Add(installation);
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, PoolId, DateTimeOffset.UnixEpoch));
         await db.SaveChangesAsync();
     }
 
