@@ -125,7 +125,9 @@ the type of an existing endpoint after an override change and shows the new type
   commit optimistically and are reconciled by the next state frame. An acknowledgement means the command was
   accepted, not that the device did it. A command waiting for acceptance times out after 3 seconds and surfaces as a
   Matter failure. It carries that time (`answerWithinMs`), and the backend refuses it with `TooLate` when it could not
-  start within it, so a lock does not open after the controller has reported a failure.
+  start within it, so a lock does not open after the controller has reported a failure. The one exception is a link that takes
+  longer than that to start: only the first command that waits for it is refused, because the time of those behind it
+  counts from the moment the link runs.
 - Scene activation is fire-and-forget: a momentary On that resets itself, with Off deliberately inert, because a scene
   cannot be un-run.
 - Button presses arrive on the device-event feed. Only an exposed, visible scene controller with a button index is
