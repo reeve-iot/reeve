@@ -3,8 +3,6 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import Chip from '@mui/material/Chip'
 import Button from '@mui/material/Button'
-import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import CloudIcon from '@mui/icons-material/Cloud'
 import { useMutation } from '@tanstack/react-query'
 import type { TypedSmokeCoDetectorDevice } from '../../../contracts/typedDeviceContracts'
@@ -22,6 +20,9 @@ import {
 } from './capabilityRendering'
 import { cssPercentLength, formatNumber } from '../../../lib/formatNumber'
 import { toneTint } from '../../ui/tone'
+import { isDeviceUnavailable } from '../basic/basicAvailability'
+import { detectionOf, type Detection } from '../detection'
+import { CompactDetectionVerdict, DetectionChip, DetectionVerdictPanel } from './DetectionVerdict'
 
 interface SmokeCoDetectorDisplayProps {
   device: TypedSmokeCoDetectorDevice
@@ -68,17 +69,19 @@ function readSmokeCoView(device: TypedSmokeCoDetectorDevice, canControl: boolean
   const hasSmoke = smokeEntry !== undefined
   const hasCo = coEntry !== undefined
 
-  const smokeDetected = toggleValue(smokeEntry) ?? false
-  const coDetected = toggleValue(coEntry) ?? false
+  const unavailable = isDeviceUnavailable(device)
+  const smoke = toggleValue(smokeEntry)
+  const co = toggleValue(coEntry)
+  const declaredReadings = [...(hasSmoke ? [smoke] : []), ...(hasCo ? [co] : [])]
 
   const showTestMode = testModeEntry !== undefined
 
   return {
     hasSmoke,
     hasCo,
-    smokeDetected,
-    coDetected,
-    anyAlarm: (hasSmoke && smokeDetected) || (hasCo && coDetected),
+    smokeDetection: detectionOf([smoke], unavailable),
+    coDetection: detectionOf([co], unavailable),
+    detection: detectionOf(declaredReadings, unavailable),
     showTestMode,
     testMode: toggleValue(testModeEntry),
     showPpm: ppmEntry !== undefined,
@@ -126,47 +129,20 @@ function alarmChipColor(alarmState: string): 'error' | 'warning' | 'default' {
 }
 
 function renderCompact(c: SmokeCoContext) {
-  const { anyAlarm, coDetected, coPpm, hasCo, hasSmoke, ppmUnit, showPpm, smokeDetected } = c
+  const { coDetection, coPpm, detection, ppmUnit, showPpm, smokeDetection } = c
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      {anyAlarm
-        ? <WarningAmberIcon fontSize="small" sx={{ color: 'error.main' }} />
-        : <CheckCircleIcon fontSize="small" sx={{ color: 'success.main' }} />
-      }
-      <Typography
-        variant="caption"
-        sx={{ fontWeight: 700 }}
-        color={anyAlarm ? 'errorText' : 'successText'}
-      >
-        {anyAlarm ? compactAlarmLabel(hasSmoke, smokeDetected, hasCo, coDetected) : 'Safe'}
-        {showPpm && coPpm != null && ` (${formatNumber(coPpm, ppmUnit)})`}
-      </Typography>
-    </Box>
+    <CompactDetectionVerdict detection={detection} alarmLabel={compactAlarmLabel(smokeDetection, coDetection)}>
+      {showPpm && coPpm != null && ` (${formatNumber(coPpm, ppmUnit)})`}
+    </CompactDetectionVerdict>
   )
 }
 
 function renderDetectionChips(c: SmokeCoContext) {
-  const { coDetected, hasCo, hasSmoke, smokeDetected } = c
+  const { coDetection, hasCo, hasSmoke, smokeDetection } = c
   return (
     <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap', justifyContent: 'center' }}>
-      {hasSmoke && (
-        <Chip
-          label={smokeDetected ? 'Smoke' : 'Smoke clear'}
-          size="small"
-          color={smokeDetected ? 'error' : 'success'}
-          variant={smokeDetected ? 'filled' : 'outlined'}
-          sx={{ fontWeight: 700 }}
-        />
-      )}
-      {hasCo && (
-        <Chip
-          label={coDetected ? 'CO' : 'CO clear'}
-          size="small"
-          color={coDetected ? 'error' : 'success'}
-          variant={coDetected ? 'filled' : 'outlined'}
-          sx={{ fontWeight: 700 }}
-        />
-      )}
+      {hasSmoke && <DetectionChip detection={smokeDetection} hazard="Smoke" detectedLabel="Smoke" />}
+      {hasCo && <DetectionChip detection={coDetection} hazard="CO" detectedLabel="CO" />}
     </Box>
   )
 }
@@ -303,37 +279,12 @@ function renderBattery(c: SmokeCoContext) {
 }
 
 function renderStatusCard(c: SmokeCoContext) {
-  const { anyAlarm } = c
   return (
-    <Box
-      sx={{
-        p: 3,
-        borderRadius: 2,
-        bgcolor: (theme) => toneTint(theme, anyAlarm ? 'error' : 'success', 'panel'),
-        border: '1px solid',
-        borderColor: (theme) => toneTint(theme, anyAlarm ? 'error' : 'success', 'panelBorder'),
-        textAlign: 'center',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 1,
-      }}
-    >
-      {anyAlarm
-        ? <WarningAmberIcon sx={{ fontSize: '3rem', color: 'error.main' }} />
-        : <CheckCircleIcon sx={{ fontSize: '3rem', color: 'success.main' }} />
-      }
-      <Typography
-        variant="h4"
-        sx={{ fontWeight: 900 }}
-        color={anyAlarm ? 'errorText' : 'successText'}
-      >
-        {anyAlarm ? 'ALARM' : 'Safe'}
-      </Typography>
+    <DetectionVerdictPanel detection={c.detection} alarmLabel="ALARM">
       {renderDetectionChips(c)}
       {renderTestMode(c)}
       {renderStatusChips(c)}
-    </Box>
+    </DetectionVerdictPanel>
   )
 }
 
@@ -353,9 +304,9 @@ export function SmokeCoDetectorDisplay({ device, canControl = false, compact = f
   )
 }
 
-function compactAlarmLabel(hasSmoke: boolean, smoke: boolean, hasCo: boolean, co: boolean): string {
+function compactAlarmLabel(smoke: Detection, co: Detection): string {
   const active: string[] = []
-  if (hasSmoke && smoke) active.push('Smoke')
-  if (hasCo && co) active.push('CO')
+  if (smoke === 'detected') active.push('Smoke')
+  if (co === 'detected') active.push('CO')
   return active.length > 0 ? `${active.join('+')} ALARM` : 'ALARM'
 }

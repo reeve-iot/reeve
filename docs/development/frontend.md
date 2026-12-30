@@ -70,6 +70,8 @@ This covers device pages, the Basic drawer and the dashboard chart widget.
 - `silent` is true only for a sensor or presence reporter whose last report is older than 24 h by default. A device that reports on change is healthy however quiet.
 - The client ages nothing and Basic never reads the freshness label. A state or descriptor push never sets `silent` to true.
 - A Basic surface that shows availability re-reads the device list every five minutes while mounted.
+- The room widget uses the same verdict for Climate, Presence, Safety and Health, and re-reads the list in the same rhythm.
+- A safety verdict (the room widget's Safety tile, the smoke and gas controls) has three states. A detected hazard wins, also from a sensor that has stopped answering. It is clear only when every safety sensor is available and has a value for each hazard it declares. Anything else is unavailable and never green.
 - The drawer's unavailability copy names no cause.
 - The Start heading greets by the household time zone, or the browser's while it is unread: morning from 05:00, afternoon from 12:00, evening from 18:00, night from 22:00. It re-reads the clock every minute.
 

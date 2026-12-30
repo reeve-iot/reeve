@@ -200,3 +200,28 @@ describe('GasDetectorDeviceControl', () => {
     expect(alarmContainer.textContent).not.toMatch(/🚨/)
   })
 })
+
+describe('GasDetectorDeviceControl without a trustworthy reading', () => {
+  const clear = { 'gasdetector.gasDetected': { kind: CapabilityKind.Toggle, toggle: false } }
+  const alarm = { 'gasdetector.gasDetected': { kind: CapabilityKind.Toggle, toggle: true } }
+
+  it.each([
+    { name: 'no value for gas', device: gasDetector([gasCap], {}) },
+    { name: 'no state at all', device: { ...gasDetector([gasCap], {}), canonicalState: null } },
+    { name: 'offline with an old clear value', device: { ...gasDetector([gasCap], clear), availability: 'Offline' } },
+    { name: 'silent with an old clear value', device: { ...gasDetector([gasCap], clear), silent: true } },
+  ])('never says it is safe: $name', ({ device }) => {
+    for (const compact of [false, true]) {
+      const { unmount } = render(<GasDetectorDeviceControl device={device} compact={compact} />)
+      expect(screen.getByText('Unavailable')).toBeInTheDocument()
+      expect(screen.queryByText('Safe')).not.toBeInTheDocument()
+      expect(screen.queryByText('Gas clear')).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('keeps the alarm of a detector that went offline during it', () => {
+    render(<GasDetectorDeviceControl device={{ ...gasDetector([gasCap], alarm), availability: 'Offline' }} />)
+    expect(screen.getByText('GAS ALARM')).toBeInTheDocument()
+  })
+})

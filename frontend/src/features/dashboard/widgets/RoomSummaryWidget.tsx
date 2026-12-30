@@ -14,7 +14,7 @@ import { queryKeys } from '../../../lib/queryKeys'
 import { apiClient } from '../../../lib/api'
 import type { SceneResponse } from '../../../contracts/generated/automations'
 import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
-import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
+import { basicTypedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
 import type { RoomSummaryWidget as RoomSummaryWidgetType } from '../types'
 import { computeRoomStatus } from './room/roomAggregates'
 import { groupRoomDevices } from './room/roomDeviceGrouping'
@@ -45,7 +45,7 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
     (all: TypedDeviceSummary[]) => all.filter((d) => d.roomId === widget.roomId),
     [widget.roomId],
   )
-  const { data: devices, isLoading, error } = useQuery({ ...typedDevicesQueryOptions, select: selectRoomDevices })
+  const { data: devices, isLoading, error } = useQuery({ ...basicTypedDevicesQueryOptions, select: selectRoomDevices })
 
   const { data: rooms } = useQuery({ queryKey: queryKeys.rooms, queryFn: ({ signal }) => apiClient.rooms.list(signal) })
   const roomBound = widget.roomId !== ''

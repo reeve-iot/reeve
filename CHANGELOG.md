@@ -96,6 +96,12 @@ Fixed:
   leftovers that already exist.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A safety sensor that stopped answering no longer reads as safe.** The Safety tile of the room summary said
+  `All clear` for a leak, smoke or gas sensor that was offline, silent or had never reported. It now says, for example,
+  `1 sensor unavailable`, so a dashboard that was green can stop being green
+  ([what the tile says](docs/guide/dashboards.md#what-the-room-summary-says-about-safety)). The cards of smoke and gas
+  detectors say `Unavailable` instead of `Safe`. The room's presence, temperature and humidity ignore sensors that do not
+  answer, and its Health tile no longer asks for attention because a healthy sensor has been quiet for half an hour.
 
 Upgrading from 1.7.4:
 
