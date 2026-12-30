@@ -552,7 +552,7 @@ function BlockedEgressTab({ canManage }: { canManage: boolean }) {
                           <Typography variant="body2">{entry.subsystem}</Typography>
                           {entry.workflowExecutionId ? (
                             <Typography variant="caption" color="textSecondary">
-                              execution {entry.workflowExecutionId}
+                              last execution {entry.workflowExecutionId}
                             </Typography>
                           ) : null}
                         </Stack>
