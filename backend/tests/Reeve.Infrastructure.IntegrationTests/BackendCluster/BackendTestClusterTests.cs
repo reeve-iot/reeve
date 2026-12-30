@@ -12,6 +12,7 @@ using Reeve.Infrastructure.BackendCluster;
 using Reeve.PluginHost.Cluster;
 using Reeve.PluginHost.Grains;
 using Reeve.Infrastructure.Tests.Plugins;
+using ReeveWorkflow.Core.Hosting;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.BackendCluster;
@@ -104,6 +105,16 @@ public sealed class BackendTestClusterTests : IAsyncLifetime
         var call = () => cluster.Silos[0].Grains.GetGrain<ILocalProbeGrain>("database").OpenUnreachableDatabaseAsync();
 
         await call.Should().ThrowAsync<NpgsqlException>().WithMessage("Failed to connect to 127.0.0.1:1");
+    }
+
+    [Fact]
+    public async Task A_refusal_of_the_run_store_in_a_grain_reaches_a_caller_on_another_silo_as_that_refusal()
+    {
+        await cluster.Silos[1].Grains.GetGrain<ILocalProbeGrain>("run-store").WhereAsync();
+
+        var call = () => cluster.Silos[0].Grains.GetGrain<ILocalProbeGrain>("run-store").LoseRunStoreAnswerAsync();
+
+        await call.Should().ThrowAsync<MachineRunStoreException>().WithMessage("The answer was lost.");
     }
 
     [Fact]
