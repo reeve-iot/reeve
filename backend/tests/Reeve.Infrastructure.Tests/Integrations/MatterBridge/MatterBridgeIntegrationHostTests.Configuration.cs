@@ -7,6 +7,7 @@ using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.MatterBridge.Protocol;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -26,9 +27,9 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
     private static MatterBridgeIntegrationHost.RunningLink LinkOver(
         IDeviceReadAccess read, MatterViews views, PluginGrantTypeState? grantState = null, TimeProvider? time = null,
-        IMatterBridgeSessionChannel? channel = null) =>
+        IMatterBridgeSessionChannel? channel = null, TimeSpan? exposureSpacing = null) =>
         BuildLink(read, Substitute.For<IDeviceControlAccess>(), Substitute.For<ISceneControlAccess>(), false,
-            views: views.OfLink, grantState: grantState, time: time, channel: channel);
+            views: views.OfLink, grantState: grantState, time: time, channel: channel, exposureSpacing: exposureSpacing);
 
     private sealed class GatedLightRead
     {
@@ -172,6 +173,33 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await WaitUntilAsync(() => recorder.Snapshots >= 2);
     }
 
+    public enum Dropped { ViewOfAnExposedDevice, ViewOfASource, EveryView, ViewOfAnotherDevice }
+
+    [Theory]
+    [InlineData(Dropped.ViewOfAnExposedDevice, true)]
+    [InlineData(Dropped.ViewOfASource, true)]
+    [InlineData(Dropped.EveryView, true)]
+    [InlineData(Dropped.ViewOfAnotherDevice, false)]
+    public async Task A_dropped_device_view_asks_for_a_new_picture_when_it_can_be_of_an_exposed_device(Dropped dropped, bool asks)
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var views = ExposedLight(light);
+        var reader = Substitute.For<IMatterBridgeDeviceReader>();
+        var link = LinkOver(new GatedLightRead(light).Access, views);
+        await using var host = BuildHostFor(link, views, reader: reader);
+        await BoundedAsync(host.StartAsync(CancellationToken.None));
+
+        reader.Outdated += Raise.Event<Action<DeviceIngestViewInvalidation>>(dropped switch
+        {
+            Dropped.ViewOfAnExposedDevice => new DeviceIngestViewInvalidation([light.Id], []),
+            Dropped.ViewOfASource => new DeviceIngestViewInvalidation([], [Guid.NewGuid()]),
+            Dropped.EveryView => new DeviceIngestViewInvalidation([], [], All: true),
+            _ => new DeviceIngestViewInvalidation([Guid.NewGuid()], []),
+        });
+
+        link.RebuildRequestedForTest.Should().Be(asks);
+    }
+
     public enum Input { Matter, Devices, Access, Grants }
 
     [Theory]
@@ -208,6 +236,24 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         rig.Read.Reads.Should().Be(3);
         rig.Link.ExposedVisibleDevicesForTest.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Changes_right_after_a_picture_are_sent_as_one_picture_once_the_spacing_has_passed()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var spacing = TimeSpan.FromSeconds(1);
+        await using var rig = await RunningLightAsync(light, exposureSpacing: spacing);
+
+        await rig.AfterABuildAsync(() => rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { FriendlyName = "Reading Lamp" })));
+        rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { FriendlyName = "Wall Lamp" }));
+        rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { FriendlyName = "Floor Lamp" }));
+        rig.Exposures.Should().ContainSingle();
+
+        await rig.AfterABuildAsync(() => rig.Time.Advance(spacing));
+
+        rig.Exposures.Should().HaveCount(2);
+        rig.Exposures[^1].Devices.Should().ContainSingle().Which.FriendlyName.Should().Be("Floor Lamp");
     }
 
     [Fact]
@@ -305,9 +351,10 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     private static async Task<RunningLight> RunningLightAsync(
-        TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal = null, IMatterBridgeSessionChannel? channel = null)
+        TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal = null, IMatterBridgeSessionChannel? channel = null,
+        TimeSpan? exposureSpacing = null)
     {
-        var rig = new RunningLight(light, signal, channel);
+        var rig = new RunningLight(light, signal, channel, exposureSpacing);
         await BoundedAsync(rig.Host.StartAsync(CancellationToken.None));
         await rig.AfterABuildAsync(() => rig.Link.StartAsync(CancellationToken.None));
         rig.Exposures.Should().ContainSingle();
@@ -316,11 +363,12 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
     private sealed class RunningLight : IAsyncDisposable
     {
-        public RunningLight(TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal, IMatterBridgeSessionChannel? channel)
+        public RunningLight(
+            TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal, IMatterBridgeSessionChannel? channel, TimeSpan? exposureSpacing)
         {
             Read = new GatedLightRead(light);
             Views = ExposedLight(light);
-            Link = LinkOver(Read.Access, Views, time: Time, channel: channel);
+            Link = LinkOver(Read.Access, Views, time: Time, channel: channel, exposureSpacing: exposureSpacing);
             Link.SetPublishObserverForTest((_, payload) =>
             {
                 if (payload is MatterBridgeExposeSnapshot exposure) Exposures.Add(exposure);

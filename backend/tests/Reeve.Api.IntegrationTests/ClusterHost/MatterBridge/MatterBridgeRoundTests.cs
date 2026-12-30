@@ -9,11 +9,13 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Requests;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.MatterBridge.Protocol;
 
 namespace Reeve.Api.IntegrationTests.ClusterHost.MatterBridge;
 
@@ -66,10 +68,10 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
         var room = await factory.CreateRoomAsync("Kitchen");
 
         await ChangeAsync(db => db.LogicalDevices.Single(entity => entity.Id == device).AssignRoom(room, DateTimeOffset.UtcNow));
-        await ShownInAsync(home.Bridge, device, "Kitchen");
+        await ShownInAsync(home, device, "Kitchen");
 
         await ChangeAsync(db => db.Entry(db.Rooms.Single(entity => entity.Id == room)).Property(entity => entity.Name).CurrentValue = "Dining room");
-        await ShownInAsync(home.Bridge, device, "Dining room");
+        await ShownInAsync(home, device, "Dining room");
     }
 
     [Fact]
@@ -98,15 +100,51 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
 
         var seen = await await atTheWake.Task.WaitAsync(ReplicaHost.Wait);
         seen!.ActiveDescriptor!.Capabilities.Select(capability => capability.Key).Should().Equal("light.isOn");
-        await ClusterAcceptance.Waits.UntilAsync(
-            () => home.Bridge.Snapshots.Last().Devices.Single(sent => sent.LogicalDeviceId == device.ToString())
-                .AvailabilityDescriptor.Capabilities.Count == 1,
+        await HoldsBeforeThePeriodicSendAsync(
+            home, devices => devices.Single(sent => sent.LogicalDeviceId == device.ToString()).AvailabilityDescriptor.Capabilities.Count == 1,
             "the bridge holds the changed descriptor");
     }
 
-    private static Task ShownInAsync(ConnectedBridge bridge, Guid device, string room) => ClusterAcceptance.Waits.UntilAsync(
-        () => bridge.Snapshots.Last().Devices.Any(sent => sent.LogicalDeviceId == device.ToString() && sent.RoomName == room),
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_device_that_stops_answering_and_returns_reaches_the_bridge_without_the_periodic_send(bool storedByTheReplicaOfTheBridge)
+    {
+        await using var home = await StartAsync(3);
+        var writer = storedByTheReplicaOfTheBridge ? home.Replica.Services : factory.Services;
+
+        await OutageAsync(writer, outage => outage.RecordAsync(SeedIds.SystemPluginInstanceId, CancellationToken.None));
+        await EveryDeviceIsAsync(home, "Offline");
+
+        await OutageAsync(writer, outage => outage.LiftAsync(SeedIds.SystemPluginInstanceId, CancellationToken.None));
+        await EveryDeviceIsAsync(home, "Online");
+    }
+
+    private static async Task OutageAsync(IServiceProvider services, Func<IPluginInstanceOutage, Task> change)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await change(scope.ServiceProvider.GetRequiredService<IPluginInstanceOutage>());
+    }
+
+    private static Task EveryDeviceIsAsync(Home home, string availability) => HoldsBeforeThePeriodicSendAsync(
+        home, devices => devices.All(sent => sent.Availability == availability), $"the bridge shows every device as {availability}");
+
+    private static Task ShownInAsync(Home home, Guid device, string room) => HoldsBeforeThePeriodicSendAsync(
+        home, devices => devices.Any(sent => sent.LogicalDeviceId == device.ToString() && sent.RoomName == room),
         $"the bridge shows the device in {room}");
+
+    private static Task HoldsBeforeThePeriodicSendAsync(Home home, Func<IReadOnlyList<MatterBridgeExposeDevice>, bool> shown, string because)
+    {
+        var looks = 0;
+        return ClusterAcceptance.Waits.UntilAsync(
+            () =>
+            {
+                if (shown(home.Bridge.Snapshots.Last().Devices)) return true;
+                if (looks < 100 && looks++ % 10 == 0) home.Time.Advance(home.Link.ExposureSpacing);
+                return false;
+            },
+            because);
+    }
 
     private async Task ChangeAsync(Action<ReeveDbContext> change)
     {
@@ -132,8 +170,9 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
             devices.Add(id);
         }
 
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var replica = await ReplicaHost.StartServingAsync(
-            factory, services => services.AddKeyedSingleton<TimeProvider>("matter-bridge-reconcile", new FakeTimeProvider(DateTimeOffset.UtcNow)));
+            factory, services => services.AddKeyedSingleton<TimeProvider>("matter-bridge-reconcile", time));
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
             new UpdateMatterBridgeConfigRequest(true, "round", TestAuthHandler.UserId, null, null, "Round", false))).EnsureSuccessStatusCode();
         foreach (var device in devices)
@@ -146,10 +185,10 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
         var bridge = await ConnectedBridge.ConnectAsync(replica.Services);
         await ClusterAcceptance.Waits.UntilAsync(
             () => bridge.Snapshots.Any(snapshot => snapshot.Devices.Count == deviceCount), "the bridge holds a picture of every device");
-        return new Home(replica, bridge, devices);
+        return new Home(replica, bridge, devices, time);
     }
 
-    private sealed record Home(ReplicaHost Replica, ConnectedBridge Bridge, IReadOnlyList<Guid> Devices) : IAsyncDisposable
+    private sealed record Home(ReplicaHost Replica, ConnectedBridge Bridge, IReadOnlyList<Guid> Devices, FakeTimeProvider Time) : IAsyncDisposable
     {
         public MatterBridgeIntegrationHost.RunningLink Link => Replica.Services.GetRequiredService<MatterBridgeIntegrationHost>().LinkForTest!;
 

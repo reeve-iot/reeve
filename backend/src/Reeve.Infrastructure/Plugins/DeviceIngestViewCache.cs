@@ -93,6 +93,8 @@ public sealed class DeviceIngestViewCache : IDisposable
         devices.Changed += ForgetChangedDevices;
     }
 
+    internal event Action<DeviceIngestViewInvalidation>? Invalidated;
+
     internal int Count => _entries.Count;
 
     internal bool IsUnknownSource(Guid instanceId, string externalId)
@@ -284,11 +286,16 @@ public sealed class DeviceIngestViewCache : IDisposable
             _entries.TryRemove(id, out _);
         }
 
-        if (sourceIds.Count == 0)
+        if (sourceIds.Count > 0)
         {
-            return;
+            ForgetHoldersOf(sourceIds);
         }
 
+        Invalidated?.Invoke(new DeviceIngestViewInvalidation([.. logicalDeviceIds], [.. sourceIds]));
+    }
+
+    private void ForgetHoldersOf(IReadOnlyCollection<Guid> sourceIds)
+    {
         foreach (var pair in _entries)
         {
             foreach (var source in pair.Value.View.Sources)
@@ -307,6 +314,7 @@ public sealed class DeviceIngestViewCache : IDisposable
         Interlocked.Increment(ref _epoch);
         _entries.Clear();
         ForgetUnknownSources();
+        Invalidated?.Invoke(new DeviceIngestViewInvalidation([], [], All: true));
     }
 
     private void ForgetChangedDevices()
