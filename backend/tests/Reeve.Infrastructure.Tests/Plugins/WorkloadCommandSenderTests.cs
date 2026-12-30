@@ -95,7 +95,7 @@ public sealed class WorkloadCommandSenderTests
         var view = Substitute.For<IConfigView<DeploymentState>>();
         view.TryGet().Returns(new DeploymentState(
             [], [.. workloads.Select(row => new DeployedWorkload(
-                row.Id, row.Owner, PluginTypeId, row.WorkloadId, WorkloadInstanceState.Running, null, null, DateTimeOffset.UnixEpoch))],
+                row.Id, row.Owner, PluginTypeId, row.WorkloadId, WorkloadInstanceState.Healthy, null, null, DateTimeOffset.UnixEpoch))],
             [], [], []));
         return view;
     }
