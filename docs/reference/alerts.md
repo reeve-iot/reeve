@@ -39,7 +39,7 @@ Severities are Info, Warning, Error and Critical.
 | `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger can never fire: its type does not exist, or its schedule or configuration is invalid. Correct it or choose another trigger. |
 | `automation.schedule_missed` | automations | Warning | event | `automations.manage` | A schedule or sun trigger did not run because no replica could start it within 10 minutes of its due time. Start the automation by hand if it still matters. |
 | `home.location_missing` | automations | Warning | condition | `automations.manage` | Sun triggers never fire because the home has no location. Set the location in the home settings (needs `home.manage`). |
-| `automation.references_missing` | automations | Warning | condition | `automations.manage` | An automation refers to removed devices or helpers. See [removed devices](../operations/troubleshooting.md#removed-devices). |
+| `automation.references_missing` | automations | Warning | condition | `automations.manage` | An automation refers to a removed device, helper, scene, called workflow or geofence. See [removed devices](../operations/troubleshooting.md#removed-devices). |
 | `scene.references_missing` | automations | Warning | condition | `scenes.manage` | A scene has actions on removed devices; activation skips them. |
 | `dashboard.references_missing` | automations | Warning | condition | `dashboards.manage` | A shared dashboard shows removed devices or helpers. |
 | `device.dependencies_broken` | devices | Error | condition | `devices.manage` | Objects refer to features the device no longer has. Open the device and fix the findings. |
@@ -226,7 +226,7 @@ names, then "and N more". A workflow that calls a named one does not start eithe
 
 ### Missing references
 
-`automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to a removed device or helper. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
+`automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to something that was removed: a device or a helper, and for an automation also a scene, a workflow it calls or a geofence. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
 
 - The [device follow-ups](automation-and-workflows.md#device-follow-ups) derive them from state, so every delete path converges on them. They raise an alert that is absent or whose count or object name changed, and clear one whose object no longer has a missing reference or no longer exists.
 - They are shown to holders of `automations.manage`, `scenes.manage` and `dashboards.manage` respectively.

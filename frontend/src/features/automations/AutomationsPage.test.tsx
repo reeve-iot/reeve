@@ -241,11 +241,11 @@ describe('AutomationsPage', () => {
 
     await screen.findByText('Test Automation')
     expect(await screen.findByTestId('automation-broken-trigger-warning'))
-      .toHaveTextContent(/cannot run.*removed device or helper/i)
-    expect(screen.getByText('References a removed device or helper')).toBeInTheDocument()
+      .toHaveTextContent(/cannot run.*something that was removed/i)
+    expect(screen.getByText('Refers to something that was removed')).toBeInTheDocument()
   })
 
-  it('warns when only an input or workflow block names a removed device', async () => {
+  it('warns when only an input or workflow block names something removed', async () => {
     vi.spyOn(apiClient.automations, 'list').mockResolvedValue([
       { ...automationsFixture[0], triggerCount: 1, brokenTriggerCount: 0, missingReferenceCount: 3, missingInputCount: 1, missingBlockCount: 2 },
     ])
@@ -254,9 +254,9 @@ describe('AutomationsPage', () => {
     await renderApp({ path: '/app/automations' })
 
     const warning = await screen.findByTestId('automation-broken-trigger-warning')
-    expect(warning).toHaveTextContent(/1 input and 2 workflow blocks name a removed device or helper; runs that need them fail/)
+    expect(warning).toHaveTextContent(/1 input and 2 workflow blocks name something that was removed; runs that need them fail/)
     expect(warning).not.toHaveTextContent(/cannot run/)
-    expect(screen.getByText('References a removed device or helper')).toBeInTheDocument()
+    expect(screen.getByText('Refers to something that was removed')).toBeInTheDocument()
   })
 
   it('says so on the card when every trigger has to hold', async () => {

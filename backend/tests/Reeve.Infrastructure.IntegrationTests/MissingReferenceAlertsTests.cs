@@ -87,6 +87,80 @@ public sealed class MissingReferenceAlertsTests
         alert.Message.Should().Contain("'Doorbell'");
     }
 
+    [Theory]
+    [InlineData("scene")]
+    [InlineData("workflow")]
+    [InlineData("geofence")]
+    public async Task An_automation_that_loses_a_scene_a_called_workflow_or_a_geofence_raises_its_alert(string removed)
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var scene = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, userId, Now);
+        var geofence = new Geofence(Guid.NewGuid(), "Home", 50, 20, 100, userId);
+        db.Scenes.Add(scene);
+        db.Geofences.Add(geofence);
+        var called = SeededWorkflow.New(Guid.NewGuid(), "Called", null, "{}", null, null, true, userId, Now, null);
+        await db.SeedWorkflowAsync(called);
+        var definition = $$$"""
+        {"nodes":[
+          {"id":"scene","blockTypeId":"ActivateScene","position":{"x":0,"y":0},"configuration":{"Scene":"{{{scene.Id}}}"}},
+          {"id":"call","blockTypeId":"SubWorkflow","position":{"x":0,"y":0},"configuration":{"WorkflowId":"{{{called.Id}}}"}}],"edges":[]}
+        """;
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, definition,
+            """[{"name":"Mood","type":"Scene"}]""", null, true, userId, Now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var automation = new Automation(Guid.NewGuid(), "Arrival", null, workflow.Id, $$"""{"Mood":"{{scene.Id}}"}""", true, false, userId, Now, null);
+        var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, "GeofenceEnter", $$"""{"geofenceId":"{{geofence.Id}}"}""", true, Now);
+        db.Automations.Add(automation);
+        db.AutomationTriggers.Add(trigger);
+        await db.SaveChangesAsync();
+        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+        (await ActiveAsync(db)).Should().BeEmpty("everything the automation names exists");
+
+        var (target, places) = removed switch
+        {
+            "scene" => (scene.Id, new[] { "input:Mood", "workflow:node:scene" }),
+            "workflow" => (called.Id, ["workflow:node:call"]),
+            _ => (geofence.Id, [$"trigger:{trigger.Id}"]),
+        };
+        await db.Scenes.Where(row => row.Id == target).ExecuteDeleteAsync();
+        await db.Geofences.Where(row => row.Id == target).ExecuteDeleteAsync();
+        await using var workflows = db.WorkflowStore();
+        await workflows.Workflows.Where(row => row.Id == target).ExecuteDeleteAsync();
+        db.ChangeTracker.Clear();
+        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+
+        var alert = (await ActiveAsync(db)).Should().ContainSingle().Subject;
+        alert.Kind.Should().Be("automation.references_missing");
+        alert.ParametersJson.Should().Contain(automation.Id.ToString("D"));
+        alert.Message.Should().Contain($": {places.Length};");
+        var missing = (await MissingReferenceReader.ForAutomationsAsync(db, workflows,
+            await db.Automations.AsNoTracking().Include(row => row.Triggers).ToListAsync(), CancellationToken.None))[automation.Id]
+            .Select(reference => reference.ToResponse()).ToList();
+        missing.Should().HaveCount(places.Length).And.OnlyContain(reference => reference.Kind == removed && reference.TargetId == target);
+        missing.Should().OnlyContain(reference => places.Any(place => reference.Location.StartsWith(place, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task An_automation_for_any_geofence_misses_none()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, Now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var automation = new Automation(Guid.NewGuid(), "Arrival", null, workflow.Id, null, true, false, userId, Now, null);
+        db.Automations.Add(automation);
+        foreach (var configuration in new[] { "{}", """{"geofenceId":""}""", """{"geofenceId":null}""" })
+            db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "GeofenceLeave", configuration, true, Now));
+        await db.SaveChangesAsync();
+
+        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+
+        (await ActiveAsync(db)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_failed_alert_write_leaves_the_others_written_and_fails_the_pass()
     {

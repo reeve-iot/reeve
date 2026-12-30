@@ -522,17 +522,17 @@ scan resumes an automation only when it was enabled when the model disabled it a
 write clears the resume marker). See
 [device model disable and re-enable](../reference/automation-and-workflows.md#automatic-resume).
 
-Removing a device or helper deletes nothing that refers to it. A reference is missing when its device has no
-`logical_devices` row or its helper no `helpers` row (a retired device is still a row). One batched reader computes this
-on read for scene actions, automation triggers, bound inputs, the literal device and helper blocks of the bound
-workflow's current version, and dashboard widgets. Scene actions keep their device id with no foreign key.
+Removing a device, helper, scene, called workflow or geofence deletes nothing that refers to it. A reference is missing
+when its target has no row (a retired device is still a row). One batched reader computes this on read for scene actions,
+automation triggers, bound inputs, the blocks of the bound workflow's current version that name a device, helper, scene
+or workflow by a literal id, and dashboard widgets. Scene actions keep their device id with no foreign key.
 
 Every object with a missing reference shows it in its list and detail, and the
 [device follow-ups](../reference/automation-and-workflows.md#device-follow-ups) reconcile one Condition alert per
-automation, scene and shared dashboard. Sub-workflows, wired or expression targets, raw vendor blocks and
-custom-widget bindings are not scanned and surface when a run fails. Device ids are never reused, so re-pairing or a
-merge leaves the old references missing until re-pointed. Activation skips a removed device's action with
-`DeviceNotFound`.
+automation, scene and shared dashboard. The blocks inside a called workflow, wired or expression targets, raw vendor
+blocks and custom-widget bindings are not scanned and surface when a run fails. Device ids are never reused, so
+re-pairing or a merge leaves the old references missing until re-pointed. Activation skips a removed device's action
+with `DeviceNotFound`.
 
 ## Scenes
 

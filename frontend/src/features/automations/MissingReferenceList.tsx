@@ -4,7 +4,7 @@ import Box from '@mui/material/Box'
 import Link from '@mui/material/Link'
 import { Link as RouterLink } from 'react-router-dom'
 import type { MissingReferenceResponse } from '../../contracts/generated/automations'
-import { describeRemovedTargets } from '../../lib/missingReferences'
+import { describeRemovedTargets, targetKind } from '../../lib/missingReferences'
 import { findingEditorRoute } from '../alerts/findingLinks'
 import { useStoredBlocks } from './useStoredBlocks'
 import { agreedBlockName } from './workflow-editor/utils/storedBlocks'
@@ -61,11 +61,11 @@ export function MissingReferenceList({ references, triggerIds, inputLabels = {},
       <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
         {references.map((reference) => (
           <li key={`${reference.location}|${reference.kind}|${reference.targetId}`}>
-            {describePlace(reference.location, triggerIds, inputLabels, blockName)}: removed {reference.kind === 'helper' ? 'helper' : 'device'}
+            {describePlace(reference.location, triggerIds, inputLabels, blockName)}: removed {targetKind(reference.kind)}
           </li>
         ))}
       </Box>
-      Runs that need them fail. Point the trigger or input at a current device
+      Runs that need them fail. Point the trigger or input at something that exists
       {inWorkflow ? (
         <>
           , or{' '}
