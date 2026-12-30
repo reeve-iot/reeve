@@ -67,7 +67,7 @@ public sealed class WorkloadObservationViewTests
         var deployments = Substitute.For<IConfigView<DeploymentState>>();
         deployments.TryGet().Returns(new DeploymentState(
             [], [new DeployedWorkload(
-                Workload, own ? PluginInstance : Guid.NewGuid(), "matter", "bridge", WorkloadInstanceState.Running, null, null, DateTimeOffset.UnixEpoch)],
+                Workload, own ? PluginInstance : Guid.NewGuid(), "matter", "bridge", WorkloadInstanceState.Healthy, null, null, DateTimeOffset.UnixEpoch)],
             [], [], []));
         SessionIs(Workload, new AdapterSessionLocation.Here());
 
