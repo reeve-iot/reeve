@@ -203,7 +203,10 @@ public sealed class LogicalDeviceMappingTests
 
         using (var context = CreateContext(dbName, true))
         {
-            var suggestion = new MergeSuggestion(Guid.NewGuid(), Guid.NewGuid(), MergeMatchKind.Ieee, "0xabcd", _now);
+            var leftId = Guid.NewGuid();
+            var rightId = Guid.NewGuid();
+            context.SeedLogicalDevices(leftId, rightId);
+            var suggestion = new MergeSuggestion(leftId, rightId, MergeMatchKind.Ieee, "0xabcd", _now);
             suggestion.Dismiss(_now.AddMinutes(1));
             context.MergeSuggestions.Add(suggestion);
             await context.SaveChangesAsync();
@@ -276,6 +279,7 @@ public sealed class LogicalDeviceMappingTests
 
         using (var context = CreateContext(dbName, true))
         {
+            context.SeedLogicalDevices(id1, id2);
             var suggestion = new MergeSuggestion(id2, id1, MergeMatchKind.Ieee, "0xabcd", _now);
             context.MergeSuggestions.Add(suggestion);
             await context.SaveChangesAsync();

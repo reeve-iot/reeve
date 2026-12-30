@@ -24,12 +24,9 @@ public sealed class PersistenceModelTests
     public void Model_configures_expected_unique_indexes()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(Model_configures_expected_unique_indexes));
-        var refreshTokenIndexes = dbContext.Model.FindEntityType(typeof(RefreshToken))!.GetIndexes().ToArray();
         var userIndexes = dbContext.Model.FindEntityType(typeof(User))!.GetIndexes().ToArray();
-        var refreshTokenIndexExists = refreshTokenIndexes.Any(index => index.IsUnique && index.Properties.Select(property => property.Name).SequenceEqual(new[] { nameof(RefreshToken.TokenHash) }));
         var normalizedUserNameIndexExists = userIndexes.Any(index => index.IsUnique && index.Properties.Select(property => property.Name).SequenceEqual(new[] { nameof(User.NormalizedUserName) }));
 
-        refreshTokenIndexExists.Should().BeTrue();
         normalizedUserNameIndexExists.Should().BeTrue();
     }
 

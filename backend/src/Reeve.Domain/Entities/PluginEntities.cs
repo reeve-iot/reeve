@@ -64,7 +64,6 @@ public sealed class PluginInstance
         IsEnabled = isEnabled;
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = createdAtUtc;
-        SignatureStatus = SignatureStatus.Unknown;
     }
 
     public Guid Id { get; private set; }
@@ -80,10 +79,6 @@ public sealed class PluginInstance
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
     public long ConfigRevision { get; private set; }
-
-    public SignatureStatus SignatureStatus { get; private set; }
-
-    public string? VerifyingPublicKeyMlDsa65 { get; private set; }
 
     public bool RequiresReauth { get; private set; }
 
@@ -107,12 +102,6 @@ public sealed class PluginInstance
     {
         IsEnabled = enabled;
         UpdatedAtUtc = updatedAtUtc;
-    }
-
-    public void SetSignatureStatus(SignatureStatus status, string? verifyingPublicKey)
-    {
-        SignatureStatus = status;
-        VerifyingPublicKeyMlDsa65 = status == SignatureStatus.Verified ? verifyingPublicKey : null;
     }
 
     public void SetRequiresReauth(bool requiresReauth, DateTimeOffset updatedAtUtc)

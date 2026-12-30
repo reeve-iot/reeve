@@ -85,6 +85,9 @@ Fixed:
   instead of stopping the device from appearing or updating, and a source can still be detached from such a device.
 - **A webhook id sent to the API as a number or another value that is not text is refused.** It was saved without the
   check that no other user holds the id.
+- **Deleted users and merged devices leave nothing behind.** Deleting a user now deletes their personal dashboards, and
+  merging two devices removes the merge suggestions of the device that is merged away. The upgrade removes such
+  leftovers that already exist.
 
 Upgrading from 1.7.4:
 

@@ -1046,7 +1046,6 @@ public sealed partial class PluginManagementService(
             dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
             dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
             dbContext.DeviceAccessTimeWindows.RemoveRange(await dbContext.DeviceAccessTimeWindows.Where(w => w.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-            await LogicalDeviceRemoval.DeleteMergeSuggestionsAsync(dbContext, logicalDevice.Id, afterTeardown);
 
             await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, afterTeardown);
             progress.RemovedAnyDevice = true;

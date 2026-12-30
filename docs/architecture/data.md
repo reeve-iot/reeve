@@ -93,6 +93,9 @@ every test factory and the design-time factory included, registers the Timescale
 | `automations.webhook_invocations` | `Timestamp` | 90 days | none |
 | `core.user_locations` | `RecordedAtUtc` | 30 days | none |
 
+The primary key of every hypertable the host declares starts with its time column, so none of them has a separate
+index on that column.
+
 - Converting a populated table into a hypertable is irreversible in practice. Reversing it is a manual
   multi-step procedure (drop the foreign key, decompress chunks, de-register the hypertable, swap the
   composite key back, reverse the index and table renames, restore the foreign key) with a verified backup
@@ -125,7 +128,6 @@ every test factory and the design-time factory included, registers the Timescale
   delete then fails on its limit of decompressed tuples per transaction.
 - The compression window (14 days) stays above the hourly aggregate's refresh window (7 days), so that the chunks
   the refresh policy reads and late readings normally land in are uncompressed.
-- The primary key starts with `RecordedAtUtc`, so `device_telemetry` has no separate index on the time column.
 
 ### First and last from LINQ
 
@@ -325,9 +327,9 @@ hard-deleted only through `LogicalDeviceRemoval`
 - Foreign keys encode lifetime on purpose. A command log's source reference is nullable and set to null on
   delete, so command history survives the removal of one source and cascades away only with the logical device.
   Scene actions have no foreign key to devices, so an action outlives its device and the scene can show what it
-  lost. A camera profile survives a deleted camera so the operator sees why it cannot run. A location fix has no
-  foreign key to the reporting user, so it outlives the account. The logical device is the key of a location
-  subject, so concurrent per-replica creation is safe: the loser's insert throws.
+  lost. A camera profile survives a deleted camera so the operator sees why it cannot run. A location fix has a
+  foreign key to the reporting user, so location history is deleted with the account. The logical device is the key
+  of a location subject, so concurrent per-replica creation is safe: the loser's insert throws.
 - Removing an aggregate cascades in memory to every tracked dependent. Eagerly including a child collection
   you did not intend to delete deletes it; rows that must survive are detached from the change tracker or
   recreated before the save.
@@ -335,8 +337,9 @@ hard-deleted only through `LogicalDeviceRemoval`
 - A capability sweep never deletes name-override rows. The only path that removes capabilities while the
   device survives is the stale-key loop after rediscovery, and an override for a currently absent channel is the
   intended steady state, not an orphan.
-- Merge-suggestion rows have no foreign key to devices; they are deleted for both sides of the reference
-  inside the same transaction as the device removal, or a suggestion could resurface pointing at a deleted device.
+- A merge suggestion has a foreign key to both of its devices and is deleted with either of them, a merge
+  included.
+- A personal dashboard has a foreign key to its user and is deleted with the account.
 - Merging re-parents the sources and deletes the source aggregate. Per-channel names are keyed by the device,
   so they are removed and recreated under the target inside the same unit of work; the target wins any collision
   by construction, and a concurrent colliding write becomes a conflict response.

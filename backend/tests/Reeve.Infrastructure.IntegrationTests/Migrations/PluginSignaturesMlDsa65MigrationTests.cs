@@ -12,6 +12,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 public sealed class PluginSignaturesMlDsa65MigrationTests
 {
     private const string BeforeMigration = "20261122162242_FamilyMemberRoleDescriptionUsesScenes";
+    private const string TestedMigration = "20261208134154_PluginSignaturesMlDsa65";
     private const string OfficialEd25519Key = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
     private const string OtherEd25519Key = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWY=";
     private const string SystemUser = "0ff1c1a1-0000-4000-8000-0000000000b1";
@@ -36,7 +37,7 @@ public sealed class PluginSignaturesMlDsa65MigrationTests
         await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(BeforeMigration);
         await SeedEd25519DataAsync(db);
 
-        await db.Database.MigrateAsync();
+        await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(TestedMigration);
 
         (await Strings(db, "SELECT \"PublicKeyMlDsa65\" AS \"Value\" FROM integration.trusted_signing_keys"))
             .Should().ContainSingle().Which.Should().Be(SeedIds.OfficialPublisherPublicKeyMlDsa65);

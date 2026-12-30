@@ -16,11 +16,6 @@ internal static class LogicalDeviceRemoval
 
     private const string AggregateDevice = "\"logical_device_id\"";
 
-    public static Task DeleteMergeSuggestionsAsync(ReeveDbContext dbContext, Guid logicalDeviceId, CancellationToken cancellationToken) =>
-        dbContext.MergeSuggestions
-            .Where(s => s.LeftLogicalDeviceId == logicalDeviceId || s.RightLogicalDeviceId == logicalDeviceId)
-            .ExecuteDeleteAsync(cancellationToken);
-
     public static async Task<IReadOnlyList<string>> MetersReadingFromAsync(ReeveDbContext dbContext, IQueryable<Guid> deviceIds,
         CancellationToken cancellationToken) =>
         await dbContext.UtilityMeters.AsNoTracking()
@@ -63,7 +58,6 @@ internal static class LogicalDeviceRemoval
             dbContext.LogicalDevices.Where(item => item.Id == device.Id).Select(item => item.Id), cancellationToken);
         if (meters.Count > 0)
             throw new LogicalDeviceRemoveRejectedException(device.Id, MeterSourceRefusal.Explain("The device", "it", meters));
-        await DeleteMergeSuggestionsAsync(dbContext, device.Id, cancellationToken);
         await RemoveAsync(dbContext, device, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);

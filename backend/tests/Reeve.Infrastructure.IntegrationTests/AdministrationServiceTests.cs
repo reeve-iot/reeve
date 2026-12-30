@@ -355,6 +355,25 @@ public sealed class AdministrationServiceTests
         (await dbContext.UserPresenceDevices.Select(row => row.UserId).ToListAsync()).Should().Equal(other.Id);
     }
 
+    [Fact]
+    public async Task DeleteUserAsync_removes_the_personal_dashboards_of_the_user_only()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(DeleteUserAsync_removes_the_personal_dashboards_of_the_user_only));
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
+        var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
+        var other = await CreateUserAsync(dbContext, "other", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
+        var kept = new UserDashboard(Guid.NewGuid(), other.Id, "Theirs", "{}", 0, clock.UtcNow);
+        dbContext.UserDashboards.AddRange(new UserDashboard(Guid.NewGuid(), member.Id, "Mine", "{}", 0, clock.UtcNow), kept);
+        await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
+        var service = CreateService(dbContext);
+
+        await service.DeleteUserAsync(admin.Id, member.Id);
+
+        (await dbContext.UserDashboards.AsNoTracking().Select(dashboard => dashboard.Id).ToListAsync()).Should().Equal(kept.Id);
+    }
+
     private static Guid AddPresenceDevice(ReeveDbContext dbContext, Guid userId, DateTimeOffset now)
     {
         var source = new DeviceSource(SeedIds.SystemPluginInstanceId, $"phone_{userId}_default", nameof(DeviceKind.Phone), null, now);

@@ -359,6 +359,7 @@ public sealed class LogicalDeviceServiceRbacTests
         var leftId = Guid.NewGuid();
         var rightId = Guid.NewGuid();
         using var dbContext = TestDbContextFactory.Create(nameof(DismissMergeSuggestionAsync_requires_control));
+        dbContext.SeedLogicalDevices(leftId, rightId);
         var suggestion = new MergeSuggestion(leftId, rightId, Reeve.Domain.Entities.MergeMatchKind.Ieee, "Reason", _now);
         dbContext.MergeSuggestions.Add(suggestion);
         await dbContext.SaveChangesAsync();
@@ -383,6 +384,7 @@ public sealed class LogicalDeviceServiceRbacTests
         var hiddenRight = Guid.NewGuid();
 
         using var dbContext = TestDbContextFactory.Create(nameof(GetMergeSuggestionsAsync_excludes_suggestions_user_cannot_view));
+        dbContext.SeedLogicalDevices(visibleLeft, visibleRight, hiddenLeft, hiddenRight);
         var visibleSuggestion = new MergeSuggestion(visibleLeft, visibleRight, Reeve.Domain.Entities.MergeMatchKind.Ieee, "Visible", _now);
         var hiddenSuggestion = new MergeSuggestion(hiddenLeft, hiddenRight, Reeve.Domain.Entities.MergeMatchKind.Ieee, "Hidden", _now);
         dbContext.MergeSuggestions.AddRange(visibleSuggestion, hiddenSuggestion);
@@ -412,6 +414,7 @@ public sealed class LogicalDeviceServiceRbacTests
         var inRight = Guid.NewGuid();
         var outRight = Guid.NewGuid();
         using var dbContext = TestDbContextFactory.Create(nameof(GetMergeSuggestionsAsync_shows_a_device_scoped_token_only_pairs_inside_its_scope));
+        dbContext.SeedLogicalDevices(inLeft, inRight, outRight);
         var inside = new MergeSuggestion(inLeft, inRight, Reeve.Domain.Entities.MergeMatchKind.Ieee, "Inside", _now);
         var straddling = new MergeSuggestion(inLeft, outRight, Reeve.Domain.Entities.MergeMatchKind.Ieee, "Straddling", _now);
         dbContext.MergeSuggestions.AddRange(inside, straddling);

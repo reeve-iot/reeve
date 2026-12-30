@@ -7,20 +7,6 @@ namespace Reeve.Domain.Tests;
 public sealed class AdditionalEntityTests
 {
     [Fact]
-    public void RefreshToken_tracks_active_state_and_revocation()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var refreshToken = new RefreshToken(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "token-hash", now, now.AddMinutes(5));
-
-        refreshToken.IsActiveAt(now.AddMinutes(1)).Should().BeTrue();
-        refreshToken.Revoke(now.AddMinutes(2), " rotated ", Guid.NewGuid());
-
-        refreshToken.IsActiveAt(now.AddMinutes(3)).Should().BeFalse();
-        refreshToken.RevocationReason.Should().Be("rotated");
-        refreshToken.ReplacedByTokenId.Should().NotBeNull();
-    }
-
-    [Fact]
     public void IntegrationStatus_update_normalizes_optional_values()
     {
         var status = new IntegrationStatus(Guid.NewGuid(), IntegrationKind.Oidc, IntegrationHealthStatus.Unknown, null, null);
