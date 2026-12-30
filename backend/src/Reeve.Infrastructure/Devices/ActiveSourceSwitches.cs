@@ -17,6 +17,8 @@ namespace Reeve.Infrastructure.Devices;
 public interface IActiveSourceSwitches
 {
     Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds);
+
+    Task AnnounceWithoutStateAsync(Guid logicalDeviceId);
 }
 
 public sealed partial class ActiveSourceSwitches(
@@ -29,7 +31,13 @@ public sealed partial class ActiveSourceSwitches(
     ISystemClock clock,
     ILogger<ActiveSourceSwitches> logger) : IActiveSourceSwitches
 {
-    public async Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds)
+    public Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds) =>
+        AnnounceAsync(logicalDeviceIds, publishState: true);
+
+    public Task AnnounceWithoutStateAsync(Guid logicalDeviceId) =>
+        AnnounceAsync([logicalDeviceId], publishState: false);
+
+    private async Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds, bool publishState)
     {
         if (logicalDeviceIds.Count == 0)
         {
@@ -45,7 +53,7 @@ public sealed partial class ActiveSourceSwitches(
                 .AsSplitQuery()
                 .Where(device => logicalDeviceIds.Contains(device.Id))
                 .ToListAsync();
-            await Task.WhenAll(devices.Select(device => AnnounceAsync(notifier, device)));
+            await Task.WhenAll(devices.Select(device => AnnounceAsync(notifier, device, publishState)));
         }
         catch (Exception exception)
         {
@@ -53,7 +61,7 @@ public sealed partial class ActiveSourceSwitches(
         }
     }
 
-    private async Task AnnounceAsync(ILogicalDeviceRealtimeNotifier notifier, LogicalDevice device)
+    private async Task AnnounceAsync(ILogicalDeviceRealtimeNotifier notifier, LogicalDevice device, bool publishState)
     {
         await AttemptAsync(device.Id, () => notifier.NotifyActiveSourceChangedAsync(
             new LogicalDeviceActiveSourceChangedEvent(device.Id, device.ActiveSourceId), CancellationToken.None));
@@ -62,7 +70,11 @@ public sealed partial class ActiveSourceSwitches(
             return;
         }
 
-        await AttemptAsync(device.Id, () => PublishAsync(device));
+        if (publishState)
+        {
+            await AttemptAsync(device.Id, () => PublishAsync(device));
+        }
+
         await RequestHelpersAsync(device.Id);
     }
 

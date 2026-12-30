@@ -928,14 +928,17 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         public bool ActiveSourceSwitched { get; set; }
     }
 
-    private void QueueSwitches(IReadOnlyCollection<Guid> logicalDeviceIds)
+    private void QueueSwitches(IReadOnlyCollection<Guid> logicalDeviceIds) =>
+        QueueSwitches(logicalDeviceIds.ToDictionary(id => id, _ => false));
+
+    private void QueueSwitches(Dictionary<Guid, bool> statePublishedByDevice)
     {
-        foreach (var logicalDeviceId in logicalDeviceIds)
+        foreach (var (logicalDeviceId, statePublished) in statePublishedByDevice)
         {
-            _switches.Add(logicalDeviceId);
+            _switches.Add(logicalDeviceId, statePublished);
         }
 
-        _ingestQueue.EnqueueFeedPublishes([.. logicalDeviceIds.Select(AnnounceSwitch)]);
+        _ingestQueue.EnqueueFeedPublishes([.. statePublishedByDevice.Keys.Select(AnnounceSwitch)]);
     }
 
     private QueuedFeedPublish AnnounceSwitch(Guid logicalDeviceId) =>
@@ -973,20 +976,20 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private async Task ProcessBatchAsync(IReadOnlyCollection<DeviceStateUpdate> updates, StateBatchOutcome outcome, CancellationToken cancellationToken)
     {
         var feedPublishes = new List<QueuedFeedPublish>();
-        var switchedDeviceIds = new HashSet<Guid>();
+        var switchedDevices = new Dictionary<Guid, bool>();
         try
         {
-            await StoreBatchAsync(updates, feedPublishes, switchedDeviceIds, outcome, cancellationToken);
+            await StoreBatchAsync(updates, feedPublishes, switchedDevices, outcome, cancellationToken);
         }
         finally
         {
             _ingestQueue.EnqueueFeedPublishes(feedPublishes);
-            QueueSwitches(switchedDeviceIds);
+            QueueSwitches(switchedDevices);
         }
     }
 
     private async Task StoreBatchAsync(
-        IReadOnlyCollection<DeviceStateUpdate> updates, List<QueuedFeedPublish> feedPublishes, HashSet<Guid> switchedDeviceIds,
+        IReadOnlyCollection<DeviceStateUpdate> updates, List<QueuedFeedPublish> feedPublishes, Dictionary<Guid, bool> switchedDevices,
         StateBatchOutcome outcome, CancellationToken cancellationToken)
     {
         if (updates.Count == 0) return;
@@ -1008,7 +1011,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var deviceViews = new DeviceIngestBatch(_ingestViewCache);
 
         var lastValues = scope.ServiceProvider.GetRequiredService<TelemetryLastValues>();
-        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, switchedDeviceIds, readings, lastValues);
+        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, switchedDevices, readings, lastValues);
 
         await StoreCurrentStatesAsync(batch, scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>(), updates, outcome, cancellationToken);
 
@@ -1143,7 +1146,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
         if (healthResult.ActiveSourceSwitched)
         {
-            batch.SwitchedDeviceIds.Add(logicalResolution.LogicalDeviceId);
+            batch.StatePublishedBySwitchedDevice[logicalResolution.LogicalDeviceId] = false;
         }
 
         var device = await batch.DeviceViews.GetAsync(logicalResolution.LogicalDeviceId, cancellationToken);
@@ -1307,16 +1310,17 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         if (applied.FromActiveSource)
         {
-            QueueActiveSourceFeedPublishes(batch.FeedPublishes, applied, accepted, batch.SwitchedDeviceIds.Contains(device.Id));
+            QueueActiveSourceFeedPublishes(batch, applied, accepted);
         }
     }
 
     private void QueueActiveSourceFeedPublishes(
-        List<QueuedFeedPublish> feedPublishes, IngestedState applied, DeviceReportAnswer.Accepted accepted, bool switched)
+        StateBatch batch, IngestedState applied, DeviceReportAnswer.Accepted accepted)
     {
         var update = applied.Update;
         var device = applied.Device;
         var now = update.CapturedAtUtc;
+        var switched = batch.StatePublishedBySwitchedDevice.ContainsKey(device.Id);
         var activeDescriptor = applied.ActiveDescriptor;
         var carriedCanonicalState = update.CanonicalState is { } canonicalForCarry
             ? Automations.Triggers.CanonicalCapabilityValueReader.BuildAll(
@@ -1333,16 +1337,20 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             fromActiveSource: true, applied.Resolution.DeviceSourceId,
             accepted.StateVersion, update.CanonicalState is not null, accepted.ReplacedTypedStateJson, activeDescriptor, switched);
         var replacedTextBytes = stateWrite?.Replaced is null ? 0 : Encoding.UTF8.GetByteCount(accepted.ReplacedTypedStateJson!);
-        feedPublishes.Add(PublishState(deviceStateFeed, snapshot, stateWrite, deviceIngest.QueueItemOverheadBytes + replacedTextBytes));
+        batch.FeedPublishes.Add(PublishState(deviceStateFeed, snapshot, stateWrite, deviceIngest.QueueItemOverheadBytes + replacedTextBytes));
 
-        if (!switched && update.CanonicalState is { } canonicalForSnapshot && applied.CanonicalStateMap is not null)
+        if (update.CanonicalState is { } canonicalForSnapshot && applied.CanonicalStateMap is not null)
         {
             var typedSnapshot = TypedDeviceSnapshots.Build(
                 device.Id, device.ActiveExternalId, device.DeviceType, device.Availability,
                 CanonicalDeviceStateReader.From(canonicalForSnapshot), now, activeDescriptor);
-            feedPublishes.Add(PublishTypedState(typedDeviceStateFeed, typedSnapshot, applied.CanonicalStateMap,
+            batch.FeedPublishes.Add(PublishTypedState(typedDeviceStateFeed, typedSnapshot, applied.CanonicalStateMap,
                 new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(
                     applied.Resolution.DeviceSourceId, accepted.StateVersion, accepted.WaitingRuns), deviceIngest.QueueItemOverheadBytes));
+            if (switched)
+            {
+                batch.StatePublishedBySwitchedDevice[device.Id] = true;
+            }
         }
     }
 
@@ -1353,7 +1361,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         DeviceIngestBatch DeviceViews,
         List<QueuedRealtimePush> Notifications,
         List<QueuedFeedPublish> FeedPublishes,
-        HashSet<Guid> SwitchedDeviceIds,
+        Dictionary<Guid, bool> StatePublishedBySwitchedDevice,
         List<TelemetryReading> Readings,
         TelemetryLastValues LastValues);
 

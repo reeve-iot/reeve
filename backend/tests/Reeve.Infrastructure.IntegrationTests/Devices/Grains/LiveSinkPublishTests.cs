@@ -306,6 +306,23 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
     }
 
     [Fact]
+    public async Task Every_report_after_the_first_source_came_back_reaches_the_typed_feed()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor(), health: SourceHealth.Offline);
+        await AddSecondSourceAsync(device, brightness: 40);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        await follower.SendAsync(async sink =>
+        {
+            await ReportAsync(sink, device, TestLamps.Light(brightness: 70));
+            await ReportAsync(sink, device, TestLamps.Light(brightness: 20));
+        });
+
+        follower.TypedBrightness.Should().Equal(70, 20);
+        follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
+    }
+
+    [Fact]
     public async Task A_switch_that_still_waits_when_the_plugin_stops_is_announced()
     {
         var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
@@ -384,6 +401,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         private readonly HelperGraphTestState graph = new();
         private readonly RecordingHelperRequests requests = new();
         private readonly ConcurrentQueue<TypedDeviceSnapshot> typedStates = new();
+        private readonly ConcurrentQueue<double?> typedBrightness = new();
         private int stateWrites;
         private TaskCompletionSource? held;
         private HelperReevaluationDispatcher dispatcher = null!;
@@ -399,6 +417,8 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         public IReadOnlyCollection<Guid> HelperRequestsAfterSwitch => requests.RequestedAfterSwitch;
 
         public IReadOnlyCollection<TypedDeviceSnapshot> TypedStates => typedStates;
+
+        public IReadOnlyCollection<double?> TypedBrightness => typedBrightness;
 
         public int StateWrites => Volatile.Read(ref stateWrites);
 
@@ -418,9 +438,10 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
                 }
             });
             var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
-            typedFeed.SubscribeCanonical((snapshot, _, _, _) =>
+            typedFeed.SubscribeCanonical((snapshot, state, _, _) =>
             {
                 follower.typedStates.Enqueue(snapshot);
+                follower.typedBrightness.Enqueue((double?)state[Brightness]?.Number);
                 return Task.CompletedTask;
             });
             follower.dispatcher = new HelperReevaluationDispatcher(

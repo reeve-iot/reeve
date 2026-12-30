@@ -9,10 +9,15 @@ internal sealed partial class WaitingSourceSwitches(Guid instanceId, IServiceSco
 {
     private readonly ConcurrentDictionary<Guid, bool> waiting = new();
 
-    internal void Add(Guid logicalDeviceId) => waiting[logicalDeviceId] = true;
+    internal void Add(Guid logicalDeviceId, bool statePublished) =>
+        waiting.AddOrUpdate(logicalDeviceId, statePublished, (_, before) => before && statePublished);
 
     internal Task AnnounceAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
-        waiting.TryRemove(logicalDeviceId, out _) ? AnnounceAsync([logicalDeviceId]).WaitAsync(cancellationToken) : Task.CompletedTask;
+        waiting.TryRemove(logicalDeviceId, out var statePublished)
+            ? AnnounceAsync(switches => statePublished
+                ? switches.AnnounceWithoutStateAsync(logicalDeviceId)
+                : switches.AnnounceAsync([logicalDeviceId])).WaitAsync(cancellationToken)
+            : Task.CompletedTask;
 
     internal async Task AnnounceLeftAsync(TimeSpan bound)
     {
@@ -24,7 +29,7 @@ internal sealed partial class WaitingSourceSwitches(Guid instanceId, IServiceSco
 
         try
         {
-            await AnnounceAsync(left).WaitAsync(bound, time);
+            await AnnounceAsync(switches => switches.AnnounceAsync(left)).WaitAsync(bound, time);
         }
         catch (Exception exception)
         {
@@ -32,10 +37,10 @@ internal sealed partial class WaitingSourceSwitches(Guid instanceId, IServiceSco
         }
     }
 
-    private async Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds)
+    private async Task AnnounceAsync(Func<IActiveSourceSwitches, Task> announce)
     {
         await using var scope = scopes.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync(logicalDeviceIds);
+        await announce(scope.ServiceProvider.GetRequiredService<IActiveSourceSwitches>());
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId} stopped before the change of the active source of {DeviceCount} devices was announced. Helpers and waiting runs may see the new source only at its next report.")]

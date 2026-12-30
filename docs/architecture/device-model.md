@@ -46,10 +46,10 @@ order or the policy, merging, detaching or removing a source all call it. It rea
   the Matter bridge and subscribed plugins,
 - requests the helpers that depend on the device.
 
-A state report that makes its own source active still goes to the feed automation triggers listen to, as every report
-does. Helpers, waiting runs and the typed feed get it through the announcement alone, so a helper is requested once. A
-switch is not a change of a value: the announcement does not go to the triggers' feed, and starts no automation. A
-plugin that stops announces the switches still waiting, for at most five seconds.
+A state report that makes its own source active goes to both feeds itself, as every report does, so waiting runs see each
+report. Its announcement then only tells browsers, phones and helpers. The report itself does not request the helpers, so
+a helper is requested once. A switch is not a change of a value: the announcement does not go to the triggers' feed, and
+starts no automation. A plugin that stops announces the switches still waiting, for at most five seconds.
 When no source is left to take over, only browsers and phones are told; helpers and waiting runs keep what they have. A
 part of an announcement that fails is logged and not repeated, and what it missed sees the new source at its next report.
 
