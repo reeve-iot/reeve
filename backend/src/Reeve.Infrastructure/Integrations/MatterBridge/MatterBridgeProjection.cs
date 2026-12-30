@@ -2,6 +2,7 @@ using System.Text.Json;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.MatterBridge.Protocol;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge;
@@ -68,23 +69,21 @@ internal static class MatterBridgeProjection
         return (type == DeviceType.Outlet ? OnOffKindPlug : OnOffKindSwitch, OnOffKindSourceType);
     }
 
-    public static MatterBridgeExposeDevice ToExposeDevice(DeviceSummary device, string? exportedName = null, string? onOffKind = null, IReadOnlyDictionary<string, string>? areaLabels = null, string? appliedAutoKind = null)
-    {
-        return new MatterBridgeExposeDevice(
-            LogicalDeviceId: device.Id.ToString(),
-            FriendlyName: string.IsNullOrWhiteSpace(exportedName) ? device.FriendlyName : exportedName.Trim(),
-            DeviceType: ParseDeviceType(device.DeviceType),
-            Availability: device.Availability,
-            AvailabilityDescriptor: device.AvailabilityDescriptor
-                ?? new CapabilityAvailabilityDescriptor(ParseDeviceType(device.DeviceType), []),
-            CanonicalState: device.CanonicalState,
-            UnmappedProperties: MapUnmapped(device.UnmappedProperties),
-            RoomName: device.RoomName,
-            OnOffKind: ExposedOnOffKind(ParseDeviceType(device.DeviceType), appliedAutoKind, onOffKind))
+    public static MatterBridgeExposeDevice ToExposeDevice(
+        Guid logicalDeviceId, string friendlyName, DeviceType type, MatterDeviceExposure exposure, MatterBridgeDeviceContent content) =>
+        new(
+            LogicalDeviceId: logicalDeviceId.ToString(),
+            FriendlyName: string.IsNullOrWhiteSpace(exposure.ExportedName) ? friendlyName : exposure.ExportedName.Trim(),
+            DeviceType: type,
+            Availability: content.Availability,
+            AvailabilityDescriptor: content.Descriptor ?? new CapabilityAvailabilityDescriptor(type, []),
+            CanonicalState: content.CanonicalState,
+            UnmappedProperties: Named(content.UnmappedProperties),
+            RoomName: exposure.RoomName,
+            OnOffKind: ExposedOnOffKind(type, exposure.AppliedAutoOnOffKind, exposure.OnOffKind))
         {
-            AreaLabels = areaLabels is { Count: > 0 } ? areaLabels : null,
+            AreaLabels = exposure.AreaLabels is { Count: > 0 } ? exposure.AreaLabels : null,
         };
-    }
 
     public static OnOffKindResolution? DescribeOnOffKind(DeviceType type, BasicTilePresentation? showsAs, string? appliedAutoKind, string? overrideKind)
     {
@@ -135,31 +134,10 @@ internal static class MatterBridgeProjection
         string correlationId, string errorCode, string? errorMessage, double? durationMs) =>
         new(correlationId, Success: false, Status: null, ErrorCode: errorCode, ErrorMessage: errorMessage, DurationMs: durationMs);
 
-    private static List<CanonicalUnmappedProperty>? MapUnmapped(
-        IReadOnlyCollection<DeviceUnmappedProperty>? properties)
-    {
-        if (properties is null || properties.Count == 0)
-        {
-            return null;
-        }
-
-        return properties
-            .Select(p => new CanonicalUnmappedProperty(
-                p.Key,
-                Enum.TryParse<UnmappedPropertyValueType>(p.ValueType, ignoreCase: true, out var kind)
-                    ? kind
-                    : UnmappedPropertyValueType.String,
-                p.CurrentValue?.ToString(),
-                p.DisplayName,
-                p.AllowedValues is null ? null : [.. p.AllowedValues],
-                Writable: !p.IsReadOnly,
-                p.Unit,
-                p.Description))
-            .ToList();
-    }
-
-    private static DeviceType ParseDeviceType(string memberName) =>
-        Enum.TryParse<DeviceType>(memberName, ignoreCase: false, out var t) ? t : DeviceType.Unknown;
+    private static List<CanonicalUnmappedProperty>? Named(IReadOnlyList<CanonicalUnmappedProperty>? properties) =>
+        properties is { Count: > 0 }
+            ? [.. properties.Select(property => property with { DisplayName = property.DisplayName ?? property.Key })]
+            : null;
 }
 
 internal sealed record OnOffKindResolution(string Auto, bool AutoFollowsShowsAs, string? PendingAuto);

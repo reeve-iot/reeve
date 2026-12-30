@@ -68,6 +68,9 @@ Changed:
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.
+- **A connected Matter bridge no longer reads the database every 25 seconds.** The picture of the home it is sent comes
+  from memory. A device that is moved to another room, or a room that is renamed, reaches the ecosystem at once, and a
+  device that stops answering shows as unreachable within about 25 seconds.
 - **An idle home sends the database far fewer statements.** A home with two replicas and a plugin pool sent about
   900 a minute with nothing to do; a home with three now sends about 105, and almost all of them are how the replicas and
   pools notice each other.
@@ -125,6 +128,8 @@ Fixed:
   The costs are the same.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A changed camera password reaches the media plane after a restart of the backend.** The media plane kept the old
+  password and the camera had no picture until the media plane was restarted.
 - **A camera that stops in the middle of a picture no longer holds the request.** The time limit of a snapshot, a
   detection's still and its clip now covers the whole picture. Such a camera could also hold every other request of
   the Matter bridge for minutes.

@@ -127,13 +127,8 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.PluginAbstractions.Devices.IDeviceService>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
     }
 
-    private static void RegisterDeviceServices(IServiceCollection services)
+    private static void RegisterDeviceIngestViews(IServiceCollection services)
     {
-        services.AddScoped<IPrivilegedDeviceCommandDispatcher>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
-        services.AddScoped<ICommandAssignmentPreflight>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
-        services.AddScoped<ISourceTargetedCommandDispatcher>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
-        services.AddScoped<IPhysicalDeviceService, PhysicalDeviceService>();
-        services.AddScoped<IDeviceEventLogQueryService, DeviceEventLogQueryService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewPending>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>();
         services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
@@ -142,6 +137,15 @@ public static partial class ServiceCollectionExtensions
                 () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>(),
                 () => sp.GetRequiredService<ILiveDeviceStates>(),
                 sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.DeviceIngestViewInvalidationInterceptor>>()));
+    }
+
+    private static void RegisterDeviceServices(IServiceCollection services)
+    {
+        services.AddScoped<IPrivilegedDeviceCommandDispatcher>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
+        services.AddScoped<ICommandAssignmentPreflight>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
+        services.AddScoped<ISourceTargetedCommandDispatcher>(serviceProvider => serviceProvider.GetRequiredService<DeviceService>());
+        services.AddScoped<IPhysicalDeviceService, PhysicalDeviceService>();
+        services.AddScoped<IDeviceEventLogQueryService, DeviceEventLogQueryService>();
         services.AddScoped<ILogicalDeviceService, LogicalDeviceService>();
         services.AddSingleton<IInstanceSourceReader, EfInstanceSourceReader>();
         services.AddSingleton<ISourceRemovalNotifier>(sp => new SourceRemovalNotifier(

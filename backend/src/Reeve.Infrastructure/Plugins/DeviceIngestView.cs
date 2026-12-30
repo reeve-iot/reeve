@@ -28,6 +28,10 @@ internal sealed class DeviceIngestView
 
     public required CapabilityAvailabilityDescriptor? OutboundActiveDescriptor { get; init; }
 
+    public IReadOnlyCollection<DeviceChannelLabel> ChannelLabels { get; init; } = [];
+
+    public string? CriticalCapabilityKeysJson { get; init; }
+
     public Guid? ActiveSourceId => ActiveSource?.Id;
 
     public CapabilityAvailabilityDescriptor? ActiveDescriptor => ActiveSource?.Descriptor;
@@ -49,16 +53,32 @@ internal sealed class DeviceIngestView
         return null;
     }
 
+    public CapabilityAvailabilityDescriptor? OutboundDescriptorOf(Guid sourceId) =>
+        sourceId == ActiveSourceId
+            ? OutboundActiveDescriptor
+            : Outbound(DescriptorOf(sourceId), ChannelLabels, CriticalCapabilityKeysJson);
+
     public static async Task<DeviceIngestView?> LoadAsync(
         ReeveDbContext dbContext,
         Guid logicalDeviceId,
+        CancellationToken cancellationToken) =>
+        (await LoadAsync(dbContext.LogicalDevices.Where(d => d.Id == logicalDeviceId), cancellationToken)).SingleOrDefault();
+
+    public static Task<IReadOnlyList<DeviceIngestView>> LoadAsync(
+        ReeveDbContext dbContext,
+        IReadOnlyCollection<Guid> logicalDeviceIds,
+        CancellationToken cancellationToken) =>
+        LoadAsync(dbContext.LogicalDevices.Where(d => logicalDeviceIds.Contains(d.Id)), cancellationToken);
+
+    private static async Task<IReadOnlyList<DeviceIngestView>> LoadAsync(
+        IQueryable<LogicalDevice> devices,
         CancellationToken cancellationToken)
     {
-        var row = await dbContext.LogicalDevices
+        var rows = await devices
             .AsNoTracking()
-            .Where(d => d.Id == logicalDeviceId)
             .Select(d => new
             {
+                d.Id,
                 d.DeviceType,
                 d.FreshnessTtlSecondsOverride,
                 d.CriticalCapabilityKeysJson,
@@ -77,44 +97,51 @@ internal sealed class DeviceIngestView
                     .ToList(),
                 ChannelLabels = d.ChannelLabels.ToList(),
             })
-            .SingleOrDefaultAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 
-        if (row is null)
+        var views = new List<DeviceIngestView>(rows.Count);
+        foreach (var row in rows)
         {
-            return null;
-        }
-
-        var sources = new DeviceIngestSource[row.Sources.Count];
-        for (var i = 0; i < sources.Length; i++)
-        {
-            var source = row.Sources[i];
-            using (source.DescriptorJson)
+            var sources = new DeviceIngestSource[row.Sources.Count];
+            for (var i = 0; i < sources.Length; i++)
             {
-                sources[i] = new DeviceIngestSource(
-                    source.Id,
-                    source.ExternalId,
-                    source.Health,
-                    source.Priority,
-                    DeviceProjection.DeserializeAvailabilityDescriptor(source.DescriptorJson),
-                    source.OfflineByHost);
+                var source = row.Sources[i];
+                using (source.DescriptorJson)
+                {
+                    sources[i] = new DeviceIngestSource(
+                        source.Id,
+                        source.ExternalId,
+                        source.Health,
+                        source.Priority,
+                        DeviceProjection.DeserializeAvailabilityDescriptor(source.DescriptorJson),
+                        source.OfflineByHost);
+                }
             }
+
+            var activeSourceId = ActiveSourceSelection.Select(sources, row.FailoverPolicy, row.LastActiveSourceId);
+            var activeSource = activeSourceId is null ? null : Array.Find(sources, s => s.Id == activeSourceId);
+
+            views.Add(new DeviceIngestView
+            {
+                Id = row.Id,
+                DeviceType = row.DeviceType,
+                FreshnessTtlSecondsOverride = row.FreshnessTtlSecondsOverride,
+                Sources = sources,
+                ActiveSource = activeSource,
+                OutboundActiveDescriptor = Outbound(activeSource?.Descriptor, row.ChannelLabels, row.CriticalCapabilityKeysJson),
+                ChannelLabels = row.ChannelLabels,
+                CriticalCapabilityKeysJson = row.CriticalCapabilityKeysJson,
+            });
         }
 
-        var activeSourceId = ActiveSourceSelection.Select(sources, row.FailoverPolicy, row.LastActiveSourceId);
-        var activeSource = activeSourceId is null ? null : Array.Find(sources, s => s.Id == activeSourceId);
-
-        return new DeviceIngestView
-        {
-            Id = logicalDeviceId,
-            DeviceType = row.DeviceType,
-            FreshnessTtlSecondsOverride = row.FreshnessTtlSecondsOverride,
-            Sources = sources,
-            ActiveSource = activeSource,
-            OutboundActiveDescriptor = CriticalCapabilityOverrides.Apply(
-                ChannelLabelOverrides.Apply(activeSource?.Descriptor, row.ChannelLabels),
-                row.CriticalCapabilityKeysJson),
-        };
+        return views;
     }
+
+    private static CapabilityAvailabilityDescriptor? Outbound(
+        CapabilityAvailabilityDescriptor? descriptor,
+        IReadOnlyCollection<DeviceChannelLabel> channelLabels,
+        string? criticalCapabilityKeysJson) =>
+        CriticalCapabilityOverrides.Apply(ChannelLabelOverrides.Apply(descriptor, channelLabels), criticalCapabilityKeysJson);
 }
 
 internal sealed class DeviceIngestBatch(DeviceIngestViewCache shared)
