@@ -64,6 +64,24 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_after_one_the_store_could_not_take_is_stored_and_granted()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
+        var earlier = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(earlier);
+        await world.FinishAsync(earlier.ExecutionId);
+        store.FailBeforeDecision = true;
+        await world.Workflow(workflowId).Start(await world.NewRunAsync(workflowId));
+        store.FailBeforeDecision = false;
+        var start = await world.NewRunAsync(workflowId);
+
+        var answer = await world.Workflow(workflowId).Start(start);
+
+        answer.Should().BeOfType<WorkflowStartAnswer.Started>();
+        (await world.RowAsync(start.ExecutionId))!.State.Should().Be(MachineRunState.Running);
+    }
+
+    [Fact]
     public async Task A_start_whose_commit_lost_its_answer_fails_the_call_and_the_backstop_tells_the_stored_run_to_run()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);

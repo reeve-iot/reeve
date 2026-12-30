@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Runtime.Placement;
 using Orleans.Runtime;
+using Orleans.Serialization;
 using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Core.Hosting;
@@ -18,6 +19,7 @@ internal sealed partial class WorkflowRunGrain(
     WorkflowRunCalls calls,
     DevicePropertyWaits propertyWaits,
     IOptions<WorkflowRunGrainOptions> options,
+    Serializer<WorkflowRunGrant> grants,
     ILogger<WorkflowRunGrain> logger) : Grain, IWorkflowRunGrain, IRemindable, IWorkflowRunAlarms
 {
     [SingleNodeState("Lives in the run's one activation. It only stops a delivery from being handed back for ever between activations that lose the run; without it the delivery gets another try.")]
@@ -50,6 +52,7 @@ internal sealed partial class WorkflowRunGrain(
     {
         var marked = WorkflowDebugMark.Read();
         WorkflowDebugMark.Remove();
+        var granted = WorkflowRunGrantMark.Take(grants);
         scheduler = TaskScheduler.Current;
         stepTimer = CreateTimer(StepAsync);
         wakeTimer = CreateTimer(WakeTimerAsync);
@@ -57,7 +60,7 @@ internal sealed partial class WorkflowRunGrain(
         MachineRunActivation activation;
         try
         {
-            activation = await opened.ActivateAsync(cancellationToken);
+            activation = await opened.ActivateAsync(granted, cancellationToken);
         }
         catch
         {
@@ -67,7 +70,7 @@ internal sealed partial class WorkflowRunGrain(
 
         run = opened;
         LogFailures(activation.Failures);
-        ReportPromotion(activation.PromoteWorkflow, opened);
+        ReportRelease(activation.ReleasedRevision, opened);
         var refused = marked && activation is MachineRunActivation.Step or MachineRunActivation.Idle && !await AttachAsync(opened);
         switch (activation)
         {
@@ -127,6 +130,7 @@ internal sealed partial class WorkflowRunGrain(
     {
         var marked = WorkflowDebugMark.Read();
         WorkflowDebugMark.Remove();
+        WorkflowRunGrantMark.Remove();
         if (run is not { } open)
         {
             Refuse(grain => grain.Run());
@@ -348,7 +352,7 @@ internal sealed partial class WorkflowRunGrain(
         }
 
         LogFailures(result.Failures);
-        ReportPromotion(result.PromoteWorkflow, open);
+        ReportRelease(result.ReleasedRevision, open);
         debugger?.Announced(result.Announce);
         await ApplyAsync(result);
     }
@@ -502,11 +506,11 @@ internal sealed partial class WorkflowRunGrain(
     private void Send(Func<IWorkflowRunGrain, Task> call) =>
         calls.Send(GrainFactory.GetGrain<IWorkflowRunGrain>(ExecutionId), ExecutionId, call);
 
-    private void ReportPromotion(bool promote, IWorkflowRunKernel open)
+    private void ReportRelease(long? releasedRevision, IWorkflowRunKernel open)
     {
-        if (promote && open.WorkflowId is { } workflowId)
+        if (releasedRevision is { } revision && open.WorkflowId is { } workflowId)
         {
-            GrainFactory.GetGrain<IWorkflowGrain>(workflowId).PlaceReleased().Ignore();
+            GrainFactory.GetGrain<IWorkflowGrain>(workflowId).Released(ExecutionId, revision).Ignore();
         }
     }
 

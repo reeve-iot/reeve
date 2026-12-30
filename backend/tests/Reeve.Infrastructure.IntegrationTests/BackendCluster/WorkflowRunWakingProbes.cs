@@ -3,6 +3,7 @@ using System.Text.Json;
 using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Machine;
 using ReeveWorkflow.Machine.Kernel;
@@ -36,7 +37,8 @@ internal sealed class TracedKernels(IWorkflowRunKernels inner, KernelTrace trace
     {
         public Guid? WorkflowId => inner.WorkflowId;
 
-        public Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken) => inner.ActivateAsync(cancellationToken);
+        public Task<MachineRunActivation> ActivateAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken) =>
+            inner.ActivateAsync(granted, cancellationToken);
 
         public async Task<MachineRunStep> StepAsync(CancellationToken hostStop)
         {

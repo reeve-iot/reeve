@@ -235,19 +235,26 @@ never synced. A failed repository waits for its own retry. The install side neve
 `WorkflowGrain`, one per workflow, decides when the workflow library's kernel is asked about that workflow's budget. Only
 [the front door](#the-front-door) starts a run through it.
 
-- `Start` takes a run the front door has compiled and admitted. It arms the backstop, stores the run and decides its place
-  in one transaction, and answers what became of it: started, queued, waiting for a restart, refused, or not stored.
-  `PlaceReleased`, `Reconcile` and `Cancel` are the other calls, and `Placed` waits until a queued or restart-pending run has a place or
-  never gets one ([waiting callers](#a-caller-that-waits-for-the-outcome)).
+- `Start` takes a run the front door has compiled and admitted. It arms the backstop, stores the run and decides its
+  place in one transaction, and answers what became of it: started, queued, waiting for a restart, refused, or not
+  stored. `Released`, `Reconcile` and `Cancel` are the other calls, and `Placed` waits until a queued or restart-pending
+  run has a place or never gets one ([waiting callers](#a-caller-that-waits-for-the-outcome)).
+- The activation keeps one workflow kernel, which remembers the store's last answer about the workflow's places, so that
+  a start that finds a place free reads nothing. The store verifies that answer. A start or a reconcile that throws
+  leaves nothing remembered, so the next start reads the places again.
+- `Released` names a run that gave its place back and the revision of that commit. It reconciles when a run waits for a
+  place or the kernel does not know the run, and otherwise does nothing. `PlaceReleased`, which a replica of an earlier
+  build sends instead, reconciles.
 - A start that has to wait for a place gives none to other waiting runs. They get one at the reconcile that follows a
   place given back, or at the next tick of the backstop.
 - A reconcile asks the kernel to promote the waiting runs and decide the undecided ones, records the decisions, and tells the run grains to cancel or to run. The grain
   never awaits a run grain. Every reconcile tells every running run to run again, so a lost message is sent again.
 - A run the kernel could not decide or promote is logged as a warning and tried again at the next reconcile. The
   decisions the reconcile did reach stand, and the running runs are still told to run.
-- The backstop is a reminder of one minute, armed before the first start or reconcile of an activation. A tick reconciles,
-  and disarms the reminder when no run needs it. It covers a silo that is lost after a run was stored and before the run
-  was told to run.
+- The backstop is a reminder of one minute, armed before the first start or reconcile of an activation. A tick lists the
+  unfinished runs, reconciles only when one waits for a place or is not decided, tells the running ones to run, and
+  disarms the reminder when no run needs it. It covers a silo that is lost after a run was stored and before the run was
+  told to run.
 - The same reminder covers a running run that has not parked yet, which holds no reminder of its own: every tick tells
   it to run, so one that is lost with its silo is driven again within about a minute.
 - Refusals are kept in memory for five minutes, so that a caller waiting in `Placed` learns why its run was refused.
@@ -362,6 +369,13 @@ caller's run, so a cancel reaches it.
 
 `WorkflowRunGrain`, keyed by the execution id, drives one machine run with the workflow library's driver kernel. Every
 run that [the front door](#the-front-door) creates is a machine run.
+
+**Grant.** The `Run` that follows a grant carries the row, the image and the history cursor as they were stored, so the
+activation does not read the run. It travels beside the call, in the request context, so that a replica of an earlier
+build ignores it. An image above 64 KiB is left out, and so is every later `Run`: that activation reads the row. When a
+run's first block may run again after a crash, the start stores it as started and it runs without a commit of its own.
+An activation that reads such a row, because the grant was lost or too old, runs the block again as recovered. A
+debugged run is never stored that way, so that a breakpoint on its first block holds.
 
 **Threads.** The calls the grain takes (`Run`, `Cancel`, `Deliver`, `HandBack`, a reminder) interleave with a running step:
 they only tell the kernel, which applies them between two instructions. `Settled` interleaves too and only waits until the

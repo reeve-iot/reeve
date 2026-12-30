@@ -19,6 +19,10 @@ public interface IWorkflowGrain : IGrainWithGuidKey
     Task PlaceReleased();
 
     [OneWay]
+    [Alias("Released")]
+    Task Released(Guid executionId, long releasedRevision);
+
+    [OneWay]
     [Alias("DebuggerAttached")]
     Task DebuggerAttached(Guid executionId);
 

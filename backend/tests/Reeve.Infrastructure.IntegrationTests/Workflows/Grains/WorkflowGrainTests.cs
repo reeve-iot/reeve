@@ -122,6 +122,22 @@ public sealed class WorkflowGrainTests : IAsyncLifetime
         AuditOf(WorkflowAuditEventKinds.RunQueued).Should().Equal(promoted, promoted);
     }
 
+    [Fact]
+    public async Task A_released_place_goes_to_the_run_that_waits()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
+        var grain = world.Workflow(workflowId);
+        var first = await StartAsync(workflowId);
+        var second = await world.NewRunAsync(workflowId);
+        await grain.Start(second);
+        await world.FinishAsync(first);
+
+        await grain.Released(first, (await world.RowAsync(first))!.Revision);
+
+        await world.Signals.NextRunAsync(second.ExecutionId);
+        (await world.RowAsync(second.ExecutionId))!.State.Should().Be(MachineRunState.Running);
+    }
+
     [Theory]
     [InlineData(WorkflowOverflowBehavior.Drop, "dropped")]
     [InlineData(WorkflowOverflowBehavior.Log, "dropped")]

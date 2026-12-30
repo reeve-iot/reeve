@@ -1,8 +1,17 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Workflows;
+using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Core.Hosting.Defaults;
 using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Machine;
+using ReeveWorkflow.Machine.Kernel;
+using ReeveWorkflow.Machine.Testing;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Workflows;
@@ -36,6 +45,40 @@ public sealed class MachineRunViewsTests
         filter.States.Should().BeEmpty();
         filter.ParkedKinds.Should().BeEmpty();
         filter.Outcomes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_queued_run_shows_no_block_although_its_first_one_is_stored_as_started()
+    {
+        var image = await ImageWithItsFirstBlockStartedAsync();
+
+        var queued = MachineRunViews.ToDetailRow(Row(MachineRunState.Queued, null, null), image, null, 1);
+        var running = MachineRunViews.ToDetailRow(Row(MachineRunState.Running, null, null), image, null, 1);
+
+        queued.CurrentBlockPath.Should().BeEmpty();
+        running.CurrentBlockPath.Should().Be("a");
+    }
+
+    private static async Task<RunImage> ImageWithItsFirstBlockStartedAsync()
+    {
+        var clock = TimeProvider.System;
+        var options = new WorkflowGraphExecutorOptions { TimeProvider = clock };
+        var blocks = new RegisteredWorkflowBlocks([new RecordingBlock(new RecordingLedger(), idempotent: true)]);
+        var compiled = MachineCompiledWorkflow.Compile(
+            MachineGraphs.Chain(new GraphStep("a", RecordingBlock.DefaultTypeId)),
+            new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty);
+        var linked = await compiled.LinkStartAsync(
+            MachineLinkGates.AllowAll, new MachineLinkStartChecks(blocks, options, clock.GetUtcNow()), CancellationToken.None);
+        var runner = new MachineLeafRunner(
+            blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, options, TimeSpan.FromSeconds(5), null, compiled.Compilation);
+        var policy = runner.PolicyFor(linked.Program);
+        var started = MachineCore.Start(
+            linked, policy, new MachineRunStart(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, object?>(), null, null, [], null, null),
+            clock.GetUtcNow());
+        var admission = MachineRunAdmissions.Of(
+            started, linked.Program, policy,
+            new MachineRunColumns(Guid.NewGuid(), null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true));
+        return RunImageSerializer.Deserialize(admission.Image);
     }
 
     private static IEnumerable<MachineRunRow> EveryLifecycle() =>

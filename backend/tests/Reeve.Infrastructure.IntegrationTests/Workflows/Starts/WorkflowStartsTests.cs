@@ -1,10 +1,15 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workflows;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;
+using Reeve.Tests.Shared;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -51,6 +56,48 @@ public sealed class WorkflowStartsTests : IAsyncDisposable
             });
         hold.Release();
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+    }
+
+    [Fact]
+    public async Task A_run_of_one_block_writes_five_times_reads_no_run_and_records_its_block_once()
+    {
+        world = await WorkflowRunWorld.StartAsync(2, [("a", CallingOutBlock.TypeId)], new WorkflowRunWorldSettings
+        {
+            StoredPrograms = true,
+            RealWorkflowGrain = true,
+            RetryInterval = TimeSpan.FromHours(1),
+            ExtraBlocks = [new CallingOutBlock()],
+        });
+        world.Permissions.Shared = true;
+        await RunToItsReleaseAsync();
+        using var statements = new DatabaseStatements(new NpgsqlConnectionStringBuilder(world.Cluster.ConnectionString).Database!);
+
+        var id = await RunToItsReleaseAsync();
+
+        var driving = statements.Taken().Where(DrivesARun).Select(statement => statement.TrimStart()).ToList();
+        driving.Should().HaveCount(5).And.NotContain(statement => statement.StartsWith("SELECT", StringComparison.Ordinal));
+        (await world.StepNodesAsync(id)).Should().Equal("a");
+        (await world.EntryMessagesAsync(id)).Should().Equal(CallingOutBlock.Message);
+        world.Live.Told.Where(told => told.ExecutionId == id).Select(told => told.Said).Should().Equal("started a", "completed a");
+    }
+
+    [Fact]
+    public async Task A_release_gives_the_place_to_the_run_that_waits_and_records_its_block_once()
+    {
+        await StartWorldAsync(OneProbe);
+        await world.ConfigureWorkflowAsync(world.WorkflowId, WorkflowMode.Queued, maxConcurrentRuns: 1);
+        var hold = world.Board.HoldFirst("a", honorsCancellation: false);
+        var first = (await StartAsync(new WorkflowStartCommand(world.WorkflowId))).Should().BeOfType<WorkflowStartResult.Started>().Which;
+        await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
+        var second = (await StartAsync(new WorkflowStartCommand(world.WorkflowId))).Should().BeOfType<WorkflowStartResult.Queued>().Which;
+
+        hold.Release();
+        await world.Arrivals.ReleaseHandledAsync(second.ExecutionId);
+
+        (await world.RowAsync(first.ExecutionId)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        (await world.RowAsync(second.ExecutionId)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        (await world.StepNodesAsync(second.ExecutionId)).Should().Equal("a");
+        world.Board.CountOf("a").Should().Be(2);
     }
 
     [Fact]
@@ -225,6 +272,19 @@ public sealed class WorkflowStartsTests : IAsyncDisposable
         await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
     }
 
+    private async Task<Guid> RunToItsReleaseAsync()
+    {
+        var result = await StartAsync(new WorkflowStartCommand(world.WorkflowId));
+        var id = result.Should().BeOfType<WorkflowStartResult.Started>().Which.ExecutionId;
+        await world.Arrivals.ReleaseHandledAsync(id);
+        return id;
+    }
+
+    private static bool DrivesARun(string statement) =>
+        statement.Contains("machine_run", StringComparison.Ordinal)
+        || statement.Contains("workflow_execution_log", StringComparison.Ordinal)
+        || statement.Contains("execution_node_log", StringComparison.Ordinal);
+
     private Task<WorkflowStartResult> StartAsync(WorkflowStartCommand command) =>
         world.FrontDoor(world.Cluster.Silos[0]).StartAsync(command, CancellationToken.None);
 
@@ -249,5 +309,36 @@ public sealed class WorkflowStartsTests : IAsyncDisposable
         var row = (await world.HistoryAsync(world.WorkflowId)).Should().ContainSingle().Which;
         row.Status.Should().Be(WorkflowExecutionStatus.Failed);
         (await world.EntryMessagesAsync(row.Id)).Should().ContainSingle();
+    }
+}
+
+internal sealed class CallingOutBlock : IWorkflowBlockFactory, IWorkflowBlockPlugin
+{
+    public const string TypeId = "calling-out";
+
+    public const string Message = "called out";
+
+    public string BlockTypeId => TypeId;
+
+    public string DisplayName => TypeId;
+
+    public string Description => "";
+
+    public string Category => "Actions";
+
+    public bool IsIdempotent => true;
+
+    public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
+
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+
+    public IWorkflowBlockPlugin Create() => this;
+
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        context.Services.GetRequiredService<IWorkflowHttpCallRecorder>()
+            .Append(new RecordedHttpCall(context.NodeId!, TypeId, Message, "{}", LogEntryLevel.Info));
+        return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
     }
 }

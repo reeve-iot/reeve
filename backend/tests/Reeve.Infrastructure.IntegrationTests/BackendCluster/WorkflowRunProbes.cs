@@ -29,7 +29,9 @@ internal sealed class PlaceRecorder
 
 internal sealed class RecordingWorkflowGrain(PlaceRecorder places) : Grain, IWorkflowGrain
 {
-    public Task PlaceReleased()
+    public Task PlaceReleased() => throw new NotSupportedException();
+
+    public Task Released(Guid executionId, long releasedRevision)
     {
         places.Record(this.GetPrimaryKey());
         return Task.CompletedTask;
@@ -444,7 +446,7 @@ internal sealed class HeldKernel(bool holdsStep) : IWorkflowRunKernel
 
     public void Release(MachineRunStep step) => released.TrySetResult(step);
 
-    public Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken) =>
+    public Task<MachineRunActivation> ActivateAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken) =>
         Task.FromResult<MachineRunActivation>(holdsStep ? new MachineRunActivation.Step(false) : new MachineRunActivation.Idle(false));
 
     public Task<MachineRunStep> StepAsync(CancellationToken hostStop)

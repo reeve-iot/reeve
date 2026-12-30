@@ -101,8 +101,11 @@ internal sealed class OffsetClock : TimeProvider
 internal sealed class WaitArrivals : IIncomingGrainCallFilter
 {
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource> arrived = new();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> released = new();
 
     public Task OfAsync(Guid executionId) => Of(executionId).Task.WaitAsync(WorkflowRunWorld.Generous);
+
+    public Task ReleaseHandledAsync(Guid executionId) => Released(executionId).Task.WaitAsync(WorkflowRunWorld.Generous);
 
     public async Task Invoke(IIncomingGrainCallContext context)
     {
@@ -118,10 +121,18 @@ internal sealed class WaitArrivals : IIncomingGrainCallFilter
         }
 
         await invoked;
+        if (context.InterfaceMethod.Name == nameof(IWorkflowGrain.Released))
+        {
+            Released((Guid)context.Request.GetArgument(0)!).TrySetResult();
+        }
     }
 
-    private TaskCompletionSource Of(Guid executionId) =>
-        arrived.GetOrAdd(executionId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+    private TaskCompletionSource Of(Guid executionId) => Signal(arrived, executionId);
+
+    private TaskCompletionSource Released(Guid executionId) => Signal(released, executionId);
+
+    private static TaskCompletionSource Signal(ConcurrentDictionary<Guid, TaskCompletionSource> signals, Guid executionId) =>
+        signals.GetOrAdd(executionId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
 internal sealed class WorkflowRunWorld : IAsyncDisposable
@@ -514,7 +525,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         await using var provider = BuildMain("writer");
         var kernels = provider.GetRequiredService<WorkflowRunKernels>();
         await using var other = kernels.Open(id, new NoSchedule(), settings.RetryInterval);
-        await other.ActivateAsync(CancellationToken.None);
+        await other.ActivateAsync(null, CancellationToken.None);
         other.Deliver(new MachineRunDelivery(key, (await RowAsync(id)).WaitSequence));
         MachineRunStep step;
         do
