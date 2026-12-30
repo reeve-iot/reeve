@@ -693,7 +693,7 @@ The settings of the workload gateway and the orchestrator are on the
 |---|---|---|
 | `Discovery:IntervalSeconds` | `300` | How often the step `discovery-scan` scans |
 | `Discovery:CandidateTtlMinutes` | `60` | How long an unclaimed candidate survives |
-| `Discovery:MaxCandidates` | `1000` | Candidates kept at once |
+| `Discovery:MaxCandidates` | `1000` | Candidates kept at once. A full list takes a new one only in place of one not seen for two scan intervals |
 | `Discovery:InventoryTtlMinutes` | `10080` | How long a hardware-inventory row counts as present. Only a manual scan stamps rows, so a device unplugged right after a scan is still offered for a week |
 | `Discovery:Mdns:ServiceTypes__<n>` | `_esphomelib._tcp.local`, `_hap._tcp.local`, `_googlecast._tcp.local`, `_workstation._tcp.local` | mDNS service types browsed for candidates, in addition to those that installed plugins match. `[]` turns the browsing off |
 

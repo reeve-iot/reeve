@@ -78,6 +78,11 @@ Changed:
     hour instead of 6 minutes. Alerts past their retention are removed once an hour.
   - A replica that alone loses the database is taken out of the cluster after two to two and a half minutes instead of
     about 30 seconds. A pool with a single process that crashed and returns at a new address is back after about a minute.
+- **Discovered devices cost the database nothing while nothing changes.** Every scan read and wrote each unknown device in
+  the network, and a scan of 50 took 101 to 201 statements. The list is now held in memory and stored only when a device
+  appears, changes, is dismissed or is gone. The limit `Discovery:MaxCandidates` holds at once instead of once a day, a
+  device that is present keeps its place in a full list, and a dismissed device stays dismissed until it has been away
+  for a day.
 - **Old workload tokens are deleted.** Tokens that were revoked or expired more than 90 days ago are deleted once a day,
   and the API no longer lists them. The audit log still shows when a token was issued, rotated or revoked.
 

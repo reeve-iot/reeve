@@ -55,18 +55,6 @@ public sealed class DiscoveredCandidate
         }
         return $"{type}/{safe}";
     }
-
-    public void UpdateSeen(DateTimeOffset lastSeenUtc, DateTimeOffset expiresAtUtc, string? suggestedPluginTypeId)
-    {
-        LastSeenUtc = lastSeenUtc;
-        ExpiresAtUtc = expiresAtUtc;
-        SuggestedPluginTypeId = suggestedPluginTypeId;
-    }
-
-    public void Dismiss(DateTimeOffset dismissedAtUtc)
-    {
-        DismissedAtUtc = dismissedAtUtc;
-    }
 }
 
 public sealed class NodeHardwareInventoryItem
