@@ -128,6 +128,8 @@ Fixed:
   The costs are the same.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A camera preview made of still pictures asks far less of the media plane.** Every picture, one a second, asked the
+  plugin and sent the media plane three to four requests to prepare it. That now happens once a minute per camera.
 - **A changed camera password reaches the media plane after a restart of the backend.** The media plane kept the old
   password and the camera had no picture until the media plane was restarted.
 - **A camera that stops in the middle of a picture no longer holds the request.** The time limit of a snapshot, a

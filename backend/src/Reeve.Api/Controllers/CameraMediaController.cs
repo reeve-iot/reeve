@@ -23,6 +23,7 @@ namespace Reeve.Api.Controllers;
 public sealed class CameraMediaController(
     ICameraMediaAccess access,
     ICameraMediaOriginResolver origins,
+    MediaPlaneStillOrigins stillOrigins,
     ICameraViewerSlotGate slots,
     CameraProxyClient proxy,
     ICameraWebRtcSessionOpener webRtc,
@@ -115,14 +116,36 @@ public sealed class CameraMediaController(
     public Task<IActionResult> GetSnapshot(Guid id, CancellationToken cancellationToken)
         => WithRouteAsync(id, route => route.StillWithheldBy is { } withheld
             ? Task.FromResult<IActionResult>(Withheld(withheld))
-            : WithOriginAsync(route, async origin =>
-            {
-                var uri = origin.ResolveSnapshotUri();
-                return uri is null
-                    ? NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no snapshot"))
-                    : new CameraStreamResult(await proxy.OpenAsync(
-                        uri, origin.Headers, cancellationToken, options.Value.SnapshotTimeout), CameraMediaKind.Image);
-            }, cancellationToken), cancellationToken);
+            : OpenStillAsync(route, cancellationToken), cancellationToken);
+
+    private async Task<IActionResult> OpenStillAsync(CameraMediaRoute route, CancellationToken cancellationToken)
+    {
+        var origin = await stillOrigins.ResolveAsync(
+            origins, route.PluginInstanceId, route.ExternalId, cancellationToken);
+        if (origin is null)
+        {
+            return Unavailable();
+        }
+
+        var uri = origin.ResolveSnapshotUri();
+        if (uri is null)
+        {
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no snapshot"));
+        }
+
+        void Forget() => stillOrigins.Forget(route.PluginInstanceId, route.ExternalId, origin);
+
+        try
+        {
+            var upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken, options.Value.SnapshotTimeout);
+            return new CameraStreamResult(upstream, CameraMediaKind.Image, onIncomplete: Forget);
+        }
+        catch (Exception)
+        {
+            Forget();
+            throw;
+        }
+    }
 
     /// <summary>The still frame kept for ONE detection, addressed by the event id from the camera
     /// trigger's workflow envelope. Reeve stores no copy — the picture lives on the plugin's own retention.</summary>

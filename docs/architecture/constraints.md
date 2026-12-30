@@ -922,7 +922,7 @@ when its silo cannot start or is declared dead. No code restarts a silo inside a
 
 ### Which singletons may live on one replica
 
-A few singletons outlive requests on one replica. They are the camera codec memory, the media plane's hardware probe and decorator and the repairs orchestrator. Anything else kept in one replica's memory is a
+A few singletons outlive requests on one replica. They are the camera codec memory, the remembered origins of camera stills, the media plane's hardware probe and decorator and the repairs orchestrator. Anything else kept in one replica's memory is a
 [multi-replica hazard](#no-correctness-critical-state-in-one-replicas-memory). A mutable per-process coordination
 dictionary in the infrastructure layer is either propagated through the cluster or safe to lose with its replica.
 
