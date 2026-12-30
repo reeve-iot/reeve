@@ -130,7 +130,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States);
+            world.States, new RecordingSourceSwitches());
 
         var page = await service.ListAsync(new LogicalDeviceListFilter());
 
@@ -237,7 +237,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
         var outage = new PluginInstanceOutage(
             database, Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>(), world.Clock, notifier,
             Substitute.For<IDeviceRealtimeNotifier>(), world.IngestViews(services),
-            Options.Create(new AutomationFreshnessOptions()), world.States, NullLogger<PluginInstanceOutage>.Instance);
+            Options.Create(new AutomationFreshnessOptions()), world.States, new RecordingSourceSwitches(), NullLogger<PluginInstanceOutage>.Instance);
 
         await outage.RecordAsync(device.PluginInstanceId, CancellationToken.None);
 
@@ -276,7 +276,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States);
+            world.States, new RecordingSourceSwitches());
     }
 
     private sealed class FlushBeforeSave(DeviceStateWriter writer) : SaveChangesInterceptor

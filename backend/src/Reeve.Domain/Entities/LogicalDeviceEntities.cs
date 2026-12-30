@@ -230,6 +230,7 @@ public sealed class LogicalDevice
 
         primarySource.SetPriority(0);
         sources.Add(primarySource);
+        RememberActiveSource();
 
         IsFriendlyNameUserSet = friendlyNameUserSet;
         ExcludeFromAverageTemperature = ExcludedFromAverageTemperatureByDefault(DeviceType);
@@ -328,17 +329,7 @@ public sealed class LogicalDevice
 
     public Guid? ActiveSourceId => ActiveSourceSelection.Select(sources, FailoverPolicy, LastActiveSourceId);
 
-    public Guid? SelectActiveSource(DateTimeOffset evaluationTimeUtc)
-    {
-        var active = ActiveSourceId;
-        if (active != LastActiveSourceId)
-        {
-            EnsureForwardInTime(evaluationTimeUtc);
-            LastActiveSourceId = active;
-            UpdatedAtUtc = evaluationTimeUtc;
-        }
-        return active;
-    }
+    private void RememberActiveSource() => LastActiveSourceId = ActiveSourceId;
 
     public IReadOnlyCollection<DeviceCapabilityDto> ActiveCapabilities
     {
@@ -414,7 +405,9 @@ public sealed class LogicalDevice
     {
         EnsureForwardInTime(updatedAtUtc);
         if (!Enum.IsDefined(policy)) throw new ArgumentException("Invalid failover policy.", nameof(policy));
+        RememberActiveSource();
         FailoverPolicy = policy;
+        RememberActiveSource();
         UpdatedAtUtc = updatedAtUtc;
     }
 
@@ -427,8 +420,10 @@ public sealed class LogicalDevice
         if (sources.Any(s => s.PluginInstanceId == source.PluginInstanceId && s.ExternalId == source.ExternalId))
             throw new SourceAlreadyExistsDomainException("Source already exists in this logical device.");
 
+        RememberActiveSource();
         source.SetPriority(sources.Count);
         sources.Add(source);
+        RememberActiveSource();
         UpdatedAtUtc = updatedAtUtc;
     }
 
@@ -437,12 +432,7 @@ public sealed class LogicalDevice
         EnsureForwardInTime(updatedAtUtc);
         var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
         if (sources.Count <= 1) throw new OnlySourceCannotBeDetachedDomainException("Cannot detach the only source from a logical device.");
-        sources.Remove(source);
-
-        ReorderContiguously();
-
-        if (LastActiveSourceId == sourceId) LastActiveSourceId = null;
-
+        Release(source);
         UpdatedAtUtc = updatedAtUtc;
         return source;
     }
@@ -452,6 +442,7 @@ public sealed class LogicalDevice
         EnsureForwardInTime(updatedAtUtc);
         var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
 
+        RememberActiveSource();
         foreach (var s in sources)
         {
             if (s.Priority < source.Priority) s.SetPriority(s.Priority + 1);
@@ -459,6 +450,7 @@ public sealed class LogicalDevice
         source.SetPriority(0);
 
         sources.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+        RememberActiveSource();
         UpdatedAtUtc = updatedAtUtc;
     }
 
@@ -469,6 +461,7 @@ public sealed class LogicalDevice
         if (idList.Count != sources.Count) throw new InvalidLogicalDeviceOperationDomainException("Must provide all source IDs for reordering.");
         if (idList.Distinct().Count() != idList.Count) throw new InvalidLogicalDeviceOperationDomainException("Duplicate IDs in reorder list.");
 
+        RememberActiveSource();
         for (int i = 0; i < idList.Count; i++)
         {
             var source = sources.FirstOrDefault(s => s.Id == idList[i]) ?? throw new SourceNotFoundDomainException($"Source {idList[i]} not found.");
@@ -476,6 +469,7 @@ public sealed class LogicalDevice
         }
 
         sources.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+        RememberActiveSource();
         UpdatedAtUtc = updatedAtUtc;
     }
 
@@ -483,7 +477,9 @@ public sealed class LogicalDevice
     {
         EnsureForwardInTime(updatedAtUtc);
         var source = sources.FirstOrDefault(s => s.Id == sourceId) ?? throw new SourceNotFoundDomainException();
+        RememberActiveSource();
         source.UpdateHealth(health, updatedAtUtc);
+        RememberActiveSource();
         UpdatedAtUtc = updatedAtUtc;
     }
 
@@ -570,9 +566,7 @@ public sealed class LogicalDevice
             returnTarget.EnsureForwardInTime(now);
         }
 
-        from.sources.Remove(source);
-        from.ReorderContiguously();
-        if (from.LastActiveSourceId == sourceId) from.LastActiveSourceId = null;
+        from.Release(source);
         from.UpdatedAtUtc = now;
         source.UpdateDeviceType(normalized);
 
@@ -600,9 +594,7 @@ public sealed class LogicalDevice
         EnsureForwardInTime(now);
         var source = sources.FirstOrDefault(candidate => candidate.Id == sourceId)
             ?? throw new SourceNotFoundDomainException();
-        sources.Remove(source);
-        ReorderContiguously();
-        if (LastActiveSourceId == sourceId) LastActiveSourceId = null;
+        Release(source);
         UpdatedAtUtc = now;
         if (sources.Count == 0) Retire(replacedByDeviceId, sourceId, now);
         return source;
@@ -618,6 +610,14 @@ public sealed class LogicalDevice
         ReplacedByDeviceId = replacedByDeviceId;
         RehomedSourceId = rehomedSourceId;
         UpdatedAtUtc = retiredAtUtc;
+    }
+
+    private void Release(DeviceSource source)
+    {
+        RememberActiveSource();
+        sources.Remove(source);
+        ReorderContiguously();
+        RememberActiveSource();
     }
 
     private void ReorderContiguously()

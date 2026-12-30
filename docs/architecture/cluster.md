@@ -568,8 +568,9 @@ after the run grain was collected or by a cancel, leaves its entry in the device
 delivers to it, and the run grain detaches it then; on a device that reports nothing the entry stays until the device
 grain ends. A detach that fails is handled the same way.
 
-An availability report reads the held state, with the waiting runs, before it stores the health. A run that attaches
-between that read and the publish misses the switch of the active source until the next report.
+The announcement of a [switch of the active source](device-model.md#a-switch-of-the-active-source) reads the held state,
+with the waiting runs, after the commit. A run that attaches later takes the new source's value itself, unless its
+replica has not yet heard that the device changed; then it misses the switch until the next report.
 
 #### Who asks the grain
 
@@ -610,13 +611,13 @@ When the history of a batch cannot be stored, all its updates go back to their s
 the repeat shows no change: the pushes to the feeds were sent the first time, but the telemetry and the state events of
 that batch are missing.
 
-An availability report reads the held state before it stores the health. When the read fails the health has not changed, and
-the plugin's next availability report is taken in full. A location report asks the grain before it stores the location:
-when the grain does not answer, the request fails and the phone sends the report again. If the grain took the presence
-and only its answer was lost, the repeat shows no change, so the state event and the presence trigger are missing. Only
-the first report of a phone has stored something by then, its device and its location, because the grain has to find the
-device. Its repeat then counts as a second fix at the same place, so the geofences it already stood in are noted only
-with the next crossing.
+An availability report asks the grain before it stores the health. When the grain does not answer, the health has not
+changed, and the plugin's next availability report is taken in full. A location report asks the grain before it stores
+the location: when the grain does not answer, the request fails and the phone sends the report again. If the grain took
+the presence and only its answer was lost, the repeat shows no change, so the state event and the presence trigger are
+missing. Only the first report of a phone has stored something by then, its device and its location, because the grain
+has to find the device. Its repeat then counts as a second fix at the same place, so the geofences it already stood in
+are noted only with the next crossing.
 
 **Reset follows the commit.** When a change removes a device, or deletes or moves one of its sources, the grain of the
 device that lost it is reset after the transaction commits, or after the save when there is no transaction. A rollback
@@ -660,7 +661,9 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   result type requests the helper. The request ends the grain once the grain's own replica has reloaded, and the next
   call starts it from the stored row. An activation of an expression helper requests one evaluation, which makes up
   for one that ran or waited when the previous activation ended.
-- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. A refusal of a value is an answer, not
+- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `SourceSwitched`, `Reset` and `Refused`. `SourceSwitched` drops
+  the replica's view of the device before it requests an evaluation, so the evaluation reads the new source even when
+  the replica has not yet heard of the switch. A refusal of a value is an answer, not
   an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
   and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends
   with the held value announces nothing, and an evaluation that moves neither the value nor the status stores nothing.

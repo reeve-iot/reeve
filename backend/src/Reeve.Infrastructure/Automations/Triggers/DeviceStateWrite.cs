@@ -7,4 +7,6 @@ public sealed class DeviceStateWrite(Guid deviceSourceId, long version, Func<str
     public long Version { get; } = version;
 
     public Func<string, (bool Found, string? Value)>? Replaced { get; } = replaced;
+
+    public bool SwitchedTheActiveSource { get; init; }
 }
