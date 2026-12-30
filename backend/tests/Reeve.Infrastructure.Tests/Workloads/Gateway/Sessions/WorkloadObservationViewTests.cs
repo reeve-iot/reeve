@@ -1,5 +1,7 @@
 using AwesomeAssertions;
 using NSubstitute;
+using Reeve.Application.Generations;
+using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.PluginAbstractions;
@@ -22,7 +24,7 @@ public sealed class WorkloadObservationViewTests
         var workloads = Substitute.For<IWorkloadInstanceRepository>();
         workloads.ListByPluginInstanceAsync(PluginInstance, Arg.Any<CancellationToken>())
             .Returns([WorkloadInstance.Create(Workload, PluginInstance, "matter", "bridge", DateTimeOffset.UnixEpoch)]);
-        _view = new WorkloadObservationView(PluginInstance, workloads, _sessions);
+        _view = new WorkloadObservationView(PluginInstance, Substitute.For<IConfigView<DeploymentState>>(), workloads, _sessions);
     }
 
     [Theory]
@@ -54,6 +56,25 @@ public sealed class WorkloadObservationViewTests
         SessionIs(foreign, new AdapterSessionLocation.Here());
 
         AssertUnavailable(await _view.GetFreshnessAsync(foreign));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_workload_held_in_memory_is_judged_without_the_database(bool own)
+    {
+        var stored = Substitute.For<IWorkloadInstanceRepository>();
+        var deployments = Substitute.For<IConfigView<DeploymentState>>();
+        deployments.TryGet().Returns(new DeploymentState(
+            [], [new DeployedWorkload(
+                Workload, own ? PluginInstance : Guid.NewGuid(), "matter", "bridge", WorkloadInstanceState.Running, null, null, DateTimeOffset.UnixEpoch)],
+            [], [], []));
+        SessionIs(Workload, new AdapterSessionLocation.Here());
+
+        var freshness = await new WorkloadObservationView(PluginInstance, deployments, stored, _sessions).GetFreshnessAsync(Workload);
+
+        freshness.Availability.Should().Be(own ? ObservationAvailability.Local : ObservationAvailability.Unavailable);
+        await stored.DidNotReceiveWithAnyArgs().ListByPluginInstanceAsync(default, default);
     }
 
     [Fact]

@@ -582,6 +582,40 @@ public sealed class SceneActivationCanonicalCommandTests
             .Select(e => e.Status).ToList().Should().HaveCount(3).And.OnlyContain(status => status == CommandExecutionStatus.Accepted);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(8)]
+    public async Task ActivateScene_loads_each_device_once_for_the_check_and_the_command(int devices)
+    {
+        await using var dbContext = await TestDbContextFactory.CreateAsync();
+        var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
+        var harness = new Harness(dbContext, clock);
+        var user = harness.CreateHouseholdMember();
+        var scene = new Scene(Guid.NewGuid(), "Lock Up", null, null, null, true, user.Id, clock.UtcNow, bypassExecutorPermissions: true);
+        for (var index = 0; index < devices; index++)
+        {
+            var deviceId = harness.AddDevice(
+                $"lock-{index}",
+                "Lock",
+                new CapabilityAvailabilityDescriptor(
+                    DeviceType.Lock,
+                    [new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, Controllable: true, "Lock state", AllowedTokens: ["locked", "unlocked"])]),
+                out _);
+            scene.AddDeviceAction(new SceneDeviceAction(
+                Guid.NewGuid(), scene.Id, deviceId, "lock.lockState", """{"kind":1,"tokenValue":"locked"}""", clock.UtcNow));
+        }
+
+        dbContext.Scenes.Add(scene);
+        await dbContext.SaveChangesAsync();
+
+        var result = await harness.SceneService.ActivateSceneAsync(user.Id, scene.Id);
+
+        result.DispatchedActionCount.Should().Be(devices);
+        harness.DeviceStatements.Commands
+            .Count(command => command.StartsWith("SELECT", StringComparison.Ordinal) && command.Contains("logical_devices", StringComparison.Ordinal))
+            .Should().Be(devices);
+    }
+
     private static void AddToggle(Scene scene, Guid deviceId, string key, TestClock clock) =>
         scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), scene.Id, deviceId, key, """{"kind":0,"boolValue":true}""", clock.UtcNow));
 
@@ -626,11 +660,14 @@ public sealed class SceneActivationCanonicalCommandTests
                 scopeFactory: scopeFactory, modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>());
         }
 
-        private static ReeveDbContext CreateSiblingContext(ReeveDbContext source) =>
+        private ReeveDbContext CreateSiblingContext(ReeveDbContext source) =>
             new(new DbContextOptionsBuilder<ReeveDbContext>()
                 .UseNpgsql(source.Database.GetConnectionString())
                 .UseTimescaleDb()
+                .AddInterceptors(DeviceStatements)
                 .Options);
+
+        public CommandCounter DeviceStatements { get; } = new();
 
         public SceneService SceneService { get; }
 

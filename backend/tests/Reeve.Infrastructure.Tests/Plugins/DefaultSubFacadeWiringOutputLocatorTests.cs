@@ -59,6 +59,7 @@ public sealed class DefaultSubFacadeWiringOutputLocatorTests
             NullLoggerFactory.Instance,
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new OpenEgressAlerts(),
-            Options.Create(new PluginEgressOptions()));
+            Options.Create(new PluginEgressOptions()),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>());
     }
 }

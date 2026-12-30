@@ -244,7 +244,8 @@ public sealed class PluginEgressGateTests
             NullLoggerFactory.Instance,
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new OpenEgressAlerts(),
-            Options.Create(new PluginEgressOptions { MaxResponseContentBufferBytes = 2048 }));
+            Options.Create(new PluginEgressOptions { MaxResponseContentBufferBytes = 2048 }),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>());
         var instanceId = Guid.NewGuid();
 
         var bag = wiring.Wire(

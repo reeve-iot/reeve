@@ -1,5 +1,6 @@
 using InfraDispatch = Reeve.Infrastructure.Workloads.Gateway.WorkloadCommandDispatch;
 using Reeve.Adapters.Protocol;
+using Reeve.Application.Generations;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
@@ -11,6 +12,7 @@ namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class WorkloadCommandSender(
     Guid pluginInstanceId,
+    IConfigView<DeploymentState> deployments,
     IWorkloadInstanceRepository instanceRepository,
     IWorkloadSessionRegistry sessionRegistry) : IWorkloadCommandSender
 {
@@ -20,11 +22,7 @@ internal sealed class WorkloadCommandSender(
         ArgumentException.ThrowIfNullOrWhiteSpace(workloadId);
         ArgumentNullException.ThrowIfNull(command);
 
-        var owned = await instanceRepository.ListByPluginInstanceAsync(pluginInstanceId, ct).ConfigureAwait(false);
-
-        var targets = owned
-            .Where(i => string.Equals(i.WorkloadId, workloadId, StringComparison.Ordinal))
-            .ToList();
+        var targets = await OwnedInstancesAsync(workloadId, ct).ConfigureAwait(false);
 
         if (targets.Count == 0)
         {
@@ -36,7 +34,7 @@ internal sealed class WorkloadCommandSender(
 
         foreach (var target in targets)
         {
-            var outcome = await sessionRegistry.SendCommandAsync(target.Id, command, ct).ConfigureAwait(false);
+            var outcome = await sessionRegistry.SendCommandAsync(target, command, ct).ConfigureAwait(false);
             switch (outcome)
             {
                 case InfraDispatch.Delivered:
@@ -65,15 +63,14 @@ internal sealed class WorkloadCommandSender(
             throw new ArgumentException("A correlated command await requires a non-empty CorrelationId.", nameof(command));
         }
 
-        var owned = await instanceRepository.ListByPluginInstanceAsync(pluginInstanceId, ct).ConfigureAwait(false);
-        var target = owned.FirstOrDefault(i => string.Equals(i.WorkloadId, workloadId, StringComparison.Ordinal));
-        if (target is null)
+        var targets = await OwnedInstancesAsync(workloadId, ct).ConfigureAwait(false);
+        if (targets.Count == 0)
         {
             return WorkloadCommandAwaitResult.NoTarget;
         }
 
         var outcome = await sessionRegistry
-            .SendCommandAndAwaitAsync(target.Id, command, timeout, ct)
+            .SendCommandAndAwaitAsync(targets[0], command, timeout, ct)
             .ConfigureAwait(false);
 
         return outcome.Status switch
@@ -89,10 +86,7 @@ internal sealed class WorkloadCommandSender(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workloadId);
 
-        var owned = await instanceRepository.ListByPluginInstanceAsync(pluginInstanceId, ct).ConfigureAwait(false);
-        var targets = owned
-            .Where(i => string.Equals(i.WorkloadId, workloadId, StringComparison.Ordinal))
-            .ToList();
+        var targets = await OwnedInstancesAsync(workloadId, ct).ConfigureAwait(false);
 
         if (targets.Count == 0)
         {
@@ -104,7 +98,7 @@ internal sealed class WorkloadCommandSender(
 
         foreach (var target in targets)
         {
-            switch (await sessionRegistry.LocateAsync(target.Id, ct).ConfigureAwait(false))
+            switch (await sessionRegistry.LocateAsync(target, ct).ConfigureAwait(false))
             {
                 case AdapterSessionLocation.Here:
                     return WorkloadSessionOwnership.Local;
@@ -119,6 +113,25 @@ internal sealed class WorkloadCommandSender(
 
         if (sawRemote) return WorkloadSessionOwnership.Remote;
         return sawUnknown ? WorkloadSessionOwnership.Unknown : WorkloadSessionOwnership.NoSession;
+    }
+
+    private async ValueTask<IReadOnlyList<Guid>> OwnedInstancesAsync(string workloadId, CancellationToken ct)
+    {
+        if (deployments.TryGet() is { } state)
+        {
+            Guid[] held = [.. state.WorkloadsOf(pluginInstanceId)
+                .Where(workload => string.Equals(workload.WorkloadId, workloadId, StringComparison.Ordinal))
+                .Select(workload => workload.Id)];
+            if (held.Length > 0)
+            {
+                return held;
+            }
+        }
+
+        var stored = await instanceRepository.ListByPluginInstanceAsync(pluginInstanceId, ct).ConfigureAwait(false);
+        return [.. stored
+            .Where(workload => string.Equals(workload.WorkloadId, workloadId, StringComparison.Ordinal))
+            .Select(workload => workload.Id)];
     }
 
     private static WorkloadCommandDispatchOutcome Summarize(int delivered, int failed)
