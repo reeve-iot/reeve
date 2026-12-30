@@ -1,3 +1,4 @@
+using Reeve.Api.Tests.Controllers;
 using Reeve.Application.Cameras.MediaPlane;
 using System.IO.Pipelines;
 using System.Net;
@@ -340,6 +341,7 @@ public sealed class ShutdownAwareEndpointsTests
         var controller = new CameraMediaController(
             access,
             origins,
+            TestStillOrigins.WithoutAPlane(),
             slots,
             new CameraProxyClient(
                 new HttpClient(new LiveCameraHandler(body.Reader.AsStream(leaveOpen: true))),
