@@ -180,6 +180,73 @@ public class CameraProxyClientTests
     }
 
     [Fact]
+    public async Task Gives_up_on_a_camera_that_stops_in_the_middle_of_a_picture()
+    {
+        using var workload = new HalfPictureWorkload();
+        var time = new FakeTimeProvider();
+        using var opened = await Client(new SocketsHttpHandler(), time)
+            .OpenAsync(workload.Uri, null, CancellationToken.None, deadline: TimeSpan.FromSeconds(5))
+            .WaitAsync(Patience);
+        var half = new byte[HalfPictureWorkload.HalfLength];
+        await opened.Body.ReadExactlyAsync(half).AsTask().WaitAsync(Patience);
+        var rest = opened.Body.ReadAsync(new byte[16]).AsTask();
+
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        await rest.Invoking(r => r.WaitAsync(Patience)).Should().ThrowAsync<CameraUpstreamUnavailableException>();
+    }
+
+    [Fact]
+    public async Task Refuses_the_rest_of_a_picture_once_its_deadline_has_passed()
+    {
+        using var workload = new HalfPictureWorkload();
+        var time = new FakeTimeProvider();
+        using var opened = await Client(new SocketsHttpHandler(), time)
+            .OpenAsync(workload.Uri, null, CancellationToken.None, deadline: TimeSpan.FromSeconds(5))
+            .WaitAsync(Patience);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        workload.SendTheRest();
+
+        var act = () => ReadAllAsync(opened).WaitAsync(Patience);
+        await act.Should().ThrowAsync<CameraUpstreamUnavailableException>();
+    }
+
+    [Fact]
+    public async Task Waits_indefinitely_for_the_rest_of_a_stream_when_no_deadline_was_asked_for()
+    {
+        using var workload = new HalfPictureWorkload();
+        var time = new FakeTimeProvider();
+        using var opened = await Client(new SocketsHttpHandler(), time)
+            .OpenAsync(workload.Uri, null, CancellationToken.None)
+            .WaitAsync(Patience);
+        var half = new byte[HalfPictureWorkload.HalfLength];
+        await opened.Body.ReadExactlyAsync(half).AsTask().WaitAsync(Patience);
+        var rest = ReadAllAsync(opened);
+
+        time.Advance(TimeSpan.FromDays(1));
+        workload.SendTheRest();
+
+        (await rest.WaitAsync(Patience)).Should().Equal(4, 5, 6);
+    }
+
+    [Fact]
+    public async Task Lets_a_readers_own_cancellation_through_untouched_while_the_deadline_still_runs()
+    {
+        using var workload = new HalfPictureWorkload();
+        using var reader = new CancellationTokenSource();
+        using var opened = await Client(new SocketsHttpHandler(), new FakeTimeProvider())
+            .OpenAsync(workload.Uri, null, CancellationToken.None, deadline: TimeSpan.FromSeconds(5))
+            .WaitAsync(Patience);
+        await opened.Body.ReadExactlyAsync(new byte[HalfPictureWorkload.HalfLength]).AsTask().WaitAsync(Patience);
+        var rest = opened.Body.ReadAsync(new byte[16], reader.Token).AsTask();
+
+        await reader.CancelAsync();
+
+        await rest.Invoking(r => r.WaitAsync(Patience)).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task Lets_the_callers_own_cancellation_through_untouched()
     {
         using var cancellation = new CancellationTokenSource();
@@ -352,6 +419,47 @@ public class CameraProxyClientTests
         }
 
         public void Dispose() => listener.Dispose();
+    }
+
+    private sealed class HalfPictureWorkload : IDisposable
+    {
+        public const int HalfLength = 3;
+
+        private readonly TcpListener listener;
+        private readonly TaskCompletionSource<bool> restRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public HalfPictureWorkload()
+        {
+            listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            Uri = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/api/frame.jpeg");
+            _ = Task.Run(ServeAsync);
+        }
+
+        public Uri Uri { get; }
+
+        public void SendTheRest() => restRequested.TrySetResult(true);
+
+        private async Task ServeAsync()
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            await using var stream = client.GetStream();
+            await HttpRequestHead.ReadAsync(stream);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(
+                "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 6\r\n\r\n"));
+            await stream.WriteAsync(new byte[] { 1, 2, 3 });
+            await stream.FlushAsync();
+            if (await restRequested.Task)
+            {
+                await stream.WriteAsync(new byte[] { 4, 5, 6 });
+            }
+        }
+
+        public void Dispose()
+        {
+            restRequested.TrySetResult(false);
+            listener.Dispose();
+        }
     }
 
     private sealed class MuteWorkload : IDisposable

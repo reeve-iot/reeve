@@ -77,7 +77,8 @@ because `ConnectTimeout` covers only the connection attempt: a workload that acc
 sends headers would otherwise hold the request, and the browser, open forever. Snapshots pass a deadline
 (five seconds by default) and live streams pass none, because a client-wide `HttpClient.Timeout` would cut a
 live body mid-flight; the viewer's disconnect ends a stream. The deadline is owned by the response and
-disposed with it.
+disposed with it. A picture or clip it cuts short is never delivered as a complete one: the request answers 503 when
+nothing has been sent yet and is aborted otherwise, and the Matter bridge gets a failed snapshot.
 
 ### Media responses are `no-store`, and the upstream's status is restated
 

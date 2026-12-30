@@ -96,6 +96,9 @@ Fixed:
   leftovers that already exist.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A camera that stops in the middle of a picture no longer holds the request.** The time limit of a snapshot, a
+  detection's still and its clip now covers the whole picture. Such a camera could also hold every other request of
+  the Matter bridge for minutes.
 
 Upgrading from 1.7.4:
 

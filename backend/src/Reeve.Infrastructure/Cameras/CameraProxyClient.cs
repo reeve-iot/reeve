@@ -3,8 +3,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Cameras;
 
-public sealed class CameraUpstreamUnavailableException(Uri uri, Exception inner)
-    : Exception($"The camera workload at {uri.GetLeftPart(UriPartial.Authority)} did not answer.", inner);
+public sealed class CameraUpstreamUnavailableException(Uri uri, Exception inner, string failure = "did not answer")
+    : Exception($"The camera workload at {uri.GetLeftPart(UriPartial.Authority)} {failure}.", inner);
 
 public sealed class CameraUpstreamResponse : IDisposable
 {
@@ -16,11 +16,12 @@ public sealed class CameraUpstreamResponse : IDisposable
     {
     }
 
-    internal CameraUpstreamResponse(HttpResponseMessage message, IDisposable? deadline)
+    internal CameraUpstreamResponse(HttpResponseMessage message, CameraUpstreamDeadline? deadline)
     {
         this.message = message;
         this.deadline = deadline;
-        Body = message.Content.ReadAsStream();
+        var body = message.Content.ReadAsStream();
+        Body = deadline is null ? body : new CameraDeadlineStream(body, deadline);
     }
 
     public HttpStatusCode StatusCode => message.StatusCode;
@@ -52,12 +53,13 @@ public sealed class CameraProxyClient(HttpClient http, ILogger<CameraProxyClient
             request.Headers.TryAddWithoutValidation(name, value);
         }
 
-        var expiry = deadline is { } budget ? new Deadline(budget, clock, cancellationToken) : null;
+        var expiry = deadline is { } budget ? new CameraUpstreamDeadline(uri, budget, clock, logger) : null;
+        using var opening = expiry?.LinkedTo(cancellationToken);
 
         try
         {
             var response = await http
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, expiry?.Token ?? cancellationToken)
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, opening?.Token ?? cancellationToken)
                 .ConfigureAwait(false);
 
             try
@@ -82,26 +84,6 @@ public sealed class CameraProxyClient(HttpClient http, ILogger<CameraProxyClient
         finally
         {
             expiry?.Dispose();
-        }
-    }
-
-    private sealed class Deadline : IDisposable
-    {
-        private readonly CancellationTokenSource timer;
-        private readonly CancellationTokenSource linked;
-
-        public Deadline(TimeSpan budget, TimeProvider clock, CancellationToken caller)
-        {
-            timer = new CancellationTokenSource(budget, clock);
-            linked = CancellationTokenSource.CreateLinkedTokenSource(caller, timer.Token);
-        }
-
-        public CancellationToken Token => linked.Token;
-
-        public void Dispose()
-        {
-            linked.Dispose();
-            timer.Dispose();
         }
     }
 }
