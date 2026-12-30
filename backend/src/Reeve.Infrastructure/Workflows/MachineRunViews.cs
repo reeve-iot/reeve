@@ -75,7 +75,7 @@ internal static class MachineRunViews
         var state = ToStateRow(row, versionNumber);
         return state with
         {
-            CurrentBlockPath = state.Status == WorkflowExecutionStateStatus.Pending ? null : BlockOf(image),
+            CurrentBlockPath = state.Status == WorkflowExecutionStateStatus.Pending ? string.Empty : BlockOf(image),
             WaitUntilUtc = DueOf(parkedAt),
             WaitForEventKey = KeyOf(parkedAt),
             FailureReason = state.Status == WorkflowExecutionStateStatus.Failed

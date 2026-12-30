@@ -73,7 +73,7 @@ internal static class WorkflowRunGrantMark
     {
         var carried = RequestContext.Get(Key) as byte[];
         Remove();
-        return carried is null ? null : serializer.Deserialize(carried).ToSnapshot();
+        return carried is null ? null : serializer.Deserialize(carried)?.ToSnapshot();
     }
 
     public static void Remove() => RequestContext.Remove(Key);
