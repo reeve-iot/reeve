@@ -58,16 +58,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
-        var pluginInstanceExists = await dbContext.PluginInstances
-            .AnyAsync(instance => instance.Id == request.PluginInstanceId, cancellationToken);
-        if (!pluginInstanceExists)
-        {
-            logger.LogWarning(
-                "Skipping discovered device {ExternalId} because plugin instance {PluginInstanceId} no longer exists.",
-                request.ExternalId,
-                request.PluginInstanceId);
-            throw new InvalidOperationException($"Plugin instance {request.PluginInstanceId} no longer exists.");
-        }
+        await RequirePluginInstanceAsync(request, cancellationToken);
 
         var externalId = NormalizeRequired(request.ExternalId, nameof(request.ExternalId));
         _ = NormalizeRequired(request.SourceUniqueKey, nameof(request.SourceUniqueKey));
@@ -173,6 +164,20 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             ActiveSourceSwitched = !createdLogicalDevice
                 && ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId),
         };
+    }
+
+    private async Task RequirePluginInstanceAsync(PluginDeviceRuntimeDiscoveryRequest request, CancellationToken cancellationToken)
+    {
+        var pluginInstanceExists = await dbContext.PluginInstances
+            .AnyAsync(instance => instance.Id == request.PluginInstanceId, cancellationToken);
+        if (!pluginInstanceExists)
+        {
+            logger.LogWarning(
+                "Skipping discovered device {ExternalId} because plugin instance {PluginInstanceId} no longer exists.",
+                request.ExternalId,
+                request.PluginInstanceId);
+            throw new InvalidOperationException($"Plugin instance {request.PluginInstanceId} no longer exists.");
+        }
     }
 
     private void ApplyReportedDeviceType(

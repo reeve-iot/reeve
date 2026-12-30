@@ -44,6 +44,25 @@ internal sealed partial class MatterBridgeCameraRequests(
         await SendSnapshotResponseAsync(response, linkStop.Token).ConfigureAwait(false);
     }
 
+    internal async Task HandleAsync(MatterBridgeMediaTicketRequest request)
+    {
+        MatterBridgeMediaTicketResponse response;
+        if (!Guid.TryParse(request.LogicalDeviceId, out var deviceId))
+        {
+            response = MediaTicketFailure(request.CorrelationId, MatterBridgeProjection.NotVisibleReason, $"Invalid logicalDeviceId '{request.LogicalDeviceId}'.");
+        }
+        else if (options.BridgeIdentityId is not { } bridgeUserId || bridgeUserId == Guid.Empty)
+        {
+            response = MediaTicketFailure(request.CorrelationId, MatterBridgeProjection.NotVisibleReason, "The bridge has no identity to read as.");
+        }
+        else
+        {
+            response = await IssueMediaTicketAsync(request.CorrelationId, bridgeUserId, deviceId).ConfigureAwait(false);
+        }
+
+        await SendMediaTicketResponseAsync(response, linkStop.Token).ConfigureAwait(false);
+    }
+
     private async Task<MatterBridgeSnapshotResponse> CaptureSnapshotAsync(string correlationId, Guid bridgeUserId, Guid deviceId)
     {
         try
@@ -111,25 +130,6 @@ internal sealed partial class MatterBridgeCameraRequests(
 
     private static MatterBridgeSnapshotResponse SnapshotFailure(string correlationId, string errorCode, string message) =>
         new(correlationId, Success: false, ErrorCode: errorCode, ErrorMessage: message);
-
-    internal async Task HandleAsync(MatterBridgeMediaTicketRequest request)
-    {
-        MatterBridgeMediaTicketResponse response;
-        if (!Guid.TryParse(request.LogicalDeviceId, out var deviceId))
-        {
-            response = MediaTicketFailure(request.CorrelationId, MatterBridgeProjection.NotVisibleReason, $"Invalid logicalDeviceId '{request.LogicalDeviceId}'.");
-        }
-        else if (options.BridgeIdentityId is not { } bridgeUserId || bridgeUserId == Guid.Empty)
-        {
-            response = MediaTicketFailure(request.CorrelationId, MatterBridgeProjection.NotVisibleReason, "The bridge has no identity to read as.");
-        }
-        else
-        {
-            response = await IssueMediaTicketAsync(request.CorrelationId, bridgeUserId, deviceId).ConfigureAwait(false);
-        }
-
-        await SendMediaTicketResponseAsync(response, linkStop.Token).ConfigureAwait(false);
-    }
 
     private async Task<MatterBridgeMediaTicketResponse> IssueMediaTicketAsync(string correlationId, Guid bridgeUserId, Guid deviceId)
     {

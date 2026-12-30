@@ -118,19 +118,20 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             return Task.FromException<TResponse>(refusal);
         }
 
-        if (startNow)
-        {
-            if (!pending.TryBegin(timeProvider))
-            {
-                Release(pending);
-            }
-        }
-        else
+        Proceed(pending, startNow);
+        return completion.Task;
+    }
+
+    private void Proceed(Pending pending, bool startNow)
+    {
+        if (!startNow)
         {
             Drain();
         }
-
-        return completion.Task;
+        else if (!pending.TryBegin(timeProvider))
+        {
+            Release(pending);
+        }
     }
 
     private bool AdmitToLane<TResponse>(Pending pending, TaskCompletionSource<TResponse> completion, TimeSpan? deadline, ClassLane lane)

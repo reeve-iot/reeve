@@ -363,17 +363,8 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         {
             while (!token.IsCancellationRequested)
             {
-                var periodic = false;
-                if (Volatile.Read(ref rebuildRequested) == 0)
-                {
-                    using var waits = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    var signalled = rebuildSignal.WaitAsync(waits.Token);
-                    var elapsed = Task.Delay(PeriodicRebuildInterval, TimeProvider, waits.Token);
-                    var first = await Task.WhenAny(signalled, elapsed).ConfigureAwait(false);
-                    await waits.CancelAsync().ConfigureAwait(false);
-                    if (token.IsCancellationRequested) break;
-                    periodic = first == elapsed;
-                }
+                var periodic = await WaitForRebuildAsync(token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) break;
 
                 if (!periodic && Volatile.Read(ref resendRequested) == 0)
                 {
@@ -396,6 +387,18 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                     logger.LogWarning(ex, "Matter bridge exposure rebuild failed; the next request or tick retries.");
                 }
             }
+        }
+
+        private async Task<bool> WaitForRebuildAsync(CancellationToken token)
+        {
+            if (Volatile.Read(ref rebuildRequested) != 0) return false;
+
+            using var waits = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var signalled = rebuildSignal.WaitAsync(waits.Token);
+            var elapsed = Task.Delay(PeriodicRebuildInterval, TimeProvider, waits.Token);
+            var first = await Task.WhenAny(signalled, elapsed).ConfigureAwait(false);
+            await waits.CancelAsync().ConfigureAwait(false);
+            return first == elapsed;
         }
 
         private async Task SpaceFromLastExposureAsync(CancellationToken token)

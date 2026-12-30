@@ -331,7 +331,7 @@ public sealed class LocationService(
         return state.RootElement.TryGetProperty(PresenceKey, out var presence) ? presence.GetString() : null;
     }
 
-    private static IReadOnlyCollection<GeofenceCrossing> EvaluateGeofences(
+    private static List<GeofenceCrossing> EvaluateGeofences(
         IReadOnlyList<GeofenceArea> areas,
         UpdateUserLocationRequest request,
         UserLocationResponse? latestLocation)

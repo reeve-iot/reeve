@@ -115,18 +115,24 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
         foreach (var stale in open.Where(item => !desired.ContainsKey(item.Fingerprint) && evidence.MayClear(item)))
         {
-            try
-            {
-                if (await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false))
-                    cleared++;
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(exception, "The {Kind} alert {Fingerprint} was not cleared; the next pass retries.", stale.Kind, stale.Fingerprint);
-            }
+            if (await ClearAsync(stale, now, cancellationToken).ConfigureAwait(false))
+                cleared++;
         }
 
         return new ReplicaStatusReconcileResult(false, raised, cleared);
+    }
+
+    private async Task<bool> ClearAsync(OpenAlertRef stale, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The {Kind} alert {Fingerprint} was not cleared; the next pass retries.", stale.Kind, stale.Fingerprint);
+            return false;
+        }
     }
 
     private async Task<Evidence?> ReadEvidenceAsync(CancellationToken cancellationToken)

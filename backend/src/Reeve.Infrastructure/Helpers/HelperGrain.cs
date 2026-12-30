@@ -92,7 +92,7 @@ internal sealed partial class HelperGrain(
     public void OnDehydrate(IDehydrationContext dehydrationContext)
     {
         dehydrationContext.TryAddValue(WaitingRequest, true);
-        dehydrationContext.TryAddValue(LateReports, window.LateReports);
+        dehydrationContext.TryAddValue(LateReports, window.LateReports());
     }
 
     public void OnRehydrate(IRehydrationContext rehydrationContext)
@@ -103,7 +103,7 @@ internal sealed partial class HelperGrain(
             window.Request();
             if (rehydrationContext.TryGetValue(LateReports, out Dictionary<Guid, DateTimeOffset>? late))
             {
-                foreach (var (deviceOrHelperId, reportedAtUtc) in late!)
+                foreach (var (deviceOrHelperId, reportedAtUtc) in late)
                 {
                     window.Request(deviceOrHelperId, reportedAtUtc);
                 }
@@ -158,7 +158,7 @@ internal sealed partial class HelperGrain(
         return state.ValueJson == previous ? Held(state) : await AnnounceAsync(state, previous, now);
     }
 
-    public async Task SourceSwitchedAsync(Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc)
+    public async Task SourceSwitchedAsync(Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc = null)
     {
         await using (var scope = scopes.Open())
         {
@@ -168,7 +168,7 @@ internal sealed partial class HelperGrain(
         await InputsChangedAsync(logicalDeviceId, lateReportAtUtc);
     }
 
-    public Task InputsChangedAsync(Guid? deviceOrHelperId, DateTimeOffset? lateReportAtUtc)
+    public Task InputsChangedAsync(Guid? deviceOrHelperId = null, DateTimeOffset? lateReportAtUtc = null)
     {
         if (state is null)
         {

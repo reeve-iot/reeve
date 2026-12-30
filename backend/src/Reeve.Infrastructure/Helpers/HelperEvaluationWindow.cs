@@ -11,11 +11,11 @@ internal sealed class HelperEvaluationWindow(TimeProvider time)
 
     public TimeSpan? Wait => isRequested && !isEvaluating ? RestOfWindow() : null;
 
-    public Dictionary<Guid, DateTimeOffset> LateReports => new(lateInPass.Concat(lateInRequests)
+    public Dictionary<Guid, DateTimeOffset> LateReports() => new(lateInPass.Concat(lateInRequests)
         .GroupBy(late => late.Key, late => late.Value)
         .Select(late => KeyValuePair.Create(late.Key, late.Min())));
 
-    public DateTimeOffset? LateReportAtUtc(IReadOnlySet<Guid>? freshDevices = null) => LateReports
+    public DateTimeOffset? LateReportAtUtc(IReadOnlySet<Guid>? freshDevices = null) => LateReports()
         .Where(late => freshDevices?.Contains(late.Key) is not true)
         .Min(late => (DateTimeOffset?)late.Value);
 
@@ -42,7 +42,7 @@ internal sealed class HelperEvaluationWindow(TimeProvider time)
         isRequested = false;
         isEvaluating = true;
         lastStart = time.GetTimestamp();
-        lateInPass = LateReports;
+        lateInPass = LateReports();
         lateInRequests = [];
     }
 

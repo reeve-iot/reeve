@@ -195,7 +195,7 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         return workloads;
     }
 
-    private IPluginHostServicesFactory HostServices()
+    private static IPluginHostServicesFactory HostServices()
     {
         var services = Substitute.For<IPluginHostServices>();
         services.TryGet<IDeviceReadAccess>().Returns(Substitute.For<IDeviceReadAccess>());

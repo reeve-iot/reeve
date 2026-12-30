@@ -17,7 +17,7 @@ export function describeRemovedTargets(references: readonly RemovedTargetRef[]):
     .map((kind) => [kind, new Set(references.filter((reference) => targetKind(reference.kind) === kind).map((reference) => reference.targetId)).size] as const)
     .filter(([, count]) => count > 0)
     .map(([kind, count]) => pluralize(count, `removed ${kind}`))
-  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
 }
 
 export function describeRemovedDeviceActions(count: number): string {
