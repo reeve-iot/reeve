@@ -66,8 +66,7 @@ internal sealed partial class WorkflowGrain(
         }
         catch (Exception fault)
         {
-            debugged.Remove(start.ExecutionId);
-            awaited.Remove(start.ExecutionId);
+            DropMarks(start.ExecutionId);
             LogNotStored(logger, fault, workflowId, start.ExecutionId);
             return new WorkflowStartAnswer.NotStored();
         }
@@ -105,6 +104,7 @@ internal sealed partial class WorkflowGrain(
         switch (cancellation)
         {
             case MachineWorkflowCancel.Cancelled:
+                DropMarks(executionId);
                 placements.Answer(executionId, new WorkflowStartAnswer.Cancelled());
                 return WorkflowCancelAnswer.Cancelled;
             case MachineWorkflowCancel.ForwardToRun:
@@ -192,6 +192,18 @@ internal sealed partial class WorkflowGrain(
             : new WorkflowStartAnswer.Queued();
     }
 
+    private void Refuse(Guid executionId, string outcome, string? reason)
+    {
+        refusals.Remember(executionId, new WorkflowStartAnswer.Refused(outcome, reason));
+        DropMarks(executionId);
+    }
+
+    private void DropMarks(Guid executionId)
+    {
+        debugged.Remove(executionId);
+        awaited.Remove(executionId);
+    }
+
     private void Remember(IReadOnlyList<MachineWorkflowAudit> audits)
     {
         foreach (var audit in audits)
@@ -199,14 +211,10 @@ internal sealed partial class WorkflowGrain(
             switch (audit)
             {
                 case MachineWorkflowAudit.Refused refused:
-                    refusals.Remember(
-                        refused.Row.ExecutionId,
-                        new WorkflowStartAnswer.Refused(WorkflowRefusals.OutcomeOf(refused.Refusal), refused.Reason));
+                    Refuse(refused.Row.ExecutionId, WorkflowRefusals.OutcomeOf(refused.Refusal), refused.Reason);
                     break;
                 case MachineWorkflowAudit.StoodAside aside:
-                    refusals.Remember(
-                        aside.Row.ExecutionId,
-                        new WorkflowStartAnswer.Refused(WorkflowAdmissionOutcomes.Skipped, aside.Reason));
+                    Refuse(aside.Row.ExecutionId, WorkflowAdmissionOutcomes.Skipped, aside.Reason);
                     break;
                 case MachineWorkflowAudit.Queued or MachineWorkflowAudit.RestartPending or MachineWorkflowAudit.Granted:
                     break;

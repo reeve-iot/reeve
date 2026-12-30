@@ -113,7 +113,7 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
 
         result.Should().BeOfType<WorkflowCallResult.Completed>().Which.Outputs.Should().Equal(
             new Dictionary<string, object?> { ["Text"] = text });
-        CostOf(statements).Reads.Should().Be(reads);
+        ReadsOf(statements).Should().HaveCount(reads);
     }
 
     [Theory]
@@ -130,7 +130,7 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
         var result = await CallAsync();
 
         result.Should().BeOfType<WorkflowCallResult.Failed>().Which.Failure.NodeId.Should().Be("a");
-        CostOf(statements).Reads.Should().Be(0);
+        ReadsOf(statements).Should().BeEmpty();
     }
 
     [Theory]
@@ -146,7 +146,7 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
         var result = await CallAsync();
 
         result.Should().BeOfType<WorkflowCallResult.Parked>();
-        CostOf(statements).Reads.Should().Be(0);
+        ReadsOf(statements).Should().BeEmpty();
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
 
         result.Should().BeOfType<WorkflowCallResult.Cancelled>();
         world.Board.CountOf("a").Should().Be(0);
-        CostOf(statements).Reads.Should().Be(0);
+        ReadsOf(statements).Should().BeEmpty();
     }
 
     [Fact]
@@ -187,16 +187,17 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
         var hold = world.Board.HoldFirst("a", honorsCancellation: false);
         var first = CallAsync();
         await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
-        var second = CallAsync();
-        await world.UntilAnyAsync(MachineRunState.Queued);
         gates.BeforeSettled = world.Arrivals.ReleaseHandledAsync;
         using var statements = new DatabaseStatements(DatabaseName);
+        var second = CallAsync();
+        await Reeve.Infrastructure.Tests.Plugins.Spin.UntilAsync(
+            () => Task.FromResult(ReadsOf(statements).Count > 0), WorkflowRunWorld.Generous, "nobody asked for the place of the queued run");
 
         hold.Release();
 
         (await first).Should().BeOfType<WorkflowCallResult.Completed>();
         (await second).Should().BeOfType<WorkflowCallResult.Completed>();
-        statements.Taken().Should().NotContain(statement => ReadsOneRun(statement));
+        ReadsOf(statements).Should().BeEmpty();
         world.Board.CountOf("a").Should().Be(2);
     }
 
@@ -227,7 +228,58 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
         var result = await CallAsync();
 
         result.Should().BeOfType<WorkflowCallResult.Completed>();
-        CostOf(statements).Reads.Should().Be(1);
+        ReadsOf(statements).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_run_message_that_comes_after_the_run_was_opened_from_its_row_runs_no_block_again()
+    {
+        await StartWorldAsync(OneProbe, options => options.RunPatience = TimeSpan.FromMilliseconds(50));
+        var hold = world.Board.HoldFirst("a", honorsCancellation: false);
+        var told = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+        gates.BeforeRun = async executionId =>
+        {
+            await hold.Entered.WaitAsync(WorkflowRunWorld.Generous);
+            told.TrySetResult(executionId);
+        };
+
+        var call = CallAsync();
+        await world.Arrivals.RunToldAsync(await told.Task.WaitAsync(WorkflowRunWorld.Generous));
+        hold.Release();
+
+        (await call).Should().BeOfType<WorkflowCallResult.Completed>();
+        world.Board.CountOf("a").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_run_that_waits_for_its_run_message_on_a_stopping_replica_goes_on_elsewhere()
+    {
+        await StartWorldAsync(OneProbe, options => options.RunPatience = TimeSpan.FromHours(1));
+        await StartWithoutWaitingAsync();
+        var asks = 0;
+        var askedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gates.BeforeSettled = _ =>
+        {
+            if (Interlocked.Increment(ref asks) == 2)
+            {
+                askedAgain.TrySetResult();
+            }
+
+            return Task.CompletedTask;
+        };
+        var stopped = Task.CompletedTask;
+        gates.BeforeRun = async executionId =>
+        {
+            await world.Arrivals.OfAsync(executionId);
+            stopped = world.Cluster.StopAsync(world.Cluster.Silos[1]);
+            await askedAgain.Task.WaitAsync(WorkflowRunWorld.Generous);
+        };
+
+        var result = await CallOnOtherSiloAsync();
+        await stopped.WaitAsync(WorkflowRunWorld.Generous);
+
+        result.Should().BeOfType<WorkflowCallResult.Completed>();
+        world.Board.CountOf("a").Should().Be(2);
     }
 
     [Fact]
@@ -246,16 +298,21 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
     private IEnumerable<string> ToldOf(Guid executionId) =>
         world.Live.Told.Where(told => told.ExecutionId == executionId).Select(told => told.Said);
 
+    private static bool IsRead(string statement) => statement.TrimStart().StartsWith("SELECT", StringComparison.Ordinal);
+
     private static bool ReadsOneRun(string statement) =>
-        statement.TrimStart().StartsWith("SELECT", StringComparison.Ordinal)
+        IsRead(statement)
         && statement.Contains("machine_runs", StringComparison.Ordinal)
-        && statement.Contains("image", StringComparison.Ordinal);
+        && statement.Contains("execution_id = @", StringComparison.Ordinal);
+
+    private static List<string> ReadsOf(DatabaseStatements statements) => [.. statements.Taken().Where(ReadsOneRun)];
 
     private static RunCost CostOf(DatabaseStatements statements)
     {
-        var driving = statements.Taken().Where(WorkflowStartsTests.DrivesARun)
-            .ToLookup(statement => statement.TrimStart().StartsWith("SELECT", StringComparison.Ordinal));
-        return new RunCost(driving[true].Count(), driving[false].Count());
+        var taken = statements.Taken();
+        return new RunCost(
+            taken.Count(ReadsOneRun),
+            taken.Count(statement => WorkflowStartsTests.DrivesARun(statement) && !IsRead(statement)));
     }
 
     private void Arrange(CallOrder order)

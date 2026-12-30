@@ -134,9 +134,27 @@ internal sealed partial class WorkflowRunGrain
 
     private void AnswerIfStopping()
     {
-        if (stop.Stopping && run is not null && !ticking && (!scheduled || delayed))
+        if (!stop.Stopping)
+        {
+            return;
+        }
+
+        if (run is null)
+        {
+            LeaveUnopened();
+        }
+        else if (!ticking && (!scheduled || delayed))
         {
             FailForStop();
+        }
+    }
+
+    private void LeaveUnopened()
+    {
+        if (closure == Closure.Unopened && !opening)
+        {
+            DeactivateOnIdle();
+            waiters.Answer(ExecutionId, WorkflowRunSettling.Moved);
         }
     }
 

@@ -345,7 +345,8 @@ costs the database no more when somebody waits for it. `Placed` reads the row on
 
 - `Settled` answers from what the activation read or stored last. It may reach the run before the `Run` that carries the
   [grant](#the-workflow-run-grain). The activation then stays unopened until that `Run` arrives, holds the other calls
-  it gets, and reads the row after one second without it. Only the first `Settled` of a start waits like this.
+  it gets, and reads the row after one second without it. Only the first `Settled` of a start waits like this. A silo that
+  begins to stop meanwhile gives the unopened run up, and the caller asks again.
 - `Ended` hands over the image the run ended with, and the caller takes the outcome and the outputs from it. An image
   above 64 KiB is not handed over.
 - A run that somebody waits for stays in memory for up to 30 seconds after its end, until `Ended` was called, so that a
