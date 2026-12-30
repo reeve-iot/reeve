@@ -235,8 +235,8 @@ should run scenes needs `scenes.control`, and so does a personal access token's 
 
 A plugin is an executor with no user behind it. A plugin instance granted the plugin permission
 `scenes.control` lists every enabled scene and can activate any of them. The per-scene hidden override and
-the time windows are not applied to it, and the audit entry of the activation names no user. The scene's
-actions run with the device access of the user who created the scene, so an action on a device that user
+the time windows are not applied to it. The scene's
+actions run, and are [logged as sent](#who-sees-who-sent-a-command), with the device access of the user who created the scene, so an action on a device that user
 cannot control now is skipped. A scene that bypasses its executor's permissions runs every action, for a
 plugin as for a user. The operator's grant of that permission to the plugin is the whole authorization, so
 grant it only to a plugin that may run every scene.
@@ -267,7 +267,17 @@ These lookups run without the caller's ambient identity, so a fire raised inside
 request is answered from the owner's roles, not from that token's scopes.
 The raw-property write (`POST /api/devices/{id}/raw-properties` and `SetRawDeviceProperty`) takes only the
 target's controllable capabilities and the unmapped properties its source declares writable, never an arbitrary
-vendor key, under the same device control, time windows and token scope, and it is audited.
+vendor key, under the same device control, time windows and token scope, and it is written to the
+[command log](../data.md#the-command-log) like every command.
+
+### Who sees who sent a command
+
+The command log records the user a command ran as: the signed-in user, the owner of the run for a workflow or an
+automation, and the creator of a scene that a plugin activates. `requestedBy`, the display name of that user or the user
+name when the display name is blank, is filled for a reader who holds `audit.view` or `users.manage`, and for everyone
+on their own commands. Otherwise, and for a user who no longer exists, it is null. The user id is never sent, and
+plugins get no name. Device reads and the command status push follow the same rule: a personal access token needs the
+code in its scope to read other users' names, and a push is judged by the role permissions of its receiver.
 
 ### Locations and geofences
 
@@ -306,7 +316,7 @@ one never fires again.
 Permission checks, device and scene lists, reads, commands, camera, analytics, utility and the permissions of a session
 are decided by the `access` state, and a realtime push goes to the audience it holds for the device. The state holds
 the users with their status and role permission codes, their device and scene overrides and time
-windows, and the owners of presence devices
+windows, their names, and the owners of presence devices
 ([constraint](../constraints.md#access-data-is-read-from-the-access-state)). The state is reloaded from
 PostgreSQL after any access change and replaces the previous one on every replica, and none of it is re-read from
 PostgreSQL per request. A right that is taken away stops working at once on the replica that saved the change and within

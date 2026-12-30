@@ -533,7 +533,8 @@ ships a migration, an empty one if it needs no other.
 
 `DeviceGrain`, one per logical device, holds the device's current state in memory: for each source the raw payload, the
 typed state, the captured and the observed instant and the state version. It also holds the workflow runs that wait on a
-property of the device, and the commands the device accepted in the last two seconds. It prefers the replica of its first
+property of the device, the commands the device accepted in the last two seconds and the newest 20 commands that
+finished in the last ten seconds ([the command log](data.md#the-command-log)). It prefers the replica of its first
 caller (`[PreferLocalPlacement]`) and calls no other grain. It stays there (`[KeepAlive]`) until a reset or the stop of its
 replica, however seldom the device reports: a new activation raises the state version, and the next reading of every
 series would then be stored although it repeats the last one.
@@ -544,14 +545,14 @@ source's lock for half a minute. A reset that takes longer still finishes on the
 - **Activation** reads the sources of the device and their stored state in one query. Then it rebuilds the waiting runs
   from the wait index of the run store: one lookup by the device id and, only when a run waits on the device, one by the
   keys of the catalogue properties and of the declared channel members, with the owners of the runs found. A run whose
-  property is not declared any more is named in a warning and ends at its timeout. The commands are not stored, so an
-  activation starts without them.
+  property is not declared any more is named in a warning and ends at its timeout. The grain reads no commands back, so
+  an activation starts without them.
 - **`Report`** takes several reports in order and answers each: accepted, with the new version, the typed state it
   replaced and the runs that wait on a property it carries; older than the held state; or not a source of this device. A
   report is older only when both instants are known and its own is the earlier one. For a source it does not know, the
   grain reads the sources of the device once more.
-- **`Read`** takes the sources the caller expects and answers the held state of each source, the accepted commands and
-  the waiting runs.
+- **`Read`** takes the sources the caller expects and answers the held state of each source, the accepted commands, the
+  waiting runs and the finished commands.
   When one of the named sources is unknown to the grain, it reads the sources of the device once more, as `Report` does.
 - **The state version** goes up by one with each accepted report. An activation, and a source learned later, continue at
   the stored version plus 2^20. A version therefore does not go back when a replica is lost with states it had not

@@ -8,12 +8,6 @@ import { loginThroughUi, waitForSignalR, waitForSignalRStable } from '../support
 import { resetDatabase } from '../support/seed'
 import { expectVirtualDeviceState } from '../support/functional-fixtures'
 
-interface AuditEntry {
-  eventType: string
-  description: string
-  metadataJson: string | null
-}
-
 
 test.describe('Suite 1: Device Control Roundtrip', () => {
   test.beforeEach(async () => {
@@ -26,7 +20,7 @@ test.describe('Suite 1: Device Control Roundtrip', () => {
     await api.dispose()
   })
 
-  test('Light on/off via dashboard widget with SignalR and Audit Log verification @replicas', async ({ page, request: baseRequest }, testInfo) => {
+  test('Light on/off via dashboard widget with SignalR and command log verification @replicas', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(240_000)
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
@@ -83,23 +77,20 @@ test.describe('Suite 1: Device Control Roundtrip', () => {
 
     await toggle.click({ force: true })
 
-    await canonicalToggleCommand
+    const { commandLogId } = (await (await canonicalToggleCommand).json()) as { commandLogId: string }
 
     await expect(page.getByTestId('device-state-text').first()).toContainText('On', { timeout: 90_000 })
 
     await expectVirtualDeviceState(virtual, sourceId, { on: true })
 
-    const auditPage = await json<{ entries: AuditEntry[] }>(await api.get('/api/admin/audit?actionPrefix=device.command'), 'get audit logs')
-    expect(
-      auditPage.entries.some((entry) => {
-        if (entry.eventType !== 'device.command.send') {
-          return false
-        }
-
-        return entry.description.includes(device.id)
-      }),
-      `expected device.command.send audit event for device ${device.id}`,
-    ).toBe(true)
+    const me = await json<{ displayName: string }>(await api.get('/api/auth/me'), 'get the signed-in user')
+    const detail = await json<{ recentCommands: Array<{ id: string; status: string; requestedBy: string | null }> }>(
+      await api.get(`/api/devices/${device.id}`),
+      'get the device detail',
+    )
+    expect(detail.recentCommands, `command ${commandLogId} of device ${device.id}`).toContainEqual(
+      expect.objectContaining({ id: commandLogId, status: 'Accepted', requestedBy: me.displayName }),
+    )
 
     await virtual.dispose()
     await api.dispose()

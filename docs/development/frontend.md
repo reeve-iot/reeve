@@ -136,7 +136,7 @@ Send a closed enum token shown to a user through `lib/enumLabel.ts`. It has a ta
 
 #### Command log rows
 
-A row says what happened ("Channel 1 turned on", "Brightness set to 30 %"), using the device descriptor for channel names and units. It prints no JSON. A caller with `devices.manage` can open the payload ("Show payload").
+A row says what happened ("Channel 1 turned on", "Brightness set to 30 %"), using the device descriptor for channel names and units. It prints no JSON. When `requestedBy` is set, the time line says who sent the command ("by Alice"). A caller with `devices.manage` can open the payload ("Show payload").
 
 #### Timestamps
 

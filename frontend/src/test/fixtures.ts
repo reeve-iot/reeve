@@ -272,6 +272,7 @@ export const deviceDetailsFixture: Record<string, TypedDeviceDetail> = {
         failureReason: null,
         createdAtUtc: '2026-03-31T17:58:00Z',
         completedAtUtc: '2026-03-31T17:58:01Z',
+        requestedBy: null,
       },
     ],
   },

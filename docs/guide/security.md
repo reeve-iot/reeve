@@ -11,7 +11,8 @@ has to be changed, and after five wrong passwords the address they came from is 
 
 For each person you choose which devices they see and which they may switch, as described in [people and
 access](people-and-access.md). If you wonder who changed something, look in **System > Audit log**, which goes back one
-year.
+year. Switching devices and running scenes are not in it: for that, open the device in the Advanced view and look at
+**Recent commands** under **Diagnostics**. Administrators see there who sent each one.
 
 Stored passwords are encrypted, including the ones you type into plugins. The key is in the same database, so keep
 [backups](backup.md) as safe as passwords. Reeve and the container that your plugins run in work as ordinary users,

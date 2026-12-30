@@ -431,8 +431,10 @@ secret has a bug. Whoever can read the pool's workload log reads them unmasked, 
 The audit trail tells you who changed what, and when. Every privileged mutation writes a row: user and role
 administration, plugin install, configuration and uninstall, automation version rollback, repository credentials, egress
 changes, self-service password change, token issue and revocation, every second-factor lifecycle event, and any role sync
-that changed a role set. Anything that changes what an account can do, or how it signs in, writes its row in the same save
-as the change, so the trail can neither describe a rolled-back demotion nor miss a committed one. Metadata never carries a
+that changed a role set. Control of devices and scenes writes no row
+([what is left out](../architecture/security/secrets-and-audit.md#the-audit-trail)). Anything that changes what an
+account can do, or how it signs in, writes its row in the same save as the change, so the trail can neither describe a
+rolled-back demotion nor miss a committed one. Metadata never carries a
 plaintext secret; credential events record the identifier only.
 
 Keep write access to the database to the backend and its operators, and keep backups that a database writer cannot alter.

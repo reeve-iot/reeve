@@ -81,6 +81,7 @@ export function RecentCommandsList({
           />
           <Typography variant="caption" color="textSecondary" sx={{ fontSize: '0.6rem', overflowWrap: 'anywhere' }}>
             <Timestamp value={command.createdAtUtc} fallback="Not reported" />
+            {command.requestedBy ? ` · by ${command.requestedBy}` : ''}
             {command.failureReason ? ` · ${command.failureReason}` : ''}
           </Typography>
           {canSeePayload && command.payloadJson && <PayloadDetail payloadJson={command.payloadJson} />}
