@@ -24,7 +24,7 @@ public sealed class GrainFunnelTests
         var grains = new Recording();
         var clients = Substitute.For<IPoolClients>();
         clients.For(PoolId).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
-        var caller = new GrainPoolCaller(PoolId, clients, new PooledBindings(), new FakeTimeProvider(), _ => grains);
+        var caller = new GrainPoolCaller(PoolId, clients, new PooledBindings(), "backend-test", new FakeTimeProvider(), _ => grains);
         var instance = Guid.NewGuid();
 
         var answer = await new GrainFunnel(caller, instance).CallAsync(

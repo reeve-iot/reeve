@@ -12,12 +12,41 @@ using Reeve.PluginPackaging.Declarations;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Envelope;
 
-internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, PooledBindings bindings, TimeProvider clock, Func<IGrainFactory, IPoolGrains>? grainsOf = null, Func<IGrainFactory, IPoolScopeGrains>? scopesOf = null) : IPoolCaller
+internal sealed class GrainPoolCaller : IPoolCaller, IDisposable
 {
-    private readonly Func<IGrainFactory, IPoolGrains> grainsOf = grainsOf ?? (client => new ClusterClientGrains(client));
-    private readonly Func<IGrainFactory, IPoolScopeGrains> scopesOf = scopesOf ?? (client => new ClusterClientScopeGrains(client));
+    private readonly string poolId;
+    private readonly IPoolClients clients;
+    private readonly PooledBindings bindings;
+    private readonly string process;
+    private readonly TimeProvider clock;
+    private readonly Func<IGrainFactory, IPoolGrains> grainsOf;
+    private readonly Func<IGrainFactory, IPoolScopeGrains> scopesOf;
+    private readonly GatedPoolCaller gate;
 
-    public async Task<TResponse> CallAsync<TRequest, TResponse>(
+    public GrainPoolCaller(string poolId, IPoolClients clients, PooledBindings bindings, string process, TimeProvider clock, Func<IGrainFactory, IPoolGrains>? grainsOf = null, Func<IGrainFactory, IPoolScopeGrains>? scopesOf = null)
+    {
+        this.poolId = poolId;
+        this.clients = clients;
+        this.bindings = bindings;
+        this.process = process;
+        this.clock = clock;
+        this.grainsOf = grainsOf ?? (client => new ClusterClientGrains(client));
+        this.scopesOf = scopesOf ?? (client => new ClusterClientScopeGrains(client));
+        gate = new GatedPoolCaller(new Sender(this), clock);
+    }
+
+    public Task<TResponse> CallAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        PoolCallOptions options,
+        CancellationToken cancellationToken) =>
+        gate.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+
+    public void Dispose() => gate.Dispose();
+
+    private async Task<TResponse> SendAsync<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
@@ -28,7 +57,7 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         cancellationToken.ThrowIfCancellationRequested();
         var resolved = Resolve(options);
         var connected = ConnectedOf(clients.For(poolId));
-        var call = new PoolCall(target, Write(request, requestInfo), resolved.Binding?.BindingId, options.Deadline);
+        var call = new PoolCall(target, Write(request, requestInfo), resolved.Binding?.BindingId, options.Deadline, process);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, resolved.Ended);
         try
         {
@@ -158,5 +187,17 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         {
             throw new PoolCallException(PoolCallCodes.MalformedResponse, "The response payload does not fit the expected type.");
         }
+    }
+
+    private sealed class Sender(GrainPoolCaller owner) : IPoolCaller
+    {
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            JsonTypeInfo<TRequest> requestInfo,
+            JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken) =>
+            owner.SendAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
     }
 }

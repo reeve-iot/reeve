@@ -1282,7 +1282,7 @@ bound or token, so a getter that never returns is entered once and holds one poo
 `plugin.menu` answers the same menu for a running instance.
 
 A host call that waits on its lane holds one of the backend's inbound slots; a backend replica accepts 64 inbound
-calls from one pool process at a time (`MaxConcurrentInbound`) and answers the 65th of that process `busy`. Every `HostCall` names the silo that sends it (its address with the generation, `HostCall.Caller`), and the observer counts the calls in flight per name, so each silo of a pool has the 64 slots to itself and the gate of one silo never meets the calls of another. The count is a resource guard, not an authorization: the pool performs none, and the name is taken as sent. A name's entry exists only while it has a call in flight and is removed when its last call ends, so a silo that left costs nothing once its calls ended or reached their deadlines. An observer tracks at most 20 names at once (`InboundSlots.MaxCallerNames`) and answers a call under a further name `busy`, while a name it already tracks keeps its slots; the refusal says that too many pool processes are calling the replica at once and that the calls of processes that are gone must end first, and the replica logs a warning once. A call without a name, which no current pool sends, shares one count of 64. A call that was cancelled, or whose deadline
+calls from one pool process at a time (`MaxConcurrentInbound`) and answers the 65th of that process `busy`. Every `HostCall` names the silo that sends it (its address with the generation, `HostCall.Caller`), and the observer counts the calls in flight per name, so each silo of a pool has the 64 slots to itself and the gate of one silo never meets the calls of another. The count is a resource guard, not an authorization: the pool performs none, and the name is taken as sent. A name's entry exists only while it has a call in flight and is removed when its last call ends, so a silo that left costs nothing once its calls ended or reached their deadlines. An observer tracks at most 20 names at once (`InboundSlots.MaxCallerNames`) and answers a call under a further name `busy`, while a name it already tracks keeps its slots; the refusal says that too many pool processes are calling the replica at once and that the calls of processes that are gone must end first, and the replica logs a warning once. A call without a name, which no current pool sends, shares one count of 64. The pool counts the calls of the backend in the same way: every `PoolCall` a backend replica sends names its process (`PoolCall.Caller`, the process id of `ReplicaProcessIdentity`), so each replica has 64 slots of its own at a pool process and the bursts of two replicas never meet. A `PoolCall` without a name, from a call between two instances of the pool or from a backend that does not send one yet, shares one count of 64 with the others that have none. A call that was cancelled, or whose deadline
 passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
 its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`). Of the 48, at most 32 are for one kind of work
 (`MaxOutstandingPerWork`). The dispatcher frees the inbound slot of a call when its handler has ended, before it writes the
@@ -1319,8 +1319,8 @@ owner and share its 16 places with the type's host calls; each of them has a dea
 subscriber. The 48 places of the gate are shared by every owner of a replica, but the block executions of all types hold
 at most 32 of them and the flow calls of all types at most 32, so long block executions of any number of types leave 16
 places to the calls of instances and the scope calls. The blocks of some types and the flows of others
-can still fill the 48 together. The backend's `plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry
-no owner, so a type whose own calls fill its 16 places still opens and closes its scopes. The owner of an instance is
+can still fill the 48 together. The open and the close of a scope and the release of a type are methods of
+their grains and pass no gate, so a type whose own calls fill its 16 places still opens and closes its scopes. The owner of an instance is
 `PoolOwners.Instance`: every host service call of an instance, and the backend's command, resync, redescribe,
 notification and peer calls to it, carry it as owner, as do the camera calls (media origin,
 plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`,
@@ -1328,8 +1328,7 @@ plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame cal
 (`plugin.drain.capture` and `plugin.drain.restore`), the menu read (`plugin.menu`), the view build, the diagnostics
 collection and view, the source removal calls (`plugin.source.describe-removal` and `plugin.source.removed`), the
 discovery scan, the onboarding context and commission, the HTTP endpoint request (`plugin.http.handle`) and the start
-and ended calls of an action flow, while the backend's create, start, stop and dispose calls, its health read and its
-describe call carry none and are urgent. The host calls of a pooled plugin have the instance as owner, so an instance that fills its 16
+and ended calls of an action flow. The backend's health read carries it too and is urgent. The host calls of a pooled plugin have the instance as owner, so an instance that fills its 16
 places with calls of any kind delays only its own calls. The owner is a key of the sending gate only: it never crosses
 to the other side. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue holds
 at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one owner's backlog
@@ -1338,8 +1337,7 @@ and room to run in turn, one call each, the owner after the one served last firs
 order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips its
 owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in one
 queue in arrival order that is served before any other. On the backend's side the
-urgent lane holds the create, start, stop, dispose, health and describe calls; nothing else
-the backend sends is urgent. On the pool's side the host calls a plugin blocks a thread on are urgent.
+urgent lane holds the health reads; nothing else the backend sends is urgent. On the pool's side the host calls a plugin blocks a thread on are urgent.
 Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because they touch
 only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call is made and
 covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and fails as
@@ -3595,9 +3593,11 @@ a deadline that is not positive, a handler fault, any other exception (answered 
 and an answer over `PoolPayloadLimits.MaxEnvelopeBytes` (1 MiB) each have their own code, and a handler still running at
 its deadline is cancelled and answers `deadline_exceeded`, also when it finishes just after. A caller that cancels gets a
 cancellation and no result. A request over 1 MiB is refused as `request_too_large` before it is read, and a dispatcher
-built with a limit (the backend's observer uses `PoolCallLimits.MaxConcurrentInbound`, 64) answers `busy` to a call beyond it.
+built with a limit (the backend's observer and both dispatchers of a pool process use `PoolCallLimits.MaxConcurrentInbound`, 64, for each calling process) answers `busy` to a call beyond it.
 
-**Backend to pool.** `GrainPoolCaller` is an `IPoolCaller` for one pool. A call names its route in `PoolCallOptions`,
+**Backend to pool.** `GrainPoolCaller` is an `IPoolCaller` for one pool. It sends its calls through a `GatedPoolCaller`
+of its own, one for the whole pool however many processes the pool has, so a burst waits in the backend and is not
+refused by the pool. A call names its route in `PoolCallOptions`,
 and `PoolCallRoute` turns it into the grain it names. A call of an instance carries the instance id and no binding
 (`PoolRoute.Instance`) and goes to `IPluginInstanceGrain` keyed by that id, from any replica. A call of a scope carries
 its binding (`PoolRoute.Binding`) and goes to `ITypeScopeGrain` keyed by `ScopeKeys.Of(type id, binding id)`. A call
@@ -3610,7 +3610,7 @@ subscribers). The lifecycle targets (`plugin.describe`, `plugin.create`, `plugin
 `plugin.dispose`, `plugin.drain.capture`, `plugin.drain.restore`) and the scope-management targets (`plugin.scope.open`,
 `plugin.scope.close`, `plugin.type.release`) are registered in a third registry that no `Call` reaches; it is reserved
 for the grains' lifecycle methods (the release is `IPoolSupervisorGrain.ReleaseType`). A target of the other kind, or a
-lifecycle target, answers `target_unknown`. Each grain kind answers `busy` beyond the session's inbound limit. The
+lifecycle target, answers `target_unknown`. Each grain kind answers `busy` to a calling process beyond that process's 64 slots. The
 instance grain rewrites the request before the handler runs: a request that names another `instanceId` than the grain's
 key, in any spelling of the property name, or is not a JSON object, is refused as `malformed_request`, and the grain's
 own id is written into the request, so the handler never sees another one. The scope grain hands its subject and type to

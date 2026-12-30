@@ -51,7 +51,7 @@ public sealed class PooledCapabilityLookupTests
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0", [OtherType] = "1.0.0" });
         var clients = Substitute.For<IPoolClients>();
         clients.For(Pool).Returns(new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>()));
-        var callers = new GrainPoolCallers(clients, bindings, TimeProvider.System, _ => grains);
+        var callers = new GrainPoolCallers(clients, bindings, "backend-test", TimeProvider.System, _ => grains);
         proxies = new PooledProxies(registry, () => callers, new FakePluginConfigView(), TimeProvider.System);
         manager = TestPluginInstanceManagers.Build(remote: proxies, registry: registry);
     }
