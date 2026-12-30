@@ -48,6 +48,7 @@ internal sealed class DeviceIngestQueue
     private int _pendingStateUpdates;
     private int _parkedLoops;
     private TaskCompletionSource? _statesWritten;
+    private TaskCompletionSource? _feedsPublished;
     private long _droppedUpdateCount;
     private long _lastDropWarningTicks;
 
@@ -127,21 +128,28 @@ internal sealed class DeviceIngestQueue
         }
     }
 
-    internal async Task WriteWaitingStatesAsync(TimeSpan bound)
+    internal int PendingStates
     {
-        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Volatile.Write(ref _statesWritten, written);
-        _workSignal.Writer.TryWrite(true);
-        try
-        {
-            await written.Task.WaitAsync(bound, _timeProvider);
-        }
-        catch (TimeoutException)
-        {
-            logger.LogWarning(
-                "Plugin instance {InstanceId}: the device states that wait ({Pending}) could not be written within {Bound} and are dropped.",
-                instanceId, Volatile.Read(ref _pendingStateUpdates) + _latestDroppedStates.Count, bound);
-        }
+        get { lock (_stateQueueGate) return Volatile.Read(ref _pendingStateUpdates) + _latestDroppedStates.Count; }
+    }
+
+    internal int PendingFeedPublishes
+    {
+        get { lock (_stateQueueGate) return Volatile.Read(ref _pendingFeedPublishes) + _latestDroppedFeedPublishes.Count; }
+    }
+
+    internal Task WriteWaitingStatesAsync(CancellationToken cancellationToken) =>
+        WhenEmptyAsync(ref _statesWritten, _workSignal.Writer, cancellationToken);
+
+    internal Task PublishWaitingFeedsAsync(CancellationToken cancellationToken) =>
+        WhenEmptyAsync(ref _feedsPublished, _feedWakeSignal.Writer, cancellationToken);
+
+    private static Task WhenEmptyAsync(ref TaskCompletionSource? emptied, ChannelWriter<bool> wake, CancellationToken cancellationToken)
+    {
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref emptied, signal);
+        wake.TryWrite(true);
+        return signal.Task.WaitAsync(cancellationToken);
     }
 
     internal void Complete()
@@ -437,6 +445,7 @@ internal sealed class DeviceIngestQueue
         while (true)
         {
             if (_feedMirrorChannel.Reader.Count > 0 || !_latestDroppedFeedPublishes.IsEmpty) return true;
+            Volatile.Read(ref _feedsPublished)?.TrySetResult();
             Interlocked.Increment(ref _parkedLoops);
             try
             {

@@ -59,6 +59,29 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
     }
 
     [Fact]
+    public async Task The_last_state_an_ending_sink_stores_is_announced_too()
+    {
+        await using var rig = new Rig();
+        var lamp = rig.Add("lamp");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Sink.EnqueueFeedPublishForTest("busy", async cancellationToken =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(cancellationToken);
+        }, 1);
+        await entered.Task.WaitAsync(Bound);
+        await rig.ReportAsync("lamp", "last");
+
+        var stopped = rig.Sink.DisposeAsync().AsTask();
+        await Spin.UntilAsync(() => rig.LiveStates.HeldState(lamp.DeviceId, lamp.SourceId) is not null, Bound);
+        release.SetResult();
+        await stopped.WaitAsync(Bound);
+
+        rig.Published.Select(published => published.DeviceId).Should().Equal(lamp.DeviceId);
+    }
+
+    [Fact]
     public async Task The_pass_after_an_unanswered_device_waits_the_retry_delay()
     {
         await using var rig = new Rig();
@@ -608,7 +631,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         public async ValueTask DisposeAsync()
         {
             var stopped = Sink.DisposeAsync().AsTask();
-            Clock.Advance(InfrastructureDeviceEventSink.LastWriteBound);
+            Clock.Advance(InfrastructureDeviceEventSink.EndingBound);
             await stopped;
             await provider.DisposeAsync();
         }

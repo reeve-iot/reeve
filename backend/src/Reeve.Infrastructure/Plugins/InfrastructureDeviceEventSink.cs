@@ -64,7 +64,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private int _disposed;
     private readonly Task _processingTask;
 
-    internal static readonly TimeSpan LastWriteBound = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan EndingBound = TimeSpan.FromSeconds(5);
     private const int RealtimePushCapacity = 10000;
     private const int RealtimeLogicalDevicePushBytes = 4096;
     private const int RealtimeCanonicalValueBytes = 128;
@@ -324,11 +324,26 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         return true;
     }
 
+    private async Task FinishWaitingWorkAsync()
+    {
+        using var bound = new CancellationTokenSource(EndingBound, _timeProvider);
+        try
+        {
+            await _ingestQueue.WriteWaitingStatesAsync(bound.Token);
+            await _ingestQueue.PublishWaitingFeedsAsync(bound.Token);
+            await _realtimePushes.SendWaitingAsync(bound.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            LogWaitingWorkDropped(logger, instanceId, EndingBound, _ingestQueue.PendingStates, _ingestQueue.PendingFeedPublishes, _realtimePushes.Pending);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _motionRepeaters.DisposeAsync();
-        await _ingestQueue.WriteWaitingStatesAsync(LastWriteBound);
+        await FinishWaitingWorkAsync();
         await _cts.CancelAsync();
         _ingestQueue.Complete();
         try
@@ -1495,6 +1510,9 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: refused {Member} because its event sink is disposed.")]
     private static partial void LogRefusedAfterDispose(ILogger logger, Guid instanceId, string member);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId}: the work that waited when its event sink ended was not finished within {Bound} and is dropped: {States} device states to write, {Announcements} to announce to automations and helpers, {Pushes} live updates to send.")]
+    private static partial void LogWaitingWorkDropped(ILogger logger, Guid instanceId, TimeSpan bound, int states, int announcements, int pushes);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: device discovered {SourceId} ({DeviceType}).")]
     private static partial void LogPluginInstanceDeviceDiscovered(ILogger logger, Guid instanceId, string sourceId, string deviceType);
