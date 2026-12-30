@@ -59,6 +59,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private readonly DeviceReportRejectionAlerts reportRejections;
 
     private readonly DeviceIngestQueue _ingestQueue;
+    private readonly WaitingSourceSwitches _switches;
     private readonly RealtimePushQueueBudget _realtimeBudget;
     private readonly CancellationTokenSource _cts = new();
     private int _disposed;
@@ -140,6 +141,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _payloads = new DeviceEventPayloadSanitiser(instanceId, logger);
         _channelWarnings = new ChannelDeclarationWarnings(instanceId, logger);
         _telemetry = new DeviceStateTelemetry(instanceId, logger);
+        _switches = new WaitingSourceSwitches(instanceId, serviceScopeFactory, _timeProvider, logger);
         _ingestQueue = new DeviceIngestQueue(instanceId, this.pluginTypeId, deviceIngest, queueBudget, metrics, logger, _timeProvider);
 
         _feedMirrorTask = UnflowedStart.Run(() => _ingestQueue.DrainFeedMirrorLoopAsync(_cts.Token));
@@ -345,6 +347,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         catch (OperationCanceledException)
         {
         }
+        await _switches.AnnounceLeftAsync(LastWriteBound);
         await _realtimePushes.DisposeAsync();
         _ingestQueue.ReleaseQueued();
         _cts.Dispose();
@@ -425,7 +428,22 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         CacheLogicalSource(device.SourceId, registration, sourceTopic);
         var discovery = new Discovery(scope.ServiceProvider, dbContext, runtimeService, realtimeNotifier, device, origin,
             redescribeJobId, replacedSourceIds, descriptor, capabilities, sourceTopic, now);
-        if (await PersistDiscoveryAsync(discovery, registration, cancellationToken) is not { } gated)
+        if (registration.ActiveSourceSwitched)
+        {
+            discovery.SwitchedDeviceIds.Add(registration.LogicalDeviceId);
+        }
+
+        GatedRegistration? persisted;
+        try
+        {
+            persisted = await PersistDiscoveryAsync(discovery, registration, cancellationToken);
+        }
+        finally
+        {
+            QueueSwitches(discovery.SwitchedDeviceIds);
+        }
+
+        if (persisted is not { } gated)
         {
             return null;
         }
@@ -496,6 +514,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (applied.Collapse is { } collapsed)
         {
             discovery.Services.GetRequiredService<TelemetryLastValues>().Forget(collapsed.RemovedSources.Select(removed => removed.SourceId));
+            discovery.SwitchedDeviceIds.UnionWith(collapsed.OldDeviceIds);
             await AfterCollapseAsync(discovery.RuntimeService, collapsed, cancellationToken).ConfigureAwait(false);
         }
         if (applied.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
@@ -510,6 +529,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         var rehomed = registration with { LogicalDeviceId = rehome.TargetDeviceId };
         CacheLogicalSource(device.SourceId, rehomed, discovery.SourceTopic);
+        discovery.SwitchedDeviceIds.UnionWith([rehome.OldDeviceId, rehome.TargetDeviceId]);
         await discovery.RuntimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, rehome.OldPreviousAvailability, rehome.TargetPreviousAvailability, DeferLogicalDevicePush, cancellationToken);
         return new GatedRegistration(rehomed, applied);
     }
@@ -542,7 +562,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         CapabilityAvailabilityDescriptor? Descriptor,
         List<DeviceCapabilityDefinition> Capabilities,
         string SourceTopic,
-        DateTimeOffset Now);
+        DateTimeOffset Now)
+    {
+        public HashSet<Guid> SwitchedDeviceIds { get; } = [];
+    }
 
     private sealed record GatedRegistration(PluginDeviceRuntimeResolution Registration, DeviceModelGateResult? Applied);
 
@@ -622,6 +645,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var realtimeNotifier = scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>();
 
         var now = systemClock.UtcNow;
+        var switchedDeviceIds = new HashSet<Guid>();
         var deviceLock = GetDeviceLock(deviceSourceId);
         await deviceLock.WaitAsync(cancellationToken);
         try
@@ -650,6 +674,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             {
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
                 _sources.CacheRehomedSource(effectiveResolution);
+                switchedDeviceIds.UnionWith([rehome.OldDeviceId, rehome.TargetDeviceId]);
                 await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, rehome.OldPreviousAvailability, rehome.TargetPreviousAvailability, DeferLogicalDevicePush, cancellationToken);
             }
             await PublishCapabilityDescriptorAsync(dbContext, scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>(), realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
@@ -657,6 +682,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         finally
         {
             deviceLock.Release();
+            QueueSwitches(switchedDeviceIds);
         }
     }
 
@@ -772,6 +798,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 () => RemoveSourceAsync(scope.ServiceProvider, dbContext, resolution, deviceSourceId, removal, cancellationToken),
                 cancellationToken);
             if (removal.ModelRemovalRecorded) scope.ServiceProvider.GetRequiredService<IDeviceModelJobSignal>().Pulse();
+            if (removal is { ActiveSourceSwitched: true, LogicalDevice: { } remaining }) QueueSwitches([remaining.Id]);
 
             await FinishSourceRemovalAsync(scope.ServiceProvider, dbContext, deviceSourceId, removal, cancellationToken);
         }
@@ -819,7 +846,9 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         {
             await gate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, cancellationToken);
             removal.ModelRemovalRecorded = true;
+            var previousActiveSourceId = logicalDevice.ActiveSourceId;
             dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, DateTimeOffset.UtcNow));
+            removal.ActiveSourceSwitched = ActiveSourceSelection.Switched(previousActiveSourceId, logicalDevice.ActiveSourceId);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -895,7 +924,27 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         public bool DeviceDeleted { get; set; }
 
         public bool ModelRemovalRecorded { get; set; }
+
+        public bool ActiveSourceSwitched { get; set; }
     }
+
+    private void QueueSwitches(IReadOnlyCollection<Guid> logicalDeviceIds) =>
+        QueueSwitches(logicalDeviceIds.ToDictionary(id => id, _ => false));
+
+    private void QueueSwitches(Dictionary<Guid, bool> statePublishedByDevice)
+    {
+        foreach (var (logicalDeviceId, statePublished) in statePublishedByDevice)
+        {
+            _switches.Add(logicalDeviceId, statePublished);
+        }
+
+        _ingestQueue.EnqueueFeedPublishes([.. statePublishedByDevice.Keys.Select(AnnounceSwitch)]);
+    }
+
+    private QueuedFeedPublish AnnounceSwitch(Guid logicalDeviceId) =>
+        new(new FeedKey(true, $"switch:{logicalDeviceId:N}"),
+            cancellationToken => _switches.AnnounceAsync(logicalDeviceId, cancellationToken),
+            deviceIngest.QueueItemOverheadBytes, 0);
 
     private static QueuedFeedPublish PublishState(InfrastructureDeviceStateFeed feed, DeviceStateSnapshot snapshot, Automations.Triggers.DeviceStateWrite? write, int overhead) =>
         new(new FeedKey(false, snapshot.SourceId), ct => feed.PublishAsync(snapshot, write, ct), Encoding.UTF8.GetByteCount(snapshot.StateJson ?? string.Empty) + overhead, 0);
@@ -927,18 +976,21 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private async Task ProcessBatchAsync(IReadOnlyCollection<DeviceStateUpdate> updates, StateBatchOutcome outcome, CancellationToken cancellationToken)
     {
         var feedPublishes = new List<QueuedFeedPublish>();
+        var switchedDevices = new Dictionary<Guid, bool>();
         try
         {
-            await StoreBatchAsync(updates, feedPublishes, outcome, cancellationToken);
+            await StoreBatchAsync(updates, feedPublishes, switchedDevices, outcome, cancellationToken);
         }
         finally
         {
             _ingestQueue.EnqueueFeedPublishes(feedPublishes);
+            QueueSwitches(switchedDevices);
         }
     }
 
     private async Task StoreBatchAsync(
-        IReadOnlyCollection<DeviceStateUpdate> updates, List<QueuedFeedPublish> feedPublishes, StateBatchOutcome outcome, CancellationToken cancellationToken)
+        IReadOnlyCollection<DeviceStateUpdate> updates, List<QueuedFeedPublish> feedPublishes, Dictionary<Guid, bool> switchedDevices,
+        StateBatchOutcome outcome, CancellationToken cancellationToken)
     {
         if (updates.Count == 0) return;
 
@@ -959,7 +1011,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var deviceViews = new DeviceIngestBatch(_ingestViewCache);
 
         var lastValues = scope.ServiceProvider.GetRequiredService<TelemetryLastValues>();
-        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, readings, lastValues);
+        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, switchedDevices, readings, lastValues);
 
         await StoreCurrentStatesAsync(batch, scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>(), updates, outcome, cancellationToken);
 
@@ -1084,13 +1136,17 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         var predatesOffline = _health.PredatesOfflineReport(deviceSourceId, now);
         var healthResult = predatesOffline
-            ? (HealthChanged: false, PersistedHealthDiffers: false)
+            ? (PersistedHealthDiffers: false, ActiveSourceSwitched: false)
             : await _health.RecordSourceHealthIfChangedAsync(
                 batch.RuntimeService, deviceSourceId, logicalResolution, ContractSourceHealth.Online, now,
                 DeferLogicalDevicePush, cancellationToken);
         if (healthResult.PersistedHealthDiffers)
         {
             batch.DeviceViews.Evict(logicalResolution.LogicalDeviceId);
+        }
+        if (healthResult.ActiveSourceSwitched)
+        {
+            batch.StatePublishedBySwitchedDevice[logicalResolution.LogicalDeviceId] = false;
         }
 
         var device = await batch.DeviceViews.GetAsync(logicalResolution.LogicalDeviceId, cancellationToken);
@@ -1254,16 +1310,17 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         if (applied.FromActiveSource)
         {
-            QueueActiveSourceFeedPublishes(batch.FeedPublishes, applied, accepted);
+            QueueActiveSourceFeedPublishes(batch, applied, accepted);
         }
     }
 
     private void QueueActiveSourceFeedPublishes(
-        List<QueuedFeedPublish> feedPublishes, IngestedState applied, DeviceReportAnswer.Accepted accepted)
+        StateBatch batch, IngestedState applied, DeviceReportAnswer.Accepted accepted)
     {
         var update = applied.Update;
         var device = applied.Device;
         var now = update.CapturedAtUtc;
+        var switched = batch.StatePublishedBySwitchedDevice.ContainsKey(device.Id);
         var activeDescriptor = applied.ActiveDescriptor;
         var carriedCanonicalState = update.CanonicalState is { } canonicalForCarry
             ? Automations.Triggers.CanonicalCapabilityValueReader.BuildAll(
@@ -1278,18 +1335,22 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         };
         var stateWrite = Automations.Triggers.DeviceStateWriteBuilder.For(
             fromActiveSource: true, applied.Resolution.DeviceSourceId,
-            accepted.StateVersion, update.CanonicalState is not null, accepted.ReplacedTypedStateJson, activeDescriptor);
+            accepted.StateVersion, update.CanonicalState is not null, accepted.ReplacedTypedStateJson, activeDescriptor, switched);
         var replacedTextBytes = stateWrite?.Replaced is null ? 0 : Encoding.UTF8.GetByteCount(accepted.ReplacedTypedStateJson!);
-        feedPublishes.Add(PublishState(deviceStateFeed, snapshot, stateWrite, deviceIngest.QueueItemOverheadBytes + replacedTextBytes));
+        batch.FeedPublishes.Add(PublishState(deviceStateFeed, snapshot, stateWrite, deviceIngest.QueueItemOverheadBytes + replacedTextBytes));
 
         if (update.CanonicalState is { } canonicalForSnapshot && applied.CanonicalStateMap is not null)
         {
             var typedSnapshot = TypedDeviceSnapshots.Build(
                 device.Id, device.ActiveExternalId, device.DeviceType, device.Availability,
                 CanonicalDeviceStateReader.From(canonicalForSnapshot), now, activeDescriptor);
-            feedPublishes.Add(PublishTypedState(typedDeviceStateFeed, typedSnapshot, applied.CanonicalStateMap,
+            batch.FeedPublishes.Add(PublishTypedState(typedDeviceStateFeed, typedSnapshot, applied.CanonicalStateMap,
                 new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(
                     applied.Resolution.DeviceSourceId, accepted.StateVersion, accepted.WaitingRuns), deviceIngest.QueueItemOverheadBytes));
+            if (switched)
+            {
+                batch.StatePublishedBySwitchedDevice[device.Id] = true;
+            }
         }
     }
 
@@ -1300,6 +1361,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         DeviceIngestBatch DeviceViews,
         List<QueuedRealtimePush> Notifications,
         List<QueuedFeedPublish> FeedPublishes,
+        Dictionary<Guid, bool> StatePublishedBySwitchedDevice,
         List<TelemetryReading> Readings,
         TelemetryLastValues LastValues);
 
@@ -1379,9 +1441,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return;
         }
 
-        var liveStates = services.GetRequiredService<ILiveDeviceStates>();
-        var readings = await liveStates.ReadAsync(
-            [new AskedDevice(logicalResolution.LogicalDeviceId, [logicalResolution.DeviceSourceId])], cancellationToken);
+        await RequireAnsweringGrainAsync(services.GetRequiredService<ILiveDeviceStates>(), logicalResolution, cancellationToken);
 
         if (!online)
         {
@@ -1397,42 +1457,15 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             DeferLogicalDevicePush,
             cancellationToken);
 
-        if (healthResult.HealthChanged)
+        if (healthResult.ActiveSourceSwitched)
         {
-            await PublishAvailabilityAsync(
-                services.GetRequiredService<ReeveDbContext>(), readings[logicalResolution.LogicalDeviceId],
-                logicalResolution.LogicalDeviceId, now, cancellationToken);
+            QueueSwitches([logicalResolution.LogicalDeviceId]);
         }
     }
 
-    private async Task PublishAvailabilityAsync(
-        ReeveDbContext dbContext, DeviceReading reading, Guid logicalDeviceId, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var logicalDevice = await dbContext.LogicalDevices
-            .AsNoTracking()
-            .Include(d => d.Sources)
-            .ThenInclude(s => s.CurrentState)
-            .SingleOrDefaultAsync(d => d.Id == logicalDeviceId, cancellationToken);
-        if (logicalDevice is null)
-        {
-            return;
-        }
-
-        reading.LayOn(logicalDevice);
-        var projection = CanonicalLiveStateProjection.From(logicalDevice);
-        if (projection is null)
-        {
-            return;
-        }
-
-        var typedSnapshot = TypedDeviceSnapshots.Build(
-            logicalDevice.Id, logicalDevice.SourceId, logicalDevice.DeviceType, logicalDevice.Availability, projection.CanonicalState, now,
-            DeviceProjection.DeserializeAvailabilityDescriptor(logicalDevice.CurrentState?.CapabilityDescriptorJson));
-        _ingestQueue.EnqueueFeedPublishes([PublishTypedState(
-            typedDeviceStateFeed, typedSnapshot, projection.State,
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(projection.SourceId, projection.Version, reading.WaitingRuns),
-            deviceIngest.QueueItemOverheadBytes)]);
-    }
+    private static Task RequireAnsweringGrainAsync(
+        ILiveDeviceStates liveStates, PluginDeviceRuntimeResolution source, CancellationToken cancellationToken) =>
+        liveStates.ReadAsync([new AskedDevice(source.LogicalDeviceId, [source.DeviceSourceId])], cancellationToken);
 
     private Task StopMotionRepeaterAsync(string sourceIdentifier) => _motionRepeaters.StopAsync(_sources.CanonicalSourceKey(sourceIdentifier));
 

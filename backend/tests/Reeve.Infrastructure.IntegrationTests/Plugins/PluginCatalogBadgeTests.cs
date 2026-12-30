@@ -181,7 +181,7 @@ public sealed class PluginCatalogBadgeTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(pluginInstanceManager));
+            flows: TestPluginFlows.InProcess(pluginInstanceManager), switches: new RecordingSourceSwitches());
         return (service, db);
     }
 

@@ -11,7 +11,7 @@ internal sealed class SourceHealthLedger(DeviceIngestViewCache ingestViewCache, 
 
     internal int OfflineReportCount => _offlineSince.Count;
 
-    internal async Task<(bool HealthChanged, bool PersistedHealthDiffers)> RecordSourceHealthIfChangedAsync(
+    internal async Task<(bool PersistedHealthDiffers, bool ActiveSourceSwitched)> RecordSourceHealthIfChangedAsync(
         IPluginDeviceRuntimeService runtimeService,
         string deviceSourceId,
         PluginDeviceRuntimeResolution resolution,
@@ -28,7 +28,7 @@ internal sealed class SourceHealthLedger(DeviceIngestViewCache ingestViewCache, 
             return (false, false);
         }
 
-        await runtimeService.RecordSourceHealthAsync(
+        var activeSourceSwitched = await runtimeService.RecordSourceHealthAsync(
             resolution.LogicalDeviceId,
             resolution.DeviceSourceId,
             health,
@@ -37,7 +37,7 @@ internal sealed class SourceHealthLedger(DeviceIngestViewCache ingestViewCache, 
             cancellationToken);
 
         _lastKnownHealth[deviceSourceId] = health;
-        return (true, ShouldEvictIngestView(persisted?.Health, health));
+        return (ShouldEvictIngestView(persisted?.Health, health), activeSourceSwitched);
     }
 
     internal static bool ShouldEvictIngestView(Reeve.Domain.Entities.SourceHealth? persistedHealth, ContractSourceHealth reportedHealth) =>

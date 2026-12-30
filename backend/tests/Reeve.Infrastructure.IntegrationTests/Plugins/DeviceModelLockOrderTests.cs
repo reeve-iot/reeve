@@ -293,7 +293,7 @@ public sealed class DeviceModelLockOrderTests
         return new PluginInstanceOutage(db, gate, clock,
             notifier ?? Substitute.For<ILogicalDeviceRealtimeNotifier>(), Substitute.For<IDeviceRealtimeNotifier>(),
             IngestViewCaching.Standalone(clock), Options.Create(new AutomationFreshnessOptions()),
-            new FakeLiveDeviceStates(),
+            new FakeLiveDeviceStates(), new RecordingSourceSwitches(),
             NullLogger<PluginInstanceOutage>.Instance);
     }
 
@@ -740,7 +740,7 @@ public sealed class DeviceModelLockOrderTests
         var (gate, signal) = Gate(db);
         return new LogicalDeviceService(db, gate, signal, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(),
             NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches());
     }
 
     private static PluginManagementService PluginManagement(ReeveDbContext db)
@@ -772,7 +772,7 @@ public sealed class DeviceModelLockOrderTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
+            flows: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(), switches: new RecordingSourceSwitches());
     }
 
     private static (IDeviceModelGate Gate, IDeviceModelJobSignal Signal) Gate(ReeveDbContext db)

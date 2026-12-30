@@ -51,7 +51,7 @@ public sealed class LogicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
+            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches());
     }
 
     [Fact]
@@ -425,7 +425,6 @@ public sealed class LogicalDeviceServiceTests
         var id = Guid.NewGuid();
         var source = CreateSource();
         var device = new LogicalDevice(id, "Light", "Device", null, source, _now);
-        device.SelectActiveSource(_now);
         dbContext.LogicalDevices.Add(device);
         await dbContext.SaveChangesAsync();
 
@@ -619,32 +618,6 @@ public sealed class LogicalDeviceServiceTests
     }
 
     [Fact]
-    public async Task GetActiveSourceAsync_persists_LastActiveSourceId_when_changed()
-    {
-        var dbName = nameof(GetActiveSourceAsync_persists_LastActiveSourceId_when_changed);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var service = CreateService(dbContext);
-
-        var id = Guid.NewGuid();
-        var s1 = CreateSource("ext-1");
-        var s2 = CreateSource("ext-2");
-        var device = new LogicalDevice(id, "Light", "Multi", null, s1, _now);
-        device.AttachSource(s2, _now);
-        device.RecordSourceHealth(s1.Id, Reeve.Domain.Entities.SourceHealth.Offline, _now);
-        dbContext.LogicalDevices.Add(device);
-        await dbContext.SaveChangesAsync();
-
-        var activeId = await service.GetActiveSourceAsync(id);
-
-        activeId.Should().Be(s2.Id);
-
-        using var freshContext = TestDbContextFactory.Create(dbName, false);
-        var reloaded = await freshContext.LogicalDevices.SingleAsync(d => d.Id == id);
-        reloaded.LastActiveSourceId.Should().Be(s2.Id);
-        reloaded.UpdatedAtUtc.Should().Be(_now);
-    }
-
-    [Fact]
     public async Task MergeAsync_into_self_throws_LogicalDeviceMergeRejectedException()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(MergeAsync_into_self_throws_LogicalDeviceMergeRejectedException));
@@ -833,6 +806,7 @@ public sealed class LogicalDeviceServiceTests
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>());
         Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
+        services.AddSingleton<IActiveSourceSwitches, RecordingSourceSwitches>();
         services.AddScoped<ILogicalDeviceService, LogicalDeviceService>();
         var provider = services.BuildServiceProvider();
 

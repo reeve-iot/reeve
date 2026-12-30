@@ -128,6 +128,10 @@ Fixed:
   presence, temperature and humidity ignore sensors that do not answer, and its Health tile no longer asks for attention
   because a healthy sensor has been quiet for half an hour. An open page now notices that a sensor went silent also while
   other devices keep reporting.
+- **A sticky device keeps its backup source.** The device returned to its first source as soon as that worked again,
+  unless someone had opened the device meanwhile. It now stays on the backup until that fails.
+- **Helpers and waiting workflow runs notice a change of the active source.** When another source of a device took over,
+  a helper kept the old source's value until the next report, and a waiting run could miss the new one.
 
 Upgrading from 1.7.4:
 

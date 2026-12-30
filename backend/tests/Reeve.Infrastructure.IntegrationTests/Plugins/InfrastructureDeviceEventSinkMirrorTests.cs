@@ -9,6 +9,7 @@ using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -130,7 +131,8 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var provider = CreateProvider(db, clock, notifier);
+        var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
+        var provider = CreateProvider(db, clock, notifier, typedFeed);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -139,7 +141,6 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
             db, deviceId, "light-avail", "Lamp", "Light", null, DeviceAvailability.Online, clock.UtcNow, instanceId);
         db.SaveChanges();
 
-        var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
         await using var sink = CreateSink(
             provider, instanceId, clock, notifier,
             new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()), typedFeed);
@@ -182,7 +183,8 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var provider = CreateProvider(db, clock, notifier);
+        var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
+        var provider = CreateProvider(db, clock, notifier, typedFeed);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -191,7 +193,6 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
             db, deviceId, "light-canon", "Lamp", "Light", null, DeviceAvailability.Online, clock.UtcNow, instanceId);
         db.SaveChanges();
 
-        var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
         await using var sink = CreateSink(
             provider, instanceId, clock, notifier,
             new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()), typedFeed);
@@ -361,7 +362,8 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
             Substitute.For<ILogger<InfrastructureDeviceEventSink>>());
     }
 
-    private static ServiceProvider CreateProvider(ReeveDbContext dbContext, TestClock clock, IDeviceRealtimeNotifier notifier)
+    private static ServiceProvider CreateProvider(
+        ReeveDbContext dbContext, TestClock clock, IDeviceRealtimeNotifier notifier, InfrastructureTypedDeviceStateFeed? typedFeed = null)
     {
         var connectionString = dbContext.Database.GetConnectionString();
         var services = new ServiceCollection();
@@ -377,6 +379,7 @@ public sealed class InfrastructureDeviceEventSinkMirrorTests
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<TelemetryLastValues>();
+        services.AddActiveSourceSwitches(typedFeed);
         return services.BuildServiceProvider();
     }
 }

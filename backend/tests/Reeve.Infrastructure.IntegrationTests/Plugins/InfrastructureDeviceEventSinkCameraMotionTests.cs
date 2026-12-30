@@ -425,17 +425,17 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
             return inner.FindByExternalIdAsync(pluginInstanceId, externalId, cancellationToken);
         }
 
-        public async Task RecordSourceHealthAsync(
+        public async Task<bool> RecordSourceHealthAsync(
             Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health, DateTimeOffset? timestamp = null, Action<Func<CancellationToken, Task>>? deferPush = null,
             CancellationToken cancellationToken = default)
         {
             if (beforeHealthWrite() is { } hook)
             {
                 await hook();
-                return;
+                return false;
             }
 
-            await inner.RecordSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, deferPush, cancellationToken);
+            return await inner.RecordSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, deferPush, cancellationToken);
         }
     }
 

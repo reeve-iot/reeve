@@ -150,6 +150,7 @@ public static partial class ServiceCollectionExtensions
             sp.GetRequiredService<ILogger<SourceRemovalNotifier>>()));
         services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
+        services.AddSingleton<IActiveSourceSwitches, ActiveSourceSwitches>();
         services.AddScoped<IDeviceHistoryStore, DeviceHistoryStore>();
         services.AddDeviceStateWriter();
         services.AddSingleton<GrainDeviceStates>();
