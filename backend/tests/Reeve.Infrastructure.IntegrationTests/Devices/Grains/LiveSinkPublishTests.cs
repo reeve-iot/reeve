@@ -330,11 +330,8 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
         var observedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
 
-        await follower.SendAsync(async sink =>
-        {
-            await ReportAsync(sink, second, TestLamps.Light(brightness: 70) with { LastUpdateUtc = observedAtUtc });
-            await sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None);
-        });
+        await follower.SendAsync(sink => ReportAsync(sink, second, TestLamps.Light(brightness: 70) with { LastUpdateUtc = observedAtUtc }));
+        await follower.SendAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
 
         follower.LateHelperRequests.Should().Equal((follower.HelperId, observedAtUtc));
     }
