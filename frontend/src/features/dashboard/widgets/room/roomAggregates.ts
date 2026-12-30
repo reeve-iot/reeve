@@ -34,6 +34,7 @@ export function isUndescribedSensor(device: TypedDeviceSummary): boolean {
 }
 
 function isUndescribedDetector(device: TypedDeviceSummary): boolean {
+  if (device.retiredAtUtc != null) return false
   const category = normalizeDeviceCategory(device.deviceType)
   return device.availabilityDescriptor == null && (category === DeviceCategory.SmokeCoDetector || category === DeviceCategory.GasDetector)
 }

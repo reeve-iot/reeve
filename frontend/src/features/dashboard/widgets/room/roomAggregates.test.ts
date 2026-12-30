@@ -217,6 +217,11 @@ describe('computeRoomStatus', () => {
         expect(computeRoomStatus([undescribed('SmokeCoDetector'), undescribed('GasDetector')]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 2 })
       })
 
+      it('expects nothing of a detector that was retired', () => {
+        const retired = { ...undescribed('SmokeCoDetector'), retiredAtUtc: '2026-03-31T18:00:00Z' }
+        expect(computeRoomStatus([retired]).safety).toEqual({ hasCapability: false, alarm: false, unavailable: 0 })
+      })
+
       it('does not call the room clear while it is not known what a missing sensor watched', () => {
         const status = computeRoomStatus([leak(), undescribed('Sensor', 'unidentified')])
         expect(status.safety).toEqual({ hasCapability: true, alarm: false, unavailable: 1 })
