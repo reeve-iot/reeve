@@ -110,6 +110,13 @@ Fixed:
 - **A workload with a volume group can write its new volume on Docker.** When the image already had a directory at the
   path, the workload was denied access to the empty volume and restarted in a loop, as the Matter bridge did with its
   suggested user and group. One that is already in the loop recovers when the upgrade applies it again.
+- **A burst of commands to plugins no longer loses some of them.** When more than 64 commands reached the plugins of one
+  pool at the same moment, for example when many automations started at sunset, the rest were refused and nobody repeated
+  them. They now wait for their turn, and one slow plugin no longer takes the places of the others. At most 48 commands of
+  a replica run in a pool at once, 16 of them for one plugin instance, and a command still fails when it is not done
+  30 seconds after it was given. Workflow blocks of plugins wait in the same way: at most 16 blocks of one plugin and 32
+  of all plugins of a pool run at once for a replica, and the wait counts toward the timeout of the node. The backend and
+  the plugin pools have to run this release for a home with more than one replica to have the full effect.
 - **A long refusal of a command is kept.** A plugin's reason of more than 500 characters no longer loses the command's
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened

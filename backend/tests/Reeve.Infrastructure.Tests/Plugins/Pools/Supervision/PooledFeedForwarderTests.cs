@@ -40,7 +40,7 @@ public sealed class PooledFeedForwarderTests : IAsyncLifetime
         clients.For(Arg.Any<string>()).Returns(call => call.Arg<string>() == DownPool
             ? new PoolClientResult.NotConnected("down")
             : new PoolClientResult.Connected(PoolOf(call.Arg<string>()).Client));
-        var callers = new GrainPoolCallers(clients, new PooledBindings(), TimeProvider.System, factory => entries.Values.Single(entry => ReferenceEquals(entry.Client, factory)).Grains);
+        var callers = new GrainPoolCallers(clients, new PooledBindings(), "backend-test", TimeProvider.System, factory => entries.Values.Single(entry => ReferenceEquals(entry.Client, factory)).Grains);
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase),
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),

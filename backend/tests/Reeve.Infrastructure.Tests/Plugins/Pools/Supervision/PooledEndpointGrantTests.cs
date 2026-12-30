@@ -47,7 +47,7 @@ public sealed class PooledEndpointGrantTests
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = Factory(new PluginBuildRef.InDirectory("/plugins/Plugin.dll")) },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
-        var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
+        var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, "backend-test", TimeProvider.System);
         proxies = new PooledProxies(registry, () => callers, config, TimeProvider.System);
         proxies.Apply(Pool, new PoolObserved("build", [new ObservedInstance(instance, 1, Running())], ObservationStamps.Fixed));
     }

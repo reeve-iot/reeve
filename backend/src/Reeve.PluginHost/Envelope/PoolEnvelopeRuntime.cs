@@ -20,6 +20,7 @@ namespace Reeve.PluginHost.Envelope;
 internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
 {
     private const string BusyText = "This pool replica is handling too many calls.";
+    private const string NamesFullText = "Too many backend processes are calling this pool replica at once; the calls of processes that are gone must end first.";
 
     private static readonly int Inbound = PoolCallLimits.MaxConcurrentInbound;
 
@@ -36,8 +37,8 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         Lifecycle = lifecycle;
         this.logger = logger;
         LifecycleHandlers = lifecycleHandlers;
-        instanceDispatcher = new EnvelopeDispatcher(instanceHandlers, clock, logger, Inbound, BusyText);
-        scopeDispatcher = new EnvelopeDispatcher(scopeHandlers, clock, logger, Inbound, BusyText);
+        instanceDispatcher = new EnvelopeDispatcher(instanceHandlers, clock, logger, Inbound, BusyText, NamesFullText);
+        scopeDispatcher = new EnvelopeDispatcher(scopeHandlers, clock, logger, Inbound, BusyText, NamesFullText);
         this.owned = owned ?? [];
     }
 
@@ -161,6 +162,11 @@ internal sealed class PoolEnvelopeRuntime : IAsyncDisposable
         if (pluginTypeId is not null)
         {
             meta[PoolRequestMeta.Type] = pluginTypeId;
+        }
+
+        if (call.Caller is { } caller)
+        {
+            meta[PoolRequestMeta.Caller] = caller;
         }
 
         return new PoolRequestContext(call.Target, meta);
