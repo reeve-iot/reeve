@@ -36,7 +36,7 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
         var repeated = home.Bridge.Snapshots.Last();
         repeated.Devices.Select(device => Guid.Parse(device.LogicalDeviceId)).Should().BeEquivalentTo(home.Devices);
         repeated.Devices.Should().OnlyContain(device => device.Availability == "Online");
-        repeated.Devices.Single(device => device.FriendlyName == home.LightName).CanonicalState!["light.brightness"]!.Number.Should().Be(70);
+        repeated.Devices.Single(device => device.LogicalDeviceId == home.Devices[0].ToString()).CanonicalState!["light.brightness"]!.Number.Should().Be(70);
     }
 
     [Theory]
@@ -115,8 +115,6 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
 
     private sealed record Home(ReplicaHost Replica, ConnectedBridge Bridge, IReadOnlyList<Guid> Devices) : IAsyncDisposable
     {
-        public string LightName => "Light 0";
-
         public MatterBridgeIntegrationHost.RunningLink Link => Replica.Services.GetRequiredService<MatterBridgeIntegrationHost>().LinkForTest!;
 
         public ValueTask DisposeAsync() => Replica.DisposeAsync();
