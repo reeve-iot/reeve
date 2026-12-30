@@ -152,10 +152,12 @@ deploy the media plane in Integrations, Media Plane.
 ## Access and topology
 
 The plane's control, signalling and remux APIs are reachable only on the provider's own network, where the backend
-calls them, and the viewer is never told the plane exists. The control API accepts arbitrary source addresses and
-returns a camera's own password when read, so a plugin that could reach it could point a camera at anything. It sits
-behind the `reeve` account only the backend holds and, where you add one, behind a network policy naming the backend's
-pods. A plugin workload on the same network could still dial the plane's name, and the account is what stops it.
+calls them, and the viewer is never told the plane exists. The control API accepts arbitrary source addresses, so a
+plugin that could reach it could point a camera at anything. It hides the user part of a camera's address when read
+(`rtsp://<redacted>:<redacted>@host/path`), and gives back credentials a plugin put in the path or the query. The API
+sits behind the `reeve` account only the backend holds and, where you add one, behind a network policy naming the
+backend's pods. A plugin workload on the same network could still dial the plane's name, and the account is what stops
+it.
 
 UDP and TCP media share one port number, so the ports a firewall must name do not grow with cameras or viewers. The
 port viewers reach must equal the port the plane listens on: a rewritten external port leaves every session in ICE
@@ -338,7 +340,7 @@ around the clock. A camera the host negotiates for stays on demand, because the 
 encoder and holding it would spend the camera's only stream on nobody. The wanted hold can be computed by every
 replica: a path is held open when the plane dials the camera itself and either live transport is on. The sweeping
 replica reads the kind from the path's source scheme (`rtsp`/`rtsps` against `whep`/`wheps`) and nothing else from
-that field, which carries the camera's credentialed address.
+that field, which carries the camera's address.
 
 A held path dials its camera the moment it is created, and MediaMTX answers a reader that arrives first with "no
 stream is available on path", where an on-demand path would hold that reader. So registration, and a replica's
@@ -369,12 +371,22 @@ runs once a minute, since nothing signals a reader leaving. The sweep
 reads the plane before the cameras, so a camera that appears in between owns any path it finds. A database read
 failure abandons the sweep.
 
+### Changed credentials
+
+The plane hides the user name and password it holds, so a replica cannot read whether they are still the camera's. It remembers a
+fingerprint of the credentials it sent, in memory. When the plane holds the camera's address and the replica does not
+know the credentials, as after a restart, or knows others, it sends the full address once with a `PATCH` and remembers
+it. The server leaves a path whose address did not change alone, so its viewers notice nothing; a changed password
+makes it dial the camera again. That is one request per camera and replica after a restart. A `PATCH` the plane did not
+take is sent again by the next viewer. A changed host or path of the address deletes the path and adds it anew.
+
 ### Refused registrations
 
 Every viewer resolves the camera again, so the host reads a path before adding it (adding a held path is refused
 with 400). A 400 for a path the plane still does not hold afterwards is a verdict on that body, and the same body
 is not sent again for 30 seconds, doubling per pause up to 15 minutes. A changed address or credential is a
-different body and is sent at once. A 401, 404, 429, 5xx or no answer concerns the channel and pauses nothing. The
+different body and is sent at once. A path the plane holds is not refused this way: its new credentials go out as
+described above. A 401, 404, 429, 5xx or no answer concerns the channel and pauses nothing. The
 pause lives in replica memory, so a restart clears it.
 
 ## Operator switches
