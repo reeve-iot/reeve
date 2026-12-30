@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
+using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -11,7 +12,7 @@ namespace Reeve.Infrastructure.Helpers;
 
 public sealed partial class HelperReevaluationDispatcher : IHostedService
 {
-    private readonly IDeviceStateFeed _stateFeed;
+    private readonly IDeviceStateWriteFeed _stateFeed;
     private readonly HelperGraphs _graphs;
     private readonly IHelperEvaluationRequests _requests;
     private readonly HelperMetrics _metrics;
@@ -21,10 +22,10 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
     private readonly TimeSpan _staleTtl;
     private readonly TimeSpan _sourceTimeWindow;
 
-    private readonly Func<DeviceStateSnapshot, CancellationToken, Task> _handler;
+    private readonly Func<DeviceStateSnapshot, DeviceStateWrite?, CancellationToken, Task> _handler;
 
     public HelperReevaluationDispatcher(
-        IDeviceStateFeed stateFeed,
+        IDeviceStateWriteFeed stateFeed,
         HelperGraphs graphs,
         IHelperEvaluationRequests requests,
         HelperMetrics metrics,
@@ -58,8 +59,11 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         return Task.CompletedTask;
     }
 
-    private Task OnStateSnapshotAsync(DeviceStateSnapshot snapshot, CancellationToken cancellationToken)
+    private Task OnStateSnapshotAsync(DeviceStateSnapshot snapshot, DeviceStateWrite? write, CancellationToken cancellationToken)
     {
+        if (write is { SwitchedTheActiveSource: true })
+            return Task.CompletedTask;
+
         if (StateFreshnessGate.IsStale(snapshot, _clock, _staleTtl, _sourceTimeWindow, out var staleAge))
         {
             LogHelperStaleStateDropped(_logger, snapshot.LogicalDeviceId, staleAge.TotalSeconds, _staleTtl.TotalSeconds);

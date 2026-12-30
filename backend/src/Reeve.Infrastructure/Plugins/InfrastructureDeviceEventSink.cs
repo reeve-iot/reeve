@@ -59,6 +59,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private readonly DeviceReportRejectionAlerts reportRejections;
 
     private readonly DeviceIngestQueue _ingestQueue;
+    private readonly WaitingSourceSwitches _switches;
     private readonly RealtimePushQueueBudget _realtimeBudget;
     private readonly CancellationTokenSource _cts = new();
     private int _disposed;
@@ -140,6 +141,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _payloads = new DeviceEventPayloadSanitiser(instanceId, logger);
         _channelWarnings = new ChannelDeclarationWarnings(instanceId, logger);
         _telemetry = new DeviceStateTelemetry(instanceId, logger);
+        _switches = new WaitingSourceSwitches(instanceId, serviceScopeFactory, _timeProvider, logger);
         _ingestQueue = new DeviceIngestQueue(instanceId, this.pluginTypeId, deviceIngest, queueBudget, metrics, logger, _timeProvider);
 
         _feedMirrorTask = UnflowedStart.Run(() => _ingestQueue.DrainFeedMirrorLoopAsync(_cts.Token));
@@ -345,6 +347,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         catch (OperationCanceledException)
         {
         }
+        await _switches.AnnounceLeftAsync(LastWriteBound);
         await _realtimePushes.DisposeAsync();
         _ingestQueue.ReleaseQueued();
         _cts.Dispose();
@@ -925,16 +928,19 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         public bool ActiveSourceSwitched { get; set; }
     }
 
-    private void QueueSwitches(IReadOnlyCollection<Guid> logicalDeviceIds) =>
+    private void QueueSwitches(IReadOnlyCollection<Guid> logicalDeviceIds)
+    {
+        foreach (var logicalDeviceId in logicalDeviceIds)
+        {
+            _switches.Add(logicalDeviceId);
+        }
+
         _ingestQueue.EnqueueFeedPublishes([.. logicalDeviceIds.Select(AnnounceSwitch)]);
+    }
 
     private QueuedFeedPublish AnnounceSwitch(Guid logicalDeviceId) =>
         new(new FeedKey(true, $"switch:{logicalDeviceId:N}"),
-            async _ =>
-            {
-                await using var scope = serviceScopeFactory.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync([logicalDeviceId]);
-            },
+            cancellationToken => _switches.AnnounceAsync(logicalDeviceId, cancellationToken),
             deviceIngest.QueueItemOverheadBytes, 0);
 
     private static QueuedFeedPublish PublishState(InfrastructureDeviceStateFeed feed, DeviceStateSnapshot snapshot, Automations.Triggers.DeviceStateWrite? write, int overhead) =>
@@ -1301,13 +1307,12 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         if (applied.FromActiveSource)
         {
-            QueueActiveSourceFeedPublishes(batch.FeedPublishes, applied, accepted);
-            batch.SwitchedDeviceIds.Remove(device.Id);
+            QueueActiveSourceFeedPublishes(batch.FeedPublishes, applied, accepted, batch.SwitchedDeviceIds.Contains(device.Id));
         }
     }
 
     private void QueueActiveSourceFeedPublishes(
-        List<QueuedFeedPublish> feedPublishes, IngestedState applied, DeviceReportAnswer.Accepted accepted)
+        List<QueuedFeedPublish> feedPublishes, IngestedState applied, DeviceReportAnswer.Accepted accepted, bool switched)
     {
         var update = applied.Update;
         var device = applied.Device;
@@ -1326,11 +1331,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         };
         var stateWrite = Automations.Triggers.DeviceStateWriteBuilder.For(
             fromActiveSource: true, applied.Resolution.DeviceSourceId,
-            accepted.StateVersion, update.CanonicalState is not null, accepted.ReplacedTypedStateJson, activeDescriptor);
+            accepted.StateVersion, update.CanonicalState is not null, accepted.ReplacedTypedStateJson, activeDescriptor, switched);
         var replacedTextBytes = stateWrite?.Replaced is null ? 0 : Encoding.UTF8.GetByteCount(accepted.ReplacedTypedStateJson!);
         feedPublishes.Add(PublishState(deviceStateFeed, snapshot, stateWrite, deviceIngest.QueueItemOverheadBytes + replacedTextBytes));
 
-        if (update.CanonicalState is { } canonicalForSnapshot && applied.CanonicalStateMap is not null)
+        if (!switched && update.CanonicalState is { } canonicalForSnapshot && applied.CanonicalStateMap is not null)
         {
             var typedSnapshot = TypedDeviceSnapshots.Build(
                 device.Id, device.ActiveExternalId, device.DeviceType, device.Availability,
