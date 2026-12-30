@@ -103,6 +103,10 @@ Fixed:
 - **Deleted users and merged devices leave nothing behind.** Deleting a user now deletes their personal dashboards, and
   merging two devices removes the merge suggestions of the device that is merged away. The upgrade removes such
   leftovers that already exist.
+- **One device that does not answer no longer holds up the whole Matter bridge.** Commands to other devices, scenes,
+  camera pictures and pairing messages waited up to 30 seconds for each such device. Every device now has a queue of its
+  own, and a command the controller has already reported as failed no longer runs late. The bridge's "Command timeout"
+  field, which had no effect, is gone.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
 - **A camera that stops in the middle of a picture no longer holds the request.** The time limit of a snapshot, a

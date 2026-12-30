@@ -44,6 +44,7 @@ describe("SessionCommandSink — correlation", () => {
     );
     expect(read.isSuccess).toBe(true);
     expect(read.payload?.correlationId).toBe("c1");
+    expect(read.payload?.answerWithinMs).toBe(3000);
 
     sink.handleResponse(response("c1", true));
     await expect(pending).resolves.toMatchObject({ correlationId: "c1", success: true });
@@ -93,7 +94,13 @@ describe("SessionCommandSink — correlation", () => {
     const sink = makeSink(publisher);
     sink.publish(command("c5"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(publisher.withDataKind(MatterBridgeDataKinds.CanonicalCommand)).toHaveLength(1);
+    const sent = publisher.withDataKind(MatterBridgeDataKinds.CanonicalCommand);
+    expect(sent).toHaveLength(1);
+    const read = SessionProtocol.tryReadData<MatterBridgeCanonicalCommand>(
+      sent[0]!,
+      MatterBridgeDataKinds.CanonicalCommand,
+    );
+    expect(read.payload).not.toHaveProperty("answerWithinMs");
     expect(sink.inFlight).toBe(0);
   });
 

@@ -229,7 +229,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     [Fact]
-    public async Task A_commissioning_frame_that_arrives_after_the_link_stopped_is_logged_as_stopped_not_as_a_failure()
+    public async Task A_commissioning_frame_that_arrives_after_the_link_stopped_is_logged_as_not_processed_not_as_a_failure()
     {
         var logger = new LinkLogRecorder();
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), Substitute.For<IDeviceControlAccess>(),
@@ -239,8 +239,8 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await link.IngestDataForTestAsync(MatterBridgeDataKinds.Commissioning,
             new MatterBridgeCommissioningState(false, true, 0xFFF1, 0x8001, QrCodePayload: "MT:LATE"));
 
-        logger.At(LogLevel.Debug).Should().ContainSingle()
-            .Which.Should().Contain($"stopped while processing an inbound {MatterBridgeDataKinds.Commissioning} DATA frame");
+        logger.At(LogLevel.Information).Should().ContainSingle()
+            .Which.Should().Contain($"stopped before it processed an inbound {MatterBridgeDataKinds.Commissioning} DATA frame");
         logger.At(LogLevel.Warning).Should().BeEmpty();
     }
 

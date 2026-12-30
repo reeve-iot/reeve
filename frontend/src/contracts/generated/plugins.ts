@@ -237,7 +237,6 @@ export const matterBridgeConfigResponseSchema = z.object({
   productId: z.number().int(),
   fabricLabel: z.string().nullable(),
   exposeCoordinators: z.boolean(),
-  commandTimeoutMs: z.number().int(),
 })
 export type MatterBridgeConfigResponse = z.infer<typeof matterBridgeConfigResponseSchema>
 
@@ -1019,7 +1018,6 @@ export const updateMatterBridgeConfigRequestSchema = z.object({
   productId: z.number().int().min(0).max(65535).nullable().optional(),
   fabricLabel: z.string().max(64).refine(hasNoControlCharacters).nullable().optional(),
   exposeCoordinators: z.boolean(),
-  commandTimeoutMs: z.number().int().min(100).max(60000).nullable().optional(),
 })
 export type UpdateMatterBridgeConfigRequest = z.infer<typeof updateMatterBridgeConfigRequestSchema>
 

@@ -2170,6 +2170,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         await link.IngestDataAsync(MatterBridgeSessionFrames.CreateSnapshotRequestData(
             new MatterBridgeSnapshotRequest("corr-1", "not-a-guid", 1)));
+        await link.WaitForRequestsIdleForTestAsync();
 
         var send = sent.Should().ContainSingle(x => x.CommandKind == MatterBridgeCommandKinds.SnapshotResponse).Subject;
         var response = send.Payload.Should().BeOfType<MatterBridgeSnapshotResponse>().Subject;
@@ -2282,6 +2283,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         await link.IngestDataAsync(MatterBridgeSessionFrames.CreateSnapshotRequestData(
             new MatterBridgeSnapshotRequest("corr-1", deviceId.ToString(), 1)));
+        await link.WaitForRequestsIdleForTestAsync();
 
         var send = sent.Should().ContainSingle(x => x.CommandKind == MatterBridgeCommandKinds.SnapshotResponse).Subject;
         return send.Payload.Should().BeOfType<MatterBridgeSnapshotResponse>().Subject;

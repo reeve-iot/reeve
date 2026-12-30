@@ -53,7 +53,7 @@ export class SessionCommandSink implements CommandSink {
       this.#pending.set(correlationId, { resolve, reject, timer });
     });
 
-    if (!this.#send(command)) {
+    if (!this.#send({ ...command, answerWithinMs: timeoutMs })) {
       const pending = this.#pending.get(correlationId);
       if (pending !== undefined) {
         clearTimeout(pending.timer);

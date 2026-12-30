@@ -69,7 +69,6 @@ public sealed partial class MatterBridgeIntegrationService(
         var vendorId = request.VendorId ?? existing.VendorId;
         var productId = request.ProductId ?? existing.ProductId;
         var fabricLabel = Normalize(request.FabricLabel);
-        var commandTimeoutMs = request.CommandTimeoutMs is > 0 ? request.CommandTimeoutMs.Value : existing.CommandTimeoutMs;
 
         var bridgeIdentityId = request.BridgeIdentityId ?? existing.BridgeIdentityId;
         if (request.Enabled && bridgeIdentityId is null)
@@ -90,7 +89,6 @@ public sealed partial class MatterBridgeIntegrationService(
             ProductId = productId,
             FabricLabel = fabricLabel,
             ExposeCoordinators = request.ExposeCoordinators,
-            CommandTimeoutMs = commandTimeoutMs,
         };
 
         await SaveOptionsAsync(options, cancellationToken);
@@ -608,8 +606,7 @@ public sealed partial class MatterBridgeIntegrationService(
         VendorId: options.VendorId,
         ProductId: options.ProductId,
         FabricLabel: options.FabricLabel,
-        ExposeCoordinators: options.ExposeCoordinators,
-        CommandTimeoutMs: options.CommandTimeoutMs);
+        ExposeCoordinators: options.ExposeCoordinators);
 
     private static MatterBridgeCommissioningStateResponse? ToCommissioningResponse(MatterBridgeCommissioningState? state)
     {

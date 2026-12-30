@@ -123,8 +123,11 @@ the type of an existing endpoint after an override change and shows the new type
   the backend's acknowledgement and fail on refusal or timeout, so matter.js rolls the attribute back and a controller
   never shows "locked" unless the backend accepted it. Continuous controls (level, colour, setpoints, fan percentage)
   commit optimistically and are reconciled by the next state frame. An acknowledgement means the command was
-  accepted, not that the device did it. A command waiting for acceptance times out after 3 seconds
-  (`CommandTimeoutMs`) and surfaces as a Matter failure.
+  accepted, not that the device did it. A command waiting for acceptance times out after 3 seconds and surfaces as a
+  Matter failure. It carries that time (`answerWithinMs`), and the backend refuses it with `TooLate` when it could not
+  start within it, so a lock does not open after the controller has reported a failure. The one exception is a link that takes
+  longer than that to start: only the first command that waits for it is refused, because the time of those behind it
+  counts from the moment the link runs.
 - Scene activation is fire-and-forget: a momentary On that resets itself, with Off deliberately inert, because a scene
   cannot be un-run.
 - Button presses arrive on the device-event feed. Only an exposed, visible scene controller with a button index is
@@ -152,6 +155,16 @@ bridge, so there is one link, and no replica has to forward a frame to another.
   next state frame.
 - Every 30 seconds each replica compares its link with where the bridge is connected, which repairs a missed event and
   retries a link that failed to start.
+- The link runs what the bridge asks for in queues: one per device for commands, one per scene, one per camera for
+  pictures and one for media tickets, one for the commissioning state and one for the fabric list. Requests in one queue
+  run one after another in the order they came. A device that does not answer delays only its own commands. A queue holds
+  32 waiting requests; the next one is refused at once with `Busy`, and a commissioning state or a fabric list is dropped
+  with a warning.
+- Order holds within a queue only. A scene and a command to one of its devices, or two scenes that share a device, run
+  side by side when they arrive together, and either can reach the device last.
+- A command or a scene that started runs to its end, for at most 30 seconds, and is answered even when the link stops
+  meanwhile; only the end of the replica's process cuts it off. A request that still waits when the link stops does not
+  run, and the log says so.
 - Each inbound correlation id is claimed atomically. A redelivery re-emits the cached response, or is dropped while
   the first apply is in flight.
 - Commissioning state and the fabric list are persisted as a read-through cache, so a replica the bridge is
