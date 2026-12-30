@@ -21,6 +21,7 @@ import type { AutomationNotification } from '../useDeviceRealtimeSync'
 import * as cameraMedia from '../camera/useCameraMedia'
 import { DeviceControlPanel } from '../DeviceControlPanel'
 import { DeviceCategory } from '../deviceCategory'
+import { DrawerPresentationContext } from '../controls/drawerPresentation'
 import { BasicDeviceControlCard } from './BasicDeviceControlCard'
 import { COMMAND_FAILURE_COPY } from './commandFailureCopy'
 
@@ -493,6 +494,28 @@ describe('the unavailable dim on a device with no affordance to disable', () => 
       const panel = screen.getByTestId('basic-control-panel')
 
       expect(dimmedElements(), 'more than one layer of dimming for one verdict').toEqual([panel])
+    },
+  )
+
+  it.each([{ silent: true }, { availability: 'Offline' }, { canonicalState: null }])(
+    'says Unavailable once above a leak sensor that makes no claim: %o',
+    (state) => {
+      const leakCap: CapabilityAvailability = { key: 'sensor.leakDetected', kind: CapabilityKind.Toggle, controllable: false, label: 'Leak' }
+      renderCard(
+        <DrawerPresentationContext.Provider value={{ settingsTarget: null }}>
+          <BasicDeviceControlCard
+            device={makeDevice({
+              deviceType: 'Sensor',
+              availabilityDescriptor: { deviceType: 'Sensor', capabilities: [leakCap] },
+              canonicalState: { 'sensor.leakDetected': { kind: CapabilityKind.Toggle, toggle: false } },
+              ...state,
+            } as Partial<TypedDeviceSummary>)}
+          />
+        </DrawerPresentationContext.Provider>,
+      )
+
+      expect(screen.getAllByText('Unavailable')).toHaveLength(1)
+      expect(screen.getByTestId('sensor-leakDetected')).toHaveTextContent('Unknown')
     },
   )
 

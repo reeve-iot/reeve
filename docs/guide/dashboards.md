@@ -54,6 +54,9 @@ The **Safety** tile covers the leak, freeze, smoke, CO, gas and tamper sensors o
 | 1 sensor unavailable | Nothing is detected, but that sensor is offline, has gone quiet or never reported. Check its battery and its plugin |
 | Alarm | A sensor has detected something. It stays when that sensor stops answering, until the list of devices is read again |
 
+The card of a single sensor follows the same rule. It says **Unknown** instead of **Dry**, **Clear** or **Closed** when
+the sensor does not answer, and keeps showing a leak or gas that was detected.
+
 A smoke or gas detector whose battery died can still count as answering, because Reeve does not watch how long these
 have been quiet. Test them by hand as their maker advises.
 

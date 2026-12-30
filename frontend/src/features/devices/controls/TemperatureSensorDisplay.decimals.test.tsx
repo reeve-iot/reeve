@@ -244,14 +244,14 @@ describe('TemperatureSensorDisplay — descriptor-driven presence', () => {
     expect(tile).toHaveTextContent('—')
   })
 
-  it('null value on security binary with key present ⇒ tile renders (shows "—")', () => {
+  it('null value on security binary with key present ⇒ tile renders (shows "Unknown")', () => {
     const device = canonicalSensor([leakDetectedCap], {
       'sensor.leakDetected': null,
     })
     render(<TemperatureSensorDisplay device={device} />)
     const tile = screen.getByTestId('sensor-leakDetected')
     expect(tile).toBeInTheDocument()
-    expect(tile).toHaveTextContent('—')
+    expect(tile).toHaveTextContent('Unknown')
   })
 
   it('key absent from descriptor never shows even if state has a stray value', () => {

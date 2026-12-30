@@ -19,18 +19,20 @@ import {
   GROUP_ORDER,
   GROUP_LABELS,
   capabilityLabel,
-  getTreatment,
+  getSensorCardTreatment,
   getBatteryColor,
   formatLinkQualityPercent,
   SUPPRESSED_WHEN_BATTERY_LEVEL,
   readingRank,
   isDiagnosticMeasurement,
+  withoutUntrustedClears,
   type SensorGroup,
   type TileColors,
 } from './sensorCapabilityTreatments'
 import { useDrawerPresentation } from './drawerPresentation'
 import { useEnergyUsedToday } from './useEnergyUsedToday'
 import { useDeviceCommandTarget } from '../commandTarget'
+import { isDeviceUnavailable } from '../basic/basicAvailability'
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
 import { cssPercentLength, formatNumber } from '../../../lib/formatNumber'
 
@@ -64,7 +66,7 @@ function groupEntries(model: Map<string, CapabilityModelEntry>): Map<SensorGroup
     groups.set(group, [])
   }
   for (const entry of model.values()) {
-    const treatment = getTreatment(entry)
+    const treatment = getSensorCardTreatment(entry)
     const bucket = groups.get(treatment.group) ?? groups.get('device')!
     bucket.push(entry)
   }
@@ -82,7 +84,7 @@ function CompactDisplay({ model }: { model: Map<string, CapabilityModelEntry> })
   const items: React.ReactNode[] = []
 
   for (const entry of byImportance(model)) {
-    const treatment = getTreatment(entry)
+    const treatment = getSensorCardTreatment(entry)
     if (treatment.group === 'device') continue
 
     const value = treatment.format(entry)
@@ -129,7 +131,7 @@ function CompactDisplay({ model }: { model: Map<string, CapabilityModelEntry> })
 }
 
 function MeasurementTile({ entry, dense = false, label = capabilityLabel(entry) }: { entry: CapabilityModelEntry; dense?: boolean; label?: string }) {
-  const treatment = getTreatment(entry)
+  const treatment = getSensorCardTreatment(entry)
   const value = treatment.format(entry)
   const tone = treatment.tone?.(entry) ?? (value == null ? DISABLED_TILE : NEUTRAL_TILE)
 
@@ -174,9 +176,9 @@ function DrawerDisplay({ model, deviceId }: { model: Map<string, CapabilityModel
     : null
   const readings = grouped.flatMap((entry) => (!isEnergyCounter(entry) ? [entry] : entry === counter && today !== null ? [today] : []))
   const labelOf = (entry: CapabilityModelEntry) => (entry === today ? TODAY_LABEL : capabilityLabel(entry))
-  const tiles = readings.filter((entry) => getTreatment(entry).format(entry) != null).slice(0, DRAWER_READING_COUNT)
+  const tiles = readings.filter((entry) => getSensorCardTreatment(entry).format(entry) != null).slice(0, DRAWER_READING_COUNT)
   const levelEntry = model.get('sensor.batteryLevel')
-  const hasBatteryLevel = levelEntry !== undefined && getTreatment(levelEntry).format(levelEntry) != null
+  const hasBatteryLevel = levelEntry !== undefined && getSensorCardTreatment(levelEntry).format(levelEntry) != null
   const battery = (groups.get('device') ?? []).filter(
     (entry) => entry.key === 'sensor.batteryLevel' || (entry.key === 'sensor.batteryLow' && !hasBatteryLevel),
   )
@@ -185,7 +187,7 @@ function DrawerDisplay({ model, deviceId }: { model: Map<string, CapabilityModel
     ...battery,
     ...(groups.get('device') ?? []).filter(isDiagnosticMeasurement),
   ]
-    .map((entry) => ({ entry, value: getTreatment(entry).format(entry) }))
+    .map((entry) => ({ entry, value: getSensorCardTreatment(entry).format(entry) }))
     .filter((item) => item.value != null)
     .map(({ entry, value }) => (entry.key === 'sensor.batteryLow' ? `Battery ${value === 'Low' ? 'low' : value}` : `${labelOf(entry)} ${value}`))
 
@@ -324,11 +326,11 @@ export function TemperatureSensorDisplay({
   compact = false,
   showExtraInfo = true,
 }: TemperatureSensorDisplayProps) {
-  const model = buildCapabilityModel(device)
+  const declared = buildCapabilityModel(device)
   const inDrawer = useDrawerPresentation() !== null
   const logicalDeviceId = useDeviceCommandTarget().logicalDeviceId
 
-  if (model == null || model.size === 0) {
+  if (declared == null || declared.size === 0) {
     if (compact) {
       return <Box />
     }
@@ -338,6 +340,8 @@ export function TemperatureSensorDisplay({
       </Typography>
     )
   }
+
+  const model = withoutUntrustedClears(declared, isDeviceUnavailable(device))
 
   if (compact) {
     return <CompactDisplay model={model} />
