@@ -21,6 +21,8 @@ public sealed class HeldPowerTests
         { "a constant 12 W that never changes", _ => 12, 0.288 },
         { "1500 W switched on at six and never off", h => h < 6 ? 0 : 1500, 27 },
         { "a fridge at 100 W for a third of every hour and 1 W otherwise", h => h % 1 < 1 / 3.0 ? 100 : 1, 0.816 },
+        { "solar production that rises and falls over twelve hours", h => h is > 6 and < 18 ? Math.Round(3000 * Math.Sin((h - 6) / 12 * Math.PI)) : 0, 22.918 },
+        { "a load that differs in every reading", h => 1500 + (int)Math.Round(h * 360) % 7, 36.072 },
         { "an idle draw that flickers around a steady 2000 W", h => h is >= 8 and < 9 ? 2000 : Flicker(h), 2.01035 },
     };
 
