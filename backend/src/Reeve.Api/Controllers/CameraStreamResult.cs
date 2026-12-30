@@ -93,6 +93,17 @@ internal sealed class CameraStreamResult(
                 }
             }
         }
+        catch (CameraUpstreamUnavailableException)
+        {
+            if (response.HasStarted)
+            {
+                http.Abort();
+            }
+            else
+            {
+                await WriteOurOwnFailureAsync(response, HttpStatusCode.ServiceUnavailable, cancellationToken).ConfigureAwait(false);
+            }
+        }
         finally
         {
             upstream.Dispose();

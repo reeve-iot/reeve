@@ -211,7 +211,8 @@ every open request before any hosted service stops. The unbounded endpoints (the
 `/ws/workloads`, the camera sockets, the progressive camera stream and the Matter
 bridge's media stream) therefore end the moment the host begins stopping: a WebSocket gets a going-away close (1001)
 and the adapter or viewer reconnects to a peer. A bounded download (a snapshot, an event clip) runs to its own
-deadline; an event clip's is 60 s, so a slow clip in flight can spend the whole budget before a service stops. Kestrel
+deadline, which counts the wait for the camera. An event clip's is 60 s, and a viewer who pauses it adds to that, so a
+clip in flight can spend the whole budget before a service stops. Kestrel
 then cuts it, and the connection is aborted rather than closed as complete. Any endpoint that holds a
 request open until its client leaves has to end on the stop too, or every rollout spends the whole budget on
 it and the ownership leases are never released.
@@ -959,8 +960,8 @@ its default.
 |---|---|---|
 | `MaxViewersPerCamera` | `3` | Concurrent live viewers per camera on one replica. Each replica counts its own viewers, so three replicas together admit three times this number |
 | `MaxEventMediaPerCamera` | `4` | Concurrent event media (clips) per camera. A budget of its own, never the viewer one: a clip is exempt from the API concurrency limiter, so this budget is what bounds it. Counted per replica as well |
-| `SnapshotTimeoutSeconds` | `5` | End-to-end snapshot deadline. A snapshot takes no viewer slot |
-| `EventClipTimeoutSeconds` | `60` | Deadline of an event clip, body included |
+| `SnapshotTimeoutSeconds` | `5` | How long a snapshot may wait for the camera in all, body included. A snapshot takes no viewer slot |
+| `EventClipTimeoutSeconds` | `60` | How long an event clip may wait for the camera in all, body included. The time a viewer pauses it does not count |
 | `StreamHeadTimeoutSeconds` | `15` | How long a camera socket waits for a usable stream header, so a workload that answers headers and then goes quiet cannot hold a viewer slot |
 | `ParameterSetGraceSeconds` | `6` | How long a socket waits for the parameter sets before the first keyframe. Should exceed one keyframe interval; a stream that never sends them is served as its container describes it |
 

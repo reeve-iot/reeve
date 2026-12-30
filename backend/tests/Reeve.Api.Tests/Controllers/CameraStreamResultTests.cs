@@ -1,10 +1,13 @@
 using System.Net;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.Api.Controllers;
 using Reeve.Api.Tests.Http;
 using Reeve.Infrastructure.Cameras;
@@ -183,6 +186,85 @@ public sealed class CameraStreamResultTests
             .ExecuteResultAsync(new ActionContext(http, new RouteData(), new ActionDescriptor()));
 
         response.Aborted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_picture_whose_deadline_passes_before_any_byte_answers_that_the_camera_is_unavailable()
+    {
+        var time = new FakeTimeProvider();
+        var picture = new StallingPictureStream([]);
+        var (context, body) = Context();
+        var running = new CameraStreamResult(await OpenAsync(picture, time), CameraMediaKind.Image).ExecuteResultAsync(context);
+        await picture.Stalled.WaitAsync(Patience);
+
+        time.Advance(PictureDeadline);
+
+        await running.WaitAsync(Patience);
+        context.HttpContext.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        context.HttpContext.Response.ContentType.Should().Be("application/problem+json");
+        JsonDocument.Parse(body.ToArray()).RootElement.GetProperty("detail").GetString()
+            .Should().Be("The camera is not available right now");
+    }
+
+    [Fact]
+    public async Task A_picture_cut_in_the_middle_by_its_deadline_is_aborted_not_finished()
+    {
+        var time = new FakeTimeProvider();
+        var picture = new StallingPictureStream([1, 2, 3]);
+        var response = new ResponseCutRecorder();
+        var http = response.Context(Services);
+        var written = new MemoryStream();
+        http.Response.Body = written;
+        var running = new CameraStreamResult(await OpenAsync(picture, time), CameraMediaKind.Image)
+            .ExecuteResultAsync(new ActionContext(http, new RouteData(), new ActionDescriptor()));
+        await picture.Stalled.WaitAsync(Patience);
+        response.Started = true;
+
+        time.Advance(PictureDeadline);
+
+        await running.WaitAsync(Patience);
+        response.Aborted.Should().BeTrue();
+        written.ToArray().Should().Equal(1, 2, 3);
+    }
+
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
+
+    private static readonly TimeSpan PictureDeadline = TimeSpan.FromSeconds(5);
+
+    private static Task<CameraUpstreamResponse> OpenAsync(Stream picture, TimeProvider time)
+    {
+        var content = new StreamContent(picture);
+        content.Headers.ContentType = new("image/jpeg");
+        return new CameraProxyClient(new HttpClient(new AnsweringHandler(content)), NullLogger<CameraProxyClient>.Instance, time)
+            .OpenAsync(new Uri("http://wl:1984/api/frame.jpeg"), null, CancellationToken.None, PictureDeadline);
+    }
+
+    private sealed class StallingPictureStream(byte[] sent) : MemoryStream
+    {
+        private readonly TaskCompletionSource stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool served;
+
+        public Task Stalled => stalled.Task;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!served && sent.Length > 0)
+            {
+                served = true;
+                sent.CopyTo(buffer);
+                return sent.Length;
+            }
+
+            stalled.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
+    private sealed class AnsweringHandler(HttpContent content) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }
 
     private sealed class CutAfterFirstChunkStream : Stream

@@ -2234,14 +2234,38 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await origins.DidNotReceiveWithAnyArgs().ResolveAsync(default, default!, default);
     }
 
+    [Fact]
+    public async Task A_camera_that_stops_in_the_middle_of_a_picture_answers_Unreachable_once_the_snapshot_timeout_has_passed()
+    {
+        var deviceId = Guid.NewGuid();
+        var access = Substitute.For<ICameraMediaAccess>();
+        access.ResolveAsync(BridgeIdentityId, deviceId, Arg.Any<CancellationToken>())
+            .Returns(new CameraMediaRoute(Guid.NewGuid(), "cam-1", DeviceType.Camera));
+        var origins = Substitute.For<ICameraMediaOriginResolver>();
+        origins.ResolveAsync(Arg.Any<Guid>(), "cam-1", Arg.Any<CancellationToken>())
+            .Returns(new CameraMediaOrigin(new Uri("http://192.0.2.10:1984"), SnapshotPath: "/api/frame.jpeg", MseStreamPath: null));
+        var picture = new StallingPictureStream([0xFF, 0xD8]);
+        var time = new FakeTimeProvider();
+        var capture = CaptureThroughLink(deviceId, access, origins, new PictureHandler(picture), time);
+        await picture.Stalled.WaitAsync(TimeSpan.FromSeconds(30));
+
+        time.Advance(new CameraMediaOptions().SnapshotTimeout);
+
+        var response = await capture.WaitAsync(TimeSpan.FromSeconds(30));
+        response.Success.Should().BeFalse();
+        response.ErrorCode.Should().Be("Unreachable");
+        response.DataBase64.Should().BeNull();
+    }
+
     private static async Task<MatterBridgeSnapshotResponse> CaptureThroughLink(
-        Guid deviceId, ICameraMediaAccess access, ICameraMediaOriginResolver origins, HttpMessageHandler handler)
+        Guid deviceId, ICameraMediaAccess access, ICameraMediaOriginResolver origins, HttpMessageHandler handler,
+        TimeProvider? time = null)
     {
         var provider = Substitute.For<IServiceProvider>();
         provider.GetService(typeof(ICameraMediaAccess)).Returns(access);
         provider.GetService(typeof(ICameraMediaOriginResolver)).Returns(origins);
         provider.GetService(typeof(CameraProxyClient))
-            .Returns(new CameraProxyClient(new HttpClient(handler), NullLogger<CameraProxyClient>.Instance));
+            .Returns(new CameraProxyClient(new HttpClient(handler), NullLogger<CameraProxyClient>.Instance, time));
         provider.GetService(typeof(IOptions<CameraMediaOptions>)).Returns(Options.Create(new CameraMediaOptions()));
         provider.GetService(typeof(DeviceIngestViewCache)).Returns(
             IngestViewCaching.Standalone(new TestClock(DateTimeOffset.UnixEpoch)));
@@ -2261,6 +2285,34 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
         var send = sent.Should().ContainSingle(x => x.CommandKind == MatterBridgeCommandKinds.SnapshotResponse).Subject;
         return send.Payload.Should().BeOfType<MatterBridgeSnapshotResponse>().Subject;
+    }
+
+    private sealed class StallingPictureStream(byte[] sent) : MemoryStream
+    {
+        private readonly TaskCompletionSource stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool served;
+
+        public Task Stalled => stalled.Task;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!served && sent.Length > 0)
+            {
+                served = true;
+                sent.CopyTo(buffer);
+                return sent.Length;
+            }
+
+            stalled.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
+    private sealed class PictureHandler(Stream picture) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(picture) });
     }
 
     private sealed class StubJpegHandler(byte[] frame) : HttpMessageHandler
