@@ -14,4 +14,13 @@ internal interface IPooledFunnel
         string owner,
         PoolCallClass callClass,
         CancellationToken cancellationToken);
+
+    Task<TResponse> CallThisIncarnationAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan deadline,
+        string owner,
+        CancellationToken cancellationToken);
 }

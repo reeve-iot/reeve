@@ -4,9 +4,9 @@ namespace Reeve.Infrastructure.Workloads.Gateway;
 
 public interface IWorkloadSessionSink
 {
-    ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default);
+    ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default);
 
-    ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken cancellationToken = default);
+    ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken cancellationToken = default);
 
     ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken cancellationToken = default);
 

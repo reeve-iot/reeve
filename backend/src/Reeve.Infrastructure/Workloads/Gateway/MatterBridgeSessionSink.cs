@@ -20,19 +20,19 @@ public sealed class MatterBridgeSessionSink(
         => workloads.IsCurrentAsync(
             instanceId, MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId, cancellationToken);
 
-    public async ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
+    public async ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
     {
-        if (!await IsBridgeAsync(instanceId, cancellationToken).ConfigureAwait(false))
+        if (!await IsBridgeAsync(session.WorkloadInstanceId, cancellationToken).ConfigureAwait(false))
         {
-            await inner.OnSnapshotAsync(instanceId, snapshot, cancellationToken).ConfigureAwait(false);
+            await inner.OnSnapshotAsync(session, snapshot, cancellationToken).ConfigureAwait(false);
             return;
         }
 
         bridgeInbound.OnBridgeSessionOpened();
     }
 
-    public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken cancellationToken = default)
-        => inner.OnDeviceStateAsync(instanceId, state, cancellationToken);
+    public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken cancellationToken = default)
+        => inner.OnDeviceStateAsync(session, state, cancellationToken);
 
     public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken cancellationToken = default)
         => inner.OnDiscoveredDeviceAsync(instanceId, discovered, cancellationToken);

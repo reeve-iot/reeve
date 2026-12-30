@@ -155,7 +155,7 @@ public sealed class MatterBridgeSessionPlaneTests
         var inbound = Substitute.For<IMatterBridgeSessionInbound>();
         var sink = new MatterBridgeSessionSink(inner, inbound, BridgeLocator(), NullLogger<MatterBridgeSessionSink>.Instance);
 
-        await sink.OnSnapshotAsync(BridgeInstanceId, new SnapshotPayloadEnvelope([], []));
+        await sink.OnSnapshotAsync(new AdapterSessionStates(BridgeInstanceId), new SnapshotPayloadEnvelope([], []));
 
         await inner.DidNotReceiveWithAnyArgs().OnSnapshotAsync(default, default!, default);
     }
@@ -167,10 +167,10 @@ public sealed class MatterBridgeSessionPlaneTests
         var inbound = Substitute.For<IMatterBridgeSessionInbound>();
         var sink = new MatterBridgeSessionSink(inner, inbound, BridgeLocator(), NullLogger<MatterBridgeSessionSink>.Instance);
 
-        await sink.OnSnapshotAsync(Guid.NewGuid(), new SnapshotPayloadEnvelope([], []));
+        await sink.OnSnapshotAsync(new AdapterSessionStates(Guid.NewGuid()), new SnapshotPayloadEnvelope([], []));
         inbound.DidNotReceive().OnBridgeSessionOpened();
 
-        await sink.OnSnapshotAsync(BridgeInstanceId, new SnapshotPayloadEnvelope([], []));
+        await sink.OnSnapshotAsync(new AdapterSessionStates(BridgeInstanceId), new SnapshotPayloadEnvelope([], []));
         inbound.Received(1).OnBridgeSessionOpened();
     }
 

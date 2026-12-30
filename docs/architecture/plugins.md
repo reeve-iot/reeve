@@ -1245,7 +1245,8 @@ The backend reads the refusals of a slot as follows. `instance_exists` and `prev
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
 was stopped and disposed; the second one also means that a call of the old copy or its dispose still runs.
 `instance_unknown` means the pool has no live instance under that id, which is what a call after a dispose or a lost
-silo meets.
+silo meets. `instance_restarted` means that the call names an incarnation (`PoolCall.Incarnation`) and that another one
+runs, or none yet; the plugin was not called. Only the device states of an adapter session name one.
 
 `plugin.create` runs the plugin factory on the thread pool and its handler awaits it with the call's token. A
 constructor that hangs holds one pool thread, and the backend's start fails at the 30 s lifecycle budget. The answer to
@@ -1478,7 +1479,8 @@ such read decides. A refusal reads the rows from PostgreSQL first, unless such a
 pool. The replica then builds the host services and the event sink of the instance, one build at a time, and keeps them.
 It ends them when the instance is disabled, deleted or moved or its type is uninstalled, and builds them again on the
 next call when the configuration revision, the grant or the type entry changed. An event sink that ends first writes the
-states that wait, for at most five seconds. A call whose meta holds a value that is not a `Guid` in that format, the id
+states that wait, announces them to the feeds and sends the live updates that wait, for at most five seconds together;
+what is left after that is dropped with one warning that counts it. A call whose meta holds a value that is not a `Guid` in that format, the id
 of a binding that is gone, or the id of a binding whose subject is not the one the request names is refused
 `instance_unknown`; the message names no instance. A binding has a kind. A Type binding belongs to a type scope, with
 the subject id the scope was opened with, and a Viewer binding to one live view of a camera, with the instance id as its
@@ -3599,7 +3601,9 @@ built with a limit (the backend's observer uses `PoolCallLimits.MaxConcurrentInb
 
 **Backend to pool.** `GrainPoolCaller` is an `IPoolCaller` for one pool. A call names its route in `PoolCallOptions`,
 and `PoolCallRoute` turns it into the grain it names. A call of an instance carries the instance id and no binding
-(`PoolRoute.Instance`) and goes to `IPluginInstanceGrain` keyed by that id, from any replica. A call of a scope carries
+(`PoolRoute.Instance`) and goes to `IPluginInstanceGrain` keyed by that id, from any replica. It may also name the
+incarnation it is meant for, and the grain refuses it as `instance_restarted` while another one or none runs; a pool of an
+older build ignores the name and takes the call. A call of a scope carries
 its binding (`PoolRoute.Binding`) and goes to `ITypeScopeGrain` keyed by `ScopeKeys.Of(type id, binding id)`. A call
 without a route, or with a binding that is unknown or has ended, is refused without reaching a grain
 (`instance_unknown`, `session_ended`). The pool client comes from `IPoolClients.For`; a pool that is not connected

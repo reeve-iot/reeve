@@ -53,15 +53,15 @@ public sealed class SnapshotIngestorParityTests
 
         var snapshotIngestor = new RecordingIngestor();
         var (snapshotSink, snapshotPipeline, _, _, _) = Build(snapshotIngestor);
-        await snapshotSink.OnSnapshotAsync(WorkloadInstanceId, new SnapshotPayloadEnvelope(
+        await snapshotSink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstanceId), new SnapshotPayloadEnvelope(
             Devices: new[] { d1, d2 }, States: new[] { s1, s2 }));
 
         var liveIngestor = new RecordingIngestor();
         var (liveSink, livePipeline, _, _, _) = Build(liveIngestor);
         await liveSink.OnDiscoveredDeviceAsync(WorkloadInstanceId, d1);
         await liveSink.OnDiscoveredDeviceAsync(WorkloadInstanceId, d2);
-        await liveSink.OnDeviceStateAsync(WorkloadInstanceId, s1);
-        await liveSink.OnDeviceStateAsync(WorkloadInstanceId, s2);
+        await liveSink.OnDeviceStateAsync(await liveSink.AfterSnapshotAsync(WorkloadInstanceId), s1);
+        await liveSink.OnDeviceStateAsync(await liveSink.AfterSnapshotAsync(WorkloadInstanceId), s2);
 
         snapshotIngestor.Received.Should().Equal(liveIngestor.Received);
         snapshotIngestor.Received.Should().Equal(new object[] { d1, d2, s1, s2 });
@@ -83,7 +83,7 @@ public sealed class SnapshotIngestorParityTests
         var ingestor = new RecordingIngestor { ThrowWhen = m => ReferenceEquals(m, d2) };
         var (sink, pipeline, _, logger, _) = Build(ingestor);
 
-        var act = async () => await sink.OnSnapshotAsync(WorkloadInstanceId, new SnapshotPayloadEnvelope(
+        var act = async () => await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstanceId), new SnapshotPayloadEnvelope(
             Devices: new[] { d1, d2, d3 }, States: new[] { s1 }));
 
         await act.Should().NotThrowAsync();
@@ -120,7 +120,7 @@ public sealed class SnapshotIngestorParityTests
                 new DeviceStateMessage("dev-b", t2),
             });
 
-        await sink.OnSnapshotAsync(WorkloadInstanceId, snapshot);
+        await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstanceId), snapshot);
 
         await pipeline.Received(1).DeviceDiscoveredAsync(Arg.Is<DiscoveredUnknownDevice>(d => d.SourceId == "dev-a"), Arg.Any<CancellationToken>());
         await pipeline.Received(1).DeviceDiscoveredAsync(Arg.Is<DiscoveredUnknownDevice>(d => d.SourceId == "dev-b"), Arg.Any<CancellationToken>());
@@ -143,7 +143,7 @@ public sealed class SnapshotIngestorParityTests
         var ingestor = new RecordingIngestor();
         var (sink, _, _, _, _) = Build(ingestor);
 
-        await sink.OnSnapshotAsync(WorkloadInstanceId, new SnapshotPayloadEnvelope(
+        await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstanceId), new SnapshotPayloadEnvelope(
             Devices: Array.Empty<DiscoveredDeviceMessage>(), States: new[] { state }));
 
         ingestor.Received.Should().ContainSingle().Which.Should().BeSameAs(state);
@@ -161,7 +161,7 @@ public sealed class SnapshotIngestorParityTests
         var ingestor = new RecordingIngestor();
         var (sink, pipeline, _, _, candidates) = Build(ingestor);
 
-        await sink.OnSnapshotAsync(WorkloadInstanceId, new SnapshotPayloadEnvelope(
+        await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstanceId), new SnapshotPayloadEnvelope(
             Devices: new[] { candidate, real }, States: Array.Empty<DeviceStateMessage>()));
 
         candidates.Received(1).TryEnqueue(Arg.Is<DiscoveryCandidateEnvelope>(e => e.Type == "ble" && e.Identifier == "AA:BB:CC:DD:EE:01"));
@@ -189,7 +189,7 @@ public sealed class SnapshotIngestorParityTests
             },
             States: new[] { new DeviceStateMessage("dev-a", t1) });
 
-        var act = async () => await sink.OnSnapshotAsync(WorkloadInstanceId, snapshot);
+        var act = async () => await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstanceId), snapshot);
         await act.Should().NotThrowAsync();
 
         await pipeline.Received(1).DeviceDiscoveredAsync(Arg.Is<DiscoveredUnknownDevice>(d => d.SourceId == "dev-a"), Arg.Any<CancellationToken>());
@@ -216,7 +216,7 @@ public sealed class SnapshotIngestorParityTests
         var (sink, _, _, logger, _) = Build(cancelling);
 
         var act = async () => await sink.OnSnapshotAsync(
-            WorkloadInstanceId,
+            new AdapterSessionStates(WorkloadInstanceId),
             new SnapshotPayloadEnvelope(Devices: new[] { d1, d2, d3 }, States: Array.Empty<DeviceStateMessage>()),
             cts.Token);
 
@@ -233,7 +233,7 @@ public sealed class SnapshotIngestorParityTests
         var ingestor = new RecordingIngestor();
         var (sink, _, _, logger, candidates) = Build(ingestor);
 
-        await sink.OnSnapshotAsync(WorkloadInstanceId, new SnapshotPayloadEnvelope(
+        await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstanceId), new SnapshotPayloadEnvelope(
             Devices: new[] { candidate }, States: Array.Empty<DeviceStateMessage>()));
 
         candidates.Received(1).TryEnqueue(Arg.Is<DiscoveryCandidateEnvelope>(e => e.Type == "ble" && e.Identifier == SecretExternalId));

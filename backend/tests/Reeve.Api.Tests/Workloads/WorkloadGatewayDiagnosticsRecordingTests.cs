@@ -432,8 +432,8 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
 
     private sealed class NoopSessionSink : IWorkloadSessionSink
     {
-        public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken ct = default) => ValueTask.CompletedTask;

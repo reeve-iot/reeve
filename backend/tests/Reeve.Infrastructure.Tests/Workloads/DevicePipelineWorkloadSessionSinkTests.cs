@@ -36,7 +36,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         var telemetry = new Dictionary<string, object> { ["power"] = "ON", ["battery"] = 87 };
         var state = new DeviceStateMessage("dev-1", telemetry);
 
-        await sink.OnDeviceStateAsync(WorkloadInstance, state);
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstance), state);
 
         var expectedJson = JsonSerializer.Serialize(telemetry);
         await pipeline.Received(1).DeviceStateChangedAsync("dev-1", expectedJson, Arg.Any<CancellationToken>());
@@ -57,7 +57,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         var telemetry = new Dictionary<string, object> { ["power"] = 12.5 };
         var observed = new DateTimeOffset(2026, 9, 17, 10, 0, 0, TimeSpan.Zero);
 
-        await sink.OnDeviceStateAsync(WorkloadInstance, new DeviceStateMessage("dev-1", telemetry, Timestamp: observed));
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstance), new DeviceStateMessage("dev-1", telemetry, Timestamp: observed));
 
         await ((ISourceTimedDeviceStateSink)pipeline).Received(1).DeviceStateChangedAsync(
             "dev-1", JsonSerializer.Serialize(telemetry), observed, Arg.Any<CancellationToken>());
@@ -108,7 +108,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
                 new DeviceStateMessage("dev-b", t2),
             });
 
-        await sink.OnSnapshotAsync(WorkloadInstance, snapshot);
+        await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstance), snapshot);
 
         await pipeline.Received(1).DeviceDiscoveredAsync(Arg.Is<DiscoveredUnknownDevice>(d => d.SourceId == "dev-a"), Arg.Any<CancellationToken>());
         await pipeline.Received(1).DeviceDiscoveredAsync(Arg.Is<DiscoveredUnknownDevice>(d => d.SourceId == "dev-b"), Arg.Any<CancellationToken>());
@@ -154,9 +154,9 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         var (sink, pipeline, _) = Build(resolves: false);
         var state = new DeviceStateMessage("dev-x", new Dictionary<string, object> { ["on"] = true });
 
-        await sink.OnDeviceStateAsync(WorkloadInstance, state);
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstance), state);
         await sink.OnDiscoveredDeviceAsync(WorkloadInstance, new DiscoveredDeviceMessage("dev-x", "acme"));
-        await sink.OnSnapshotAsync(WorkloadInstance, new SnapshotPayloadEnvelope(
+        await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstance), new SnapshotPayloadEnvelope(
             new[] { new DiscoveredDeviceMessage("dev-x", "acme") },
             new[] { state }));
 
@@ -175,8 +175,8 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         var sink = new DevicePipelineWorkloadSessionSink(resolver, candidates, logger, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         var state = new DeviceStateMessage("dev-x", new Dictionary<string, object> { ["on"] = true });
-        await sink.OnDeviceStateAsync(WorkloadInstance, state);
-        await sink.OnDeviceStateAsync(WorkloadInstance, state);
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstance), state);
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstance), state);
         await sink.OnDiscoveredDeviceAsync(WorkloadInstance, new DiscoveredDeviceMessage("dev-x", "acme"));
 
         logger.Entries.Should().NotBeEmpty().And.OnlyContain(e => e.Level == LogLevel.Warning);
@@ -199,8 +199,8 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
             resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         var state = new DeviceStateMessage("dev-x", new Dictionary<string, object> { ["on"] = true });
-        await sink.OnDeviceStateAsync(WorkloadInstance, state);
-        await sink.OnDeviceStateAsync(WorkloadInstance, state);
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstance), state);
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstance), state);
 
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning)
             .Which.Message.Should().Contain(owner.ToString(), "the drop is the stopped owner's, not a lost ownership row");
@@ -222,7 +222,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
             resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new NoPluginDataFrameRouter(), TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
         var act = async () => await sink.OnDeviceStateAsync(
-            WorkloadInstance, new DeviceStateMessage("dev-x", new Dictionary<string, object> { ["on"] = true }));
+            new AdapterSessionStates(WorkloadInstance), new DeviceStateMessage("dev-x", new Dictionary<string, object> { ["on"] = true }));
 
         await act.Should().NotThrowAsync();
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning)

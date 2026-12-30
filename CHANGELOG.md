@@ -111,6 +111,12 @@ Fixed:
   leftovers that already exist.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A change reported while a plugin starts no longer gets lost.** When a plugin with an adapter (Zigbee2MQTT, Z-Wave,
+  Bluetooth, virtual devices) started, was updated or moved to another pool process, a report of that moment, such as an
+  alarm of a leak sensor, could start no automation and leave no trace in the history. It now arrives a few seconds late.
+  A value that changes and changes back within those seconds is still not seen.
+- **The last states a plugin reports before it stops reach automations and helpers.** They were stored, but could be left
+  unannounced.
 - **A safety sensor that stopped answering no longer reads as safe.** The Safety tile of the room summary said
   `All clear` for a leak, smoke or gas sensor that was offline, silent or had never reported. It now says, for example,
   `1 sensor unavailable`, so a dashboard that was green can stop being green

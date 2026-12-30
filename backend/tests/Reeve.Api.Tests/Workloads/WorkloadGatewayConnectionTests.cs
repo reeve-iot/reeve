@@ -271,13 +271,13 @@ public sealed class WorkloadGatewayConnectionTests
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default)
+        public async ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default)
         {
             Entered.TrySetResult();
             await Release.Task;
         }
 
-        public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken ct = default) => ValueTask.CompletedTask;
@@ -293,8 +293,8 @@ public sealed class WorkloadGatewayConnectionTests
     private sealed class RecordingSink : IWorkloadSessionSink
     {
         public List<SessionEnvelope> DataFrames { get; } = new();
-        public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken ct = default) => ValueTask.CompletedTask;
         public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken ct = default) => ValueTask.CompletedTask;
@@ -307,8 +307,8 @@ public sealed class WorkloadGatewayConnectionTests
 
     private sealed class ThrowingSink : IWorkloadSessionSink
     {
-        public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => throw new InvalidOperationException("boom");
-        public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken ct = default) => throw new InvalidOperationException("boom");
+        public ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken ct = default) => throw new InvalidOperationException("boom");
+        public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken ct = default) => throw new InvalidOperationException("boom");
         public ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken ct = default) => throw new InvalidOperationException("boom");
         public ValueTask OnHealthAsync(Guid instanceId, AdapterHealthMessage health, CancellationToken ct = default) => throw new InvalidOperationException("boom");
         public ValueTask OnCommandResponseAsync(Guid instanceId, AdapterCommandResponse response, CancellationToken ct = default) => throw new InvalidOperationException("boom");

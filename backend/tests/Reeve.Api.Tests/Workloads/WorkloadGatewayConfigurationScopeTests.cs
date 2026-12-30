@@ -113,10 +113,10 @@ public sealed class WorkloadGatewayConfigurationScopeTests
     {
         public TaskCompletionSource<string?> State { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default) =>
+        public ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default) =>
             ValueTask.CompletedTask;
 
-        public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken cancellationToken = default)
+        public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken cancellationToken = default)
         {
             State.TrySetResult(observe());
             return ValueTask.CompletedTask;

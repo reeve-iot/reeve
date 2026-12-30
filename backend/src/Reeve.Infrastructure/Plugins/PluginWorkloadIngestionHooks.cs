@@ -36,18 +36,18 @@ internal sealed class PluginWorkloadIngestionHooks(IServiceScopeFactory serviceS
         }
     }
 
-    internal async ValueTask TryActivateAsync(Guid instanceId)
+    internal async ValueTask<bool> TryActivateAsync(Guid instanceId)
     {
         try
         {
             await using var scope = serviceScopeFactory.CreateAsyncScope();
             var ingestion = scope.ServiceProvider.GetService<IWorkloadDeviceIngestionResolver>();
-            if (ingestion is not null)
-                await ingestion.TryActivatePluginInstanceAsync(instanceId).ConfigureAwait(false);
+            return ingestion is not null && await ingestion.TryActivatePluginInstanceAsync(instanceId).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Activating workload ingestion for plugin instance {InstanceId} failed.", instanceId);
+            return false;
         }
     }
 

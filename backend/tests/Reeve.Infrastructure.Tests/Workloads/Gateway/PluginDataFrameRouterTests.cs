@@ -74,7 +74,7 @@ public sealed class PluginDataFrameRouterTests
         var state = StateFrame();
         var discovered = DiscoveredFrame();
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, state);
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), state);
         await sink.OnDiscoveredDeviceAsync(WorkloadInstanceId, discovered);
 
         await ingestor.Received(1).IngestDeviceStateAsync(
@@ -94,7 +94,7 @@ public sealed class PluginDataFrameRouterTests
         var state = StateFrame();
         var discovered = DiscoveredFrame();
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, state);
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), state);
         await sink.OnDiscoveredDeviceAsync(WorkloadInstanceId, discovered);
 
         await pipeline.Received(1).DeviceStateChangedAsync(SecretExternalId, Arg.Any<string>(), Arg.Any<CancellationToken>());
@@ -110,8 +110,8 @@ public sealed class PluginDataFrameRouterTests
         var (sink, pipeline, ingestor, _, logger, _) = Build(resolves: false);
         var state = StateFrame();
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, state);
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, state);
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), state);
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), state);
         await sink.OnDiscoveredDeviceAsync(WorkloadInstanceId, DiscoveredFrame());
 
         await ingestor.DidNotReceiveWithAnyArgs().IngestDeviceStateAsync(default!, default);
@@ -130,7 +130,7 @@ public sealed class PluginDataFrameRouterTests
         var (sink, pipeline, ingestor, router, logger, _) = Build();
         router.IsInstanceLoaded(ModuleInstanceId).Returns(false);
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstanceId), StateFrame());
         await sink.OnDiscoveredDeviceAsync(WorkloadInstanceId, DiscoveredFrame());
 
         await ingestor.DidNotReceiveWithAnyArgs().IngestDeviceStateAsync(default!, default);
@@ -158,8 +158,8 @@ public sealed class PluginDataFrameRouterTests
         var sink = new DevicePipelineWorkloadSessionSink(
             resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, router, TimeProvider.System, new InProcessWorkloadCommandAwaiter());
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
-        await sink.OnDeviceStateAsync(secondInstance, StateFrame());
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(WorkloadInstanceId), StateFrame());
+        await sink.OnDeviceStateAsync(new AdapterSessionStates(secondInstance), StateFrame());
 
         logger.Entries.Count(entry => entry.Level == LogLevel.Warning).Should().Be(2);
         logger.AllText.Should().Contain(WorkloadInstanceId.ToString()).And.Contain(secondInstance.ToString());
@@ -171,7 +171,7 @@ public sealed class PluginDataFrameRouterTests
         var (sink, pipeline, ingestor, router, logger, _) = Build();
         router.IsInstanceLoaded(ModuleInstanceId).Returns(false);
 
-        await sink.OnSnapshotAsync(WorkloadInstanceId, new SnapshotPayloadEnvelope(
+        await sink.OnSnapshotAsync(new AdapterSessionStates(WorkloadInstanceId), new SnapshotPayloadEnvelope(
             Devices: [DiscoveredFrame()], States: [StateFrame()]));
 
         await ingestor.DidNotReceiveWithAnyArgs().IngestDiscoveredDeviceAsync(default!, default);
@@ -194,7 +194,7 @@ public sealed class PluginDataFrameRouterTests
             .Do(_ => throw new InvalidOperationException("ingestor parse blew up"));
         var (sink, pipeline, _, _, logger, _) = Build(ingestor: throwing);
 
-        var act = async () => await sink.OnDeviceStateAsync(WorkloadInstanceId, state);
+        var act = async () => await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), state);
         await act.Should().NotThrowAsync();
 
         logger.Entries.Should().Contain(e => e.Level == LogLevel.Error);
@@ -202,7 +202,7 @@ public sealed class PluginDataFrameRouterTests
         await pipeline.DidNotReceiveWithAnyArgs().DeviceStateChangedAsync(default!, default(string)!, default);
         logger.AllText.Should().NotContain(SecretExternalId).And.NotContain(SecretPayload);
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, secondState);
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), secondState);
         await throwing.Received(1).IngestDeviceStateAsync(
             Arg.Is<DeviceStateMessage>(m => ReferenceEquals(m, secondState)), Arg.Any<CancellationToken>());
         await pipeline.DidNotReceiveWithAnyArgs().DeviceStateChangedAsync(default!, default(string)!, default);
@@ -226,16 +226,16 @@ public sealed class PluginDataFrameRouterTests
         for (var i = 0; i < 5; i++)
         {
             throws = true;
-            await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+            await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
             throws = false;
-            await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+            await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
         }
         DispatchErrors().Should().Be(1, "one unparseable device interleaved with healthy ones must not log an Error per frame");
         SuppressedErrors().Should().Be(4, "the suppressed failures keep the stable event id at Trace");
 
         time.Advance(DevicePipelineWorkloadSessionSink.IngestorErrorLogInterval);
         throws = true;
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
         DispatchErrors().Should().Be(2, "a failure that persists past the interval is visible at Error again");
 
         logger.AllText.Should().NotContain(SecretExternalId).And.NotContain(SecretPayload);
@@ -251,12 +251,12 @@ public sealed class PluginDataFrameRouterTests
         int DispatchErrors() =>
             logger.Entries.Count(e => e.Level == LogLevel.Error && e.EventId.Name == "WorkloadIngestorDispatchError");
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
         DispatchErrors().Should().Be(1);
 
         resolver.LifecycleGenerationOf(ModuleInstanceId).Returns(1);
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
 
         DispatchErrors().Should().Be(2);
     }
@@ -271,10 +271,10 @@ public sealed class PluginDataFrameRouterTests
         int DispatchErrors() =>
             logger.Entries.Count(e => e.Level == LogLevel.Error && e.EventId.Name == "WorkloadIngestorDispatchError");
         resolver.LifecycleGenerationOf(ModuleInstanceId).Returns(1);
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
 
         resolver.LifecycleGenerationOf(ModuleInstanceId).Returns(0);
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
 
         DispatchErrors().Should().Be(1);
     }
@@ -294,8 +294,8 @@ public sealed class PluginDataFrameRouterTests
             .Do(_ => throw failure());
         var (sink, _, _, _, logger, _) = Build(ingestor: throwing, time: new FakeTimeProvider());
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
 
         logger.Entries.Where(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Warning)
             .Should().HaveCount(1, reason);
@@ -313,7 +313,7 @@ public sealed class PluginDataFrameRouterTests
             .Do(_ => throw notRunning);
         var (sink, _, _, _, logger, _) = Build(ingestor: throwing);
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
 
         logger.Entries.Should().ContainSingle(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Warning);
         logger.Entries.Should().NotContain(e => e.Level == LogLevel.Error);
@@ -328,9 +328,9 @@ public sealed class PluginDataFrameRouterTests
             .Do(_ => throw failure);
         var (sink, _, _, _, logger, _) = Build(ingestor: throwing, time: new FakeTimeProvider());
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
         failure = new InvalidOperationException("ingestor parse blew up");
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
 
         logger.Entries.Count(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Warning).Should().Be(1);
         logger.Entries.Count(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Error).Should().Be(1);
@@ -344,7 +344,7 @@ public sealed class PluginDataFrameRouterTests
             .Do(_ => throw new PooledPluginCallException("plugin_error", "The plugin refused the frame."));
         var (sink, _, _, _, logger, _) = Build(ingestor: throwing);
 
-        await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame());
+        await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame());
 
         logger.Entries.Should().ContainSingle(e => e.EventId.Name == "WorkloadIngestorDispatchError" && e.Level == LogLevel.Error);
         logger.Entries.Should().NotContain(e => e.Level == LogLevel.Warning);
@@ -360,7 +360,7 @@ public sealed class PluginDataFrameRouterTests
             .Do(_ => throw new OperationCanceledException(cts.Token));
         var (sink, _, _, _, logger, _) = Build(ingestor: cancelling);
 
-        var act = async () => await sink.OnDeviceStateAsync(WorkloadInstanceId, StateFrame(), cts.Token);
+        var act = async () => await sink.OnDeviceStateAsync(await sink.AfterSnapshotAsync(WorkloadInstanceId), StateFrame(), cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         logger.Entries.Should().NotContain(e => e.Level == LogLevel.Error, "cancellation is not a dispatch failure");

@@ -7,15 +7,15 @@ public sealed partial class LoggingWorkloadSessionSink(ILogger<LoggingWorkloadSe
 {
     private readonly ILogger<LoggingWorkloadSessionSink> logger = logger;
 
-    public ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
+    public ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
     {
-        LogSnapshot(logger, instanceId, snapshot.Devices.Count, snapshot.States.Count);
+        LogSnapshot(logger, session.WorkloadInstanceId, snapshot.Devices.Count, snapshot.States.Count);
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken cancellationToken = default)
+    public ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken cancellationToken = default)
     {
-        LogState(logger, instanceId, state.ExternalId);
+        LogState(logger, session.WorkloadInstanceId, state.ExternalId);
         return ValueTask.CompletedTask;
     }
 

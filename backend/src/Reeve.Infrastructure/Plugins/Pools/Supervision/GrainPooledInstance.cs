@@ -12,7 +12,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Supervision;
 
-internal sealed class GrainFunnel(GrainPoolCaller caller, Guid instanceId) : IPooledFunnel
+internal sealed class GrainFunnel(GrainPoolCaller caller, Guid instanceId, long incarnation) : IPooledFunnel
 {
     public Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
@@ -29,6 +29,22 @@ internal sealed class GrainFunnel(GrainPoolCaller caller, Guid instanceId) : IPo
             requestInfo,
             responseInfo,
             new PoolCallOptions(deadline, Owner: owner, Class: callClass, Route: new PoolRoute.Instance(instanceId)),
+            cancellationToken);
+
+    public Task<TResponse> CallThisIncarnationAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan deadline,
+        string owner,
+        CancellationToken cancellationToken) =>
+        caller.CallAsync(
+            target,
+            request,
+            requestInfo,
+            responseInfo,
+            new PoolCallOptions(deadline, Owner: owner, Route: new PoolRoute.Instance(instanceId, Incarnation: incarnation)),
             cancellationToken);
 }
 
@@ -71,7 +87,7 @@ internal sealed class GrainPooledInstance : PooledInstance
         this.viewers = viewers;
         Incarnation = running.Incarnation;
         loadedSha = running.LoadedBuild.AssemblySha256;
-        funnel = new GrainFunnel(caller, instanceId);
+        funnel = new GrainFunnel(caller, instanceId, running.Incarnation);
         health = new PooledHealth(ReadHealthAsync, () => failures.PoolNotRunningText(poolId, pluginTypeId), timeProvider);
         health.Prime(ReportOf(running.Health));
         var facts = JsonSerializer.Deserialize(running.Facts.Span, PoolPluginJson.Default.InstanceFacts)

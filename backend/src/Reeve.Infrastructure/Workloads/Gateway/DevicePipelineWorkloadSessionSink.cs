@@ -87,24 +87,28 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         }
     }
 
-    public async ValueTask OnSnapshotAsync(Guid instanceId, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
+    public async ValueTask OnSnapshotAsync(AdapterSessionStates session, SnapshotPayloadEnvelope snapshot, CancellationToken cancellationToken = default)
     {
+        var instanceId = session.WorkloadInstanceId;
         var target = await ResolveOrWarnAsync(
             instanceId,
             $"snapshot ({snapshot.Devices.Count} devices, {snapshot.States.Count} states)",
             cancellationToken).ConfigureAwait(false);
         if (target is null)
         {
+            session.SnapshotGoesTo(null);
             return;
         }
 
         if (!IsOwnerRunning(target.Value.ModuleInstanceId))
         {
+            session.SnapshotGoesTo(null);
             await WarnOwnerNotRunningAsync(instanceId, target.Value.ModuleInstanceId, "snapshot", cancellationToken).ConfigureAwait(false);
             return;
         }
 
         var ingestor = router.ResolveIngestor(target.Value.ModuleInstanceId);
+        session.SnapshotGoesTo(ingestor);
 
         foreach (var discovered in snapshot.Devices)
         {
@@ -129,7 +133,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             try
             {
                 await DispatchStateAsync(
-                    instanceId, target.Value, ingestor, "snapshot state entry", state, cancellationToken).ConfigureAwait(false);
+                    session, target.Value, ingestor, "snapshot state entry", state, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -140,8 +144,9 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         LogSnapshotApplied(logger, instanceId, snapshot.Devices.Count, snapshot.States.Count);
     }
 
-    public async ValueTask OnDeviceStateAsync(Guid instanceId, DeviceStateMessage state, CancellationToken cancellationToken = default)
+    public async ValueTask OnDeviceStateAsync(AdapterSessionStates session, DeviceStateMessage state, CancellationToken cancellationToken = default)
     {
+        var instanceId = session.WorkloadInstanceId;
         var target = await ResolveOrWarnAsync(instanceId, "state", cancellationToken).ConfigureAwait(false);
         if (target is null)
         {
@@ -155,7 +160,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         }
 
         var ingestor = router.ResolveIngestor(target.Value.ModuleInstanceId);
-        await DispatchStateAsync(instanceId, target.Value, ingestor, "state", state, cancellationToken).ConfigureAwait(false);
+        await DispatchStateAsync(session, target.Value, ingestor, "state", state, cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask OnDiscoveredDeviceAsync(Guid instanceId, DiscoveredDeviceMessage discovered, CancellationToken cancellationToken = default)
@@ -297,15 +302,65 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             : new ValueTask(ApplyDiscoveredAsync(target.Sink, discovered, cancellationToken));
 
     private ValueTask DispatchStateAsync(
-        Guid instanceId,
+        AdapterSessionStates session,
         WorkloadIngestionTarget target,
         IAdapterTelemetryIngestor? ingestor,
         string frameType,
         DeviceStateMessage state,
         CancellationToken cancellationToken)
-        => ingestor is not null
-            ? DispatchAsync(instanceId, target, frameType, ct => ingestor.IngestDeviceStateAsync(state, ct), cancellationToken)
-            : new ValueTask(ApplyStateAsync(target.Sink, state, cancellationToken));
+    {
+        if (ingestor is null)
+        {
+            return new ValueTask(ApplyStateAsync(target.Sink, state, cancellationToken));
+        }
+
+        if (session.Receiver is not { } receiver)
+        {
+            NoteStateDropped(session, target.ModuleInstanceId);
+            return ValueTask.CompletedTask;
+        }
+
+        return DispatchAsync(
+            session.WorkloadInstanceId,
+            target,
+            frameType,
+            ct => GiveStateAsync(session, target.ModuleInstanceId, receiver, state, ct),
+            cancellationToken);
+    }
+
+    private async Task GiveStateAsync(
+        AdapterSessionStates session,
+        Guid pluginInstanceId,
+        IAdapterTelemetryIngestor receiver,
+        DeviceStateMessage state,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await receiver.IngestDeviceStateAsync(state, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (PooledCallFailures.MetAnotherIncarnation(ex))
+        {
+            NoteStateDropped(session, pluginInstanceId);
+        }
+    }
+
+    private void NoteStateDropped(AdapterSessionStates session, Guid pluginInstanceId)
+    {
+        if (!session.NoteDrop())
+        {
+            return;
+        }
+
+        if (session.SnapshotCame)
+        {
+            LogStatesOfAnotherIncarnation(logger, session.WorkloadInstanceId, pluginInstanceId);
+        }
+        else
+        {
+            LogStateBeforeSnapshot(logger, session.WorkloadInstanceId, pluginInstanceId);
+        }
+    }
 
     private async ValueTask DispatchAsync(
         Guid instanceId,
@@ -415,6 +470,12 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
     [LoggerMessage(EventId = 8811, EventName = "WorkloadIngestorDispatchError", Level = LogLevel.Trace, Message = "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin {ModuleId}/{ModuleInstanceId} (suppressed; an error of this plugin instance was logged at Error less than {Interval} ago).")]
     private static partial void LogIngestorDispatchErrorSuppressed(ILogger logger, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
 #pragma warning restore SYSLIB1025
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The device states of a session of workload {InstanceId} are dropped, because its snapshot did not go to the incarnation of the plugin instance {ModuleInstanceId} that runs now. The start of the instance asks the adapter to reconnect, and its next snapshot carries them. Further states of this session are dropped without a log line.")]
+    private static partial void LogStatesOfAnotherIncarnation(ILogger logger, Guid instanceId, Guid moduleInstanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workload {InstanceId} sent a device state before its snapshot, so the plugin instance {ModuleInstanceId} cannot know the device and the state is dropped. An adapter sends its snapshot first in every session. Further states of this session before a snapshot are dropped without a log line.")]
+    private static partial void LogStateBeforeSnapshot(ILogger logger, Guid instanceId, Guid moduleInstanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the owner of workload {InstanceId} is stopped.")]
     private static partial void LogOwnerStoppedCheckFailed(ILogger logger, Exception exception, Guid instanceId);

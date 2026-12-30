@@ -16,6 +16,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
 
     private readonly WebSocket socket;
     private readonly IWorkloadSessionSink sink;
+    private readonly AdapterSessionStates states;
     private readonly TimeProvider time;
     private readonly ILogger logger;
     private readonly MessageDeduplicator deduplicator = new();
@@ -44,6 +45,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         this.sink = sink;
         this.time = time;
         this.logger = logger;
+        states = new AdapterSessionStates(instanceId);
         InstanceId = instanceId;
         SessionId = sessionId;
         HeartbeatSeconds = HeartbeatPolicy.DefaultHeartbeatSeconds;
@@ -377,7 +379,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         if (read is { IsSuccess: true, Payload: { } snapshot })
         {
             await sink.OnSnapshotAsync(
-                InstanceId,
+                states,
                 new SnapshotPayloadEnvelope(snapshot.Devices ?? [], snapshot.States ?? []),
                 token);
         }
@@ -388,7 +390,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         switch (dataKind)
         {
             case SessionDataKinds.State when SessionProtocol.TryReadPayload<DeviceStateMessage>(envelope) is { IsSuccess: true, Payload: { ExternalId.Length: > 0 } state }:
-                await sink.OnDeviceStateAsync(InstanceId, state, token);
+                await sink.OnDeviceStateAsync(states, state, token);
                 return;
             case SessionDataKinds.Discovered when SessionProtocol.TryReadPayload<DiscoveredDeviceMessage>(envelope) is { IsSuccess: true, Payload: { ExternalId.Length: > 0 } discovered }:
                 await sink.OnDiscoveredDeviceAsync(InstanceId, discovered, token);
@@ -412,7 +414,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
     {
         if (SessionProtocol.TryReadPayload<DeviceStateMessage>(envelope) is { IsSuccess: true, Payload: { } state } && LooksLikeState(state))
         {
-            await sink.OnDeviceStateAsync(InstanceId, state, token);
+            await sink.OnDeviceStateAsync(states, state, token);
             return;
         }
 

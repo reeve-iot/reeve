@@ -47,7 +47,9 @@ one transport. A manual operator exposes nothing beyond the backend URL they alr
 Three obligations on the sidecar author:
 
 - **Snapshot on reconnect is a contract obligation.** After `HELLO` the sidecar pushes a full device
-  and telemetry snapshot before resuming incremental frames. Reconnection is resync, not replay.
+  and telemetry snapshot before resuming incremental frames. Reconnection is resync, not replay. For a plugin that
+  takes the adapter's telemetry itself, a state sent before the snapshot is dropped with a warning. An adapter with no
+  devices sends an empty snapshot.
 - **Publish on one transport only.** Publishing the same devices over both the broker and the session plane
   lands them under two owners with separate de-duplication caches, producing duplicate logical devices and
   ghost rows.

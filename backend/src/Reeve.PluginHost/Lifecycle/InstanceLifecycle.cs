@@ -29,6 +29,8 @@ internal sealed partial class InstanceLifecycle(
 
     public InstanceBuild? RunningBuild => Volatile.Read(ref live)?.Build;
 
+    public long? RunningIncarnation => Volatile.Read(ref live)?.Incarnation;
+
     public Task<InstanceState> StartAsync(InstanceBuild build) =>
         SerializedAsync(async () => live is { } running ? await ConfirmAsync(running, build).ConfigureAwait(true) : await BeginAsync(build, null).ConfigureAwait(true));
 

@@ -8,6 +8,7 @@ public static class PluginCallCodes
     public const string DeclarationMismatch = "declaration_mismatch";
     public const string HostTypeMissing = "preflight_host_type_missing";
     public const string InstanceUnknown = "instance_unknown";
+    public const string InstanceRestarted = "instance_restarted";
     public const string InstanceExists = "instance_exists";
     public const string PreviousCopyRunning = "previous_copy_running";
     public const string CapabilityMissing = "capability_missing";

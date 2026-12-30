@@ -30,6 +30,9 @@ internal static class PooledCallFailures
     public static bool MetPoolAbsence(Exception exception) =>
         MetNoPoolOrLostIt(exception) || exception is PooledPluginCallException { Code: PluginCallCodes.InstanceUnknown };
 
+    public static bool MetAnotherIncarnation(Exception exception) =>
+        exception is PooledPluginCallException { Code: PluginCallCodes.InstanceRestarted };
+
     public static bool MetNoPoolAtOpen(Exception exception) =>
         MetNoPool(exception) && exception is PooledPluginCallException { VerificationProblem: null };
 

@@ -28,7 +28,7 @@ internal sealed class GrainPoolCaller(string poolId, IPoolClients clients, Poole
         cancellationToken.ThrowIfCancellationRequested();
         var resolved = Resolve(options);
         var connected = ConnectedOf(clients.For(poolId));
-        var call = new PoolCall(target, Write(request, requestInfo), resolved.Binding?.BindingId, options.Deadline);
+        var call = new PoolCall(target, Write(request, requestInfo), resolved.Binding?.BindingId, options.Deadline, (options.Route as PoolRoute.Instance)?.Incarnation);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, resolved.Ended);
         try
         {
