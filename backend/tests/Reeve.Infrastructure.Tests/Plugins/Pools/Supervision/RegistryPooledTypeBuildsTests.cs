@@ -73,17 +73,30 @@ public sealed class RegistryPooledTypeBuildsTests
     }
 
     [Fact]
-    public async Task The_installed_build_is_looked_up_only_for_the_pool_the_type_is_assigned_to()
+    public async Task The_installed_build_is_looked_up_for_the_pool_that_asks()
     {
         assignments.Assign(Type, "garage");
-        installed.FindAsync(Type, Arg.Any<CancellationToken>()).Returns(Artifact);
+        installed.FindAsync(Type, "garage", Arg.Any<CancellationToken>()).Returns(Artifact);
 
         var ofOwner = await builds.InstalledAsync(Type, observers.For("garage").ReplicaId, CancellationToken.None);
         var ofOther = await builds.InstalledAsync(Type, observers.For("attic").ReplicaId, CancellationToken.None);
+        var ofNoPool = await builds.InstalledAsync(Type, PoolReplicaId.New(), CancellationToken.None);
 
         ofOwner.Should().Be(Artifact);
         ofOther.Should().BeNull();
-        await installed.ReceivedWithAnyArgs(1).FindAsync(default!, default);
+        ofNoPool.Should().BeNull();
+        await installed.ReceivedWithAnyArgs(2).FindAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task A_replica_whose_memory_still_names_the_old_pool_offers_the_installed_build_to_the_pool_the_rows_name()
+    {
+        assignments.Assign(Type, "garage");
+        installed.FindAsync(Type, "attic", Arg.Any<CancellationToken>()).Returns(Artifact);
+
+        var offered = await builds.InstalledAsync(Type, observers.For("attic").ReplicaId, CancellationToken.None);
+
+        offered.Should().Be(Artifact);
     }
 
     [Fact]

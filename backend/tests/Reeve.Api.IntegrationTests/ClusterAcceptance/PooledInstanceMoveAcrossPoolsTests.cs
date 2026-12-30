@@ -1,10 +1,15 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Generations;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Supervision;
 using Reeve.PluginHost.Grains;
 using Reeve.PluginHost.Grains.Supervision;
@@ -136,6 +141,46 @@ public sealed class PooledInstanceMoveAcrossPoolsTests(ClusterAcceptanceFactory 
         }
     }
 
+    [Fact]
+    public async Task A_type_moved_right_after_its_instance_was_created_starts_there_although_the_replicas_have_not_read_either_change()
+    {
+        var memory = new HeldMemory();
+        var rig = await PoolHostArrangement.StartAsync(
+            factory, "pooled-move-unread", servicesAtB: memory.Register, servicesAtC: memory.Register);
+        Exception? failure = null;
+        try
+        {
+            await rig.ServeOnlyFromBAndCAsync();
+            var from = await rig.CreatePoolAsync();
+            var to = await rig.CreatePoolAsync();
+            await PoolHostArrangement.WaitPoolListsAsync(rig.B, from, rig.B, rig.C);
+            await PoolHostArrangement.WaitPoolListsAsync(rig.B, to, rig.B, rig.C);
+            await rig.InstallAsync();
+            await rig.AssignAsync(rig.B, from);
+            await rig.WaitAssignedEverywhereAsync(from);
+
+            memory.Hold(null);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true);
+            await rig.Probe.WaitForLineAsync("starting");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            var inFirstPool = await rig.B.Services.GetRequiredService<IPooledInstanceFacts>().LoadAsync(instanceId, CancellationToken.None);
+            memory.Hold(inFirstPool.Facts);
+            await rig.AssignAsync(rig.B, to);
+
+            await rig.Probe.WaitForLineAsync("starting", 2);
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            memory.Release();
+            await rig.FinishAsync(failure);
+        }
+    }
+
     private static async Task RaiseLostEverywhereAsync(PoolHostArrangement rig, PoolHostArrangement.HostedPool pool)
     {
         await using var scope = rig.B.Services.CreateAsyncScope();
@@ -145,5 +190,45 @@ public sealed class PooledInstanceMoveAcrossPoolsTests(ClusterAcceptanceFactory 
             IssueSeverity.Error,
             new AlertPayload("The pool is lost everywhere.", null, null, null, $$"""{"replicas":[],"poolId":"{{pool.Id}}","lostEverywhere":true}"""),
             scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow));
+    }
+
+    private sealed class HeldMemory
+    {
+        private volatile Held? held;
+
+        public void Hold(InstanceRowFacts? facts) => held = new Held(facts);
+
+        public void Release() => held = null;
+
+        public void Register(IServiceCollection services)
+        {
+            services.RemoveAll<IPooledInstanceFacts>();
+            services.AddSingleton<IPooledInstanceFacts>(provider => new HeldFacts(
+                this,
+                new GenerationInstanceFacts(
+                    provider.GetRequiredService<IConfigView<PluginConfig>>(), provider.GetRequiredService<IServiceScopeFactory>())));
+            services.RemoveAll<PooledInstanceHosts>();
+            services.AddSingleton(provider => ActivatorUtilities.CreateInstance<PooledInstanceHosts>(provider, new FakeTimeProvider()));
+        }
+
+        private sealed record Held(InstanceRowFacts? Facts);
+
+        private sealed class HeldFacts(HeldMemory memory, IPooledInstanceFacts current) : IPooledInstanceFacts
+        {
+            public event Action? Changed
+            {
+                add => current.Changed += value;
+                remove => current.Changed -= value;
+            }
+
+            public InstanceReading Current(Guid instanceId)
+            {
+                var reading = current.Current(instanceId);
+                return memory.held is { } held ? reading with { Facts = held.Facts } : reading;
+            }
+
+            public Task<InstanceReading> LoadAsync(Guid instanceId, CancellationToken cancellationToken) =>
+                current.LoadAsync(instanceId, cancellationToken);
+        }
     }
 }

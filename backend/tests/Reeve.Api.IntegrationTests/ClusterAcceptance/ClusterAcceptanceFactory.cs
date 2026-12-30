@@ -3,11 +3,14 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Orleans;
+using Orleans.Runtime;
 using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
 using Reeve.Application.Helpers;
 using Reeve.Contracts;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 
@@ -30,6 +33,13 @@ public class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, ICluste
         builder.UseSetting("Workflow:Engine:ReplicaId", $"acc-a-{Guid.NewGuid():N}");
         linkOfA ??= new DatabaseLink(PostgresConnectionString);
         builder.UseSetting("ConnectionStrings:PrimaryDatabase", linkOfA.ConnectionString);
+        builder.ConfigureServices(services =>
+        {
+            var membership = new SiloMembershipOfHost();
+            services.AddSingleton(membership);
+            services.AddSingleton(new BackendSiloExtension(
+                silo => silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(membership.TakeFrom)));
+        });
     }
 
     internal IReadOnlyList<IServiceProvider> Hosts
@@ -96,7 +106,21 @@ public class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, ICluste
             {
                 await link.DisposeAsync();
             }
+
+            await DeclareDeadWhereStillMemberAsync(replica.ReplicaId);
         }
+    }
+
+    private async Task DeclareDeadWhereStillMemberAsync(string replicaId)
+    {
+        var replicas = Services.GetRequiredService<BackendReplicas>();
+        if (replicas.AddressOf(replicaId) is not { } silo)
+        {
+            return;
+        }
+
+        await Services.GetRequiredService<SiloMembershipOfHost>().Membership.TryKill(silo);
+        await Waits.UntilAsync(() => replicas.AddressOf(replicaId) is null, $"A sees the silo of {replicaId} declared dead");
     }
 
     internal ReplicaHost? ReplicaOf(IServiceProvider host)
@@ -223,6 +247,24 @@ public class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, ICluste
         if (linkOfA is not null)
         {
             await linkOfA.DisposeAsync();
+        }
+    }
+
+    private sealed class SiloMembershipOfHost : ILifecycleParticipant<ISiloLifecycle>
+    {
+        private IClusterMembershipService? membership;
+
+        public IClusterMembershipService Membership =>
+            membership ?? throw new InvalidOperationException("The silo of this host has not started.");
+
+        public ILifecycleParticipant<ISiloLifecycle> TakeFrom(IServiceProvider silo)
+        {
+            membership = silo.GetRequiredService<IClusterMembershipService>();
+            return this;
+        }
+
+        public void Participate(ISiloLifecycle lifecycle)
+        {
         }
     }
 
