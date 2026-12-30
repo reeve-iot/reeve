@@ -116,12 +116,17 @@ public sealed class PersonalAccessTokenService(
     private async Task<PatResolveResult> ResolveAsync(
         Expression<Func<PersonalAccessToken, bool>> isPresented, string schemeName, CancellationToken cancellationToken)
     {
-        var token = await dbContext.PersonalAccessTokens.AsNoTracking().SingleOrDefaultAsync(isPresented, cancellationToken);
-        if (token is null)
+        var presented = await dbContext.PersonalAccessTokens
+            .AsNoTracking()
+            .Where(isPresented)
+            .Select(token => new { Token = token, OwnerStatus = token.User.Status })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (presented is null)
         {
             return PatResolveResult.Failure(PatRejectionReason.NotFound);
         }
 
+        var token = presented.Token;
         if (token.RevokedAtUtc is not null)
         {
             return PatResolveResult.Failure(PatRejectionReason.Revoked, token.Id);
@@ -132,20 +137,15 @@ public sealed class PersonalAccessTokenService(
             return PatResolveResult.Failure(PatRejectionReason.Expired, token.Id);
         }
 
-        return await PermissionsOfOwnerAsync(token.UserId, cancellationToken) is { } permissions
+        return presented.OwnerStatus == UserStatus.Active
+            && await PermissionsOfOwnerAsync(token.UserId, cancellationToken) is { } permissions
             ? PatResolveResult.Success(token.Id, BuildPrincipal(token, permissions, schemeName))
             : PatResolveResult.Failure(PatRejectionReason.Revoked, token.Id);
     }
 
     private async Task<IReadOnlyCollection<string>?> PermissionsOfOwnerAsync(Guid ownerId, CancellationToken cancellationToken)
     {
-        var state = access.TryGet();
-        if (state?.StatusOf(ownerId) is { } status && status != UserStatus.Active)
-        {
-            return null;
-        }
-
-        if (state?.RoleCodesOf(ownerId) is { Count: > 0 } codes)
+        if (access.TryGet()?.RoleCodesOf(ownerId) is { Count: > 0 } codes)
         {
             return codes;
         }

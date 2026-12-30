@@ -941,7 +941,7 @@ The current state of a device is exempt, also where something decides on it, suc
 
 ### Access data is read from the `access` state
 
-What a user may see or do is decided from the `access` state the replica holds, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica has reloaded the state. A user the state does not hold has no rights; only the session's grant source asks the database for such a user. The household time zone is the one input from another state, the home. A replica without a loaded state refuses an access check with 503 and skips a push. A replica cut off from the database decides from the last state it loaded.
+What a user may see or do is decided from the `access` state the replica holds, through `IConfigView<AccessState>`. The rules live on `AccessState` alone; `IAuthorizationService` and `DeviceAccessContextProvider` ask it, and a feature service neither repeats a rule nor keeps a copy, so a change is visible as soon as the replica has reloaded the state. A user the state does not hold has no rights; only the grant source of a session or of a token's owner asks the database for such a user. The household time zone is the one input from another state, the home. A replica without a loaded state refuses an access check with 503 and skips a push. A replica cut off from the database decides from the last state it loaded.
 
 ### Exclusive work is a grain
 
