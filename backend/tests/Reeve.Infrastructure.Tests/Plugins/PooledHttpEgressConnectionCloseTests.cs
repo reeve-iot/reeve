@@ -90,7 +90,8 @@ public sealed class PooledHttpEgressConnectionCloseTests
             NullLoggerFactory.Instance,
             Substitute.For<IWorkloadSessionRegistry>(),
             new OpenEgressAlerts(),
-            Options.Create(new PluginEgressOptions()));
+            Options.Create(new PluginEgressOptions()),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>());
         var bag = wiring.Wire(
             [PluginPermissions.HttpOutbound], PluginDeviceTypeScope.AllTypes,
             PluginEgressScope.FromGrant(PluginHostScope.FromTokens([PluginHostScope.AnyHostToken])),

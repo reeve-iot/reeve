@@ -1,3 +1,4 @@
+using NSubstitute;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -254,7 +255,8 @@ public sealed class ScopedSettingsStoreAccessTests
             logs,
             NSubstitute.Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             new OpenEgressAlerts(),
-            Microsoft.Extensions.Options.Options.Create(new PluginEgressOptions()));
+            Microsoft.Extensions.Options.Options.Create(new PluginEgressOptions()),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>());
     }
 
     [Fact]

@@ -26,6 +26,8 @@ Changed:
   values are dropped from the stored run; the run, its version, how it ended and its history stay.
   [`Workflow:ExecutionHistory:ValueRetentionDays`](docs/operations/configuration.md#automation-run-history) sets the
   number of days. The first cleanup after the upgrade does this for older runs too, and it cannot be undone.
+- **The blocked-egress log keeps one row an hour for a refusal that repeats.** The row counts the repeats, so a plugin
+  that keeps retrying a blocked connection no longer fills the log.
 - **The upgrade deletes the recorded steps of all earlier runs.** The runs and their log entries stay, without steps. Take
   a backup first if the steps matter.
 - **Telemetry takes much less disk space.** Telemetry older than 14 days is compressed and a redundant index is

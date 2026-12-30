@@ -30,6 +30,8 @@ public sealed partial class BlockedEgressWriter : BackgroundService
     private const int MaxSubsystemLength = 64;
     private const int MaxPluginTypeIdLength = 256;
 
+    private readonly Dictionary<HourlyRowKey, Guid> _rowsOfThisHour = [];
+    private DateTimeOffset _hour;
     private long _sheddedCount;
     private long _lastLoggedDropped;
     private long _lastLoggedShedded;
@@ -114,24 +116,39 @@ public sealed partial class BlockedEgressWriter : BackgroundService
 
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        foreach (var pending in coalesced.Values.ToArray())
+        ForgetRowsOfEarlierHours();
+        var added = new List<(HourlyRowKey Key, Guid RowId)>();
+        foreach (var (key, pending) in coalesced.ToArray())
         {
             var s = pending.Signal;
+            var rowKey = new HourlyRowKey(key, s.WorkflowExecutionId, s.ActorUserId);
+            if (await CountInRowOfThisHourAsync(dbContext, rowKey, pending, cancellationToken))
+            {
+                continue;
+            }
+
+            var rowId = Guid.NewGuid();
             try
             {
                 dbContext.BlockedEgressEvents.Add(new BlockedEgressEvent(
-                    Guid.NewGuid(), pending.Host, s.Port, Fit(s.Scheme, MaxSchemeLength), Fit(s.ResolvedIp, MaxResolvedIpLength),
+                    rowId, pending.Host, s.Port, Fit(s.Scheme, MaxSchemeLength), Fit(s.ResolvedIp, MaxResolvedIpLength),
                     Fit(s.Reason, MaxReasonLength)!, Fit(s.Subsystem, MaxSubsystemLength)!,
                     Fit(s.PluginTypeId, MaxPluginTypeIdLength), s.PluginInstanceId, s.WorkflowExecutionId, s.ActorUserId,
                     pending.FirstSeenUtc, pending.LastSeenUtc, pending.OccurrenceCount));
+                added.Add((rowKey, rowId));
             }
             catch (ArgumentException ex)
             {
                 _logger.LogWarning(ex, "A blocked-egress signal from {Subsystem} could not be recorded.", s.Subsystem);
-                coalesced.Remove(new CoalesceKey(EgressAlertSubject.Of(s), s.PluginInstanceId, pending.Host, s.Port, s.Reason));
+                coalesced.Remove(key);
             }
         }
         await dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var (key, rowId) in added)
+        {
+            _rowsOfThisHour[key] = rowId;
+        }
+
         var alerts = scope.ServiceProvider.GetRequiredKeyedService<IAlertRegistry>(CoalescingAlertRegistry.StoreKey);
         foreach (var pending in coalesced.Values)
         {
@@ -146,6 +163,28 @@ public sealed partial class BlockedEgressWriter : BackgroundService
         }
         return drained;
     }
+
+    private void ForgetRowsOfEarlierHours()
+    {
+        var now = _clock.UtcNow;
+        var hour = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerHour));
+        if (hour != _hour)
+        {
+            _rowsOfThisHour.Clear();
+            _hour = hour;
+        }
+    }
+
+    private async Task<bool> CountInRowOfThisHourAsync(
+        ReeveDbContext dbContext, HourlyRowKey key, Pending pending, CancellationToken cancellationToken) =>
+        _rowsOfThisHour.TryGetValue(key, out var rowId)
+        && await dbContext.BlockedEgressEvents
+            .Where(row => row.Id == rowId)
+            .ExecuteUpdateAsync(
+                row => row
+                    .SetProperty(entity => entity.OccurrenceCount, entity => entity.OccurrenceCount + pending.OccurrenceCount)
+                    .SetProperty(entity => entity.LastSeenUtc, pending.LastSeenUtc),
+                cancellationToken) > 0;
 
     private int Drain(Dictionary<CoalesceKey, Pending> coalesced)
     {
@@ -256,4 +295,6 @@ public sealed partial class BlockedEgressWriter : BackgroundService
 
     private readonly record struct CoalesceKey(
         string Subsystem, Guid? PluginInstanceId, string Host, int? Port, string Reason);
+
+    private readonly record struct HourlyRowKey(CoalesceKey Denial, Guid? WorkflowExecutionId, Guid? ActorUserId);
 }

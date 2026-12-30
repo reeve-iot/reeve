@@ -3,6 +3,7 @@ using InfraAwait = Reeve.Infrastructure.Workloads.Gateway.WorkloadCommandAwaitOu
 using InfraDispatch = Reeve.Infrastructure.Workloads.Gateway.WorkloadCommandDispatch;
 using NSubstitute;
 using Reeve.Adapters.Protocol;
+using Reeve.Application.Generations;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
@@ -32,7 +33,7 @@ public sealed class WorkloadCommandSenderTests
         repo.ListByPluginInstanceAsync(CallerPluginInstance, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(ownedInstances));
         var registry = Substitute.For<IWorkloadSessionRegistry>();
-        var sender = new WorkloadCommandSender(CallerPluginInstance, repo, registry);
+        var sender = new WorkloadCommandSender(CallerPluginInstance, Substitute.For<IConfigView<DeploymentState>>(), repo, registry);
         return (sender, repo, registry);
     }
 
@@ -47,6 +48,56 @@ public sealed class WorkloadCommandSenderTests
 
         await repo.Received(1).ListByPluginInstanceAsync(CallerPluginInstance, Arg.Any<CancellationToken>());
         await repo.DidNotReceive().ListByPluginInstanceAsync(Arg.Is<Guid>(g => g != CallerPluginInstance), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public async Task Commands_to_a_workload_held_in_memory_ask_the_database_nothing(int commands)
+    {
+        var target = Guid.NewGuid();
+        var repo = Substitute.For<IWorkloadInstanceRepository>();
+        var registry = Substitute.For<IWorkloadSessionRegistry>();
+        registry.SendCommandAsync(target, Arg.Any<AdapterCommand>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<InfraDispatch>(InfraDispatch.Delivered));
+        var sender = new WorkloadCommandSender(
+            CallerPluginInstance,
+            Holding((target, CallerPluginInstance, WorkloadId), (Guid.NewGuid(), CallerPluginInstance, "other"), (Guid.NewGuid(), Guid.NewGuid(), WorkloadId)),
+            repo,
+            registry);
+
+        for (var i = 0; i < commands; i++)
+        {
+            (await sender.SendAdapterCommandAsync(WorkloadId, Command())).Matched.Should().Be(1);
+        }
+
+        await registry.Received(commands).SendCommandAsync(target, Arg.Any<AdapterCommand>(), Arg.Any<CancellationToken>());
+        await repo.DidNotReceiveWithAnyArgs().ListByPluginInstanceAsync(default, default);
+    }
+
+    [Fact]
+    public async Task A_workload_the_memory_does_not_hold_yet_is_looked_up_in_the_database()
+    {
+        var target = Instance(Guid.NewGuid());
+        var repo = Substitute.For<IWorkloadInstanceRepository>();
+        repo.ListByPluginInstanceAsync(CallerPluginInstance, Arg.Any<CancellationToken>()).Returns([target]);
+        var registry = Substitute.For<IWorkloadSessionRegistry>();
+        registry.SendCommandAsync(target.Id, Arg.Any<AdapterCommand>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<InfraDispatch>(InfraDispatch.Delivered));
+        var sender = new WorkloadCommandSender(
+            CallerPluginInstance, Holding((Guid.NewGuid(), CallerPluginInstance, "other")), repo, registry);
+
+        (await sender.SendAdapterCommandAsync(WorkloadId, Command())).Delivered.Should().Be(1);
+    }
+
+    private static IConfigView<DeploymentState> Holding(params (Guid Id, Guid Owner, string WorkloadId)[] workloads)
+    {
+        var view = Substitute.For<IConfigView<DeploymentState>>();
+        view.TryGet().Returns(new DeploymentState(
+            [], [.. workloads.Select(row => new DeployedWorkload(
+                row.Id, row.Owner, PluginTypeId, row.WorkloadId, WorkloadInstanceState.Running, null, null, DateTimeOffset.UnixEpoch))],
+            [], [], []));
+        return view;
     }
 
     [Fact]

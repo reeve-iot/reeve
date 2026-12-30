@@ -496,7 +496,7 @@ entry the repository's host must be on it too.
 | `SsrfGuard:RequestTimeout` | `00:00:15` | Request timeout |
 | `EgressLog:RetentionDays` | `90` | How long blocked-egress rows are kept |
 | `EgressLog:ChannelCapacity` | `10000` | Refusals buffered for the writer; beyond it a refusal is dropped and counted |
-| `EgressLog:FlushWindow` | `00:00:02` | How often the buffer is written. Above zero, at most 5 minutes |
+| `EgressLog:FlushWindow` | `00:00:02` | How often the buffer is written. A repeat within the hour raises the count of its row. Above zero, at most 5 minutes |
 | `EgressLog:FlushBatchSize` | `100` | Rows per write |
 | `EgressLog:PerHostPerWindowCap` | `50` | Refusals of one host recorded per window; the rest are counted, not stored |
 

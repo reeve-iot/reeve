@@ -1,5 +1,5 @@
-import { useCallback, useId, useMemo, useState } from 'react'
-import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useId, useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import CircularProgress from '@mui/material/CircularProgress'
@@ -12,7 +12,6 @@ import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import { queryKeys } from '../../../lib/queryKeys'
 import { apiClient } from '../../../lib/api'
-import type { SceneResponse } from '../../../contracts/generated/automations'
 import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { basicTypedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
 import type { RoomSummaryWidget as RoomSummaryWidgetType } from '../types'
@@ -62,21 +61,6 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
     queryFn: ({ signal }) => apiClient.scenes.list(signal),
     enabled: canUseScenes,
   })
-
-  const enabledSceneIds = useMemo(
-    () => (sceneSummaries ?? []).filter((s) => s.isEnabled).map((s) => s.id),
-    [sceneSummaries],
-  )
-
-  const sceneDetailQueries = useQueries({
-    queries: enabledSceneIds.map((id) => ({
-      queryKey: queryKeys.scene(id),
-      queryFn: () => apiClient.scenes.get(id),
-    })),
-  })
-  const sceneDetails = sceneDetailQueries
-    .map((q) => q.data)
-    .filter((s): s is SceneResponse => Boolean(s))
 
   const runAction = useMutation({
     mutationFn: async (action: RoomQuickAction) => {
@@ -145,7 +129,7 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
   const groups = groupRoomDevices(devices)
   const quickActions = buildRoomQuickActions(devices)
   const roomDeviceIds = new Set(devices.map((d) => d.id))
-  const roomScenes = inferRoomScenes(sceneDetails, roomDeviceIds)
+  const roomScenes = inferRoomScenes(sceneSummaries ?? [], roomDeviceIds)
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, p: 1, height: '100%', overflow: 'auto' }}>

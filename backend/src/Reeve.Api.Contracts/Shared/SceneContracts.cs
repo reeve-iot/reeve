@@ -24,6 +24,8 @@ public sealed record SceneSummaryResponse(
 
     /// <summary>Actions whose device no longer exists; they stay on the scene and are skipped on activation.</summary>
     public int MissingDeviceActionCount { get; init; }
+
+    public IReadOnlyList<Guid> DeviceIds { get; init; } = [];
 }
 
 public sealed record SceneResponse(

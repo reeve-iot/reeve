@@ -60,6 +60,7 @@ public sealed class DeviceService(
     private readonly IAuthorizationService authorizationService = authorizationService;
     private readonly ICurrentUserAccessor currentUserAccessor = currentUserAccessor;
     private readonly DeviceAccessContextProvider accessContexts = accessContexts;
+    private LogicalDevice? preflightedDevice;
     private readonly Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness =
         freshnessOptions?.Value ?? new Reeve.Infrastructure.Configuration.AutomationFreshnessOptions();
 
@@ -327,6 +328,12 @@ public sealed class DeviceService(
 
     private async Task<LogicalDevice> LoadDeviceForCommandAsync(Guid deviceId, CancellationToken cancellationToken)
     {
+        if (preflightedDevice is { } preflighted && preflighted.Id == deviceId)
+        {
+            preflightedDevice = null;
+            return preflighted;
+        }
+
         var device = await dbContext.LogicalDevices
             .Include(entity => entity.Sources)
             .ThenInclude(source => source.CurrentState)
@@ -467,6 +474,7 @@ public sealed class DeviceService(
         Guid? actorUserId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
     {
         var device = await LoadDeviceForCommandAsync(deviceId, cancellationToken);
+        preflightedDevice = device;
         if (actorUserId is { } userId)
         {
             var accessContext = await BuildAccessContextAsync(userId, cancellationToken);
