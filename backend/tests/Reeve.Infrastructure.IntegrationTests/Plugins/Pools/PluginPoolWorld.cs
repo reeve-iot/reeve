@@ -1,5 +1,6 @@
-using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -14,6 +15,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using Reeve.Tests.Shared;
 using Reeve.Workloads.Testing;
 using Xunit;
@@ -22,7 +24,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 public sealed class PluginPoolWorld : IAsyncLifetime
 {
-    private readonly RecordedChanges changes = new();
+    private readonly PoolAnnouncements announcements = new();
     private ServiceProvider? provider;
 
     public Guid UserId { get; } = Guid.NewGuid();
@@ -40,7 +42,7 @@ public sealed class PluginPoolWorld : IAsyncLifetime
             await db.SaveChangesAsync();
         }
 
-        provider = Compose(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName), changes);
+        provider = Compose(TestDbContextFactory.ConnectionStringForTestDatabase(databaseName), announcements);
     }
 
     public async ValueTask DisposeAsync()
@@ -55,13 +57,13 @@ public sealed class PluginPoolWorld : IAsyncLifetime
 
     public async Task<IReadOnlyList<ConfigGroup>> AnnouncedAsync(Func<ReeveDbContext, Task> work)
     {
-        changes.Groups.Clear();
+        var from = await announcements.SettledAsync();
         await using var scope = Scope();
         await work(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
-        return [.. changes.Groups];
+        return announcements.Between(from, await announcements.SettledAsync());
     }
 
-    private static ServiceProvider Compose(string connectionString, IConfigChanges changes)
+    private static ServiceProvider Compose(string connectionString, PoolAnnouncements announcements)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -89,19 +91,10 @@ public sealed class PluginPoolWorld : IAsyncLifetime
         services.AddSingleton(Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>());
         services.AddScoped(_ => Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceRehomeAnnouncer>());
         services.AddScoped(_ => Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceExposureAnnouncer>());
-        services.AddSingleton(changes);
+        services.AddSingleton<IConfigChanges>(announcements);
+        services.AddSingleton<IInterceptor>(announcements);
+        services.ConfigureDbContext<WorkloadsDbContext>(options => options.AddInterceptors(announcements));
         return services.BuildServiceProvider();
-    }
-
-    private sealed class RecordedChanges : IConfigChanges
-    {
-        public ConcurrentQueue<ConfigGroup> Groups { get; } = new();
-
-        public Task PublishAsync(ConfigGroup group, CancellationToken ct)
-        {
-            Groups.Enqueue(group);
-            return Task.CompletedTask;
-        }
     }
 
     private sealed class StubLifetime : IHostApplicationLifetime
