@@ -32,7 +32,8 @@ internal static class HourlyReadPlan
         var firstWholeHour = HourlySamplePoints.FirstHourAtOrAfter(fromUtc);
         var noRawInFirstHour = firstRawFromHourStart is not { } probed || probed >= firstWholeHour;
         var first = kind != MeasurementKind.CumulativeCounter && noRawInFirstHour ? HourStart(fromUtc) : firstWholeHour;
-        var last = kind == MeasurementKind.InstantaneousPower && firstRaw == toUtc && HourStart(toUtc) < toUtc
+        var noRawInLastHour = firstRawFromHourStart is not { } next || next >= HourStart(toUtc) + Hour;
+        var last = kind == MeasurementKind.InstantaneousPower && firstRaw == toUtc && HourStart(toUtc) < toUtc && noRawInLastHour
             ? HourStart(toUtc)
             : HourStart(aggregatedUntil) - Hour;
         return last < first ? null : (first, last);
