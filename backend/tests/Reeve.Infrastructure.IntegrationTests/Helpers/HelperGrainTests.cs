@@ -37,6 +37,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
     private readonly HelperWrites writes = new();
     private readonly FakeConfigView<HelperState> view = new();
     private readonly ConcurrentQueue<(string Silo, Guid Helper, string Previous, string Next)> changes = new();
+    private readonly ConcurrentQueue<(string Next, DateTimeOffset? ObservedAtUtc)> times = new();
     private readonly Guid user = Guid.NewGuid();
 
     private BackendTestCluster cluster = null!;
@@ -134,6 +135,45 @@ public sealed class HelperGrainTests : IAsyncLifetime
         var second = await evaluator.NextAsync();
         second.Silo.Should().Be(cluster.Silos[1].Name);
         second.Ends(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task A_change_from_a_late_report_carries_its_time_and_the_next_one_does_not()
+    {
+        var now = time.GetUtcNow();
+        var late = now.AddMinutes(-5);
+        await RequestAsync(cluster.Silos[0], helper);
+        var fresh = await evaluator.NextAsync();
+        await RequestAsync(cluster.Silos[1], helper, late);
+        fresh.End.SetResult(new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.Ok, null, "1"));
+        var second = await evaluator.NextAsync();
+        await RequestAsync(cluster.Silos[0], helper);
+        second.End.SetResult(new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.Ok, null, "2"));
+
+        var third = await evaluator.NextAsync();
+        third.End.SetResult(new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.Ok, null, "3"));
+
+        await Spin.UntilAsync(() => Task.FromResult(times.Count == 3), Generous);
+        times.Should().Equal(("1", late), ("2", late), ("3", now));
+    }
+
+    [Fact]
+    public async Task A_late_report_waiting_on_a_stopping_replica_keeps_its_time_on_the_next_one()
+    {
+        var late = time.GetUtcNow().AddMinutes(-5);
+        await RequestAsync(cluster.Silos[0], helper);
+        (await evaluator.NextAsync()).Ends(Debounce);
+        await RequestAsync(cluster.Silos[0], helper, late);
+
+        cluster.Silos[0].Main.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        await RequestAsync(cluster.Silos[1], helper);
+        time.Advance(Debounce);
+
+        var moved = await evaluator.NextAsync();
+        moved.Silo.Should().Be(cluster.Silos[1].Name);
+        moved.End.SetResult(new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.Ok, null, "1"));
+        await Spin.UntilAsync(() => Task.FromResult(!times.IsEmpty), Generous);
+        times.Should().Equal(("1", late));
     }
 
     [Fact]
@@ -537,8 +577,8 @@ public sealed class HelperGrainTests : IAsyncLifetime
         (await evaluator.NextAsync()).Ends(TimeSpan.Zero);
     }
 
-    private static Task RequestAsync(ClusterSilo silo, Guid helperId) =>
-        silo.Grains.GetGrain<IHelperGrain>(helperId).InputsChangedAsync();
+    private static Task RequestAsync(ClusterSilo silo, Guid helperId, DateTimeOffset? lateReportAtUtc = null) =>
+        silo.Grains.GetGrain<IHelperGrain>(helperId).InputsChangedAsync(lateReportAtUtc);
 
     private static async Task<HelperReading> ReadAsync(ClusterSilo silo, Guid helperId) =>
         Held(await silo.Grains.GetGrain<IHelperGrain>(helperId).ReadAsync());
@@ -604,6 +644,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
                 if (HelperEventState.TryParse(snapshot.StateJson, out var state))
                 {
                     changes.Enqueue((silo, snapshot.LogicalDeviceId, state!.PreviousValue, state.NewValue));
+                    times.Enqueue((state.NewValue, snapshot.SourceTimestampUtc));
                 }
 
                 return Task.CompletedTask;

@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Tests.Helpers;
 
 public sealed class HelperEvaluationRequestsTests
 {
+    private static readonly DateTimeOffset LateReport = new(2026, 12, 30, 10, 0, 0, TimeSpan.Zero);
+
     private readonly Guid helper = Guid.NewGuid();
     private readonly IBackendCluster cluster = Substitute.For<IBackendCluster>();
     private readonly IHelperGrain grain = Substitute.For<IHelperGrain>();
@@ -24,9 +26,9 @@ public sealed class HelperEvaluationRequestsTests
     [Fact]
     public async Task A_request_reaches_the_grain_of_the_helper()
     {
-        (await new HelperEvaluationRequests(cluster, logger).RequestAsync(helper)).Should().BeTrue();
+        (await new HelperEvaluationRequests(cluster, logger).RequestAsync(helper, LateReport)).Should().BeTrue();
 
-        await grain.Received(1).InputsChangedAsync();
+        await grain.Received(1).InputsChangedAsync(LateReport);
     }
 
     [Fact]
@@ -40,7 +42,7 @@ public sealed class HelperEvaluationRequestsTests
     [Fact]
     public async Task A_grain_that_does_not_answer_does_not_fail_the_caller()
     {
-        grain.InputsChangedAsync().ThrowsAsync(new TimeoutException("gone"));
+        grain.InputsChangedAsync(null).ThrowsAsync(new TimeoutException("gone"));
 
         (await new HelperEvaluationRequests(cluster, logger).RequestAsync(helper)).Should().BeFalse();
 

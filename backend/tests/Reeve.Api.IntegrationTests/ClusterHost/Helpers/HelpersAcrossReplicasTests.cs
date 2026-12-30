@@ -165,7 +165,7 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
     {
         private readonly ConcurrentQueue<Guid> requests = new();
 
-        public Task<bool> RequestAsync(Guid helperId)
+        public Task<bool> RequestAsync(Guid helperId, DateTimeOffset? lateReportAtUtc = null)
         {
             requests.Enqueue(helperId);
             return Task.FromResult(true);

@@ -106,6 +106,53 @@ public sealed class HelperEvaluationWindowTests
         onWallClock.Wait.Should().Be(Debounce);
     }
 
+    [Fact]
+    public void A_pass_carries_the_oldest_late_report_it_answers_and_the_next_one_does_not()
+    {
+        var report = time.GetUtcNow() - TimeSpan.FromMinutes(5);
+        window.Request(report);
+        window.Request();
+        window.Request(report - Second);
+        window.Request(report);
+
+        window.Start();
+
+        window.LateReportAtUtc.Should().Be(report - Second);
+        window.End(Debounce);
+        window.LateReportAtUtc.Should().BeNull();
+        Evaluate();
+        window.LateReportAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_late_report_during_a_pass_counts_for_it_and_for_the_next_one()
+    {
+        var report = time.GetUtcNow() - TimeSpan.FromMinutes(5);
+        window.Request();
+        window.Start();
+
+        window.Request(report);
+
+        window.LateReportAtUtc.Should().Be(report);
+        window.End(Debounce);
+        window.Start();
+        window.LateReportAtUtc.Should().Be(report);
+    }
+
+    [Fact]
+    public void A_failed_pass_leaves_its_late_report_to_the_next_one()
+    {
+        var report = time.GetUtcNow() - TimeSpan.FromMinutes(5);
+        window.Request(report);
+        window.Start();
+
+        window.End();
+        window.Request();
+        window.Start();
+
+        window.LateReportAtUtc.Should().Be(report);
+    }
+
     private void Evaluate()
     {
         window.Request();

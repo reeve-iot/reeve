@@ -4,5 +4,5 @@ namespace Reeve.Infrastructure.IntegrationTests;
 
 internal sealed class NoOpHelperEvaluationRequests : IHelperEvaluationRequests
 {
-    public Task<bool> RequestAsync(Guid helperId) => Task.FromResult(true);
+    public Task<bool> RequestAsync(Guid helperId, DateTimeOffset? lateReportAtUtc = null) => Task.FromResult(true);
 }

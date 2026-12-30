@@ -25,7 +25,7 @@ internal sealed class HelperClock(
             return false;
         }
 
-        var reached = await Task.WhenAll(select(graph).Select(requests.RequestAsync)).WaitAsync(cancellationToken);
+        var reached = await Task.WhenAll(select(graph).Select(helperId => requests.RequestAsync(helperId))).WaitAsync(cancellationToken);
         return Array.TrueForAll(reached, isReached => isReached);
     }
 }

@@ -406,7 +406,7 @@ public sealed class HelperReevaluationDispatcherTests
             SourceTimestampUtc: sourceTimestampUtc);
 
     [Fact]
-    public async Task Stale_device_snapshot_beyond_ttl_does_not_recompute()
+    public async Task A_late_device_report_requests_its_helpers_with_its_time()
     {
         var clock = new TestClock(FreshnessNow);
         var deviceId = Guid.NewGuid();
@@ -417,8 +417,33 @@ public sealed class HelperReevaluationDispatcherTests
 
         await feed.PublishAsync(KitchenDeviceSnapshot(deviceId, FreshnessNow.AddMinutes(-5)), CancellationToken.None);
 
-        requests.Requested.Should().BeEmpty(
-            "a device state observed 5 minutes ago must NOT trigger a helper recompute (gated, not persisted-blocked)");
+        requests.Late.Should().Equal((helperId, FreshnessNow.AddMinutes(-5)));
+
+        await dispatcher.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_helper_change_from_a_late_report_passes_the_time_on_to_the_helpers_that_read_it()
+    {
+        var registry = new HelperGraphTestState();
+        var dependentId = Guid.NewGuid();
+        registry.SetDependencies(dependentId, new HashSet<string>(StringComparer.Ordinal) { "helper:vacation_mode" });
+        var requests = new RecordingHelperRequests();
+        var stateFeed = new StubStateFeed();
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests, new TestClock(FreshnessNow), Ttl120);
+        await dispatcher.StartAsync(CancellationToken.None);
+
+        var changedHelperId = Guid.NewGuid();
+        await stateFeed.PublishAsync(
+            new DeviceStateSnapshot(
+                changedHelperId,
+                HelperEventConstants.BuildSourceId(changedHelperId),
+                """{"HelperName":"vacation_mode","PreviousValue":"false","NewValue":"true"}""",
+                CapturedAtUtc: FreshnessNow,
+                SourceTimestampUtc: FreshnessNow.AddMinutes(-5)),
+            CancellationToken.None);
+
+        requests.Late.Should().Equal((dependentId, FreshnessNow.AddMinutes(-5)));
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -436,6 +461,8 @@ public sealed class HelperReevaluationDispatcherTests
         await feed.PublishAsync(KitchenDeviceSnapshot(deviceId, FreshnessNow.AddSeconds(-10)), CancellationToken.None);
 
         requests.Requested.Should().ContainSingle(id => id == helperId);
+
+        requests.Late.Should().BeEmpty();
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -455,6 +482,8 @@ public sealed class HelperReevaluationDispatcherTests
         requests.Requested.Should().ContainSingle(id => id == helperId,
             "a snapshot with no source timestamp has unknown age and must fail open (recompute)");
 
+        requests.Late.Should().BeEmpty();
+
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
@@ -472,6 +501,8 @@ public sealed class HelperReevaluationDispatcherTests
 
         requests.Requested.Should().ContainSingle(id => id == helperId,
             "a future-dated (skewed) source time yields negative age and must fail open (recompute)");
+
+        requests.Late.Should().BeEmpty();
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
@@ -491,6 +522,8 @@ public sealed class HelperReevaluationDispatcherTests
 
         requests.Requested.Should().ContainSingle(id => id == helperId,
             "with the gate disabled (TTL 0) staleness is ignored and the recompute is dispatched");
+
+        requests.Late.Should().BeEmpty();
 
         await dispatcher.StopAsync(CancellationToken.None);
     }
