@@ -11,11 +11,12 @@ import Typography from '@mui/material/Typography'
 import type { TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
 import { DeviceControlPanel } from '../DeviceControlPanel'
 import { getCategoryName } from '../deviceCategory'
+import { useSensorSilence } from '../useSensorSilence'
 import { DeviceHistoryChart } from '../components/DeviceHistoryChart'
 import { DEFAULT_HISTORY_RANGE_HOURS, HISTORY_RANGE_OPTIONS } from '../components/historyRanges'
 
 export function TypedDeviceControls({ typed, glance }: { typed: TypedDeviceDetail; glance: ReactNode }) {
-  const device = typed
+  const device = { ...typed, silent: useSensorSilence(typed) }
 
   const isTelemetryStale = device.freshness.trim().toLowerCase() !== 'fresh'
   const isReadOnlyDevice = device.isControllable === false

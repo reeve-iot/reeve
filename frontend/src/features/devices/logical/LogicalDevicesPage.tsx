@@ -18,7 +18,7 @@ import { DeviceListCard } from '../components/DeviceListCard'
 import { logicalDeviceCardModel } from '../components/deviceListCardModel'
 import { PageTabs } from '../../layout/PageTabs'
 import { LOGICAL_DEVICE_TABS } from '../../layout/pageTabsConfig'
-import { typedDevicesQueryOptions } from '../typedDevicesQuery'
+import { basicTypedDevicesQueryOptions } from '../typedDevicesQuery'
 import { getCategoryName } from '../deviceCategory'
 
 const LogicalDeviceCard = memo(function LogicalDeviceCard({
@@ -53,7 +53,7 @@ export function LogicalDevicesPage() {
     queryFn: () => apiClient.logicalDevices.list(filter),
   })
   const roomsQuery = useQuery({ queryKey: queryKeys.rooms, queryFn: ({ signal }) => apiClient.rooms.list(signal) })
-  const typedDevicesQuery = useQuery(typedDevicesQueryOptions)
+  const typedDevicesQuery = useQuery(basicTypedDevicesQueryOptions)
 
   const rooms = roomsQuery.data ?? []
   const pagedResult = listQuery.data
