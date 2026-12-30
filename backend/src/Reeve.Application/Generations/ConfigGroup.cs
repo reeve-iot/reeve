@@ -23,4 +23,5 @@ public enum ConfigGroup
     Upkeep,
     References,
     Geofences,
+    BabyMonitor,
 }

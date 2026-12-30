@@ -1,13 +1,14 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.BabyMonitor;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Configuration;
 
 namespace Reeve.Infrastructure.BabyMonitor;
 
 internal sealed class BabyMonitorRooms(
-    IBabyMonitorProfileSource profiles,
+    IConfigView<BabyMonitorHousehold> households,
     IBabyMonitorCameraReader cameras,
     ICameraMotionReader motion,
     IBabyMonitorPictureProbe pictures,
@@ -17,8 +18,6 @@ internal sealed class BabyMonitorRooms(
     DateTimeOffset processStartedAt,
     ILogger<BabyMonitorRoom> logger)
 {
-    public IBabyMonitorProfileSource Profiles => profiles;
-
     public IBabyMonitorCameraReader Cameras => cameras;
 
     public ICameraMotionReader Motion => motion;
@@ -33,9 +32,8 @@ internal sealed class BabyMonitorRooms(
 
     public ILogger Logger => logger;
 
-    public async Task<BabyMonitorRoom> OpenAsync(Guid profileId, BabyMonitorSavedRoom? saved, IBabyMonitorRoomStore store, CancellationToken cancellationToken)
-    {
-        var profile = await profiles.LoadAsync(profileId, cancellationToken);
-        return new BabyMonitorRoom(profile, saved, this, new BabyMonitorDelivery(profileId, sender, store, time, logger));
-    }
+    public BabyMonitorProfileSnapshot? Profile(Guid profileId) => households.Current.Find(profileId);
+
+    public BabyMonitorRoom Open(Guid profileId, BabyMonitorSavedRoom? saved, IBabyMonitorRoomStore store) =>
+        new(Profile(profileId), saved, this, new BabyMonitorDelivery(profileId, sender, store, time, logger));
 }

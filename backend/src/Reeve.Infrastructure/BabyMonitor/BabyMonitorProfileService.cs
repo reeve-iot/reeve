@@ -208,7 +208,7 @@ public sealed class BabyMonitorProfileService(
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, "The running baby monitor was not told that profile {ProfileId} changed; it reads the change within a minute.", profileId);
+            logger.LogWarning(exception, "The running baby monitor was not told that profile {ProfileId} changed; it takes the change over while it runs, or when a session starts.", profileId);
         }
     }
 

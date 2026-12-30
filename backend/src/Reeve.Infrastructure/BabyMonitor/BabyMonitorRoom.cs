@@ -10,7 +10,6 @@ internal sealed partial class BabyMonitorRoom
 {
     public static readonly TimeSpan ListeningProofAge = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan CameraReadEvery = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan ProfileReadEvery = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ObservationGap = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan SaveActivityEvery = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SameSoundWithin = TimeSpan.FromSeconds(BabyMonitorSoundLimits.RepeatWindowSeconds);
@@ -19,7 +18,6 @@ internal sealed partial class BabyMonitorRoom
     private readonly BabyMonitorDelivery delivery;
     private readonly BabyMonitorSessions sessions;
     private readonly MotionOutageWarning motionOutage;
-    private readonly BabyMonitorBackgroundRead<BabyMonitorProfileSnapshot?> profileRead;
     private readonly Dictionary<string, DateTimeOffset> countedSounds = new(StringComparer.OrdinalIgnoreCase);
     private readonly DateTimeOffset openedAt;
 
@@ -47,7 +45,6 @@ internal sealed partial class BabyMonitorRoom
         openedAt = Now;
         heardAt = openedAt;
         pictureWarmupFrom = rooms.ProcessStartedAt;
-        profileRead = new BabyMonitorBackgroundRead<BabyMonitorProfileSnapshot?>(rooms.Time, ProfileReadEvery);
         ForgetCamera();
 
         if (profile is null)
@@ -81,7 +78,7 @@ internal sealed partial class BabyMonitorRoom
         }
     }
 
-    public Task Settled => Task.WhenAll(cameraRead.Settled, motionRead.Settled, pictureRead.Settled, profileRead.Settled, delivery.Settled);
+    public Task Settled => Task.WhenAll(cameraRead.Settled, motionRead.Settled, pictureRead.Settled, delivery.Settled);
 
     public Task Delivered => delivery.Settled;
 
@@ -106,6 +103,7 @@ internal sealed partial class BabyMonitorRoom
 
     public BabyMonitorSessionStart StartSession(Guid userId, string installationId)
     {
+        TakeProfile();
         if (profile is null)
         {
             return new BabyMonitorSessionStart { Outcome = BabyMonitorSessionStartOutcome.NoProfile };
@@ -120,11 +118,6 @@ internal sealed partial class BabyMonitorRoom
         if (sessions.Start(userId, installationId, now) is not { } sessionId)
         {
             return new BabyMonitorSessionStart { Outcome = BabyMonitorSessionStartOutcome.LimitReached };
-        }
-
-        if (!profile.Members.ContainsKey(userId))
-        {
-            profileRead.MakeDue();
         }
 
         Remember(new BabyMonitorRecentEvent(now, BabyMonitorRecentEventKinds.SessionStarted, null, null, userId, null));
@@ -187,6 +180,7 @@ internal sealed partial class BabyMonitorRoom
 
     public void Hear(Guid cameraId, string soundClass, double? confidence)
     {
+        TakeProfile();
         if (!IsEvaluating || profile is null || !profile.Rules.SoundClasses.Contains(soundClass) || confidence < profile.Rules.SoundMinConfidence)
         {
             return;
@@ -204,6 +198,7 @@ internal sealed partial class BabyMonitorRoom
 
     public void HearThatItListens(Guid cameraId, string? soundClass)
     {
+        TakeProfile();
         if (profile?.CameraDeviceId != cameraId)
         {
             return;
@@ -215,8 +210,6 @@ internal sealed partial class BabyMonitorRoom
             Hear(cameraId, soundClass, null);
         }
     }
-
-    public void ReadProfileAgain() => profileRead.MakeDue();
 
     private void Evaluate(DateTimeOffset now, IReadOnlyList<BabyMonitorInput> inputs, BabyMonitorVerdict? picture = null)
     {
@@ -271,13 +264,7 @@ internal sealed partial class BabyMonitorRoom
 
     private void StartReads(DateTimeOffset now)
     {
-        if (profile is not { } current)
-        {
-            return;
-        }
-
-        profileRead.StartWhenDue(() => rooms.Profiles.LoadAsync(current.Id, CancellationToken.None));
-        if (current.CameraDeviceId is not { } cameraId)
+        if (profile is not { CameraDeviceId: { } cameraId } current)
         {
             return;
         }
@@ -297,18 +284,12 @@ internal sealed partial class BabyMonitorRoom
 
     private void TakeProfile()
     {
-        if (profileRead.TakeFinished() is not { } read || profile is not { } before)
+        if (profile is not { } before)
         {
             return;
         }
 
-        if (!read.IsCompletedSuccessfully)
-        {
-            rooms.Logger.LogWarning(read.Exception, "Baby monitor profile {ProfileId} could not be read again; the monitor goes on with the last copy.", before.Id);
-            return;
-        }
-
-        profile = read.Result;
+        profile = rooms.Profile(before.Id);
         if (profile is null)
         {
             Close(before);
