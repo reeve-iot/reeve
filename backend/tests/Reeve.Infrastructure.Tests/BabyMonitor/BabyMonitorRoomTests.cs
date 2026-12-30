@@ -295,6 +295,35 @@ public sealed class BabyMonitorRoomTests
     }
 
     [Fact]
+    public async Task A_sound_and_a_sign_of_listening_are_judged_by_the_profile_as_it_is_now()
+    {
+        var rig = new BabyMonitorRoomRig();
+        var room = await rig.OpenAsync();
+        room.StartSession(rig.Alex, "phone");
+        var otherCamera = Guid.NewGuid();
+        var barking = rig.Profile!.Rules with { CameraDeviceId = otherCamera, SoundClasses = new HashSet<string> { "barking" } };
+        rig.Profile = rig.Profile with { CameraDeviceId = otherCamera, Rules = barking };
+
+        room.HearThatItListens(rig.Camera, "barking");
+        rig.KindsFor(rig.Alex).Should().BeEmpty();
+        room.HearThatItListens(otherCamera, "barking");
+        rig.KindsFor(rig.Alex).Should().Equal(BabyMonitorMessageKinds.Alert);
+    }
+
+    [Fact]
+    public async Task A_new_sound_class_of_a_running_room_rings_with_the_very_next_sound()
+    {
+        var rig = new BabyMonitorRoomRig();
+        var room = await rig.OpenAsync();
+        room.StartSession(rig.Alex, "phone");
+        rig.Profile = rig.Profile! with { Rules = rig.Profile.Rules with { SoundClasses = new HashSet<string> { "barking" } } };
+
+        room.Hear(rig.Camera, "barking", 0.9);
+
+        rig.KindsFor(rig.Alex).Should().Equal(BabyMonitorMessageKinds.Alert);
+    }
+
+    [Fact]
     public async Task A_session_started_in_a_quiet_room_uses_the_profile_as_it_is_now()
     {
         var rig = new BabyMonitorRoomRig();

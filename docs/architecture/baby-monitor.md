@@ -46,7 +46,7 @@ heartbeat, before the phones have opened their sessions again, and a sound in th
 
 Motion, camera availability and the picture are read in the background, and the next tick takes the answer. A slow
 database or plugin therefore delays only its own reading. The profile comes from the
-[configuration held in memory](cluster.md#configuration-writes): each tick and each session start takes it as the
+[configuration held in memory](cluster.md#configuration-writes): each tick, sound and session start takes it as the
 replica has it, with the names of its active members and without a retired camera. On a replica that has not loaded it
 since its start the grain cannot start, the call fails, and the phone tries again.
 

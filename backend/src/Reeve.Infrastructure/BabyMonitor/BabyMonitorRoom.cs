@@ -180,6 +180,7 @@ internal sealed partial class BabyMonitorRoom
 
     public void Hear(Guid cameraId, string soundClass, double? confidence)
     {
+        TakeProfile();
         if (!IsEvaluating || profile is null || !profile.Rules.SoundClasses.Contains(soundClass) || confidence < profile.Rules.SoundMinConfidence)
         {
             return;
@@ -197,6 +198,7 @@ internal sealed partial class BabyMonitorRoom
 
     public void HearThatItListens(Guid cameraId, string? soundClass)
     {
+        TakeProfile();
         if (profile?.CameraDeviceId != cameraId)
         {
             return;
