@@ -23,9 +23,18 @@ public sealed class SignalRDeviceRealtimeNotifier(
         await NotifyAuthorizedUsersAsync(payload.DeviceId, DeviceUpdatesHub.DeviceAvailabilityChangedMethod, payload, cancellationToken);
     }
 
-    public async Task NotifyDeviceCommandStatusChangedAsync(DeviceCommandStatusChangedEvent payload, CancellationToken cancellationToken = default)
+    public async Task NotifyDeviceCommandStatusChangedAsync(DeviceCommandStatusChangedEvent payload, Guid? requestedByUserId, CancellationToken cancellationToken = default)
     {
-        await NotifyAuthorizedUsersAsync(payload.DeviceId, DeviceUpdatesHub.DeviceCommandStatusChangedMethod, payload, cancellationToken);
+        if (snapshotProvider.TryGetViewers(payload.DeviceId) is not { GroupNames.Count: > 0 } viewers)
+            return;
+
+        foreach (var shown in viewers.UserIds.GroupBy(viewer => snapshotProvider.SenderNameShownTo(viewer, requestedByUserId)))
+        {
+            await hubContext.Clients.Groups(shown.Select(DeviceViewers.GroupName).ToArray()).SendAsync(
+                DeviceUpdatesHub.DeviceCommandStatusChangedMethod, payload with { RequestedBy = shown.Key }, cancellationToken);
+        }
+
+        domainMetrics.RecordSignalRMessagesSent(viewers.UserIds.Count, filtered: false);
     }
 
     public async Task NotifyDeviceEventOccurredAsync(DeviceEventOccurredEvent payload, CancellationToken cancellationToken = default)

@@ -8,7 +8,7 @@ internal static class AccessStateLoader
     internal static async Task<AccessRows> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken)
     {
         var users = await db.Users.AsNoTracking().OrderBy(user => user.Id)
-            .Select(user => new { user.Id, user.Status })
+            .Select(user => new { user.Id, user.Status, user.DisplayName, user.UserName })
             .ToListAsync(cancellationToken);
         var codes = await db.UserRoles.AsNoTracking()
             .SelectMany(userRole => userRole.Role.RolePermissions, (userRole, mapping) => new { userRole.UserId, mapping.Permission.Code })
@@ -41,6 +41,7 @@ internal static class AccessStateLoader
             [.. windows.Select(row => (row.UserId, row.LogicalDeviceId, row.DayOfWeek, row.StartTime, row.EndTime))],
             [.. presenceDevices.Select(row => (row.LogicalDeviceId, row.UserId))])
         {
+            Names = [.. users.Select(row => (row.Id, string.IsNullOrWhiteSpace(row.DisplayName) ? row.UserName : row.DisplayName))],
             SceneOverrides = [.. sceneOverrides.Select(row => (row.UserId, row.SceneId, row.Mode))],
             SceneWindows = [.. sceneWindows.Select(row => (row.UserId, row.SceneId, row.DayOfWeek, row.StartTime, row.EndTime))],
         };

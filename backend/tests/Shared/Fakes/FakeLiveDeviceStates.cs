@@ -21,6 +21,8 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
 
     public List<Guid[]> Resets { get; } = [];
 
+    public List<(Guid LogicalDeviceId, FinishedDeviceCommand Command)> Finished { get; } = [];
+
     public List<(Guid LogicalDeviceId, WaitingRun Run)> Attached { get; } = [];
 
     public List<(Guid LogicalDeviceId, Guid ExecutionId, long WaitSequence)> Detached { get; } = [];
@@ -72,7 +74,8 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
                 : await ReadStoredAsync(device, cancellationToken);
             var accepted = commands.GetValueOrDefault(device.LogicalDeviceId) ?? [];
             readings[device.LogicalDeviceId] = new DeviceReading(
-                Overlaid(device, states), [.. accepted.OrderByDescending(command => command.IssuedAtUtc)], []);
+                Overlaid(device, states), [.. accepted.OrderByDescending(command => command.IssuedAtUtc)], [],
+                [.. Finished.Where(finished => finished.LogicalDeviceId == device.LogicalDeviceId).Select(finished => finished.Command)]);
         }
 
         return readings;
@@ -117,6 +120,13 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
         ThrowIfTold();
         Accepted.Add((logicalDeviceId, command));
         commands[logicalDeviceId] = [.. commands.GetValueOrDefault(logicalDeviceId) ?? [], command];
+        return Task.CompletedTask;
+    }
+
+    public Task FinishedAsync(Guid logicalDeviceId, FinishedDeviceCommand command)
+    {
+        ThrowIfTold();
+        Finished.Add((logicalDeviceId, command));
         return Task.CompletedTask;
     }
 

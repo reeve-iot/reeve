@@ -204,6 +204,7 @@ export const deviceCommandLogResponseSchema = z.object({
   failureReason: z.string().nullable(),
   createdAtUtc: z.iso.datetime({ offset: true }),
   completedAtUtc: z.iso.datetime({ offset: true }).nullable(),
+  requestedBy: z.string().nullable(),
 })
 export type DeviceCommandLogResponse = z.infer<typeof deviceCommandLogResponseSchema>
 
@@ -226,6 +227,7 @@ export const deviceCommandStatusChangedEventSchema = z.object({
   failureReason: z.string().nullable(),
   createdAtUtc: z.iso.datetime({ offset: true }),
   completedAtUtc: z.iso.datetime({ offset: true }).nullable(),
+  requestedBy: z.string().nullable(),
 })
 export type DeviceCommandStatusChangedEvent = z.infer<typeof deviceCommandStatusChangedEventSchema>
 

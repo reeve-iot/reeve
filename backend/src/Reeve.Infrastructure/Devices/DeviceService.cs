@@ -1,8 +1,8 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.Application.Devices;
@@ -17,7 +17,9 @@ using Reeve.Contracts.Devices.Canonical.Generated;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Cameras.Motion;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -34,7 +36,7 @@ public sealed class DeviceService(
     IPluginInstanceManager pluginInstanceManager,
     IDeviceRealtimeNotifier realtimeNotifier,
     DomainMetrics domainMetrics,
-    IAuditWriter auditWriter,
+    CommandLogWriter commandLog,
     IAuthorizationService authorizationService,
     ICurrentUserAccessor currentUserAccessor,
     DeviceAccessContextProvider accessContexts,
@@ -56,7 +58,7 @@ public sealed class DeviceService(
     private readonly IPluginInstanceManager pluginInstanceManager = pluginInstanceManager;
     private readonly IDeviceRealtimeNotifier realtimeNotifier = realtimeNotifier;
     private readonly DomainMetrics domainMetrics = domainMetrics;
-    private readonly IAuditWriter auditWriter = auditWriter;
+    private readonly CommandLogWriter commandLog = commandLog;
     private readonly IAuthorizationService authorizationService = authorizationService;
     private readonly ICurrentUserAccessor currentUserAccessor = currentUserAccessor;
     private readonly DeviceAccessContextProvider accessContexts = accessContexts;
@@ -232,74 +234,121 @@ public sealed class DeviceService(
         var payloadJson = JsonSerializer.Serialize(properties, SerializerOptions);
         var commandName = properties.Count == 1 ? properties.Keys.Single() : "composite";
 
-        var logEntry = await AddCommandLogAsync(device.Id, userId, commandName, payloadJson, now, targetSource?.Id, cancellationToken);
+        var entry = NewCommandLog(deviceId, userId, commandName, payloadJson, now, targetSource?.Id);
 
-        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(
-            ActorUserId: userId,
-            Action: "device.command.send",
-            EntityType: "device",
-            EntityId: deviceId,
-            Metadata: new { commandName, raw = true, keys = properties.Keys.ToArray() }),
+        return await DispatchAsync(
+            entry,
+            () => ResolveRawSource(device, targetSource),
+            typed: false,
+            (plugin, source) => plugin.SendDeviceCommandAsync(source.ExternalId, commandName, payloadJson, cancellationToken),
+            accepted: null,
             cancellationToken);
-
-        DeviceCommandResponse response;
-        string? pluginTypeId = null;
-
-        try
-        {
-            var source = ResolveRawSource(device, targetSource);
-            pluginTypeId = pluginInstanceManager.GetPluginTypeId(source.PluginInstanceId);
-            var inputPlugin = RequireDispatchPlugin(source, typed: false, deviceId);
-
-            await inputPlugin.SendDeviceCommandAsync(source.ExternalId, commandName, payloadJson, cancellationToken);
-            logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
-            response = CommandOutcome(logEntry);
-        }
-        catch (InvalidDeviceCommandException ex)
-        {
-            logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, ex.Message);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
-            throw;
-        }
-        catch (Exception ex) when (IsAdapterTimeout(ex, cancellationToken))
-        {
-            logEntry.Complete(CommandExecutionStatus.TimedOut, systemClock.UtcNow, DeviceCommandTimeoutException.Describe(device.Id, pluginTypeId));
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "timeout");
-            await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
-            return CommandOutcome(logEntry, pluginTypeId, ex);
-        }
-        catch (Exception exception) when (!IsInfrastructureFault(exception))
-        {
-            LogCommandFailure(exception, device.Id, commandName, pluginTypeId);
-            logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, exception.Message);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
-            response = CommandOutcome(logEntry);
-        }
-        finally
-        {
-            dbContext.Entry(logEntry).State = EntityState.Detached;
-        }
-
-        await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
-
-        return response;
     }
 
-    private Task NotifyCommandStatusAsync(Guid deviceId, DeviceCommandLog logEntry, CancellationToken cancellationToken)
+    private abstract record DispatchOutcome
+    {
+        private DispatchOutcome()
+        {
+        }
+
+        public sealed record Accepted : DispatchOutcome;
+
+        public sealed record Refused(Exception Cause) : DispatchOutcome;
+
+        public sealed record TimedOut(Exception Cause) : DispatchOutcome;
+
+        public sealed record Failed(Exception Cause) : DispatchOutcome;
+
+        public sealed record Interrupted(Exception Cause) : DispatchOutcome;
+    }
+
+    private async Task<DeviceCommandResponse> DispatchAsync(
+        DeviceCommandLog entry,
+        Func<DeviceSource> resolveSource,
+        bool typed,
+        Func<IInputPlugin, DeviceSource, Task> send,
+        AcceptedDeviceCommand? accepted,
+        CancellationToken cancellationToken)
+    {
+        var deviceId = entry.LogicalDeviceId;
+        string? pluginTypeId = null;
+        DispatchOutcome outcome;
+        try
+        {
+            var source = resolveSource();
+            pluginTypeId = pluginInstanceManager.GetPluginTypeId(source.PluginInstanceId);
+            await send(RequireDispatchPlugin(source, typed, deviceId), source);
+            outcome = new DispatchOutcome.Accepted();
+        }
+        catch (Exception exception)
+        {
+            outcome = Classify(exception, cancellationToken);
+        }
+
+        var (status, failureReason, metric) = outcome switch
+        {
+            DispatchOutcome.Accepted => (CommandExecutionStatus.Accepted, null, "success"),
+            DispatchOutcome.Refused refused => (CommandExecutionStatus.Failed, refused.Cause.Message, FailureOutcome),
+            DispatchOutcome.TimedOut => (CommandExecutionStatus.TimedOut, DeviceCommandTimeoutException.Describe(deviceId, pluginTypeId), "timeout"),
+            DispatchOutcome.Failed failed => (CommandExecutionStatus.Failed, failed.Cause.Message, FailureOutcome),
+            DispatchOutcome.Interrupted => (CommandExecutionStatus.TimedOut, DeviceCommandLog.InterruptedReason, (string?)null),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+
+        if (outcome is DispatchOutcome.Failed fault)
+        {
+            LogCommandFailure(fault.Cause, deviceId, entry.CommandName, pluginTypeId);
+        }
+
+        entry.Complete(status, systemClock.UtcNow, failureReason);
+        commandLog.Add(entry);
+        await ReportFinishedAsync(entry);
+        if (accepted is not null && outcome is DispatchOutcome.Accepted)
+        {
+            await ReportAcceptedAsync(deviceId, accepted);
+        }
+
+        if (metric is not null)
+        {
+            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, metric);
+        }
+
+        switch (outcome)
+        {
+            case DispatchOutcome.Refused refused:
+                ExceptionDispatchInfo.Throw(refused.Cause);
+                break;
+            case DispatchOutcome.Interrupted interrupted:
+                ExceptionDispatchInfo.Throw(interrupted.Cause);
+                break;
+        }
+
+        await NotifyCommandStatusAsync(entry, cancellationToken);
+
+        return outcome is DispatchOutcome.TimedOut timedOut
+            ? throw new DeviceCommandTimeoutException(deviceId, pluginTypeId, timedOut.Cause)
+            : MapCommand(entry);
+    }
+
+    private static DispatchOutcome Classify(Exception exception, CancellationToken cancellationToken) => exception switch
+    {
+        InvalidDeviceCommandException or TypedCommandsNotSupportedException => new DispatchOutcome.Refused(exception),
+        _ when IsAdapterTimeout(exception, cancellationToken) => new DispatchOutcome.TimedOut(exception),
+        _ when IsInfrastructureFault(exception) => new DispatchOutcome.Interrupted(exception),
+        _ => new DispatchOutcome.Failed(exception),
+    };
+
+    private Task NotifyCommandStatusAsync(DeviceCommandLog entry, CancellationToken cancellationToken)
         => realtimeNotifier.NotifyDeviceCommandStatusChangedAsync(
             new DeviceCommandStatusChangedEvent(
-                deviceId,
-                logEntry.Id,
-                logEntry.CommandName,
-                logEntry.Status.ToString(),
-                logEntry.FailureReason,
-                logEntry.CreatedAtUtc,
-                logEntry.CompletedAtUtc),
+                entry.LogicalDeviceId,
+                entry.Id,
+                entry.CommandName,
+                entry.Status.ToString(),
+                entry.FailureReason,
+                entry.CreatedAtUtc,
+                entry.CompletedAtUtc),
+            entry.RequestedByUserId,
             cancellationToken);
 
     public async Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
@@ -471,9 +520,9 @@ public sealed class DeviceService(
     }
 
     public async Task<IReadOnlyList<RefusedCommandAssignment>> FindRefusedAssignmentsAsync(
-        Guid? actorUserId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
+        Guid? actorUserId, LogicalDevice device, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
     {
-        var device = await LoadDeviceForCommandAsync(deviceId, cancellationToken);
+        var deviceId = device.Id;
         preflightedDevice = device;
         if (actorUserId is { } userId)
         {
@@ -551,74 +600,35 @@ public sealed class DeviceService(
         var commandName = deviceCommand.Values.Count == 1 ? deviceCommand.Values[0].Key : "composite";
         var payloadJson = JsonSerializer.Serialize(deviceCommand.Values, SerializerOptions);
 
-        var logEntry = await AddCommandLogAsync(device.Id, userId, commandName, payloadJson, now, targetSource?.Id, cancellationToken);
+        var entry = NewCommandLog(deviceId, userId, commandName, payloadJson, now, targetSource?.Id);
 
-        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(
-            ActorUserId: userId,
-            Action: "device.command.send",
-            EntityType: "device",
-            EntityId: deviceId,
-            Metadata: new { commandName, canonical = true, deviceType = deviceType.ToString(), keys = deviceCommand.Values.Select(v => v.Key).ToArray() }),
+        return await DispatchAsync(
+            entry,
+            () => source,
+            typed: true,
+            async (plugin, commanded) =>
+            {
+                if (deviceType == Reeve.Contracts.Devices.Canonical.DeviceType.Camera && deviceCommand.Values.Any(v => PtzCommandKeys.Contains(v.Key)))
+                {
+                    await SignalPtzWindowAsync(deviceId, cancellationToken);
+                }
+
+                await plugin.SendDeviceCommandAsync(commanded.ExternalId, deviceCommand, cancellationToken);
+            },
+            new AcceptedDeviceCommand(payloadJson, now),
             cancellationToken);
+    }
 
-        DeviceCommandResponse response;
-        string? pluginTypeId = null;
-
+    private async Task ReportFinishedAsync(DeviceCommandLog entry)
+    {
         try
         {
-            pluginTypeId = pluginInstanceManager.GetPluginTypeId(source.PluginInstanceId);
-            var inputPlugin = RequireDispatchPlugin(source, typed: true, deviceId);
-
-            if (deviceType == Reeve.Contracts.Devices.Canonical.DeviceType.Camera && deviceCommand.Values.Any(v => PtzCommandKeys.Contains(v.Key)))
-            {
-                await SignalPtzWindowAsync(device.Id, cancellationToken);
-            }
-
-            await inputPlugin.SendDeviceCommandAsync(source.ExternalId, deviceCommand, cancellationToken);
-            logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await ReportAcceptedAsync(deviceId, new AcceptedDeviceCommand(payloadJson, now));
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
-            response = CommandOutcome(logEntry);
+            await liveStates.FinishedAsync(entry.LogicalDeviceId, FinishedDeviceCommand.Of(entry));
         }
-        catch (InvalidDeviceCommandException ex)
+        catch (Exception exception)
         {
-            logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, ex.Message);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
-            throw;
+            logger.LogWarning(exception, "The finished command of device {DeviceId} could not be reported to its grain.", entry.LogicalDeviceId);
         }
-        catch (TypedCommandsNotSupportedException ex)
-        {
-            logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, ex.Message);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
-            throw;
-        }
-        catch (Exception ex) when (IsAdapterTimeout(ex, cancellationToken))
-        {
-            logEntry.Complete(CommandExecutionStatus.TimedOut, systemClock.UtcNow, DeviceCommandTimeoutException.Describe(deviceId, pluginTypeId));
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "timeout");
-            await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
-            return CommandOutcome(logEntry, pluginTypeId, ex);
-        }
-        catch (Exception exception) when (!IsInfrastructureFault(exception))
-        {
-            LogCommandFailure(exception, device.Id, commandName, pluginTypeId);
-            logEntry.Complete(CommandExecutionStatus.Failed, systemClock.UtcNow, exception.Message);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, FailureOutcome);
-            response = CommandOutcome(logEntry);
-        }
-        finally
-        {
-            dbContext.Entry(logEntry).State = EntityState.Detached;
-        }
-
-        await NotifyCommandStatusAsync(device.Id, logEntry, cancellationToken);
-
-        return response;
     }
 
     private async Task ReportAcceptedAsync(Guid logicalDeviceId, AcceptedDeviceCommand command)
@@ -1335,7 +1345,7 @@ public sealed class DeviceService(
 
         var commandLogEntries = await commandLogQuery
             .OrderByDescending(e => e.CreatedAtUtc)
-            .Take(20)
+            .Take(CommandLogResponses.Shown)
             .ToListAsync(cancellationToken);
 
         var access = ResolveAccess(accessContext, deviceId, now);
@@ -1345,13 +1355,14 @@ public sealed class DeviceService(
         }
 
         await EnsureVisibleWithinPatScopeAsync(deviceId, cancellationToken);
-        await liveStates.ShowLiveAsync(device, cancellationToken);
+        var reading = await liveStates.ShowLiveAsync(device, cancellationToken);
+        var recentCommands = CommandLogResponses.Of(commandLogEntries, reading.FinishedCommands ?? [], accessContext.Senders);
 
         var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);
         var replacements = await ReadReplacementsAsync([device], accessContext, now, cancellationToken);
         var lostInstances = await ReadLostInstancesAsync([device], cancellationToken);
-        var detail = MapTypedDetail(device, commandLogEntries, access, now, freshness, pluginsById, subjectsByDevice, lostInstances);
+        var detail = MapTypedDetail(device, recentCommands, access, now, freshness, pluginsById, subjectsByDevice, lostInstances);
         return WithReplacement(detail, device, replacements);
     }
 
@@ -1390,7 +1401,8 @@ public sealed class DeviceService(
         var lostInstances = await ReadLostInstancesAsync(visibleDevices.Select(item => item.Device), cancellationToken);
         return visibleDevices.Select(item =>
         {
-            var logs = logsByDevice.TryGetValue(item.Device.Id, out var deviceLogs) ? deviceLogs : [];
+            var logs = CommandLogResponses.Of(
+                logsByDevice.TryGetValue(item.Device.Id, out var deviceLogs) ? deviceLogs : [], [], accessContext.Senders);
             var detail = MapTypedDetail(item.Device, logs, item.Access, now, freshness, pluginsById, subjectsByDevice, lostInstances);
             return WithReplacement(detail, item.Device, replacements);
         }).ToArray();
@@ -1507,7 +1519,7 @@ public sealed class DeviceService(
         };
     }
 
-    private static TypedDeviceDetailResponse MapTypedDetail(LogicalDevice device, IEnumerable<DeviceCommandLog> commandLogEntries, EffectiveDeviceAccessResponse access, DateTimeOffset now, Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness, IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice, IReadOnlySet<Guid> lostInstances)
+    private static TypedDeviceDetailResponse MapTypedDetail(LogicalDevice device, IReadOnlyCollection<DeviceCommandLogResponse> recentCommands, EffectiveDeviceAccessResponse access, DateTimeOffset now, Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness, IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice, IReadOnlySet<Guid> lostInstances)
     {
         var lastSeen = device.CurrentState?.LastSeenAtUtc;
         var captured = device.CurrentState?.CapturedAtUtc;
@@ -1542,16 +1554,7 @@ public sealed class DeviceService(
                 .ToArray(),
             access,
             DeviceProjection.MapUnmappedProperties(canonical?.Device.UnmappedProperties),
-            commandLogEntries
-                .Select(entity => new DeviceCommandLogResponse(
-                    entity.Id,
-                    entity.CommandName,
-                    entity.Status.ToString(),
-                    entity.PayloadJson,
-                    entity.FailureReason,
-                    entity.CreatedAtUtc,
-                    entity.CompletedAtUtc))
-                .ToArray(),
+            recentCommands,
             descriptor,
             DeviceProjection.BuildCanonicalState(canonical, descriptor),
             pluginTypeId,
@@ -1618,11 +1621,6 @@ public sealed class DeviceService(
             logEntry.CompletedAtUtc);
     }
 
-    private static DeviceCommandResponse CommandOutcome(DeviceCommandLog entry, string? pluginTypeId = null, Exception? cause = null) =>
-        entry.Status == CommandExecutionStatus.TimedOut
-            ? throw new DeviceCommandTimeoutException(entry.LogicalDeviceId, pluginTypeId, cause)
-            : MapCommand(entry);
-
     private static DeviceSource ResolveRawSource(LogicalDevice device, DeviceSource? targetSource)
     {
         if (targetSource is not null)
@@ -1642,20 +1640,14 @@ public sealed class DeviceService(
         return typed && !inputPlugin.SupportsTypedCommands ? throw new TypedCommandsNotSupportedException(deviceId) : inputPlugin;
     }
 
-    private async Task<DeviceCommandLog> AddCommandLogAsync(
+    private static DeviceCommandLog NewCommandLog(
         Guid deviceId,
         Guid userId,
         string commandName,
         string payloadJson,
         DateTimeOffset now,
-        Guid? deviceSourceId,
-        CancellationToken cancellationToken)
-    {
-        var logEntry = new DeviceCommandLog(Guid.NewGuid(), deviceId, userId, commandName, payloadJson, CommandExecutionStatus.Pending, now, deviceSourceId);
-        dbContext.DeviceCommandLogs.Add(logEntry);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return logEntry;
-    }
+        Guid? deviceSourceId) =>
+        new(Guid.NewGuid(), deviceId, userId, commandName, payloadJson, CommandExecutionStatus.Pending, now, deviceSourceId);
 
     private static string ComputeFreshness(DeviceAvailability availability, DateTimeOffset? lastSeenAtUtc, DateTimeOffset now, TimeSpan labelTtl, bool sourceSessionLost)
         => Reeve.Infrastructure.Configuration.DeviceFreshnessLabel.Compute(availability, lastSeenAtUtc, now, labelTtl, sourceSessionLost);

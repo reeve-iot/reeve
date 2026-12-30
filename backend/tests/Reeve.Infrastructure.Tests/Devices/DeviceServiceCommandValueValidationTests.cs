@@ -164,7 +164,7 @@ public sealed class DeviceServiceCommandValueValidationTests : IDisposable
             manager,
             Substitute.For<IDeviceRealtimeNotifier>(),
             Reeve.Infrastructure.Tests.Automations.TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(),
+            RecordingCommandLogStore.Discarding(),
             authorizationService: deviceAuthz,
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),

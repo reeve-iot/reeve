@@ -145,6 +145,7 @@
     <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
     <Compile Include="..\Shared\Fakes\FakeConfigView.cs" Link="Shared\Fakes\FakeConfigView.cs" />
     <Compile Include="..\Shared\Fakes\FakeLiveDeviceStates.cs" Link="Shared\Fakes\FakeLiveDeviceStates.cs" />
+    <Compile Include="..\Shared\Fakes\RecordingCommandLogStore.cs" Link="Shared\Fakes\RecordingCommandLogStore.cs" />
     <Compile Include="..\Shared\Fakes\HelperContexts.cs" Link="Shared\Fakes\HelperContexts.cs" />
     <Compile Include="..\Shared\Fakes\FakeLiveHelperValues.cs" Link="Shared\Fakes\FakeLiveHelperValues.cs" />
     <Compile Include="..\Shared\Fakes\FakeHelperEvaluationResolvers.cs" Link="Shared\Fakes\FakeHelperEvaluationResolvers.cs" />

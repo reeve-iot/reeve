@@ -15,4 +15,7 @@ public sealed class DeviceViewerSnapshotProvider : IDeviceViewerSnapshotProvider
     }
 
     public DeviceViewers? TryGetViewers(Guid logicalDeviceId) => _access.TryGet()?.ViewersOf(logicalDeviceId);
+
+    public string? SenderNameShownTo(Guid viewerUserId, Guid? senderUserId) =>
+        _access.TryGet()?.SenderNameShownTo(viewerUserId, senderUserId);
 }

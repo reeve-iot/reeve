@@ -186,7 +186,7 @@ public sealed class DeviceCommandPatScopeTests
             manager,
             notifier,
             TestDomainMetrics.Create(),
-            auditWriter,
+            TestCommandLogs.For(dbContext),
             authorizationService: authorizationService,
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),

@@ -253,6 +253,9 @@ public sealed class DeviceGrainWaitingRunTests : IAsyncLifetime
         public Task AcceptedAsync(Guid logicalDeviceId, AcceptedDeviceCommand command) =>
             inner.AcceptedAsync(logicalDeviceId, command);
 
+        public Task FinishedAsync(Guid logicalDeviceId, FinishedDeviceCommand command) =>
+            inner.FinishedAsync(logicalDeviceId, command);
+
         public Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run) =>
             inner.AttachAsync(logicalDeviceId, run);
 

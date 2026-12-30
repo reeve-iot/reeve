@@ -17,7 +17,10 @@ public sealed record UserAccessContext(
     bool BaseCanControl,
     IReadOnlyDictionary<Guid, DeviceAccessOverrideMode> Overrides,
     IReadOnlyDictionary<Guid, IReadOnlyList<(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime)>> TimeWindows,
-    string? HomeTimeZoneId);
+    string? HomeTimeZoneId)
+{
+    public SenderNames Senders { get; init; } = SenderNames.Nobody;
+}
 
 public sealed class DeviceAccessContextProvider(
     IConfigView<AccessState> access,

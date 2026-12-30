@@ -140,7 +140,7 @@ public sealed class SceneActivationBypassRoutingTests
             });
         var preflight = Substitute.For<ICommandAssignmentPreflight>();
         preflight
-            .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
+            .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<LogicalDevice>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>([]));
         var service = new SceneService(dbContext, Clock, deviceService, Substitute.For<IAuditWriter>(),
             modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
@@ -195,7 +195,7 @@ public sealed class SceneActivationBypassRoutingTests
             });
         var preflight = Substitute.For<ICommandAssignmentPreflight>();
         preflight
-            .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
+            .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<LogicalDevice>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>([]));
         var service = new SceneService(dbContext, Clock, deviceService, Substitute.For<IAuditWriter>(),
             modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
@@ -236,9 +236,9 @@ public sealed class SceneActivationBypassRoutingTests
             .Returns<Task<Reeve.Contracts.DeviceCommandResponse>>(ci => throw new DeviceCommandTimeoutException(ci.ArgAt<Guid>(1), "test"));
         var preflight = Substitute.For<ICommandAssignmentPreflight>();
         preflight
-            .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<Guid>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
+            .FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Any<LogicalDevice>(), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<RefusedCommandAssignment>>(
-                ci.ArgAt<Guid>(1) == deviceA ? [new RefusedCommandAssignment(0, "refused", null)] : []));
+                ci.ArgAt<LogicalDevice>(1).Id == deviceA ? [new RefusedCommandAssignment(0, "refused", null)] : []));
         var service = new SceneService(dbContext, Clock, deviceService, Substitute.For<IAuditWriter>(),
             modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
             modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>(),

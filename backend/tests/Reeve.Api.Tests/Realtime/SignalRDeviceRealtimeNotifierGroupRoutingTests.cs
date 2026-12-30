@@ -103,13 +103,41 @@ public sealed class SignalRDeviceRealtimeNotifierGroupRoutingTests : IDisposable
         await notifier.NotifyDeviceAvailabilityChangedAsync(
             new DeviceAvailabilityChangedEvent(deviceId, "Online", DateTimeOffset.UtcNow));
         await notifier.NotifyDeviceCommandStatusChangedAsync(
-            new DeviceCommandStatusChangedEvent(deviceId, Guid.NewGuid(), "turn_on", "Completed", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            new DeviceCommandStatusChangedEvent(deviceId, Guid.NewGuid(), "turn_on", "Completed", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow),
+            Guid.NewGuid());
         await notifier.NotifyDeviceEventOccurredAsync(
             new DeviceEventOccurredEvent(deviceId, "button.singleClick", new DeviceEventPayload(ButtonIndex: 0), DateTimeOffset.UtcNow));
 
         groupSends.Should().HaveCount(3).And.OnlyContain(groups => groups.SequenceEqual(new[] { DeviceViewers.GroupName(userId) }));
         clients.DidNotReceive().Client(Arg.Any<string>());
         await proxy.ReceivedWithAnyArgs(3).SendCoreAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task A_command_status_names_the_sender_only_to_the_viewers_who_may_see_them()
+    {
+        var deviceId = Guid.NewGuid();
+        var sender = Guid.NewGuid();
+        var auditor = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        var guest = Guid.NewGuid();
+        var provider = ViewersProvider(new Dictionary<Guid, DeviceViewers> { [deviceId] = DeviceViewers.From([auditor, member, guest]) });
+        provider.SenderNameShownTo(Arg.Any<Guid>(), Arg.Any<Guid?>()).Returns((string?)null);
+        provider.SenderNameShownTo(auditor, sender).Returns("Sam");
+        var hubContext = Substitute.For<IHubContext<DeviceUpdatesHub>>();
+        hubContext.Clients.Returns(clients);
+        var notifier = new SignalRDeviceRealtimeNotifier(hubContext, provider, metrics);
+
+        await notifier.NotifyDeviceCommandStatusChangedAsync(
+            new DeviceCommandStatusChangedEvent(deviceId, Guid.NewGuid(), "on", "Accepted", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow),
+            sender);
+
+        sent.Select(item => ((DeviceCommandStatusChangedEvent)item.Arguments[0]!).RequestedBy).Should().Equal(
+            groupSends.Select(groups => groups.Contains(DeviceViewers.GroupName(auditor)) ? "Sam" : null));
+        groupSends.Should().HaveCount(2);
+        groupSends.SelectMany(groups => groups).Should().BeEquivalentTo(
+            [DeviceViewers.GroupName(auditor), DeviceViewers.GroupName(member), DeviceViewers.GroupName(guest)]);
+        meterFactory.Sum("reeve_signalr_messages_sent_total", "filtered", false).Should().Be(3);
     }
 
     [Fact]

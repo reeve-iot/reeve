@@ -50,6 +50,9 @@ public sealed class SceneActivationOutcomeTests : IDisposable
     private static DeviceCommandResponse Answer(Guid deviceId, string status, string? reason = null) =>
         new(Guid.NewGuid(), deviceId, "light.isOn", status, reason, Now, Now);
 
+    private void AddDevice(Guid deviceId) => db.LogicalDevices.Add(new LogicalDevice(
+        deviceId, "Light", "Lamp", null, new DeviceSource(Guid.NewGuid(), deviceId.ToString("N"), "Light", null, Now), Now));
+
     private async Task<Guid> AddSceneAsync(bool bypass, params (Guid DeviceId, string Key)[] actions)
     {
         var scene = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, userId, Now, bypassExecutorPermissions: bypass);
@@ -59,6 +62,11 @@ public sealed class SceneActivationOutcomeTests : IDisposable
         }
 
         db.Scenes.Add(scene);
+        foreach (var deviceId in actions.Select(action => action.DeviceId).Distinct())
+        {
+            AddDevice(deviceId);
+        }
+
         await db.SaveChangesAsync();
         return scene.Id;
     }
@@ -130,7 +138,7 @@ public sealed class SceneActivationOutcomeTests : IDisposable
     {
         var kept = Guid.NewGuid();
         var removed = Guid.NewGuid();
-        preflight.FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), removed, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
+        preflight.FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Is<LogicalDevice>(device => device.Id == removed), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Throws(new DeviceNotFoundException(removed));
         devices.SendCanonicalCommandAsync(userId, kept, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(Answer(kept, "Accepted"));
@@ -141,6 +149,21 @@ public sealed class SceneActivationOutcomeTests : IDisposable
         result.DispatchedActionCount.Should().Be(1);
         result.SkippedActions.Should().HaveCount(2).And.OnlyContain(s => s.DeviceId == removed && s.Reason == SkippedSceneActionReason.DeviceNotFound);
         await devices.DidNotReceive().SendCanonicalCommandAsync(Arg.Any<Guid>(), removed, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_device_missing_from_the_one_read_is_skipped_as_removed_without_being_checked()
+    {
+        var gone = Guid.NewGuid();
+        var scene = new Scene(Guid.NewGuid(), "Gone", null, null, null, true, userId, Now, bypassExecutorPermissions: false);
+        scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), scene.Id, gone, "light.isOn", """{"kind":0,"boolValue":true}""", Now));
+        db.Scenes.Add(scene);
+        await db.SaveChangesAsync();
+
+        var result = await sut.ActivateSceneAsync(userId, scene.Id);
+
+        result.SkippedActions.Should().ContainSingle().Which.Reason.Should().Be(SkippedSceneActionReason.DeviceNotFound);
+        preflight.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -159,8 +182,9 @@ public sealed class SceneActivationOutcomeTests : IDisposable
         }
 
         db.Scenes.Add(scene);
+        AddDevice(heater);
         await db.SaveChangesAsync();
-        preflight.FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), heater, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
+        preflight.FindRefusedAssignmentsAsync(Arg.Any<Guid?>(), Arg.Is<LogicalDevice>(device => device.Id == heater), Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<CanonicalDeviceCommandRequest>().Values!
                 .Select((value, index) => (value, index))
                 .Where(entry => entry.value.Key == "waterheater.boost")

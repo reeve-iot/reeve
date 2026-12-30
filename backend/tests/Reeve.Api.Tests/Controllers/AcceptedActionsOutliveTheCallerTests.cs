@@ -71,6 +71,8 @@ public sealed class AcceptedActionsOutliveTheCallerTests : IDisposable
         var scene = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, userId, Now, bypassExecutorPermissions: false);
         foreach (var deviceId in deviceIds)
         {
+            db.LogicalDevices.Add(new LogicalDevice(deviceId, "Light", "Lamp", null,
+                new DeviceSource(Guid.NewGuid(), deviceId.ToString("N"), "Light", null, Now), Now));
             scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), scene.Id, deviceId, "light.isOn", """{"kind":0,"boolValue":true}""", Now));
         }
 

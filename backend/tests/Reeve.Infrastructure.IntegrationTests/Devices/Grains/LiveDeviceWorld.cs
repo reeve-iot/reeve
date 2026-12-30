@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
@@ -18,6 +17,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
@@ -38,6 +38,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
     };
 
     private BackendTestCluster cluster = null!;
+    private CommandLogWriter? commandLog;
 
     internal static DateTimeOffset ReportedAt => DeviceRows.Start.AddMinutes(1);
 
@@ -56,6 +57,8 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
     internal IBackendCluster Backend => cluster.Silos[0].Main.GetRequiredService<IBackendCluster>();
 
     internal GrainDeviceStates States => new(Backend, Writer);
+
+    internal CommandLogWriter CommandLog => commandLog ??= TestCommandLogs.Over(() => Options([]).Options);
 
     public async ValueTask InitializeAsync()
     {
@@ -192,7 +195,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
             plugins,
             Substitute.For<IDeviceRealtimeNotifier>(),
             TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(),
+            CommandLog,
             authorizationService: authorization,
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(database, authorization, accessor),

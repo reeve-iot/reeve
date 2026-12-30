@@ -626,6 +626,9 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         public Task AcceptedAsync(Guid logicalDeviceId, AcceptedDeviceCommand command) =>
             answering.AcceptedAsync(logicalDeviceId, command);
 
+        public Task FinishedAsync(Guid logicalDeviceId, FinishedDeviceCommand command) =>
+            answering.FinishedAsync(logicalDeviceId, command);
+
         public Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run) =>
             answering.AttachAsync(logicalDeviceId, run);
 

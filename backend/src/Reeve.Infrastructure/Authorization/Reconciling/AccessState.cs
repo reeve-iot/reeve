@@ -24,15 +24,17 @@ public sealed class AccessState
     private readonly FrozenDictionary<Guid, DeviceViewers> deviceViewers;
     private readonly DeviceViewers defaultViewers;
     private readonly FrozenDictionary<Guid, Guid> presenceOwners;
+    private readonly FrozenDictionary<Guid, string> names;
 
     private AccessState(FrozenDictionary<Guid, AccessUser> users,
         DeviceViewers defaultViewers, FrozenDictionary<Guid, DeviceViewers> deviceViewers,
-        FrozenDictionary<Guid, Guid> presenceOwners)
+        FrozenDictionary<Guid, Guid> presenceOwners, FrozenDictionary<Guid, string> names)
     {
         this.users = users;
         this.defaultViewers = defaultViewers;
         this.deviceViewers = deviceViewers;
         this.presenceOwners = presenceOwners;
+        this.names = names;
     }
 
     public DeviceViewers ViewersOf(Guid logicalDeviceId) =>
@@ -41,6 +43,12 @@ public sealed class AccessState
     public UserStatus? StatusOf(Guid userId) => users.TryGetValue(userId, out var user) ? user.Status : null;
 
     public IReadOnlyCollection<string> RoleCodesOf(Guid userId) => UserOf(userId).RoleCodes;
+
+    public string? SenderNameShownTo(Guid viewerUserId, Guid? senderUserId) =>
+        SendersFor(viewerUserId, RoleCodesOf(viewerUserId)).Of(senderUserId);
+
+    internal SenderNames SendersFor(Guid userId, IReadOnlyCollection<string> codes) =>
+        new(userId, AuthorizationPolicyEvaluator.SeesCommandSenders(codes), names);
 
     internal EffectiveDeviceAccess EffectiveDeviceAccess(
         Guid userId, Guid deviceId, IReadOnlyCollection<string> codes, Lazy<HomeLocalMoment?> homeNow) =>
@@ -85,7 +93,10 @@ public sealed class AccessState
             AuthorizationPolicyEvaluator.SeesMembersPresence(codes)
                 ? user.DeviceOverrides
                 : WithOtherMembersPresenceHidden(userId, user.DeviceOverrides),
-            user.DeviceWindows, null);
+            user.DeviceWindows, null)
+        {
+            Senders = SendersFor(userId, codes),
+        };
     }
 
     private AccessUser UserOf(Guid userId) => users.GetValueOrDefault(userId, UnknownUser);
@@ -199,7 +210,8 @@ public sealed class AccessState
             deviceViewers.Add(deviceId, ViewersFor(ids));
         }
 
-        return new AccessState(userMap, defaultViewers, deviceViewers.ToFrozenDictionary(), presenceOwners);
+        return new AccessState(userMap, defaultViewers, deviceViewers.ToFrozenDictionary(), presenceOwners,
+            rows.Names.ToFrozenDictionary(row => row.UserId, row => row.Name));
     }
 
     private static Dictionary<Guid, FrozenDictionary<Guid, TMode>> OverridesByUser<TMode>(
@@ -235,6 +247,8 @@ internal sealed record AccessRows(
     IReadOnlyList<(Guid UserId, Guid DeviceId, DayOfWeek Day, TimeOnly Start, TimeOnly End)> Windows,
     IReadOnlyList<(Guid DeviceId, Guid OwnerUserId)> PresenceDevices)
 {
+    public IReadOnlyList<(Guid UserId, string Name)> Names { get; init; } = [];
+
     public IReadOnlyList<(Guid UserId, Guid SceneId, SceneAccessOverrideMode Mode)> SceneOverrides { get; init; } = [];
 
     public IReadOnlyList<(Guid UserId, Guid SceneId, DayOfWeek Day, TimeOnly Start, TimeOnly End)> SceneWindows { get; init; } = [];
