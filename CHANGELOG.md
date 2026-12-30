@@ -54,7 +54,7 @@ Changed:
   once and afterwards reads only the device it was sent to.
 - **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker. On the Manual provider,
   one with an adapter session has to be rendered and redeployed
-  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1171)).
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1180)).
 - **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
   that could use it. A workload you deployed yourself keeps running, as before.
 - **Reeve SDK 1.18.0.** The host provides SDK 1.18.0, so a plugin whose manifest requires it installs.
@@ -101,6 +101,10 @@ Changed:
   `BabyMonitor:CameraIndexRefreshSeconds` is no longer read; remove it.
 - **Old workload tokens are deleted.** Tokens that were revoked or expired more than 90 days ago are deleted once a day,
   and the API no longer lists them. The audit log still shows when a token was issued, rotated or revoked.
+- **Old workload updates are deleted.** Finished updates older than 90 days are deleted once a day with their steps. The
+  newest update of each workload stays.
+  [`Workloads:UpdateHistory:RetentionDays`](docs/operations/workloads-configuration.md#reconciler-and-repair-thresholds)
+  sets the number of days. The first cleanup after the upgrade deletes the existing ones, and it cannot be undone.
 
 Fixed:
 
@@ -122,6 +126,8 @@ Fixed:
   30 seconds after it was given. Workflow blocks of plugins wait in the same way: at most 16 blocks of one plugin and 32
   of all plugins of a pool run at once for a replica, and the wait counts toward the timeout of the node. The backend and
   the plugin pools have to run this release for a home with more than one replica to have the full effect.
+- **Deleting a workload's data on Docker also deletes a volume it had restored.** The volume stayed on the disk and was
+  not listed any more. One that an earlier release left behind stays until you delete it by hand.
 - **A long refusal of a command is kept.** A plugin's reason of more than 500 characters no longer loses the command's
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened
