@@ -41,6 +41,10 @@ function declaredCapabilityCount(
   return count
 }
 
+export function isDeviceUnavailable(device: TypedDeviceSummary): boolean {
+  return isUnavailable(device, declaredCapabilityCount(device.availabilityDescriptor))
+}
+
 export function useBasicUnavailable(device: TypedDeviceSummary): boolean {
   const descriptor = device.availabilityDescriptor
   const declaredCount = useMemo(() => declaredCapabilityCount(descriptor), [descriptor])
@@ -53,7 +57,7 @@ export function useBasicUnavailableSet(
   return useMemo(() => {
     const unavailable = new Set<string>()
     for (const device of devices) {
-      if (isUnavailable(device, declaredCapabilityCount(device.availabilityDescriptor))) {
+      if (isDeviceUnavailable(device)) {
         unavailable.add(device.id)
       }
     }

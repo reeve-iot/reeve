@@ -8,6 +8,7 @@ import FavoriteBorderOutlinedIcon from '@mui/icons-material/FavoriteBorderOutlin
 import type { ReactNode } from 'react'
 import type { RoomStatus } from './roomAggregates'
 import { formatNumber, formatNumberValue } from '../../../../lib/formatNumber'
+import { pluralize } from '../../../../lib/plural'
 
 interface TileProps {
   icon: ReactNode
@@ -48,13 +49,25 @@ function climateTile(status: RoomStatus): TileProps | null {
   }
 }
 
+const sensorsUnavailable = (count: number) => `${pluralize(count, 'sensor')} unavailable`
+
+function presenceVerdict({ occupied, unavailable }: RoomStatus['presence']): Pick<TileProps, 'value' | 'tone'> {
+  if (occupied) return { value: 'Occupied', tone: 'success' }
+  return { value: unavailable > 0 ? sensorsUnavailable(unavailable) : 'Empty' }
+}
+
+function safetyVerdict({ alarm, unavailable }: RoomStatus['safety']): Pick<TileProps, 'value' | 'tone'> {
+  if (alarm) return { value: 'Alarm', tone: 'error' }
+  if (unavailable > 0) return { value: sensorsUnavailable(unavailable), tone: 'warning' }
+  return { value: 'All clear', tone: 'success' }
+}
+
 function presenceTile(status: RoomStatus): TileProps | null {
   if (!status.presence.hasCapability) return null
   return {
     icon: <DirectionsWalkOutlinedIcon fontSize="inherit" />,
     label: 'Presence',
-    value: status.presence.occupied ? 'Occupied' : 'Empty',
-    tone: status.presence.occupied ? 'success' : 'default',
+    ...presenceVerdict(status.presence),
   }
 }
 
@@ -63,8 +76,7 @@ function safetyTile(status: RoomStatus): TileProps | null {
   return {
     icon: <ShieldOutlinedIcon fontSize="inherit" />,
     label: 'Safety',
-    value: status.safety.alarm ? 'Alarm' : 'All clear',
-    tone: status.safety.alarm ? 'error' : 'success',
+    ...safetyVerdict(status.safety),
   }
 }
 
@@ -80,10 +92,9 @@ function lightsTile(status: RoomStatus): TileProps | null {
 
 function healthTile(status: RoomStatus): TileProps | null {
   if (status.health.total <= 0) return null
-  const healthBad = status.health.offline > 0 || status.health.batteryLow > 0 || status.health.stale > 0
+  const healthBad = status.health.unavailable > 0 || status.health.batteryLow > 0
   const parts: string[] = []
-  if (status.health.offline > 0) parts.push(`${status.health.offline} offline`)
-  if (status.health.stale > 0) parts.push(`${status.health.stale} stale`)
+  if (status.health.unavailable > 0) parts.push(`${status.health.unavailable} unavailable`)
   if (status.health.batteryLow > 0) parts.push(`${status.health.batteryLow} low battery`)
   return {
     icon: <FavoriteBorderOutlinedIcon fontSize="inherit" />,

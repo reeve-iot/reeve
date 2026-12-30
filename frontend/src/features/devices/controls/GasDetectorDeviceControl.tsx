@@ -3,8 +3,6 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import Chip from '@mui/material/Chip'
 import GasMeterIcon from '@mui/icons-material/GasMeter'
-import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import type { TypedGasDetectorDevice } from '../../../contracts/typedDeviceContracts'
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
 import {
@@ -17,6 +15,9 @@ import {
 } from './capabilityRendering'
 import { cssPercentLength, formatNumber } from '../../../lib/formatNumber'
 import { toneTint } from '../../ui/tone'
+import { isDeviceUnavailable } from '../basic/basicAvailability'
+import { detectionOf } from '../detection'
+import { CompactDetectionVerdict, DetectionChip, DetectionVerdictPanel } from './DetectionVerdict'
 
 interface GasDetectorDeviceControlProps {
   device: TypedGasDetectorDevice
@@ -58,7 +59,7 @@ function readGasView(device: TypedGasDetectorDevice) {
   const mutedEntry = getCapability(model, GasDetectorCapabilityKeys.muted)
 
   return {
-    gasDetected: toggleValue(gasEntry) ?? false,
+    detection: detectionOf(gasEntry === undefined ? [] : [toggleValue(gasEntry)], isDeviceUnavailable(device)),
     showConcentration: concentrationEntry !== undefined,
     gasConcentration: numberValue(concentrationEntry),
     concentrationUnit: formatCanonicalUnit(concentrationEntry?.unit) || 'ppm',
@@ -83,36 +84,19 @@ function alarmChipColor(alarmState: string): 'error' | 'warning' | 'default' {
 }
 
 function renderCompact(c: GasContext) {
-  const { concentrationUnit, gasConcentration, gasDetected, showConcentration } = c
+  const { concentrationUnit, detection, gasConcentration, showConcentration } = c
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      {gasDetected
-        ? <WarningAmberIcon fontSize="small" sx={{ color: 'error.main' }} />
-        : <CheckCircleIcon fontSize="small" sx={{ color: 'success.main' }} />
-      }
-      <Typography
-        variant="caption"
-        sx={{ fontWeight: 700 }}
-        color={gasDetected ? 'errorText' : 'successText'}
-      >
-        {gasDetected ? 'GAS ALARM' : 'Safe'}
-        {showConcentration && gasConcentration != null && ` (${formatNumber(gasConcentration, concentrationUnit)})`}
-      </Typography>
-    </Box>
+    <CompactDetectionVerdict detection={detection} alarmLabel="GAS ALARM">
+      {showConcentration && gasConcentration != null && ` (${formatNumber(gasConcentration, concentrationUnit)})`}
+    </CompactDetectionVerdict>
   )
 }
 
 function renderAlarmChips(c: GasContext) {
-  const { alarmState, gasDetected, sensitivity } = c
+  const { alarmState, detection, sensitivity } = c
   return (
     <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap', justifyContent: 'center' }}>
-      <Chip
-        label={gasDetected ? 'Gas detected' : 'Gas clear'}
-        size="small"
-        color={gasDetected ? 'error' : 'success'}
-        variant={gasDetected ? 'filled' : 'outlined'}
-        sx={{ fontWeight: 700 }}
-      />
+      <DetectionChip detection={detection} hazard="Gas" detectedLabel="Gas detected" />
       {alarmState && (
         <Chip
           data-testid="alarm-state"
@@ -222,36 +206,11 @@ function renderBattery(c: GasContext) {
 }
 
 function renderStatusCard(c: GasContext) {
-  const { gasDetected } = c
   return (
-    <Box
-      sx={{
-        p: 3,
-        borderRadius: 2,
-        bgcolor: (theme) => toneTint(theme, gasDetected ? 'error' : 'success', 'panel'),
-        border: '1px solid',
-        borderColor: (theme) => toneTint(theme, gasDetected ? 'error' : 'success', 'panelBorder'),
-        textAlign: 'center',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 1,
-      }}
-    >
-      {gasDetected
-        ? <WarningAmberIcon sx={{ fontSize: '3rem', color: 'error.main' }} />
-        : <CheckCircleIcon sx={{ fontSize: '3rem', color: 'success.main' }} />
-      }
-      <Typography
-        variant="h4"
-        sx={{ fontWeight: 900 }}
-        color={gasDetected ? 'errorText' : 'successText'}
-      >
-        {gasDetected ? 'GAS ALARM' : 'Safe'}
-      </Typography>
+    <DetectionVerdictPanel detection={c.detection} alarmLabel="GAS ALARM">
       {renderAlarmChips(c)}
       {renderFlagChips(c)}
-    </Box>
+    </DetectionVerdictPanel>
   )
 }
 
