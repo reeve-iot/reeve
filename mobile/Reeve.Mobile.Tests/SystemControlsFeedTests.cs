@@ -445,7 +445,7 @@ public sealed class SystemControlsFeedTests
 
         served = Light(isOn: true, capturedAtUtc: Start.AddSeconds(1));
         settled.SetResult();
-        await subscription.DrainAsync();
+        await h.Sink.DeliveredUntilAsync(() => h.Sink.LastBatch.Single().IsOn);
 
         h.Sink.LastBatch.Single().IsOn.Should().BeTrue();
     }
@@ -638,6 +638,7 @@ public sealed class SystemControlsFeedTests
             wait.SetResult();
         }
 
+        await h.Sink.DeliveredUntilAsync(() => h.DeviceReads > reads);
         await subscription.DrainAsync();
         h.DeviceReads.Should().Be(reads + 1, "only the last command's settle read runs");
     }

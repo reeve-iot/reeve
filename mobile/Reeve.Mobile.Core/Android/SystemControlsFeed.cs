@@ -135,15 +135,23 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
     private async Task<TypedDeviceSummaryResponse?> ReadDeviceAsync(Guid deviceId, CancellationToken cancellationToken)
     {
-        int epoch;
-        long ticket;
-        lock (gate)
+        using var load = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        load.CancelAfter(snapshotTimeout);
+
+        if (!sessionService.IsAuthenticated)
         {
-            epoch = sessionEpoch;
-            ticket = ++lastTicket;
+            await EnsureSessionRehydratedAsync(load.Token).ConfigureAwait(false);
         }
 
-        var detail = await apiClient.GetDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        if (!sessionService.IsAuthenticated)
+        {
+            return null;
+        }
+
+        var epoch = BeginAuthenticatedLoad();
+        var ticket = NextTicket();
+
+        var detail = await apiClient.GetDeviceAsync(deviceId, load.Token).ConfigureAwait(false);
         var read = detail.ToSummary();
         lock (gate)
         {

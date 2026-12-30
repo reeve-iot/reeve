@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
@@ -27,12 +28,13 @@ public sealed class SystemControlsPerformTests
 
         (await home.Feed.PerformAsync(Light1, Turn(false))).Should().Be(SystemControlResponse.Ok);
         home.Settled.SetResult();
-        await subscription.DrainAsync();
+        await home.Sink.DeliveredUntilAsync(() => home.Requests.Count >= 3);
 
         home.Requests.Should().Equal(
             new Request("command", 0),
             new Request("device", 1),
             new Request("device", 1));
+        home.Sent.Should().Equal(new SentValue(LightId, DeviceCommandValue.Toggle("light.isOn", false)));
     }
 
     [Theory]
@@ -60,7 +62,62 @@ public sealed class SystemControlsPerformTests
 
         (await home.Feed.PerformAsync(Light1, Turn(false, SystemControlActionRequest.ChallengeConfirmedSentinel)))
             .Should().Be(SystemControlResponse.Ok);
-        home.Requests[0].Should().Be(new Request("command", 0));
+        home.Requests.First().Should().Be(new Request("command", 0));
+        home.Sent.Should().Equal(new SentValue(LightId, DeviceCommandValue.Toggle("light.isOn", false)));
+    }
+
+    [Fact]
+    public async Task A_tap_on_one_gang_commands_that_channel_of_that_device()
+    {
+        using var home = new Home(10);
+        home.Devices[1] = TwoGangOutlet(channelsAreCritical: false);
+        var gang = GangControlId(OutletId, 2);
+        using var subscription = home.Subscribe(gang);
+        await subscription.DrainAsync();
+
+        (await home.Feed.PerformAsync(gang, Turn(true))).Should().Be(SystemControlResponse.Ok);
+
+        home.Sent.Should().Equal(
+            new SentValue(OutletId, DeviceCommandValue.Toggle("outlet.channels[2].isOn", true)));
+    }
+
+    [Fact]
+    public async Task A_refused_command_reaches_the_caller_and_reads_nothing_afterwards()
+    {
+        using var home = new Home(10);
+        using var subscription = home.Subscribe(Light1);
+        await subscription.DrainAsync();
+        home.Requests.Clear();
+        home.Api.SendCanonicalCommandHandler = (_, _, _) =>
+            Task.FromException<DeviceCommandResponse>(new HttpRequestException("backend unreachable"));
+
+        var tap = () => home.Feed.PerformAsync(Light1, Turn(false));
+
+        await tap.Should().ThrowAsync<HttpRequestException>();
+        home.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_tap_in_a_cold_process_restores_the_session_and_sends()
+    {
+        using var home = new Home(10);
+        home.Session.IsAuthenticated = false;
+        home.Session.OnInitialize = () => home.Session.IsAuthenticated = true;
+
+        (await home.Feed.PerformAsync(Light1, Turn(false))).Should().Be(SystemControlResponse.Ok);
+
+        home.Requests.Should().Equal(new Request("device", 1), new Request("command", 0));
+    }
+
+    [Fact]
+    public async Task A_tap_with_no_session_to_restore_fails_without_a_request()
+    {
+        using var home = new Home(10);
+        home.Session.IsAuthenticated = false;
+
+        (await home.Feed.PerformAsync(Light1, Turn(false))).Should().Be(SystemControlResponse.Fail);
+
+        home.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -91,13 +148,10 @@ public sealed class SystemControlsPerformTests
         await subscription.DrainAsync();
         home.IsOn = false;
         home.Settled.SetResult();
-        await subscription.DrainAsync();
+        await home.Sink.DeliveredUntilAsync(() => !home.ShowsOn(Light1) && !home.ShowsOn(second.ToString()));
 
-        foreach (var id in new[] { Light1, second.ToString() })
-        {
-            home.Feed.TryGetPublished(id, out var published).Should().BeTrue();
-            published!.IsOn.Should().BeFalse();
-        }
+        home.ShowsOn(Light1).Should().BeFalse();
+        home.ShowsOn(second.ToString()).Should().BeFalse();
     }
 
     [Fact]
@@ -136,6 +190,8 @@ public sealed class SystemControlsPerformTests
 
     private sealed record Request(string Kind, int DevicesReturned);
 
+    private sealed record SentValue(Guid DeviceId, DeviceCommandValue Value);
+
     private sealed class Home : IDisposable
     {
         public Home(int size)
@@ -146,23 +202,24 @@ public sealed class SystemControlsPerformTests
 
             Api.DevicesHandler = _ =>
             {
-                Requests.Add(new Request("list", size));
+                Requests.Enqueue(new Request("list", size));
                 return Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(Devices.Select(Current).ToArray());
             };
             Api.DeviceHandler = (id, _) =>
             {
-                Requests.Add(new Request("device", 1));
+                Requests.Enqueue(new Request("device", 1));
                 return Task.FromResult(AsDetail(Current(Devices.Single(d => d.Id == id))));
             };
             Api.GetHomeHandler = _ => Task.FromResult(TestData.DefaultHome with { Name = HouseName });
             var accept = Api.SendCanonicalCommandHandler;
             Api.SendCanonicalCommandHandler = (id, command, token) =>
             {
-                Requests.Add(new Request("command", 0));
+                Requests.Enqueue(new Request("command", 0));
+                Sent.AddRange(command.Values.Select(value => new SentValue(id, value)));
                 return accept(id, command, token);
             };
 
-            Feed = new SystemControlsFeed(Api, new FakeSessionService(), new FakeDeviceUpdatesClient(), Clock.Now)
+            Feed = new SystemControlsFeed(Api, Session, new FakeDeviceUpdatesClient(), Clock.Now)
             {
                 CommandSettleWait = () => Settled.Task,
             };
@@ -174,9 +231,15 @@ public sealed class SystemControlsPerformTests
 
         public bool LightIsCritical { get; set; }
 
-        public List<Request> Requests { get; } = [];
+        public ConcurrentQueue<Request> Requests { get; } = [];
+
+        public List<SentValue> Sent { get; } = [];
+
+        public FakeSessionService Session { get; } = new();
 
         public FakeReeveApiClient Api { get; } = new();
+
+        public RecordingControlsSink Sink { get; } = new();
 
         public TestClock Clock { get; } = new(Start);
 
@@ -185,11 +248,16 @@ public sealed class SystemControlsPerformTests
         public SystemControlsFeed Feed { get; }
 
         public SystemControlSubscription Subscribe(params string[] controlIds) =>
-            Feed.Subscribe(controlIds, _ => { }, _ => { });
+            Feed.Subscribe(controlIds, Sink.OnNext, Sink.OnError);
+
+        public bool ShowsOn(string controlId) =>
+            Feed.TryGetPublished(controlId, out var published) && published.IsOn;
 
         public void Dispose() => Feed.Dispose();
 
         private TypedDeviceSummaryResponse Current(TypedDeviceSummaryResponse device) =>
-            Light(isOn: IsOn, powerIsCritical: LightIsCritical, capturedAtUtc: Start) with { Id = device.Id };
+            device.DeviceType == "light"
+                ? Light(isOn: IsOn, powerIsCritical: LightIsCritical, capturedAtUtc: Start) with { Id = device.Id }
+                : device;
     }
 }
