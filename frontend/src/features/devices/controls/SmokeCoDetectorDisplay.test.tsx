@@ -264,3 +264,42 @@ describe('SmokeCoDetectorDisplay (combined smoke + CO device)', () => {
     expect(screen.getByText('Smoke+CO ALARM')).toBeInTheDocument()
   })
 })
+
+describe('SmokeCoDetectorDisplay without a trustworthy reading', () => {
+  const clear = {
+    'smokecodetector.smokeDetected': { kind: CapabilityKind.Toggle, toggle: false },
+    'smokecodetector.coDetected': { kind: CapabilityKind.Toggle, toggle: false },
+  }
+
+  it.each([
+    { name: 'no value for smoke or CO', device: detector([smokeCap, coCap], {}) },
+    { name: 'no state at all', device: { ...detector([smokeCap, coCap], {}), canonicalState: null } },
+    { name: 'offline with old clear values', device: { ...detector([smokeCap, coCap], clear), availability: 'Offline' } },
+    { name: 'silent with old clear values', device: { ...detector([smokeCap, coCap], clear), silent: true } },
+  ])('never says it is safe: $name', ({ device }) => {
+    for (const compact of [false, true]) {
+      const { unmount } = render(<SmokeCoDetectorDisplay device={device} compact={compact} />, { wrapper: createWrapper() })
+      expect(screen.getByText('Unknown')).toBeInTheDocument()
+      expect(screen.queryByText('Safe')).not.toBeInTheDocument()
+      expect(screen.queryByText('Smoke clear')).not.toBeInTheDocument()
+      expect(screen.queryByText('CO clear')).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('does not vouch for CO when only smoke has reported', () => {
+    const device = detector([smokeCap, coCap], { 'smokecodetector.smokeDetected': clear['smokecodetector.smokeDetected'] })
+    render(<SmokeCoDetectorDisplay device={device} />, { wrapper: createWrapper() })
+    expect(screen.queryByText('Safe')).not.toBeInTheDocument()
+    expect(screen.getByText('Smoke clear')).toBeInTheDocument()
+    expect(screen.queryByText('CO clear')).not.toBeInTheDocument()
+    expect(screen.getByText('CO unknown')).toBeInTheDocument()
+  })
+
+  it('keeps the alarm of a detector that went offline during it', () => {
+    const device = detector([smokeCap, coCap], { ...clear, 'smokecodetector.smokeDetected': { kind: CapabilityKind.Toggle, toggle: true } })
+    render(<SmokeCoDetectorDisplay device={{ ...device, availability: 'Offline' }} />, { wrapper: createWrapper() })
+    expect(screen.getByText('ALARM')).toBeInTheDocument()
+    expect(screen.queryByText('CO clear')).not.toBeInTheDocument()
+  })
+})
