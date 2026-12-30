@@ -263,6 +263,19 @@ public sealed class AlertRegistryTests
     }
 
     [Fact]
+    public async Task An_alert_that_stood_unchanged_longer_than_the_retention_is_kept_for_the_retention_after_it_ended()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var store = Registry(db);
+        var standing = Condition("vol-standing", T0);
+        await store.RaiseAsync(standing);
+        await store.ClearAsync(standing.Fingerprint.Hash, T0.AddDays(60));
+
+        (await store.RunMaintenanceAsync(TimeSpan.FromDays(30), T0.AddDays(61))).AlertsPurged.Should().Be(0);
+        (await store.RunMaintenanceAsync(TimeSpan.FromDays(30), T0.AddDays(91))).AlertsPurged.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Subscribers_are_told_after_the_commit_and_only_when_what_a_viewer_sees_changed()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
@@ -286,6 +299,26 @@ public sealed class AlertRegistryTests
         await store.ClearAsync(hash, T0.AddSeconds(8));
         await store.AcknowledgeAsync(Condition("absent", T0).Fingerprint.Hash, Guid.NewGuid(), T0);
         notifier.Seen.Should().HaveCount(3, "an operation that changes nothing, or finds no alert, announces nothing");
+    }
+
+    [Fact]
+    public async Task A_repeated_raise_is_announced_only_when_the_metadata_the_store_kept_says_something_else()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var notifier = new CommittedStateNotifier(db.Database.GetConnectionString()!);
+        var store = new EfAlertRegistry(db, notifier);
+        var request = Condition("documented", T0) with { Payload = new AlertPayload("message", null, null, null, """{"replicas":["reeve-0"],"n":1}""") };
+        await store.RaiseAsync(request);
+
+        await store.RaiseAsync(request with { RaisedAtUtc = T0.AddSeconds(30) });
+        notifier.Seen.Should().HaveCount(1);
+
+        await store.RaiseAsync(request with
+        {
+            RaisedAtUtc = T0.AddSeconds(60),
+            Payload = request.Payload with { MetadataJson = """{"replicas":["reeve-1"],"n":1}""" },
+        });
+        notifier.Seen.Should().HaveCount(2);
     }
 
     private sealed class CommittedStateNotifier(string connection) : IAlertChangeNotifier

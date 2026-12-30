@@ -13,7 +13,7 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Alerts.Reconciling;
 
 internal sealed record StoredAlert(
-    string Fingerprint, string Kind, bool Active, AlertState State, string ParametersJson, string? MetadataJson);
+    string Fingerprint, string Kind, bool Active, AlertState State, string ParametersJson, string? MetadataJson, string Message);
 
 internal sealed record StoredAlerts(
     List<StoredAlert> Alerts, DateTimeOffset? NextSnoozeEndUtc, [property: JsonIgnore] long LoadStartedAt);
@@ -30,7 +30,7 @@ public static class AlertsConfigGroup
         var alerts = await db.AlertRows.AsNoTracking()
             .Where(row => row.Active || row.State == AlertState.Open)
             .OrderBy(row => row.Fingerprint)
-            .Select(row => new StoredAlert(row.Fingerprint, row.Kind, row.Active, row.State, row.ParametersJson, row.MetadataJson))
+            .Select(row => new StoredAlert(row.Fingerprint, row.Kind, row.Active, row.State, row.ParametersJson, row.MetadataJson, row.Message))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var nextSnoozeEnd = await db.AlertSuppressions.AsNoTracking()
             .Where(row => row.Mode == AlertSuppressionMode.Snoozed)
@@ -42,7 +42,7 @@ public static class AlertsConfigGroup
         stored.Alerts.Select(row => new OpenAlert(
             new OpenAlertRef(
                 row.Fingerprint, row.Kind,
-                JsonSerializer.Deserialize<Dictionary<string, string>>(row.ParametersJson) ?? [], row.MetadataJson),
+                JsonSerializer.Deserialize<Dictionary<string, string>>(row.ParametersJson) ?? [], row.MetadataJson, row.Message),
             row.Active, row.State)),
         stored.NextSnoozeEndUtc,
         stored.LoadStartedAt);

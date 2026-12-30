@@ -39,6 +39,21 @@ public sealed class ClusterWorkloadAlertReconcilerTests
         request.Payload.Message.Should().Contain("retained-state");
     }
 
+    [Theory]
+    [InlineData("Retained volume 'retained-state' is detached and awaits a decision.", 0)]
+    [InlineData("Retained volume 'state' is detached and awaits a decision.", 1)]
+    public async Task A_standing_volume_alert_is_raised_again_only_when_it_says_something_else(string standing, int raises)
+    {
+        retainedVolumes.Add(Volume());
+        var fingerprint = VolumeAlert(Volume().Id);
+        openAlerts.Add(new OpenAlertRef(fingerprint.Hash, fingerprint.Kind, fingerprint.Parameters, null, standing));
+
+        await Reconcile().ReconcileAsync();
+
+        await alerts.Received(raises).RaiseAsync(Arg.Any<AlertRaiseRequest>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await alerts.DidNotReceiveWithAnyArgs().ClearAsync(default!, default);
+    }
+
     [Fact]
     public async Task A_volume_claimed_by_a_restore_is_not_awaiting_a_decision()
     {

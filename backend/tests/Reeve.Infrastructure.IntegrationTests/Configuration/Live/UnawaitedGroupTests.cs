@@ -82,7 +82,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await services.DisposeAsync();
 
     [Fact]
-    public async Task A_repeated_raise_announces_nothing_while_a_new_a_snoozed_or_a_cleared_alert_changes_the_state()
+    public async Task A_repeated_raise_announces_nothing_while_a_reworded_a_new_a_snoozed_or_a_cleared_alert_changes_the_state()
     {
         await RaiseAsync("first");
         var raised = await LoadedAsync<OpenAlertState>(ConfigGroup.Alerts);
@@ -92,6 +92,11 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
 
         saved.Taken().Should().BeEmpty();
         (await LoadedAsync<OpenAlertState>(ConfigGroup.Alerts)).Should().BeSameAs(raised);
+
+        await RaiseAsync("first", "The change waits for a restart.");
+        saved.Taken().Should().Contain(ConfigGroup.Alerts);
+        var reworded = await LoadedAsync<OpenAlertState>(ConfigGroup.Alerts);
+        reworded.Open(["configuration.pending"]).Should().ContainSingle().Which.Message.Should().Be("The change waits for a restart.");
 
         await RaiseAsync("second");
         var added = await LoadedAsync<OpenAlertState>(ConfigGroup.Alerts);
@@ -390,11 +395,11 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
     private static AlertFingerprint Fingerprint(string feature) => AlertFingerprint.Create(
         AlertKindCatalog.All["configuration.pending"], new Dictionary<string, string?> { ["feature"] = feature });
 
-    private Task RaiseAsync(string feature) => WithRegistryAsync(async registry =>
+    private Task RaiseAsync(string feature, string message = "A change waits.") => WithRegistryAsync(async registry =>
     {
         await registry.RaiseAsync(new AlertRaiseRequest(
             Fingerprint(feature), IssueSeverity.Warning,
-            new AlertPayload("A change waits.", null, null, null, """{"reason":"later","code":"pending"}"""), Now));
+            new AlertPayload(message, null, null, null, """{"reason":"later","code":"pending"}"""), Now));
         return true;
     });
 
