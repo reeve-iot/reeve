@@ -477,13 +477,16 @@ from its revealed artifact, which carries the variable.
 `REEVE_POOL_READY_FILE` is gone. A pool no longer writes the file, and a variable of that name is ignored. A healthcheck
 that tests for the file asks the health endpoint instead.
 
-### The workloads library is 1.17.0
+### The workloads library is 1.17.1
 
 Every workload with a volume is applied once after the upgrade, which restarts it, on Docker too. On Kubernetes its claims
 get the label `reeve-iot.dev/volume` with it, which [adopting them after a database
 replacement](backup-and-restore.md#workload-volumes-survived-the-database-did-not) needs.
 On the Manual provider, a workload that holds an adapter session shows as deploying until you render its artifact again
 and redeploy it. A workload without a volume is not touched.
+
+On Docker, a workload with a volume group (`security.fsGroup`) that restarts in a loop because it cannot write its new
+volume recovers when you restart it from Reeve after the upgrade.
 
 ### The workloads library is 1.15.0
 

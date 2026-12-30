@@ -44,7 +44,7 @@ Changed:
 - **Sending plugin files to a pool allocates less memory.**
 - **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker. On the Manual provider,
   one with an adapter session has to be rendered and redeployed
-  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1170)).
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1171)).
 - **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
   that could use it. A workload you deployed yourself keeps running, as before.
 - **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
@@ -81,6 +81,9 @@ Fixed:
 
 - **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be
   followed by another on the same connection, which the device had already closed.
+- **A workload with a volume group can write its new volume on Docker.** When the image already had a directory at the
+  path, the workload was denied access to the empty volume and restarted in a loop, as the Matter bridge did with its
+  suggested user and group. One that is already in the loop recovers when you restart it from Reeve.
 - **A long refusal of a command is kept.** A plugin's reason of more than 500 characters no longer loses the command's
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened
