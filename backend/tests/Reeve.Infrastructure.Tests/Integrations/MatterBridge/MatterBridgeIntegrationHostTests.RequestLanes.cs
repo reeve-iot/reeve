@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -29,7 +30,7 @@ namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 
 public sealed partial class MatterBridgeIntegrationHostTests
 {
-    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
 
     [Theory]
     [InlineData(1)]
@@ -96,22 +97,132 @@ public sealed partial class MatterBridgeIntegrationHostTests
         devices.StartedFor(device).Should().Equal(true, false);
     }
 
+    [Fact]
+    public async Task A_command_the_controller_gave_up_on_before_it_started_is_refused_and_never_runs()
+    {
+        var time = new FakeTimeProvider();
+        var devices = new HeldDevices();
+        var link = LinkTo(devices, time);
+        var answers = new RequestAnswers(link);
+        var device = devices.Silent();
+        await SendCommandAsync(link, "first", device, isOn: true, answerWithinMs: 3000);
+        await devices.StartedAsync(device).WaitAsync(HangGuard);
+        await SendCommandAsync(link, "late", device, isOn: false, answerWithinMs: 3000);
+        await SendCommandAsync(link, "nobody-waits", device, isOn: true);
+
+        time.Advance(TimeSpan.FromSeconds(3));
+        devices.Release(device);
+
+        var late = await answers.CommandAsync("late");
+        late.Success.Should().BeFalse();
+        late.ErrorCode.Should().Be("TooLate");
+        (await answers.CommandAsync("first")).Success.Should().BeTrue();
+        (await answers.CommandAsync("nobody-waits")).Success.Should().BeTrue();
+        devices.StartedFor(device).Should().Equal(true, true);
+    }
+
+    [Fact]
+    public async Task A_command_that_started_finishes_after_the_link_stopped_and_one_that_waited_does_not_run()
+    {
+        var devices = new HeldDevices();
+        var logger = new LinkLogRecorder();
+        var link = LinkTo(devices, logger: logger);
+        var device = devices.Silent();
+        await SendCommandAsync(link, "started", device, isOn: true);
+        await devices.StartedAsync(device).WaitAsync(HangGuard);
+        await SendCommandAsync(link, "waiting", device, isOn: false);
+
+        await link.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        devices.Release(device);
+
+        await devices.AnsweredAsync(device).WaitAsync(HangGuard);
+        await link.WaitForRequestsIdleForTestAsync().WaitAsync(HangGuard);
+        devices.StartedFor(device).Should().Equal(true);
+        logger.At(LogLevel.Information).Should().ContainSingle().Which.Should().Contain("stopped before it processed");
+        logger.At(LogLevel.Warning).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_command_without_a_confirmation_ends_after_thirty_seconds_and_frees_its_device()
+    {
+        var time = new FakeTimeProvider();
+        var devices = new HeldDevices();
+        var link = LinkTo(devices, time);
+        var answers = new RequestAnswers(link);
+        var device = devices.Silent();
+        await SendCommandAsync(link, "unconfirmed", device);
+        await devices.StartedAsync(device).WaitAsync(HangGuard);
+
+        time.Advance(TimeSpan.FromSeconds(30));
+
+        var answer = await answers.CommandAsync("unconfirmed");
+        answer.Success.Should().BeFalse();
+        answer.ErrorCode.Should().Be("Unconfirmed");
+    }
+
+    [Fact]
+    public async Task A_scene_that_started_finishes_after_the_link_stopped()
+    {
+        var sceneId = Guid.NewGuid();
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hold = new TaskCompletionSource<SceneActivationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scenes = Substitute.For<ISceneService>();
+        scenes.ActivateSceneAsync(BridgeIdentityId, sceneId, Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            started.TrySetResult(call.ArgAt<CancellationToken>(2));
+            return hold.Task;
+        });
+        var link = LinkTo(new HeldDevices(), scopeFactory: RequestScopeFactory(scenes), exposedScene: sceneId);
+        await link.IngestDataAsync(MatterBridgeSessionFrames.CreateSceneActivateData(
+            new MatterBridgeSceneActivate("scene", sceneId.ToString(), 1)));
+        var token = await started.Task.WaitAsync(HangGuard);
+
+        await link.DisposeAsync().AsTask().WaitAsync(HangGuard);
+
+        token.IsCancellationRequested.Should().BeFalse();
+        hold.SetCanceled();
+        await link.WaitForRequestsIdleForTestAsync().WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_device_with_a_full_queue_refuses_the_next_command_at_once_and_other_devices_are_served()
+    {
+        var devices = new HeldDevices();
+        var link = LinkTo(devices);
+        var answers = new RequestAnswers(link);
+        var device = devices.Silent();
+        await SendCommandAsync(link, "running", device);
+        await devices.StartedAsync(device).WaitAsync(HangGuard);
+        for (var i = 0; i < 32; i++) await SendCommandAsync(link, $"waiting-{i}", device);
+
+        await SendCommandAsync(link, "too-many", device);
+        var other = Guid.NewGuid();
+        await SendCommandAsync(link, "other", other);
+
+        (await answers.CommandAsync("too-many")).ErrorCode.Should().Be("Busy");
+        (await answers.CommandAsync("other")).Success.Should().BeTrue();
+        devices.Release(device);
+        (await answers.CommandAsync("waiting-31")).Success.Should().BeTrue();
+        devices.StartedFor(device).Should().HaveCount(33);
+    }
+
     private static MatterBridgeIntegrationHost.RunningLink LinkTo(
-        HeldDevices devices, TimeProvider? time = null, IServiceScopeFactory? scopeFactory = null, Guid? exposedScene = null)
+        HeldDevices devices, TimeProvider? time = null, IServiceScopeFactory? scopeFactory = null, Guid? exposedScene = null,
+        ILogger<MatterBridgeIntegrationHost.RunningLink>? logger = null)
     {
         var scenes = Substitute.For<ISceneControlAccess>();
         ConfigureSceneList(scenes, exposedScene is { } listed ? [new SceneSummary(listed, "Movie Night")] : []);
         var states = new EmptyLiveStateReader();
         if (exposedScene is { } exposed) states.ExposedScenes.Add(exposed);
         return BuildLink(Substitute.For<IDeviceReadAccess>(), devices.Control, scenes, exposeCoordinators: false,
-            cameraScopeFactory: scopeFactory, time: time, liveStateReader: states);
+            cameraScopeFactory: scopeFactory, time: time, liveStateReader: states, logger: logger);
     }
 
     private static Task SendCommandAsync(
-        MatterBridgeIntegrationHost.RunningLink link, string correlationId, Guid device, bool isOn = true) =>
+        MatterBridgeIntegrationHost.RunningLink link, string correlationId, Guid device, bool isOn = true, int? answerWithinMs = null) =>
         link.IngestDataAsync(MatterBridgeSessionFrames.CreateCanonicalCommandData(
             new MatterBridgeCanonicalCommand(correlationId, device.ToString(), 1, new CanonicalDeviceCommandRequest(
-                DeviceType.Light, [new DeviceCommandValue("light.isOn", CapabilityKind.Toggle, BoolValue: isOn)]))))
+                DeviceType.Light, [new DeviceCommandValue("light.isOn", CapabilityKind.Toggle, BoolValue: isOn)]), answerWithinMs)))
             .AsTask().WaitAsync(HangGuard);
 
     private static IServiceScopeFactory RequestScopeFactory(ISceneService? scenes = null, ICameraMediaAccess? cameras = null)

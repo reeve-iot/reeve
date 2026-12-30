@@ -67,7 +67,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
-            new UpdateMatterBridgeConfigRequest(false, "replica-instance", null, null, null, "Replica fabric", false, null)))
+            new UpdateMatterBridgeConfigRequest(false, "replica-instance", null, null, null, "Replica fabric", false)))
             .EnsureSuccessStatusCode();
 
         await factory.AwaitAppliedAsync(replica.Services);
@@ -111,7 +111,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
 
     private async Task SaveOptionsAsync(string instanceId, string fabricLabel) =>
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
-            new UpdateMatterBridgeConfigRequest(true, instanceId, TestAuthHandler.UserId, null, null, fabricLabel, false, null)))
+            new UpdateMatterBridgeConfigRequest(true, instanceId, TestAuthHandler.UserId, null, null, fabricLabel, false)))
             .EnsureSuccessStatusCode();
 
     private static async Task ConnectBridgeAsync(IServiceProvider replica)

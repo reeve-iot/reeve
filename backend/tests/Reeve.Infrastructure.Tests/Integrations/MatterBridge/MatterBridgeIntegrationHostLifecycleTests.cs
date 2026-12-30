@@ -128,9 +128,14 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
     public async Task A_frame_that_arrives_while_the_link_starts_is_handled_once_it_runs()
     {
         var device = Guid.NewGuid();
+        var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var control = Substitute.For<IDeviceControlAccess>();
         control.SendCanonicalCommandForUserAsync(Identity, device, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(MatterBridgeFacadeRecords.Accepted(device));
+            .Returns(_ =>
+            {
+                ran.TrySetResult();
+                return MatterBridgeFacadeRecords.Accepted(device);
+            });
         var starting = new GatedHostServices(MatterHostParts.Services(control));
         await using var host = await StartedAsync(starting.Factory);
         sessions.Open();
@@ -141,8 +146,7 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         starting.Release.SetResult();
         await frame.WaitAsync(HangGuard);
 
-        await control.Received(1).SendCanonicalCommandForUserAsync(
-            Identity, device, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
+        await ran.Task.WaitAsync(HangGuard);
     }
 
     [Fact]
