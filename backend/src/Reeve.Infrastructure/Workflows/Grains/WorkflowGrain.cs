@@ -51,13 +51,11 @@ internal sealed partial class WorkflowGrain(
         }
         catch (MachineRunStoreException fault) when (fault.Code == MachineRunStoreRules.StartUnconfirmed)
         {
-            kernel = null;
             FailPlaced(fault);
             throw;
         }
         catch (Exception fault)
         {
-            kernel = null;
             debugged.Remove(start.ExecutionId);
             LogNotStored(logger, fault, workflowId, start.ExecutionId);
             return new WorkflowStartAnswer.NotStored();
@@ -89,7 +87,6 @@ internal sealed partial class WorkflowGrain(
         }
         catch (Exception fault)
         {
-            kernel = null;
             placements.Fail(executionId, fault);
             throw;
         }
@@ -135,7 +132,6 @@ internal sealed partial class WorkflowGrain(
         }
         catch (Exception fault)
         {
-            kernel = null;
             FailPlaced(fault);
             throw;
         }
