@@ -1062,6 +1062,18 @@ The caller's cancellation surfaces as an exception. The caller's timeout ends th
 caller waits longer than 10 minutes for another replica. A replica that crashed without a trace counts as active until the cluster declares it dead,
 so a request to it waits until then or until the timeout. Nothing is repeated: the caller decides whether to ask again.
 
+### The discovered devices are one grain
+
+`IDiscoveryCandidatesGrain`, with the key 0, holds the [discovery candidates](../reference/discovery.md#model) of the home.
+The scan and every replica with adapter sessions hand it what they saw, and the list and the dismissal of the API go to
+it. When a candidate was last seen, its expiry and its signal strength live only in its memory, so a sighting that changes
+nothing sends no statement, however many devices there are. It stores a candidate that is new, changed or dismissed
+before it counts, and deletes one that is gone.
+
+An activation reads the stored rows once, and the details of as many as the limit allows; the first pass deletes the rest. A replica that dies takes the last-seen times along, and the
+next scan brings them back. When an insert meets a row the grain does not know, because another activation or an earlier
+release stored it, that sighting is reported as not saved and the grain ends; the next call starts it from the stored rows.
+
 ### A flow is one grain
 
 A configuration, options, action or repair flow is one activation of the dialog grain (`IDialogGrain`) in the memory of

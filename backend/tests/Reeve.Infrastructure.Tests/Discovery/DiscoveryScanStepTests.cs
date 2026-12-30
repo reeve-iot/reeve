@@ -1,36 +1,26 @@
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
-using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Maintenance.Registration;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Automations;
-using Reeve.Infrastructure.Tests.ObjectStorage;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Discovery;
 
-public sealed class DiscoveryScanStepTests : IDisposable
+public sealed class DiscoveryScanStepTests
 {
-    private readonly ReeveDbContext db = new(new DbContextOptionsBuilder<ReeveDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
-
+    private readonly RecordingDiscoveryCandidates candidates = new();
     private readonly IPluginInstanceManager plugins = Substitute.For<IPluginInstanceManager>();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
-
-    public void Dispose() => db.Dispose();
 
     [Fact]
     public async Task A_scan_asks_the_network_and_the_running_plugins_and_counts_a_device_both_saw_once()
@@ -40,7 +30,7 @@ public sealed class DiscoveryScanStepTests : IDisposable
         var outcome = await Step(Finds("mdns", "lamp")).RunAsync(CancellationToken.None);
 
         outcome.Should().Be(new StepOutcome.Done("2 devices seen"));
-        (await StoredAsync()).Should().BeEquivalentTo("lamp", "plug");
+        Seen().Should().BeEquivalentTo("lamp", "plug");
     }
 
     [Fact]
@@ -51,7 +41,7 @@ public sealed class DiscoveryScanStepTests : IDisposable
         var outcome = await Step(Finds("mdns", "lamp")).RunAsync(CancellationToken.None);
 
         outcome.Should().Be(new StepOutcome.Done("1 device seen"));
-        (await StoredAsync()).Should().BeEquivalentTo("lamp");
+        Seen().Should().BeEquivalentTo("lamp");
         await audit.Received(1).WriteAsync(
             Arg.Is<AuditEntry>(entry => entry.Action == "discovery.provider.error"), Arg.Any<CancellationToken>());
     }
@@ -102,19 +92,12 @@ public sealed class DiscoveryScanStepTests : IDisposable
     private DiscoveryScanStep Step(params IDiscoveryProvider[] network)
     {
         var writer = new DiscoveryCandidateWriter(
-            db,
-            TestObjectStorageHelpers.CreateProvider(new InMemoryObjectStorageBackend()).ForCore("discovery"),
-            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
-            audit,
-            Options.Create(new DiscoveryOptions()),
-            TestDomainMetrics.Create(),
-            Substitute.For<ISystemClock>(),
-            NullLogger<DiscoveryCandidateWriter>.Instance);
+            new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])), candidates.Cluster);
         return new DiscoveryScanStep(
             network, plugins, writer, audit, TestDomainMetrics.Create(), NullLogger<DiscoveryScanStep>.Instance);
     }
 
-    private Task<List<string>> StoredAsync() => db.DiscoveredCandidates.AsNoTracking().Select(row => row.Identifier).ToListAsync();
+    private IEnumerable<string> Seen() => candidates.Seen.Select(sighting => sighting.Identifier);
 
     private static StubProvider Finds(string type, params string[] identifiers) => new(type, () =>
         Task.FromResult<IReadOnlyList<DiscoveredCandidate>>(

@@ -282,7 +282,7 @@ state changes and button presses they see to it, and ask it to run a pairing act
 | A plugin's shared subscription makes state worse on a single replica | Sharding costs retained-on-reconnect delivery and buys nothing below two replicas. |
 | A command fails although the device carried it out | A command goes to the replica that holds the session once and is stored nowhere. That replica stopped, or did not answer, before the response came back. |
 | The same physical device appears twice | It is heard by two sources. Reconciled at the logical-device layer by attaching several single-writer sources to one device, never by de-duplicating on signal strength inside a driver. |
-| A discovery candidate keeps coming back after dismissal | Dismissal hides one row until it expires, and a device whose advertised identifier is unstable produces a fresh candidate each rotation. Stable identifiers dismiss once and stay dismissed. |
+| A discovery candidate keeps coming back after dismissal | Dismissal hides one candidate until it has been away for a day after its expiry, and a device whose advertised identifier is unstable produces a fresh candidate each rotation. Stable identifiers dismiss once and stay dismissed. |
 | An MQTT status topic reads `offline` briefly after a restart | The takeover window between leaders; the next leader publishes `online`. |
 | A sidecar is marked offline while its process is clearly running | Presence is server-owned: the socket closed or heartbeats were missed. Check reachability of the backend gateway from the sidecar, not the broker. |
 

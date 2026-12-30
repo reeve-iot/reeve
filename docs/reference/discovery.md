@@ -6,7 +6,7 @@ irreversible happens on a guess.
 
 ## Model
 
-A provider emits candidates into one table. Each row carries a provider type tag, an identifier stable for that source
+A provider emits candidates into one list for the whole home. Each candidate carries a provider type tag, an identifier stable for that source
 type, allowlisted metadata, first- and last-seen timestamps, a time-to-live, an optional suggested plugin type, and a
 dismissal timestamp. The background step `discovery-scan` asks every provider at once, one scan at a time in the whole
 home. What the other providers found is kept when one fails; the scan fails only when every provider failed or nothing
@@ -15,8 +15,17 @@ reported every 30 s. Candidates are ephemeral runtime data. A plugin claims
 candidates by declaring **matchers**; a matched candidate pre-fills a suggested plugin type so the operator creates
 the instance in one action.
 
-The TTL slides forward on every observation: each one advances `LastSeenUtc` and refreshes `ExpiresAtUtc`, including
-when the candidate content has not changed. Unchanged allowlisted metadata is not rewritten to object storage.
+One replica holds the list in memory, in [a grain](../architecture/cluster.md#the-discovered-devices-are-one-grain). The
+TTL slides forward there on every observation, so a sighting that tells nothing new sends the database nothing. The
+fields `rssi`, `manufacturerData` and `messageType` describe one sighting and not the device: a change of them alone is
+shown but not stored. The database is written when a candidate appears, its other metadata or its suggested plugin type
+changes, it is dismissed, or it is removed.
+
+A candidate leaves the list when its TTL expires and is removed 30 minutes later, so one that returns within that time
+keeps its first-seen time. A dismissed candidate is removed a day after its TTL expired, so a phone that is out for the
+day stays dismissed. After a restart the list is read back from the database, dismissals included, and every candidate
+gets a full TTL again, because the stored last-seen time is only that of the last write. The list can therefore show a
+device that is already gone for up to that long, and a full one takes no new device for the first two scan intervals.
 
 | Provider | Type tag | Identifier | Requirement | Privacy note |
 |---|---|---|---|---|
@@ -69,7 +78,7 @@ All endpoints require the `integrations.manage` permission.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/discovery/candidates` | Filters: `?type=`, `?dismissed=true` (include dismissed candidates) |
-| POST | `/api/discovery/candidates/{id}/dismiss` | Kept until the time-to-live expires |
+| POST | `/api/discovery/candidates/{id}/dismiss` | Holds until the device has not been seen for the time-to-live and one more day |
 | POST | `/api/discovery/scan` | Runs a scan and answers when it is over: `200` with `completedAtUtc` and `candidatesSeen`, `502` with the reason when it failed, `503` while the replica has not joined the other replicas. Rate-limited to 5 per hour per user. |
 
 The candidate list defaults to showing only candidates a matcher claimed; its empty state offers a switch to the
@@ -84,7 +93,9 @@ unfiltered view when devices were found but none are claimed.
 
 The values shown are the defaults. `InventoryTtlMinutes` is how long a hardware-inventory row counts as present.
 
-`MaxCandidates` is a hard cap; the oldest rows are evicted when it is exceeded. A scan browses the service types of
+`MaxCandidates` is a hard cap that holds at every write. When the list is full, a new candidate takes the place of the one
+seen longest ago, and of a dismissed one only when no other is left. A candidate seen within the last two scan intervals
+keeps its place: when all are that recent, the new one is not listed and a warning in the log says so. A scan browses the service types of
 `Mdns.ServiceTypes` and those that the `mdns` matchers of the installed plugins name as `serviceType`. Setting
 `Mdns.ServiceTypes` to `[]` disables multicast discovery entirely.
 
