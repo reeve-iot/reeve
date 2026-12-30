@@ -12,11 +12,14 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
+using Reeve.Contracts;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.DependencyInjection;
+using Reeve.Infrastructure.Geofences;
+using Reeve.Infrastructure.Geofences.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
@@ -67,6 +70,35 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_zone_that_is_drawn_moved_or_removed_is_the_same_on_every_replica()
+    {
+        await using var scope = first.Main.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var owner = Guid.NewGuid();
+        db.SeedUser(owner);
+        await db.SaveChangesAsync();
+        var zones = new GeofenceService(db);
+
+        var school = await zones.CreateGeofenceAsync(owner, new CreateGeofenceRequest("School", 52, 21, 100));
+        await SeenEverywhereAsync(areas => areas is [{ Latitude: 52 }]);
+
+        await zones.UpdateGeofenceAsync(school.Id, new UpdateGeofenceRequest("School", 53, 21, 100));
+        await SeenEverywhereAsync(areas => areas is [{ Latitude: 53 }]);
+
+        await zones.DeleteGeofenceAsync(school.Id);
+        await SeenEverywhereAsync(areas => areas.Count == 0);
+
+        async Task SeenEverywhereAsync(Func<IReadOnlyList<GeofenceArea>, bool> seen)
+        {
+            seen(Zones(first)).Should().BeTrue();
+            await Spin.UntilAsync(() => seen(Zones(second)), Generous);
+        }
+
+        static IReadOnlyList<GeofenceArea> Zones(ClusterSilo silo) =>
+            silo.Main.GetRequiredService<IConfigView<GeofenceState>>().Current.Areas;
+    }
+
+    [Fact]
     public async Task A_replica_that_missed_the_message_reads_the_change_once_it_can_be_reached()
     {
         messages.AreLost = true;
@@ -101,8 +133,11 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         await Spin.UntilAsync(() => Home(second).Current.Name == "Lake House", Generous);
 
         await SetReachableAsync(false);
-        await AnnounceAsync(ConfigGroup.Home);
-        await AnnounceAsync(ConfigGroup.Egress);
+        foreach (var snapshot in Snapshots(first))
+        {
+            await AnnounceAsync(snapshot.Group);
+        }
+
         await TickUntilAsync(() => cluster.Silos.All(silo => Snapshots(silo).All(snapshot => snapshot.Status.FailedLoads > 0)));
         cluster.Silos.Should().OnlyContain(silo => Home(silo).Current.Name == "Lake House");
 
@@ -186,7 +221,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         services.AddSingleton<IClusterBus>(provider => provider.GetRequiredService<ObservedBus>());
         services.AddSingleton(Registry());
         services.AddSingleton<IReplicaIdentity>(new ReplicaIdentity("replica"));
-        services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup();
+        services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
     }
 
     private IAlertRegistry Registry()

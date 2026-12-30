@@ -612,9 +612,11 @@ that batch are missing.
 
 An availability report reads the held state before it stores the health. When the read fails the health has not changed, and
 the plugin's next availability report is taken in full. A location report asks the grain before it stores the location:
-when the grain does not answer, the request fails and the phone sends the report again. Only the first report of a phone
-has stored something by then, its device and its location, because the grain has to find the device. Its repeat then
-counts as a second fix at the same place, so the geofences it already stood in are noted only with the next crossing.
+when the grain does not answer, the request fails and the phone sends the report again. If the grain took the presence
+and only its answer was lost, the repeat shows no change, so the state event and the presence trigger are missing. Only
+the first report of a phone has stored something by then, its device and its location, because the grain has to find the
+device. Its repeat then counts as a second fix at the same place, so the geofences it already stood in are noted only
+with the next crossing.
 
 **Reset follows the commit.** When a change removes a device, or deletes or moves one of its sources, the grain of the
 device that lost it is reset after the transaction commits, or after the save when there is no transaction. A rollback
@@ -918,7 +920,7 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
 Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, workflows, alerts,
-deployments, deliveries, upkeep and references. Each group is
+deployments, deliveries, upkeep, references and geofences. Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).

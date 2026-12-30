@@ -34,6 +34,7 @@ public sealed class LocationServiceReportCompletionTests
     private readonly List<DeviceStateSnapshot> published = [];
     private readonly Guid geofenceId = Guid.NewGuid();
     private readonly CancelAfterSave cancelAfterSave = new();
+    private readonly FakeLiveDeviceStates states = new();
 
     public LocationServiceReportCompletionTests()
     {
@@ -64,10 +65,11 @@ public sealed class LocationServiceReportCompletionTests
             feed,
             fires,
             fires,
+            new StoredGeofences(context),
             clock,
             HomeConfigs.Over(context),
             NullLogger<LocationService>.Instance,
-            new FakeLiveDeviceStates());
+            states);
     }
 
     private UpdateUserLocationRequest Fix(double latitude, DateTimeOffset at) =>
@@ -118,6 +120,37 @@ public sealed class LocationServiceReportCompletionTests
     }
 
     [Fact]
+    public async Task A_line_dropped_while_the_device_takes_the_presence_loses_neither_the_position_nor_the_arrival()
+    {
+        await ReportAwayAsync();
+        published.Clear();
+        using var line = new CancellationTokenSource();
+        states.Answering = _ => line.CancelAsync();
+
+        await Service().UpdateLocationAsync(userId, null, Fix(HomeLat, now), line.Token);
+
+        line.IsCancellationRequested.Should().BeTrue();
+        fires.Fired.Should().Equal(new ZoneCrossing(geofenceId, Entered: true));
+        published.Should().ContainSingle().Which.StateJson.Should().Contain("home");
+        seed.UserLocations.Count(location => location.UserId == userId).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_report_the_database_does_not_save_still_announces_the_presence_the_device_took_and_its_repeat_announces_nothing()
+    {
+        await ReportAwayAsync();
+        published.Clear();
+
+        var report = () => Service(new FailingSave()).UpdateLocationAsync(userId, null, Fix(HomeLat, now));
+
+        await report.Should().ThrowAsync<InvalidOperationException>();
+        published.Should().ContainSingle().Which.StateJson.Should().Contain("home");
+        await Service().UpdateLocationAsync(userId, null, Fix(HomeLat, now));
+        published.Should().ContainSingle();
+        fires.Fired.Should().Equal(new ZoneCrossing(geofenceId, Entered: true));
+    }
+
+    [Fact]
     public async Task A_notification_that_fails_stops_neither_the_triggers_nor_the_other_notifications()
     {
         await ReportAwayAsync();
@@ -130,6 +163,13 @@ public sealed class LocationServiceReportCompletionTests
         await report.Should().NotThrowAsync();
         fires.Fired.Should().Equal(new ZoneCrossing(geofenceId, Entered: true));
         published.Should().ContainSingle().Which.StateJson.Should().Contain("home");
+    }
+
+    private sealed class FailingSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("The database is away.");
     }
 
     private sealed class CancelAfterSave : SaveChangesInterceptor
