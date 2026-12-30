@@ -531,15 +531,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
 
             services.AddSingleton(notifier);
             services.AddSingleton(viewers ?? new NoOpLogicalDeviceRealtimeNotifier());
-            services.AddSingleton<IActiveSourceSwitches>(provider => new ActiveSourceSwitches(
-                provider.GetRequiredService<IServiceScopeFactory>(),
-                provider.GetRequiredService<ILiveDeviceStates>(),
-                typedFeed ?? new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
-                graphs ?? new HelperGraphTestState().Graphs,
-                helpers ?? new NoOpHelperEvaluationRequests(),
-                TestHelperMetrics.Create(),
-                world.Clock,
-                NullLogger<ActiveSourceSwitches>.Instance));
+            services.AddActiveSourceSwitches(typedFeed, graphs, helpers);
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(Substitute.For<IHelperDeviceRenameHandler>());
