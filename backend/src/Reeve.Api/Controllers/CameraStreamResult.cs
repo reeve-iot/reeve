@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -28,6 +29,8 @@ internal sealed class CameraStreamResult(
 
     private const string VideoContentSecurityPolicy =
         "sandbox allow-same-origin; default-src 'none'; media-src 'self'; frame-ancestors 'none'";
+
+    private const int CopyBufferSize = 81920;
 
     private const string Fallback = "application/octet-stream";
 
@@ -77,8 +80,7 @@ internal sealed class CameraStreamResult(
             response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(kind);
             response.Headers.XContentTypeOptions = "nosniff";
 
-            await upstream.Body.CopyToAsync(response.Body, cancellationToken).ConfigureAwait(false);
-            complete = true;
+            complete = await CopyAsync(upstream.Body, response.Body, cancellationToken).ConfigureAwait(false) > 0;
         }
         catch (OperationCanceledException)
         {
@@ -114,6 +116,27 @@ internal sealed class CameraStreamResult(
             }
 
             upstream.Dispose();
+        }
+    }
+
+    private static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        try
+        {
+            var copied = 0L;
+            int read;
+            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                copied += read;
+            }
+
+            return copied;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

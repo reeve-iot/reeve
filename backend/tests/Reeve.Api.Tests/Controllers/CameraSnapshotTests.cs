@@ -136,7 +136,7 @@ public sealed class CameraSnapshotTests
         workload.Requests.Should().Be(1);
     }
 
-    public static TheoryData<string> Failures => ["refused", "unreachable", "broken off"];
+    public static TheoryData<string> Failures => ["refused", "unreachable", "broken off", "empty"];
 
     [Theory]
     [MemberData(nameof(Failures))]
@@ -146,6 +146,7 @@ public sealed class CameraSnapshotTests
         workload.Answer = () => failure switch
         {
             "refused" => new HttpResponseMessage(HttpStatusCode.NotFound),
+            "empty" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) },
             "unreachable" => throw new HttpRequestException("connection refused"),
             _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BreakingOffStream()) },
         };

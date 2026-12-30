@@ -204,7 +204,8 @@ encoder is allocated until a viewer arrives.
 A preview without video asks for a still every second. For the still route (`GET /api/devices/{id}/camera/snapshot`) a
 replica therefore remembers a resolved plane origin for one minute, in memory, so that only the first still of a minute
 asks the plugin, the plane and the remux. The viewer's rights and the camera's privacy are checked for every still. The
-origin is forgotten when a still does not arrive whole, and does not count once the plugin instance was started again
+origin is forgotten when a still does not arrive whole or is empty, which is how the remux answers for a stream whose
+plane path is gone (200 with no body), and does not count once the plugin instance was started again
 or the plane's settings or switches changed. After a restart of the plane, the first still of a camera that was
 remembered fails and the next one registers it again. Every other route resolves the camera each time, and an origin
 the plugin itself gave is never remembered, because nothing promises that it can be used twice.
