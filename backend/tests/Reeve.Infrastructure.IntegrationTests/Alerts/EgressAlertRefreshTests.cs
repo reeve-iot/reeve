@@ -1,13 +1,14 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Alerts.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Security;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Alerts;
 
@@ -32,18 +33,23 @@ public sealed class EgressAlertRefreshTests
         await store.RaiseAsync(active);
         await store.RaiseAsync(cleared);
         await store.ClearAsync(cleared.Fingerprint.Hash, T0.AddMinutes(1));
-        var services = new ServiceCollection();
-        services.AddSingleton(db);
         var open = new OpenEgressAlerts();
         var gone = Denial("gone.example");
         open.MarkOpen(gone.Fingerprint);
+        var remembered = new FakeConfigView<OpenAlertState>();
         var service = new EgressAlertClearService(open, Substitute.For<IAlertRegistry>(),
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<EgressAlertClearService>.Instance);
+            remembered, NullLogger<EgressAlertClearService>.Instance);
 
-        await service.RefreshAsync(CancellationToken.None);
+        service.Refresh();
+        open.Contains(gone.Fingerprint).Should().BeTrue("a view that is not loaded changes nothing");
+        remembered.Publish(AlertsConfigGroup.Build(await AlertsConfigGroup.LoadAsync(db, CancellationToken.None)));
+        var late = Denial("late.example");
+        open.MarkOpen(late.Fingerprint);
+        service.Refresh();
 
         open.Contains(active.Fingerprint).Should().BeTrue();
         open.Contains(cleared.Fingerprint).Should().BeFalse();
         open.Contains(gone.Fingerprint).Should().BeFalse("an alert the table no longer holds as active leaves the set");
+        open.Contains(late.Fingerprint).Should().BeTrue("an alert opened after the state was loaded is not lost");
     }
 }

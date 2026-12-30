@@ -357,18 +357,6 @@ public sealed class PluginInstanceOutageTests
         alone.Sources.Single().OfflineByHost.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task TheRosterListsEnabledInstancesOnly()
-    {
-        await using var db = await SeedAsync();
-        db.PluginInstances.Single(i => i.Id == _instance).SetEnabled(false, _clock.UtcNow);
-        await db.SaveChangesAsync();
-
-        var listed = await new Reeve.Infrastructure.Workloads.Gateway.Outage.EfPluginInstanceRoster(db).ListEnabledAsync(CancellationToken.None);
-
-        listed.Should().Contain(_peerInstance).And.NotContain(_instance);
-    }
-
     private async Task<IReadOnlyList<Guid>> RecordSessionAbsentAsync(ServiceProvider provider, DateTimeOffset readAtUtc)
     {
         IReadOnlyList<Guid> marked = [];

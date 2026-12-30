@@ -360,7 +360,7 @@ replica holds in memory ([configuration writes](../cluster.md#configuration-writ
 change does not reach honours the earlier rights until the sender reaches it or leaves the cluster. So does every
 replica after a change made directly in the database, until the next change of rights or its restart. A replica that
 cannot reach the database honours the last ones it loaded for as long as the cut lasts, and it stays in the load
-balancer. The other replicas take it out of the cluster after about 30 seconds, which does not stop it from answering its
+balancer. The other replicas take it out of the cluster after two to two and a half minutes, which does not stop it from answering its
 own clients.
 
 ### What a time window covers
@@ -660,13 +660,14 @@ What holds for every pool, with one replica or several:
   again: it starts its silo again by itself, at least every 30 seconds. Until then Reeve shows the pool as Degraded
   ("Health signal lost while running") and Kubernetes shows the pod as NotReady; neither restarts it, because the probe
   is a readiness probe only.
-- **A replica on a revoked token ends on its next call.** The backend refuses a rotated or revoked token at once, and its
-  clients refuse the certificate of a replica that still runs on it, but the process ends only when its next call to the
-  backend is answered 401 (exit code 5). Each replica calls at least about once a minute, so until then the plugins of
-  each old replica go on acting on their own connections, beside the copies a replica on the new token has started. A
-  rotation replaces all replicas without a hand-over ([the token and its
-  rotation](../../operations/plugin-pools.md#the-token-and-its-rotation)). The replicas of a deleted pool end the
-  same way, because the delete revokes the token first.
+- **A replica on a revoked token ends on its next call.** The backend refuses a rotated or revoked token at once, except
+  that a backend replica that has not loaded the change yet still lets a pool read its membership table and write its
+  alive time. The clients of the backend refuse the certificate of a replica that still runs on it, but the process ends
+  only when its next call to the backend is answered 401 (exit code 5). Each replica calls at least about once a minute,
+  so until then the plugins of each old replica go on acting on their own connections, beside the copies a replica on
+  the new token has started. A rotation replaces all replicas without a hand-over ([the token and its
+  rotation](../../operations/plugin-pools.md#the-token-and-its-rotation)). The replicas of a deleted pool end the same
+  way, because the delete revokes the token first.
 - **A .NET plugin that crashes its process takes the pool's replicas down one after another.** A native plugin ends its
   own process only. The instance of a .NET plugin starts again on a surviving replica and can end that one too, with
   every other instance there. A crash during the start is held back by the growing delay between start attempts, which

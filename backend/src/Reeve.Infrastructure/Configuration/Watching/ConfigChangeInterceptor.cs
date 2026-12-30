@@ -178,10 +178,26 @@ internal sealed partial class ConfigChangeInterceptor(Func<IConfigChanges> chang
         }
     }
 
-    private Task PublishAsync(IReadOnlySet<ConfigGroup> groups) =>
-        groups.Count == 0 ? Task.CompletedTask : Task.WhenAll(groups.Select(PublishAsync));
+    private Task PublishAsync(IReadOnlySet<ConfigGroup> groups)
+    {
+        if (groups.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
 
-    private async Task PublishAsync(ConfigGroup group)
+        foreach (var group in groups.Where(NoWriterWaitsFor))
+        {
+            _ = UnflowedStart.Run(() => AnnounceAsync(group));
+        }
+
+        return Task.WhenAll(groups.Where(group => !NoWriterWaitsFor(group)).Select(AnnounceAsync));
+    }
+
+    private static bool NoWriterWaitsFor(ConfigGroup group) =>
+        group is ConfigGroup.Alerts or ConfigGroup.Deployments or ConfigGroup.Deliveries or ConfigGroup.Upkeep
+            or ConfigGroup.References;
+
+    private async Task AnnounceAsync(ConfigGroup group)
     {
         try
         {

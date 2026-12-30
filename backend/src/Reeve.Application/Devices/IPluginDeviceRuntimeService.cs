@@ -32,12 +32,6 @@ public interface IPluginDeviceRuntimeService
         DateTimeOffset? timestamp = null,
         Action<Func<CancellationToken, Task>>? deferPush = null,
         CancellationToken cancellationToken = default);
-
-    Task<int> ReassertSourceHealthAsync(
-        Guid logicalDeviceId,
-        Guid sourceId,
-        SourceHealth health,
-        CancellationToken cancellationToken = default);
 }
 
 public sealed record PluginDeviceRuntimeDiscoveryRequest(

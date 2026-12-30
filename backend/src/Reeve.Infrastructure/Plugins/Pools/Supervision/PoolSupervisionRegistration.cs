@@ -42,7 +42,9 @@ internal static class PoolSupervisionRegistration
             pluginTypeId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>().CurrentOf(pluginTypeId)?.Build));
         services.AddSingleton<IPooledTypeBuilds>(sp => sp.GetRequiredService<RegistryPooledTypeBuilds>());
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.Files.IServedPluginBuilds>>(sp => () => sp.GetRequiredService<RegistryPooledTypeBuilds>());
-        services.AddSingleton<IPoolLossAlerts>(sp => new OpenPoolLossAlerts(sp.GetRequiredService<Reeve.Application.Alerts.IOpenAlertReader>()));
+        services.AddSingleton<IPoolLossAlerts>(sp => new OpenPoolLossAlerts(
+            sp.GetRequiredService<Reeve.Application.Alerts.IOpenAlertReader>(),
+            sp.GetRequiredService<Reeve.Application.Generations.IConfigView<Reeve.Application.Alerts.OpenAlertState>>()));
         services.AddSingleton<IPoolObservationSink>(sp => new PoolObservationApplier(
             () => sp.GetRequiredService<PluginInstanceManager>(),
             sp.GetRequiredService<IConfigView<PluginConfig>>(),
@@ -64,6 +66,7 @@ internal static class PoolSupervisionRegistration
         services.AddBackendSiloService<IPoolClientRoster>();
         services.AddBackendSiloService<IPoolSupervisors>();
         services.AddBackendSiloService<IPooledTypeBuilds>();
+        services.AddBackendSiloService<IConfigView<PluginConfig>>();
         services.AddSingleton<PoolCopySearch>();
         services.AddBackendSiloService<PoolCopySearch>();
         services.AddHostedService<PoolInstanceReconciler>();

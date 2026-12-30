@@ -52,6 +52,12 @@ internal sealed class PoolSupervisorGrain(
 
     public Task<PoolObserved> Ensure(DesiredInstances desired) => core.EnsureAsync(desired);
 
+    public async Task<PoolObserved> Sweep()
+    {
+        await core.SweepAsync().ConfigureAwait(true);
+        return core.Observed();
+    }
+
     public Task ReleaseType(string pluginTypeId) => release.EnsureAsync(pluginTypeId, CancellationToken.None);
 
     public Task<PoolObserved> Observe() => Task.FromResult(core.Observed());

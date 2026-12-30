@@ -3,11 +3,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Reeve.Application.Alerts;
+using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Workloads.Consent;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Operations;
 
@@ -15,7 +18,9 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 1, 8, 5, 0, TimeSpan.Zero);
 
-    private readonly IActivePluginUpdates updates = Substitute.For<IActivePluginUpdates>();
+    private readonly SettableConfigView<UpkeepState> upkeep = new();
+    private readonly SettableConfigView<OpenAlertState> openAlerts = new();
+    private readonly FakeTimeProvider time = new(Now);
     private readonly IWorkloadConsentEnforcer enforcer = Substitute.For<IWorkloadConsentEnforcer>();
     private readonly ServiceProvider services;
     private readonly PluginUpkeepConsents consents;
@@ -25,11 +30,10 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
         var options = new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase($"upkeep-consents-{Guid.NewGuid()}").Options;
         services = new ServiceCollection()
             .AddScoped(_ => new ReeveDbContext(options))
-            .AddSingleton(updates)
             .AddSingleton(enforcer)
             .BuildServiceProvider();
         consents = new PluginUpkeepConsents(
-            services.GetRequiredService<IServiceScopeFactory>(), new FakeTimeProvider(Now), NullLogger<PluginUpkeepConsents>.Instance);
+            services.GetRequiredService<IServiceScopeFactory>(), upkeep, openAlerts, time, NullLogger<PluginUpkeepConsents>.Instance);
     }
 
     public void Dispose() => services.Dispose();
@@ -39,9 +43,10 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
     {
         var seen = await EndedAsync("acme.agent", minutesAgo: 1);
         var landedLater = await EndedAsync("acme.other", minutesAgo: 2);
-        updates.EndedSinceAsync(Now.AddHours(-1), Arg.Any<CancellationToken>()).Returns([seen], [seen, landedLater]);
+        upkeep.Set(UpkeepStates.Of(endedUpdates: [seen]));
 
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+        upkeep.Set(UpkeepStates.Of(endedUpdates: [seen, landedLater]));
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
 
@@ -50,10 +55,44 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
     }
 
     [Fact]
+    public async Task An_update_that_the_state_still_holds_after_its_hour_is_not_enforced_again()
+    {
+        upkeep.Set(UpkeepStates.Of(endedUpdates: [await EndedAsync("acme.agent", minutesAgo: 1)]));
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+
+        time.Advance(TimeSpan.FromHours(1));
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+
+        await enforcer.Received(1).EnforceModuleAsync("acme.agent", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Held_consents_are_retried_only_while_an_unchecked_consent_is_open()
+    {
+        var other = Diagnostic("other.code");
+        var held = Diagnostic(PluginIssueAlerts.WorkloadConsentUncheckedCode);
+        await consents.RetryHeldAsync(TestContext.Current.CancellationToken);
+        openAlerts.Set(AlertStates.Open([other]));
+        await consents.RetryHeldAsync(TestContext.Current.CancellationToken);
+        openAlerts.Set(new OpenAlertState([new OpenAlert(held, true, AlertState.Resolved)], null, 0));
+        await consents.RetryHeldAsync(TestContext.Current.CancellationToken);
+        await enforcer.DidNotReceiveWithAnyArgs().RetryHeldAsync(default);
+
+        openAlerts.Set(AlertStates.Open([other, held]));
+        await consents.RetryHeldAsync(TestContext.Current.CancellationToken);
+
+        await enforcer.Received(1).RetryHeldAsync(Arg.Any<CancellationToken>());
+    }
+
+    private static OpenAlertRef Diagnostic(string code) =>
+        new(code, "workload.diagnostic", new Dictionary<string, string> { ["code"] = code }, null);
+
+    [Fact]
     public async Task A_failed_enforcement_is_tried_again_at_the_next_pass()
     {
         var ended = await EndedAsync("acme.agent", minutesAgo: 1);
-        updates.EndedSinceAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns([ended]);
+        upkeep.Set(UpkeepStates.Of(endedUpdates: [ended]));
         enforcer.EnforceModuleAsync("acme.agent", Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new InvalidOperationException("database hiccup")), Task.CompletedTask);
 

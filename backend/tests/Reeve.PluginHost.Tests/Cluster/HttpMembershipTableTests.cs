@@ -23,8 +23,8 @@ public sealed class HttpMembershipTableTests
         await table.UpdateIAmAlive(new MembershipEntry { SiloAddress = silo, IAmAliveTime = alive });
 
         handler.Path.Should().Be(PoolClusterRoutes.MembershipIAmAlive);
-        var received = JsonSerializer.Deserialize(handler.Body!, PoolClusterJson.Default.IAmAliveRequest)!.ToEntry();
-        (received.SiloAddress, received.IAmAliveTime).Should().Be((silo, alive));
+        var received = JsonSerializer.Deserialize(handler.Body!, PoolClusterJson.Default.IAmAliveRequest)!;
+        received.Should().Be(new IAmAliveRequest(silo.ToParsableString(), alive));
     }
 
     private sealed class RecordingHandler : HttpMessageHandler

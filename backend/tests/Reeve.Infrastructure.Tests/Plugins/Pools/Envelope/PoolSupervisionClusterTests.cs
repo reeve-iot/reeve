@@ -176,6 +176,41 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_sweep_retries_a_backed_off_start_on_the_clock_without_a_set()
+    {
+        var id = Guid.NewGuid();
+        runtime.Fail("create", new InvalidOperationException("The device is gone."));
+        await FailedAttemptAsync(1, () => supervisor.Ensure(Set((id, 1))));
+        await FailedAttemptAsync(2, () => supervisor.Sweep());
+        var early = await supervisor.Sweep().WaitAsync(Guard);
+        runtime.Heal("create");
+
+        clock.Advance(SupervisorTimings.EnsureInterval);
+        var due = await supervisor.Sweep().WaitAsync(Guard);
+        var third = await Settled(id);
+
+        StateOf(early, id).Should().BeOfType<InstanceState.Failed>();
+        StateOf(due, id).Should().BeOfType<InstanceState.Starting>();
+        third.Should().BeOfType<OperatorAnswer.Accepted>();
+        runtime.Count("create").Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_sweep_starts_no_instance_that_left_the_set()
+    {
+        var id = Guid.NewGuid();
+        await supervisor.Ensure(Set((id, 1))).WaitAsync(Guard);
+        await Settled(id);
+        await supervisor.Ensure(Set()).WaitAsync(Guard);
+        await Gone(id);
+
+        var swept = await supervisor.Sweep().WaitAsync(Guard);
+
+        swept.Instances.Should().BeEmpty();
+        runtime.Count("create").Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_failing_start_backs_off_by_todays_rules_on_the_clock()
     {
         var id = Guid.NewGuid();

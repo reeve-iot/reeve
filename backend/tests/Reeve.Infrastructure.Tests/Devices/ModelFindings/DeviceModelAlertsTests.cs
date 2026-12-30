@@ -51,6 +51,24 @@ public sealed class DeviceModelAlertsTests
     }
 
     [Fact]
+    public async Task A_failed_write_fails_the_reconciliation_after_the_other_alerts_were_written()
+    {
+        var other = Guid.NewGuid();
+        var stopped = Guid.NewGuid();
+        store.ReadAlertReconciliationDeviceIdsAsync(Arg.Any<CancellationToken>()).Returns([DeviceId, other]);
+        store.ReadStaleDisabledAutomationAlertIdsAsync(Arg.Any<CancellationToken>()).Returns([stopped]);
+        registry.ClearAsync(DeviceHash(DeviceId), Now, cancellationToken: Arg.Any<CancellationToken>())
+            .Returns<Task<bool>>(_ => throw new InvalidOperationException("down"));
+
+        var reconcile = () => sut.ReconcileAsync(CancellationToken.None);
+
+        (await reconcile.Should().ThrowAsync<AggregateException>()).Which.InnerExceptions.Should().ContainSingle();
+        await registry.Received(1).ClearAsync(DeviceHash(other), Now, cancellationToken: Arg.Any<CancellationToken>());
+        await registry.Received(3).ClearAsync(Arg.Any<string>(), Now, Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
+        await sut.Awaiting(alerts => alerts.SyncDevicesAsync([DeviceId], CancellationToken.None)).Should().NotThrowAsync();
+    }
+
+    [Fact]
     public async Task No_open_error_clears_the_alert()
     {
         store.ReadDeviceAlertSummaryAsync(DeviceId, Arg.Any<CancellationToken>()).Returns(Summary(0));

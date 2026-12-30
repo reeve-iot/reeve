@@ -4,7 +4,6 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
-using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Xunit;
 
@@ -14,10 +13,9 @@ public sealed class DeviceFollowUpsStepTests
 {
     private readonly IDeviceModelAlerts alerts = Substitute.For<IDeviceModelAlerts>();
     private readonly ICollapseStuckAlerts stuck = Substitute.For<ICollapseStuckAlerts>();
-    private readonly IDeviceKeptForMetersAlerts kept = Substitute.For<IDeviceKeptForMetersAlerts>();
 
     private DeviceFollowUpsStep Step() => new(new ServiceCollection()
-        .AddSingleton(alerts).AddSingleton(stuck).AddSingleton(kept)
+        .AddSingleton(alerts).AddSingleton(stuck)
         .BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
 
     [Fact]
@@ -29,9 +27,8 @@ public sealed class DeviceFollowUpsStepTests
 
         (await run.Should().ThrowAsync<AggregateException>()).Which.Message
             .Should().Contain("device alerts,").And.Contain("alerts down")
-            .And.NotContain("stuck-collapse alerts").And.NotContain("kept-for-meters device alerts");
+            .And.NotContain("stuck-collapse alerts");
         await stuck.Received(1).ReconcileAsync(Arg.Any<CancellationToken>());
-        await kept.Received(1).ReconcileAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

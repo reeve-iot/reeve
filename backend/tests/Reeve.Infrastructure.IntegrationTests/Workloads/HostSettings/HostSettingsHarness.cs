@@ -13,11 +13,13 @@ using Reeve.Application.Alerts;
 using Reeve.Application.Generations;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Alerts.Reconciling;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.RuntimeSettings;
+using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
@@ -105,7 +107,10 @@ internal sealed class HostSettingsHarness
 
     public IWorkloadConsentEnforcer Consent { get; } = Substitute.For<IWorkloadConsentEnforcer>();
 
-    public DeclaredWorkloadSettingsWriter DeclaredWriter(IConfiguration declaration)
+    public DeclaredWorkloadSettingsWriter DeclaredWriter(
+        IConfiguration declaration,
+        IConfigView<WorkloadSettingsSnapshot>? settings = null,
+        IConfigView<OpenAlertState>? openAlerts = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton(db);
@@ -128,7 +133,13 @@ internal sealed class HostSettingsHarness
             managed,
             new DeclaredWorkloadSettingsReader(declaration, ManagedDirectoryState.None, secrets, new KnownSecretRegistry(), time),
             new ManagedWorkloadJudgement(scopes, new ReloadedSource(Settings)),
-            new EfOpenAlertReader(scopes),
+            openAlerts ?? new ComputedConfigView<OpenAlertState>(() => Task.Run(async () =>
+                AlertsConfigGroup.Build(await AlertsConfigGroup.LoadAsync(db, CancellationToken.None))).GetAwaiter().GetResult()),
+            settings ?? new ComputedConfigView<WorkloadSettingsSnapshot>(() => Task.Run(async () =>
+            {
+                await Settings.ReloadAsync(CancellationToken.None);
+                return Settings.TryGet();
+            }).GetAwaiter().GetResult()),
             time,
             NullLogger<DeclaredWorkloadSettingsWriter>.Instance);
     }

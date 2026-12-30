@@ -16,7 +16,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Clients;
 
 public sealed class OrleansPoolClientFactory(
     IPoolCertificateAuthority authority,
-    IPoolMembership membership,
+    PoolMembershipCopies membership,
     ILoggerFactory loggers,
     TimeProvider clock,
     PoolClientSettings settings,

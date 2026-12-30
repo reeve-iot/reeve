@@ -350,16 +350,17 @@ jobs:
       fail-fast: false
       matrix:
         arch: ${{ fromJSON(needs.changes.outputs.architectures) }}
-        shard: [cluster-dfs, cluster-p, cluster-rest, a-m-p, b-h-w, rest, infrastructure]
+        shard: [cluster-dfs, cluster-p, cluster-rest, a-m-p, b-h-w, idle-home, rest, infrastructure]
         exclude:
           - { arch: arm64, shard: cluster-dfs }
           - { arch: arm64, shard: cluster-p }
           - { arch: arm64, shard: cluster-rest }
           - { arch: arm64, shard: a-m-p }
           - { arch: arm64, shard: b-h-w }
+          - { arch: arm64, shard: idle-home }
           - { arch: arm64, shard: rest }
         include:
-          # The API integration project runs as six jobs split by test-name prefix. The last one runs every test the
+          # The API integration project runs as seven jobs split by test-name prefix. The last one runs every test the
           # others do not name, so its filter excludes each prefix they include; move a prefix between jobs to rebalance.
           - name: backend API, cluster acceptance D, F, S
             suite: api
@@ -396,11 +397,19 @@ jobs:
             filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.B|FullyQualifiedName~Reeve.Api.IntegrationTests.H|FullyQualifiedName~Reeve.Api.IntegrationTests.W"
             report: backend-api-integration-b-h-w.xml
             timeout: 45
+          - name: backend API, idle home
+            suite: api
+            shard: idle-home
+            project: backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj
+            filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.IdleHome."
+            report: backend-api-integration-idle-home.xml
+            timeout: 30
+            hang: 900s
           - name: backend API, the rest
             suite: api
             shard: rest
             project: backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj
-            filter: "FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.&FullyQualifiedName!~Reeve.Api.IntegrationTests.A&FullyQualifiedName!~Reeve.Api.IntegrationTests.M&FullyQualifiedName!~Reeve.Api.IntegrationTests.P&FullyQualifiedName!~Reeve.Api.IntegrationTests.B&FullyQualifiedName!~Reeve.Api.IntegrationTests.H&FullyQualifiedName!~Reeve.Api.IntegrationTests.W"
+            filter: "FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.&FullyQualifiedName!~Reeve.Api.IntegrationTests.A&FullyQualifiedName!~Reeve.Api.IntegrationTests.M&FullyQualifiedName!~Reeve.Api.IntegrationTests.P&FullyQualifiedName!~Reeve.Api.IntegrationTests.B&FullyQualifiedName!~Reeve.Api.IntegrationTests.H&FullyQualifiedName!~Reeve.Api.IntegrationTests.W&FullyQualifiedName!~Reeve.Api.IntegrationTests.IdleHome."
             report: backend-api-integration-rest.xml
             timeout: 45
           - name: backend infrastructure
@@ -409,11 +418,13 @@ jobs:
             project: backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj
             report: backend-infrastructure-integration.xml
             timeout: 90
+            hang: 600s
     env:
       SUITE: ${{ matrix.suite }}
       PROJECT: ${{ matrix.project }}
       FILTER: ${{ matrix.filter }}
       REPORT: ${{ matrix.report }}
+      HANG: ${{ matrix.hang || '300s' }}
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: postgres
@@ -427,7 +438,8 @@ jobs:
       - name: Start TimescaleDB
         run: |
           set -euo pipefail
-          args=(-c max_connections=500 -c fsync=off -c full_page_writes=off -c synchronous_commit=off)
+          args=(-c max_connections=500 -c fsync=off -c full_page_writes=off -c synchronous_commit=off
+            -c shared_preload_libraries=timescaledb,pg_stat_statements)
           if [ "$SUITE" = infrastructure ]; then
             args+=(-c wal_level=minimal -c max_wal_senders=0)
           fi
@@ -464,7 +476,7 @@ jobs:
             filter=(--filter "$FILTER")
           fi
           dotnet test "$PROJECT" "${filter[@]}" --verbosity=minimal \
-            --blame-hang-timeout 300s --blame-hang-dump-type none \
+            --blame-hang-timeout "$HANG" --blame-hang-dump-type none \
             --results-directory "$GITHUB_WORKSPACE/test-results" \
             --logger "junit;LogFileName=$GITHUB_WORKSPACE/test-results/$REPORT"
       - name: Upload test results

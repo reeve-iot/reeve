@@ -96,8 +96,23 @@ internal sealed class ComposeStack
     public Task RestoreNetworkAsync(string service) =>
         DockerAsync("network", "connect", "--alias", service, Network, Container(service));
 
+    public Task CutFromDatabaseAsync(string service) => RouteToDatabaseAsync(service, "add");
+
+    public Task ReconnectToDatabaseAsync(string service) => RouteToDatabaseAsync(service, "del");
+
+    private async Task RouteToDatabaseAsync(string service, string change)
+    {
+        var image = await DockerAsync("inspect", "-f", "{{.Config.Image}}", Container(Database));
+        await DockerAsync(
+            "run", "--rm", "--network", $"container:{Container(service)}", "--cap-add", "NET_ADMIN", "--entrypoint", "ip", image,
+            "route", change, "blackhole", $"{await AddressAsync(Database)}/32");
+    }
+
     public Task<string> AddressAsync(string service) =>
         DockerAsync("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", Container(service));
+
+    public Task<string> StartTimeAsync(string service) =>
+        DockerAsync("inspect", "-f", "{{.State.StartedAt}}", Container(service));
 
     public async Task<IAsyncDisposable> OccupyFreedAddressesAsync()
     {

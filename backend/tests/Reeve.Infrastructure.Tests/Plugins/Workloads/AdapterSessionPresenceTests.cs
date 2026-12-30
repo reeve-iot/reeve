@@ -2,8 +2,10 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Adapters.Protocol.Session;
+using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
+using Reeve.Tests.Shared;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -59,6 +61,20 @@ public sealed class AdapterSessionPresenceTests
 
     private void Location(WorkloadInstance row, AdapterSessionLocation location) =>
         _registry.LocateAsync(row.Id, Arg.Any<CancellationToken>()).Returns(location);
+
+    [Fact]
+    public async Task ARememberedDeployment_IsJudgedWithoutReadingRowsOrGroups()
+    {
+        var row = Row("adapter");
+        Given([], Manifest(Workload("adapter", AdapterSession)));
+        Location(row, new AdapterSessionLocation.Nowhere());
+        var deployment = DeploymentStates.Of(workloads: [row.Deployed()], groups: [new InstalledGroup(Group, "source", Version)]);
+
+        (await Reader().ReadRememberedAsync(deployment, PluginInstance, default)).Should().Be(AdapterSessionReading.Absent);
+
+        _rows.ReceivedCalls().Should().BeEmpty();
+        _groups.ReceivedCalls().Should().BeEmpty();
+    }
 
     [Fact]
     public async Task NoRows_NotSessionInstance()

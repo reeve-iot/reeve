@@ -13,6 +13,7 @@ public sealed class CollapseStuckAlerts(
     ICollapseStuckFacts facts,
     IPluginIssueRegistryFactory registries,
     IOpenAlertReader openAlerts,
+    DeviceFollowUpsRequest followUps,
     ILogger<CollapseStuckAlerts> logger) : ICollapseStuckAlerts
 {
     public const string Code = "device.collapse_stuck";
@@ -21,16 +22,19 @@ public sealed class CollapseStuckAlerts(
     private const string Kind = "plugin.issue";
     private const string NoErrorRecorded = "none recorded, see the log of the backend";
 
-    public async Task RaiseAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken)
+    public Task RaiseAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken) =>
+        TryRaiseAsync(job, lastError, cancellationToken);
+
+    private async Task<Exception?> TryRaiseAsync(DeviceModelJob job, string lastError, CancellationToken cancellationToken)
     {
-        if (job.SourceId is not { } sourceId || job.Attempts < Threshold) return;
+        if (job.SourceId is not { } sourceId || job.Attempts < Threshold) return null;
         try
         {
             var replaced = CollapseWithRehome.ReadRequest(job.Options) is { } request
                 ? request.Replacements.Select(item => item.OldSourceId).Concat(request.ReplacedSourceIds).Distinct(StringComparer.Ordinal).ToList()
                 : [];
             var read = await facts.ReadAsync(sourceId, replaced, cancellationToken).ConfigureAwait(false);
-            if (read is null) return;
+            if (read is null) return null;
             var names = read.ReplacedNames.Count > 0 ? string.Join(", ", read.ReplacedNames.Select(name => $"'{name}'")) : "the replaced devices";
             await registries.Create(read.PluginInstanceId).RaiseIssueAsync(new IssueReport
             {
@@ -46,10 +50,12 @@ public sealed class CollapseStuckAlerts(
                     ["sourceId"] = sourceId, ["jobId"] = job.Id, ["attempts"] = job.Attempts,
                 },
             }, cancellationToken).ConfigureAwait(false);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "The stuck-collapse alert for source {SourceId} was not raised; the next failed attempt or reconciliation pass retries.", sourceId);
+            logger.LogWarning(ex, "The stuck-collapse alert for source {SourceId} was not raised; the next failed attempt or run of the device follow-ups retries.", sourceId);
+            return ex;
         }
     }
 
@@ -62,7 +68,20 @@ public sealed class CollapseStuckAlerts(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "The stuck-collapse alert of job {JobId} was not cleared; the next reconciliation pass repairs it.", job.Id);
+            logger.LogWarning(ex, "The stuck-collapse alert of job {JobId} was not cleared; the device follow-ups are asked to clear it.", job.Id);
+            await AskForFollowUpsAsync(job.Id).ConfigureAwait(false);
+        }
+    }
+
+    private async Task AskForFollowUpsAsync(Guid jobId)
+    {
+        try
+        {
+            await followUps.AskAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The device follow-ups could not be asked to clear the stuck-collapse alert of job {JobId}; their next run clears it.", jobId);
         }
     }
 
@@ -71,16 +90,34 @@ public sealed class CollapseStuckAlerts(
         var open = await OpenAsync(cancellationToken).ConfigureAwait(false);
         var live = await facts.ReadLiveJobIdsAsync(open.Select(item => item.JobId).Distinct().ToList(), cancellationToken).ConfigureAwait(false);
         var cleared = 0;
+        var failures = new List<Exception>();
         foreach (var stale in open.Where(item => !live.Contains(item.JobId)))
         {
-            await ClearOpenAsync(stale, cancellationToken).ConfigureAwait(false);
-            cleared++;
+            try
+            {
+                await ClearOpenAsync(stale, cancellationToken).ConfigureAwait(false);
+                cleared++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "The stuck-collapse alert of job {JobId} was not cleared.", stale.JobId);
+                failures.Add(ex);
+            }
         }
 
         var withAlert = open.Select(item => item.JobId).ToHashSet();
         foreach (var job in await facts.ReadStuckJobsAsync(Threshold, cancellationToken).ConfigureAwait(false))
-            if (!withAlert.Contains(job.Id)) await RaiseAsync(job, NoErrorRecorded, cancellationToken).ConfigureAwait(false);
-        return cleared;
+        {
+            if (!withAlert.Contains(job.Id)
+                && await TryRaiseAsync(job, NoErrorRecorded, cancellationToken).ConfigureAwait(false) is { } failure)
+            {
+                failures.Add(failure);
+            }
+        }
+
+        return failures.Count == 0
+            ? cleared
+            : throw new AggregateException($"{failures.Count} stuck-collapse alerts were not written.", failures);
     }
 
     private Task ClearOpenAsync(OpenStuckAlert open, CancellationToken cancellationToken)

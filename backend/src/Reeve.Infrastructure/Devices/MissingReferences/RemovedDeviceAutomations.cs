@@ -2,23 +2,23 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Devices.MissingReferences;
 
-public sealed record RemovedDevice(Guid Id, string? Name);
-
 public sealed class RemovedDeviceAutomations(
     ReeveDbContext db,
     WorkflowDbContext workflowDb,
     IDeviceModelAlerts alerts,
+    IConfigView<DeviceState> devices,
     ISystemClock clock)
 {
-    public async Task<IReadOnlyList<DisabledAutomation>> StopAsync(
-        IReadOnlyDictionary<Guid, string> removedNames, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DisabledAutomation>> StopAsync(CancellationToken cancellationToken)
     {
         var running = await db.Automations.AsNoTracking().Include(automation => automation.Triggers)
             .Where(automation => (automation.IsEnabled || automation.DisabledReason == AutomationDisabledReasons.DeviceModel)
@@ -35,7 +35,7 @@ public sealed class RemovedDeviceAutomations(
             var locked = await db.Automations.Include(automation => automation.Triggers).Where(automation => broken.Contains(automation.Id))
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
             var misses = await DeviceMissesAsync(db, workflowDb, locked, cancellationToken).ConfigureAwait(false);
-            disabled = RemovedDeviceStopPlan.Stop(locked, misses, removedNames, clock.UtcNow);
+            disabled = RemovedDeviceStopPlan.Stop(locked, misses, id => devices.TryGet()?.LastNameOf(id), clock.UtcNow);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -90,14 +90,14 @@ internal static class RemovedDeviceStopPlan
     }
 
     public static IReadOnlyList<DisabledAutomation> Stop(IEnumerable<Automation> automations, ILookup<Guid, MissingReference> misses,
-        IReadOnlyDictionary<Guid, string> removedNames, DateTimeOffset now)
+        Func<Guid, string?> nameOf, DateTimeOffset now)
     {
         var disabled = new List<DisabledAutomation>();
         foreach (var automation in automations)
         {
             var blocking = Blocking(automation, misses[automation.Id]);
             if (blocking.Count == 0) continue;
-            var detail = Detail(blocking.Select(miss => miss.TargetId), removedNames);
+            var detail = Detail(blocking.Select(miss => miss.TargetId), nameOf);
             if (automation.DisableForRemovedDevice(now, detail)) disabled.Add(new DisabledAutomation(automation.Id, automation.Name, detail));
         }
         return disabled;
@@ -107,10 +107,10 @@ internal static class RemovedDeviceStopPlan
         automations.Where(automation => Blocking(automation, misses[automation.Id]).Count == 0 && automation.ResumeAfterDeviceRemoval(now))
             .Select(automation => new ResumedAutomation(automation.Id, automation.Name, now)).ToArray();
 
-    public static string Detail(IEnumerable<Guid> deviceIds, IReadOnlyDictionary<Guid, string> removedNames)
+    public static string Detail(IEnumerable<Guid> deviceIds, Func<Guid, string?> nameOf)
     {
-        var ids = deviceIds.Distinct().OrderBy(id => removedNames.ContainsKey(id) ? 0 : 1).ThenBy(id => id).ToArray();
-        var first = removedNames.TryGetValue(ids[0], out var name) && !string.IsNullOrWhiteSpace(name) ? $"'{name}'" : ids[0].ToString("D");
-        return ids.Length == 1 ? $"Device {first} was removed." : $"Device {first} and {ids.Length - 1} more were removed.";
+        var removed = deviceIds.Distinct().Select(id => (Id: id, Name: nameOf(id))).OrderBy(device => device.Name is null).ThenBy(device => device.Id).ToArray();
+        var first = string.IsNullOrWhiteSpace(removed[0].Name) ? removed[0].Id.ToString("D") : $"'{removed[0].Name}'";
+        return removed.Length == 1 ? $"Device {first} was removed." : $"Device {first} and {removed.Length - 1} more were removed.";
     }
 }

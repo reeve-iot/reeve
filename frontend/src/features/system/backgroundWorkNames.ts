@@ -13,6 +13,7 @@ const NAMES: Record<string, string> = {
   'discovery-scan': 'Scan the network for devices',
   'idle-sign-ins': 'Keep unused plugin sign-ins alive',
   'media-paths': 'Remove unused camera streams',
+  'onboarding-purge': 'Delete old device setups',
   'onboarding-sessions': 'Close expired device setups',
   'secret-references': 'Check the secrets for changes',
   'storage-class-seed': 'Set the storage class of workloads',

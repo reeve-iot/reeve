@@ -168,10 +168,9 @@ Telemetry is stored change-only and is idempotent by its row key.
   updates is written without waiting. Every state push, automation trigger and telemetry row is up to one
   window later than the report; zero gives drain-only batching. `reeve_device_ingest_batch_size` shows whether
   the window collects anything.
-- Source health and resolution. Unchanged source health skips writes for five minutes, then checks
-  whether the stored health drifted from the report; a drift and a real flip both take the
-  normal write and notification path, and an availability callback that did not change health emits no event
-  or snapshot. Every health write that changes a device's availability sends one availability change with the
+- Source health and resolution. A reported source health is compared with the ingest view and with the last value
+  this sink wrote, and a repeat is not written. A real flip takes the normal write and notification path, and an
+  availability callback that did not change health emits no event or snapshot. Every health write that changes a device's availability sends one availability change with the
   device change, whichever report recorded it: an availability callback, a state report that lifts a source the host
   held Offline, or a discovery report. A health change that leaves the availability as it was (Online to Degraded)
   sends none. Unknown source ids are cached for 15 seconds with a fixed entry bound, and adoption
@@ -307,7 +306,7 @@ shows up as write load and table bloat: reindex and vacuum after shortening it. 
 and paginate by keyset on the composite ordering pair. Erasing one subject's entries is a
 [database operation](../operations/backup-and-restore.md#erasing-one-subject).
 
-The step `command-clean-up` (pending command timeouts and the old command-log purge) runs every minute, once in the
+The step `command-clean-up` (pending command timeouts and the old command-log purge) runs every hour, once in the
 home.
 
 A command log leaves the change tracker when its command ends, and `LogicalDevice` holds no collection of them. A
@@ -619,7 +618,7 @@ minute. The old backend keeps its objects until the purge, so those reads still 
 A switch is one row in `core.object_storage_migration` with the status `pending`, `copying`, `done` or `failed`. The
 first two mean that the switch is open. Starting it commits the row and tells the other replicas. Then it asks the
 maintenance step `storage-switch` to run at once ([background work](cluster.md#background-work)); the step also looks
-for an open row every minute. The run, in order:
+for an open row when the background work starts. The run, in order:
 
 1. It sets the row to `copying`.
 2. It asks every active replica, itself included, to read the storage state again and so to refuse writes. When the
@@ -740,7 +739,7 @@ the context is never shared.
   its epoch and is delivered, and silencing again at a higher level raises the stored level. By silencing a problem at
   its worst the operator accepted it, so a milder form of it is no news. One suppression row per fingerprint and mode is
   enough. The Snoozed and Silenced lists are narrowed by the server, never on the client, so a page and its total agree.
-- Maintenance runs on one replica. Snooze expiry and the purge of old inactive rows are part of
+- Maintenance runs on one replica. Snooze expiry and the hourly purge of old inactive rows are part of
   the [health pass](../reference/alerts.md#the-health-pass), each re-checked under the fingerprint's lock.
 
 ### Alert delivery

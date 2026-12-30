@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
 using Reeve.Workloads.Abstractions;
@@ -23,6 +24,9 @@ public enum AdapterSessionReading
 public interface IAdapterSessionPresence
 {
     Task<AdapterSessionReading> ReadAsync(Guid pluginInstanceId, CancellationToken cancellationToken);
+
+    Task<AdapterSessionReading> ReadRememberedAsync(
+        DeploymentState deployment, Guid pluginInstanceId, CancellationToken cancellationToken);
 
     Task<AdapterSessionRead> ReadRowsAsync(IReadOnlyList<WorkloadInstance> instanceRows, CancellationToken cancellationToken);
 
@@ -60,6 +64,24 @@ public sealed partial class AdapterSessionPresence(
         return (await ReadRowsAsync(rows, cancellationToken).ConfigureAwait(false)).Reading;
     }
 
+    public async Task<AdapterSessionReading> ReadRememberedAsync(
+        DeploymentState deployment, Guid pluginInstanceId, CancellationToken cancellationToken)
+    {
+        var rows = deployment.WorkloadsOf(pluginInstanceId);
+        if (rows.Count == 0)
+        {
+            return AdapterSessionReading.NotSessionInstance;
+        }
+
+        var ids = deployment.Group(rows[0].GroupId) is { InstalledVersion: { } version } group
+            ? await SessionWorkloadIdsAtAsync(rows[0].GroupId, group.SourceKey, version, cancellationToken).ConfigureAwait(false)
+            : null;
+        return ids is null
+            ? AdapterSessionReading.Unknown
+            : await FoldAsync([.. rows.Where(row => ids.Contains(row.WorkloadId)).Select(row => row.Id)], cancellationToken)
+                .ConfigureAwait(false);
+    }
+
     public async Task<AdapterSessionRead> ReadRowsAsync(IReadOnlyList<WorkloadInstance> instanceRows, CancellationToken cancellationToken)
     {
         var sessionRows = await SessionRowsAsync(instanceRows, cancellationToken).ConfigureAwait(false);
@@ -68,7 +90,7 @@ public sealed partial class AdapterSessionPresence(
             return new AdapterSessionRead(AdapterSessionReading.Unknown, []);
         }
 
-        return new AdapterSessionRead(await FoldAsync(sessionRows, cancellationToken).ConfigureAwait(false), sessionRows);
+        return new AdapterSessionRead(await FoldAsync([.. sessionRows.Select(row => row.Id)], cancellationToken).ConfigureAwait(false), sessionRows);
     }
 
     public async Task<IReadOnlyDictionary<Guid, AdapterSessionReading>> ReadManyAsync(
@@ -110,12 +132,12 @@ public sealed partial class AdapterSessionPresence(
         return result;
     }
 
-    private async Task<AdapterSessionReading> FoldAsync(IReadOnlyList<WorkloadInstance> sessionRows, CancellationToken cancellationToken)
+    private async Task<AdapterSessionReading> FoldAsync(IReadOnlyList<Guid> sessionRowIds, CancellationToken cancellationToken)
     {
         var sawUnknown = false;
-        foreach (var row in sessionRows)
+        foreach (var rowId in sessionRowIds)
         {
-            switch (await sessions.LocateAsync(row.Id, cancellationToken).ConfigureAwait(false))
+            switch (await sessions.LocateAsync(rowId, cancellationToken).ConfigureAwait(false))
             {
                 case AdapterSessionLocation.Here:
                 case AdapterSessionLocation.At:
@@ -126,7 +148,7 @@ public sealed partial class AdapterSessionPresence(
             }
         }
 
-        if (sessionRows.Count == 0)
+        if (sessionRowIds.Count == 0)
         {
             return AdapterSessionReading.NotSessionInstance;
         }

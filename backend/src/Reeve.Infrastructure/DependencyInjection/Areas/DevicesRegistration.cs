@@ -117,11 +117,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Automations.ITriggerArmAlertFacts, Reeve.Infrastructure.Automations.EfTriggerArmAlertFacts>();
         services.AddScoped<Reeve.Infrastructure.Automations.TriggerArmAlerts>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceAutomations>();
-        services.AddSingleton<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceSignal>();
-        services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
-            new Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceCapture(
-                sp.GetRequiredService<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceSignal>()));
-        services.AddHostedService<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceStopWorker>();
+        Reeve.Infrastructure.Devices.ModelChanges.DeviceFollowUpsRegistration.AddDeviceFollowUps(services);
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelRedescribeHandler,
             Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();
         services.AddSingleton<Reeve.Infrastructure.Devices.ModelChanges.DeviceModelJobRunner>();

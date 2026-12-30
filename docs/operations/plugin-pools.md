@@ -479,9 +479,10 @@ it that way is cleared by a new token. The copy is readable only with the backen
 key ring up with the database ([backup and restore](backup-and-restore.md)). When the keys cannot read a pool's copy,
 the workload's credential is refused with a text that says to give the pool a new token in Extensions > Plugins > Pools.
 
-Choosing New token in the panel rotates it. The backend stores the new hash and copy, and the old token stops working at
-once: the pool's next call to the cluster store is refused with 401 and the pool exits with code 5, and every backend
-replica refuses the certificate of a pool replica that still runs on the old token. Reeve then
+Choosing New token in the panel rotates it. The backend stores the new hash and copy, and the old token stops working:
+the pool's next call to the cluster store is refused with 401 and the pool exits with code 5, and every backend replica
+refuses the certificate of a pool replica that still runs on the old token. A backend replica that has not loaded the
+change yet still lets the old token read the pool's list of replicas and write an alive time, nothing else. Reeve then
 restarts the pool's workload, so the provider creates it again with the new token, and the pool starts with it. A
 stopped pool gets the new token when it is started. A pool on the Manual provider connects again once you apply its
 artifact again ([with the Manual provider](#with-the-manual-provider)). While the pools are being updated a new token
@@ -690,9 +691,10 @@ After restoring the application database, empty the cluster store: drop the sche
 it at its start, and restart every pool. With the default layout and a restore by the restore script there is nothing to
 drop: the dump leaves the schema out and the restore creates the database anew ([backup and
 restore](backup-and-restore.md#restoring)). The pools need the restart because the list of running replicas is gone with
-the schema: a pool replica that runs on is not listed again, only one that joins anew is. Nothing in the cluster store
-needs a backup: the lists of running replicas, the supervisors' states and the instances' drain states are rebuilt or
-lost at the cost of one drain.
+the schema: a pool replica that runs on is not listed again, only one that joins anew is. It cannot sign off either, so
+it may stop only after 25 seconds, with a message that it did not finish its teardown; the next one starts normally. Nothing in
+the cluster store needs a backup: the lists of running replicas, the supervisors' states and the instances' drain states
+are rebuilt or lost at the cost of one drain.
 
 ## Reverse proxies
 
@@ -953,10 +955,10 @@ the supervisor starts every instance it holds as running, without waiting for th
 the cluster needs to declare the death plus one start. An instance that already runs is only confirmed. A start that
 gave up on its time budget is not repeated at once, because the plugin may still hang.
 
-A supervisor that died with the replica comes back when a backend replica asks for it. Each backend replica reads that
-list every 2 s, and when a replica of the pool has died it registers with the pool again and asks it to
-start what is missing at once. The ensure every 30 s remains as the backstop ([how the supervisor notices a
-loss](../architecture/plugins.md#the-supervisor-follows-the-membership)).
+A supervisor that died with the replica comes back when a backend replica asks for it. Each backend replica looks
+every 2 s at its copy of the pool's list of replicas, which every change renews, and when a replica of the pool has died
+it registers with the pool again and asks it to start what is missing at once. The ensure every 30 s remains as the
+backstop ([how the supervisor notices a loss](../architecture/plugins.md#the-supervisor-follows-the-membership)).
 
 ## A pool's required process count
 

@@ -48,6 +48,34 @@ public sealed class CatalogueStepTests
     }
 
     [Fact]
+    public async Task The_next_run_is_due_with_the_first_repository_that_is_due()
+    {
+        (await NextInAsync()).Should().BeNull("nothing is there to sync");
+
+        await AddPluginAsync("acme/steady");
+        (await NextInAsync()).Should().Be(TimeSpan.FromHours(6));
+
+        time.Advance(TimeSpan.FromHours(1));
+        syncs.Fail(await AddPluginAsync("acme/offline"));
+        (await NextInAsync()).Should().Be(TimeSpan.FromMinutes(5));
+
+        time.Advance(TimeSpan.FromMinutes(5));
+        (await NextInAsync()).Should().Be(TimeSpan.FromMinutes(10));
+    }
+
+    [Fact]
+    public async Task A_sync_that_failed_by_hand_is_retried_after_the_first_delay()
+    {
+        var plugin = await AddPluginAsync("acme/flaky");
+        await RunAsync();
+        time.Advance(TimeSpan.FromHours(1));
+        syncs.Fail(plugin);
+        await syncs.SyncAsync(plugin.Kind, plugin.RepositoryId, null, RepositorySyncTrigger.Requested, CancellationToken.None);
+
+        (await NextInAsync()).Should().BeLessThanOrEqualTo(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
     public async Task Every_kind_is_synced_and_a_disabled_repository_is_not()
     {
         var index = await AddIndexAsync("acme");
@@ -263,7 +291,11 @@ public sealed class CatalogueStepTests
 
     private static RepositorySyncTarget Target(IndexConfig index) => new(RepositorySyncKind.Index, index.Id);
 
-    private async Task<string?> RunAsync(CancellationToken stop = default)
+    private async Task<string?> RunAsync(CancellationToken stop = default) => (await RunStepAsync(stop)).Detail;
+
+    private async Task<TimeSpan?> NextInAsync() => (await RunStepAsync()).NextIn;
+
+    private async Task<StepOutcome.Done> RunStepAsync(CancellationToken stop = default)
     {
         await using var db = NewDb();
         var clock = Substitute.For<ISystemClock>();
@@ -278,7 +310,7 @@ public sealed class CatalogueStepTests
             db, indexes, new ManagedIndexRows(db, indexes, materialization, clock), systemUser, syncs, memory, time,
             NullLogger<CatalogueStep>.Instance);
 
-        return (await step.RunAsync(stop)).Should().BeOfType<StepOutcome.Done>().Which.Detail;
+        return (await step.RunAsync(stop)).Should().BeOfType<StepOutcome.Done>().Subject;
     }
 
     private ReeveDbContext NewDb() =>
@@ -324,6 +356,8 @@ public sealed class CatalogueStepTests
     {
         private readonly List<RepositorySyncTarget> calls = [];
         private readonly Dictionary<RepositorySyncTarget, Func<Task<RepositorySyncResult>>> answers = [];
+
+        public Task StartDueAsync() => Task.CompletedTask;
 
         public IReadOnlyList<RepositorySyncTarget> Take()
         {

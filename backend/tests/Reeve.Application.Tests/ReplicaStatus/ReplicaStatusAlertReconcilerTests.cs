@@ -24,6 +24,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
     private readonly Dictionary<Guid, string> names = new() { [Matter] = "Matter", [Esphome] = "ESPHome" };
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
     private readonly ReplicaStatusAlertReconciler reconciler;
+    private bool alertsLoaded = true;
 
     public ReplicaStatusAlertReconcilerTests()
     {
@@ -32,7 +33,8 @@ public sealed class ReplicaStatusAlertReconcilerTests
         instanceNames.ResolveAsync(default!, default).ReturnsForAnyArgs(call =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(call.Arg<IReadOnlyCollection<Guid>>()
                 .Where(names.ContainsKey).ToDictionary(id => id, id => names[id])));
-        reconciler = new ReplicaStatusAlertReconciler(reports, instanceNames, alerts, alerts, poolFacts,
+        reconciler = new ReplicaStatusAlertReconciler(reports, instanceNames, alerts,
+            new ComputedConfigView<OpenAlertState>(() => alertsLoaded ? AlertStates.Open(alerts.ListOpen()) : null), poolFacts,
             clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
     }
 
@@ -47,6 +49,18 @@ public sealed class ReplicaStatusAlertReconcilerTests
             ManagedConfigurationErrors: configurationKnown ? configuration ?? [] : null,
             ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null,
             PoolClientFaults: clientFaultsKnown ? clientFaults ?? [] : null);
+
+    [Fact]
+    public async Task A_pass_over_open_alerts_that_are_not_loaded_is_skipped()
+    {
+        alertsLoaded = false;
+        reports.Set(Report(Own, configuration: [Refused("egress", "bad")]));
+
+        var result = await Pass();
+
+        result.Skipped.Should().BeTrue();
+        ConfigurationAlert("egress", Own).Should().BeNull();
+    }
 
     private static FaultedPluginStatus Fault(Guid id, string message = "boom") => new(id, "matter", message);
 
@@ -1040,7 +1054,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
         alerts.OpenCount("plugin.pool_degraded").Should().Be(0);
     }
 
-    private sealed class FakeAlertStore : IAlertRegistry, IOpenAlertReader
+    private sealed class FakeAlertStore : IAlertRegistry
     {
         private readonly Dictionary<string, AlertRecord> rows = new(StringComparer.Ordinal);
         public DateTimeOffset Now { get; set; } = T0;
@@ -1081,9 +1095,8 @@ public sealed class ReplicaStatusAlertReconcilerTests
             return Task.FromResult(true);
         }
 
-        public Task<IReadOnlyList<OpenAlertRef>> ListOpenAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<OpenAlertRef>>(rows.Values.Where(r => r.State == AlertState.Open && kinds.Contains(r.Kind))
-                .Select(r => new OpenAlertRef(r.Fingerprint, r.Kind, r.Parameters, r.Payload.MetadataJson)).ToList());
+        public IEnumerable<OpenAlertRef> ListOpen() => rows.Values.Where(r => r.State == AlertState.Open)
+            .Select(r => new OpenAlertRef(r.Fingerprint, r.Kind, r.Parameters, r.Payload.MetadataJson)).ToList();
 
         public Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> SnoozeAsync(string fingerprint, TimeSpan duration, Guid? userId, string? note, DateTimeOffset now, CancellationToken cancellationToken = default) => throw new NotSupportedException();

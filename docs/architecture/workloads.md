@@ -445,7 +445,9 @@ that answer.
 - The server's own work is not peer silence. A sink call still running after three liveness windows (270 s
   at the default heartbeat) is stalled: the session closes with the cause `DispatchStalled`.
 
-The adapter outage singleton runs the session-outage pass every 30 s on one replica of the home. It marks a session
+The adapter outage singleton runs the session-outage pass every 30 s on one replica of the home. It takes the enabled
+instances and their workload rows from [the state in memory](cluster.md#configuration-writes) and reads the tables again
+only before it writes. It marks a session
 plugin's devices offline once the session has been absent for 90 s, and it lifts the marks when the session is back
 by the time they are written. A reading that is not known or fails starts the count again.
 
@@ -745,9 +747,9 @@ the settings have never been saved. From the first save onward the settings page
 the stored rows when it starts and every 60 seconds, and is the only writer of a declared part. The panel refuses to
 edit one. Every replica serves the rows, so no replica serves a declaration that another one does not.
 
-For each declared part the writer takes the lock of the panel's writes, reads the rows with their secrets decrypted and
-compares them with the declaration, whose file and reference secrets are resolved first. Equal means nothing is
-written. Otherwise it asks the judge beside the other feature's stored part, in the same transaction:
+A declared part that equals the settings in memory opens no transaction. For any other, the writer takes the lock of the
+panel's writes, reads the rows with their secrets decrypted and compares them with the declaration, whose file and
+reference secrets are resolved first. Equal means nothing is written. Otherwise it asks the judge beside the other feature's stored part, in the same transaction:
 
 - An allowed declaration is written like a panel save, and consent is enforced afterwards.
 - A refused declaration, an invalid one, or one with a secret that does not resolve leaves the rows as they are and

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts;
@@ -84,6 +85,32 @@ public sealed class MissingReferenceAlertsTests
         alert.Kind.Should().Be("automation.references_missing");
         alert.ParametersJson.Should().Contain(automation.Id.ToString("D"));
         alert.Message.Should().Contain("'Doorbell'");
+    }
+
+    [Fact]
+    public async Task A_failed_alert_write_leaves_the_others_written_and_fails_the_pass()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        foreach (var name in new[] { "Evening", "Morning" })
+        {
+            var scene = new Scene(Guid.NewGuid(), name, null, null, null, true, userId, Now);
+            scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), scene.Id, Guid.NewGuid(), "light.isOn", """{"kind":0,"boolValue":true}""", Now));
+            db.Scenes.Add(scene);
+        }
+
+        await db.SaveChangesAsync();
+        var registry = Substitute.For<IAlertRegistry>();
+        registry.RaiseAsync(default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("down"));
+        var services = new ServiceCollection().AddSingleton(db).BuildServiceProvider();
+        var sut = new MissingReferenceAlerts(db, db.WorkflowStore(), registry,
+            new EfOpenAlertReader(services.GetRequiredService<IServiceScopeFactory>()), new TestClock(Now), NullLogger<MissingReferenceAlerts>.Instance);
+
+        var pass = () => sut.ReconcileAsync(CancellationToken.None);
+
+        (await pass.Should().ThrowAsync<AggregateException>()).Which.InnerExceptions.Should().HaveCount(2);
+        await registry.ReceivedWithAnyArgs(2).RaiseAsync(default!, default, default);
     }
 
     [Fact]

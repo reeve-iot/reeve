@@ -57,6 +57,17 @@ new FakeDeviceView());
     }
 
     [Fact]
+    public async Task A_source_the_host_takes_offline_forces_one_reread()
+    {
+        var (device, source) = await TrackCachedAsync();
+
+        _db.Entry(source).Property(item => item.OfflineByHost).CurrentValue = true;
+        await SaveAsync();
+
+        await AssertRereadOnceAsync(device.Id);
+    }
+
+    [Fact]
     public async Task A_freshness_override_forces_one_reread()
     {
         var (device, _) = await TrackCachedAsync();

@@ -169,6 +169,9 @@ internal sealed class ManagedHarness : IDisposable
     public Reeve.Application.Plugins.ITrustedKeysSource TrustedKeys =>
         Provider!.GetRequiredService<Reeve.Application.Plugins.ITrustedKeysSource>();
 
+    public Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs RepositorySyncs { get; } =
+        NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>();
+
     public void BootIndexes()
     {
         Configuration["Managed:Directory"] = directory;
@@ -178,6 +181,7 @@ internal sealed class ManagedHarness : IDisposable
             services.AddSingleton<Reeve.Infrastructure.Observability.KnownSecretRegistry>();
             services.AddSingleton<Reeve.Application.Abstractions.IKnownSecretRegistry>(
                 sp => sp.GetRequiredService<Reeve.Infrastructure.Observability.KnownSecretRegistry>());
+            services.AddSingleton(RepositorySyncs);
             services.AddSingleton<IConfigView<IndexesConfig>>(new EmptyConfigView<IndexesConfig>());
             services.AddFeatureConfig(
                 FeatureKeys.Indexes, Configuration, Reeve.Infrastructure.Repositories.ManagedIndexes.CreateBinding(Configuration));

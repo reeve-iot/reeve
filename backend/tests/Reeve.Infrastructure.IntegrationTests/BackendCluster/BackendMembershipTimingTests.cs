@@ -15,6 +15,8 @@ public sealed class BackendMembershipTimingTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan RejoinLimit = TimeSpan.FromSeconds(60);
 
+    private static readonly TimeSpan LongerThanAnEviction = (SiloHeartbeatWatch.SilentRounds + 1) * SiloHeartbeatWatch.Period + TimeSpan.FromSeconds(10);
+
     private static readonly SiloSetup Production = new() { GrainAssemblies = BackendSilo.GrainAssemblies, ProductionMembership = true };
 
     [Fact]
@@ -46,7 +48,7 @@ public sealed class BackendMembershipTimingTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task A_membership_table_that_cannot_be_written_for_a_while_costs_no_silo_its_membership()
+    public async Task A_membership_table_that_can_be_read_but_not_written_for_a_while_costs_no_silo_its_membership()
     {
         await using var cluster = await BackendTestCluster.StartAsync(2, Production);
         var before = await ActiveRowsAsync(cluster);
@@ -55,11 +57,11 @@ public sealed class BackendMembershipTimingTests(ITestOutputHelper output)
 
         await using (var transaction = await connection.BeginTransactionAsync())
         {
-            await using var hold = new NpgsqlCommand("LOCK TABLE orleansmembershiptable IN ACCESS EXCLUSIVE MODE", connection, transaction);
+            await using var hold = new NpgsqlCommand("LOCK TABLE orleansmembershiptable IN SHARE MODE", connection, transaction);
             await hold.ExecuteNonQueryAsync();
             await Spin.UntilAsync(
-                async () => await NewestAliveAgeAsync(connection, transaction) > TimeSpan.FromSeconds(50),
-                TimeSpan.FromMinutes(2),
+                async () => await NewestAliveAgeAsync(connection, transaction) > LongerThanAnEviction,
+                2 * LongerThanAnEviction,
                 "the alive times did not grow old behind the lock");
             await transaction.CommitAsync();
         }

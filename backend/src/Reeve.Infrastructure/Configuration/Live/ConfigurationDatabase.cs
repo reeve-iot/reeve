@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Configuration.Live;
@@ -38,22 +39,37 @@ public sealed class ConfigurationRead(NpgsqlConnection connection, IServiceProvi
     private NpgsqlTransaction? snapshot;
     private ReeveDbContext? db;
     private WorkflowDbContext? workflows;
+    private AsyncServiceScope? workloadsScope;
+    private WorkloadsDbContext? workloads;
 
     public NpgsqlConnection Connection => connection;
+
+    public TimeProvider Time => services.GetRequiredService<TimeProvider>();
 
     public ReeveDbContext Db => db ??= InSnapshot(new ReeveDbContext(OnConnection<ReeveDbContext>()));
 
     public WorkflowDbContext Workflows => workflows ??= InSnapshot(new WorkflowDbContext(OnConnection<WorkflowDbContext>()));
 
+    public WorkloadsDbContext Workloads => workloads ??= InSnapshot(ScopedWorkloads());
+
     public async ValueTask DisposeAsync()
     {
-        foreach (var opened in new IAsyncDisposable?[] { workflows, db, snapshot })
+        foreach (var opened in new IAsyncDisposable?[] { workloadsScope, workflows, db, snapshot })
         {
             if (opened is not null)
             {
                 await opened.DisposeAsync().ConfigureAwait(false);
             }
         }
+    }
+
+    private WorkloadsDbContext ScopedWorkloads()
+    {
+        var scope = services.CreateAsyncScope();
+        workloadsScope = scope;
+        var context = scope.ServiceProvider.GetRequiredService<WorkloadsDbContext>();
+        context.Database.SetDbConnection(connection);
+        return context;
     }
 
     private DbContextOptions<TContext> OnConnection<TContext>() where TContext : DbContext =>

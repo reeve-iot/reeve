@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Infrastructure.Workloads.Managed;
+using Reeve.Tests.Shared;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -68,6 +69,28 @@ public sealed class DeclaredWorkloadSettingsWriterTests
 
     private static WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig> FeatureConfig(HostSettingsHarness harness, bool managed) =>
         new(FeatureKeys.WorkloadOrchestrator, harness.Settings, managed, WorkloadSettingsFeatureConfig<WorkloadOrchestratorConfig>.Orchestrator);
+
+    [Fact]
+    public async Task A_declaration_with_a_gateway_url_that_memory_already_holds_sends_nothing_to_the_database()
+    {
+        var name = $"declared_idle_{Guid.NewGuid():N}";
+        var declaration = Declaration([.. ManualOnly, ("Managed:WorkloadOrchestrator:Provider", "manual")]);
+        await using var seed = await TestDbContextFactory.CreateAsync(name);
+        await Harness(seed, Both).DeclaredWriter(declaration).ApplyAsync(CancellationToken.None);
+        (await PendingAsync(seed)).Should().BeEmpty();
+        var commands = new CommandCounter();
+        await using var db = TestDbContextFactory.Create(name, ensureFresh: false, interceptors: [commands]);
+        var harness = Harness(db, Both);
+        await harness.Settings.ReloadAsync(CancellationToken.None);
+        var writer = harness.DeclaredWriter(
+            declaration, harness.Settings, new FakeConfigView<OpenAlertState>(AlertStates.Open([])));
+        var loaded = commands.Total;
+
+        await writer.ApplyAsync(CancellationToken.None);
+
+        harness.Settings.Current.Gateway.ManualExternalGatewayUrl.Should().Be("wss://reeve.example.test");
+        commands.Total.Should().Be(loaded);
+    }
 
     [Fact]
     public async Task A_declaration_appears_in_the_ordinary_rows_with_its_secrets_encrypted_and_every_replica_serves_it()

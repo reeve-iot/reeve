@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Operations;
@@ -7,6 +9,8 @@ namespace Reeve.Infrastructure.Plugins.Operations;
 internal sealed partial class PluginUpkeepSignatures(
     IServiceScopeFactory scopes,
     ITrustedKeysSource source,
+    IFeatureConfig<TrustedKeysConfig> feature,
+    IConfigView<UpkeepState> upkeep,
     ITrustedKeysRevalidationLedger ledger,
     TimeProvider time,
     ILogger<PluginUpkeepSignatures> logger)
@@ -15,13 +19,29 @@ internal sealed partial class PluginUpkeepSignatures(
 
     private (string Keys, DateTimeOffset RetryAt)? incomplete;
 
+    private string? held;
+
+    public void Forget() => held = null;
+
     public async Task CheckAsync(CancellationToken cancellationToken)
     {
-        var trusted = await source.ReadAsync(cancellationToken).ConfigureAwait(false);
-        var keys = ManagedTrustedKeys.Digest(trusted);
-        if ((incomplete is { } last && last.Keys == keys && time.GetUtcNow() < last.RetryAt)
-            || await ledger.HoldsAsync(trusted, cancellationToken).ConfigureAwait(false))
+        var trusted = feature.IsManaged
+            ? await source.ReadAsync(cancellationToken).ConfigureAwait(false)
+            : upkeep.TryGet()?.TrustedKeys;
+        if (trusted is null)
         {
+            return;
+        }
+
+        var keys = ManagedTrustedKeys.Digest(trusted);
+        if (keys == held || (incomplete is { } last && last.Keys == keys && time.GetUtcNow() < last.RetryAt))
+        {
+            return;
+        }
+
+        if (await ledger.HoldsAsync(trusted, cancellationToken).ConfigureAwait(false))
+        {
+            held = keys;
             return;
         }
 
@@ -38,6 +58,7 @@ internal sealed partial class PluginUpkeepSignatures(
 
         incomplete = null;
         await ledger.RecordAsync(trusted, cancellationToken).ConfigureAwait(false);
+        held = keys;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The trusted signing keys changed: the installed plugins were checked again and the signature verdict of {Changed} changed.")]

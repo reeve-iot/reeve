@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Infrastructure.Devices.Reconciling;
 using NSubstitute;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
@@ -104,6 +105,26 @@ public sealed class RemovedDeviceAutomationsTests
         second.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_replica_that_has_not_loaded_the_removal_yet_names_the_device()
+    {
+        var seeded = await SeedAsync();
+
+        await StopAsync(DevicesBefore());
+
+        (await StoredAsync(seeded.Running)).DisabledDetail.Should().Be("Device 'Hall lamp' was removed.");
+    }
+
+    [Fact]
+    public async Task A_replica_that_started_after_the_removal_names_the_device_by_its_id()
+    {
+        var seeded = await SeedAsync();
+
+        await StopAsync(DeviceState.Load([]));
+
+        (await StoredAsync(seeded.Running)).DisabledDetail.Should().Be($"Device {_removedDevice:D} was removed.");
+    }
+
     private async Task<Seeded> SeedAsync()
     {
         await using var db = await TestDbContextFactory.CreateAsync(_database);
@@ -136,11 +157,15 @@ public sealed class RemovedDeviceAutomationsTests
         return automation;
     }
 
-    private async Task<IReadOnlyList<DisabledAutomation>> StopAsync()
+    private DeviceState DevicesBefore() => DeviceState.Load([new DeviceRow(_removedDevice, "Hall lamp", "Light", null, [])]);
+
+    private Task<IReadOnlyList<DisabledAutomation>> StopAsync() => StopAsync(DeviceState.Load([], DevicesBefore()));
+
+    private async Task<IReadOnlyList<DisabledAutomation>> StopAsync(DeviceState devices)
     {
         await using var db = TestDbContextFactory.Create(_database, ensureFresh: false);
-        var sut = new RemovedDeviceAutomations(db, db.WorkflowStore(), Substitute.For<IDeviceModelAlerts>(), new TestClock(Now));
-        return await sut.StopAsync(new Dictionary<Guid, string> { [_removedDevice] = "Hall lamp" }, CancellationToken.None);
+        var sut = new RemovedDeviceAutomations(db, db.WorkflowStore(), Substitute.For<IDeviceModelAlerts>(), new FakeConfigView<DeviceState>(devices), new TestClock(Now));
+        return await sut.StopAsync(CancellationToken.None);
     }
 
     private async Task<Automation> StoredAsync(Guid automationId)

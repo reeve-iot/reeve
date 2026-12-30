@@ -100,7 +100,7 @@ internal sealed partial class BackendSilo : IAsyncDisposable
             options.GatewayPort = 0;
             options.SiloListeningEndpoint = new IPEndPoint(listenOn, plan.SiloPort);
         });
-        silo.Configure<ClusterMembershipOptions>(SiloMembership.Apply);
+        silo.Configure<ClusterMembershipOptions>(options => SiloMembership.Apply(options, SiloMembershipTimings.TablePeriod));
         silo.Configure<ExceptionSerializationOptions>(options => options.SupportedNamespacePrefixes.Add(nameof(Npgsql)));
         silo.UseAdoNetClustering(options =>
         {

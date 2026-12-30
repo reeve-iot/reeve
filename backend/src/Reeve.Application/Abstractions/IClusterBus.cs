@@ -20,6 +20,8 @@ public static class ClusterChannels
 
     public const string DeviceIngestViewChanged = "device_ingest_view_changed";
 
+    public const string PoolMembershipChanged = "pool_membership_changed";
+
     public const string MatterBridgeButtonPress = "matter_bridge_button_press";
 
     public const string ConfigurationChanged = "configuration_changed";
@@ -34,6 +36,7 @@ public static class ClusterChannels
         HubCredentialRevoked,
         HubRelay,
         DeviceIngestViewChanged,
+        PoolMembershipChanged,
         MatterBridgeButtonPress,
         ConfigurationChanged,
         MessagesMissed,

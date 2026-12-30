@@ -19,6 +19,8 @@ using NSubstitute;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Infrastructure.Workloads.Managed;
 using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.EntityFrameworkCore.Persistence;
+using Reeve.Workloads.Testing;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Configuration.Live;
@@ -31,11 +33,12 @@ public sealed partial class WatchedTablesTests
     {
         var name = $"watched_tables_{Guid.NewGuid():N}";
         await using var database = await TestDbContextFactory.CreateAsync(name);
+        await using var workloads = WorkloadsTestContext.For(database);
         var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(name);
         using var statements = new DatabaseStatements(database.Database.GetDbConnection().Database);
         await using var services = Groups(connectionString);
         await using var scope = services.CreateAsyncScope();
-        DbContext[] contexts = [database, scope.ServiceProvider.GetRequiredService<WorkflowDbContext>()];
+        DbContext[] contexts = [database, workloads, scope.ServiceProvider.GetRequiredService<WorkflowDbContext>()];
         var watches = contexts.Select(context => ConfigTables.For(context.Model)).ToList();
 
         using var all = new AssertionScope();
@@ -66,6 +69,8 @@ public sealed partial class WatchedTablesTests
         services.AddSingleton(Substitute.For<IWorkloadOrchestratorSettingsRules>());
         services.AddSingleton<WorkloadSecretProtection>();
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString), optionsLifetime: ServiceLifetime.Singleton);
+        services.AddSingleton(new WorkloadsStoreOptions());
+        services.AddDbContext<WorkloadsDbContext>(options => options.UseNpgsql(connectionString));
         services.AddWorkflows(workflows => workflows.ConfigureDbContext(options => options.UseNpgsql(connectionString))).AddPostgreSqlSchema();
         return services.AddConfigurationCore().AddConfigurationGroups().BuildServiceProvider();
     }

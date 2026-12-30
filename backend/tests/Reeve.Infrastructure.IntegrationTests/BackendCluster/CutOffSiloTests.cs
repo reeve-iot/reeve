@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Orleans.Runtime;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
 
@@ -13,6 +14,10 @@ public sealed class CutOffSiloTests
     private const int Grains = 40;
 
     private const int PoolSize = 10;
+
+    private const int ProductionCommandSeconds = 30;
+
+    private static readonly TimeSpan EvictionPatience = (SiloHeartbeatWatch.SilentRounds + 2) * SiloHeartbeatWatch.Period;
 
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
 
@@ -31,7 +36,7 @@ public sealed class CutOffSiloTests
             link.Cut();
 
             await Spin.UntilAsync(
-                () => StatusOf(victim, healthy) == SiloStatus.Dead, Patience, "the silo without a database stayed in the cluster");
+                () => StatusOf(victim, healthy) == SiloStatus.Dead, EvictionPatience, "the silo without a database stayed in the cluster");
             victim.FatalError.Should().BeNull("a silo that cannot read the table does not know that it was declared dead");
 
             await cluster.AddSiloAsync();
@@ -58,7 +63,7 @@ public sealed class CutOffSiloTests
         await using var cluster = await BackendTestCluster.StartAsync(1, Production);
         var healthy = cluster.Silos[0];
         await using var link = new DatabaseLink(cluster.StoreConnectionString);
-        var store = new NpgsqlConnectionStringBuilder(link.ConnectionString) { MaxPoolSize = PoolSize }.ConnectionString;
+        var store = new NpgsqlConnectionStringBuilder(link.ConnectionString) { MaxPoolSize = PoolSize, CommandTimeout = ProductionCommandSeconds }.ConnectionString;
         var silo = await cluster.AddSiloAsync(Production with { StoreConnectionString = store });
         cluster.Leave(silo);
         try

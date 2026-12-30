@@ -762,7 +762,7 @@ the change and asks. Volume growth goes through with a note.
 
 | Condition | What happens |
 | --- | --- |
-| Not ready 10 min after the deploy started (`Workloads:Reconciler:DeployStalledAfterSeconds`) | Reported `Degraded` with the engine's reason. The Warning `workload.<id>.stuck` is raised at once |
+| Not ready 10 min after the deploy started (`Workloads:Reconciler:DeployStalledAfterSeconds`), noticed by the next full pass, up to 5 min later | Reported `Degraded` with the engine's reason. The Warning `workload.<id>.stuck` is raised at once |
 | `Degraded` or `Unknown` for 15 min (`Workloads:Repairs:StuckWarningAfterSeconds`) | `workload.<id>.stuck` as a Warning, as an Error while `Failed` |
 | `Failed` for 30 s (object deleted, crash loop, image cannot be pulled) | Error `workload.<id>.unavailable` within a minute, pointing at Redeploy |
 
@@ -1396,7 +1396,7 @@ When a device's capabilities change, the scenes, automations, workflows, baby-mo
 | Alert | Raised when | Cleared |
 |---|---|---|
 | `device.dependencies_broken` | a device has open Error findings (one per device) | the findings clear or the device is removed |
-| `automation.disabled` | model findings or a workflow input change disabled an automation | the automation is enabled by any path, within the one-minute maintenance pass |
+| `automation.disabled` | model findings or a workflow input change disabled an automation | the automation is enabled by any path |
 | `device.rehomed` (Warning) | a device-type change moved a source | one acknowledgement |
 | `device.exposure_changed` (Warning) | a Matter endpoint of an exposed device was removed, re-identified or made read-only | one acknowledgement |
 

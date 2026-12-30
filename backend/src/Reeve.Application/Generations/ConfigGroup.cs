@@ -17,4 +17,9 @@ public enum ConfigGroup
     MediaPlane,
     Workloads,
     Workflows,
+    Alerts,
+    Deployments,
+    Deliveries,
+    Upkeep,
+    References,
 }

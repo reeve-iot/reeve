@@ -25,7 +25,6 @@ public sealed class SessionOutageRegistrationTests
         provider.GetRequiredService<ISessionOutagePass>().Should().BeOfType<SessionOutagePass>();
         await using var scope = provider.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IAdapterSessionPresence>().Should().BeOfType<AdapterSessionPresence>();
-        scope.ServiceProvider.GetRequiredService<IPluginInstanceRoster>().Should().BeOfType<EfPluginInstanceRoster>();
         scope.ServiceProvider.GetRequiredService<IPluginInstanceOutage>().Should().BeOfType<PluginInstanceOutage>();
     }
 

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Alerts;
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads.Consent;
 
@@ -8,6 +10,8 @@ namespace Reeve.Infrastructure.Plugins.Operations;
 
 internal sealed partial class PluginUpkeepConsents(
     IServiceScopeFactory scopes,
+    IConfigView<UpkeepState> upkeep,
+    IConfigView<OpenAlertState> openAlerts,
     TimeProvider time,
     ILogger<PluginUpkeepConsents> logger)
 {
@@ -15,6 +19,11 @@ internal sealed partial class PluginUpkeepConsents(
 
     public async Task RetryHeldAsync(CancellationToken cancellationToken)
     {
+        if (openAlerts.TryGet()?.Open([WorkloadConsentEnforcer.DiagnosticKind]).Any(WorkloadConsentEnforcer.IsConsentUnchecked) != true)
+        {
+            return;
+        }
+
         await using var scope = scopes.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IWorkloadConsentEnforcer>().RetryHeldAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -23,16 +32,16 @@ internal sealed partial class PluginUpkeepConsents(
     {
         var since = time.GetUtcNow() - StagedUpdateGrant.UnobservedRolloutLimit;
         enforced.RemoveWhere(update => update.EndedAtUtc <= since);
-        await using var scope = scopes.CreateAsyncScope();
-        var services = scope.ServiceProvider;
-        var fresh = (await services.GetRequiredService<IActivePluginUpdates>().EndedSinceAsync(since, cancellationToken).ConfigureAwait(false))
-            .Where(update => !enforced.Contains(update))
+        var fresh = (upkeep.TryGet()?.EndedUpdates ?? [])
+            .Where(update => update.EndedAtUtc > since && !enforced.Contains(update))
             .ToList();
         if (fresh.Count == 0)
         {
             return;
         }
 
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
         var instanceIds = fresh.Select(update => update.PluginInstanceId).Distinct().ToList();
         var typeOfInstance = await services.GetRequiredService<ReeveDbContext>().PluginInstances.AsNoTracking()
             .Where(instance => instanceIds.Contains(instance.Id))

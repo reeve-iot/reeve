@@ -5,7 +5,6 @@ using Orleans.Runtime;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.OrleansStore;
-using Reeve.PluginHost.Grains.PoolCluster;
 
 namespace Reeve.Infrastructure.Startup;
 
@@ -13,8 +12,6 @@ public sealed record LiveBackend(string ReplicaId, string Build);
 
 public sealed class LiveBackends(IOptions<OrleansDatabaseOptions> store, IConfiguration configuration)
 {
-    private static readonly TimeSpan StaleAfter = (3 * SiloMembershipTimings.TablePeriod) + TimeSpan.FromSeconds(15);
-
     private const string FreshSilos = $"""
         SELECT siloname
         FROM {SiloTable}
@@ -39,7 +36,7 @@ public sealed class LiveBackends(IOptions<OrleansDatabaseOptions> store, IConfig
                 {
                     new("cluster", BackendClusterIds.ClusterId),
                     new("dead", (int)SiloStatus.Dead),
-                    new("staleAfter", StaleAfter),
+                    new("staleAfter", SiloHeartbeatWatch.MayStillWrite),
                 },
             },
             row => BackendSiloName.Parse(row.GetString(0)) is { } name ? new LiveBackend(name.ReplicaId, name.Build) : null,

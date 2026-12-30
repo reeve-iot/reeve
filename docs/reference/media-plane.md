@@ -112,13 +112,14 @@ with its data and deploy it again.
 
 ## How the backend finds the plane
 
-Every replica runs a refresher every 10 seconds. It reads the `media-plane` application; when the application is
+A replica looks the plane up when it starts and again after a change of the deployments or of the workload settings
+([configuration writes](../architecture/cluster.md#configuration-writes)). It reads the `media-plane` application; when the application is
 enabled and its `media-plane` workload row exists and is not `Terminating`, the replica addresses the plane by the
 workload's object name, qualified as `<name>.<namespace>.svc` on Kubernetes when the provider names a namespace:
 `http://<name>:9997/` for control, `http://<name>:8889/` for signalling, `http://<name>:1984/`
 for the remux, and `rtsp://127.0.0.1:8554/` as the address the remux reads from. It takes `readTimeout` and `encoder`
 from the workload's resolved parameters. Otherwise the plane is absent and every camera keeps the transport its plugin
-gives it. A failed lookup keeps the last location and logs a warning.
+gives it. A failed lookup keeps the last location, logs a warning and is repeated with growing pauses.
 
 ## Backend settings
 

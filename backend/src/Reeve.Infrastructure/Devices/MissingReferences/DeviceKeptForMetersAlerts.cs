@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Generations;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -23,7 +24,7 @@ public interface IDeviceKeptForMetersFacts
 public sealed class DeviceKeptForMetersAlerts(
     IDeviceKeptForMetersFacts facts,
     IAlertRegistry alerts,
-    IOpenAlertReader openAlerts,
+    IConfigView<OpenAlertState> openAlerts,
     ISystemClock clock,
     ILogger<DeviceKeptForMetersAlerts> logger) : IDeviceKeptForMetersAlerts
 {
@@ -56,7 +57,7 @@ public sealed class DeviceKeptForMetersAlerts(
     public async Task<int> ReconcileAsync(CancellationToken cancellationToken)
     {
         var open = new List<Guid>();
-        foreach (var row in await openAlerts.ListOpenAsync([Code], cancellationToken).ConfigureAwait(false))
+        foreach (var row in openAlerts.TryGet()?.Open([Code]) ?? [])
             if (row.Parameters.TryGetValue("deviceId", out var value) && Guid.TryParse(value, out var deviceId))
                 open.Add(deviceId);
         if (open.Count == 0) return 0;

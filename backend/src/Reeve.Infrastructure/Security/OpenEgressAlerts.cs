@@ -40,8 +40,6 @@ public sealed class OpenEgressAlerts
         if (AlertKey.From(fingerprint.Parameters) is { } key) Mark(key);
     }
 
-    internal static long BeginRefresh() => Stopwatch.GetTimestamp();
-
     internal void Replace(IEnumerable<AlertKey> active, long readStartedAt)
     {
         var keep = active.ToHashSet();

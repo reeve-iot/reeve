@@ -105,6 +105,7 @@ public sealed class OrleansStoreInstallerTests : IAsyncLifetime
             Options.Create(new OrleansDatabaseOptions { ConnectionString = clusterConnectionString }), NullLoggerFactory.Instance);
         var scope = new PoolScope("garage");
         var table = await stores.MembershipAsync(scope);
+        await table.InitializeMembershipTableAsync(true);
         var silo = SiloAddress.New(IPAddress.Parse("10.20.30.1"), 11111, 1);
         var empty = await table.ReadAllOrEmptyAsync(CancellationToken.None);
         var entry = new MembershipEntry

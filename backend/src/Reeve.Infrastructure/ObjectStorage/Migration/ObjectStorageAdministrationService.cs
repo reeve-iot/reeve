@@ -586,7 +586,7 @@ internal sealed partial class ObjectStorageAdministrationService : IObjectStorag
     [LoggerMessage(Level = LogLevel.Information, Message = "Backend switch initiated: {Source} -> {Target}, migration {MigrationId}.")]
     private static partial void LogBackendSwitchInitiated(ILogger logger, string source, string target, Guid migrationId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The run of the object-storage switch {MigrationId} could not be asked for. The switch is saved, and the maintenance step takes it up within a minute once a replica runs it.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The run of the object-storage switch {MigrationId} could not be asked for. The switch is saved, and the maintenance step takes it up when the background work starts again; restart the replica that runs it to have that at once.")]
     private static partial void LogRunNotAsked(ILogger logger, Exception exception, Guid migrationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Purged {Count} objects from backend '{Backend}' after migration {MigrationId}.")]

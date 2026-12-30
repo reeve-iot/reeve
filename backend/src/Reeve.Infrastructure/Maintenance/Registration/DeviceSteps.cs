@@ -10,12 +10,13 @@ namespace Reeve.Infrastructure.Maintenance.Registration;
 internal static class DeviceSteps
 {
     public static IServiceCollection AddDeviceSteps(this IServiceCollection services, IConfiguration configuration) => services
-        .AddMaintenanceStep<CommandCleanUpStep>("command-clean-up", TimeSpan.FromMinutes(1))
+        .AddMaintenanceStep<CommandCleanUpStep>("command-clean-up", TimeSpan.FromHours(1))
         .AddMaintenanceStep<OnboardingSessionsStep>("onboarding-sessions", TimeSpan.FromMinutes(1))
-        .AddMaintenanceStep<DeviceModelJobsStep>(DeviceModelJobsStep.Name, TimeSpan.FromSeconds(30), Timeout.InfiniteTimeSpan)
-        .AddMaintenanceStep<DeviceRedescribeStep>(DeviceRedescribeStep.Name, TimeSpan.FromSeconds(30), Timeout.InfiniteTimeSpan)
+        .AddMaintenanceStep<OnboardingPurgeStep>("onboarding-purge", TimeSpan.FromDays(1))
+        .AddMaintenanceStepOnRequest<DeviceModelJobsStep>(DeviceModelJobsStep.Name, Timeout.InfiniteTimeSpan)
+        .AddMaintenanceStepOnRequest<DeviceRedescribeStep>(DeviceRedescribeStep.Name, Timeout.InfiniteTimeSpan)
         .AddMaintenanceStep<DeviceModelRetentionStep>("device-model-retention", TimeSpan.FromHours(1))
-        .AddMaintenanceStep<DeviceFollowUpsStep>("device-follow-ups", TimeSpan.FromMinutes(1))
+        .AddMaintenanceStepOnRequest<DeviceFollowUpsStep>(DeviceFollowUpsStep.Name)
         .AddMaintenanceStep<DeviceHistoryOrphansStep>("device-history-orphans", TimeSpan.FromMinutes(10), TimeSpan.FromHours(1))
         .AddMaintenanceStep<MediaPathsStep>("media-paths", TimeSpan.FromMinutes(5));
 }

@@ -1,10 +1,10 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Alerts;
 using Reeve.Infrastructure.Security;
+using Reeve.Tests.Shared;
 using Spin = Reeve.Infrastructure.Tests.Plugins.Spin;
 using Xunit;
 
@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.Tests.Security;
 public sealed class EgressAlertClearServiceTests
 {
     private static EgressAlertClearService Service(OpenEgressAlerts open, IAlertRegistry alerts) =>
-        new(open, alerts, new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+        new(open, alerts, new FakeConfigView<OpenAlertState>(),
             NullLogger<EgressAlertClearService>.Instance);
 
     private static async Task<bool> WaitAsync(Func<bool> condition)

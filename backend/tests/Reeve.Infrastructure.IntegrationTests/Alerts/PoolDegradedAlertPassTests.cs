@@ -1,3 +1,8 @@
+using Reeve.Workloads.Testing;
+using Reeve.Tests.Shared;
+using Reeve.Infrastructure.Workloads.Deployments;
+using Reeve.Infrastructure.Alerts.Reconciling;
+using Reeve.Application.Workloads;
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +36,8 @@ public sealed class PoolDegradedAlertPassTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 21, 9, 0, 0, TimeSpan.Zero);
 
     private readonly FakeTimeProvider time = new(T0);
+    private readonly FakeConfigView<OpenAlertState> openAlerts = new();
+    private readonly FakeConfigView<DeploymentState> deployments = new();
     private readonly IPoolMembership membership = Substitute.For<IPoolMembership>();
     private readonly PooledProxies proxies = new(
         new PluginRegistry(new Dictionary<string, IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])),
@@ -47,23 +54,23 @@ public sealed class PoolDegradedAlertPassTests
         var reconciler = Reconciler(db);
 
         Membership(active: 3);
-        await reconciler.ReconcileAsync(CancellationToken.None);
+        await ReconcileAsync(db, reconciler);
         Membership(active: 2);
-        await Pass(reconciler, TimeSpan.FromSeconds(30));
-        await Pass(reconciler, TimeSpan.FromMinutes(2));
+        await Pass(db, reconciler, TimeSpan.FromSeconds(30));
+        await Pass(db, reconciler, TimeSpan.FromMinutes(2));
         (await OpenAsync(db)).Should().BeEmpty();
 
-        await Pass(reconciler, TimeSpan.FromSeconds(30));
+        await Pass(db, reconciler, TimeSpan.FromSeconds(30));
         var raised = (await OpenAsync(db)).Should().ContainSingle().Subject;
         raised.Parameters["poolId"].Should().Be(Pool);
         (await Row(db)).Message.Should().Be("Pool 'garage' runs 2 of 3 replicas.");
 
-        await Pass(reconciler, TimeSpan.FromMinutes(5));
+        await Pass(db, reconciler, TimeSpan.FromMinutes(5));
         var row = await Row(db);
         (row.Occurrence, row.OccurrenceCount).Should().Be((1, 1));
 
         Membership(active: 3);
-        await Pass(reconciler, TimeSpan.FromSeconds(30));
+        await Pass(db, reconciler, TimeSpan.FromSeconds(30));
         (await OpenAsync(db)).Should().BeEmpty();
     }
 
@@ -80,15 +87,24 @@ public sealed class PoolDegradedAlertPassTests
         var reconciler = Reconciler(db);
 
         Membership(active: 0);
-        await reconciler.ReconcileAsync(CancellationToken.None);
-        await Pass(reconciler, TimeSpan.FromMinutes(3));
+        await ReconcileAsync(db, reconciler);
+        await Pass(db, reconciler, TimeSpan.FromMinutes(3));
 
         (await Row(db)).Message.Should().Be("Pool 'garage' runs 0 of 1 replicas. Last seen starting there: Garage door.");
     }
 
-    private async Task Pass(ReplicaStatusAlertReconciler reconciler, TimeSpan advance)
+    private async Task Pass(ReeveDbContext db, ReplicaStatusAlertReconciler reconciler, TimeSpan advance)
     {
         time.Advance(advance);
+        await ReconcileAsync(db, reconciler);
+    }
+
+    private async Task ReconcileAsync(ReeveDbContext db, ReplicaStatusAlertReconciler reconciler)
+    {
+        var workloads = WorkloadsTestContext.For(db);
+        openAlerts.Publish(AlertsConfigGroup.Build(await AlertsConfigGroup.LoadAsync(db, CancellationToken.None)));
+        var stored = await DeploymentsConfigGroup.LoadAsync(db, workloads, CancellationToken.None);
+        deployments.Publish(new DeploymentState(stored.Applications, stored.Workloads, stored.Groups, stored.RetainedVolumes, stored.Pools));
         await reconciler.ReconcileAsync(CancellationToken.None);
     }
 
@@ -110,8 +126,8 @@ public sealed class PoolDegradedAlertPassTests
         var store = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => time.GetUtcNow());
-        return new ReplicaStatusAlertReconciler(new FixedFleetReports(), Substitute.For<IPluginInstanceNames>(), store, new EfOpenAlertReader(scopes),
-            new PoolAlertFactsReader(scopes, membership, proxies, time), clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
+        return new ReplicaStatusAlertReconciler(new FixedFleetReports(), Substitute.For<IPluginInstanceNames>(), store, openAlerts,
+            new PoolAlertFactsReader(scopes, deployments, membership, proxies, time), clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
     }
 
     private static Task<IReadOnlyList<OpenAlertRef>> OpenAsync(ReeveDbContext db)

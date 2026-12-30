@@ -41,13 +41,15 @@ public sealed class PoolClusterMembershipTests : IClassFixture<PoolClusterHost>
         (await table.UpdateRow(insertedEntry, insertedEtag, inserted.Version.Next())).Should().BeTrue();
         (await table.UpdateRow(insertedEntry, insertedEtag, inserted.Version.Next())).Should().BeFalse("the etag is stale");
 
-        var alive = DateTime.UtcNow.AddMinutes(5);
-        await table.UpdateIAmAlive(new MembershipEntry { SiloAddress = silo, IAmAliveTime = alive });
+        var before = DateTime.UtcNow;
+        await table.UpdateIAmAlive(new MembershipEntry { SiloAddress = silo, IAmAliveTime = before.AddMinutes(5) });
+        var after = DateTime.UtcNow;
 
         var final = await table.ReadAll();
         var (finalEntry, _) = final.Members.Should().ContainSingle().Which;
         finalEntry.Status.Should().Be(SiloStatus.Active);
-        finalEntry.IAmAliveTime.Should().BeCloseTo(alive, TimeSpan.FromMilliseconds(5));
+        finalEntry.IAmAliveTime.Should().BeOnOrAfter(before.AddMilliseconds(-1)).And.BeOnOrBefore(
+            after.AddMilliseconds(1), "the backend notes when the sign of life arrived, whatever time the silo sends");
         var row = await table.ReadRow(silo);
         row.Members.Should().ContainSingle().Which.Item1.SiloAddress.Should().Be(silo);
     }
@@ -118,6 +120,17 @@ public sealed class PoolClusterMembershipTests : IClassFixture<PoolClusterHost>
     }
 
     [Fact]
+    public async Task The_calls_a_silo_repeats_add_no_row_for_a_cluster_that_has_none()
+    {
+        var pool = await rig.DeployAsync();
+
+        (await pool.Membership.ReadAll()).Members.Should().BeEmpty();
+        await pool.Membership.UpdateIAmAlive(new MembershipEntry { SiloAddress = NewSilo(1), IAmAliveTime = DateTime.UtcNow });
+
+        (await ClusterRowsAsync(pool.Id)).Should().Be(0, "a replica that has not heard of the deletion of a pool leaves nothing behind");
+    }
+
+    [Fact]
     public async Task A_pool_cannot_delete_its_cluster()
     {
         var pool = await rig.DeployAsync();
@@ -170,6 +183,17 @@ public sealed class PoolClusterMembershipTests : IClassFixture<PoolClusterHost>
             connection);
         command.Parameters.AddWithValue("cluster", PoolClusterIds.ClusterIdOf(poolId));
         await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<long> ClusterRowsAsync(string poolId)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(rig.ClusterStoreConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT (SELECT count(*) FROM orleansmembershiptable WHERE deploymentid = @cluster) + (SELECT count(*) FROM orleansmembershipversiontable WHERE deploymentid = @cluster)",
+            connection);
+        command.Parameters.AddWithValue("cluster", PoolClusterIds.ClusterIdOf(poolId));
+        return (long)(await command.ExecuteScalarAsync())!;
     }
 
     private static SiloAddress NewSilo(int index) => SiloAddress.New(IPAddress.Parse($"10.20.30.{index}"), 11111, index);

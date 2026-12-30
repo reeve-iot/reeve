@@ -147,6 +147,7 @@ internal sealed class ResourceIndexService(
         await db.SaveChangesAsync(cancellationToken);
 
         await materialization.PropagateIndexSettingsAsync(index, cancellationToken);
+        _ = repositorySyncs.StartDueAsync();
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.updated", ResourceIndexAuditEntity, index.Id, new { index.Name, index.Enabled, index.Priority }), cancellationToken);
 

@@ -146,7 +146,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
         repositories = new PluginRepositoryAdministration(
             db, trustedKeysSource, authorizationService, auditWriter, clock, hostPolicy, activeUpdates, indexesConfig, capabilities, signatureRevalidation, repositorySyncs, workloadInstanceRepository, logger);
         trustedKeys = new TrustedSigningKeyAdministration(
-            db, trustedKeysSource, trustedKeysConfig, authorizationService, auditWriter, clock, logger);
+            db, trustedKeysSource, trustedKeysConfig, authorizationService, auditWriter, clock);
     }
 
     internal PluginWorkloadUpdateStager WorkloadUpdates => stager;

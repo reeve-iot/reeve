@@ -4,13 +4,16 @@ using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Workloads.EntityFrameworkCore.Persistence;
+using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Configuration.Watching;
 
 public sealed class ConfigTablesTests
 {
-    private static readonly ConfigTables Tables = Load();
+    private static readonly ConfigTables[] Tables = Load();
 
     public static TheoryData<string, ConfigGroup[]> Statements => new()
     {
@@ -50,6 +53,35 @@ public sealed class ConfigTablesTests
         { "UPDATE automation.helpers SET \"Type\" = @type", [ConfigGroup.Helpers] },
         { "UPDATE automation.helpers SET \"ResultType\" = @result", [ConfigGroup.Helpers] },
         { "UPDATE automation.helpers SET \"ConfigJson\" = @config", [ConfigGroup.Helpers] },
+        { "UPDATE core.alert_delivery_outbox AS o SET state = @state WHERE o.id = @id", [ConfigGroup.Deliveries] },
+        { "DELETE FROM core.user_notifications AS u WHERE u.created_at_utc < @at", [ConfigGroup.Deliveries] },
+        { "UPDATE core.alerts SET last_seen_at_utc = @at", [] },
+        { "UPDATE integration.plugin_operations AS o SET finished_utc = @at WHERE o.id = @id", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.plugin_grants AS g SET update_restore_point_json = NULL WHERE g.\"Id\" = @id", [ConfigGroup.Upkeep] },
+        { "UPDATE workloads.workload_update_intents AS i SET completed_at_utc = @at WHERE i.id = @id", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.onboarding_sessions AS s SET \"Status\" = @status WHERE s.\"Id\" = @id", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"PublicKeyMlDsa65\" = @key", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"SignedByIdentifier\" = @signer", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"Note\" = @note", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"TrustedAtUtc\" = @at", [ConfigGroup.Upkeep] },
+        { "UPDATE integration.trusted_signing_keys SET \"RevokedAtUtc\" = @at", [ConfigGroup.Upkeep] },
+        { "UPDATE automation.workflows AS w SET current_version_id = @version WHERE w.id = @id", [ConfigGroup.Workflows, ConfigGroup.References] },
+        { "UPDATE automation.workflows SET execution_timeout_seconds = @timeout", [ConfigGroup.Workflows, ConfigGroup.References] },
+        { "UPDATE automation.workflows SET retry_policy_json = @policy", [ConfigGroup.Workflows, ConfigGroup.References] },
+        { "UPDATE automation.workflows SET name = @name, revision = revision + 1", [ConfigGroup.Workflows] },
+        { "UPDATE automation.workflows SET revision = revision + 1", [] },
+        { "UPDATE automation.scenes SET \"Name\" = @name", [ConfigGroup.Matter, ConfigGroup.References] },
+        { "UPDATE automation.scenes SET \"IsEnabled\" = @enabled", [ConfigGroup.Matter] },
+        { "UPDATE automation.scene_device_actions SET logical_device_id = @device", [ConfigGroup.References] },
+        { "DELETE FROM automation.scene_device_actions WHERE \"SceneId\" = @scene", [ConfigGroup.References] },
+        { "UPDATE dashboard.shared_dashboards SET \"DefinitionJson\" = @json, \"UpdatedAtUtc\" = @at", [ConfigGroup.References] },
+        { "UPDATE dashboard.shared_dashboards SET \"Name\" = @name", [ConfigGroup.References] },
+        { "UPDATE dashboard.shared_dashboards SET \"IsDefault\" = @default", [] },
+        { "UPDATE automation.automations SET \"DisabledReason\" = @reason", [ConfigGroup.References] },
+        { "UPDATE automation.automations SET \"Name\" = @name", [ConfigGroup.References] },
+        { "UPDATE core.device_model_findings SET cleared_at = @at", [ConfigGroup.References] },
+        { "UPDATE core.device_model_findings SET severity = @severity", [ConfigGroup.References] },
+        { "UPDATE core.device_model_findings SET message = @message", [] },
         { HelperValueWriter.WriteSql, [] },
         { HelperGrain.ClaimSql, [] },
     };
@@ -57,11 +89,15 @@ public sealed class ConfigTablesTests
     [Theory]
     [MemberData(nameof(Statements))]
     public void A_statement_belongs_to_the_groups_whose_columns_it_writes(string sql, ConfigGroup[] groups) =>
-        Tables.GroupsWrittenBy(sql).Should().BeEquivalentTo(groups);
+        Tables.SelectMany(tables => tables.GroupsWrittenBy(sql)).Distinct().Should().BeEquivalentTo(groups);
 
-    private static ConfigTables Load()
+    private static ConfigTables[] Load()
     {
         using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unused").Options);
-        return ConfigTables.For(db.Model);
+        using var workloads = new WorkloadsDbContext(
+            new DbContextOptionsBuilder<WorkloadsDbContext>().UseNpgsql("Host=unused").Options, new WorkloadsStoreOptions());
+        using var workflows = new WorkflowDbContext(
+            new DbContextOptionsBuilder<WorkflowDbContext>().UseNpgsql("Host=unused").UseWorkflowPostgreSqlSchema().Options);
+        return [ConfigTables.For(db.Model), ConfigTables.For(workloads.Model), ConfigTables.For(workflows.Model)];
     }
 }

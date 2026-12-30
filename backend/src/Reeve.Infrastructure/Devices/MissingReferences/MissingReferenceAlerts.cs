@@ -32,6 +32,7 @@ public sealed class MissingReferenceAlerts(
         var open = (await openAlerts.ListOpenAsync(Kinds, cancellationToken).ConfigureAwait(false))
             .ToDictionary(item => item.Fingerprint, StringComparer.Ordinal);
         var now = clock.UtcNow;
+        var failures = new List<Exception>();
 
         foreach (var alert in desired.Values)
         {
@@ -45,7 +46,8 @@ public sealed class MissingReferenceAlerts(
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                logger.LogWarning(exception, "The {Kind} alert {Fingerprint} was not raised; the next pass retries.", alert.Fingerprint.Kind, alert.Fingerprint.Hash);
+                logger.LogWarning(exception, "The {Kind} alert {Fingerprint} was not raised.", alert.Fingerprint.Kind, alert.Fingerprint.Hash);
+                failures.Add(exception);
             }
         }
 
@@ -54,8 +56,14 @@ public sealed class MissingReferenceAlerts(
             try { await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false); }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                logger.LogWarning(exception, "The {Kind} alert {Fingerprint} was not cleared; the next pass retries.", stale.Kind, stale.Fingerprint);
+                logger.LogWarning(exception, "The {Kind} alert {Fingerprint} was not cleared.", stale.Kind, stale.Fingerprint);
+                failures.Add(exception);
             }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException($"{failures.Count} alerts about missing references were not written.", failures);
         }
     }
 

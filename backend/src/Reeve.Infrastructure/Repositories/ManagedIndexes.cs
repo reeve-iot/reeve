@@ -6,6 +6,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Repositories.Sync;
 
 namespace Reeve.Infrastructure.Repositories;
 
@@ -67,7 +68,8 @@ public static partial class ManagedIndexes
                         secrets.Register($"managed-index:{index.Key}", index.Token!.Value);
                 };
             },
-            Bind);
+            Bind,
+            applied: services => () => _ = services.GetRequiredService<IRepositorySyncs>().StartDueAsync());
     }
 
     public static IReadOnlyList<string> Validate(ManagedIndexesOptions options, RepositoryHostPolicy hostPolicy)

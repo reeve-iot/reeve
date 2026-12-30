@@ -37,7 +37,11 @@ internal sealed partial class PoolInstanceReconciler(
     private bool Released => held.Any(entry => entry.Value.Any(instanceId =>
         PoolMoveGate.VerdictOf(entry.Key, proxies.ObservedIn(instanceId), lostPools) == MoveVerdict.Open));
 
-    public async Task PassAsync(CancellationToken cancellationToken)
+    public Task PassAsync(CancellationToken cancellationToken) => RoundAsync(applies.ApplyAsync, cancellationToken);
+
+    public Task KeepAsync(CancellationToken cancellationToken) => RoundAsync(applies.KeepAsync, cancellationToken);
+
+    private async Task RoundAsync(Func<string, CancellationToken, Task<PoolApplied>> ask, CancellationToken cancellationToken)
     {
         await round.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -47,7 +51,7 @@ internal sealed partial class PoolInstanceReconciler(
                 return;
             }
 
-            lostPools = await RecordLossesAsync(cancellationToken).ConfigureAwait(false);
+            lostPools = RecordLosses();
             var connected = roster.Connected();
             var known = roster.Known();
             var connectedIds = connected.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);
@@ -57,7 +61,7 @@ internal sealed partial class PoolInstanceReconciler(
             applier.Retain(known);
             proxies.Reach(connectedIds);
             viewers.Pass(known, connectedIds);
-            await Task.WhenAll(connected.Select(pool => ApplyAsync(pool, cancellationToken))).ConfigureAwait(false);
+            await Task.WhenAll(connected.Select(pool => ApplyAsync(pool, ask, cancellationToken))).ConfigureAwait(false);
         }
         finally
         {
@@ -90,18 +94,20 @@ internal sealed partial class PoolInstanceReconciler(
         Task? connection = null;
         Task? settle = null;
         var settling = false;
+        var periodic = false;
         try
         {
             while (true)
             {
                 connection ??= roster.NextConnectionAsync(stoppingToken);
-                await (settling ? SettleAsync(stoppingToken) : PassAsync(stoppingToken)).ConfigureAwait(false);
+                await (settling ? SettleAsync(stoppingToken) : periodic ? KeepAsync(stoppingToken) : PassAsync(stoppingToken)).ConfigureAwait(false);
                 tick ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
                 changed ??= signal.WaitAsync(stoppingToken);
                 settle ??= Settling ? Task.Delay(SettleInterval, clock, stoppingToken) : null;
                 var first = await Task.WhenAny(settle is null ? [tick, changed, connection] : [tick, changed, connection, settle]).ConfigureAwait(false);
                 await first.ConfigureAwait(false);
                 settling = first == settle;
+                periodic = first == tick && !changed.IsCompleted && !connection.IsCompleted;
                 if (settling)
                 {
                     settle = null;
@@ -125,14 +131,14 @@ internal sealed partial class PoolInstanceReconciler(
         }
     }
 
-    private async Task ApplyAsync(ConnectedPool pool, CancellationToken cancellationToken)
+    private async Task ApplyAsync(ConnectedPool pool, Func<string, CancellationToken, Task<PoolApplied>> ask, CancellationToken cancellationToken)
     {
         using var limit = new CancellationTokenSource(EnsureDeadline, clock);
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
             await registrations.WhenRegisteredAsync(pool.PoolId, bound.Token).ConfigureAwait(false);
-            if (await applies.ApplyAsync(pool.PoolId, bound.Token).ConfigureAwait(false) is PoolApplied.Observed observed)
+            if (await ask(pool.PoolId, bound.Token).ConfigureAwait(false) is PoolApplied.Observed observed)
             {
                 held[pool.PoolId] = observed.Held;
                 reported.TryRemove(pool.PoolId, out _);
@@ -164,19 +170,15 @@ internal sealed partial class PoolInstanceReconciler(
         }
     }
 
-    private async Task<IReadOnlySet<string>> RecordLossesAsync(CancellationToken cancellationToken)
+    private IReadOnlySet<string> RecordLosses()
     {
-        try
+        if (lossAlerts.Remembered() is not { } lost)
         {
-            var lost = await lossAlerts.OpenAsync(cancellationToken).ConfigureAwait(false);
-            applier.Lose(lost);
-            return lost;
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
-        {
-            LogLossesUnread(logger, exception);
             return lostPools;
         }
+
+        applier.Lose(lost);
+        return lost;
     }
 
     private static void Trim<T>(ConcurrentDictionary<string, T> memory, IReadOnlySet<string> kept)
@@ -195,9 +197,6 @@ internal sealed partial class PoolInstanceReconciler(
             log();
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The open pool alerts could not be read; the instances of an unreachable pool keep their recorded state until the next pass.")]
-    private static partial void LogLossesUnread(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The desired set of the pool {PoolId} could not be applied; the next pass tries again.")]
     private static partial void LogNotApplied(ILogger logger, Exception exception, string poolId);

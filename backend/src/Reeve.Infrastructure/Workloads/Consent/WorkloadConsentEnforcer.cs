@@ -260,9 +260,8 @@ public sealed partial class WorkloadConsentEnforcer(
 
     public async Task RetryHeldAsync(CancellationToken cancellationToken)
     {
-        var held = (await openAlerts.ListOpenAsync(["workload.diagnostic"], cancellationToken).ConfigureAwait(false))
-            .Where(alert => alert.Parameters.TryGetValue("code", out var code)
-                            && string.Equals(code, PluginIssueAlerts.WorkloadConsentUncheckedCode, StringComparison.Ordinal))
+        var held = (await openAlerts.ListOpenAsync([DiagnosticKind], cancellationToken).ConfigureAwait(false))
+            .Where(IsConsentUnchecked)
             .Select(alert => alert.Parameters.TryGetValue("pluginInstanceId", out var raw) && Guid.TryParse(raw, out var id) ? id : Guid.Empty)
             .Where(id => id != Guid.Empty)
             .Distinct()
@@ -279,6 +278,12 @@ public sealed partial class WorkloadConsentEnforcer(
             }
         }
     }
+
+    internal const string DiagnosticKind = "workload.diagnostic";
+
+    internal static bool IsConsentUnchecked(OpenAlertRef alert) =>
+        alert.Parameters.TryGetValue("code", out var code)
+        && string.Equals(code, PluginIssueAlerts.WorkloadConsentUncheckedCode, StringComparison.Ordinal);
 
     private static WorkloadDiagnostic ConsentUnchecked(string moduleId) => new()
     {

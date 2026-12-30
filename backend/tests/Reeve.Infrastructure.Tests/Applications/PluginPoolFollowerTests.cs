@@ -4,12 +4,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Configuration;
+using Reeve.Application.Workloads;
 using Reeve.Contracts.Applications;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
+using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Infrastructure.Tests.Applications;
 
@@ -23,6 +25,7 @@ public sealed class PluginPoolFollowerTests
     private readonly IPluginSystemUserResolver systemUsers = Substitute.For<IPluginSystemUserResolver>();
 
     private readonly FakeBackendReplicas replicas = new();
+    private readonly SettableConfigView<DeploymentState> deployments = new(Deployed("9.9.8", GarageId, AtticId));
 
     public PluginPoolFollowerTests()
     {
@@ -122,6 +125,60 @@ public sealed class PluginPoolFollowerTests
         outcome.Should().Be(PluginPoolFollowOutcome.Refused);
     }
 
+    [Fact]
+    public async Task Pools_judged_as_current_are_read_again_only_after_another_version_or_pool_shows_up()
+    {
+        PreviewReturns(null);
+        var follower = Follower();
+        await follower.FollowAsync(TestContext.Current.CancellationToken);
+        applications.ClearReceivedCalls();
+
+        deployments.Set(Deployed("9.9.8", GarageId, AtticId));
+        (await follower.FollowAsync(TestContext.Current.CancellationToken)).Should().Be(PluginPoolFollowOutcome.NothingToUpdate);
+        applications.ReceivedCalls().Should().BeEmpty();
+
+        deployments.Set(Deployed("9.9.7", GarageId, AtticId));
+        await follower.FollowAsync(TestContext.Current.CancellationToken);
+        deployments.Set(Deployed("9.9.7", GarageId));
+        await follower.FollowAsync(TestContext.Current.CancellationToken);
+
+        await applications.Received(2).PreviewPluginPoolsUpdateAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Pools_judged_as_current_are_judged_again_once_a_pool_has_workload_rows()
+    {
+        PreviewReturns(null);
+        var follower = Follower();
+        await follower.FollowAsync(TestContext.Current.CancellationToken);
+
+        deployments.Set(DeploymentStates.Of(
+            applications: [new DeployedApplication(GarageId, PluginPoolApplication.TypeId, true, DateTimeOffset.UnixEpoch),
+                new DeployedApplication(AtticId, PluginPoolApplication.TypeId, true, DateTimeOffset.UnixEpoch)],
+            workloads: [new DeployedWorkload(
+                Guid.NewGuid(), GarageId, PluginPoolApplication.TypeId, "host", WorkloadInstanceState.Healthy, null, null,
+                DateTimeOffset.UnixEpoch)],
+            groups: [new InstalledGroup(PluginPoolApplication.TypeId, "built-in", "9.9.8")]));
+        await follower.FollowAsync(TestContext.Current.CancellationToken);
+
+        await applications.Received(2).PreviewPluginPoolsUpdateAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Nothing_is_read_while_the_deployments_are_not_loaded()
+    {
+        deployments.Set(null);
+
+        var outcome = await Follower().FollowAsync(TestContext.Current.CancellationToken);
+
+        outcome.Should().Be(PluginPoolFollowOutcome.NotLoaded);
+        applications.ReceivedCalls().Should().BeEmpty();
+    }
+
+    private static DeploymentState Deployed(string version, params Guid[] pools) => DeploymentStates.Of(
+        applications: pools.Select(id => new DeployedApplication(id, PluginPoolApplication.TypeId, true, DateTimeOffset.UnixEpoch)),
+        groups: [new InstalledGroup(PluginPoolApplication.TypeId, "built-in", version)]);
+
     private PluginPoolFollower Follower()
     {
         var services = new ServiceCollection();
@@ -130,6 +187,7 @@ public sealed class PluginPoolFollowerTests
             replicas,
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             systemUsers,
+            deployments,
             NullLogger<PluginPoolFollower>.Instance);
     }
 

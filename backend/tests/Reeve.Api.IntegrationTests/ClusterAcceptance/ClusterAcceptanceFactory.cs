@@ -13,7 +13,7 @@ using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
-public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, IClusterTestServices
+public class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, IClusterTestServices
 {
     internal const int ReplicaCount = 4;
 

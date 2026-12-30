@@ -346,7 +346,7 @@ While `Managed:Indexes` is present:
 - Editing or disabling a widget or blueprint repository that an index owns is refused, and so is deleting a plugin, widget or blueprint repository that a declared index owns.
 - Syncing an index by hand and the repository credentials stay available.
 
-Adding, removing or changing an index in the section applies without a restart. The step syncs the declared indexes within a minute of the reload.
+Adding, removing or changing an index in the section applies without a restart. The reload starts the sync of the declared indexes.
 
 To hand the indexes back, remove the section and restart.
 

@@ -122,9 +122,10 @@ once the silo has stopped, inside the same 30 s. A call that fails or runs out o
 stop. The writers of [the device grain](#the-device-grain) and [the helper grain](#the-helper-grain) store there what is
 still left.
 
-Each silo writes its alive time every 5 s and reads the membership table every 5 s. The probes between silos keep Orleans'
-times, but two of Orleans' safeguards are off, in the backend's silos and in [those of a pool](plugins.md) alike
-(`SiloMembership`), so that a silo that falls silent, by a power loss or a cut network, is declared dead after about 10 s:
+Each silo of the backend writes its alive time every 5 s and reads the membership table every 5 s; the silos of a
+[pool](plugins.md) do so every 15 s. The probes between silos keep Orleans' times, but two of Orleans' safeguards are
+off, in the backend's silos and in [those of a pool](plugins.md) alike (`SiloMembership`), so that a silo that falls
+silent, by a power loss or a cut network, is declared dead after about 10 s:
 
 - `EnableConnectionLivenessCheck` holds back the vote against a silo from which a message arrived in the last minute.
 - `EnableIndirectProbes` asks another silo to make the last probe. The silos of a pool wait for a cancelled call to be
@@ -134,7 +135,9 @@ times, but two of Orleans' safeguards are off, in the backend's silos and in [th
 A process that ends resets its connections, so its peers notice at once. A silo joins only when every active silo of the
 table answers it. A replica that crashed and returns at a new address therefore first has to evict its old silo: it
 starts to probe it after about 15 s and declares it dead after three missed probes, so it is active after about 30 s.
-One that returns at the same address replaces its old row at once.
+One that returns at the same address replaces its old row at once. The only silo of a pool that crashed and returns at a
+new address is active after about a minute, because the row of the old one counts as alive for 45 s, three of the
+pool's periods.
 
 #### A silo cut off from the database
 
@@ -142,18 +145,23 @@ The probes between silos do not show that a silo has lost the database. Such a s
 of the grain directory, and after the next change of the membership it cannot bring that part up to date: calls to the
 grains registered there would fail on every replica until its database came back.
 
-`SiloHeartbeatWatch` therefore runs in every backend silo. Every 5 s it writes the silo's own alive time and reads the
-membership table. An active peer whose alive time stood still through six such rounds in a row, about 30 s, is declared
-dead (`IClusterMembershipService.TryKill`). Its grains start on the other replicas, and it ends its process once it reads
-the table again, which can take a minute after its database is back.
+`SiloHeartbeatWatch` therefore runs in every backend silo and reads the membership table every 30 s. An active peer whose
+alive time stood still through four such rounds in a row is declared dead (`IClusterMembershipService.TryKill`), 120 to
+150 s after it last wrote. Its grains start on the other replicas, and it ends its process once it reads the table again,
+which can take a minute after its database is back.
 
-A round that fails or takes longer than 10 s starts the count again. A silo that cannot reach the table judges nobody, so
-an outage of the database for all replicas costs no silo its membership. The watch writes the alive time itself because
-Orleans waits up to 64 s between two attempts after an outage, and a replica that recovered first would take the others
-for cut off.
+A round that fails or takes longer than 10 s starts the count again. A silo judges its peers only while its own alive
+time moves on, so an outage of the database for all replicas, or a database that takes no writes, costs no silo its
+membership. Four rounds leave room for the return from such an outage: a write that still waits on a silent connection
+ends after 32 s, with the default command timeout, and clears the pool of them, and Orleans waits up to 64 s before the
+next attempt. A `Command Timeout` above 50 s in the connection string uses that room up, and a healthy replica can then
+be declared dead after such an outage. A replica that starts counts a silo as alive for 110 s after its last sign of
+life (`SiloHeartbeatWatch.MayStillWrite`), which covers this pause after an outage of less than about 45 s. After a
+longer one the last sign of life can be older, so [an upgrade waits two minutes after an
+outage](../operations/upgrading.md#how-start-up-enforces-it).
 
-The watch opens connections of its own, outside the pool that the Orleans stores share. A pool that is exhausted, or full
-of connections that went silent, therefore does not make a healthy silo look cut off.
+The watch opens connections of its own, outside the pool that the Orleans stores share, so that an exhausted pool does not
+stop it from reading.
 
 A silo judges only peers of its own build. The silos of a plugin pool have no such watch.
 
@@ -547,7 +555,7 @@ wait that is over or for a run that has finished.
 
 An attach that fails is logged and leaves the run parked: it may miss reports and then ends at its timeout. The same
 holds, without a log entry, when the replica of the run dies between the commit of the park and the attach while the
-device grain lives on another replica. A run that ends while its own grain is not active, for example by its timeout
+device grain lives on another replica, and when the park is committed but the answer of the database is lost. A run that ends while its own grain is not active, for example by its timeout
 after the run grain was collected or by a cancel, leaves its entry in the device grain. The next report of the property
 delivers to it, and the run grain detaches it then; on a device that reports nothing the entry stays until the device
 grain ends. A detach that fails is handled the same way.
@@ -756,9 +764,9 @@ the work once and returns how it ended:
 
 | Result | Meaning | Next run |
 |---|---|---|
-| `Done(detail)` | Finished. The detail is a short text for the caller of "run now", or null | After one period |
+| `Done(detail, nextIn)` | Finished. The detail is a short text for the caller of "run now", or null. `nextIn` is set by a step that knows when it is needed again | After `nextIn`, or one period if that is shorter; without both, only when it is asked |
 | `MoreToDo` | This run did its share and there is more | After one minute, or one period if that is shorter |
-| An exception | The run failed. Its message is what a person reads | After five minutes, or one period if that is shorter |
+| An exception | The run failed. Its message is what a person reads | After five minutes, or one period if that is shorter; after one minute for a step without a period |
 
 ### Adding a step
 
@@ -766,7 +774,10 @@ the work once and returns how it ended:
    scope of the main container, so a `DbContext` is new each time.
 2. Add one line to the file of its group in `backend/src/Reeve.Infrastructure/Maintenance/Registration/`:
    `AddMaintenanceStep<MyStep>("my-step", period, timeLimit)`. The name is unique and is also the name in the alert. The
-   time limit is two minutes when none is given.
+   time limit is two minutes when none is given. A step whose work begins with a write of this backend is added with
+   `AddMaintenanceStepOnRequest<MyStep>("my-step", timeLimit)` instead. It has no period: it runs when the grain starts,
+   when that write calls `StartNowAsync` after its commit, and at the `nextIn` it returned. A request that is lost is
+   logged, and the work waits for the next request or start.
 3. Add a readable name to `frontend/src/features/system/backgroundWorkNames.ts` and a row to the operator's
    [table of steps](../operations/running-multiple-replicas.md#background-steps).
 
@@ -790,8 +801,8 @@ Rules for the class:
 - After the grain has started, the first runs of all steps are spread over one minute.
 - "Run now" is a call to `IMaintenanceGrain`. `RunNowAsync(name)` waits for the run and answers `Completed`, `Failed` with
   the error, or `UnknownStep`. `StartNowAsync(name)` does not wait. A call that comes while the step runs waits for that
-  run and then for one more, which all such calls share. The network scan, the refresh of secrets, the storage switch and
-  the two device-model steps are started this way.
+  run and then for one more, which all such calls share. The network scan, the refresh of secrets, the storage switch,
+  the catalogue and the two device-model steps are started this way.
 - A step that has failed for one hour without a success raises the alert `background.step_failing`. The next success
   clears it.
 - `GET /api/system/background-work` (`home.manage`) answers the last success, the last error, since when the step fails
@@ -845,7 +856,8 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Workload reconcile request | The leader's periodic drift pass |
 | Configuration group changed | The reload of every group on a reconcile |
 | Hub credential revoked | Periodic authoritative credential revalidation |
-| Device ingest view changed | The view's absolute time to live |
+| Device ingest view changed | Each replica drops all its views on a reconcile |
+| Pool membership changed | Each replica drops its copies on a reconcile |
 | Storage state changed | Each replica's reload on a reconcile |
 | Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
 
@@ -897,7 +909,8 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 [hint bus](#the-hint-bus) says what changed, and a replica that missed one reads every group again as soon as it learns of that ([loss and reconcile](#the-hint-bus)).
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
-Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads and workflows. Each group is
+Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, workflows, alerts,
+deployments, deliveries, upkeep and references. Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
@@ -906,7 +919,8 @@ keeps the state it has. A group loads by itself, so two groups can be a moment a
 transaction touched, waits for that at most 5 seconds and sends the names of the groups to the other replicas, which reload
 them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
 within moments. Nothing waits for them, so a client that reaches another replica right after a save can still read the
-earlier state.
+earlier state. The alerts, deployments, deliveries, upkeep and references groups are the exception: their reload and message run
+beside the writer, which waits for neither.
 
 **What follows a change.** Work that a change leads to (plugin types and instances, the Matter bridge's state,
 the recheck of open admin connections, the redaction of new secrets) runs after the reload, on every replica and outside the
@@ -924,7 +938,7 @@ again or leaves the cluster. Two changes are announced by nobody: one made direc
 loss of committed writes in a database failover. A replica reads the database's state after them with the next change of
 the group or at its restart. A replica that is cut off from the database keeps the last rights, plugins and settings it
 loaded for as long as the cut lasts. It stays in the load balancer, and its clients are judged by that state. The other
-replicas [declare it dead](#a-silo-cut-off-from-the-database) after about 30 seconds: from then on it takes no part in the
+replicas [declare it dead](#a-silo-cut-off-from-the-database) after 120 to 150 seconds: from then on it takes no part in the
 cluster, and it restarts once it reaches the database again.
 
 ### Groups with special rules
@@ -964,22 +978,46 @@ The other replicas see a change moments after the one that saved it:
 - A deleted workflow is not run: the run is refused when it is stored. This holds for the workflow that is started. A
   workflow that calls a deleted one can still be started for a moment.
 
-**Trusted signing keys.** They belong to no group. Every verification and an instance start's revoked-key rule
-read `integration.trusted_signing_keys` on every call, so a trust or revoke reaches every replica on its next read. When the deployment declares
-`Managed:TrustedKeys`, the list is answered from the validated configuration snapshot instead and writes to it are refused.
+**Trusted signing keys.** Every verification and an instance start's revoked-key rule
+read `integration.trusted_signing_keys` on every call, so a trust or revoke reaches every replica on its next read. When
+the deployment declares `Managed:TrustedKeys`, the list is answered from the validated configuration snapshot instead and
+writes to it are refused. The `Upkeep` group holds the stored list for one reader only, the check below.
 
 The [plugin upkeep](../reference/plugin-installs.md#the-plugin-upkeep) checks the installed signatures again when the hash
-of the effective lists differs from the one of its last check (runtime setting `plugins` / `trusted_keys_revalidated`). A
-changed verdict is a change of the aggregate `plugin_type`. Every replica judges an installed plugin by the recorded
-verdict.
+of the effective lists differs from the one of its last check (runtime setting `plugins` / `trusted_keys_revalidated`).
+It reads that setting only when the lists differ from the ones it last saw recorded. A changed verdict is a change of the
+aggregate `plugin_type`. Every replica judges an installed plugin by the recorded verdict.
 
 **Managed home.** When the deployment manages the home (`Managed:Home`), the record comes from the managed file on every
 replica and not from the group. A changed `TimeZoneId` reaches the next device-access check on each
 replica as soon as it reloads the file.
 
+**Alerts, deployments, deliveries and upkeep.** These groups hold what the periodic passes ask for, so that a pass over
+an idle home sends no statement for it. `Alerts` holds the open and the active alerts and the next end of a snooze.
+`Deployments` holds the deployed applications, their workload rows, the installed workload groups, the retained volumes
+that are not reattached or purged, and the plugin pools. `Deliveries` says whether a row of the [delivery
+outbox](../reference/alerts.md#outbox) is pending; it is a group of its own because it changes with every notification,
+and a claim of rows changes nothing it reads. A deleted alert, plugin instance, user notification or user reloads it
+too, because the database deletes their rows of the outbox with them. `Upkeep` says whether a plugin operation is open,
+a grant is staged or a device setup is unfinished, and holds the workload updates that ended within the last hour and
+the stored trusted keys. The work itself still reads and locks the tables. A raise that repeats an alert with the same
+content changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge reads
+`Deployments` too, and falls back to the tables for a workload row the state does not know yet. Screens and the actions
+of a person read the tables. The session-outage pass judges from the state and reads the tables once more before it
+marks a device offline.
+
+**References.** The `References` group holds what the [device
+follow-ups](../reference/automation-and-workflows.md#device-follow-ups) judge and no other group holds: the current
+version and run policy of each workflow, the names of scenes, shared dashboards and automations, the device of each
+scene action, when each shared dashboard was last changed, why an automation is disabled and the open findings of the
+device model. Every replica asks for a run of the step after it has loaded a change of this group, of the devices,
+helpers, automations or installed plugins, or of the home; the step joins the requests. The state of the devices keeps
+the last name of a device that was removed while the replica runs, so that the alert about a stopped automation can name
+it.
+
 ### Saves are announced after they commit
 
-`ReeveDbContext` and `WorkflowDbContext` share one `ConfigChangeInterceptor`. It recognises the configuration tables a
+`ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ConfigChangeInterceptor`. It recognises the configuration tables a
 save or a statement writes and publishes their groups after the commit, and also after a save that failed or was cancelled, because the database may have committed it
 ([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). A workflow write that
 joins a transaction of the primary context is announced by that transaction's commit. A write service marks nothing.
@@ -1042,7 +1080,7 @@ calls it from there ([the block](plugins.md#a-block-reaches-its-pool-from-the-re
 
 A manual redescribe is a durable job in the device-model job store. The [step](#background-work) `device-redescribe` runs
 it: it asks the plugin instance in its pool and applies the answer through the instance's event sink, which every replica
-can build. No other replica is asked. The step runs every 30 s, and a new job starts it at once. The other model jobs run
+can build. No other replica is asked. A new job starts the step at once, and a retry when it is due. The other model jobs run
 in `device-model-jobs`, so a plugin that answers slowly does not hold them up
 ([model jobs](device-model.md#model-jobs-and-retention)).
 
@@ -1132,10 +1170,12 @@ and the workloads library's chain, and reads which other backends are alive.
 A migration id starts with its timestamp, and only an applied id that sorts after the last known one counts as newer. An older
 unknown id is ignored, because a squashed chain leaves its ids in the history.
 
-`LiveBackends` reads the other backends from the membership table of the backend cluster: every row that is not dead, does not
-carry this replica's id and has a heartbeat younger than about 30 seconds on the database clock. On a database that a
-release before 1.6.0 still uses, a replica that holds a valid lease in `reeve_cluster.member` counts too. Two minutes outlive the row of a predecessor that crashed, so a restart never needs
-a hand. The host that wrote the heartbeat and the database have to agree on the time, as they do for Orleans itself.
+`LiveBackends` reads the other backends from the membership table of the backend cluster: every row that is not dead,
+does not carry this replica's id and has a heartbeat younger than 110 seconds on the database clock, which leaves a silo
+room to [write again after a short outage](#a-silo-cut-off-from-the-database). On a database that a release before 1.6.0
+still uses, a replica that holds a valid lease in `reeve_cluster.member` counts too. The two minutes of the start check
+are 10 seconds more, so they outlive the row of a predecessor that crashed, and a restart never needs a hand. The host
+that wrote the heartbeat and the database have to agree on the time, as they do for Orleans itself.
 
 The start check asks nothing when there is nothing to migrate, so a database that is up to date never keeps a replica from
 starting. It does not compare builds, because replicas of two builds over one schema may serve side by side

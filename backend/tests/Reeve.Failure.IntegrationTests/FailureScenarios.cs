@@ -13,6 +13,7 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
     private const string OneBackend = "backend";
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Outage = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan EvictedWithin = TimeSpan.FromSeconds(150);
 
     [Fact]
     public Task Crash_of_each_backend_in_turn() => RunAsync(
@@ -121,6 +122,37 @@ public sealed class FailureScenarios(FailureStack stack, ITestOutputHelper outpu
             readiness.Failures.Should().BeEmpty();
             stack.LiveInterruptions.Should().Be(interruptions);
             (await stack.Compose.StartTimesAsync()).Should().BeEquivalentTo(before, "no container restarts");
+        });
+
+    [Fact]
+    public Task DatabaseLost_by_each_backend_in_turn() => RunAsync(
+        "the other backends take over the schedules of a backend that alone lost the database, and it comes back by itself",
+        async report =>
+        {
+            foreach (var backend in ComposeStack.Backends.Keys)
+            {
+                var before = await stack.Compose.StartTimeAsync(backend);
+                var cut = DateTimeOffset.UtcNow;
+                var away = Stopwatch.StartNew();
+                await stack.Compose.CutFromDatabaseAsync(backend);
+                try
+                {
+                    await report.WaitFor($"{backend} was without the database", 2 * EvictedWithin, _ => Task.FromResult(away.Elapsed >= EvictedWithin));
+                    await stack.AutomationRunsAsync(report, $"{backend} left, the automation runs", DateTimeOffset.UtcNow, TimeSpan.FromSeconds(90));
+                }
+                finally
+                {
+                    await stack.Compose.ReconnectToDatabaseAsync(backend);
+                }
+
+                await report.WaitFor(
+                    $"{backend} reached the database again and restarted", 2 * Minute, async _ => await stack.Compose.StartTimeAsync(backend) != before);
+                await stack.BackendReadyAsync(report, backend);
+                await report.WaitFor($"{backend} is back, the switch reacts", 2 * Minute, stack.SwitchReactsAsync);
+                var pause = LongestPause([cut, .. await stack.Household.AutomationRunsAsync(cut, CancellationToken.None)]);
+                report.Report($"{backend}: longest pause of the automation: {pause.TotalMinutes:F0} min (limit 5 min)");
+                pause.Should().BeLessThanOrEqualTo(5 * Minute);
+            }
         });
 
     [Fact]

@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Devices.ModelChanges;
 
 public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintenanceStep
 {
+    public const string Name = "device-follow-ups";
+
     private static readonly (string Name, Func<IServiceProvider, CancellationToken, Task> Run)[] FollowUps =
     [
         ("device alerts", (services, stop) =>
@@ -17,11 +19,9 @@ public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintena
         ("stuck-collapse alerts", (services, stop) =>
             services.GetRequiredService<ICollapseStuckAlerts>().ReconcileAsync(stop)),
         ("automations that use removed devices", (services, stop) =>
-            services.GetRequiredService<RemovedDeviceAutomations>().StopAsync(new Dictionary<Guid, string>(), stop)),
+            services.GetRequiredService<RemovedDeviceAutomations>().StopAsync(stop)),
         ("removed-device reference alerts", (services, stop) =>
             services.GetRequiredService<MissingReferenceAlerts>().ReconcileAsync(stop)),
-        ("kept-for-meters device alerts", (services, stop) =>
-            services.GetRequiredService<IDeviceKeptForMetersAlerts>().ReconcileAsync(stop)),
         ("sun-trigger location alert", (services, stop) =>
             services.GetRequiredService<SunTriggerLocationAlert>().ReconcileAsync(stop)),
         ("C# Script plugin alert", (services, stop) =>

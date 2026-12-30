@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
+using Reeve.Application.Generations;
 using Reeve.Application.Serialization;
 using Reeve.Domain.Alerts;
 
@@ -15,7 +16,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
     IFleetReports fleetReports,
     IPluginInstanceNames instanceNames,
     IAlertRegistry alerts,
-    IOpenAlertReader openAlerts,
+    IConfigView<OpenAlertState> openAlerts,
     IPoolAlertFacts poolFacts,
     ISystemClock clock,
     ILogger<ReplicaStatusAlertReconciler> logger)
@@ -81,11 +82,14 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
     public async Task<ReplicaStatusReconcileResult> ReconcileAsync(CancellationToken cancellationToken)
     {
+        if (openAlerts.TryGet() is null)
+            return new ReplicaStatusReconcileResult(true, 0, 0);
+
         var evidence = await ReadEvidenceAsync(cancellationToken).ConfigureAwait(false);
         if (evidence is null)
             return new ReplicaStatusReconcileResult(true, 0, 0);
 
-        var open = await openAlerts.ListOpenAsync(Kinds, cancellationToken).ConfigureAwait(false);
+        var open = openAlerts.Current.Open(Kinds);
         var now = clock.UtcNow;
         var desired = await DeriveAsync(evidence, open, now, cancellationToken).ConfigureAwait(false);
         var raised = 0;
