@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Runtime;
+using Orleans.Serialization;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Workloads.Abstractions;
 using ReeveWorkflow.Core.Hosting;
@@ -16,6 +17,7 @@ internal sealed partial class WorkflowGrain(
     WorkflowRunCalls calls,
     IApplicationClock clock,
     IOptions<WorkflowGrainOptions> options,
+    Serializer<WorkflowRunGrant> grants,
     ILogger<WorkflowGrain> logger) : Grain, IWorkflowGrain, IRemindable
 {
     private const string Backstop = "backstop";
@@ -27,6 +29,9 @@ internal sealed partial class WorkflowGrain(
 
     [SingleNodeState("Lives in the workflow's one activation. It only marks the run of a debug session when it is told to run; a lost activation sends it unmarked and it runs without its debugger.")]
     private readonly ExpiringEntries<Guid, bool> debugged = new(clock.Time);
+
+    [SingleNodeState("Lives in the workflow's one activation. It only remembers the store's last answer, which the store verifies at every start; a lost activation reads it again.")]
+    private MachineWorkflowKernel? kernel;
 
     private bool armed;
 
@@ -42,15 +47,17 @@ internal sealed partial class WorkflowGrain(
         try
         {
             await ArmAsync();
-            actions = await Kernel().StartAsync(start.AdmissionTo(workflowId), CancellationToken.None);
+            actions = await Kernel.StartAsync(start.AdmissionTo(workflowId), CancellationToken.None);
         }
         catch (MachineRunStoreException fault) when (fault.Code == MachineRunStoreRules.StartUnconfirmed)
         {
+            kernel = null;
             FailPlaced(fault);
             throw;
         }
         catch (Exception fault)
         {
+            kernel = null;
             debugged.Remove(start.ExecutionId);
             LogNotStored(logger, fault, workflowId, start.ExecutionId);
             return new WorkflowStartAnswer.NotStored();
@@ -60,7 +67,10 @@ internal sealed partial class WorkflowGrain(
         return AnswerOf(start.ExecutionId, actions);
     }
 
-    public Task PlaceReleased() => ReconcileCoreAsync();
+    public Task PlaceReleased() => Reconcile();
+
+    public Task Released(Guid executionId, long releasedRevision) =>
+        CarryOutOfAsync(places => places.ReleasedAsync(executionId, releasedRevision, CancellationToken.None));
 
     public Task DebuggerAttached(Guid executionId)
     {
@@ -68,17 +78,18 @@ internal sealed partial class WorkflowGrain(
         return Task.CompletedTask;
     }
 
-    public Task Reconcile() => ReconcileCoreAsync();
+    public Task Reconcile() => CarryOutOfAsync(places => places.ReconcileAsync(CancellationToken.None));
 
     public async Task<WorkflowCancelAnswer> Cancel(Guid executionId)
     {
         MachineWorkflowCancel cancellation;
         try
         {
-            cancellation = await Kernel().CancelAsync(executionId, CancellationToken.None);
+            cancellation = await Kernel.CancelAsync(executionId, CancellationToken.None);
         }
         catch (Exception fault)
         {
+            kernel = null;
             placements.Fail(executionId, fault);
             throw;
         }
@@ -103,35 +114,31 @@ internal sealed partial class WorkflowGrain(
     public async Task ReceiveReminder(string reminderName, TickStatus status)
     {
         armed = true;
-        var actions = await ReconcileCoreAsync();
+        var actions = await CarryOutOfAsync(places => places.TickAsync(CancellationToken.None));
         if (!actions.Backstop)
         {
             await DisarmAsync();
         }
     }
 
-    private MachineWorkflowKernel Kernel() =>
-        new(this.GetPrimaryKey(), new MachineWorkflowKernelServices(store, clock.Time));
+    private MachineWorkflowKernel Kernel =>
+        kernel ??= new(this.GetPrimaryKey(), new MachineWorkflowKernelServices(store, clock.Time));
 
-    private async Task<MachineWorkflowActions> ReconcileCoreAsync()
+    private async Task<MachineWorkflowActions> CarryOutOfAsync(Func<MachineWorkflowKernel, Task<MachineWorkflowActions>> decide)
     {
         try
         {
-            return await ReconcileRunsAsync();
+            await ArmAsync();
+            var actions = await decide(Kernel);
+            await CarryOutAsync(actions);
+            return actions;
         }
         catch (Exception fault)
         {
+            kernel = null;
             FailPlaced(fault);
             throw;
         }
-    }
-
-    private async Task<MachineWorkflowActions> ReconcileRunsAsync()
-    {
-        await ArmAsync();
-        var actions = await Kernel().ReconcileAsync(CancellationToken.None);
-        await CarryOutAsync(actions);
-        return actions;
     }
 
     private async Task CarryOutAsync(MachineWorkflowActions actions)
@@ -157,7 +164,7 @@ internal sealed partial class WorkflowGrain(
 
         foreach (var row in actions.Run)
         {
-            _ = SendRunAsync(row.ExecutionId);
+            _ = SendRunAsync(row.ExecutionId, actions.Snapshots.FirstOrDefault(snapshot => snapshot.Row.ExecutionId == row.ExecutionId));
         }
     }
 
@@ -219,11 +226,12 @@ internal sealed partial class WorkflowGrain(
         };
     }
 
-    private async Task SendRunAsync(Guid executionId)
+    private async Task SendRunAsync(Guid executionId, MachineRunSnapshot? granted)
     {
         try
         {
             MarkDebugged(executionId);
+            WorkflowRunGrantMark.Set(grants, granted);
             await GrainFactory.GetGrain<IWorkflowRunGrain>(executionId).Run();
         }
         catch (Exception exception)

@@ -58,8 +58,8 @@ Changed:
   or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
   you replace stays valid there for as long.
 - **A workflow starts and runs with fewer database statements and commits.** A run that does not wait writes no
-  reminder of its own, a run is stored and given its place in one step, and the result of a block is stored together
-  with the start of the next one. With more than one replica, another one can for a moment still start a workflow that
+  reminder of its own, a run is stored and given its place in one step, a run that was just started is not read back,
+  and the result of a block is stored together with the start of the next one. With more than one replica, another one can for a moment still start a workflow that
   you just switched off, or the version before the one you just published, until it has loaded the change. A start that
   could not be stored answers 503 with `workflow_start_not_stored` and may be repeated. A run that an
   earlier release stored without deciding its place is decided when this release starts.
