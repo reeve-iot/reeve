@@ -38,13 +38,14 @@ internal sealed class GrainFunnel(GrainPoolCaller caller, Guid instanceId, long 
         JsonTypeInfo<TResponse> responseInfo,
         TimeSpan deadline,
         string owner,
+        PoolCallClass callClass,
         CancellationToken cancellationToken) =>
         caller.CallAsync(
             target,
             request,
             requestInfo,
             responseInfo,
-            new PoolCallOptions(deadline, Owner: owner, Route: new PoolRoute.Instance(instanceId, Incarnation: incarnation)),
+            new PoolCallOptions(deadline, Owner: owner, Class: callClass, Route: new PoolRoute.Instance(instanceId, Incarnation: incarnation)),
             cancellationToken);
 }
 

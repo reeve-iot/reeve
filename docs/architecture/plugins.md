@@ -868,7 +868,7 @@ after its budget. Every call into a created instance, a start, stop, dispose, re
 redescribe, notification, test notification and the health getter, starts on the thread pool and the handler awaits it
 with its own cancellation token. A handler therefore returns when its call is cancelled, whatever the plugin does: the
 plugin's task goes on and its later failure is observed, never left unobserved. A plugin that blocks a thread in a call
-holds that thread and nothing else, so it cannot take one of the 64 inbound slots for good. A `plugin.create`
+holds that thread and nothing else, so it cannot take one of the 72 inbound slots for good. A `plugin.create`
 that never returns keeps its instance id reserved, as [when a plugin crashes or
 hangs](#when-a-plugin-crashes-or-hangs) describes, and frees its inbound slot when it is cancelled. The same entry
 point is available to the endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id;
@@ -1282,18 +1282,20 @@ One menu read runs per instance at a time, and the start and every `plugin.menu`
 bound or token, so a getter that never returns is entered once and holds one pool thread until the process ends.
 `plugin.menu` answers the same menu for a running instance.
 
-A host call that waits on its lane holds one of the backend's inbound slots; a backend replica accepts 64 inbound
-calls from one pool process at a time (`MaxConcurrentInbound`) and answers the 65th of that process `busy`. Every `HostCall` names the silo that sends it (its address with the generation, `HostCall.Caller`), and the observer counts the calls in flight per name, so each silo of a pool has the 64 slots to itself and the gate of one silo never meets the calls of another. The count is a resource guard, not an authorization: the pool performs none, and the name is taken as sent. A name's entry exists only while it has a call in flight and is removed when its last call ends, so a silo that left costs nothing once its calls ended or reached their deadlines. An observer tracks at most 20 names at once (`InboundSlots.MaxCallerNames`) and answers a call under a further name `busy`, while a name it already tracks keeps its slots; the refusal says that too many pool processes are calling the replica at once and that the calls of processes that are gone must end first, and the replica logs a warning once. A call without a name, which no current pool sends, shares one count of 64. The pool counts the calls of the backend in the same way: every `PoolCall` a backend replica sends names its process (`PoolCall.Caller`, the process id of `ReplicaProcessIdentity`), so each replica has 64 slots of its own at a pool process and the bursts of two replicas never meet. A `PoolCall` without a name, from a call between two instances of the pool or from a backend that does not send one yet, shares one count of 64 with the others that have none. A call that was cancelled, or whose deadline
+A host call that waits on its lane holds one of the backend's inbound slots; a backend replica accepts 72 inbound
+calls from one pool process at a time (`MaxConcurrentInbound`) and answers the 73rd of that process `busy`. Every `HostCall` names the silo that sends it (its address with the generation, `HostCall.Caller`), and the observer counts the calls in flight per name, so each silo of a pool has the 72 slots to itself and the gate of one silo never meets the calls of another. The count is a resource guard, not an authorization: the pool performs none, and the name is taken as sent. A name's entry exists only while it has a call in flight and is removed when its last call ends, so a silo that left costs nothing once its calls ended or reached their deadlines. An observer tracks at most 20 names at once (`InboundSlots.MaxCallerNames`) and answers a call under a further name `busy`, while a name it already tracks keeps its slots; the refusal says that too many pool processes are calling the replica at once and that the calls of processes that are gone must end first, and the replica logs a warning once. A call without a name, which no current pool sends, shares one count of 72. The pool counts the calls of the backend in the same way: every `PoolCall` a backend replica sends names its process (`PoolCall.Caller`, the process id of `ReplicaProcessIdentity`), so each replica has 72 slots of its own at a pool process and the bursts of two replicas never meet. A `PoolCall` without a name, from a call between two instances of the pool or from a backend that does not send one yet, shares one count of 72 with the others that have none. A call that was cancelled, or whose deadline
 passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
 its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`). Of the 48, at most 32 are for one kind of work
 (`MaxOutstandingPerWork`). The dispatcher frees the inbound slot of a call when its handler has ended, before it writes the
 response, so a caller that sends its next request as soon as it reads a response is never refused for a slot the
-finished call still held. The sum, 56, stays below the other side's 64 slots, and the 8 that are spare are for the calls
+finished call still held. The backend keeps beside these at most 8 adapter frame calls
+outstanding (`MaxWorkloadFramesOutstanding`), which have a lane of their own. The backend's sum, 64, stays below the
+other side's 72 slots, and the 8 that are spare are for the calls
 whose slots the other side still holds when the caller has already freed its own: the caller frees the slot of a
 cancelled call or of a call whose deadline passed at once, while the other side keeps the slot until that call's handler
 has ended. When the other side holds more such calls than the spare slots cover, a call that the gate admitted can be
-answered `busy`, and an urgent call has no retry. A gate refuses a limit whose sum with the urgent
-limit would reach the other side's 64. At most 16 of the 48 are for one owner, so that an owner with many slow calls
+answered `busy`, and an urgent call has no retry. A pool process sends no adapter frame calls, so its sum is 56. A gate
+refuses a limit whose sum with the urgent and the adapter frame limits would reach the other side's 72. At most 16 of the 48 are for one owner, so that an owner with many slow calls
 cannot take every slot from the others. There is one owner per unit of plugin code, and every owner string comes from
 `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in `N` format, and
 `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is not an
@@ -1302,14 +1304,16 @@ that all code of one type shares the 16 places, apart from the calls the backend
 owner, and the two kinds of owner never collide, whatever a type id is spelled like.
 The `TypeWork` owners are `type:<id>/blocks`, which every `plugin.block.execute` carries, and `type:<id>/flow`, which
 every flow call sent through a type scope carries: the config and repair flow starts, every submit and the ended calls
-through a scope. The action-flow start and its ended call go through the instance and carry the instance's owner. The
+through a scope. A pool sends every awaited workload command (`host.workloads.send-await`) with the work
+`workload-answers` (`PoolWork.WorkloadAnswers`), under `instance:<id>/workload-answers`, so an instance's awaited
+commands hold at most 16 places of their own and take none of the 16 of its other host calls. The action-flow start and its ended call go through the instance and carry the instance's owner. The
 executions of a type's blocks and the flow calls through a scope each hold at most 16 places of their own and take none
 of the 16 of the type's other calls, so a scope open, a close and every host call of a scope are not delayed by slow
 blocks or slow flow steps.
 `PoolOwners.Metrics` (`pool:metrics`) is the one owner that is not a unit of plugin code: the pool's reports of plugin
 meters carry it, so they queue apart from every instance and every type and take places of none of theirs.
 A call carries its work in `PoolCallOptions.Work` (`PoolWork.Blocks` for block executions, `PoolWork.Flow` for flow
-calls; `PooledScope.CallAsync` takes the word and forms the owner and the work from it). The gate starts a normal call
+calls, `PoolWork.WorkloadAnswers` for awaited workload commands; `PooledScope.CallAsync` takes the word and forms the owner and the work from it). The gate starts a normal call
 with a work only while fewer than 32 calls of that work are outstanding, whichever owners they belong to, and counts by
 the work without parsing an owner string. A call held back by its work waits in its owner's queue with its deadline, and
 its owner does not hold back the owners behind it; when a call of that work ends, the owners waiting on it start in
@@ -1324,8 +1328,7 @@ can still fill the 48 together. The open and the close of a scope and the releas
 their grains and pass no gate, so a type whose own calls fill its 16 places still opens and closes its scopes. The owner of an instance is
 `PoolOwners.Instance`: every host service call of an instance, and the backend's command, resync, redescribe,
 notification and peer calls to it, carry it as owner, as do the camera calls (media origin,
-plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`,
-`plugin.adapter.state` and `plugin.adapter.data-frame`), the drain calls
+plane ingest, WebRTC open, send, can-negotiate and close), the drain calls
 (`plugin.drain.capture` and `plugin.drain.restore`), the menu read (`plugin.menu`), the view build, the diagnostics
 collection and view, the source removal calls (`plugin.source.describe-removal` and `plugin.source.removed`), the
 discovery scan, the onboarding context and commission, the HTTP endpoint request (`plugin.http.handle`) and the start
@@ -1337,7 +1340,11 @@ costs neither unbounded memory nor the calls of other owners. A freed slot goes 
 and room to run in turn, one call each, the owner after the one served last first, so one owner's calls start in the
 order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips its
 owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in one
-queue in arrival order that is served before any other. On the backend's side the
+queue in arrival order that is served before any other. The adapter frame calls (`plugin.adapter.discovered`,
+`plugin.adapter.state` and `plugin.adapter.data-frame`) are of the class `PoolCallClass.WorkloadFrame`: they count
+neither toward the 48 nor toward the 16 of an owner, and at most 8 are outstanding, further ones waiting in one queue in
+arrival order. A workload session delivers one frame at a time, so it has at most one of these calls waiting or
+outstanding, and its frames keep their order. A native plugin cannot choose this class. On the backend's side the
 urgent lane holds the health reads; nothing else the backend sends is urgent. The 2 s of a health read start when it is
 sent (`PoolCallOptions.DeadlineFromSend`), so health getters that hang delay the reads behind them and never make a
 healthy instance look as if it had not answered. On the pool's side the host calls a plugin blocks a thread on are urgent.
@@ -2638,7 +2645,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | A scope grain answers open for its binding only while it holds it, an empty activation answers not open, a pool that cannot be asked is not open, and a scope whose home refused its binding is closed by its grain | `GrainTypeScopesTests` (the grain half: a refused binding closes its scope and later probes answer not held), `ObserverHostCallerTests` (the marking half: only an `instance_unknown` answer of the home marks the binding) |
 | A home that registers again under the same replica id with another incarnation is lost at once, and a binding that was refused by its home or forgotten leaves no state | `HomeLossTests`, `GrainTypeScopesTests`, `ObserverHostCallerTests` |
 | An instance that starts on another silo gets the answers of a backend that is connected to a silo which knew its former place | `HostCallAnswersAfterAMoveTests` |
-| Every pool process has its own 64 inbound host calls on an observer, and a process leaves no entry once its calls ended | `InboundSlotsTests`, `EnvelopeDispatcherTests`, `PoolHostObserverTests` |
+| Every pool process has its own 72 inbound host calls on an observer, and a process leaves no entry once its calls ended | `InboundSlotsTests`, `EnvelopeDispatcherTests`, `PoolHostObserverTests` |
 | A type is released through the cluster in every connected pool when it is uninstalled and in the pools it left when it moved | `PoolTypeReleasesTests` |
 | An alert raised while the silo is away is delivered after the pool connects again | `PoolHostAlertsAcrossReplicasTests` |
 | An alert raised at either replica reaches the pooled subscriber of the type, and the subscriber is activated again after its silo was lost | `PoolHostAlertsAcrossReplicasTests` (a real silo, two backend replicas and PostgreSQL) |
@@ -2823,11 +2830,12 @@ An owner, an instance or the code of one plugin type, has at most 16 outstanding
 from it, inside the 48 each direction allows, so one owner with slow calls cannot take every place. The calls of the
 backend that count toward the 16 of an instance are its commands, typed commands, resync, redescribe, notifications,
 peer calls to the plugin, the camera calls (media origin, plane ingest, WebRTC open, send,
-can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`, `plugin.adapter.state` and
-`plugin.adapter.data-frame`), the drain calls (`plugin.drain.capture` and
+can-negotiate and close), the drain calls (`plugin.drain.capture` and
 `plugin.drain.restore`), the menu read (`plugin.menu`), the view build, the diagnostics collection and view, the source
 removal calls, the discovery scan, the onboarding context and commission, the HTTP endpoint request and the start and
-ended calls of an action flow; its health read is urgent and counts toward neither limit. From the pool, an instance is one owner with 16 places: its host service calls, the
+ended calls of an action flow; its health read is urgent and counts toward neither limit, and its adapter frame calls
+have the lane of their own. From the pool, an instance is one owner with 16 places, and its awaited workload commands
+have 16 further ones, of at most 32 for all instances of the pool process: its host service calls, the
 baseline calls, every facade call and the chunk calls of the object storage all carry the instance as owner. Slow
 calls of an instance queue only its own calls, so 16 long calls of any kind never take a place from another instance.
 The calls a plugin blocks a thread on (the data protector, `GetPeers()`, `Limits` of the object
@@ -3597,7 +3605,7 @@ a deadline that is not positive, a handler fault, any other exception (answered 
 and an answer over `PoolPayloadLimits.MaxEnvelopeBytes` (1 MiB) each have their own code, and a handler still running at
 its deadline is cancelled and answers `deadline_exceeded`, also when it finishes just after. A caller that cancels gets a
 cancellation and no result. A request over 1 MiB is refused as `request_too_large` before it is read, and a dispatcher
-built with a limit (the backend's observer and both dispatchers of a pool process use `PoolCallLimits.MaxConcurrentInbound`, 64, for each calling process) answers `busy` to a call beyond it.
+built with a limit (the backend's observer and both dispatchers of a pool process use `PoolCallLimits.MaxConcurrentInbound`, 72, for each calling process) answers `busy` to a call beyond it.
 
 **Backend to pool.** `GrainPoolCaller` is an `IPoolCaller` for one pool. It sends its calls through a `GatedPoolCaller`
 of its own, one for the whole pool however many processes the pool has, so a burst waits in the backend and is not
@@ -3616,7 +3624,7 @@ subscribers). The lifecycle targets (`plugin.describe`, `plugin.create`, `plugin
 `plugin.dispose`, `plugin.drain.capture`, `plugin.drain.restore`) and the scope-management targets (`plugin.scope.open`,
 `plugin.scope.close`, `plugin.type.release`) are registered in a third registry that no `Call` reaches; it is reserved
 for the grains' lifecycle methods (the release is `IPoolSupervisorGrain.ReleaseType`). A target of the other kind, or a
-lifecycle target, answers `target_unknown`. Each grain kind answers `busy` to a calling process beyond that process's 64 slots. The
+lifecycle target, answers `target_unknown`. Each grain kind answers `busy` to a calling process beyond that process's 72 slots. The
 instance grain rewrites the request before the handler runs: a request that names another `instanceId` than the grain's
 key, in any spelling of the property name, or is not a JSON object, is refused as `malformed_request`, and the grain's
 own id is written into the request, so the handler never sees another one. The scope grain hands its subject and type to
@@ -3626,8 +3634,8 @@ grain are [the pool supervisor's](#the-pool-supervisor-and-the-instance-lifecycl
 record and forget the binding's home, and `Open` with another binding and a deactivation forget the old one.
 
 **Pool to backend.** `ObserverHostCaller` is the pool's `IPoolCaller`, wrapped in a `GatedPoolCaller` (which wraps any
-`IPoolCaller`: the per-owner fairness, the urgent class, the work limits and the outstanding cap belong
-to the gate). It writes the request as JSON (a request over 1 MiB is `request_too_large`) and sends a `HostCall` to the
+`IPoolCaller`: the per-owner fairness, the urgent and adapter frame classes, the work limits and the
+outstanding cap belong to the gate). It writes the request as JSON (a request over 1 MiB is `request_too_large`) and sends a `HostCall` to the
 observer of a live backend replica. `HostReplicas` keeps the list of these replicas for the whole pool process: it reads
 `IHostRegistryGrain.Live()` every 5 seconds, and at once when a call finds no replica for its route. A list the registry
 marks as not complete, which it does for 35 seconds after its activation, adds replicas and removes none, and a read that

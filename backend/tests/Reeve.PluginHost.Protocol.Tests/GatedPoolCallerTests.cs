@@ -256,17 +256,81 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
-    public async Task The_limit_plus_the_urgent_limit_must_stay_below_the_default_inbound_limit()
+    public async Task The_limit_plus_the_lane_limits_must_stay_below_the_default_inbound_limit()
     {
         await using var pair = new LoopbackPair();
-        var largest = PoolCallLimits.MaxConcurrentInbound - PoolCallLimits.MaxUrgentOutstanding - 1;
+        var largest = PoolCallLimits.MaxConcurrentInbound - PoolCallLimits.MaxUrgentOutstanding - PoolCallLimits.MaxWorkloadFramesOutstanding - 1;
 
         var accepted = () => new GatedPoolCaller(pair.A, pair.TimeA, largest).Dispose();
         var refused = () => new GatedPoolCaller(pair.A, pair.TimeA, largest + 1);
 
         accepted.Should().NotThrow();
         refused.Should().Throw<ArgumentOutOfRangeException>()
-            .WithMessage("The limit plus the urgent limit must stay below the default inbound limit of the peer.*");
+            .WithMessage("The limit plus the limits of the lanes must stay below the default inbound limit of the peer.*");
+    }
+
+    [Fact]
+    public async Task Workload_frames_take_a_lane_of_their_own_and_start_in_the_order_they_were_made()
+    {
+        const int Waiting = 3;
+        var full = PoolCallLimits.MaxOutstanding;
+        var frames = PoolCallLimits.MaxWorkloadFramesOutstanding + Waiting;
+        await using var pair = new LoopbackPair();
+        var peer = new GatedPeer(full + frames);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var held = Enumerable.Range(1, full).Select(number => Call(caller, number, new PoolCallOptions(Owner: $"owner-{(number - 1) / 16}"))).ToList();
+        for (var number = 1; number <= full; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        held.AddRange(Enumerable.Range(full + 1, frames).Select(number => Call(caller, number, new PoolCallOptions(Owner: "owner-0", Class: PoolCallClass.WorkloadFrame))));
+        var started = full + PoolCallLimits.MaxWorkloadFramesOutstanding;
+        for (var number = full + 1; number <= started; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        caller.Queued.Should().Be(Waiting);
+        for (var number = full + 1; number <= full + Waiting; number++)
+        {
+            peer.Release(number);
+            await peer.Entered(number + PoolCallLimits.MaxWorkloadFramesOutstanding).WaitAsync(HangGuard);
+        }
+
+        peer.Seen.Skip(started).Should().Equal(Enumerable.Range(started + 1, Waiting));
+        for (var number = 1; number <= full + frames; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(held).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task Disposing_ends_the_workload_frames_that_wait()
+    {
+        await using var pair = new LoopbackPair();
+        var peer = new GatedPeer(PoolCallLimits.MaxWorkloadFramesOutstanding + 1);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var frame = new PoolCallOptions(Class: PoolCallClass.WorkloadFrame);
+        var sent = Enumerable.Range(1, PoolCallLimits.MaxWorkloadFramesOutstanding).Select(number => Call(caller, number, frame)).ToList();
+        var waiting = Call(caller, PoolCallLimits.MaxWorkloadFramesOutstanding + 1, frame);
+
+        caller.Dispose();
+
+        (await waiting.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        for (var number = 1; number <= PoolCallLimits.MaxWorkloadFramesOutstanding; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(sent).WaitAsync(HangGuard);
     }
 
     [Fact]

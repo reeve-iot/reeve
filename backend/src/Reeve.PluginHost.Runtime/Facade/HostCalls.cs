@@ -83,11 +83,13 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken,
-        TimeSpan? deadline = null)
+        TimeSpan? deadline = null,
+        string? work = null)
     {
         ThrowIfClosed();
         var request = Build(target, build);
-        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
+        var options = OptionsFor(deadline, ordered: false, PoolCallClass.Normal);
+        return await SendAsync(target, request, requestInfo, responseInfo, work is null ? options : AsWork(options, work), cancellationToken).ConfigureAwait(false);
     }
 
     public Task<TResponse> UnboundedAsync<TRequest, TResponse>(
@@ -99,7 +101,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
         CancellationToken cancellationToken)
     {
         ThrowIfClosed();
-        var options = new PoolCallOptions(null, null, PoolOwners.Work(identity.Owner, work), PoolCallClass.Normal, RouteOf(mayRepeat: false), work);
+        var options = AsWork(new PoolCallOptions(Route: RouteOf(mayRepeat: false)), work);
         return SendAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
     }
 
@@ -149,6 +151,9 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
             identity.Owner,
             callClass,
             RouteOf(mayRepeat));
+
+    private PoolCallOptions AsWork(PoolCallOptions options, string work) =>
+        options with { Owner = PoolOwners.Work(identity.Owner, work), Work = work };
 
     private PoolRoute RouteOf(bool mayRepeat) =>
         identity.ForInstance ? new PoolRoute.Instance(identity.SubjectId, mayRepeat) : new PoolRoute.Binding(identity.BindingId);

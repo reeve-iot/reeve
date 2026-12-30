@@ -52,7 +52,7 @@ public sealed class GrainFunnelTests
 
         await new GrainFunnel(caller, instance, 7).CallThisIncarnationAsync(
             "plugin.adapter.state", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty,
-            TimeSpan.FromSeconds(5), PoolOwners.Instance(instance), CancellationToken.None);
+            TimeSpan.FromSeconds(5), PoolOwners.Instance(instance), PoolCallClass.WorkloadFrame, CancellationToken.None);
 
         var (route, call) = grains.Calls.Should().ContainSingle().Which;
         route.Should().Be(new PoolCallRoute.Instance(instance));

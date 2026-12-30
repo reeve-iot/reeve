@@ -49,13 +49,14 @@ public static class PoolCallLimits
     public const int MaxOutstandingPerOwner = 16;
     public const int MaxOutstandingPerWork = 32;
     public const int MaxUrgentOutstanding = 8;
+    public const int MaxWorkloadFramesOutstanding = 8;
     public const int MaxQueuedPerOwner = 1024;
     public const int MaxErrorCodeLength = 128;
     public const int MaxErrorMessageLength = 2048;
     public const int MaxErrorDataEntries = 8;
     public const int MaxErrorDataKeyLength = 512;
     public const int MaxErrorDataValueLength = 512;
-    public const int MaxConcurrentInbound = 64;
+    public const int MaxConcurrentInbound = 72;
 
     public static string CutTo(string text, int maxLength) => PoolErrorLimits.Cut(text, maxLength);
 
