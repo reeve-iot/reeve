@@ -158,8 +158,11 @@ bridge, so there is one link, and no replica has to forward a frame to another.
   run one after another in the order they came. A device that does not answer delays only its own commands. A queue holds
   32 waiting requests; the next one is refused at once with `Busy`, and a commissioning state or a fabric list is dropped
   with a warning.
-- A command or a scene that started runs to its end, for at most 30 seconds, even when the link stops meanwhile. A
-  request that still waits when the link stops does not run, and the log says so.
+- Order holds within a queue only. A scene and a command to one of its devices, or two scenes that share a device, run
+  side by side when they arrive together, and either can reach the device last.
+- A command or a scene that started runs to its end, for at most 30 seconds, and is answered even when the link stops
+  meanwhile; only the end of the replica's process cuts it off. A request that still waits when the link stops does not
+  run, and the log says so.
 - Each inbound correlation id is claimed atomically. A redelivery re-emits the cached response, or is dropped while
   the first apply is in flight.
 - Commissioning state and the fabric list are persisted as a read-through cache, so a replica the bridge is

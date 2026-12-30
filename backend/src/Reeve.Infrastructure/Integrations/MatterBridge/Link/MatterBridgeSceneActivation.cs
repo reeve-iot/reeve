@@ -16,7 +16,6 @@ internal sealed class MatterBridgeSceneActivation(
     IServiceScopeFactory scopeFactory,
     IConfigView<MatterBridgeState> bridge,
     MatterBridgeLinkSender sender,
-    CancellationTokenSource linkStop,
     Func<TimeProvider> time,
     ILogger logger)
 {
@@ -49,11 +48,14 @@ internal sealed class MatterBridgeSceneActivation(
         await SendResponseAsync(response).ConfigureAwait(false);
     }
 
-    private Task<bool> SendResponseAsync(MatterBridgeCommandResponse response) =>
-        sender.SendCommandAsync(
+    private async Task SendResponseAsync(MatterBridgeCommandResponse response)
+    {
+        using var limit = new CancellationTokenSource(MatterBridgeAcceptedAction.Limit, time());
+        await sender.SendCommandAsync(
             MatterBridgeCommandKinds.SceneResponse,
             MatterBridgeSessionFrames.CreateSceneResponseCommand(response, Guid.NewGuid()),
-            response, linkStop.Token);
+            response, limit.Token).ConfigureAwait(false);
+    }
 
     private async Task<MatterBridgeCommandResponse> ActivateAsync(MatterBridgeSceneActivate activate, Guid sceneId, Stopwatch sw)
     {

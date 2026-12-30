@@ -9,7 +9,6 @@ internal sealed partial class MatterBridgeCommandHandler(
     MatterBridgeOptions options,
     IPluginHostServices hostServices,
     MatterBridgeLinkSender sender,
-    CancellationTokenSource linkStop,
     Func<TimeProvider> time,
     ILogger logger)
 {
@@ -24,7 +23,7 @@ internal sealed partial class MatterBridgeCommandHandler(
 
     internal Task RefuseAsync(MatterBridgeCanonicalCommand command, string errorCode, string message) =>
         SendCommandResponseAsync(
-            MatterBridgeProjection.ToErrorResponse(command.CorrelationId, errorCode, message, durationMs: null), linkStop.Token);
+            MatterBridgeProjection.ToErrorResponse(command.CorrelationId, errorCode, message, durationMs: null));
 
     internal async Task HandleAsync(MatterBridgeCanonicalCommand command, long receivedAt)
     {
@@ -56,7 +55,7 @@ internal sealed partial class MatterBridgeCommandHandler(
 
         RememberResponse(command.CorrelationId, response);
 
-        await SendCommandResponseAsync(response, linkStop.Token).ConfigureAwait(false);
+        await SendCommandResponseAsync(response).ConfigureAwait(false);
     }
 
     private async Task ReplayDuplicateAsync(string correlationId, MatterBridgeCommandResponse? cachedResponse)
@@ -64,7 +63,7 @@ internal sealed partial class MatterBridgeCommandHandler(
         if (cachedResponse is { } prior)
         {
             LogDuplicateCommandCached(logger, correlationId);
-            await SendCommandResponseAsync(prior, linkStop.Token).ConfigureAwait(false);
+            await SendCommandResponseAsync(prior).ConfigureAwait(false);
         }
         else
         {
@@ -107,11 +106,14 @@ internal sealed partial class MatterBridgeCommandHandler(
         }
     }
 
-    private Task<bool> SendCommandResponseAsync(MatterBridgeCommandResponse response, CancellationToken ct) =>
-        sender.SendCommandAsync(
+    private async Task SendCommandResponseAsync(MatterBridgeCommandResponse response)
+    {
+        using var limit = new CancellationTokenSource(MatterBridgeAcceptedAction.Limit, time());
+        await sender.SendCommandAsync(
             MatterBridgeCommandKinds.CommandResponse,
             MatterBridgeSessionFrames.CreateCommandResponseCommand(response, Guid.NewGuid()),
-            response, ct);
+            response, limit.Token).ConfigureAwait(false);
+    }
 
     private (bool Claimed, MatterBridgeCommandResponse? CachedResponse) TryClaimCorrelation(string correlationId)
     {

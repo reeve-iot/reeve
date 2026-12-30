@@ -89,6 +89,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var other = Guid.NewGuid();
         await SendCommandAsync(link, "other", other);
         await devices.AnsweredAsync(other).WaitAsync(HangGuard);
+        await devices.StartedAsync(device).WaitAsync(HangGuard);
         devices.StartedFor(device).Should().Equal(true);
 
         devices.Release(device);
@@ -127,6 +128,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var devices = new HeldDevices();
         var logger = new LinkLogRecorder();
         var link = LinkTo(devices, logger: logger);
+        var answers = new RequestAnswers(link);
         var device = devices.Silent();
         await SendCommandAsync(link, "started", device, isOn: true);
         await devices.StartedAsync(device).WaitAsync(HangGuard);
@@ -135,7 +137,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await link.DisposeAsync().AsTask().WaitAsync(HangGuard);
         devices.Release(device);
 
-        await devices.AnsweredAsync(device).WaitAsync(HangGuard);
+        (await answers.CommandAsync("started")).Success.Should().BeTrue();
         await link.WaitForRequestsIdleForTestAsync().WaitAsync(HangGuard);
         devices.StartedFor(device).Should().Equal(true);
         logger.At(LogLevel.Information).Should().ContainSingle().Which.Should().Contain("stopped before it processed");

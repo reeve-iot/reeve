@@ -31,6 +31,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     private readonly MatterBridgeConfigViews views;
     private readonly MatterBridgeStateSignal stateSignal;
     private readonly ILogger<MatterBridgeIntegrationHost> logger;
+    private readonly TimeProvider time;
     private readonly MatterBridgeLinkSupervisor supervisor;
     private readonly MatterBridgeConfigReconcileLoop configLoop;
     private readonly Lazy<Task> stop;
@@ -67,7 +68,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         views = new MatterBridgeConfigViews(bridgeView, deviceView, accessView, pluginView);
         this.stateSignal = stateSignal;
         this.logger = logger;
-        var time = timeProvider ?? TimeProvider.System;
+        time = timeProvider ?? TimeProvider.System;
 
         var factory = new MatterBridgeLinkFactory(
             new MatterBridgeLinkFactory.Feeds(deviceStateFeed, typedDeviceStateFeed, deviceEventFeed, ownershipIndex),
@@ -86,9 +87,10 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
     public async ValueTask IngestDataAsync(SessionEnvelope envelope, CancellationToken cancellationToken = default)
     {
+        var receivedAt = time.GetTimestamp();
         if (await supervisor.LinkForFrameAsync(cancellationToken).ConfigureAwait(false) is { } running)
         {
-            await running.IngestDataAsync(envelope, cancellationToken).ConfigureAwait(false);
+            await running.IngestDataAsync(envelope, receivedAt).ConfigureAwait(false);
             return;
         }
 
@@ -295,10 +297,10 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                 options, () => GrantState, () => DeviceRead, views, liveStateReader, sequence, delivery);
             commissioning = new MatterBridgeCommissioning(
                 () => LinkActive, scopeFactory, systemClock, sessionChannel, sender, cts, () => TimeProvider, logger);
-            commands = new MatterBridgeCommandHandler(options, hostServices, sender, cts, () => TimeProvider, logger);
+            commands = new MatterBridgeCommandHandler(options, hostServices, sender, () => TimeProvider, logger);
             camera = new MatterBridgeCameraRequests(options, scopeFactory, systemClock, sender, cts, logger);
             scenes = new MatterBridgeSceneActivation(
-                options, hostServices, scopeFactory, views.Bridge, sender, cts, () => TimeProvider, logger);
+                options, hostServices, scopeFactory, views.Bridge, sender, () => TimeProvider, logger);
 
             stateHandler = HandleTypedStateAsync;
             eventHandler = presses.HandleDeviceEventAsync;
@@ -452,15 +454,15 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         internal MatterBridgeStateMessage BuildStateMessage(MatterBridgeLiveState state) => delivery.BuildStateMessage(state);
 
-        public ValueTask IngestDataAsync(SessionEnvelope envelope, CancellationToken ct = default) => new(RouteAsync(envelope));
+        public ValueTask IngestDataAsync(SessionEnvelope envelope, long? receivedAt = null) =>
+            new(RouteAsync(envelope, receivedAt ?? TimeProvider.GetTimestamp()));
 
-        private Task RouteAsync(SessionEnvelope envelope)
+        private Task RouteAsync(SessionEnvelope envelope, long receivedAt)
         {
             switch (envelope.DataKind)
             {
                 case MatterBridgeDataKinds.CanonicalCommand
                     when MatterBridgeSessionFrames.TryReadCanonicalCommand(envelope) is { IsSuccess: true, Payload: { } command }:
-                    var receivedAt = TimeProvider.GetTimestamp();
                     return QueueAsync(envelope, $"device:{command.LogicalDeviceId}",
                         () => commands.HandleAsync(command, receivedAt),
                         () => commands.RefuseAsync(command, BusyReason, BusyMessage));
@@ -536,7 +538,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         internal async ValueTask IngestDataForTestAsync<T>(string dataKind, T record)
         {
-            await IngestDataAsync(SessionProtocol.CreateData(record, dataKind), CancellationToken.None).ConfigureAwait(false);
+            await IngestDataAsync(SessionProtocol.CreateData(record, dataKind)).ConfigureAwait(false);
             await WaitForRequestsIdleForTestAsync().ConfigureAwait(false);
         }
 
