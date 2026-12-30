@@ -189,13 +189,38 @@ describe('computeRoomStatus', () => {
 
     it.each([
       { name: 'offline with its last value still on the page', device: leak({ availability: 'Offline' }) },
-      { name: 'offline after a reload, which carries no state', device: leak({ availability: 'Offline', state: undefined }) },
       { name: 'orphaned', device: leak({ availability: 'Orphaned' }) },
       { name: 'silent', device: leak({ silent: true }) },
       { name: 'online but never reported', device: leak({ state: undefined }) },
       { name: 'online with a state that lacks the safety value', device: leak({ state: {} }) },
     ])('counts it as unavailable: $name', ({ device }) => {
       expect(computeRoomStatus([device]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 1 })
+    })
+
+    describe('once the list was read again and carries neither a descriptor nor a state for it', () => {
+      const undescribed = (deviceType: string, id = deviceType) => dev({ id, deviceType, availability: 'Offline' })
+
+      it('counts a sensor whose declared capabilities name a hazard', () => {
+        const declared = new Map([['leak', ['sensor.leakDetected', 'sensor.batteryLevel']]])
+        expect(computeRoomStatus([undescribed('Sensor', 'leak')], declared).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 1 })
+      })
+
+      it('counts a presence sensor for presence and a thermometer for neither', () => {
+        const declared = new Map([['motion', ['sensor.motionDetected']], ['thermometer', ['sensor.temperature']]])
+        const status = computeRoomStatus([undescribed('Sensor', 'motion'), undescribed('Sensor', 'thermometer')], declared)
+        expect(status.presence).toEqual({ hasCapability: true, occupied: false, unavailable: 1 })
+        expect(status.safety).toEqual({ hasCapability: false, alarm: false, unavailable: 0 })
+        expect(status.health.unavailable).toBe(2)
+      })
+
+      it('knows a smoke or gas detector by its type', () => {
+        expect(computeRoomStatus([undescribed('SmokeCoDetector'), undescribed('GasDetector')]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 2 })
+      })
+
+      it('does not call the room clear while it is not known what a missing sensor watched', () => {
+        const status = computeRoomStatus([leak(), undescribed('Sensor', 'unidentified')])
+        expect(status.safety).toEqual({ hasCapability: true, alarm: false, unavailable: 1 })
+      })
     })
 
     it('keeps the alarm of a sensor that stopped answering during it', () => {

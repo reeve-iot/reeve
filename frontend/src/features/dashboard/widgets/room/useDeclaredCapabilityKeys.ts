@@ -1,0 +1,20 @@
+import { useMemo } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts'
+import { apiClient } from '../../../../lib/api'
+import { queryKeys } from '../../../../lib/queryKeys'
+import { isUndescribedSensor, type DeclaredCapabilityKeys } from './roomAggregates'
+
+export function useDeclaredCapabilityKeys(devices: readonly TypedDeviceSummary[]): DeclaredCapabilityKeys {
+  const deviceIds = devices.filter(isUndescribedSensor).map((device) => device.id).sort()
+  const { data: details } = useQuery({
+    queryKey: queryKeys.typedDevicesBulk(deviceIds),
+    queryFn: () => apiClient.devices.getTypedDevicesBulk(deviceIds),
+    enabled: deviceIds.length > 0,
+    placeholderData: keepPreviousData,
+  })
+  return useMemo(
+    () => new Map((details ?? []).map((detail) => [detail.id, detail.capabilities.map((capability) => capability.capabilityKey)])),
+    [details],
+  )
+}

@@ -4,7 +4,7 @@ import { countsTowardsAverageTemperature, temperatureReadings } from '../../../d
 import { isDeviceUnavailable } from '../../../devices/basic/basicAvailability'
 import { buildCapabilityModel, toggleValue, type CapabilityModelEntry } from '../../../devices/controls/capabilityRendering'
 import { detectionOf } from '../../../devices/detection'
-import { DeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
+import { DeviceCategory, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { isLightOn } from '../../../home/homeSummary'
 
 export interface RoomStatus {
@@ -25,6 +25,24 @@ const BATTERY_LOW_SUFFIX = '.batteryLow'
 const endsWithAny = (key: string, suffixes: string[]) => suffixes.some((s) => key.endsWith(s))
 const round1 = (n: number) => Math.round(n * 10) / 10
 
+export type DeclaredCapabilityKeys = ReadonlyMap<string, readonly string[]>
+
+const NONE_DECLARED: DeclaredCapabilityKeys = new Map()
+
+export function isUndescribedSensor(device: TypedDeviceSummary): boolean {
+  return device.availabilityDescriptor == null && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Sensor
+}
+
+function isUndescribedDetector(device: TypedDeviceSummary): boolean {
+  const category = normalizeDeviceCategory(device.deviceType)
+  return device.availabilityDescriptor == null && (category === DeviceCategory.SmokeCoDetector || category === DeviceCategory.GasDetector)
+}
+
+interface ToggleReading {
+  key: string
+  value: boolean | null
+}
+
 interface RoomTally {
   temps: number[]
   humidities: number[]
@@ -34,6 +52,7 @@ interface RoomTally {
   hasSafety: boolean
   alarm: boolean
   safetyUnavailable: number
+  unidentifiedSensors: number
   lightsOn: number
   totalLights: number
   unavailable: number
@@ -47,14 +66,16 @@ function tallyLight(tally: RoomTally, device: TypedDeviceSummary) {
   }
 }
 
-function togglesEndingWith(entries: CapabilityModelEntry[], suffixes: string[]): (boolean | null)[] {
-  return entries
-    .filter((entry) => entry.kind === CapabilityKind.Toggle && endsWithAny(entry.key, suffixes))
-    .map((entry) => toggleValue(entry))
+function toggleReadings(device: TypedDeviceSummary, entries: CapabilityModelEntry[], declaredKeys: DeclaredCapabilityKeys): ToggleReading[] {
+  if (device.availabilityDescriptor == null) return (declaredKeys.get(device.id) ?? []).map((key) => ({ key, value: null }))
+  return entries.filter((entry) => entry.kind === CapabilityKind.Toggle).map((entry) => ({ key: entry.key, value: toggleValue(entry) }))
 }
 
-function tallyPresence(tally: RoomTally, entries: CapabilityModelEntry[], unavailable: boolean) {
-  const readings = togglesEndingWith(entries, PRESENCE_SUFFIXES)
+function valuesOf(toggles: ToggleReading[], suffixes: string[]): (boolean | null)[] {
+  return toggles.filter((toggle) => endsWithAny(toggle.key, suffixes)).map((toggle) => toggle.value)
+}
+
+function tallyPresence(tally: RoomTally, readings: (boolean | null)[], unavailable: boolean) {
   if (readings.length === 0) return
   tally.hasPresence = true
   const detection = unavailable ? 'unknown' : detectionOf(readings, false)
@@ -62,10 +83,10 @@ function tallyPresence(tally: RoomTally, entries: CapabilityModelEntry[], unavai
   if (detection === 'unknown') tally.presenceUnavailable += 1
 }
 
-function tallySafety(tally: RoomTally, entries: CapabilityModelEntry[], unavailable: boolean) {
-  const hazards = togglesEndingWith(entries, HAZARD_SUFFIXES)
-  const tampers = togglesEndingWith(entries, [TAMPER_SUFFIX])
-  if (hazards.length === 0 && tampers.length === 0) return
+function tallySafety(tally: RoomTally, device: TypedDeviceSummary, toggles: ToggleReading[], unavailable: boolean) {
+  const hazards = valuesOf(toggles, HAZARD_SUFFIXES)
+  const tampers = valuesOf(toggles, [TAMPER_SUFFIX])
+  if (hazards.length === 0 && tampers.length === 0 && !isUndescribedDetector(device)) return
   tally.hasSafety = true
   if (tampers.includes(true) || hazards.includes(true)) tally.alarm = true
   if (detectionOf(hazards.length > 0 ? hazards : tampers, unavailable) === 'unknown') tally.safetyUnavailable += 1
@@ -78,7 +99,7 @@ function tallyClimate(tally: RoomTally, device: TypedDeviceSummary, entries: Cap
   }
 }
 
-export function computeRoomStatus(devices: TypedDeviceSummary[]): RoomStatus {
+export function computeRoomStatus(devices: TypedDeviceSummary[], declaredKeys: DeclaredCapabilityKeys = NONE_DECLARED): RoomStatus {
   const tally: RoomTally = {
     temps: [],
     humidities: [],
@@ -88,6 +109,7 @@ export function computeRoomStatus(devices: TypedDeviceSummary[]): RoomStatus {
     hasSafety: false,
     alarm: false,
     safetyUnavailable: 0,
+    unidentifiedSensors: 0,
     lightsOn: 0,
     totalLights: 0,
     unavailable: 0,
@@ -100,12 +122,14 @@ export function computeRoomStatus(devices: TypedDeviceSummary[]): RoomStatus {
     if (unavailable) tally.unavailable += 1
     else tallyClimate(tally, device, entries)
     tallyLight(tally, device)
-    tallyPresence(tally, entries, unavailable)
-    tallySafety(tally, entries, unavailable)
-    tally.batteryLow += togglesEndingWith(entries, [BATTERY_LOW_SUFFIX]).filter((low) => low === true).length
+    const toggles = toggleReadings(device, entries, declaredKeys)
+    if (isUndescribedSensor(device) && !declaredKeys.has(device.id)) tally.unidentifiedSensors += 1
+    tallyPresence(tally, valuesOf(toggles, PRESENCE_SUFFIXES), unavailable)
+    tallySafety(tally, device, toggles, unavailable)
+    tally.batteryLow += valuesOf(toggles, [BATTERY_LOW_SUFFIX]).filter((low) => low === true).length
   }
 
-  const { temps, humidities } = tally
+  const { temps, humidities, unidentifiedSensors } = tally
   const tempAvg = temps.length ? round1(temps.reduce((a, b) => a + b, 0) / temps.length) : null
   const humAvg = humidities.length ? round1(humidities.reduce((a, b) => a + b, 0) / humidities.length) : null
 
@@ -117,8 +141,8 @@ export function computeRoomStatus(devices: TypedDeviceSummary[]): RoomStatus {
       count: temps.length,
     },
     humidity: { avg: humAvg, count: humidities.length },
-    presence: { hasCapability: tally.hasPresence, occupied: tally.occupied, unavailable: tally.presenceUnavailable },
-    safety: { hasCapability: tally.hasSafety, alarm: tally.alarm, unavailable: tally.safetyUnavailable },
+    presence: { hasCapability: tally.hasPresence, occupied: tally.occupied, unavailable: tally.hasPresence ? tally.presenceUnavailable + unidentifiedSensors : 0 },
+    safety: { hasCapability: tally.hasSafety, alarm: tally.alarm, unavailable: tally.hasSafety ? tally.safetyUnavailable + unidentifiedSensors : 0 },
     lights: { on: tally.lightsOn, total: tally.totalLights },
     health: { unavailable: tally.unavailable, batteryLow: tally.batteryLow, total: devices.length },
   }

@@ -213,11 +213,20 @@ describe('GasDetectorDeviceControl without a trustworthy reading', () => {
   ])('never says it is safe: $name', ({ device }) => {
     for (const compact of [false, true]) {
       const { unmount } = render(<GasDetectorDeviceControl device={device} compact={compact} />)
-      expect(screen.getByText('Unavailable')).toBeInTheDocument()
+      expect(screen.getByText('Unknown')).toBeInTheDocument()
       expect(screen.queryByText('Safe')).not.toBeInTheDocument()
       expect(screen.queryByText('Gas clear')).not.toBeInTheDocument()
       unmount()
     }
+  })
+
+  it('makes no verdict for a working detector that does not declare gas detection', () => {
+    const device = gasDetector([concentrationCap], { 'gasdetector.gasConcentration': { kind: CapabilityKind.Number, number: 12 } })
+    render(<GasDetectorDeviceControl device={device} />)
+    expect(screen.getByTestId('gas-concentration')).toHaveTextContent('12 ppm')
+    expect(screen.queryByText('Safe')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Gas (clear|unknown|detected)$/)).not.toBeInTheDocument()
   })
 
   it('keeps the alarm of a detector that went offline during it', () => {

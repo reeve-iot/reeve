@@ -59,7 +59,7 @@ function readGasView(device: TypedGasDetectorDevice) {
   const mutedEntry = getCapability(model, GasDetectorCapabilityKeys.muted)
 
   return {
-    detection: detectionOf([toggleValue(gasEntry)], isDeviceUnavailable(device)),
+    detection: detectionOf(gasEntry === undefined ? [] : [toggleValue(gasEntry)], isDeviceUnavailable(device)),
     showConcentration: concentrationEntry !== undefined,
     gasConcentration: numberValue(concentrationEntry),
     concentrationUnit: formatCanonicalUnit(concentrationEntry?.unit) || 'ppm',

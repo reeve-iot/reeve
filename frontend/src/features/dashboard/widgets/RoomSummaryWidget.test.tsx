@@ -6,7 +6,7 @@ import { buildUser, roomsFixture, testIds } from '../../../test/fixtures'
 import { server } from '../../../test/server'
 import { http, HttpResponse } from 'msw'
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
+import type { TypedDeviceDetail, TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
@@ -163,7 +163,6 @@ describe('RoomSummaryWidget', () => {
     })
 
     it.each([
-      { name: 'offline when the page loads', sensor: leakSensor({ availability: 'Offline', freshness: 'offline', canonicalState: null }) },
       { name: 'silent', sensor: leakSensor({ silent: true, freshness: 'stale' }) },
       { name: 'online but never reported', sensor: leakSensor({ canonicalState: null, capturedAtUtc: null, lastSeenAtUtc: null }) },
     ])('stays in the Safety tile as unavailable: $name', async ({ sensor }) => {
@@ -172,6 +171,30 @@ describe('RoomSummaryWidget', () => {
 
       expect(await screen.findByText('1 sensor unavailable')).toBeInTheDocument()
       expect(statusBand().queryByText('All clear')).not.toBeInTheDocument()
+    })
+
+    const offlineInTheList = () => leakSensor({ availability: 'Offline', freshness: 'offline', availabilityDescriptor: null, canonicalState: null })
+    const leakDetail = () => ({
+      ...offlineInTheList(),
+      capabilities: [{ capabilityKey: leakKey, displayName: 'Leak', friendlyName: null, isControllable: false, unit: null, allowedValues: null }],
+    }) as TypedDeviceDetail
+
+    it('stays in the Safety tile when it is offline as the page loads and the list no longer describes it', async () => {
+      vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([offlineInTheList()])
+      const details = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockResolvedValue([leakDetail()])
+      render(<RoomSummaryWidget widget={widget} />)
+
+      expect(await screen.findByText('1 sensor unavailable')).toBeInTheDocument()
+      expect(details).toHaveBeenCalledExactlyOnceWith([leakSensor().id])
+    })
+
+    it('reads no details for a room whose sensors are all described', async () => {
+      vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([leakSensor()])
+      const details = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk')
+      render(<RoomSummaryWidget widget={widget} />)
+
+      expect(await screen.findByText('All clear')).toBeInTheDocument()
+      expect(details).not.toHaveBeenCalled()
     })
 
     it('keeps showing the alarm it raised before it died', async () => {

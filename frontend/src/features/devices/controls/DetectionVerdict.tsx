@@ -6,18 +6,26 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import HelpOutlinedIcon from '@mui/icons-material/HelpOutlined'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { toneTint } from '../../ui/tone'
-import { UNAVAILABLE_LABEL } from '../basic/basicAvailability'
 import type { Detection } from '../detection'
 
 const LOOK = {
   detected: { Icon: WarningAmberIcon, iconColor: 'error.main', textColor: 'errorText', tone: 'error' },
   clear: { Icon: CheckCircleIcon, iconColor: 'success.main', textColor: 'successText', tone: 'success' },
   unknown: { Icon: HelpOutlinedIcon, iconColor: 'text.secondary', textColor: 'textSecondary', tone: null },
+  undeclared: { Icon: null, iconColor: 'text.secondary', textColor: 'textSecondary', tone: null },
 } as const satisfies Record<Detection, unknown>
 
-function verdictLabel(detection: Detection, alarmLabel: string): string {
-  if (detection === 'detected') return alarmLabel
-  return detection === 'clear' ? 'Safe' : UNAVAILABLE_LABEL
+function verdictLabel(detection: Detection, alarmLabel: string): string | null {
+  switch (detection) {
+    case 'detected':
+      return alarmLabel
+    case 'clear':
+      return 'Safe'
+    case 'unknown':
+      return 'Unknown'
+    case 'undeclared':
+      return null
+  }
 }
 
 interface DetectionVerdictProps {
@@ -30,7 +38,7 @@ export function CompactDetectionVerdict({ detection, alarmLabel, children }: Det
   const { Icon, iconColor, textColor } = LOOK[detection]
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      <Icon fontSize="small" sx={{ color: iconColor }} />
+      {Icon && <Icon fontSize="small" sx={{ color: iconColor }} />}
       <Typography variant="caption" sx={{ fontWeight: 700 }} color={textColor}>
         {verdictLabel(detection, alarmLabel)}
         {children}
@@ -41,6 +49,7 @@ export function CompactDetectionVerdict({ detection, alarmLabel, children }: Det
 
 export function DetectionVerdictPanel({ detection, alarmLabel, children }: DetectionVerdictProps) {
   const { Icon, iconColor, textColor, tone } = LOOK[detection]
+  const label = verdictLabel(detection, alarmLabel)
   return (
     <Box
       sx={{
@@ -56,10 +65,12 @@ export function DetectionVerdictPanel({ detection, alarmLabel, children }: Detec
         gap: 1,
       }}
     >
-      <Icon sx={{ fontSize: '3rem', color: iconColor }} />
-      <Typography variant="h4" sx={{ fontWeight: 900 }} color={textColor}>
-        {verdictLabel(detection, alarmLabel)}
-      </Typography>
+      {Icon && <Icon sx={{ fontSize: '3rem', color: iconColor }} />}
+      {label !== null && (
+        <Typography variant="h4" sx={{ fontWeight: 900 }} color={textColor}>
+          {label}
+        </Typography>
+      )}
       {children}
     </Box>
   )
@@ -72,6 +83,7 @@ interface DetectionChipProps {
 }
 
 export function DetectionChip({ detection, hazard, detectedLabel }: DetectionChipProps) {
+  if (detection === 'undeclared') return null
   const detected = detection === 'detected'
   return (
     <Chip

@@ -21,6 +21,7 @@ import { groupRoomDevices } from './room/roomDeviceGrouping'
 import { buildRoomQuickActions, type RoomQuickAction } from './room/roomQuickActions'
 import { inferRoomScenes, type RoomSceneRef } from './room/roomScenes'
 import { RoomStatusBand } from './room/RoomStatusBand'
+import { useDeclaredCapabilityKeys } from './room/useDeclaredCapabilityKeys'
 import { RoomQuickActions } from './room/RoomQuickActions'
 import { RoomDeviceCard } from './room/RoomDeviceCard'
 import { criticalItemsOfCommand } from '../../devices/critical/criticalCommand'
@@ -29,6 +30,8 @@ import { pluralize } from '../../../lib/plural'
 import { useHasAnyPermission } from '../../auth/authStore'
 import { describeSceneActivation } from '../../scenes/sceneActivationNotice'
 import type { AutomationNotification } from '../../devices/useDeviceRealtimeSync'
+
+const NO_DEVICES: TypedDeviceSummary[] = []
 
 interface RoomSummaryWidgetProps {
   widget: RoomSummaryWidgetType
@@ -46,6 +49,8 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
     [widget.roomId],
   )
   const { data: devices, isLoading, error } = useQuery({ ...basicTypedDevicesQueryOptions, select: selectRoomDevices })
+
+  const declaredKeys = useDeclaredCapabilityKeys(devices ?? NO_DEVICES)
 
   const { data: rooms } = useQuery({ queryKey: queryKeys.rooms, queryFn: ({ signal }) => apiClient.rooms.list(signal) })
   const roomBound = widget.roomId !== ''
@@ -136,7 +141,7 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
     )
   }
 
-  const status = computeRoomStatus(devices)
+  const status = computeRoomStatus(devices, declaredKeys)
   const groups = groupRoomDevices(devices)
   const quickActions = buildRoomQuickActions(devices)
   const roomDeviceIds = new Set(devices.map((d) => d.id))

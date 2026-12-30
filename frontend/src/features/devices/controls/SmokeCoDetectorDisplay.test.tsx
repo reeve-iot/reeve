@@ -279,7 +279,7 @@ describe('SmokeCoDetectorDisplay without a trustworthy reading', () => {
   ])('never says it is safe: $name', ({ device }) => {
     for (const compact of [false, true]) {
       const { unmount } = render(<SmokeCoDetectorDisplay device={device} compact={compact} />, { wrapper: createWrapper() })
-      expect(screen.getByText('Unavailable')).toBeInTheDocument()
+      expect(screen.getByText('Unknown')).toBeInTheDocument()
       expect(screen.queryByText('Safe')).not.toBeInTheDocument()
       expect(screen.queryByText('Smoke clear')).not.toBeInTheDocument()
       expect(screen.queryByText('CO clear')).not.toBeInTheDocument()

@@ -100,7 +100,7 @@ Fixed:
   `All clear` for a leak, smoke or gas sensor that was offline, silent or had never reported. It now says, for example,
   `1 sensor unavailable`, so a dashboard that was green can stop being green
   ([what the tile says](docs/guide/dashboards.md#what-the-room-summary-says-about-safety)). The cards of smoke and gas
-  detectors say `Unavailable` instead of `Safe`. The room's presence, temperature and humidity ignore sensors that do not
+  detectors say `Unknown` instead of `Safe`. The room's presence, temperature and humidity ignore sensors that do not
   answer, and its Health tile no longer asks for attention because a healthy sensor has been quiet for half an hour.
 
 Upgrading from 1.7.4:
