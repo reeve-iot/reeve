@@ -172,6 +172,10 @@ warning and reports no unit.
 | `PartialEstimate` | Power integration ran with incomplete coverage: a gap as above, or a single reading that is held for no time |
 | `UnsupportedConversion` | The source unit cannot be normalised |
 
+With a time-of-day value every window of the range is checked on its own. A window that has not begun raises no flag,
+because no reading can be there yet: a range until the end of today does not warn about tonight's rate. A window that
+has begun, the running one included, raises its flags as usual. The cost is the same either way.
+
 With a whole-home main meter the dashboard shows main, measured, unassigned (main minus measured) and a coverage
 percentage. Without one it shows only the sum of selected meters, behind a partial-scope banner, and shows no
 unassigned figure.

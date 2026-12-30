@@ -414,7 +414,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     }
 
     private TariffEvaluationService Tariff() =>
-        new(new ConsumptionCalculationService(db, TimeProvider.System), new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, NullLogger<TariffEvaluationService>.Instance);
+        new(new ConsumptionCalculationService(db, TimeProvider.System), new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, NullLogger<TariffEvaluationService>.Instance);
 
     private async Task<UtilityAggregationResponse> Aggregate(UtilityMeter meter, DateTimeOffset from, DateTimeOffset to, string granularity, Guid? planId = null)
     {

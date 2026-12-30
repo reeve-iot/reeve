@@ -83,7 +83,7 @@ public sealed partial class UtilityAggregationReadsTests
         db.TariffPlans.Add(plan);
         await db.SaveChangesAsync();
         var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-        var tariff = new TariffEvaluationService(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, NullLogger<TariffEvaluationService>.Instance);
+        var tariff = new TariffEvaluationService(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, NullLogger<TariffEvaluationService>.Instance);
         var preview = new UtilityPreviewService(db, tariff, consumption, new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
         await consumption.CalculateAsync(meter, Day, Day.AddHours(3), CancellationToken.None);
         var readsOfOneCalculation = reads.Count;

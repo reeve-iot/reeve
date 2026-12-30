@@ -120,6 +120,9 @@ Fixed:
   camera pictures and pairing messages waited up to 30 seconds for each such device. Every device now has a queue of its
   own, and a command the controller has already reported as failed no longer runs late. The bridge's "Command timeout"
   field, which had no effect, is gone.
+- **A cost with a time-of-day rate no longer warns about hours that are still to come.** When a rate changed later in the
+  day, the Utilities widget said that the sensor reported nothing, or reported infrequently, although the meter worked.
+  The costs are the same.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
 - **A camera that stops in the middle of a picture no longer holds the request.** The time limit of a snapshot, a
