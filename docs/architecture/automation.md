@@ -576,7 +576,8 @@ parsed at write time (blank is a legal no-op), and a stored one that reaches eva
 
 - A period variable is evaluated once per period only if it is additive. Non-additive ones are seeded with the real
   value. Non-finite results are coerced to 0 with a data-quality warning.
-- A `CumulativeCounter` bucket takes a baseline. `DeltaUsage` and `InstantaneousPower` do not.
+- A `CumulativeCounter` bucket takes a baseline, and an `InstantaneousPower` bucket starts with the value held from before it.
+  `DeltaUsage` takes neither.
 
 Utility enums are parsed strictly, because they are stored as ordinals. A missing meter reference is a 404, and an
 invalid date range or one too wide for its granularity is refused. The Utilities widget shows costs in its tariff's currency, or the home's without a tariff. A stored `USD` override is
