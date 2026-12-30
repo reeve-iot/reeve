@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Devices;
@@ -38,33 +39,63 @@ internal static class DeviceCapabilityRows
             FromDescriptor(DeviceProjection.DeserializeAvailabilityDescriptor(other.CapabilityDescriptorJson)).ToList())));
         var resolved = Resolve(sources);
         var declared = resolved.Select(c => c.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var stale = (await db.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDeviceId).ToListAsync(cancellationToken).ConfigureAwait(false))
-            .Where(c => !declared.Contains(c.CapabilityKey)).ToList();
-        db.DeviceCapabilities.RemoveRange(stale);
-
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        foreach (var definition in resolved)
-        {
-            if (definition.Key.Length > KeyMax) continue;
-            var capability = definition with
-            {
-                DisplayName = Bound(string.IsNullOrWhiteSpace(definition.DisplayName) ? definition.Key : definition.DisplayName, DisplayNameMax)!,
-                Unit = Bound(definition.Unit, UnitMax),
-            };
-            var allowedValuesJson = capability.AllowedValues != null ? JsonSerializer.Serialize(capability.AllowedValues) : null;
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO core.device_capabilities
-                    ("Id", logical_device_id, "CapabilityKey", "DisplayName", "IsControllable", "Unit", "AllowedValuesJson")
-                VALUES ({Guid.NewGuid()}, {logicalDeviceId}, {capability.Key}, {capability.DisplayName}, {capability.IsControllable}, {capability.Unit}, {allowedValuesJson}::jsonb)
-                ON CONFLICT (logical_device_id, "CapabilityKey") DO UPDATE SET
-                    "DisplayName" = EXCLUDED."DisplayName",
-                    "IsControllable" = EXCLUDED."IsControllable",
-                    "Unit" = EXCLUDED."Unit",
-                    "AllowedValuesJson" = EXCLUDED."AllowedValuesJson"
-                """, cancellationToken).ConfigureAwait(false);
-        }
+        var stored = await db.DeviceCapabilities.AsNoTracking()
+            .Where(c => c.LogicalDeviceId == logicalDeviceId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var stale = stored.Where(c => !declared.Contains(c.CapabilityKey)).Select(c => c.Id).ToList();
+        if (stale.Count > 0)
+            await db.DeviceCapabilities.Where(c => stale.Contains(c.Id)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+
+        var storedByKey = stored.ToDictionary(c => c.CapabilityKey, StringComparer.Ordinal);
+        var changed = resolved
+            .Where(definition => definition.Key.Length <= KeyMax)
+            .Select(Bounded)
+            .Where(definition => !storedByKey.TryGetValue(definition.Key, out var row) || !Holds(row, definition))
+            .OrderBy(definition => definition.Key, StringComparer.Ordinal)
+            .ToList();
+        if (changed.Count > 0) await UpsertAsync(db, logicalDeviceId, changed, cancellationToken).ConfigureAwait(false);
     }
+
+    private static Task UpsertAsync(ReeveDbContext db, Guid logicalDeviceId, List<DeviceCapabilityDefinition> changed, CancellationToken cancellationToken)
+    {
+        var ids = changed.Select(_ => Guid.NewGuid()).ToArray();
+        var keys = changed.Select(c => c.Key).ToArray();
+        var displayNames = changed.Select(c => c.DisplayName).ToArray();
+        var controllable = changed.Select(c => c.IsControllable).ToArray();
+        var units = changed.Select(c => c.Unit).ToArray();
+        var allowedValues = changed.Select(c => c.AllowedValues is null ? null : JsonSerializer.Serialize(c.AllowedValues)).ToArray();
+        return db.Database.ExecuteSqlAsync($"""
+            INSERT INTO core.device_capabilities
+                ("Id", logical_device_id, "CapabilityKey", "DisplayName", "IsControllable", "Unit", "AllowedValuesJson")
+            SELECT id, {logicalDeviceId}, key, display_name, controllable, unit, allowed_values::jsonb
+            FROM unnest({ids}, {keys}, {displayNames}, {controllable}, {units}, {allowedValues})
+                AS declared(id, key, display_name, controllable, unit, allowed_values)
+            ON CONFLICT (logical_device_id, "CapabilityKey") DO UPDATE SET
+                "DisplayName" = EXCLUDED."DisplayName",
+                "IsControllable" = EXCLUDED."IsControllable",
+                "Unit" = EXCLUDED."Unit",
+                "AllowedValuesJson" = EXCLUDED."AllowedValuesJson"
+            """, cancellationToken);
+    }
+
+    private static DeviceCapabilityDefinition Bounded(DeviceCapabilityDefinition definition) => definition with
+    {
+        DisplayName = Bound(string.IsNullOrWhiteSpace(definition.DisplayName) ? definition.Key : definition.DisplayName, DisplayNameMax)!,
+        Unit = Bound(definition.Unit, UnitMax),
+    };
+
+    private static bool Holds(DeviceCapability row, DeviceCapabilityDefinition definition) =>
+        row.DisplayName == definition.DisplayName
+        && row.IsControllable == definition.IsControllable
+        && row.Unit == definition.Unit
+        && SameValues(row.AllowedValuesJson, definition.AllowedValues);
+
+    private static bool SameValues(string? storedJson, IReadOnlyCollection<string>? declared) =>
+        storedJson is null || declared is null
+            ? storedJson is null && declared is null
+            : JsonSerializer.Deserialize<string[]>(storedJson)!.SequenceEqual(declared, StringComparer.Ordinal);
 
     internal static IReadOnlyList<DeviceCapabilityDefinition> Resolve(IEnumerable<SourceCapabilities> sources)
     {

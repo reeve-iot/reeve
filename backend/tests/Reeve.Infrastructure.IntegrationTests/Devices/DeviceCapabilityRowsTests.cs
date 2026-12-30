@@ -68,4 +68,72 @@ public sealed class DeviceCapabilityRowsTests
         row.Unit.Should().Be("C");
         row.DisplayName.Should().Be("Target");
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    [InlineData(50)]
+    public async Task Declaring_the_same_capabilities_again_writes_nothing_and_a_change_is_one_write(int count)
+    {
+        var counter = new CommandCounter();
+        await using var db = TestDbContextFactory.Create($"capability-rows-{Guid.NewGuid():N}", interceptors: [counter]);
+        var source = new DeviceSource(Guid.NewGuid(), "probe-1", "Sensor", "1.0", Now);
+        var device = new LogicalDevice(Guid.NewGuid(), "Sensor", "Probe", null, source, Now);
+        db.LogicalDevices.Add(device);
+        await db.SaveChangesAsync();
+        var declared = Enumerable.Range(0, count)
+            .Select(n => new DeviceCapabilityDefinition($"key{n}", $"Key {n}", n % 2 == 0, "°C", ["eco", "głośno"]))
+            .ToList();
+
+        var first = await WritesOfAsync(declared);
+        var unchanged = await WritesOfAsync(declared);
+        var renamed = declared.Select((definition, n) => n == 0 ? definition with { DisplayName = "Renamed" } : definition).ToList();
+        var oneChanged = await WritesOfAsync(renamed);
+
+        first.Should().Be(1);
+        unchanged.Should().Be(0);
+        oneChanged.Should().Be(1);
+        var stored = await db.DeviceCapabilities.AsNoTracking().Where(c => c.LogicalDeviceId == device.Id).ToListAsync();
+        stored.Should().HaveCount(count);
+        stored.Single(c => c.CapabilityKey == "key0").DisplayName.Should().Be("Renamed");
+        stored.Should().OnlyContain(c => c.Unit == "°C"
+            && JsonSerializer.Deserialize<string[]>(c.AllowedValuesJson!)!.SequenceEqual(new[] { "eco", "głośno" }));
+
+        async Task<int> WritesOfAsync(IReadOnlyCollection<DeviceCapabilityDefinition> capabilities)
+        {
+            var before = counter.Total;
+            await DeviceCapabilityRows.SyncAsync(db, device.Id, source.Id, capabilities, CancellationToken.None);
+            return counter.Commands.Skip(before).Count(command => !command.TrimStart().StartsWith("SELECT", StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData("Program", true, "min", "eco,fast")]
+    [InlineData("Mode", false, "min", "eco,fast")]
+    [InlineData("Mode", true, "s", "eco,fast")]
+    [InlineData("Mode", true, null, "eco,fast")]
+    [InlineData("Mode", true, "min", "eco")]
+    [InlineData("Mode", true, "min", null)]
+    public async Task A_change_of_any_declared_field_is_stored_and_the_name_a_user_gave_stays(
+        string displayName, bool controllable, string? unit, string? allowedValues)
+    {
+        var changed = new DeviceCapabilityDefinition("mode", displayName, controllable, unit, allowedValues?.Split(','));
+        await using var db = await TestDbContextFactory.CreateAsync($"capability-rows-{Guid.NewGuid():N}");
+        var source = new DeviceSource(Guid.NewGuid(), "washer-1", "Washer", "1.0", Now);
+        var device = new LogicalDevice(Guid.NewGuid(), "Washer", "Washer", null, source, Now);
+        db.LogicalDevices.Add(device);
+        var mode = new DeviceCapability(Guid.NewGuid(), device.Id, "mode", "Mode", true, "min", """["eco","fast"]""");
+        mode.SetFriendlyName("Programme");
+        db.DeviceCapabilities.Add(mode);
+        await db.SaveChangesAsync();
+
+        await DeviceCapabilityRows.SyncAsync(db, device.Id, source.Id, [changed], CancellationToken.None);
+
+        var row = await db.DeviceCapabilities.AsNoTracking().SingleAsync(c => c.LogicalDeviceId == device.Id);
+        row.Id.Should().Be(mode.Id);
+        row.FriendlyName.Should().Be("Programme");
+        var allowed = row.AllowedValuesJson is null ? null : JsonSerializer.Deserialize<string[]>(row.AllowedValuesJson);
+        new DeviceCapabilityDefinition(row.CapabilityKey, row.DisplayName, row.IsControllable, row.Unit, allowed)
+            .Should().BeEquivalentTo(changed);
+    }
 }
