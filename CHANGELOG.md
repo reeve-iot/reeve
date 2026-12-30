@@ -130,8 +130,10 @@ before 1.8.0.
 - This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.2/CHANGELOG.md#unreleased)
   lists. It has database migrations, also from 1.8.0-alpha.1, so every replica has to be stopped for the upgrade. Going
   back means restoring the backup taken before it.
+- The upgrade deletes the recorded steps of the earlier automation runs, and the values of the runs that finished more
+  than a day ago are removed after it.
 - New since 1.8.0-alpha.1: an idle home asks the database for far less, the values of helpers and the definitions of
-  triggers and workflows are read from memory, and a workflow starts in one step with ReeveWorkflow 3.1.0. The host
+  triggers and workflows are read from memory, and a workflow starts in one step with ReeveWorkflow 3.2.0. The host
   provides Reeve SDK 1.18.0.
 
 ## [1.8.0-alpha.1] - 2026-12-29
