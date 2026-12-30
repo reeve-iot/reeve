@@ -54,10 +54,11 @@ public sealed class DomainExceptionHandlerTests
         return new TheoryData<Exception, int, string>
         {
             {
-                WorkflowStartUnansweredException.AdmitFailed(workflowId, runId, new TimeoutException()),
+                WorkflowStartUnansweredException.OutcomeUnknown(workflowId, runId, new TimeoutException()),
                 StatusCodes.Status504GatewayTimeout, "workflow_start_undecided"
             },
             { WorkflowStartUnansweredException.RunGone(workflowId, runId), StatusCodes.Status409Conflict, "workflow_run_gone" },
+            { WorkflowStartUnansweredException.NotStored(workflowId, runId), StatusCodes.Status503ServiceUnavailable, "workflow_start_not_stored" },
             { new WorkflowOutcomeLostException(workflowId, runId, null), StatusCodes.Status504GatewayTimeout, "child_outcome_lost" },
         };
     }

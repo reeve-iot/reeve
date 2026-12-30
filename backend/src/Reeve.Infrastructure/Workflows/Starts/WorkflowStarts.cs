@@ -25,11 +25,10 @@ internal sealed partial class WorkflowStarts(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var grain = cluster.Grains.GetGrain<IWorkflowGrain>(command.WorkflowId);
-        await grain.Open(command.DebugSessionId);
         RefuseTooDeep(command);
-        var (run, mode) = await StoreRunAsync(command, cancellationToken);
-        return new WorkflowStartedProgram(
-            await AnswerAsync(grain, command.WorkflowId, run.ExecutionId, mode), run.Program);
+        var (run, mode) = await AdmitAsync(command, cancellationToken);
+        var start = WorkflowRunStart.Of(run.Admission, debugged: command.DebugSessionId is not null);
+        return new WorkflowStartedProgram(await AnswerAsync(grain, command.WorkflowId, start, mode), run.Program);
     }
 
     private void RefuseTooDeep(WorkflowStartCommand command)
@@ -44,7 +43,7 @@ internal sealed partial class WorkflowStarts(
         throw new WorkflowCallDepthExceededException(command.WorkflowId, depth, WorkflowRunAdmission.MaxWorkflowCallDepth);
     }
 
-    private async Task<(WorkflowAdmittedRun Run, WorkflowMode Mode)> StoreRunAsync(
+    private async Task<(WorkflowAdmittedRun Run, WorkflowMode Mode)> AdmitAsync(
         WorkflowStartCommand command, CancellationToken cancellationToken)
     {
         using var scope = scopes.CreateScope();
@@ -57,16 +56,17 @@ internal sealed partial class WorkflowStarts(
     }
 
     private static async Task<WorkflowStartResult> AnswerAsync(
-        IWorkflowGrain grain, Guid workflowId, Guid executionId, WorkflowMode mode)
+        IWorkflowGrain grain, Guid workflowId, WorkflowRunStart start, WorkflowMode mode)
     {
+        var executionId = start.ExecutionId;
         WorkflowStartAnswer answer;
         try
         {
-            answer = await grain.Admit(executionId);
+            answer = await grain.Start(start);
         }
         catch (Exception fault)
         {
-            throw WorkflowStartUnansweredException.AdmitFailed(workflowId, executionId, fault);
+            throw WorkflowStartUnansweredException.OutcomeUnknown(workflowId, executionId, fault);
         }
 
         return answer switch
@@ -74,13 +74,12 @@ internal sealed partial class WorkflowStarts(
             WorkflowStartAnswer.Started => new WorkflowStartResult.Started(executionId),
             WorkflowStartAnswer.Queued => new WorkflowStartResult.Queued(executionId),
             WorkflowStartAnswer.RestartPending => new WorkflowStartResult.RestartPending(executionId),
-            WorkflowStartAnswer.Cancelled => new WorkflowStartResult.Cancelled(executionId),
             WorkflowStartAnswer.Refused { Outcome: WorkflowAdmissionOutcomes.Errored } refused =>
                 throw new WorkflowConcurrencyException(
                     workflowId, mode.ToString(), refused.Outcome,
                     WorkflowRefusals.Rejected(workflowId, mode.ToString(), refused.Reason)),
             WorkflowStartAnswer.Refused refused => new WorkflowStartResult.NotStarted(refused.Outcome, refused.Reason),
-            WorkflowStartAnswer.Missing => throw WorkflowStartUnansweredException.RunGone(workflowId, executionId),
+            WorkflowStartAnswer.NotStored => throw WorkflowStartUnansweredException.NotStored(workflowId, executionId),
             _ => throw new InvalidOperationException($"Unknown workflow start answer {answer}."),
         };
     }

@@ -120,9 +120,6 @@ internal sealed class MachineDebugSessions(
             case WorkflowStartResult.Started or WorkflowStartResult.Queued or WorkflowStartResult.RestartPending:
                 await ConfirmAsync(grain, session);
                 return new WorkflowDebugStart.Started();
-            case WorkflowStartResult.Cancelled:
-                await grain.NotStarted();
-                return new WorkflowDebugStart.Refused("cancelled", "cancelled_while_waiting");
             case WorkflowStartResult.NotStarted refused:
                 await grain.NotStarted();
                 return new WorkflowDebugStart.Refused(refused.Outcome, refused.Reason);

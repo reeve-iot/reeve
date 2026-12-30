@@ -28,4 +28,7 @@ public abstract record WorkflowStartAnswer
 
     [GenerateSerializer, Immutable, Alias("reeve.workflow.WorkflowStartAnswer.Missing")]
     public sealed record Missing : WorkflowStartAnswer;
+
+    [GenerateSerializer, Immutable, Alias("reeve.workflow.WorkflowStartAnswer.NotStored")]
+    public sealed record NotStored : WorkflowStartAnswer;
 }

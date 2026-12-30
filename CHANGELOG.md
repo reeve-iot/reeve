@@ -47,12 +47,16 @@ Changed:
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1171)).
 - **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
   that could use it. A workload you deployed yourself keeps running, as before.
+- **Reeve SDK 1.18.0.** The host provides SDK 1.18.0, so a plugin whose manifest requires it installs.
 - **A trigger that fires takes fewer database statements.** With more than one replica, an automation that you switch off
   or change on one replica can still start on another for a moment, until that one has loaded the change. A webhook secret
   you replace stays valid there for as long.
-- **A workflow starts with fewer database statements.** With more than one replica, another one can for a moment still
-  start a workflow that you just switched off, or the version before the one you just published, until it has loaded the
-  change.
+- **A workflow starts and runs with fewer database statements and commits.** A run that does not wait writes no
+  reminder of its own, a run is stored and given its place in one step, and the result of a block is stored together
+  with the start of the next one. With more than one replica, another one can for a moment still start a workflow that
+  you just switched off, or the version before the one you just published, until it has loaded the change. A start that
+  could not be stored answers 503 with `workflow_start_not_stored` and may be repeated. A run that an
+  earlier release stored without deciding its place is decided when this release starts.
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.
@@ -83,7 +87,7 @@ Fixed:
   followed by another on the same connection, which the device had already closed.
 - **A workload with a volume group can write its new volume on Docker.** When the image already had a directory at the
   path, the workload was denied access to the empty volume and restarted in a loop, as the Matter bridge did with its
-  suggested user and group. One that is already in the loop recovers when you restart it from Reeve.
+  suggested user and group. One that is already in the loop recovers when the upgrade applies it again.
 - **A long refusal of a command is kept.** A plugin's reason of more than 500 characters no longer loses the command's
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened

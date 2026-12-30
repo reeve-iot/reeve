@@ -35,11 +35,9 @@ internal sealed class RecordingWorkflowGrain(PlaceRecorder places) : Grain, IWor
         return Task.CompletedTask;
     }
 
-    public Task Open(Guid? debugRunId = null) => throw new NotSupportedException();
-
     public Task DebuggerAttached(Guid executionId) => throw new NotSupportedException();
 
-    public Task<WorkflowStartAnswer> Admit(Guid executionId) => throw new NotSupportedException();
+    public Task<WorkflowStartAnswer> Start(WorkflowRunStart start) => throw new NotSupportedException();
 
     public Task<WorkflowStartAnswer> Placed(Guid executionId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();

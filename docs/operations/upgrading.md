@@ -485,8 +485,8 @@ replacement](backup-and-restore.md#workload-volumes-survived-the-database-did-no
 On the Manual provider, a workload that holds an adapter session shows as deploying until you render its artifact again
 and redeploy it. A workload without a volume is not touched.
 
-On Docker, a workload with a volume group (`security.fsGroup`) that restarts in a loop because it cannot write its new
-volume recovers when you restart it from Reeve after the upgrade.
+On Docker, this also ends the loop of a workload with a volume group (`security.fsGroup`) that keeps restarting because
+it cannot write its new volume. If one still does, restart it from Reeve.
 
 ### The workloads library is 1.15.0
 

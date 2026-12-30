@@ -383,7 +383,8 @@ read again. Audit metadata never carries variables.
 
 ### Recovery
 
-A running run holds a reminder that brings it back when its silo is lost, and a silo that starts calls every running and
+A reminder brings a running run back when its silo is lost, the workflow's until the run first parks and the run's own
+from then on, and a silo that starts calls every running and
 parked run ([the run grain](cluster.md#the-workflow-run-grain)). A leaf that was running runs again only if its block is
 idempotent. A run that cannot be linked again from the versions it pins ends `Failed`.
 
