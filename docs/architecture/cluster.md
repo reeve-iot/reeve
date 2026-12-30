@@ -1014,8 +1014,9 @@ and a claim of rows changes nothing it reads. A deleted alert, plugin instance, 
 too, because the database deletes their rows of the outbox with them. `Upkeep` says whether a plugin operation is open,
 a grant is staged or a device setup is unfinished, and holds the workload updates that ended within the last hour and
 the stored trusted keys. The work itself still reads and locks the tables. A raise that repeats an alert with the same
-content changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge reads
-`Deployments` too, and falls back to the tables for a workload row the state does not know yet. Screens and the actions
+content changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge, a plugin's
+command to its workload and its question whether that workload is connected read `Deployments` too, and fall back to the
+tables for a workload row the state does not know yet. Screens and the actions
 of a person read the tables. The session-outage pass judges from the state and reads the tables once more before it
 marks a device offline.
 

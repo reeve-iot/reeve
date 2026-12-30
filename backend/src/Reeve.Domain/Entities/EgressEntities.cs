@@ -134,9 +134,9 @@ public sealed class BlockedEgressEvent
 
     public int OccurrenceCount { get; private set; }
 
-    public void RecordOccurrence(DateTimeOffset lastSeenUtc)
+    public void RecordOccurrence(DateTimeOffset lastSeenUtc, int occurrences = 1)
     {
-        OccurrenceCount++;
+        OccurrenceCount += occurrences;
         if (lastSeenUtc > LastSeenUtc)
         {
             LastSeenUtc = lastSeenUtc;

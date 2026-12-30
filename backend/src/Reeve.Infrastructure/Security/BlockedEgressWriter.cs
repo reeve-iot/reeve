@@ -30,7 +30,7 @@ public sealed partial class BlockedEgressWriter : BackgroundService
     private const int MaxSubsystemLength = 64;
     private const int MaxPluginTypeIdLength = 256;
 
-    private readonly Dictionary<HourlyRowKey, Guid> _rowsOfThisHour = [];
+    private readonly Dictionary<CoalesceKey, Guid> _rowsOfThisHour = [];
     private DateTimeOffset _hour;
     private long _sheddedCount;
     private long _lastLoggedDropped;
@@ -117,13 +117,14 @@ public sealed partial class BlockedEgressWriter : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         ForgetRowsOfEarlierHours();
-        var added = new List<(HourlyRowKey Key, Guid RowId)>();
+        var standing = await RowsToCountInAsync(dbContext, coalesced.Keys, cancellationToken);
+        var added = new List<(CoalesceKey Key, Guid RowId)>();
         foreach (var (key, pending) in coalesced.ToArray())
         {
             var s = pending.Signal;
-            var rowKey = new HourlyRowKey(key, s.WorkflowExecutionId, s.ActorUserId);
-            if (await CountInRowOfThisHourAsync(dbContext, rowKey, pending, cancellationToken))
+            if (_rowsOfThisHour.TryGetValue(key, out var standingId) && standing.TryGetValue(standingId, out var row))
             {
+                row.RecordOccurrence(pending.LastSeenUtc, pending.OccurrenceCount);
                 continue;
             }
 
@@ -135,7 +136,7 @@ public sealed partial class BlockedEgressWriter : BackgroundService
                     Fit(s.Reason, MaxReasonLength)!, Fit(s.Subsystem, MaxSubsystemLength)!,
                     Fit(s.PluginTypeId, MaxPluginTypeIdLength), s.PluginInstanceId, s.WorkflowExecutionId, s.ActorUserId,
                     pending.FirstSeenUtc, pending.LastSeenUtc, pending.OccurrenceCount));
-                added.Add((rowKey, rowId));
+                added.Add((key, rowId));
             }
             catch (ArgumentException ex)
             {
@@ -175,16 +176,14 @@ public sealed partial class BlockedEgressWriter : BackgroundService
         }
     }
 
-    private async Task<bool> CountInRowOfThisHourAsync(
-        ReeveDbContext dbContext, HourlyRowKey key, Pending pending, CancellationToken cancellationToken) =>
-        _rowsOfThisHour.TryGetValue(key, out var rowId)
-        && await dbContext.BlockedEgressEvents
-            .Where(row => row.Id == rowId)
-            .ExecuteUpdateAsync(
-                row => row
-                    .SetProperty(entity => entity.OccurrenceCount, entity => entity.OccurrenceCount + pending.OccurrenceCount)
-                    .SetProperty(entity => entity.LastSeenUtc, pending.LastSeenUtc),
-                cancellationToken) > 0;
+    private async Task<Dictionary<Guid, BlockedEgressEvent>> RowsToCountInAsync(
+        ReeveDbContext dbContext, IEnumerable<CoalesceKey> denials, CancellationToken cancellationToken)
+    {
+        var rowIds = denials.Where(_rowsOfThisHour.ContainsKey).Select(key => _rowsOfThisHour[key]).ToArray();
+        return rowIds.Length == 0
+            ? []
+            : await dbContext.BlockedEgressEvents.Where(row => rowIds.Contains(row.Id)).ToDictionaryAsync(row => row.Id, cancellationToken);
+    }
 
     private int Drain(Dictionary<CoalesceKey, Pending> coalesced)
     {
@@ -197,7 +196,8 @@ public sealed partial class BlockedEgressWriter : BackgroundService
             var now = _clock.UtcNow;
             var host = string.IsNullOrWhiteSpace(signal.Host) ? NoHost : signal.Host.ToLowerInvariant();
             if (host.Length > MaxHostLength) host = host[..MaxHostLength];
-            var key = new CoalesceKey(EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason);
+            var key = new CoalesceKey(
+                EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason, signal.WorkflowExecutionId, signal.ActorUserId);
 
             if (coalesced.TryGetValue(key, out var pending))
             {
@@ -294,7 +294,5 @@ public sealed partial class BlockedEgressWriter : BackgroundService
     }
 
     private readonly record struct CoalesceKey(
-        string Subsystem, Guid? PluginInstanceId, string Host, int? Port, string Reason);
-
-    private readonly record struct HourlyRowKey(CoalesceKey Denial, Guid? WorkflowExecutionId, Guid? ActorUserId);
+        string Subsystem, Guid? PluginInstanceId, string Host, int? Port, string Reason, Guid? WorkflowExecutionId, Guid? ActorUserId);
 }

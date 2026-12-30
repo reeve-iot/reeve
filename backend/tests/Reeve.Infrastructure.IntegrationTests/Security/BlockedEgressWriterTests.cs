@@ -1,3 +1,4 @@
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,8 +84,10 @@ public sealed class BlockedEgressWriterTests
             (hour.AddHours(1), hour.AddHours(1), 1));
     }
 
-    [Fact]
-    public async Task Refusals_of_two_workflow_runs_keep_a_row_each()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Refusals_of_two_workflow_runs_keep_a_row_each(bool inOneWindow)
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
@@ -93,10 +96,48 @@ public sealed class BlockedEgressWriterTests
         foreach (var run in runs)
         {
             recorder.Record(Signal() with { WorkflowExecutionId = run });
-            await writer.FlushOnceAsync(CancellationToken.None);
+            if (!inOneWindow)
+            {
+                await writer.FlushOnceAsync(CancellationToken.None);
+            }
         }
 
+        await writer.FlushOnceAsync(CancellationToken.None);
+
         (await db.BlockedEgressEvents.AsNoTracking().Select(row => row.WorkflowExecutionId!.Value).ToListAsync()).Should().BeEquivalentTo(runs);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(40)]
+    public async Task A_window_of_repeated_refusals_is_one_read_and_one_write_whatever_the_number_of_targets(int targets)
+    {
+        await using var source = await TestDbContextFactory.CreateAsync();
+        var commands = new CommandCounter();
+        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseNpgsql(source.Database.GetConnectionString())
+            .UseTimescaleDb()
+            .AddInterceptors(commands)
+            .Options);
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        await RefuseAllAsync();
+        var before = commands.Total;
+
+        await RefuseAllAsync();
+
+        (commands.Total - before).Should().Be(2);
+        (await db.BlockedEgressEvents.AsNoTracking().Select(row => row.OccurrenceCount).ToListAsync())
+            .Should().HaveCount(targets).And.OnlyContain(count => count == 2);
+
+        async Task RefuseAllAsync()
+        {
+            for (var target = 0; target < targets; target++)
+            {
+                recorder.Record(Signal(host: $"host-{target}.example"));
+            }
+
+            await writer.FlushOnceAsync(CancellationToken.None);
+        }
     }
 
     [Fact]
