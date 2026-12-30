@@ -321,7 +321,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
         {
-            if (envelope.Type == SessionFrameType.Snapshot && !IsClosed)
+            if (envelope.Type == SessionFrameType.Snapshot && !IsClosed && !token.IsCancellationRequested)
             {
                 LogSnapshotNotHandled(logger, ex, SessionId, InstanceId);
                 await CloseAsync("snapshot not handled", WorkloadSessionDisconnectCause.SnapshotNotHandled, CancellationToken.None);
