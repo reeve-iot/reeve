@@ -340,7 +340,7 @@ for the execute endpoint. A grain says only that a run got its place (`Placed`) 
   again) and of a queued or restart-pending run. A step that is running keeps the grace of a stop, and a run that ends
   within it answers its outcome. A step that is cut off moves its run, and the caller asks again.
 - A reconcile or a cancel of the workflow grain that fails also fails the calls that wait for a place: every one for a
-  reconcile, the cancelled run's for a cancel. A reconcile that could not decide or promote a run fails those it cannot
+  reconcile, the cancelled run's for a cancel. So does a start whose commit lost its answer, for every one. A reconcile that could not decide or promote a run fails those it cannot
   answer with a start or a refusal.
 - When a waiting call fails, the row is read once. A finished run answers its outcome. Otherwise the caller gets
   `child_outcome_lost` (504 over HTTP): the run may still be going, so look it up in the history of the workflow, where a
