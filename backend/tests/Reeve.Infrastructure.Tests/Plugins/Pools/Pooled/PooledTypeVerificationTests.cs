@@ -58,7 +58,7 @@ public sealed class PooledTypeVerificationTests
     {
         var clients = Substitute.For<IPoolClients>();
         clients.For(PoolId).Returns(_ => clientResult ?? new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>(), lost.Token));
-        var callers = new GrainPoolCallers(clients, new PooledBindings(), clock, _ => grains);
+        var callers = new GrainPoolCallers(clients, new PooledBindings(), "backend-test", clock, _ => grains);
         var provider = new ServiceCollection().AddSingleton(writer ?? audit).BuildServiceProvider();
         var built = new PooledTypeVerification(
             clock, new PoolFailures(), builds ?? TestPluginBuilds.Over(fileLists), () => records, provider.GetRequiredService<IServiceScopeFactory>(), () => callers, () => registrations, BackendReplica, logger);
@@ -535,7 +535,7 @@ public sealed class PooledTypeVerificationTests
     {
         var clients = Substitute.For<IPoolClients>();
         clients.For(PoolId).Returns(_ => new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>(), lost.Token));
-        var callers = new GrainPoolCallers(clients, new PooledBindings(), clock, _ => grains);
+        var callers = new GrainPoolCallers(clients, new PooledBindings(), "backend-test", clock, _ => grains);
         var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         return new PooledTypeVerification(
             clock, new PoolFailures(), TestPluginBuilds.Over(fileLists), () => records, provider.GetRequiredService<IServiceScopeFactory>(), () => callers, () => other, BackendReplica, log);
