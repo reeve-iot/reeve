@@ -65,7 +65,7 @@ export function MissingReferenceList({ references, triggerIds, inputLabels = {},
           </li>
         ))}
       </Box>
-      Runs that need them fail. Point the trigger or input at something that exists
+      A trigger among them never fires, and a run that needs one fails. Point the trigger or input at something that exists
       {inWorkflow ? (
         <>
           , or{' '}

@@ -1099,8 +1099,9 @@ still a row and is never missing. It raises `device.replaced` instead. The scan 
 | Blocks of the bound workflow's current version: literal device targets, and the literal `HelperId` of `SetHelperValue` or `IncrementHelper`, `Scene` of `ActivateScene` and `WorkflowId` of `SubWorkflow` | `workflow:<node reference>` |
 | Dashboard widgets: device, camera, chart and statistics-table references, and the `helperId` of the three helper widgets | `widget:<path>` |
 
-It does not look at the blocks inside a called workflow, or follow wired or expression targets,
-`Raw*Property` vendor blocks or custom-widget bindings.
+A literal id counts wherever it is stored, in the block or on its incoming connection. The scan does not look at the
+blocks inside a called workflow or at a scene or helper handed to it as an argument, and does not follow wired or
+expression targets, `Raw*Property` vendor blocks or custom-widget bindings.
 
 The automation summary reports `BrokenTriggerCount` (triggers), `MissingReferenceCount` (distinct places),
 `MissingInputCount` and `MissingBlockCount` (the inputs and workflow blocks among them). Every dashboard response

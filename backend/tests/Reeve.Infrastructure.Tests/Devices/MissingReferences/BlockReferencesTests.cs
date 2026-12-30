@@ -47,6 +47,22 @@ public sealed class BlockReferencesTests
     }
 
     [Theory]
+    [InlineData("ActivateScene", "Scene")]
+    [InlineData("IncrementHelper", "HelperId")]
+    public void A_constant_on_the_incoming_connection_counts_instead_of_the_one_in_the_block(string blockType, string field)
+    {
+        var onTheConnection = Guid.NewGuid();
+        var json = $$$$"""
+        {"nodes":[
+          {"id":"first","blockTypeId":"Expression","position":{"x":0,"y":0},"configuration":{}},
+          {"id":"named","blockTypeId":"{{{{blockType}}}}","position":{"x":0,"y":0},"configuration":{"{{{{field}}}}":"{{{{Guid.NewGuid()}}}}"}}],
+         "edges":[{"id":"e","sourceNodeId":"first","targetNodeId":"named","mappings":{"{{{{field}}}}":{"type":"literal","literalValue":"{{{{onTheConnection}}}}"}}}]}
+        """;
+
+        BlockReferences.Read(json).Should().ContainSingle().Which.TargetId.Should().Be(onTheConnection);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("{")]
     [InlineData("""{"nodes":[{"id":"x","blockTypeId":"SetHelperValue","position":{"x":0,"y":0},"configuration":{"HelperId":"not-a-guid"}}],"edges":[]}""")]

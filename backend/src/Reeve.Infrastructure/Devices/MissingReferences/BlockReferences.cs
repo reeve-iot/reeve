@@ -35,13 +35,19 @@ internal static class BlockReferences
         {
             if (node is null) continue;
             if (node.BlockTypeId is { } type && Named.TryGetValue(type, out var named)
-                && node.Config is { } config
-                && !WorkflowInputTracer.IncomingMappings(node, canvas).Any(mapping => mapping.TargetInput == named.Field)
-                && config.TryGetValue(named.Field, out var element) && element.ValueKind == JsonValueKind.String
+                && TryReadStored(node, canvas, named.Field, out var element) && element.ValueKind == JsonValueKind.String
                 && Guid.TryParse(StoredJsonString.Read(element), out var targetId) && targetId != Guid.Empty)
                 result.Add((WorkflowNodeReferences.For(new WorkflowNodeRef(at, node.Id), named.Field), named.Kind, targetId));
             foreach (var (branch, sub) in node.SubCanvases ?? [])
                 if (sub is not null) Visit(sub, at.Child(node.Id, branch), result);
         }
+    }
+
+    private static bool TryReadStored(WorkflowNodeDefinition node, WorkflowDefinition canvas, string field, out JsonElement stored)
+    {
+        if (WorkflowInputTracer.IncomingMappings(node, canvas).Any(mapping => mapping.TargetInput == field))
+            return PropertyLiterals.TryReadLiteral(node, canvas, field, out stored);
+        stored = default;
+        return node.Config is { } config && config.TryGetValue(field, out stored);
     }
 }
