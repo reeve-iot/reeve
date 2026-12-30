@@ -1,3 +1,4 @@
+import type { MaybePromise } from "@matter/main";
 import { Status, StatusResponseError } from "@matter/main/types";
 import { WindowCoveringServer } from "@matter/main/behaviors/window-covering";
 import { WindowCovering } from "@matter/main/clusters/window-covering";
@@ -19,7 +20,7 @@ import type {
 import { getEndpointRuntime } from "../EndpointRuntime.js";
 import { singleRef, type MemberRef } from "../identifiers.js";
 import { ReeveRawServer, reeveRawDefaults } from "./reeveRaw.js";
-import { CanonicalStateFrame, hasCapability, readNumber, readText, readToggle, StateBuilder } from "./mapperShared.js";
+import { CanonicalStateFrame, capabilityOf, hasCapability, readNumber, readText, readToggle, StateBuilder } from "./mapperShared.js";
 
 const KEY_POSITION = "cover.position";
 const KEY_STATE = "cover.state";
@@ -31,14 +32,42 @@ export function coverPositionToMatter(canonicalPercent: number): number {
   return Math.round((100 - clamped) * 100);
 }
 
-export function matterToCoverPosition(percent100ths: number): number {
-  const pct = Math.max(0, Math.min(10000, percent100ths)) / 100;
-  return Math.round(100 - pct);
+function matterToOpenPercent(percent100ths: number): number {
+  return 100 - Math.max(0, Math.min(10000, percent100ths)) / 100;
 }
 
-class ReeveWindowCoveringServer extends WindowCoveringServer.with(
+export function matterToCoverPosition(percent100ths: number): number {
+  return Math.round(matterToOpenPercent(percent100ths));
+}
+
+interface CoverTilt {
+  readonly key: string;
+  toOpenPercent(value: number): number;
+  fromOpenPercent(openPercent: number): number;
+}
+
+function coverTilt(descriptor: CapabilityAvailabilityDescriptor): CoverTilt | undefined {
+  if (hasCapability(descriptor, KEY_TILT_PERCENT)) {
+    return { key: KEY_TILT_PERCENT, toOpenPercent: (value) => value, fromOpenPercent: Math.round };
+  }
+  const angle = capabilityOf(descriptor, KEY_TILT_ANGLE);
+  const min = angle?.min;
+  const max = angle?.max;
+  if (min === undefined || max === undefined || max <= min) {
+    return undefined;
+  }
+  return {
+    key: KEY_TILT_ANGLE,
+    toOpenPercent: (value) => ((value - min) / (max - min)) * 100,
+    fromOpenPercent: (openPercent) => min + (openPercent / 100) * (max - min),
+  };
+}
+
+class ReeveTiltingWindowCoveringServer extends WindowCoveringServer.with(
   WindowCovering.Feature.Lift,
+  WindowCovering.Feature.Tilt,
   WindowCovering.Feature.PositionAwareLift,
+  WindowCovering.Feature.PositionAwareTilt,
 ) {
   async #publishAndAwait(values: DeviceCommandValue[], gateKey: string): Promise<void> {
     const runtime = getEndpointRuntime(this.endpoint.id);
@@ -64,14 +93,36 @@ class ReeveWindowCoveringServer extends WindowCoveringServer.with(
     await super.goToLiftPercentage(request);
   }
 
+  override async goToTiltPercentage(request: { tiltPercent100thsValue: number }): Promise<void> {
+    const runtime = getEndpointRuntime(this.endpoint.id);
+    const tilt = runtime === undefined ? undefined : coverTilt(runtime.descriptor);
+    if (tilt !== undefined) {
+      const value = tilt.fromOpenPercent(matterToOpenPercent(request.tiltPercent100thsValue));
+      await this.#publishAndAwait([{ key: tilt.key, kind: "Number", numberValue: value }], tilt.key);
+    }
+    await super.goToTiltPercentage(request);
+  }
+
   override async upOrOpen(): Promise<void> {
     await this.#publishAndAwait([{ key: KEY_STATE, kind: "Enum", tokenValue: "open" }], KEY_STATE);
-    await super.upOrOpen();
+    await this.#keepingTilt(() => super.upOrOpen());
   }
 
   override async downOrClose(): Promise<void> {
     await this.#publishAndAwait([{ key: KEY_STATE, kind: "Enum", tokenValue: "close" }], KEY_STATE);
-    await super.downOrClose();
+    await this.#keepingTilt(() => super.downOrClose());
+  }
+
+  async #keepingTilt(move: () => MaybePromise): Promise<void> {
+    if (!this.features.tilt) {
+      await move();
+      return;
+    }
+    const reported = this.state.currentPositionTiltPercent100ths;
+    await move();
+    this.state.currentPositionTiltPercent100ths = reported;
+    this.state.targetPositionTiltPercent100ths = reported;
+    this.state.operationalStatus.tilt = WindowCovering.MovementStatus.Stopped;
   }
 
   override async stopMotion(): Promise<void> {
@@ -80,14 +131,17 @@ class ReeveWindowCoveringServer extends WindowCoveringServer.with(
   }
 }
 
+const ReeveLiftWindowCoveringServer = ReeveTiltingWindowCoveringServer.with(
+  WindowCovering.Feature.Lift,
+  WindowCovering.Feature.PositionAwareLift,
+);
+
 function deviceClassToType(token: string | undefined): number | undefined {
   switch (token) {
-    case "garage":
-      return WindowCovering.WindowCoveringType.Rollershade;
-    case "blind":
-      return WindowCovering.WindowCoveringType.TiltBlindLift;
     case "curtain":
       return WindowCovering.WindowCoveringType.Drapery;
+    case "garage":
+    case "blind":
     case "shade":
       return WindowCovering.WindowCoveringType.Rollershade;
     default:
@@ -115,30 +169,17 @@ function projectTilt(
   canonicalState: CanonicalStateFrame,
   descriptor: CapabilityAvailabilityDescriptor,
 ): void {
-  if (hasCapability(descriptor, KEY_TILT_PERCENT)) {
-    const tilt = readNumber(canonicalState, KEY_TILT_PERCENT);
-    if (tilt !== undefined) {
-      b.cluster("windowCovering", "currentPositionTiltPercent100ths", coverPositionToMatter(tilt));
+  const tilt = coverTilt(descriptor);
+  if (tilt !== undefined) {
+    const value = readNumber(canonicalState, tilt.key);
+    if (value !== undefined) {
+      b.cluster("windowCovering", "currentPositionTiltPercent100ths", coverPositionToMatter(tilt.toOpenPercent(value)));
     }
-  } else if (hasCapability(descriptor, KEY_TILT_ANGLE)) {
-    projectTiltAngle(b, canonicalState, descriptor);
+    return;
   }
-}
-
-function projectTiltAngle(
-  b: StateBuilder,
-  canonicalState: CanonicalStateFrame,
-  descriptor: CapabilityAvailabilityDescriptor,
-): void {
   const angle = readNumber(canonicalState, KEY_TILT_ANGLE);
-  const cap = descriptor.capabilities.find((c) => c.key === KEY_TILT_ANGLE);
-  if (angle !== undefined) {
-    if (cap?.min !== undefined && cap?.max !== undefined && cap.max > cap.min) {
-      const pct = ((angle - cap.min) / (cap.max - cap.min)) * 100;
-      b.cluster("windowCovering", "currentPositionTiltPercent100ths", coverPositionToMatter(pct));
-    } else {
-      b.rawEntry("tiltAngle", String(angle));
-    }
+  if (angle !== undefined && hasCapability(descriptor, KEY_TILT_ANGLE)) {
+    b.rawEntry("tiltAngle", String(angle));
   }
 }
 
@@ -168,7 +209,7 @@ function projectDeviceClass(
 ): void {
   const deviceClass = readText(canonicalState, "cover.deviceClass");
   if (deviceClass !== undefined && hasCapability(descriptor, "cover.deviceClass")) {
-    const t = deviceClassToType(deviceClass);
+    const t = coverTilt(descriptor) === undefined ? deviceClassToType(deviceClass) : undefined;
     if (t !== undefined) {
       b.cluster("windowCovering", "type", t);
     }
@@ -185,15 +226,26 @@ export class CoverMapper implements DeviceMapper {
     const d = device.availabilityDescriptor;
     const hasBattery = hasCapability(d, "cover.batteryLow");
 
-    const composed: unknown[] = [ReeveWindowCoveringServer, BridgedDeviceBasicInformationServer, ReeveRawServer];
+    const tilting = coverTilt(d) !== undefined;
+
+    const composed: unknown[] = [
+      tilting ? ReeveTiltingWindowCoveringServer : ReeveLiftWindowCoveringServer,
+      BridgedDeviceBasicInformationServer,
+      ReeveRawServer,
+    ];
     const defaults: Record<string, unknown> = {
       ...reeveRawDefaults([]),
       windowCovering: {
-        type: WindowCovering.WindowCoveringType.Rollershade,
+        type: tilting
+          ? WindowCovering.WindowCoveringType.TiltBlindLift
+          : WindowCovering.WindowCoveringType.Rollershade,
         currentPositionLiftPercent100ths: 0,
         targetPositionLiftPercent100ths: 0,
         operationalStatus: { global: 0, lift: 0, tilt: 0 },
-        endProductType: 0,
+        endProductType: tilting
+          ? WindowCovering.EndProductType.InteriorBlind
+          : WindowCovering.EndProductType.RollerShade,
+        ...(tilting ? { currentPositionTiltPercent100ths: null, targetPositionTiltPercent100ths: null } : {}),
       },
     };
     if (hasBattery) {

@@ -29,11 +29,12 @@ export function alarmStateToExpressed(
   alarmState: string | undefined,
   smokeActive: boolean,
   coActive: boolean,
+  hasSmokeChannel: boolean,
 ): SmokeCoAlarm.ExpressedState {
   if (alarmState === "normal" || alarmState === undefined) {
     return SmokeCoAlarm.ExpressedState.Normal;
   }
-  if (coActive && !smokeActive) {
+  if (!hasSmokeChannel || (coActive && !smokeActive)) {
     return SmokeCoAlarm.ExpressedState.CoAlarm;
   }
   return SmokeCoAlarm.ExpressedState.SmokeAlarm;
@@ -143,7 +144,11 @@ export class SmokeCoMapper implements DeviceMapper {
     const coActive = projectCoDetected(b, canonicalState, descriptor, alarmState);
 
     if (hasCapability(descriptor, "smokecodetector.alarmState") && alarmState !== undefined) {
-      b.cluster("smokeCoAlarm", "expressedState", alarmStateToExpressed(alarmState, smokeActive, coActive));
+      b.cluster(
+        "smokeCoAlarm",
+        "expressedState",
+        alarmStateToExpressed(alarmState, smokeActive, coActive, hasSmokeAlarm(descriptor)),
+      );
     }
 
     projectCoPpm(b, canonicalState, descriptor);

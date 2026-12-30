@@ -273,7 +273,7 @@ cluster that Home Assistant can read and the other ecosystems ignore; see
 | Outlet | On/Off Plug-in Unit (0x010A) per gang; per device: On/Off Light or Mounted On/Off Control | full | full |
 | Light | On/Off, brightness, colour and colour temperature | full | full |
 | Lock | Door Lock (lock, unlock; on a lock that can pull the latch, Unlock also pulls it and Unbolt only unlocks; jammed reads not fully locked plus an alarm) | full | full |
-| Cover | Window Covering (position percent) | full | full |
+| Cover | Window Covering (position percent, and tilt percent for a cover with tilt) | full | full |
 | Fan | Fan Control (on/off and speed percent) | full | full |
 | Climate | Thermostat and temperature | full | full |
 | Sensor | Measurement clusters, read-only | full | full |
@@ -332,6 +332,9 @@ whatever the bridge's ConfigurationVersion says. To make Google show the new typ
 
 Recreating the gang loses its room, its name and the routines, favourites and groups that reference it.
 Expect the same in any controller that matches on the endpoint. Do it only for a gang that needs it.
+
+A cover that gains or loses tilt keeps its endpoint number. If a controller keeps showing the old controls
+for it, recreate the device with the same steps.
 
 Switch and Outlet indicator modes are not exported; they stay in Reeve.
 

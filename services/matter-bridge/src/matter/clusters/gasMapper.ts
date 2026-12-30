@@ -118,7 +118,7 @@ function projectAlarmAndConcentration(
   gasActive: boolean,
 ): void {
   if (hasCapability(descriptor, "gasdetector.alarmState") && alarmState !== undefined) {
-    b.cluster("smokeCoAlarm", "expressedState", alarmStateToExpressed(alarmState, false, gasActive));
+    b.cluster("smokeCoAlarm", "expressedState", alarmStateToExpressed(alarmState, false, gasActive, false));
   }
 
   if (hasCapability(descriptor, "gasdetector.gasConcentration")) {
