@@ -94,6 +94,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         (await LoadedAsync<OpenAlertState>(ConfigGroup.Alerts)).Should().BeSameAs(raised);
 
         await RaiseAsync("first", "The change waits for a restart.");
+        saved.Taken().Should().Contain(ConfigGroup.Alerts);
         var reworded = await LoadedAsync<OpenAlertState>(ConfigGroup.Alerts);
         reworded.Open(["configuration.pending"]).Should().ContainSingle().Which.Message.Should().Be("The change waits for a restart.");
 

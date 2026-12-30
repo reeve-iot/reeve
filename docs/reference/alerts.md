@@ -304,7 +304,7 @@ An alert is raised on known-present evidence from any live report. It is cleared
 
 ### The reconcile pass
 
-Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
+Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows, unless it is already open with the same message and metadata, and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
 
 ### Configuration alerts
 

@@ -56,6 +56,7 @@ public sealed class ConfigTablesTests
         { "UPDATE core.alert_delivery_outbox AS o SET state = @state WHERE o.id = @id", [ConfigGroup.Deliveries] },
         { "DELETE FROM core.user_notifications AS u WHERE u.created_at_utc < @at", [ConfigGroup.Deliveries] },
         { "UPDATE core.alerts SET last_seen_at_utc = @at", [] },
+        { "UPDATE core.alerts SET message = @message", [ConfigGroup.Alerts] },
         { "UPDATE integration.plugin_pools SET is_default = @default", [] },
         { "UPDATE integration.plugin_pools SET token_hash = @hash", [ConfigGroup.Plugins] },
         { "UPDATE integration.plugin_pools SET required_processes = @count", [ConfigGroup.Deployments] },
