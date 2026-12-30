@@ -83,8 +83,8 @@ internal sealed class AutomationClockGrain(
             return;
         }
 
-        var last = lastTick with { IsCurrent = lastTick.IsCurrent && !automationsChanged };
-        automationsChanged = false;
+        var changed = Interlocked.Exchange(ref automationsChanged, false);
+        var last = lastTick with { IsCurrent = lastTick.IsCurrent && !changed };
         lastTick = last with { IsCurrent = false };
         nextTick = DateTimeOffset.MinValue;
         lastTick = await clock.TickAsync(last, cancellationToken);
