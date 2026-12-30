@@ -316,6 +316,10 @@ home.
 The step `workload-token-retention` deletes workload tokens that were revoked or expired more than 90 days ago, once
 a day; a token that still works is kept however old it is.
 
+The workloads library deletes finished updates with their steps once a day when they are older than
+[`Workloads:UpdateHistory:RetentionDays`](../operations/workloads-configuration.md#reconciler-and-repair-thresholds) (90
+days). The newest update of each workload stays.
+
 A command log leaves the change tracker when its command ends, and `LogicalDevice` holds no collection of them. A
 workflow sends every command between two waits through one context, and each save walks everything that context tracks.
 
