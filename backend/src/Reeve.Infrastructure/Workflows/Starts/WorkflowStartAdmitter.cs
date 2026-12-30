@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Core.Compilation;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -30,11 +31,11 @@ internal sealed class WorkflowStartAdmitter(
         var start = StartOf(command, root.Workflow);
         await AdmitArgumentsAsync(scope, command, compilation, start, cancellationToken);
         await ValidateNodesAsync(scope, command, compilation, cancellationToken);
-        var (program, step) = await StartedAsync(scope, command, compilation, start, cancellationToken);
+        var (program, policy, step) = await StartedAsync(scope, command, compilation, start, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var admission = MachineRunAdmissions.Of(step, new MachineRunColumns(
+            var admission = AdmissionOf(command, step, program, policy, new MachineRunColumns(
                 root.Workflow.CreatedByUserId, command.Fire?.AutomationId, command.Kind, options.Value.TraceMode,
                 command.RecordLogEntries));
             return new WorkflowAdmittedRun(admission, program);
@@ -43,6 +44,19 @@ internal sealed class WorkflowStartAdmitter(
         {
             throw await recorder.RefusedAtStartAsync(scope, command, root.Workflow, refusal);
         }
+    }
+
+    private static MachineRunAdmission AdmissionOf(
+        WorkflowStartCommand command, MachineStep step, MachineProgram program, MachineBlockPolicy policy, MachineRunColumns columns)
+    {
+        if (command.DebugSessionId is null
+            && MachineRunAdmissions.Of(step, program, policy, columns) is var admission
+            && WorkflowRunGrantMark.Carries(admission.Image))
+        {
+            return admission;
+        }
+
+        return MachineRunAdmissions.Of(step, columns);
     }
 
     private MachineRunStart StartOf(WorkflowStartCommand command, Workflow workflow) => new(
@@ -96,7 +110,7 @@ internal sealed class WorkflowStartAdmitter(
         }
     }
 
-    private async Task<(MachineProgram Program, MachineStep Step)> StartedAsync(
+    private async Task<(MachineProgram Program, MachineBlockPolicy Policy, MachineStep Step)> StartedAsync(
         IWorkflowRunScope scope, WorkflowStartCommand command, WorkflowStartCompilation compilation, MachineRunStart start,
         CancellationToken cancellationToken)
     {
@@ -106,7 +120,8 @@ internal sealed class WorkflowStartAdmitter(
             var linked = await MachineLinker.LinkStartAsync(
                 compilation.Root, gate, new MachineLinkStartChecks(blocks, executorOptions, time.GetUtcNow()),
                 cancellationToken);
-            return (linked.Program, MachineCore.Start(linked, runner.PolicyFor(linked.Program), start, time.GetUtcNow()));
+            var policy = runner.PolicyFor(linked.Program);
+            return (linked.Program, policy, MachineCore.Start(linked, policy, start, time.GetUtcNow()));
         }
         catch (MachineLinkException) when (gate.Refusal is { } refusal)
         {

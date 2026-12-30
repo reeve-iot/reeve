@@ -23,7 +23,7 @@ internal interface IWorkflowRunKernel : IAsyncDisposable
 {
     Guid? WorkflowId { get; }
 
-    Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken);
+    Task<MachineRunActivation> ActivateAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken);
 
     Task<MachineRunStep> StepAsync(CancellationToken hostStop);
 
@@ -117,7 +117,16 @@ internal sealed class WorkflowRunKernel(
 {
     public Guid? WorkflowId => observer.WorkflowId;
 
-    public Task<MachineRunActivation> ActivateAsync(CancellationToken cancellationToken) => kernel.ActivateAsync(cancellationToken);
+    public Task<MachineRunActivation> ActivateAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken)
+    {
+        if (granted is null)
+        {
+            return kernel.ActivateAsync(cancellationToken);
+        }
+
+        wait.Read(granted.Row);
+        return kernel.ActivateAsync(granted, cancellationToken);
+    }
 
     public Task<MachineRunStep> StepAsync(CancellationToken hostStop) => kernel.StepAsync(hostStop);
 
