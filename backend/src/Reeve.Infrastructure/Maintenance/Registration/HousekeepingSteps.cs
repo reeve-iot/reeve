@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 
 namespace Reeve.Infrastructure.Maintenance.Registration;
@@ -21,6 +22,7 @@ internal static class HousekeepingSteps
         .AddMaintenanceStep<DiscoveryCleanUpStep>("discovery-clean-up", Daily, TimeSpan.FromMinutes(10))
         .AddMaintenanceStep<AuditRetentionStep>("audit-retention", Daily)
         .AddMaintenanceStep<BlockedEgressRetentionStep>("blocked-egress-retention", Daily)
+        .AddMaintenanceStep<WorkloadTokenRetentionStep>("workload-token-retention", Daily)
         .AddMaintenanceStep<IdleSignInsStep>("idle-sign-ins", Daily, TimeSpan.FromMinutes(10));
 
     private static IServiceCollection AddWorkloadOrphans(this IServiceCollection services, IConfiguration configuration)

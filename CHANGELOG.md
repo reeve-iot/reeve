@@ -74,6 +74,8 @@ Changed:
     hour instead of 6 minutes. Alerts past their retention are removed once an hour.
   - A replica that alone loses the database is taken out of the cluster after two to two and a half minutes instead of
     about 30 seconds. A pool with a single process that crashed and returns at a new address is back after about a minute.
+- **Old workload tokens are deleted.** Tokens that were revoked or expired more than 90 days ago are deleted once a day,
+  and the API no longer lists them. The audit log still shows when a token was issued, rotated or revoked.
 
 Fixed:
 

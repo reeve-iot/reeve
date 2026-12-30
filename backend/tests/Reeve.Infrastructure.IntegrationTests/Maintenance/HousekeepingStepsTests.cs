@@ -15,6 +15,7 @@ public sealed class HousekeepingStepsTests(MaintenanceStepWorld world) : IClassF
     [InlineData("discovery-clean-up")]
     [InlineData("audit-retention")]
     [InlineData("blocked-egress-retention")]
+    [InlineData("workload-token-retention")]
     public async Task The_registered_step_runs_against_the_real_services_and_is_done(string name)
     {
         var definition = world.Services.GetServices<MaintenanceStepDefinition>().Single(step => step.Name == name);

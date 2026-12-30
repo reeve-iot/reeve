@@ -19,6 +19,7 @@ const NAMES: Record<string, string> = {
   'storage-class-seed': 'Set the storage class of workloads',
   'storage-switch': 'Switch the file store',
   'workload-orphans': 'Remove workloads without a plugin',
+  'workload-token-retention': 'Delete old workload tokens',
 }
 
 export function backgroundWorkName(step: string) {
