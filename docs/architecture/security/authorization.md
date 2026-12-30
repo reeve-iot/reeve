@@ -311,9 +311,9 @@ windows, and the owners of presence devices
 PostgreSQL after any access change and replaces the previous one on every replica, and none of it is re-read from
 PostgreSQL per request. A right that is taken away stops working at once on the replica that saved the change and within
 moments on the others; [the limits](../cluster.md#configuration-writes) are a replica the message does not reach and one
-that is cut off from the database, for as long as that lasts. Two questions still go
-to PostgreSQL, because they guard a write: which permissions an administrator may grant, and whether they may manage
-a given user.
+that is cut off from the database, for as long as that lasts. Three questions still go to PostgreSQL. Two guard a write:
+which permissions an administrator may grant, and whether they may manage a given user. The third is whether the owner
+of a personal access token is active, which is read with the token.
 
 The audience of a device is the active users holding `devices.view` or `devices.control` through a role,
 without the users with a `Hidden` override on that device and with the active users with a `ViewOnly`

@@ -65,7 +65,7 @@ public sealed class ScopedPatTests
     }
 
     [Fact]
-    public async Task A_role_taken_away_and_an_account_disabled_count_on_the_next_request_with_the_token()
+    public async Task A_role_taken_away_counts_on_the_next_request_with_the_token()
     {
         var userId = await ArrangeUserAsync(SeedIds.AdministratorRoleId);
         var (rawToken, _) = await IssuePat(new CreatePersonalAccessTokenRequest("script", null));
@@ -78,6 +78,17 @@ public sealed class ScopedPatTests
         await db.SaveChangesAsync();
         await factory.AwaitAppliedAsync();
         (await patClient.GetAsync("/api/admin/users")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_disabled_owner_who_keeps_the_role_is_refused_on_the_next_request_with_the_token()
+    {
+        var userId = await ArrangeUserAsync(SeedIds.AdministratorRoleId);
+        var (rawToken, _) = await IssuePat(new CreatePersonalAccessTokenRequest("script", null));
+        var patClient = CreatePatClient(rawToken);
+        (await patClient.GetAsync("/api/admin/users")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
 
         (await db.Users.SingleAsync(user => user.Id == userId)).SetStatus(UserStatus.Disabled);
         await db.SaveChangesAsync();
