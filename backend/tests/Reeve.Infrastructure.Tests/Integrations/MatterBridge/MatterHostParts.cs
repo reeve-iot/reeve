@@ -43,7 +43,7 @@ internal sealed class MatterHostParts
             sessions.Workloads,
             Substitute.For<IMatterBridgeSessionChannel>(),
             new FakeClusterBus(),
-            Substitute.For<IMatterBridgeLiveStateReader>(),
+            Substitute.For<IMatterBridgeDeviceReader>(),
             Views.Matter,
             Views.Devices,
             Views.Access,

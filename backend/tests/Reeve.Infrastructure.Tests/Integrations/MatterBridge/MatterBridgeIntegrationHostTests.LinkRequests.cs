@@ -181,7 +181,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         ConfigureSceneList(scenes, [new SceneSummary(sceneId, "Movie Night")]);
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), Substitute.For<IDeviceControlAccess>(), scenes, false,
             cameraScopeFactory: SceneScopeFactory(sceneService),
-            liveStateReader: new EmptyLiveStateReader { ExposedScenes = { sceneId } },
+            exposedScenes: new HashSet<Guid> { sceneId },
             sceneGrant: false);
         var responses = new List<MatterBridgeCommandResponse>();
         link.SetPublishObserverForTest((_, payload) =>

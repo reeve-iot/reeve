@@ -15,6 +15,7 @@ public static partial class ServiceCollectionExtensions
         RegisterHostRuntime(services, configuration);
         RegisterAlertDelivery(services, configuration);
         RegisterPoolAlertFacts(services);
+        RegisterDeviceIngestViews(services);
         RegisterConfigurationSnapshots(services);
         RegisterAlertSources(services);
         RegisterSecretProviders(services, configuration);

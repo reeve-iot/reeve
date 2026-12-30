@@ -214,10 +214,8 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var scenes = Substitute.For<ISceneControlAccess>();
         ConfigureSceneList(scenes, exposedScene is { } listed ? [new SceneSummary(listed, "Movie Night")] : []);
-        var states = new EmptyLiveStateReader();
-        if (exposedScene is { } exposed) states.ExposedScenes.Add(exposed);
         return BuildLink(Substitute.For<IDeviceReadAccess>(), devices.Control, scenes, exposeCoordinators: false,
-            cameraScopeFactory: scopeFactory, time: time, liveStateReader: states, logger: logger);
+            cameraScopeFactory: scopeFactory, time: time, exposedScenes: exposedScene is { } exposed ? [exposed] : null, logger: logger);
     }
 
     private static Task SendCommandAsync(
