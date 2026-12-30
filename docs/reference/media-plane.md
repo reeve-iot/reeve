@@ -153,10 +153,11 @@ deploy the media plane in Integrations, Media Plane.
 
 The plane's control, signalling and remux APIs are reachable only on the provider's own network, where the backend
 calls them, and the viewer is never told the plane exists. The control API accepts arbitrary source addresses, so a
-plugin that could reach it could point a camera at anything. It does not give back a camera's credentials: a source
-reads as `rtsp://<redacted>:<redacted>@host/path`. The API sits behind the `reeve` account only the backend holds and,
-where you add one, behind a network policy naming the backend's pods. A plugin workload on the same network could still
-dial the plane's name, and the account is what stops it.
+plugin that could reach it could point a camera at anything. It hides the user part of a camera's address when read
+(`rtsp://<redacted>:<redacted>@host/path`), and gives back credentials a plugin put in the path or the query. The API
+sits behind the `reeve` account only the backend holds and, where you add one, behind a network policy naming the
+backend's pods. A plugin workload on the same network could still dial the plane's name, and the account is what stops
+it.
 
 UDP and TCP media share one port number, so the ports a firewall must name do not grow with cameras or viewers. The
 port viewers reach must equal the port the plane listens on: a rewritten external port leaves every session in ICE
@@ -372,7 +373,7 @@ failure abandons the sweep.
 
 ### Changed credentials
 
-The plane hides the credentials it holds, so a replica cannot read whether they are still the camera's. It remembers a
+The plane hides the user name and password it holds, so a replica cannot read whether they are still the camera's. It remembers a
 fingerprint of the credentials it sent, in memory. When the plane holds the camera's address and the replica does not
 know the credentials, as after a restart, or knows others, it sends the full address once with a `PATCH` and remembers
 it. The server leaves a path whose address did not change alone, so its viewers notice nothing; a changed password
