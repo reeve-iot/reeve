@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -8,17 +9,21 @@ using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Cameras;
 using Reeve.Application.Integrations;
-using Reeve.Application.Scenes;
 using Reeve.Contracts;
+using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
+using Reeve.PluginAbstractions.Devices;
 using Reeve.Tests.Shared;
 using Xunit;
+using Spin = Reeve.Infrastructure.Tests.Plugins.Spin;
+using ISceneService = Reeve.Application.Scenes.ISceneService;
 
 namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 
@@ -68,7 +73,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await answers.ToAsync("scene").WaitAsync(HangGuard);
         await answers.ToAsync("picture").WaitAsync(HangGuard);
         await answers.ToAsync("ticket").WaitAsync(HangGuard);
-        await Reeve.Infrastructure.Tests.Plugins.Spin.UntilAsync(
+        await Spin.UntilAsync(
             () => link.LastCommissioningState?.QrCodePayload == "MT:OPEN" && link.LastFabricList?.Fabrics.Count == 1, HangGuard);
     }
 
@@ -117,9 +122,9 @@ public sealed partial class MatterBridgeIntegrationHostTests
         provider.GetService(typeof(ICameraMediaOriginResolver)).Returns(Substitute.For<ICameraMediaOriginResolver>());
         provider.GetService(typeof(IMatterBridgeMediaTicketService)).Returns(Substitute.For<IMatterBridgeMediaTicketService>());
         provider.GetService(typeof(IIntegrationSettingsStore)).Returns(Substitute.For<IIntegrationSettingsStore>());
-        provider.GetService(typeof(Reeve.Infrastructure.Cameras.CameraProxyClient)).Returns(
-            new Reeve.Infrastructure.Cameras.CameraProxyClient(new HttpClient(new StubJpegHandler([1])),
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Cameras.CameraProxyClient>.Instance));
+        provider.GetService(typeof(CameraProxyClient)).Returns(
+            new CameraProxyClient(new HttpClient(new StubJpegHandler([1])),
+                NullLogger<CameraProxyClient>.Instance));
         provider.GetService(typeof(IOptions<CameraMediaOptions>)).Returns(Options.Create(new CameraMediaOptions()));
         provider.GetService(typeof(DeviceIngestViewCache)).Returns(
             IngestViewCaching.Standalone(new TestClock(DateTimeOffset.UnixEpoch)));
