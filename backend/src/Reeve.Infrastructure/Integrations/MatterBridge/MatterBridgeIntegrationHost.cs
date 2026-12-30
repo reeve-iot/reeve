@@ -30,6 +30,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     private readonly IWorkloadSessionRegistry sessions;
     private readonly MatterBridgeConfigViews views;
     private readonly MatterBridgeStateSignal stateSignal;
+    private readonly IMatterBridgeDeviceReader deviceReader;
     private readonly ILogger<MatterBridgeIntegrationHost> logger;
     private readonly TimeProvider time;
     private readonly MatterBridgeLinkSupervisor supervisor;
@@ -67,6 +68,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         this.sessions = sessions;
         views = new MatterBridgeConfigViews(bridgeView, deviceView, accessView, pluginView);
         this.stateSignal = stateSignal;
+        this.deviceReader = deviceReader;
         this.logger = logger;
         time = timeProvider ?? TimeProvider.System;
 
@@ -153,6 +155,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         views.Bridge.Changed += OnLinkInputChanged;
         views.Devices.Changed += OnExposureInputChanged;
         views.Access.Changed += OnExposureInputChanged;
+        deviceReader.Outdated += OnDevicesOutdated;
         stateSignalSubscription = stateSignal.Subscribe(OnLinkInputChanged);
 
         configLoop.Start();
@@ -172,6 +175,15 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     }
 
     private void OnExposureInputChanged() => supervisor.Link?.OnExposureInputChanged();
+
+    private void OnDevicesOutdated(DeviceIngestViewInvalidation outdated)
+    {
+        if (outdated.All || outdated.SourceIds.Length > 0
+            || (views.Bridge.TryGet() is { } bridge && Array.Exists(outdated.LogicalDeviceIds, bridge.ExposedDevices.ContainsKey)))
+        {
+            OnExposureInputChanged();
+        }
+    }
 
     private void OnLinkInputChanged()
     {
@@ -195,6 +207,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         views.Bridge.Changed -= OnLinkInputChanged;
         views.Devices.Changed -= OnExposureInputChanged;
         views.Access.Changed -= OnExposureInputChanged;
+        deviceReader.Outdated -= OnDevicesOutdated;
         stateSignalSubscription?.Dispose();
         await configLoop.StopAsync().ConfigureAwait(false);
         await supervisor.StopAsync().ConfigureAwait(false);

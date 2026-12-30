@@ -9,6 +9,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Requests;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Persistence;
@@ -103,6 +104,30 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
                 .AvailabilityDescriptor.Capabilities.Count == 1,
             "the bridge holds the changed descriptor");
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_device_that_stops_answering_and_returns_reaches_the_bridge_without_the_periodic_send(bool storedByTheReplicaOfTheBridge)
+    {
+        await using var home = await StartAsync(3);
+        var writer = storedByTheReplicaOfTheBridge ? home.Replica.Services : factory.Services;
+
+        await OutageAsync(writer, outage => outage.RecordAsync(SeedIds.SystemPluginInstanceId, CancellationToken.None));
+        await EveryDeviceIsAsync(home.Bridge, "Offline");
+
+        await OutageAsync(writer, outage => outage.LiftAsync(SeedIds.SystemPluginInstanceId, CancellationToken.None));
+        await EveryDeviceIsAsync(home.Bridge, "Online");
+    }
+
+    private static async Task OutageAsync(IServiceProvider services, Func<IPluginInstanceOutage, Task> change)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await change(scope.ServiceProvider.GetRequiredService<IPluginInstanceOutage>());
+    }
+
+    private static Task EveryDeviceIsAsync(ConnectedBridge bridge, string availability) => ClusterAcceptance.Waits.UntilAsync(
+        () => bridge.Snapshots.Last().Devices.All(sent => sent.Availability == availability), $"the bridge shows every device as {availability}");
 
     private static Task ShownInAsync(ConnectedBridge bridge, Guid device, string room) => ClusterAcceptance.Waits.UntilAsync(
         () => bridge.Snapshots.Last().Devices.Any(sent => sent.LogicalDeviceId == device.ToString() && sent.RoomName == room),

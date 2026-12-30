@@ -7,6 +7,7 @@ using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.MatterBridge.Protocol;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -170,6 +171,33 @@ public sealed partial class MatterBridgeIntegrationHostTests
         signal.Raise();
 
         await WaitUntilAsync(() => recorder.Snapshots >= 2);
+    }
+
+    public enum Dropped { ViewOfAnExposedDevice, ViewOfASource, EveryView, ViewOfAnotherDevice }
+
+    [Theory]
+    [InlineData(Dropped.ViewOfAnExposedDevice, true)]
+    [InlineData(Dropped.ViewOfASource, true)]
+    [InlineData(Dropped.EveryView, true)]
+    [InlineData(Dropped.ViewOfAnotherDevice, false)]
+    public async Task A_dropped_device_view_asks_for_a_new_picture_when_it_can_be_of_an_exposed_device(Dropped dropped, bool asks)
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var views = ExposedLight(light);
+        var reader = Substitute.For<IMatterBridgeDeviceReader>();
+        var link = LinkOver(new GatedLightRead(light).Access, views);
+        await using var host = BuildHostFor(link, views, reader: reader);
+        await BoundedAsync(host.StartAsync(CancellationToken.None));
+
+        reader.Outdated += Raise.Event<Action<DeviceIngestViewInvalidation>>(dropped switch
+        {
+            Dropped.ViewOfAnExposedDevice => new DeviceIngestViewInvalidation([light.Id], []),
+            Dropped.ViewOfASource => new DeviceIngestViewInvalidation([], [Guid.NewGuid()]),
+            Dropped.EveryView => new DeviceIngestViewInvalidation([], [], All: true),
+            _ => new DeviceIngestViewInvalidation([Guid.NewGuid()], []),
+        });
+
+        link.RebuildRequestedForTest.Should().Be(asks);
     }
 
     public enum Input { Matter, Devices, Access, Grants }

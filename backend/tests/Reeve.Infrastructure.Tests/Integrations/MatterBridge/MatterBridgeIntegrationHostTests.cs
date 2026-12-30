@@ -1955,10 +1955,16 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     private static MatterBridgeIntegrationHost BuildHostFor(
-        MatterBridgeIntegrationHost.RunningLink link, MatterViews? views = null, MatterBridgeStateSignal? signal = null)
+        MatterBridgeIntegrationHost.RunningLink link, MatterViews? views = null, MatterBridgeStateSignal? signal = null,
+        IMatterBridgeDeviceReader? reader = null)
     {
         var sessions = new BridgeSessions();
-        var host = new MatterHostParts { Views = views ?? new MatterViews(), Signal = signal ?? new() }.Build(sessions);
+        var host = new MatterHostParts
+        {
+            Views = views ?? new MatterViews(),
+            Signal = signal ?? new(),
+            DeviceReader = reader ?? Substitute.For<IMatterBridgeDeviceReader>(),
+        }.Build(sessions);
         host.AttachLinkForTest(link, sessions.Open());
         return host;
     }
