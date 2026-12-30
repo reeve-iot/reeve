@@ -55,8 +55,14 @@ internal sealed class CameraUpstreamDeadline : IDisposable
         {
             deadline.timer.CancelAfter(Timeout.InfiniteTimeSpan);
             var left = deadline.left - deadline.clock.GetElapsedTime(started);
-            deadline.left = left > TimeSpan.Zero ? left : TimeSpan.Zero;
             linked.Dispose();
+            if (left > TimeSpan.Zero)
+            {
+                deadline.left = left;
+                return;
+            }
+
+            deadline.timer.Cancel();
         }
     }
 }

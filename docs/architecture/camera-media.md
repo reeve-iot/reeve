@@ -576,7 +576,7 @@ reads as a fault.
 ## Measured constraints
 
 - Concurrent viewers per camera and replica default to three; event media to four, counted apart.
-- An event clip has an end-to-end deadline of sixty seconds; an event snapshot shares the live snapshot's five. The
+- An event clip may wait sixty seconds for the camera in all; an event snapshot shares the live snapshot's five. The
   proxy's connect timeout is five seconds.
 - A camera socket lags by roughly 0.8 seconds at the live edge; it speeds up by 8% above 0.8 seconds behind and seeks
   above 3 seconds behind, keeping 8 seconds of played video for the seek to land in.
