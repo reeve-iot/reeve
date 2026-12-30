@@ -263,8 +263,7 @@ public sealed class BabyMonitorRoomTests
         rig.Saved.Should().NotBeNull();
 
         rig.Profile = null;
-        room.ReadProfileAgain();
-        var goesOn = await rig.RunAsync(room, TimeSpan.FromSeconds(2));
+        var goesOn = await rig.RunAsync(room, BabyMonitorRoomRig.Second);
 
         goesOn.Should().BeFalse();
         room.HasProfile.Should().BeFalse();
@@ -276,7 +275,7 @@ public sealed class BabyMonitorRoomTests
     }
 
     [Fact]
-    public async Task A_changed_profile_is_used_from_the_next_ticks_on()
+    public async Task A_changed_profile_is_used_from_the_next_tick_on()
     {
         var rig = new BabyMonitorRoomRig();
         var room = await rig.OpenAsync();
@@ -288,12 +287,25 @@ public sealed class BabyMonitorRoomTests
             Rules = rig.Profile.Rules with { ProfileVersion = 2 },
         };
 
-        room.ReadProfileAgain();
-        await rig.RunAsync(room, TimeSpan.FromSeconds(2));
+        await rig.RunAsync(room, BabyMonitorRoomRig.Second);
         room.Hear(rig.Camera, "crying", 0.9);
 
         rig.KindsFor(rig.Alex).Should().BeEmpty();
         rig.KindsFor(rig.Sam).Should().Equal(BabyMonitorMessageKinds.Alert);
+    }
+
+    [Fact]
+    public async Task A_session_started_in_a_quiet_room_uses_the_profile_as_it_is_now()
+    {
+        var rig = new BabyMonitorRoomRig();
+        var room = await rig.OpenAsync();
+        (await rig.RunAsync(room, TimeSpan.FromSeconds(rig.Options.SessionTtlSeconds + 1))).Should().BeFalse();
+        rig.Profile = rig.Profile! with { Members = new Dictionary<Guid, string> { [rig.Sam] = "Samantha" } };
+
+        room.StartSession(rig.Sam, "phone").State!.MemberNames.Should().Equal(new Dictionary<Guid, string> { [rig.Sam] = "Samantha" });
+
+        rig.Profile = null;
+        room.StartSession(rig.Sam, "phone").Outcome.Should().Be(BabyMonitorSessionStartOutcome.NoProfile);
     }
 
     [Fact]

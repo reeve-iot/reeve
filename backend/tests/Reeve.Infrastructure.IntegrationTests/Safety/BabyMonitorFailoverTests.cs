@@ -8,6 +8,7 @@ using NSubstitute;
 using Orleans.Runtime;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.BabyMonitor.Evaluation;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.BackendCluster;
@@ -19,7 +20,7 @@ using Reeve.Infrastructure.Tests.Plugins;
 namespace Reeve.Infrastructure.IntegrationTests.Safety;
 
 [Collection("InfrastructureIntegration")]
-public sealed class BabyMonitorFailoverTests : IAsyncLifetime, IBabyMonitorMessageSender, IBabyMonitorProfileSource
+public sealed class BabyMonitorFailoverTests : IAsyncLifetime, IBabyMonitorMessageSender, IConfigView<BabyMonitorHousehold>
 {
     private const string StoreTablesInTheOrderSilosLockThem =
         "orleansmembershipversiontable, orleansmembershiptable, orleansstorage, orleansreminderstable";
@@ -123,10 +124,7 @@ public sealed class BabyMonitorFailoverTests : IAsyncLifetime, IBabyMonitorMessa
         return Task.CompletedTask;
     }
 
-    Task<BabyMonitorHousehold> IBabyMonitorProfileSource.LoadAsync(CancellationToken ct) => throw new NotSupportedException();
-
-    Task<BabyMonitorProfileSnapshot?> IBabyMonitorProfileSource.LoadAsync(Guid profileId, CancellationToken ct) =>
-        Task.FromResult<BabyMonitorProfileSnapshot?>(profile);
+    public BabyMonitorHousehold? TryGet() => new([profile]);
 
     private IBabyMonitorProfileGrain Room(ClusterSilo silo) =>
         silo.Main.GetRequiredService<IBackendCluster>().Grains.GetGrain<IBabyMonitorProfileGrain>(profile.Id);

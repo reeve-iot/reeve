@@ -126,6 +126,11 @@ internal sealed partial class ConfigTables
         Of<SharedDashboard>(ConfigGroup.References, e => e.Name, e => e.DefinitionJson),
         Of<Automation>(ConfigGroup.References, e => e.Name, e => e.DisabledReason),
         Of<DeviceModelFinding>(ConfigGroup.References, e => e.ClearedAtUtc, e => e.Severity),
+
+        Of<BabyMonitorProfile>(ConfigGroup.BabyMonitor, e => e.Version, e => e.CameraDeviceId),
+        Of<BabyMonitorProfileMember>(ConfigGroup.BabyMonitor),
+        Of<LogicalDevice>(ConfigGroup.BabyMonitor, e => e.RetiredAtUtc),
+        Of<User>(ConfigGroup.BabyMonitor, e => e.Status, e => e.DisplayName),
     ];
 
     private static readonly ILookup<Type, Watched> ByEntity = Entities.ToLookup(watched => watched.Entity);

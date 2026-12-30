@@ -12,7 +12,7 @@ the camera side (motion gate, media paths) is in [camera-media.md](camera-media.
 | Part | Where it runs | What it holds |
 |---|---|---|
 | Profiles | PostgreSQL, edited under `babymonitor.manage` | camera, sound classes, motion and quiet timings, members |
-| Sound ingest | every replica, on the local device-event feed and on `camera.listening` reports | nothing; it finds the camera's profiles in a short-lived index and calls their rooms |
+| Sound ingest | every replica, on the local device-event feed and on `camera.listening` reports | nothing; it finds the camera's profiles in the [configuration held in memory](cluster.md#configuration-writes) and calls their rooms |
 | Room | one grain per profile (`BabyMonitorProfileGrain`, logic in `BabyMonitorRoom`), on any replica | in memory: sessions, recent detections, camera health, the last sign of listening; in grain storage: the open episode and the recent events |
 | Picture probe | called by the room, in the background | snapshot or negotiation checks of a camera with a live session |
 | Delivery | the room, over SignalR (`babyMonitor` on `DeviceUpdatesHub`, relayed between replicas over the bus) | messages to a per-user group |
@@ -44,10 +44,11 @@ heartbeat, before the phones have opened their sessions again, and a sound in th
 
 ### Reads never hold up a sound
 
-Motion, camera availability, the picture and the profile are read in the background, and the next tick takes the
-answer. A slow database or plugin therefore delays only its own reading. A profile that cannot be read again keeps its
-last copy. The first read is different: without a profile the grain cannot start, the call fails, and the phone tries
-again.
+Motion, camera availability and the picture are read in the background, and the next tick takes the answer. A slow
+database or plugin therefore delays only its own reading. The profile comes from the
+[configuration held in memory](cluster.md#configuration-writes): each tick and each session start takes it as the
+replica has it, with the names of its active members and without a retired camera. On a replica that has not loaded it
+since its start the grain cannot start, the call fails, and the phone tries again.
 
 ### The message leaves before the state is stored
 

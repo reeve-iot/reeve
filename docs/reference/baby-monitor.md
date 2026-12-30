@@ -212,7 +212,7 @@ A detection counts when its sound class is one the profile lists (ignoring case)
 confidence reaches the minimum (a missing confidence passes). The same class is counted once per two seconds, whatever
 reported it.
 
-A new profile, camera or sound class is picked up within `BabyMonitor:CameraIndexRefreshSeconds` (default 10).
+A new profile, camera or sound class counts from the next sound on. With more than one replica the others follow within moments.
 
 ### Listening reports
 

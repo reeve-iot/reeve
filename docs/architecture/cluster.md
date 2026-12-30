@@ -921,7 +921,7 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
 Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, workflows, alerts,
-deployments, deliveries, upkeep and references. Each group is
+deployments, deliveries, upkeep, references and the baby monitor. Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
