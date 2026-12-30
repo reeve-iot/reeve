@@ -722,6 +722,11 @@ public sealed class WorkflowRunGrainTests : IAsyncDisposable
             MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default) =>
             inner.StartAsync(admission, now, opening, cancellationToken);
 
+        public Task<MachineRunDecision> StartAsync(
+            MachineRunAdmission admission, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, MachineWorkflowBook? book,
+            CancellationToken cancellationToken) =>
+            inner.StartAsync(admission, now, opening, book, cancellationToken);
+
         public Task<MachineRunDecision> DecideAsync(
             Guid executionId, DateTimeOffset now, Func<MachineRunSnapshot, MachineRunHistory> opening, CancellationToken cancellationToken = default) =>
             inner.DecideAsync(executionId, now, opening, cancellationToken);

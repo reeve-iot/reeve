@@ -48,6 +48,7 @@ public sealed class WorkflowRetentionRegistrationTests
         using var provider = Container(new Dictionary<string, string?>
         {
             ["Workflow:ExecutionHistory:RetentionDays"] = "30",
+            ["Workflow:ExecutionHistory:ValueRetentionDays"] = "3",
             ["Workflow:ExecutionHistory:DeleteBatchSize"] = "250",
             ["Workflow:ExecutionHistory:MaxDeletesPerSweep"] = "900",
             ["Workflow:ExecutionHistory:SweepIntervalHours"] = "2",
@@ -60,6 +61,7 @@ public sealed class WorkflowRetentionRegistrationTests
             Microsoft.Extensions.Options.IOptions<WorkflowRetentionOptions>>().Value;
 
         options.ExecutionHistory.RetentionDays.Should().Be(30);
+        options.ExecutionHistory.ValueRetentionDays.Should().Be(3);
         options.ExecutionHistory.DeleteBatchSize.Should().Be(250);
         options.ExecutionHistory.MaxDeletesPerSweep.Should().Be(900);
         options.ExecutionHistory.SweepIntervalHours.Should().Be(2);

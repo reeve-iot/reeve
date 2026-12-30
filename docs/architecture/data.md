@@ -291,8 +291,10 @@ and utility buckets start at the request's `from`, so totals over one window agr
 
 **Every daily-growing table sits in one of two regimes**: a hypertable with a retention policy, or a
 relational table with a scheduled bulk delete, which is a [maintenance step](cluster.md#background-work). The
-[table](#time-series-storage) lists every hypertable with its policy. The workflow library owns the retention of its own
-execution tables.
+[table](#time-series-storage) lists every hypertable with its policy. The workflow library owns its execution tables and
+their retention. They are relational tables, the recorded steps included: a finished run is deleted with its history after
+`Workflow:ExecutionHistory:RetentionDays`, and the values in its stored state are removed earlier, after
+[`ValueRetentionDays`](../operations/configuration.md#automation-run-history).
 
 **Retention and compression intervals live in the migration.** The matching application settings
 (`Analytics:RawRetentionDays`, `Analytics:HourlyRetentionDays`) are descriptive only; nothing at runtime reads

@@ -85,13 +85,12 @@ public sealed class WorkflowDbContextParityTests
         WorkflowMappingDescription.DescribeKeys(LibraryModelWithSchema()).Should().Equal(
             "MachineRunBudgetEntity key (workflow_id)",
             "MachineRunEntity key (execution_id)",
-            "MachineRunPinEntity key (execution_id,workflow_id,version_id)",
             "MachineRunWaitEntity key (execution_id,wait_sequence,key)",
             "Workflow key (id)",
             "WorkflowCompilation key (workflow_version_id,definition_digest,dependency_hash)",
             "WorkflowExecutionLog key (id)",
             "WorkflowExecutionLogEntry key (Id)",
-            "WorkflowExecutionStep key (StartedAt,Id)",
+            "WorkflowExecutionStep key (Id)",
             "WorkflowVersion key (id)");
     }
 
@@ -102,17 +101,15 @@ public sealed class WorkflowDbContextParityTests
             "MachineRunEntity index (admission_order) unique=True filter=-",
             "MachineRunEntity index (admitted_at,execution_id) unique=False filter=-",
             "MachineRunEntity index (finished_at) unique=False filter=state = 'Finished'",
+            "MachineRunEntity index (finished_at) unique=False filter=state = 'Finished' AND NOT image_scrubbed",
             "MachineRunEntity index (workflow_id,admission_order) unique=False filter=state <> 'Finished'",
             "MachineRunEntity index (workflow_id,admitted_at,execution_id) unique=False filter=-",
-            "MachineRunPinEntity index (version_id) unique=False filter=-",
-            "MachineRunPinEntity index (workflow_id) unique=False filter=-",
             "MachineRunWaitEntity index (key) unique=False filter=-",
             "Workflow index (created_by_user_id) unique=False filter=-",
             "Workflow index (current_version_id) unique=False filter=-",
             "Workflow index (draft_version_id) unique=False filter=-",
             "WorkflowExecutionLog index (automation_id,started_at_utc) unique=False filter=-",
-            "WorkflowExecutionLog index (trigger_id) unique=False filter=-",
-            "WorkflowExecutionLog index (workflow_id) unique=False filter=-",
+            "WorkflowExecutionLog index (workflow_id,started_at_utc) unique=False filter=-",
             "WorkflowExecutionLog index (workflow_version_id) unique=False filter=-",
             "WorkflowExecutionLogEntry index (ExecutionLogId,Timestamp) unique=False filter=-",
             "WorkflowExecutionStep index (ExecutionLogId,SortOrder) unique=False filter=-",
@@ -121,7 +118,7 @@ public sealed class WorkflowDbContextParityTests
     }
 
     [Fact]
-    public void The_add_on_changes_the_key_and_leaves_every_other_name_alone()
+    public void The_add_on_leaves_every_name_and_index_alone()
     {
         WorkflowMappingDescription.Describe(LibraryModelWithSchema())
             .Should().Equal(WorkflowMappingDescription.Describe(LibraryModel()));

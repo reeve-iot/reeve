@@ -47,6 +47,7 @@ public sealed class WorkflowPersistedNamesTests
     private const string ExpectedMapping =
         """
         automation.machine_run_budgets <- MachineRunBudgetEntity
+            column book
             column workflow_id
         automation.machine_runs <- MachineRunEntity
             column admission_order
@@ -57,9 +58,12 @@ public sealed class WorkflowPersistedNamesTests
             column granted_at
             column history_cursor
             column image
+            column image_scrubbed
             column outcome
             column owner_user_id
             column parked_kind
+            column pinned_version_ids
+            column pinned_workflow_ids
             column record_log_entries
             column revision
             column root_version_id
@@ -74,10 +78,6 @@ public sealed class WorkflowPersistedNamesTests
             check ck_machine_runs_parked_kind = parked_kind IN ('Sleep', 'Trigger', 'Recheck')
             check ck_machine_runs_parked_kind_matches_state = (state = 'Parked') = (parked_kind IS NOT NULL)
             check ck_machine_runs_state = state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')
-        automation.machine_run_pins <- MachineRunPinEntity
-            column execution_id
-            column version_id
-            column workflow_id
         automation.machine_run_waits <- MachineRunWaitEntity
             column execution_id
             column key

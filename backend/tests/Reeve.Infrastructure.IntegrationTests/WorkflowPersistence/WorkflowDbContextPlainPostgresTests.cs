@@ -13,7 +13,6 @@ public sealed class WorkflowDbContextPlainPostgresTests(PlainPostgresFixture fix
     [
         "execution_node_log",
         "machine_run_budgets",
-        "machine_run_pins",
         "machine_run_waits",
         "machine_runs",
         "workflow_compilations",
