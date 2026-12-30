@@ -169,7 +169,7 @@ Source health is judged when it is read. An explicit Degraded or Offline passes 
 
 Only devices that report on a cadence have a silence threshold: sensors (`Automations:Freshness:SensorLabelTtlSeconds`, 1800 s) and presence reporters (`PresenceLabelTtlSeconds`, 900 s). Lights, switches, outlets and cameras report on change, so silence says nothing about them: they are fresh while the driver reports Online and offline when it reports Offline. An operator's per-device window gives any type a threshold, and a threshold of zero disables decay. The freshness label is `fresh`, `stale`, `offline` or `unknown` (no state yet).
 
-Automation triggers do not read the label. They skip a change whose source timestamp is older than `Automations:Freshness:StaleTtlSeconds` (120 s). The device summary also carries `silent: true` for a sensor or presence reporter silent for longer than `Automations:Freshness:SilentAfterSeconds` (86400 s). It does not change `availability`, but Basic surfaces on the web treat the device as unavailable.
+Automation triggers do not read the label. They skip a change whose source timestamp is older than `Automations:Freshness:StaleTtlSeconds` (120 s), and the change of a helper computed from it. The device and the helper still take the value. The device summary also carries `silent: true` for a sensor or presence reporter silent for longer than `Automations:Freshness:SilentAfterSeconds` (86400 s). It does not change `availability`, but Basic surfaces on the web treat the device as unavailable.
 
 ### Offline recording by the host
 

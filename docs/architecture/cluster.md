@@ -658,7 +658,8 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   result type requests the helper. The request ends the grain once the grain's own replica has reloaded, and the next
   call starts it from the stored row. An activation of an expression helper requests one evaluation, which makes up
   for one that ran or waited when the previous activation ended.
-- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. A refusal of a value is an answer, not
+- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. `InputsChanged` carries the time of a report
+  that [arrived too late to start an automation](automation.md#evaluation). A refusal of a value is an answer, not
   an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
   and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends
   with the held value announces nothing, and an evaluation that moves neither the value nor the status stores nothing.
