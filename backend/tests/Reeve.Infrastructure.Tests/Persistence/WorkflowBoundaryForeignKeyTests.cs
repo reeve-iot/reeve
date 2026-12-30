@@ -59,7 +59,6 @@ public sealed class WorkflowBoundaryForeignKeyTests
     {
         IndexedColumns("Workflow").Should().Contain("created_by_user_id");
         IndexedColumns("WorkflowVersion").Should().Contain("created_by_user_id");
-        IndexedColumns("WorkflowExecutionLog").Should().Contain("trigger_id");
         IndexedColumns("WorkflowExecutionLog").Should().Contain("automation_id");
     }
 

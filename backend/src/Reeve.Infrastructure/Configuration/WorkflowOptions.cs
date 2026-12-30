@@ -78,6 +78,9 @@ public sealed class WorkflowExecutionHistoryRetentionOptions
     [Range(1, 3650)]
     public int RetentionDays { get; set; } = 90;
 
+    [Range(1, 3650)]
+    public int ValueRetentionDays { get; set; } = 1;
+
     [Range(50, 50_000)]
     public int DeleteBatchSize { get; set; } = 1_000;
 

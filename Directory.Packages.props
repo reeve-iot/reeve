@@ -47,16 +47,16 @@
     <PackageVersion Include="Reeve.Workloads.Providers.Kubernetes" Version="1.17.0" />
     <PackageVersion Include="Reeve.Workloads.Providers.Manual" Version="1.17.0" />
     <PackageVersion Include="Reeve.Workloads.Testing" Version="1.17.0" />
-    <PackageVersion Include="ReeveWorkflow.Abstractions" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.Blocks" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.AspNetCore" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.Core" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.Editor" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.History" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.Machine" Version="3.1.0" />
-    <PackageVersion Include="ReeveWorkflow.Machine.Testing" Version="3.1.0" />
+    <PackageVersion Include="ReeveWorkflow.Abstractions" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.Blocks" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.AspNetCore" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.Core" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.Editor" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.History" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.Machine" Version="3.2.0" />
+    <PackageVersion Include="ReeveWorkflow.Machine.Testing" Version="3.2.0" />
     <PackageVersion Include="Makaretu.Dns" Version="2.0.1" />
     <PackageVersion Include="Makaretu.Dns.Multicast" Version="0.27.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />

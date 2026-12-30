@@ -30,13 +30,11 @@ public sealed class WorkflowRegistrationTests
         var model = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>()
             .GetService<IDesignTimeModel>().Model;
 
-        var step = model.GetEntityTypes().Single(entity => entity.ClrType.Name == "WorkflowExecutionStep");
-        step.FindAnnotation("TimescaleDB:IsHypertable")!.Value.Should().Be(true);
-        step.FindPrimaryKey()!.Properties.Select(property => property.Name).Should().Equal("StartedAt", "Id");
+        model.GetPostgresExtensions().Select(extension => extension.Name).Should().Contain("timescaledb");
     }
 
     [Fact]
-    public void Without_the_schema_the_same_registration_produces_a_plain_table()
+    public void Without_the_schema_the_same_registration_asks_for_no_extension()
     {
         using var provider = Build(services => services.AddWorkflows(workflows =>
             workflows.ConfigureDbContext(options => options.UseNpgsql(ConnectionString))));
@@ -45,8 +43,7 @@ public sealed class WorkflowRegistrationTests
         var model = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>()
             .GetService<IDesignTimeModel>().Model;
 
-        model.GetEntityTypes().Single(entity => entity.ClrType.Name == "WorkflowExecutionStep")
-            .FindAnnotation("TimescaleDB:IsHypertable").Should().BeNull();
+        model.GetPostgresExtensions().Should().BeEmpty();
     }
 
     [Fact]

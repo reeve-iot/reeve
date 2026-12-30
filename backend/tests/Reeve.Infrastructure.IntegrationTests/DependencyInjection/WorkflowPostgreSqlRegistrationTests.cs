@@ -71,7 +71,7 @@ public sealed class WorkflowPostgreSqlRegistrationTests
     }
 
     [Fact]
-    public void And_that_is_a_hypertable_on_the_started_at_column_with_neither_policy()
+    public void And_that_is_a_plain_table()
     {
         using var provider = BuildProvider();
         using var scope = provider.CreateScope();
@@ -79,10 +79,7 @@ public sealed class WorkflowPostgreSqlRegistrationTests
         var library = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>()
             .GetService<IDesignTimeModel>().Model;
 
-        TimescaleAnnotations(library).Should().Equal(
-            "TimescaleDB:IsHypertable = True",
-            "TimescaleDB:MigrateData = True",
-            "TimescaleDB:TimeColumnName = StartedAt");
+        TimescaleAnnotations(library).Should().BeEmpty();
     }
 
     [Fact]
