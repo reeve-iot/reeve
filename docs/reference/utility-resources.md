@@ -50,7 +50,7 @@ sub-meters is refused with 400.
 | A whole-home main meter is configured deliberately | Infrastructure devices behind smart plugs do not add up to a home. |
 | A meter behind a counted meter is not counted again | Usage is summed over the **counted** meters of a scope: the selected meters without one whose parent, or any meter further up its chain, is selected with the same utility type. A water meter under an electricity meter is therefore counted in the water row. The rule applies within each scope: the whole selection for the widget's total (`estimatedTotalCost`), its time series and a preview, and each row on its own in a breakdown, so a room holding only sub-meters shows their use and a breakdown by meter shows every picked meter, while the total counts the home once. The sub-meters still count towards the whole-home coverage. A preview by device, by room or of the whole home counts the meters included in calculations whose utility type is the tariff's; a preview of one picked meter counts that meter. |
 | A tariff is priced once per scope | The widget evaluates the tariff once for each row and once for the total over the row's or the selection's meters of the tariff's type, as a preview does. A measured-usage variable mapped to a meter resolves among every selected meter of that scope, sub-meters included, so `ev * ev_rate` with `ev` mapped to a charger behind the main meter prices the charger. The time series without a time-of-day value spreads the total variable cost over the buckets by the counted meters' use. |
-| Usage is computed in the host, not in SQL | The window calculation and `CounterUse` read the samples and compute in C#; the SQL forms measured several times slower. |
+| Usage is computed in the host, not in SQL, with one exception | The window calculation and `CounterUse` read the samples and compute in C#; the SQL forms measured several times slower. The exception is a power meter with more than 200,000 readings in the range: SQL sums each hour, weighing every reading by the time it held, so the readings are not loaded into memory. |
 
 ## Tariffs
 
@@ -234,6 +234,7 @@ between two readings (more than half is a reset, less is counted as no use).
 |---|---|
 | A meter reads zero forever | Its unit string is outside the recognised set and cannot be normalised. |
 | A power meter's total jumped when a device came back | The last value before the silence was counted for the whole silence. See [the meter rules](#meters). |
+| A power meter's total fell although the device is online | The device stopped reporting the property the meter reads, for example after a firmware or model change. The last value then ends at its last stored reading instead of counting until now. Point the meter at a property the device still reports. |
 | Bucket sums do not add up to the whole-window total | The anchor sample before the bucket start is missing from the query. |
 | A monthly standing charge appears multiplied | A fixed term was written into the variable expression, which the editor accepts. Move it to the fixed expression. |
 | The calculation fails outright | A scheduled coefficient has no default and no rule matched. |

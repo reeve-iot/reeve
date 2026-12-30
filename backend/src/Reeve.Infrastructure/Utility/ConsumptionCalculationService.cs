@@ -202,17 +202,18 @@ internal sealed class ConsumptionCalculationService(
             return await RawSamplesAsync(meter, fromUtc, toUtc, ct);
 
         var head = await RawSamplesAsync(meter, fromUtc, hours[0].Bucket, ct);
+        var averaged = meter.MeasurementKind == MeasurementKind.InstantaneousPower
+            ? hours.TakeWhile(hour => firstRaw >= toUtc || hour.Bucket < HourlyReadPlan.HourStart(firstRaw)).ToList()
+            : hours;
         var tail = new List<SamplePoint>();
-        await AppendRawWindowAsync(tail, meter, hours[^1].Bucket + HourlySamplePoints.Hour, toUtc, ct);
-        if (meter.MeasurementKind != MeasurementKind.InstantaneousPower)
-            return HourlySamplePoints.Stitch(head, meter.MeasurementKind, hours, tail);
-
-        var firstMeasured = HourlyReadPlan.HourStart(firstRaw);
-        var averaged = hours.Where(hour => hour.Bucket < firstMeasured).ToList();
-        if (averaged.Count < hours.Count)
+        if (averaged.Count == hours.Count)
         {
-            var measured = await MeasuredPowerHoursAsync(meter, hours[averaged.Count].Bucket, hours[^1].Bucket + HourlySamplePoints.Hour, ct);
-            tail.InsertRange(0, measured);
+            await AppendRawWindowAsync(tail, meter, hours[^1].Bucket + HourlySamplePoints.Hour, toUtc, ct);
+        }
+        else
+        {
+            tail.AddRange(await MeasuredPowerHoursAsync(meter, hours[averaged.Count].Bucket, hours[^1].Bucket, ct));
+            await AppendRawWindowAsync(tail, meter, hours[^1].Bucket, toUtc, ct);
         }
 
         return HourlySamplePoints.Stitch(head, meter.MeasurementKind, averaged, tail);
