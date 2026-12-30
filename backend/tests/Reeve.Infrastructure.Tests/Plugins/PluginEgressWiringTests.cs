@@ -52,6 +52,7 @@ public sealed class PluginEgressWiringTests
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>(),
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions { LanOnlyThroughOwnerAddresses = lanOnlyThroughOwnerAddresses }));
         var bag = wiring.Wire(
@@ -106,6 +107,7 @@ public sealed class PluginEgressWiringTests
             ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance,
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
+            Substitute.For<Reeve.Application.Generations.IConfigView<Reeve.Application.Workloads.DeploymentState>>(),
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions()));
         var subjectId = Guid.NewGuid();
