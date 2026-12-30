@@ -153,8 +153,8 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
         return admission.ExecutionId;
     }
 
-    public async Task<WorkflowRunStart> NewRunAsync(Guid workflowId, bool debugged = false) =>
-        WorkflowRunStart.Of(await AdmissionAsync(workflowId), debugged);
+    public async Task<WorkflowRunStart> NewRunAsync(Guid workflowId) =>
+        WorkflowRunStart.Of(await AdmissionAsync(workflowId), debugged: false);
 
     private async Task<MachineRunAdmission> AdmissionAsync(Guid workflowId)
     {

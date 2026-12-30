@@ -44,7 +44,12 @@ internal sealed partial class WorkflowGrain(
             await ArmAsync();
             actions = await Kernel().StartAsync(start.AdmissionTo(workflowId), CancellationToken.None);
         }
-        catch (Exception fault) when (fault is not MachineRunStoreException { Code: MachineRunStoreRules.StartUnconfirmed })
+        catch (MachineRunStoreException fault) when (fault.Code == MachineRunStoreRules.StartUnconfirmed)
+        {
+            FailPlaced(fault);
+            throw;
+        }
+        catch (Exception fault)
         {
             debugged.Remove(start.ExecutionId);
             LogNotStored(logger, fault, workflowId, start.ExecutionId);

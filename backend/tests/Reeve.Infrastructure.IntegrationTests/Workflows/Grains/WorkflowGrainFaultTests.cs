@@ -79,6 +79,25 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_whose_commit_lost_its_answer_fails_the_call_that_waits_for_the_run_it_displaced()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Restart);
+        await world.Workflow(workflowId).Start(await world.NewRunAsync(workflowId));
+        var displaced = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(displaced);
+        var placed = await WaitingForPlaceAsync(workflowId, displaced.ExecutionId);
+        store.LoseStartAnswer = true;
+        var start = await world.NewRunAsync(workflowId);
+
+        var call = () => world.Workflow(workflowId).Start(start);
+
+        await call.Should().ThrowAsync<Exception>();
+        await placed.Awaiting(waiting => waiting.WaitAsync(Generous)).Should().ThrowAsync<Exception>()
+            .WithMessage("*The answer was lost.*");
+        (await world.RowAsync(displaced.ExecutionId)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_start_that_is_stored_and_then_fails_to_promote_is_answered_as_queued()
     {
         var (workflowId, _, _) = await OneRunningOneQueuedAsync();
