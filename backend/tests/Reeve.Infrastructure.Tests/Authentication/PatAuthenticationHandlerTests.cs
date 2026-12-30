@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authentication;
@@ -82,6 +83,53 @@ public sealed class PatAuthenticationHandlerTests
     }
 
     [Fact]
+    public async Task A_script_that_keeps_sending_a_dead_token_writes_one_row_an_hour_with_the_refusals_since_the_last_one()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero));
+        var rejections = new PatRejectionWindow(clock);
+        var auditWriter = Substitute.For<IAuditWriter>();
+        var expired = Guid.NewGuid();
+
+        await RefuseAsync(PatRejectionReason.Expired, expired, times: 20);
+        RowsWritten().Should().Equal((expired, "expired", 0));
+
+        clock.Advance(PatRejectionWindow.Length);
+        await RefuseAsync(PatRejectionReason.Expired, expired, times: 20);
+        RowsWritten().Should().Equal((expired, "expired", 0), (expired, "expired", 19));
+
+        async Task RefuseAsync(PatRejectionReason reason, Guid tokenId, int times)
+        {
+            var tokenService = Substitute.For<IPersonalAccessTokenService>();
+            tokenService.ResolveAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(PatResolveResult.Failure(reason, tokenId));
+            for (var request = 0; request < times; request++)
+            {
+                var handler = await CreateHandlerAsync(tokenService, auditWriter, "Bearer pat_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", rejections);
+                (await handler.AuthenticateAsync()).Succeeded.Should().BeFalse();
+            }
+        }
+
+        IEnumerable<(Guid?, string?, int?)> RowsWritten() => auditWriter.ReceivedCalls()
+            .Select(call => (AuditEntry)call.GetArguments()[0]!)
+            .Select(entry => (entry.EntityId, Metadata<string>(entry, "reason"), (int?)Metadata<int>(entry, "refusedSincePreviousEntry")));
+    }
+
+    [Fact]
+    public void Another_token_and_another_reason_open_a_window_of_their_own()
+    {
+        var rejections = new PatRejectionWindow(TimeProvider.System);
+        var token = Guid.NewGuid();
+        rejections.Opens(token, PatRejectionReason.Expired, out _).Should().BeTrue();
+
+        rejections.Opens(token, PatRejectionReason.Expired, out _).Should().BeFalse();
+        rejections.Opens(token, PatRejectionReason.IpNotAllowed, out _).Should().BeTrue();
+        rejections.Opens(Guid.NewGuid(), PatRejectionReason.Expired, out _).Should().BeTrue();
+    }
+
+    private static T? Metadata<T>(AuditEntry entry, string name) =>
+        (T?)entry.Metadata!.GetType().GetProperty(name)!.GetValue(entry.Metadata);
+
+    [Fact]
     public async Task HandleAuthenticateAsync_returns_no_result_when_authorization_header_missing()
     {
         var auditWriter = Substitute.For<IAuditWriter>();
@@ -131,7 +179,8 @@ public sealed class PatAuthenticationHandlerTests
     private static async Task<PatAuthenticationHandler> CreateHandlerAsync(
         IPersonalAccessTokenService tokenService,
         IAuditWriter auditWriter,
-        string? authorizationHeader)
+        string? authorizationHeader,
+        PatRejectionWindow? rejections = null)
     {
         var optionsMonitor = Substitute.For<IOptionsMonitor<PatAuthenticationOptions>>();
         optionsMonitor.Get(PatAuthenticationDefaults.SchemeName).Returns(new PatAuthenticationOptions());
@@ -145,7 +194,7 @@ public sealed class PatAuthenticationHandlerTests
         scopeServices.GetService(typeof(IPersonalAccessTokenService)).Returns(tokenService);
         scope.ServiceProvider.Returns(scopeServices);
         scopeFactory.CreateScope().Returns(scope);
-        var handler = new PatAuthenticationHandler(optionsMonitor, loggerFactory, encoder, tokenService, auditWriter, scopeFactory);
+        var handler = new PatAuthenticationHandler(optionsMonitor, loggerFactory, encoder, tokenService, auditWriter, rejections ?? new PatRejectionWindow(TimeProvider.System), scopeFactory);
 
         var scheme = new AuthenticationScheme(PatAuthenticationDefaults.SchemeName, displayName: null, handlerType: typeof(PatAuthenticationHandler));
         var httpContext = new DefaultHttpContext();

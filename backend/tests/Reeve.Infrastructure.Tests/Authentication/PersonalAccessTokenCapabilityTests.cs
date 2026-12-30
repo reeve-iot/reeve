@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Authentication;
 
@@ -28,7 +29,7 @@ public sealed class PersonalAccessTokenCapabilityTests : IAsyncDisposable
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
         return new PersonalAccessTokenService(
             _dbContext, clock, NullLogger<PersonalAccessTokenService>.Instance,
-            Substitute.For<IHubCredentialRevocationNotifier>(), capabilities);
+            Substitute.For<IHubCredentialRevocationNotifier>(), capabilities, AccessViews.Over(_dbContext), new DatabaseUserGrantSource(_dbContext));
     }
 
     [Fact]

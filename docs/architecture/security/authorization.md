@@ -322,8 +322,9 @@ override. For a member's presence device the role holders are narrowed first to 
 windows. A device that no override names, including one just created, reaches the default audience.
 
 A token request takes its permission codes from the token's claims only for the token's owner; for any other user
-they come from the state. A user the state does not hold has no rights. The one exception is the grants of a session:
-for a user created an instant ago on another replica they are read once from the database. A replica that has not
+they come from the state. A user the state does not hold has no rights. The one exception is the grants of a session
+or of a token's owner: for a user the state gives no permission, such as one created an instant ago on another replica,
+they are read from the database. A replica that has not
 loaded the state refuses an access check with `ConfigurationNotLoadedException` and sends no push, rather than answer
 without it.
 
@@ -361,6 +362,10 @@ ceiling:
   address. A null scope means no narrowing.
 - **Owner**: the issuing user's *current* permissions, so a token can never outrank or outlive the person
   behind it.
+
+A request reads the token's own row from PostgreSQL, so a revoked token stops at once on every replica. The owner's
+status and permissions come from [the `access` state](#the-access-state): a disabled owner or a changed role counts on
+the next request after the replica has loaded the change.
 
 Never widen that set anywhere else. The intersection is computed once and read from principal claims, but
 only to answer for the token's **own owner**. A token says nothing about anybody else, so a question about

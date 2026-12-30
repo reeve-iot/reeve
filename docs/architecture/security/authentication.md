@@ -23,6 +23,11 @@ personal access token, or one presented from outside its address allowlist. A va
 unknown token, a refused workload token and an unknown second-factor challenge are logged at debug level and
 write nothing, so a caller without credentials cannot grow the audit log at request rate.
 
+A known token that keeps being refused for the same reason writes one entry an hour on each replica: the first refusal
+at once, then the first one after the hour is over, with the number of refusals in between as
+`refusedSincePreviousEntry`. The count is kept in memory, so refusals after the last entry of a series, or before a
+restart, are not counted anywhere.
+
 ## Sessions
 
 Web and mobile sign-in produces a **server-side session record** behind an opaque `HttpOnly`,

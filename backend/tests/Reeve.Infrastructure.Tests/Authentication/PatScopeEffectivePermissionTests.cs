@@ -12,6 +12,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Authentication;
 
@@ -53,7 +54,7 @@ public sealed class PatScopeEffectivePermissionTests
 
     private PersonalAccessTokenService CreateService()
         => new(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
 
     [Fact]
     public async Task Token_with_explicit_permissions_resolves_intersection_not_union()

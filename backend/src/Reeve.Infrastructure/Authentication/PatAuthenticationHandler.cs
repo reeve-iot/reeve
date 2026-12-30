@@ -21,6 +21,7 @@ public sealed partial class PatAuthenticationHandler(
     UrlEncoder encoder,
     IPersonalAccessTokenService tokenService,
     IAuditWriter auditWriter,
+    PatRejectionWindow rejections,
     IServiceScopeFactory scopeFactory) : AuthenticationHandler<PatAuthenticationOptions>(options, loggerFactory, encoder)
 {
     private const string BearerScheme = "Bearer";
@@ -126,9 +127,14 @@ public sealed partial class PatAuthenticationHandler(
 
     private async Task EmitRejectionAuditAsync(PatRejectionReason reason, Guid tokenId)
     {
+        if (!rejections.Opens(tokenId, reason, out var unrecorded))
+        {
+            return;
+        }
+
         try
         {
-            var metadata = new { reason = ToSnakeCase(reason), tokenId };
+            var metadata = new { reason = ToSnakeCase(reason), tokenId, refusedSincePreviousEntry = unrecorded };
 
             var action = reason == PatRejectionReason.IpNotAllowed ? "auth.pat.ip-mismatch" : "auth.pat.rejected";
 
