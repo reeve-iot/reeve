@@ -495,7 +495,8 @@ Expressions are parsed and size-checked at write time.
   late one: its change starts no automation.
 - A [switch of the active source](device-model.md#a-switch-of-the-active-source) requests the helpers that depend on the
   device without a report, so they read the new source at once. The time of the value the new source holds counts like
-  that of a late report, so a switch to an old value starts no automation either.
+  that of a late report, so a switch to an old value starts no automation either. The device grain holds the time a
+  report names in memory only; after it has moved, the time the value arrived counts.
 
 Changing a helper's value type is refused, listing the blockers, while any of these names the helper: an unfinished
 run or parked suspension of a version that reads or writes it, a `SetHelperValue` or `IncrementHelper` node, a state-change trigger
