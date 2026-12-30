@@ -176,9 +176,9 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
         var rows = db.TelemetrySamples.AsNoTracking().Where(s => s.LogicalDeviceId == deviceId && s.MetricName == metric && s.NumericValue != null);
         var ordered = edge switch
         {
-            Edge.LastBefore => rows.Where(s => s.RecordedAtUtc < boundaryUtc).OrderByDescending(s => s.RecordedAtUtc),
-            Edge.LastAtOrBefore => rows.Where(s => s.RecordedAtUtc <= boundaryUtc).OrderByDescending(s => s.RecordedAtUtc),
-            _ => rows.Where(s => s.RecordedAtUtc >= boundaryUtc).OrderBy(s => s.RecordedAtUtc)
+            Edge.LastBefore => rows.Where(s => s.RecordedAtUtc < boundaryUtc).OrderByDescending(s => s.RecordedAtUtc).ThenByDescending(s => s.Id),
+            Edge.LastAtOrBefore => rows.Where(s => s.RecordedAtUtc <= boundaryUtc).OrderByDescending(s => s.RecordedAtUtc).ThenByDescending(s => s.Id),
+            _ => rows.Where(s => s.RecordedAtUtc >= boundaryUtc).OrderBy(s => s.RecordedAtUtc).ThenBy(s => s.Id)
         };
         return ordered.Take(1).Select(ReadingOf);
     }

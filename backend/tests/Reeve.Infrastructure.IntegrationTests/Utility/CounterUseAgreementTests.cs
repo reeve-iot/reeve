@@ -55,7 +55,7 @@ public sealed class CounterUseAgreementTests
         var analytics = new AnalyticsService(db, TestAccessContexts.Create(db),
             new Reeve.Application.Analytics.AnalyticsSourceSelector(TimeSpan.FromDays(7)),
             new DeviceTelemetryHourlyQueries(db), TestAnalyticsMetrics.Create());
-        var consumption = new ConsumptionCalculationService(db);
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
         var aggregation = new UtilityAggregationService(db, consumption, Substitute.For<ITariffEvaluationService>(), new PermissiveFilter(db), HomeConfigs.Default);
         return new Fixture(analytics, aggregation, consumption, meter, user.Id, device.Id, db);
     }

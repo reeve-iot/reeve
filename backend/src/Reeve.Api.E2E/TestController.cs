@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,17 +6,18 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using Orleans;
+using Orleans.Core.Internal;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
-using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
-using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginPackaging.Declarations;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
@@ -104,7 +104,8 @@ public sealed class TestController : ControllerBase
     }
 
     [HttpPost("reset")]
-    public async Task<IActionResult> ResetDatabase([FromQuery] string? scope, CancellationToken cancellationToken)
+    public async Task<IActionResult> ResetDatabase(
+        [FromQuery] string? scope, [FromServices] IBackendCluster cluster, CancellationToken cancellationToken)
     {
         var preserveSubstrate = !string.Equals(scope, "all", StringComparison.OrdinalIgnoreCase);
 
@@ -210,6 +211,7 @@ public sealed class TestController : ControllerBase
             cancellationToken);
         await _liveStates.ResetAsync(deviceIds);
         await _liveHelpers.ResetAsync(helperIds);
+        await cluster.Grains.GetGrain<IDiscoveryCandidatesGrain>(0).AsReference<IGrainManagementExtension>().DeactivateOnIdle(cancellationToken);
         await KeepThePoolStackAsync(preserveSubstrate, cancellationToken);
 
         _dbContext.ChangeTracker.Clear();
@@ -571,9 +573,7 @@ public sealed class TestController : ControllerBase
     [HttpPost("/api/discovery/candidates-seed")]
     public async Task<IActionResult> SeedDiscoveryCandidate(
         [FromBody] SeedDiscoveryCandidateRequest request,
-        [FromKeyedServices("core:discovery")] IObjectStorage discoveryStorage,
-        [FromServices] IOptions<DiscoveryOptions> discoveryOptions,
-        CancellationToken cancellationToken)
+        [FromServices] IBackendCluster cluster)
     {
         if (request == null)
             return BadRequest(RequestBodyIsRequiredMessage);
@@ -582,45 +582,13 @@ public sealed class TestController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Identifier))
             return BadRequest("identifier is required.");
 
-        var now = _clock.UtcNow;
-        var ttlMinutes = discoveryOptions.Value.CandidateTtlMinutes;
-        var expiresAt = now.AddMinutes(ttlMinutes);
-
-        var existing = await _dbContext.DiscoveredCandidates
-            .FirstOrDefaultAsync(
-                c => c.Type == request.Type && c.Identifier == request.Identifier,
-                cancellationToken);
-
-        Reeve.Domain.Entities.DiscoveredCandidate entity;
-        if (existing == null)
-        {
-            entity = new Reeve.Domain.Entities.DiscoveredCandidate(
-                id: Guid.NewGuid(),
-                type: request.Type,
-                identifier: request.Identifier,
-                suggestedPluginTypeId: request.SuggestedPluginTypeId,
-                firstSeenUtc: now,
-                lastSeenUtc: now,
-                expiresAtUtc: expiresAt);
-            _dbContext.DiscoveredCandidates.Add(entity);
-        }
-        else
-        {
-            existing.UpdateSeen(now, expiresAt, request.SuggestedPluginTypeId);
-            entity = existing;
-        }
-
         var metadataJson = string.IsNullOrWhiteSpace(request.MetadataJson) ? "{}" : request.MetadataJson;
-        var storageKey = Reeve.Domain.Entities.DiscoveredCandidate.MetadataKey(entity.Type, entity.Identifier);
-        await discoveryStorage.PutBytesAsync(
-            storageKey,
-            Encoding.UTF8.GetBytes(metadataJson),
-            options: null,
-            ct: cancellationToken);
+        var candidates = cluster.Grains.GetGrain<IDiscoveryCandidatesGrain>(0);
+        await candidates.SeenAsync([new DeviceSighting(request.Type, request.Identifier, request.SuggestedPluginTypeId, metadataJson)]);
+        var seeded = (await candidates.ListAsync())
+            .Single(candidate => candidate.Type == request.Type && candidate.Identifier == request.Identifier);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        return Ok(new { id = entity.Id, type = entity.Type, identifier = entity.Identifier });
+        return Ok(new { id = seeded.Id, type = seeded.Type, identifier = seeded.Identifier });
     }
 
     internal static string BuildMarketplaceManifest(

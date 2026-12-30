@@ -89,11 +89,22 @@ Changed:
     hour instead of 6 minutes. Alerts past their retention are removed once an hour.
   - A replica that alone loses the database is taken out of the cluster after two to two and a half minutes instead of
     about 30 seconds. A pool with a single process that crashed and returns at a new address is back after about a minute.
+- **Discovered devices cost the database nothing while nothing changes.** Every scan read and wrote each unknown device in
+  the network, and a scan of 50 took 101 to 201 statements. The list is now held in memory and stored only when a device
+  appears, changes, is dismissed or is gone. The limit `Discovery:MaxCandidates` holds at once instead of once a day, a
+  device that is present keeps its place in a full list, and a dismissed device stays dismissed until it has been away
+  for a day.
 - **Old workload tokens are deleted.** Tokens that were revoked or expired more than 90 days ago are deleted once a day,
   and the API no longer lists them. The audit log still shows when a token was issued, rotated or revoked.
 
 Fixed:
 
+- **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
+  drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
+  too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
+  or until the last report of an offline device. **Totals, costs and budgets of the last 90 days change with the
+  upgrade**; older periods are still read from hourly averages. When a device fell silent and came back, its last value
+  is counted for the whole silence ([the meter rules](docs/reference/utility-resources.md#meters)).
 - **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be
   followed by another on the same connection, which the device had already closed.
 - **A workload with a volume group can write its new volume on Docker.** When the image already had a directory at the

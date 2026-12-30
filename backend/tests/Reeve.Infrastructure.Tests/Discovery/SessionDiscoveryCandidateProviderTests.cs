@@ -1,53 +1,29 @@
 using System.Collections.Concurrent;
-using System.Text;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using NSubstitute;
-using Reeve.Application.Abstractions;
-using Reeve.Application.Auditing;
 using Reeve.Discovery.Contracts;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Discovery.Matchers;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Tests.Automations;
-using Reeve.Infrastructure.Tests.ObjectStorage;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginAbstractions.ObjectStorage;
 using Xunit;
-using CandidateEntity = Reeve.Domain.Entities.DiscoveredCandidate;
 
 namespace Reeve.Infrastructure.Tests.Discovery;
 
 public sealed class SessionDiscoveryCandidateProviderTests : IAsyncDisposable
 {
     private readonly CountingTime time = new();
-    private readonly InMemoryObjectStorageBackend store = new();
-    private readonly SaveFault fault = new();
+    private readonly RecordingDiscoveryCandidates candidates = new();
     private readonly CapturingLogger log = new();
     private readonly ServiceProvider services;
     private readonly SessionDiscoveryCandidateProvider provider;
 
     public SessionDiscoveryCandidateProviderTests()
     {
-        var database = Guid.NewGuid().ToString("N");
         services = new ServiceCollection()
-            .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database).AddInterceptors(fault))
-            .AddKeyedSingleton<IObjectStorage>(
-                "core:discovery", (_, _) => TestObjectStorageHelpers.CreateProvider(store).ForCore("discovery"))
             .AddSingleton(new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])))
-            .AddSingleton(Substitute.For<IAuditWriter>())
-            .AddSingleton(Options.Create(new DiscoveryOptions()))
-            .AddSingleton(TestDomainMetrics.Create())
-            .AddSingleton(Substitute.For<ISystemClock>())
-            .AddSingleton<ILogger<DiscoveryCandidateWriter>>(NullLogger<DiscoveryCandidateWriter>.Instance)
+            .AddSingleton(candidates.Cluster)
             .AddScoped<DiscoveryCandidateWriter>()
             .BuildServiceProvider();
         provider = new SessionDiscoveryCandidateProvider(services.GetRequiredService<IServiceScopeFactory>(), time, log);
@@ -55,7 +31,7 @@ public sealed class SessionDiscoveryCandidateProviderTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        fault.Active = false;
+        TheDatabaseIsBack();
         await provider.StopAsync(CancellationToken.None);
         provider.Dispose();
         await services.DisposeAsync();
@@ -71,19 +47,19 @@ public sealed class SessionDiscoveryCandidateProviderTests : IAsyncDisposable
         time.Advance(SessionDiscoveryCandidateProvider.WriteInterval);
 
         await UntilStoredAsync("dev-1");
-        (await MetadataAsync("dev-1")).Should().Contain("-71").And.Contain("Flower care");
+        Metadata("dev-1").Should().Contain("-71").And.Contain("Flower care");
     }
 
     [Fact]
     public async Task Candidates_that_could_not_be_written_wait_for_the_next_write()
     {
         await StartAsync();
-        fault.Active = true;
+        candidates.Answer = _ => throw new InvalidOperationException("the database is away");
         provider.TryEnqueue(Envelope("dev-1"));
         time.Advance(SessionDiscoveryCandidateProvider.WriteInterval);
         await CountingTime.UntilAsync(() => log.Warnings.Count == 1, "the failed write is logged");
 
-        fault.Active = false;
+        TheDatabaseIsBack();
         time.Advance(SessionDiscoveryCandidateProvider.WriteInterval);
 
         await UntilStoredAsync("dev-1");
@@ -105,7 +81,7 @@ public sealed class SessionDiscoveryCandidateProviderTests : IAsyncDisposable
     {
         provider.TryEnqueue(Envelope("dev-1"));
         await provider.StopAsync(CancellationToken.None);
-        await RemoveRowsAsync();
+        candidates.Forget();
 
         await provider.StopAsync(CancellationToken.None);
         Stored().Should().BeEmpty();
@@ -127,7 +103,7 @@ public sealed class SessionDiscoveryCandidateProviderTests : IAsyncDisposable
         await provider.StopAsync(CancellationToken.None);
 
         Stored().Should().BeEquivalentTo("chatty", "quiet");
-        (await MetadataAsync("chatty")).Should().Contain("1499");
+        Metadata("chatty").Should().Contain("1499");
     }
 
     [Fact]
@@ -167,36 +143,12 @@ public sealed class SessionDiscoveryCandidateProviderTests : IAsyncDisposable
     private Task UntilStoredAsync(string identifier) =>
         CountingTime.UntilAsync(() => Stored().Contains(identifier), "the waiting candidate is written");
 
-    private List<string> Stored()
-    {
-        using var scope = services.CreateScope();
-        return [.. scope.ServiceProvider.GetRequiredService<ReeveDbContext>()
-            .DiscoveredCandidates.AsNoTracking().Select(row => row.Identifier)];
-    }
+    private List<string> Stored() => [.. candidates.Seen.Select(sighting => sighting.Identifier)];
 
-    private async Task RemoveRowsAsync()
-    {
-        await using var scope = services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.DiscoveredCandidates.RemoveRange(db.DiscoveredCandidates);
-        await db.SaveChangesAsync();
-    }
+    private string Metadata(string identifier) =>
+        candidates.Seen.Single(sighting => sighting.Identifier == identifier).MetadataJson;
 
-    private async Task<string> MetadataAsync(string identifier)
-    {
-        var bytes = await services.GetRequiredKeyedService<IObjectStorage>("core:discovery")
-            .GetBytesAsync(CandidateEntity.MetadataKey("ble", identifier), CancellationToken.None);
-        return Encoding.UTF8.GetString(bytes!);
-    }
-
-    private sealed class SaveFault : SaveChangesInterceptor
-    {
-        public bool Active { get; set; }
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            Active ? throw new DbUpdateException("the database is away") : base.SavingChangesAsync(eventData, result, cancellationToken);
-    }
+    private void TheDatabaseIsBack() => candidates.Answer = _ => new SightingsOutcome(0, null);
 
     private sealed class CapturingLogger : ILogger<SessionDiscoveryCandidateProvider>
     {

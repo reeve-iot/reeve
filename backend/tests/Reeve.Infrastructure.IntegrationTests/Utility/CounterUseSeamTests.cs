@@ -101,7 +101,7 @@ public sealed class CounterUseSeamTests
 
         var from = Day.AddHours(1);
         var to = Day.AddHours(12);
-        var consumption = new ConsumptionCalculationService(db);
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
         var aggregation = new UtilityAggregationService(db, consumption, Substitute.For<ITariffEvaluationService>(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
         var chart = await analytics.GetChartDataAsync(userId, new HistoricalChartRequest(from, to, [new AnalyticsSeriesConfig(deviceId, "energy")]));
@@ -140,7 +140,7 @@ public sealed class CounterUseSeamTests
         var from = Day.AddHours(2);
         var to = Day.AddHours(12);
         var chart = await analytics.GetChartDataAsync(userId, new HistoricalChartRequest(from, to, [new AnalyticsSeriesConfig(deviceId, "energy")]));
-        var total = await new ConsumptionCalculationService(db).CalculateAsync(meter, from, to, CancellationToken.None);
+        var total = await new ConsumptionCalculationService(db, TimeProvider.System).CalculateAsync(meter, from, to, CancellationToken.None);
 
         chart.Series.Single().Use!.Sum(p => p.Value).Should().BeApproximately(60 + 40, 1e-9);
         total.RawValue.Should().BeApproximately(60 + 40, 1e-9);
@@ -167,7 +167,7 @@ public sealed class CounterUseSeamTests
         db.TelemetrySamples.RemoveRange(old);
         await db.SaveChangesAsync();
 
-        var consumption = new ConsumptionCalculationService(db);
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
         var tariffs = new TariffEvaluationService(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TariffEvaluationService>.Instance);
         var aggregation = new UtilityAggregationService(db, consumption, tariffs, new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
@@ -194,7 +194,7 @@ public sealed class CounterUseSeamTests
         db.TelemetrySamples.RemoveRange(old);
         await db.SaveChangesAsync();
 
-        var consumption = new ConsumptionCalculationService(db);
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
         var series = new AnalyticsSeriesConfig(deviceId, "energy");
         async Task<double> Total(DateTimeOffset from, DateTimeOffset to) =>
             (await consumption.CalculateAsync(meter, from, to, CancellationToken.None)).RawValue;
@@ -227,7 +227,7 @@ public sealed class CounterUseSeamTests
     public async Task Windows_that_meet_in_the_middle_of_an_hour_past_retention_add_up_to_the_whole()
     {
         var (db, _, _, _, meter) = await SeedDroppedHoursAsync(nameof(Windows_that_meet_in_the_middle_of_an_hour_past_retention_add_up_to_the_whole), 240);
-        var consumption = new ConsumptionCalculationService(db);
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
         async Task<double> Total(DateTimeOffset from, DateTimeOffset to) =>
             (await consumption.CalculateAsync(meter, from, to, CancellationToken.None)).RawValue;
 
@@ -248,7 +248,7 @@ public sealed class CounterUseSeamTests
         var to = Day.AddHours(12);
         var series = new AnalyticsSeriesConfig(deviceId, "energy");
 
-        var total = await new ConsumptionCalculationService(db).CalculateAsync(meter, from, to, CancellationToken.None);
+        var total = await new ConsumptionCalculationService(db, TimeProvider.System).CalculateAsync(meter, from, to, CancellationToken.None);
         var chart = await analytics.GetChartDataAsync(userId, new HistoricalChartRequest(from, to, [series]));
         var stats = await analytics.GetStatisticsAsync(userId, new StatisticsRequest(from, to, [series], ["use"]));
 

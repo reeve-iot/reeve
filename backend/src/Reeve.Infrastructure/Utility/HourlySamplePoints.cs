@@ -23,7 +23,7 @@ internal static class HourlySamplePoints
             .SelectMany(row => new[]
             {
                 new SamplePoint(row.Bucket, row.Avg!.Value),
-                new SamplePoint(row.Bucket + LastTickOfHour, row.Avg.Value)
+                new SamplePoint(row.Bucket + LastTickOfHour, row.Avg.Value, LineToNext: true)
             })
     };
 
