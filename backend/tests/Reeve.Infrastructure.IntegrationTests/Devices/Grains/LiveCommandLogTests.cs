@@ -23,7 +23,7 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
     [Fact]
     public async Task Both_device_pages_show_a_finished_command_once_and_name_its_sender_only_to_those_who_may_see_it()
     {
-        var device = await world.SeedAsync(TestLamps.Light());
+        var device = await world.SeedAsync(TestLamps.Light(), TestLamps.Descriptor());
         var userId = await world.SeedMemberAsync(name: "Sender");
         var otherId = await world.SeedMemberAsync(name: "Other");
         var auditorId = await world.SeedAuditReaderAsync();
