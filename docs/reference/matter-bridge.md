@@ -114,8 +114,8 @@ the type of an existing endpoint after an override change and shows the new type
   rebuilds endpoints from it with stable ids, and one device that cannot be constructed does not crash-loop the pod.
 - A rebuild happens only when the fields used to construct an endpoint change. An offline device keeps its stored
   shape and only turns unreachable. A device first seen while offline is exposed from its newest-seen source with no
-  state. When the last source of a device goes offline, or one returns, the bridge is sent a new exposure snapshot at
-  once.
+  state. When the last source of a device goes offline, or one returns, the bridge is sent a new exposure snapshot
+  without waiting for the periodic one.
 - State frames carry a sequence number that is monotonic per backend link. Stale or out-of-order frames are dropped. A
   device's pending frame is replaced by its newest. A snapshot is applied to a device only when it is newer than the
   device's last applied frame.
@@ -189,10 +189,12 @@ exposure come from the configuration in memory, descriptors and availability fro
 and values from the device grains. Views that were dropped are loaded again with one statement, whatever the number of
 devices.
 The state of the bridge covers the stored descriptors, the rooms and the area labels of the exposed devices, so a
-change of any of them reaches the link on whichever replica it runs, without waiting for the tick. A state report
-changes no descriptor and wakes nothing.
+change of any of them reaches the link on whichever replica it runs, without waiting for the tick. A state report that
+changes neither the descriptor nor the health of its source wakes nothing.
 A replica that drops the view of an exposed device asks its link for a rebuild. Every change of a source's health, of
 the active source or of a channel label drops that view on every replica, so the rebuild always reads what was stored.
+After a snapshot was sent, the next change waits until a second has passed, so the devices of a plugin that return one by
+one share a snapshot a second. A resync does not wait.
 
 `reeve_matter_bridge_button_presses_total{outcome}` counts button presses: `delivered`, `deduplicated` and
 `send_failed` on the replica the bridge is connected to, and `forwarded` on any other.

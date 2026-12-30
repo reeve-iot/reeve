@@ -260,6 +260,8 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
 
         internal TimeSpan PeriodicRebuildInterval { get; init; } = TimeSpan.FromSeconds(25);
 
+        internal TimeSpan ExposureSpacing { get; init; } = TimeSpan.FromSeconds(1);
+
         private readonly SemaphoreSlim rebuildSignal = new(0, 1);
         private int rebuildRequested;
         private int resendRequested;
@@ -373,6 +375,12 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                     periodic = first == elapsed;
                 }
 
+                if (!periodic && Volatile.Read(ref resendRequested) == 0)
+                {
+                    await SpaceFromLastExposureAsync(token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) break;
+                }
+
                 Interlocked.Exchange(ref rebuildRequested, 0);
                 var resend = Interlocked.Exchange(ref resendRequested, 0) != 0
                     || periodic
@@ -387,6 +395,15 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                 {
                     logger.LogWarning(ex, "Matter bridge exposure rebuild failed; the next request or tick retries.");
                 }
+            }
+        }
+
+        private async Task SpaceFromLastExposureAsync(CancellationToken token)
+        {
+            var left = ExposureSpacing - TimeProvider.GetElapsedTime(sentExposureAt);
+            if (left > TimeSpan.Zero)
+            {
+                await Task.Delay(left, TimeProvider, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
 

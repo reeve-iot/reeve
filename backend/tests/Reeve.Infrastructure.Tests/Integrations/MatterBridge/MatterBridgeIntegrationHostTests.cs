@@ -1769,6 +1769,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         IMatterBridgeSessionChannel? channel = null,
         TimeProvider? time = null,
         TimeSpan? periodicInterval = null,
+        TimeSpan? exposureSpacing = null,
         FakeClusterBus? clusterBus = null,
         ISystemClock? clock = null,
         HashSet<Guid>? exposedScenes = null,
@@ -1819,6 +1820,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         {
             TimeProvider = time ?? TimeProvider.System,
             PeriodicRebuildInterval = periodicInterval ?? TimeSpan.FromSeconds(25),
+            ExposureSpacing = exposureSpacing ?? TimeSpan.Zero,
             GrantState = grantState ?? PluginGrantTypeState.None,
         };
     }

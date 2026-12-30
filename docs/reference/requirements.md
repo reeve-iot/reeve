@@ -905,10 +905,10 @@ Resync of the exposure snapshot is served by the replica the bridge is connected
   optimistic value until the next state frame.
 - Saved bridge settings apply on the replica that runs the link, and a 30 s reconcile repairs a missed one.
 - Live state reaches an ecosystem without a device read per change, and a report that changes nothing sends
-  nothing. A lost state message is healed from the held state of the devices within 45 s.
-- A device whose sources are all offline turns unreachable in the ecosystem with the next periodic snapshot (about
-  45 s, at most about 90 s). It keeps its endpoint and last shape, so a rename, room, type or label edit reaches
-  controllers only once the device is `Online` again.
+  nothing. A lost state message is healed by the next periodic snapshot within 25 s.
+- A device whose sources are all offline turns unreachable in the ecosystem within about a second. It
+  keeps its endpoint and last shape, so a rename, room, type or label edit reaches controllers only once the device is
+  `Online` again.
 - A button press seen by a replica the bridge is not connected to is published to the one it is connected to. It
   arrives at most once. It is lost while the bridge is not connected and when the two replicas cannot reach each other.
 - A device that is un-exposed, or that the bridge identity may no longer see, stops publishing once the link

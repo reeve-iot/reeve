@@ -27,9 +27,9 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
     private static MatterBridgeIntegrationHost.RunningLink LinkOver(
         IDeviceReadAccess read, MatterViews views, PluginGrantTypeState? grantState = null, TimeProvider? time = null,
-        IMatterBridgeSessionChannel? channel = null) =>
+        IMatterBridgeSessionChannel? channel = null, TimeSpan? exposureSpacing = null) =>
         BuildLink(read, Substitute.For<IDeviceControlAccess>(), Substitute.For<ISceneControlAccess>(), false,
-            views: views.OfLink, grantState: grantState, time: time, channel: channel);
+            views: views.OfLink, grantState: grantState, time: time, channel: channel, exposureSpacing: exposureSpacing);
 
     private sealed class GatedLightRead
     {
@@ -239,6 +239,24 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     [Fact]
+    public async Task Changes_right_after_a_picture_are_sent_as_one_picture_once_the_spacing_has_passed()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var spacing = TimeSpan.FromSeconds(1);
+        await using var rig = await RunningLightAsync(light, exposureSpacing: spacing);
+
+        await rig.AfterABuildAsync(() => rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { FriendlyName = "Reading Lamp" })));
+        rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { FriendlyName = "Wall Lamp" }));
+        rig.Views.Devices.Publish(MatterViews.DeviceStateOf(light with { FriendlyName = "Floor Lamp" }));
+        rig.Exposures.Should().ContainSingle();
+
+        await rig.AfterABuildAsync(() => rig.Time.Advance(spacing));
+
+        rig.Exposures.Should().HaveCount(2);
+        rig.Exposures[^1].Devices.Should().ContainSingle().Which.FriendlyName.Should().Be("Floor Lamp");
+    }
+
+    [Fact]
     public async Task Two_changes_during_a_running_rebuild_lead_to_one_more_rebuild_with_the_newest_state()
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
@@ -333,9 +351,10 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     private static async Task<RunningLight> RunningLightAsync(
-        TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal = null, IMatterBridgeSessionChannel? channel = null)
+        TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal = null, IMatterBridgeSessionChannel? channel = null,
+        TimeSpan? exposureSpacing = null)
     {
-        var rig = new RunningLight(light, signal, channel);
+        var rig = new RunningLight(light, signal, channel, exposureSpacing);
         await BoundedAsync(rig.Host.StartAsync(CancellationToken.None));
         await rig.AfterABuildAsync(() => rig.Link.StartAsync(CancellationToken.None));
         rig.Exposures.Should().ContainSingle();
@@ -344,11 +363,12 @@ public sealed partial class MatterBridgeIntegrationHostTests
 
     private sealed class RunningLight : IAsyncDisposable
     {
-        public RunningLight(TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal, IMatterBridgeSessionChannel? channel)
+        public RunningLight(
+            TypedDeviceSummaryResponse light, MatterBridgeStateSignal? signal, IMatterBridgeSessionChannel? channel, TimeSpan? exposureSpacing)
         {
             Read = new GatedLightRead(light);
             Views = ExposedLight(light);
-            Link = LinkOver(Read.Access, Views, time: Time, channel: channel);
+            Link = LinkOver(Read.Access, Views, time: Time, channel: channel, exposureSpacing: exposureSpacing);
             Link.SetPublishObserverForTest((_, payload) =>
             {
                 if (payload is MatterBridgeExposeSnapshot exposure) Exposures.Add(exposure);
