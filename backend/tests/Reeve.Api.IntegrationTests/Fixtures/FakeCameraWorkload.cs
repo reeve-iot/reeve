@@ -95,6 +95,11 @@ internal sealed class FakeCameraWorkload : IAsyncDisposable
             await context.Response.Body.WriteAsync(new byte[] { 1, 2, 3 }, context.RequestAborted);
         });
 
+        app.MapGet("/api/empty.jpeg", (HttpContext context) =>
+        {
+            context.Response.ContentType = "image/jpeg";
+        });
+
         // Real captured fMP4, then held open the way a live camera holds a connection. It has to be
         // real: the backend parses this stream to work out what to tell the browser about it.
         app.MapGet("/api/stream.mp4", (HttpContext context) =>

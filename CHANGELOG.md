@@ -27,7 +27,8 @@ Changed:
   [`Workflow:ExecutionHistory:ValueRetentionDays`](docs/operations/configuration.md#automation-run-history) sets the
   number of days. The first cleanup after the upgrade does this for older runs too, and it cannot be undone.
 - **The blocked-egress log keeps one row an hour for a refusal that repeats.** The row counts the repeats, so a plugin
-  that keeps retrying a blocked connection no longer fills the log.
+  or an automation that keeps retrying a blocked connection no longer fills the log. For an automation the row names the
+  latest run that was refused.
 - **The upgrade deletes the recorded steps of all earlier runs.** The runs and their log entries stay, without steps. Take
   a backup first if the steps matter.
 - **Telemetry takes much less disk space.** Telemetry older than 14 days is compressed and a redundant index is
@@ -126,6 +127,16 @@ Fixed:
   30 seconds after it was given. Workflow blocks of plugins wait in the same way: at most 16 blocks of one plugin and 32
   of all plugins of a pool run at once for a replica, and the wait counts toward the timeout of the node. The backend and
   the plugin pools have to run this release for a home with more than one replica to have the full effect.
+- **Many commands at once to a plugin with its own workload no longer block its state reports.** With about 60 or more at
+  the same moment, for example to Z-Wave or Matter devices, the commands and the reports waited for each other, and some
+  commands failed after 10 to 30 seconds although the devices carried them out. The backend and the plugin pools have to
+  run this release.
+- **Blinds with tilt work in Matter apps.** A cover that can tilt always looked fully open. It now shows its position and
+  its tilt, and the tilt can be set from the app. If an app keeps showing the old controls, [recreate the
+  device](docs/operations/matter-bridge.md#switches-and-outlets). A blind without tilt, and a CO or gas detector that
+  reports only a general alarm state, could also miss updates and no longer do.
+- **A camera that gives an empty picture is reported as unavailable.** The snapshot request answered with success and no
+  picture, and now answers 503 as for any other camera that does not respond.
 - **Deleting a workload's data on Docker also deletes a volume it had restored.** The volume stayed on the disk and was
   not listed any more. One that an earlier release left behind stays until you delete it by hand.
 - **A long refusal of a command is kept.** A plugin's reason of more than 500 characters no longer loses the command's

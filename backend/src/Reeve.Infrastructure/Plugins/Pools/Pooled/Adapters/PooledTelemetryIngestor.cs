@@ -12,7 +12,7 @@ internal sealed class PooledTelemetryIngestor(IPooledInstance owner) : IAdapterT
     public async Task IngestDiscoveredDeviceAsync(DiscoveredDeviceMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
-        await owner.CallAsync(
+        await owner.CallWorkloadFrameAsync(
             AdapterTargets.Discovered,
             Request(JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DiscoveredDeviceMessage)),
             PoolPluginJson.Default.AdapterMessageRequest,
@@ -24,7 +24,7 @@ internal sealed class PooledTelemetryIngestor(IPooledInstance owner) : IAdapterT
     public async Task IngestDeviceStateAsync(DeviceStateMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
-        await owner.CallThisIncarnationAsync(
+        await owner.CallWorkloadFrameOfThisIncarnationAsync(
             AdapterTargets.State,
             Request(JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DeviceStateMessage)),
             PoolPluginJson.Default.AdapterMessageRequest,

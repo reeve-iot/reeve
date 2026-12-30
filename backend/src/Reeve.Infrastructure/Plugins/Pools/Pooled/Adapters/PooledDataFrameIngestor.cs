@@ -11,7 +11,7 @@ internal sealed class PooledDataFrameIngestor(IPooledInstance owner) : IAdapterD
     {
         ArgumentNullException.ThrowIfNull(dataKind);
         ArgumentNullException.ThrowIfNull(payloadJson);
-        await owner.CallAsync(
+        await owner.CallWorkloadFrameAsync(
             AdapterTargets.DataFrame,
             new AdapterDataFrameRequest(owner.InstanceId, dataKind, payloadJson),
             PoolPluginJson.Default.AdapterDataFrameRequest,

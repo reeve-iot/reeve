@@ -27,11 +27,13 @@ public sealed class EgressEntitiesTests
             occurrenceCount: 1);
 
         var later = first.AddSeconds(30);
-        ev.RecordOccurrence(later);
+        var latestRun = Guid.NewGuid();
+        ev.RecordOccurrence(later, latestRun);
 
         ev.OccurrenceCount.Should().Be(2);
         ev.LastSeenUtc.Should().Be(later);
         ev.FirstSeenUtc.Should().Be(first);
+        ev.WorkflowExecutionId.Should().Be(latestRun);
     }
 
     [Fact]
@@ -39,6 +41,7 @@ public sealed class EgressEntitiesTests
     {
         var first = DateTimeOffset.UtcNow;
         var lastSeen = first.AddMinutes(5);
+        var latestRun = Guid.NewGuid();
 
         var ev = new BlockedEgressEvent(
             Guid.NewGuid(),
@@ -50,17 +53,18 @@ public sealed class EgressEntitiesTests
             subsystem: "core:webhook",
             pluginTypeId: null,
             pluginInstanceId: null,
-            workflowExecutionId: null,
+            workflowExecutionId: latestRun,
             actorUserId: null,
             firstSeenUtc: first,
             lastSeenUtc: lastSeen,
             occurrenceCount: 3);
 
         var older = lastSeen.AddMinutes(-1);
-        ev.RecordOccurrence(older);
+        ev.RecordOccurrence(older, Guid.NewGuid());
 
         ev.OccurrenceCount.Should().Be(4);
         ev.LastSeenUtc.Should().Be(lastSeen, "an older occurrence must not regress the last-seen watermark");
+        ev.WorkflowExecutionId.Should().Be(latestRun);
         ev.FirstSeenUtc.Should().Be(first);
     }
 }
