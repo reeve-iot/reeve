@@ -183,6 +183,20 @@ Upgrading from 1.7.4:
 - **The values of finished runs are removed** by the first cleanup, for every run that finished more than a day ago. To
   keep them longer, set `Workflow:ExecutionHistory:ValueRetentionDays` before the new release starts.
 
+## [1.8.0-alpha.3] - 2026-12-30
+
+The third early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
+before 1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.3/CHANGELOG.md#unreleased)
+  lists. It has no database migration of its own since 1.8.0-alpha.2; an upgrade from an earlier release still needs every
+  replica stopped.
+- New since 1.8.0-alpha.2: devices, alerts, phone locations, access tokens and the Matter bridge cause far fewer
+  database statements when nothing changed, a slow device no longer holds up the whole Matter bridge, and a burst of
+  commands to plugins waits instead of being refused.
+- A meter that counts energy from power readings holds the last value, so its totals of the last 90 days can change after
+  the upgrade.
+
 ## [1.8.0-alpha.2] - 2026-12-30
 
 The second early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
