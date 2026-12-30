@@ -1,12 +1,16 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Requests;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
@@ -66,6 +70,38 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
 
         await ChangeAsync(db => db.Entry(db.Rooms.Single(entity => entity.Id == room)).Property(entity => entity.Name).CurrentValue = "Dining room");
         await ShownInAsync(home.Bridge, device, "Dining room");
+    }
+
+    [Fact]
+    public async Task A_changed_descriptor_wakes_the_bridge_only_after_the_held_view_of_the_device_was_dropped()
+    {
+        await using var home = await StartAsync(3);
+        var device = home.Devices[0];
+        var services = home.Replica.Services;
+        var held = services.GetRequiredService<DeviceIngestViewCache>();
+        await home.Link.RebuildOnceAsync(CancellationToken.None);
+        var descriptor = new CapabilityAvailabilityDescriptor(
+            DeviceType.Light, [new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, true, "Power")]);
+        var atTheWake = new TaskCompletionSource<Task<DeviceIngestView?>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        services.GetRequiredService<IConfigView<MatterBridgeState>>().Changed +=
+            () => atTheWake.TrySetResult(held.GetAsync(device, CancellationToken.None).AsTask());
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var state = db.DeviceCurrentStates.Single(row => db.DeviceSources.Any(source =>
+                source.Id == row.DeviceSourceId && EF.Property<Guid>(source, "LogicalDeviceId") == device));
+            db.Entry(state).Property(row => row.CapabilityDescriptorJson).CurrentValue =
+                JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options);
+            await db.SaveChangesAsync();
+        }
+
+        var seen = await await atTheWake.Task.WaitAsync(ReplicaHost.Wait);
+        seen!.ActiveDescriptor!.Capabilities.Select(capability => capability.Key).Should().Equal("light.isOn");
+        await ClusterAcceptance.Waits.UntilAsync(
+            () => home.Bridge.Snapshots.Last().Devices.Single(sent => sent.LogicalDeviceId == device.ToString())
+                .AvailabilityDescriptor.Capabilities.Count == 1,
+            "the bridge holds the changed descriptor");
     }
 
     private static Task ShownInAsync(ConnectedBridge bridge, Guid device, string room) => ClusterAcceptance.Waits.UntilAsync(
