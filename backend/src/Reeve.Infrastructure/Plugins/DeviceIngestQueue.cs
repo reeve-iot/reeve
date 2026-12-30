@@ -378,7 +378,7 @@ internal sealed class DeviceIngestQueue
         List<QueuedStateUpdate> failed, Dictionary<string, int> poisonFailures, Exception error, StateBatchOutcome outcome,
         CancellationToken stopping)
     {
-        if (outcome.Committed)
+        if (outcome.HistoryHandedOver)
         {
             ForgetPoisonOfAnswered(failed, outcome, poisonFailures);
             ReslotUnanswered(failed, outcome);

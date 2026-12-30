@@ -39,6 +39,15 @@ Changed:
   [Sizing](docs/operations/requirements.md#device-reports-a-replica-takes) has the figures. A replica that dies loses
   up to the last 250 ms of changes, or everything since the database stopped answering, until the next report of the
   device.
+- **Known devices that report themselves again cost the database nothing.** A plugin that announces its devices again,
+  for example after it reconnects, cost about 15 statements for each unchanged device. Now an announcement that repeats
+  the last one is skipped. The first one after a start of the backend, and one after any change of the device, is still
+  checked in full.
+- **Device history is stored once a second.** The readings and state changes of all plugins are held in memory and stored
+  together, instead of in a transaction for each group of reports, so charts are up to a second behind. States,
+  automations and live updates no longer wait until it is stored. A replica that dies loses up to the last second of
+  history, or everything since the database stopped answering. When the database is away for so long that 50,000 rows
+  wait, new history is dropped with a warning.
 - **Helpers change faster and cost the database less.** The value of a helper is held in memory, announced at once and
   stored within 250 ms. Setting or incrementing one takes about a third of the time it took, and an evaluation no
   longer reads or writes the helper's row itself. A replica that dies loses up to the last 250 ms of helper values,

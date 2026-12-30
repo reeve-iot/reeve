@@ -209,7 +209,7 @@ State reports for a source are processed in order. An out-of-order report never 
 
 Queued state updates are bounded by bytes: `DeviceIngest:SinkQueueByteBudget` (16 MiB per plugin instance) and `DeviceIngest:ProcessQueueByteBudget` (256 MiB shared). Each update is charged its payload size plus `DeviceIngest:QueueItemOverheadBytes` (1 KiB). Under pressure the oldest queued item is dropped and counted in `reeve_device_ingest_queue_dropped_total` with labels `sink_kind` and `reason`. The newest state per source is kept for replay. An unreachable store is waited out. Any other write failure drops the source's batch after repeated failures, counted as `reason=failed`. A state the store cannot hold, such as a NUL character in a string, is skipped with a warning and the rest of the batch is stored.
 
-Realtime pushes (state, health, capabilities, discovery) never delay ingest. They go out after commit on a separate queue per plugin instance, bounded by `DeviceIngest:RealtimeProcessQueueByteBudget` (64 MiB process-wide) and 10 000 pushes. A dropped or failed push is logged and not replayed. See [Realtime hubs](signalr.md#delivery-mechanics).
+Realtime pushes (state, health, capabilities, discovery) never delay ingest. They go out on a separate queue per plugin instance, bounded by `DeviceIngest:RealtimeProcessQueueByteBudget` (64 MiB process-wide) and 10 000 pushes. A dropped or failed push is logged and not replayed. See [Realtime hubs](signalr.md#delivery-mechanics).
 
 ### Telemetry
 

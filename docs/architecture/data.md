@@ -152,7 +152,7 @@ Telemetry is stored change-only and is idempotent by its row key.
   under capture time. A bridge that republishes a device's state with an unchanged timestamp (Zigbee2MQTT does
   after a command) therefore stores a changed value under that earlier time.
 - Row id. The id is a name-based UUID (version 8 over SHA-256) of source, metric, that instant and the
-  value. Each ingest batch inserts its rows in one statement,
+  value. Rows are inserted with
   `INSERT … ON CONFLICT ("RecordedAtUtc", "Id") DO NOTHING`, which the extension accepts because the conflict
   target is the time-keyed primary key. Nothing extra is indexed per insert.
 - Change-only storage across replicas. A reading is compared with the last value the receiving replica stored for the
@@ -161,13 +161,14 @@ Telemetry is stored change-only and is idempotent by its row key.
   the last one this replica saw means another replica reported in between, the grain started again or the source moved
   to another device, and the values of that source are dropped, so the next reading is stored. A drop, a restart or [a
   reset of the grain](cluster.md#who-reports-to-the-grain) costs one extra row per series, which a utility meter that
-  sums deltas counts. The values move after the batch commits.
+  sums deltas counts. The values move when the
+  rows are handed to the history writer. When it drops a row, the values of that source are dropped as well.
 - Which replica ingests. Zigbee2MQTT and Home Assistant discovery each ingest on one lease-holding
   replica, and ESPHome on the connection owner. Zigbee2MQTT times a reading by `last_seen` when the
   bridge sends it; the others time readings at receipt.
 - Batch window. After a batch's first state update arrives the sink keeps it open for
   `DeviceIngest:BatchWindow` (20 ms, at most 500 ms) unless it is already full, so a queue holding 50 or more
-  updates is written without waiting. Every state push, automation trigger and telemetry row is up to one
+  updates is processed without waiting. Every state push and automation trigger is up to one
   window later than the report; zero gives drain-only batching. `reeve_device_ingest_batch_size` shows whether
   the window collects anything.
 - Source health and resolution. A reported source health is compared with the ingest view and with the last value
@@ -179,9 +180,20 @@ Telemetry is stored change-only and is idempotent by its row key.
   invalidates the key on every replica.
 - Device state ordering. The device grain holds the device-reported observed-at of each state and refuses an earlier
   one, so round-robin reordering across replicas cannot put older state over newer.
-- Current state and history. A batch reports its states to the device grains first and then stores its telemetry and
-  state events in one transaction. The current-state rows are not part of it: the replica's writer stores them
-  [later](cluster.md#states-are-stored-later).
+- Current state and history. A batch reports its states to the device grains, hands its telemetry and state events to
+  `HistoryWriter` and sends its pushes; it writes neither history nor current state itself. The current-state rows are
+  stored by [their own writer](cluster.md#states-are-stored-later).
+- Stored once a second. `HistoryWriter`, one per replica, holds the rows of all plugin instances. The first row starts a
+  delay of one second, after which one statement stores the telemetry and, when there are any, a second one the state
+  events, at most 5000 rows at a time. While nothing waits there is no timer. Both statements skip a row that is
+  already stored, so a write is repeated safely when its answer was lost.
+- Failed history writes. The rows stay in memory and the next attempt follows after a second; states, triggers and pushes
+  go on. When 50,000 rows wait, new ones are dropped, with one warning and in `reeve_device_ingest_queue_dropped_total`
+  (`sink_kind="history"`, `reason="budget"`). When PostgreSQL rejects a value, the rows are split until the rejected one
+  stands alone, and it is dropped with a warning (`reason="rejected"`).
+- History at a stop. A replica that stops stores what is left [after its silo has stopped](cluster.md#start-and-stop). A
+  replica that is lost takes with it at most the last second of history, or everything since the database stopped
+  answering. Rows of a device removed in the meantime are stored and deleted by the sweep for removed devices.
 - Limits. A series name is the series key and a `varchar(100)`, so an over-long name is refused
   (shortening would merge two series); an over-long value is truncated, because one bad value must never fail
   the save its batch shares. The device-event log is append-only observability written beside the realtime

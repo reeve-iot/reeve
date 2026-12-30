@@ -418,7 +418,7 @@ public sealed class InfrastructureDeviceEventSinkLogicalDeviceTests
     private static async Task ReportStateAsync(InfrastructureDeviceEventSink sink, string sourceId)
     {
         var committed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        sink.AfterCommitBatchAsync = _ =>
+        sink.AfterHistoryHandedOverAsync = _ =>
         {
             committed.TrySetResult();
             return Task.CompletedTask;

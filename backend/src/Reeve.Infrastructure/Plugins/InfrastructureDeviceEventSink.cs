@@ -83,9 +83,17 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     internal long QueuedFeedBytes => _ingestQueue.QueuedFeedBytes;
     internal int LatestStateSequenceCount => _ingestQueue.LatestStateSequenceCount;
     internal long DroppedUpdateCount => _ingestQueue.DroppedUpdateCount;
+    internal HistoryWriter History
+    {
+        get
+        {
+            using var scope = serviceScopeFactory.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<HistoryWriter>();
+        }
+    }
     internal Action<string, string, bool>? ProcessedStateUpdateObserver { get; set; }
     internal Func<CancellationToken, Task>? BeforeProcessBatchAsync { get; set; }
-    internal Func<CancellationToken, Task>? AfterCommitBatchAsync { get; set; }
+    internal Func<CancellationToken, Task>? AfterHistoryHandedOverAsync { get; set; }
 
     private readonly StripedAsyncLock _deviceLocks = new();
     internal StripedAsyncLock DeviceLocks => _deviceLocks;
@@ -1029,16 +1037,16 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         LogProcessingStateBatch(logger, instanceId, updates.Count);
 
         using var scope = serviceScopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var runtimeService = scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>();
         var realtimeNotifier = scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>();
 
         var notifications = new List<QueuedRealtimePush>();
         var readings = new List<TelemetryReading>();
+        var history = new List<HistoryRow>();
         var deviceViews = new DeviceIngestBatch(_ingestViewCache);
 
         var lastValues = scope.ServiceProvider.GetRequiredService<TelemetryLastValues>();
-        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, switchedDevices, readings, lastValues);
+        var batch = new StateBatch(runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, switchedDevices, readings, history, lastValues);
 
         await StoreCurrentStatesAsync(batch, scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>(), updates, outcome, cancellationToken);
 
@@ -1046,24 +1054,16 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             ? FrozenSet<(Guid, string)>.Empty
             : scope.ServiceProvider.GetRequiredService<Utility.DeltaUsageMeterIndex>().Series;
         var plan = TelemetryAppendPlanner.Plan(readings, lastValues, deltaUsageSeries, telemetryIngest.SourceTimeWindow);
-        var telemetry = new TelemetryBatch();
         foreach (var row in plan.Rows)
         {
             _telemetry.WarnIfTextShortened(row.Reading);
-            telemetry.Add(row.Sample);
+            history.Add(new HistoryRow.Reading(row.Reading.Series, row.Sample));
         }
 
-        if (!telemetry.IsEmpty || dbContext.ChangeTracker.HasChanges())
-        {
-            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await telemetry.WriteAsync(dbContext, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-        outcome.Committed = true;
-        lastValues.Advance(plan.Advances);
-        if (AfterCommitBatchAsync is { } afterCommit)
-            await afterCommit(cancellationToken);
+        scope.ServiceProvider.GetRequiredService<HistoryWriter>().Offer(history, plan.Advances);
+        outcome.HistoryHandedOver = true;
+        if (AfterHistoryHandedOverAsync is { } afterHandOver)
+            await afterHandOver(cancellationToken);
 
         foreach (var notification in notifications) _realtimePushes.Enqueue(notification.Push, notification.Bytes);
     }
@@ -1210,7 +1210,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 break;
             case DeviceReportAnswer.Accepted accepted:
                 batch.LastValues.Observe(state.Resolution.DeviceSourceId, accepted.StateVersion);
-                await ApplyFreshStateAsync(batch.DbContext, state, accepted, prepared.PredatesOffline, cancellationToken);
+                await ApplyFreshStateAsync(batch.History, state, accepted, prepared.PredatesOffline, cancellationToken);
                 CollectTelemetry(batch.Readings, state);
                 QueueStatePublishes(batch, state, accepted);
                 break;
@@ -1253,7 +1253,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     }
 
     private async Task ApplyFreshStateAsync(
-        ReeveDbContext dbContext, IngestedState state, DeviceReportAnswer.Accepted accepted, bool predatesOffline,
+        List<HistoryRow> history, IngestedState state, DeviceReportAnswer.Accepted accepted, bool predatesOffline,
         CancellationToken cancellationToken)
     {
         var update = state.Update;
@@ -1269,7 +1269,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         if (state.CanonicalStateMap is not null && accepted.ReplacedTypedStateJson is not null && state.FromActiveSource)
         {
-            RecordStateEvents(dbContext, state.Device.Id, accepted.ReplacedTypedStateJson, state.ActiveDescriptor,
+            RecordStateEvents(history, state.Device.Id, accepted.ReplacedTypedStateJson, state.ActiveDescriptor,
                 state.CanonicalStateMap, update.SourceObservedAtUtc, update.CapturedAtUtc);
         }
     }
@@ -1382,7 +1382,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     }
 
     private sealed record StateBatch(
-        ReeveDbContext DbContext,
         IPluginDeviceRuntimeService RuntimeService,
         IDeviceRealtimeNotifier RealtimeNotifier,
         DeviceIngestBatch DeviceViews,
@@ -1390,10 +1389,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         List<QueuedFeedPublish> FeedPublishes,
         Dictionary<Guid, bool> StatePublishedBySwitchedDevice,
         List<TelemetryReading> Readings,
+        List<HistoryRow> History,
         TelemetryLastValues LastValues);
 
     private void RecordStateEvents(
-        ReeveDbContext dbContext,
+        List<HistoryRow> history,
         Guid logicalDeviceId,
         string replacedTypedStateJson,
         CapabilityAvailabilityDescriptor? descriptor,
@@ -1429,8 +1429,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var occurredAt = TelemetrySampleIdentity.RecordedAt(sourceObservedAtUtc, capturedAtUtc, null, telemetryIngest.SourceTimeWindow).At;
         foreach (var change in diff.Changes)
         {
-            dbContext.DeviceStateEvents.Add(new DeviceStateEvent(
-                Guid.NewGuid(), logicalDeviceId, occurredAt, change.Key, change.Previous, change.Current, pluginTypeId));
+            history.Add(new HistoryRow.Change(new DeviceStateEvent(
+                Guid.NewGuid(), logicalDeviceId, occurredAt, change.Key, change.Previous, change.Current, pluginTypeId)));
         }
     }
 

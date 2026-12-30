@@ -123,6 +123,7 @@ A replica that is gone stops reporting, so add an `up` alert on the backend targ
   `reason="queue_full"`, 1,000 fires waited in one queue of a replica: look for automations that fire without pause, for
   many runs that sleep without parking and hold the replica's 32 places, and for a slow PostgreSQL.
 - Any increase in `reeve_device_ingest_queue_dropped_total`: device ingest items were dropped before they were stored.
+  With `sink_kind="history"` and `reason="budget"`, PostgreSQL does not take the history of devices.
 - A gap between `reeve_cluster_bus_published_total` and `reeve_cluster_bus_received_total` for one channel: missed
   broadcasts.
 - The count of automations parked in a suspended state, the depth of parked plugin updates, telemetry table growth on

@@ -12,8 +12,6 @@ internal sealed class TelemetryBatch
 
     public void Add(TelemetrySample sample) => rows.Add(sample);
 
-    public bool IsEmpty => rows.Count == 0;
-
     public async Task WriteAsync(ReeveDbContext dbContext, CancellationToken cancellationToken)
     {
         if (rows.Count == 0)

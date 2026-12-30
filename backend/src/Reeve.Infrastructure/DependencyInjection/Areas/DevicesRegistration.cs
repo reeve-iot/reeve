@@ -29,6 +29,7 @@ public static partial class ServiceCollectionExtensions
                 "TelemetryIngest:SourceTimeWindow must be greater than zero and at most one day.")
             .ValidateOnStart();
         services.AddSingleton<Reeve.Infrastructure.Plugins.TelemetryLastValues>();
+        Reeve.Infrastructure.Plugins.HistoryWriterRegistration.AddHistoryWriter(services);
 
         services
             .AddOptions<DeviceIngestOptions>()

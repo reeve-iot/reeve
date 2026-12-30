@@ -301,8 +301,8 @@ public sealed class DomainMetrics : IDisposable
     public void RecordDeviceIngestBatch(string pluginType, int updates) =>
         deviceIngestBatchSize.Record(updates, new KeyValuePair<string, object?>("plugin_type", pluginType));
 
-    public void RecordDeviceIngestQueueDropped(string sinkKind, string reason) =>
-        deviceIngestQueueDropped.Add(1, new KeyValuePair<string, object?>("sink_kind", sinkKind), new KeyValuePair<string, object?>("reason", reason));
+    public void RecordDeviceIngestQueueDropped(string sinkKind, string reason, int count = 1) =>
+        deviceIngestQueueDropped.Add(count, new KeyValuePair<string, object?>("sink_kind", sinkKind), new KeyValuePair<string, object?>("reason", reason));
 
     public void Dispose() => meter.Dispose();
 }

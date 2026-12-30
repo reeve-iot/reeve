@@ -126,11 +126,12 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
     }
 
     [Fact]
-    public async Task An_unanswered_device_is_not_counted_as_poison_when_the_history_of_its_batch_is_rejected()
+    public async Task An_unanswered_device_is_not_counted_as_poison_when_another_state_fails_its_batch()
     {
-        await using var rig = new Rig(historyRejected: true);
+        await using var rig = new Rig();
         var silent = rig.Add("silent");
         rig.Add("measuring", deviceType: "Sensor");
+        rig.FailingBatchesOf("measuring", () => new InvalidOperationException("the state cannot be processed"));
         const int failures = 8;
         const int rejectedPasses = 4;
         rig.Silence(silent.DeviceId, failures);
@@ -175,12 +176,12 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
     }
 
     [Fact]
-    public async Task An_unanswered_device_is_sent_again_when_the_batch_then_fails_to_store_its_history()
+    public async Task A_device_is_sent_again_when_its_batch_fails_at_the_database()
     {
-        await using var rig = new Rig(historyUnreachable: true);
+        await using var rig = new Rig();
         var silent = rig.Add("silent");
         var measuring = rig.Add("measuring", deviceType: "Sensor");
-        rig.Silence(silent.DeviceId, times: 1);
+        rig.FailingBatchesOf("measuring", () => new NpgsqlException("The connection is gone."), times: 1);
 
         await rig.BatchAsync(() =>
         [
@@ -188,9 +189,34 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
             rig.Sink.DeviceStateChangedAsync("measuring", """{"temperature":21}""", CancellationToken.None),
         ]);
         await rig.Clock.AdvanceOnceCreatedAsync(1, DeviceIngestQueue.FailedPassRetryDelay);
-        await Spin.UntilAsync(() => rig.CallsFor(silent.DeviceId) == 2 && rig.CallsFor(measuring.DeviceId) == 2);
+        await Spin.UntilAsync(() => rig.CallsFor(silent.DeviceId) == 1 && rig.CallsFor(measuring.DeviceId) == 1);
 
         Preset(rig.LiveStates.HeldState(silent.DeviceId, silent.SourceId)!.TypedStateJson).Should().Be("one");
+        rig.Sink.DroppedUpdateCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task States_are_published_while_the_database_does_not_take_their_history()
+    {
+        var history = Substitute.For<IHistoryStore>();
+        history.AppendAsync(Arg.Any<IReadOnlyList<HistoryRow>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new NpgsqlException("The connection is gone.")));
+        await using var rig = new Rig(history);
+        var camera = rig.Add("camera");
+        var measuring = rig.Add("measuring", deviceType: "Sensor");
+
+        await rig.BatchAsync(() =>
+        [
+            rig.ReportAsync("camera", "one"),
+            rig.Sink.DeviceStateChangedAsync("measuring", """{"temperature":21}""", CancellationToken.None),
+        ]);
+        await rig.DrainAsync();
+        var flush = () => rig.Sink.History.FlushAsync(CancellationToken.None);
+        await flush.Should().ThrowAsync<NpgsqlException>();
+
+        rig.Published.Should().ContainSingle().Which.DeviceId.Should().Be(camera.DeviceId);
+        rig.CallsFor(camera.DeviceId).Should().Be(1);
+        rig.CallsFor(measuring.DeviceId).Should().Be(1, "history that waits must not send a state again");
         rig.Sink.DroppedUpdateCount.Should().Be(0);
     }
 
@@ -433,13 +459,6 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
 
     private sealed record Publish(Guid DeviceId, long Version);
 
-    private sealed class RejectedSave : SaveChangesInterceptor
-    {
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            throw new PostgresException("the history is rejected", "ERROR", "ERROR", "22P05");
-    }
-
     private sealed class Rig : IAsyncDisposable
     {
         private readonly ConcurrentDictionary<string, SeededSource> sources = new();
@@ -452,7 +471,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         private readonly TestClock systemClock = new(T0);
         private readonly ServiceProvider provider;
 
-        public Rig(bool historyUnreachable = false, bool historyRejected = false)
+        public Rig(IHistoryStore? history = null)
         {
             var database = Guid.NewGuid().ToString();
             Runtime.FindByExternalIdAsync(instanceId, Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -466,6 +485,12 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
             services.AddSingleton<ILiveDeviceStates>(LiveStates);
             services.AddSingleton<ISystemClock>(systemClock);
             services.AddSingleton<TelemetryLastValues>();
+            if (history is not null)
+            {
+                services.AddSingleton(history);
+            }
+
+            services.AddHeldHistory();
             services.AddSingleton<SettableConfigView<UtilityMeterState>>();
             services.AddSingleton<IConfigView<UtilityMeterState>>(sp => sp.GetRequiredService<SettableConfigView<UtilityMeterState>>());
             services.AddSingleton<DeltaUsageMeterIndex>();
@@ -474,16 +499,8 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
             services.AddSingleton(Gate);
             services.AddSingleton(Ptz);
             services.AddSingleton<IOptions<DeviceIngestOptions>>(Options.Create(new DeviceIngestOptions { BatchWindow = TimeSpan.Zero }));
-            services.AddDbContext<ReeveDbContext>(options =>
-            {
-                if (historyUnreachable) options.UseNpgsql("Host=127.0.0.1;Port=1;Database=unused;Username=unused;Password=unused");
-                else
-                {
-                    options.UseInMemoryDatabase(database)
-                        .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning));
-                    if (historyRejected) options.AddInterceptors(new RejectedSave());
-                }
-            });
+            services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database)
+                .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
             var views = new DeviceIngestViewCache(
                 (id, _) =>
                 {
@@ -581,6 +598,12 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         }
 
         public void Move(string externalId, Guid toDevice) => sources[externalId] = sources[externalId] with { DeviceId = toDevice };
+
+        public void FailingBatchesOf(string externalId, Func<Exception> failure, int times = int.MaxValue) =>
+            Sink.ProcessedStateUpdateObserver = (source, _, _) =>
+            {
+                if (source == externalId && times-- > 0) throw failure();
+            };
 
         public void Silence(Guid deviceId, int times)
         {

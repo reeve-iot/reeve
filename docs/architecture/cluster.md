@@ -119,8 +119,8 @@ part. A host that fails to start after its silo joined takes the silo out of the
 
 Work that has to follow the last grain call implements `IAfterSiloStop` in the main container. `BackendSiloHost` calls it
 once the silo has stopped, inside the same 30 s. A call that fails or runs out of time is logged and does not fail the
-stop. The writers of [the device grain](#the-device-grain) and [the helper grain](#the-helper-grain) store there what is
-still left.
+stop. The writers of [the device grain](#the-device-grain), [the helper grain](#the-helper-grain) and
+[device history](data.md#telemetry-ingest) store there what is still left.
 
 Each silo of the backend writes its alive time every 5 s and reads the membership table every 5 s; the silos of a
 [pool](plugins.md) do so every 15 s. The probes between silos keep Orleans' times, but two of Orleans' safeguards are
@@ -614,16 +614,16 @@ of the batch's sources from the first step until the last, because an availabili
 a push could say "online" for a source that went offline in between.
 
 A grain that does not answer fails only its own device. The newest update of each of its sources goes back to its slot
-in the queue, the rest of the batch is stored, and the next pass follows after a second. This never counts toward the
+in the queue, the rest of the batch goes on, and the next pass follows after a second. This never counts toward the
 limit after which an update is dropped as poison. It happens for some seconds after another replica died. Until the cluster has
 noticed the loss, such a device holds every pass it is in for the response timeout, so the other devices of that plugin
 instance are late by a few seconds as well. The repeated update carries the
 state only, so the telemetry of the first attempt is not stored; a report the grain took without the answer arriving in
 time is taken again and shows no change, so its state event and its trigger are missing.
 
-When the history of a batch cannot be stored, all its updates go back to their slots. Their states are held by then, so
-the repeat shows no change: the pushes to the feeds were sent the first time, but the telemetry and the state events of
-that batch are missing.
+A batch does not wait for its history: it hands the telemetry and the state events to
+[a writer](data.md#telemetry-ingest) that stores them once a second, so a database that does not answer delays neither
+pushes nor triggers and sends no update back to its slot.
 
 An availability report asks the grain before it stores the health. When the grain does not answer, the health has not
 changed, and the plugin's next availability report is taken in full. A location report asks the grain before it stores

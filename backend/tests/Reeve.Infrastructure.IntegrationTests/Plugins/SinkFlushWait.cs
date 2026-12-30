@@ -15,6 +15,16 @@ internal static class SinkFlushWait
         [CallerMemberName] string? caller = null,
         [CallerLineNumber] int line = 0)
     {
+        await sink.WaitForSinkDrainAsync(caller, line);
+        await SharedDeviceSilo.FlushAsync();
+        await sink.History.FlushAsync(CancellationToken.None);
+    }
+
+    public static async Task WaitForSinkDrainAsync(
+        this InfrastructureDeviceEventSink sink,
+        [CallerMemberName] string? caller = null,
+        [CallerLineNumber] int line = 0)
+    {
         ArgumentNullException.ThrowIfNull(sink);
 
         var elapsed = Stopwatch.StartNew();
@@ -30,7 +40,5 @@ internal static class SinkFlushWait
 
             await Task.Delay(PollInterval);
         }
-
-        await SharedDeviceSilo.FlushAsync();
     }
 }
