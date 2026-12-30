@@ -1,8 +1,10 @@
+using System.Collections.Frozen;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
@@ -255,15 +257,40 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     [Fact]
-    public async Task A_new_bridge_session_is_sent_the_exposure_with_the_next_change_even_when_it_stayed_the_same()
+    public async Task A_new_bridge_session_is_sent_the_exposure_at_once()
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         await using var rig = await RunningLightAsync(light);
 
-        rig.Host.OnBridgeSessionOpened();
-        await rig.AfterABuildAsync(() => rig.Views.Access.Publish(MatterViews.AccessOfNobody()));
+        await rig.AfterABuildAsync(rig.Host.OnBridgeSessionOpened);
 
         rig.Exposures.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task The_periodic_send_repeats_an_exposure_that_did_not_change()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        await using var rig = await RunningLightAsync(light);
+
+        await rig.AfterABuildAsync(() => rig.Time.Advance(rig.Link.PeriodicRebuildInterval));
+
+        rig.Exposures.Should().HaveCount(2);
+        rig.Exposures[1].SequenceNumber.Should().BeGreaterThan(rig.Exposures[0].SequenceNumber!.Value);
+    }
+
+    [Fact]
+    public async Task A_room_given_to_a_device_reaches_the_bridge_without_waiting_for_the_periodic_send()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        await using var rig = await RunningLightAsync(light);
+
+        await rig.AfterABuildAsync(() => rig.Views.Matter.Publish(new MatterBridgeState(
+            LinkOptions(),
+            new[] { light.Id }.ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null) { RoomName = "Kitchen" }),
+            FrozenDictionary<Guid, MatterSceneExposure>.Empty)));
+
+        rig.Exposures[^1].Devices.Should().ContainSingle().Which.RoomName.Should().Be("Kitchen");
     }
 
     [Fact]

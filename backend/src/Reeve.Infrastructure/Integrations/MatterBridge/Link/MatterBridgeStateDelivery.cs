@@ -19,30 +19,14 @@ internal sealed class MatterBridgeStateDelivery(
     private volatile ConcurrentDictionary<Guid, LastSentState> lastSentStates = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> stateSendGates = new();
     private readonly ConcurrentDictionary<Guid, HeldState> heldStates = new();
-    private readonly ConcurrentDictionary<Guid, MatterBridgeLiveStateProbe> unprojectableStates = new();
 
     private sealed record LastSentState(IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> CanonicalState, bool Online);
-    private sealed record HeldState(Guid SourceId, long Version, bool Online);
+    private sealed record HeldState(Guid SourceId, long Version);
 
     internal IReadOnlyDictionary<Guid, DeviceType> ExposedVisibleDevices => exposedVisibleDevices;
 
-    internal Guid[] ExposedDeviceIds() => exposedVisibleDevices.Keys.ToArray();
-
     internal SemaphoreSlim SendGateFor(Guid deviceId) =>
         stateSendGates.GetOrAdd(deviceId, static _ => new SemaphoreSlim(1, 1));
-
-    internal bool HoldsProbe(Guid deviceId, MatterBridgeLiveStateProbe probe) =>
-        heldStates.TryGetValue(deviceId, out var held)
-        && probe.SourceId == held.SourceId
-        && probe.Version == held.Version
-        && probe.Online == held.Online;
-
-    internal bool IsKnownUnprojectable(Guid deviceId, MatterBridgeLiveStateProbe probe) =>
-        unprojectableStates.TryGetValue(deviceId, out var empty) && empty == probe;
-
-    internal void ForgetUnprojectable(Guid deviceId) => unprojectableStates.TryRemove(deviceId, out _);
-
-    internal void RememberUnprojectable(Guid deviceId, MatterBridgeLiveStateProbe probe) => unprojectableStates[deviceId] = probe;
 
     internal void ResetContentDedupBaseline()
     {
@@ -57,44 +41,41 @@ internal sealed class MatterBridgeStateDelivery(
             {
                 lastSentStates.TryRemove(removed, out _);
                 heldStates.TryRemove(removed, out _);
-                unprojectableStates.TryRemove(removed, out _);
             }
             exposedVisibleDevices = exposedVisible;
             lastSentStates = new ConcurrentDictionary<Guid, LastSentState>();
         }
     }
 
-    internal async Task<bool> HandleLiveStateAsync(MatterBridgeLiveState state, CancellationToken ct)
+    internal async Task HandleLiveStateAsync(MatterBridgeLiveState state, CancellationToken ct)
     {
-        if (!linkActive() || !exposedVisibleDevices.ContainsKey(state.LogicalDeviceId)) return true;
+        if (!linkActive() || !exposedVisibleDevices.ContainsKey(state.LogicalDeviceId)) return;
         var stateGate = SendGateFor(state.LogicalDeviceId);
         await stateGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!linkActive() || !exposedVisibleDevices.ContainsKey(state.LogicalDeviceId)) return true;
+            if (!linkActive() || !exposedVisibleDevices.ContainsKey(state.LogicalDeviceId)) return;
             var sentStates = lastSentStates;
             if (heldStates.TryGetValue(state.LogicalDeviceId, out var held)
-                && held.SourceId == state.SourceId && state.StateVersion < held.Version) return true;
+                && held.SourceId == state.SourceId && state.StateVersion < held.Version) return;
             if (sentStates.TryGetValue(state.LogicalDeviceId, out var previous)
                 && previous.Online == state.Online
                 && CanonicalStateEquality.AreSame(previous.CanonicalState, state.CanonicalState))
             {
-                heldStates[state.LogicalDeviceId] = new HeldState(state.SourceId, state.StateVersion, state.Online);
-                return true;
+                heldStates[state.LogicalDeviceId] = new HeldState(state.SourceId, state.StateVersion);
+                return;
             }
             try
             {
                 var message = BuildStateMessage(state);
                 if (!await sender.SendCommandAsync(MatterBridgeCommandKinds.State, MatterBridgeSessionFrames.CreateStateCommand(message), message, ct).ConfigureAwait(false))
-                    return false;
+                    return;
                 sentStates[state.LogicalDeviceId] = new LastSentState(state.CanonicalState, state.Online);
-                heldStates[state.LogicalDeviceId] = new HeldState(state.SourceId, state.StateVersion, state.Online);
-                return true;
+                heldStates[state.LogicalDeviceId] = new HeldState(state.SourceId, state.StateVersion);
             }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Matter bridge failed to publish state for device {DeviceId}.", state.LogicalDeviceId);
-                return false;
             }
         }
         finally { stateGate.Release(); }

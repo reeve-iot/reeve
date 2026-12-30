@@ -115,7 +115,7 @@ the type of an existing endpoint after an override change and shows the new type
 - A rebuild happens only when the fields used to construct an endpoint change. An offline device keeps its stored
   shape and only turns unreachable. A device first seen while offline is exposed from its newest-seen source with no
   state. Reachability of a device whose sources are all offline reaches the ecosystem through the periodic exposure
-  snapshot, normally within 45 seconds and up to about 90 seconds.
+  snapshot, within about 25 seconds.
 - State frames carry a sequence number that is monotonic per backend link. Stale or out-of-order frames are dropped. A
   device's pending frame is replaced by its newest. A snapshot is applied to a device only when it is newer than the
   device's last applied frame.
@@ -159,11 +159,9 @@ bridge, so there is one link, and no replica has to forward a frame to another.
 - A replica the bridge is not connected to publishes the state changes and button presses it sees on the cluster bus
   channels `matter_bridge_live_state` and `matter_bridge_button_press`, and the link sends on what is exposed. Nothing is
   published while the bridge is connected here, or nowhere.
-- The link also reads the held state of the exposed devices when it starts, when a replica appears and every
-  45 seconds, and sends devices whose source or state version differs from what the bridge holds. That heals a lost
-  state message. It forces a resend of every exposed device on the second consecutive
-  probe that reads a new bridge session id, and at least 10 minutes after the previous forced pass. A lost button press
-  is not repeated.
+- A lost state message is healed by the exposure snapshot, which carries the current state of every exposed device. The
+  link sends it when it starts, when a bridge session opens, when the connection to the cluster bus returns and
+  25 seconds after the last one. A lost button press is not repeated.
 - Configuration and exposure changes do not travel on the bus. Every replica reads them through `IConfigView<>`, and
   `Changed` of the view wakes the link's configuration pass and rebuild.
   See [Configuration is read from the state in memory](../architecture/constraints.md#configuration-is-read-from-the-state-in-memory).
@@ -173,9 +171,13 @@ grant does. A rebuild takes each state once at its start, and changes that arriv
 rebuild with the newest state. The result goes to the bridge only when it differs from the last one the bridge
 received. A resync sends it in any case, and so does a rebuild 25 seconds after the last send, which a tick asks for
 when nothing else does. That heals what a lost request left behind.
-The state of the bridge covers the stored descriptors of the exposed devices, so a descriptor change reaches the
-link on whichever replica it runs, without waiting for the tick. A state report changes no descriptor and wakes
-nothing.
+A rebuild reads nothing from the database while the replica holds what it needs: names, rooms, area labels and
+exposure come from the configuration in memory, descriptors and availability from the device views the replica keeps,
+and values from the device grains. Views that were dropped are loaded again with one statement, whatever the number of
+devices.
+The state of the bridge covers the stored descriptors, the rooms and the area labels of the exposed devices, so a
+change of any of them reaches the link on whichever replica it runs, without waiting for the tick. A state report
+changes no descriptor and wakes nothing.
 
 `reeve_matter_bridge_button_presses_total{outcome}` counts button presses: `delivered`, `deduplicated` and
 `send_failed` on the replica the bridge is connected to, and `forwarded` on any other.

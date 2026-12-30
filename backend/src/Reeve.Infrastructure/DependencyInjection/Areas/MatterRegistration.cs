@@ -18,8 +18,8 @@ public static partial class ServiceCollectionExtensions
         services.AddKeyedSingleton<TimeProvider>("matter-bridge-reconcile", TimeProvider.System);
         services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeStateSignal>();
         services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeIntegrationHost>();
-        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeLiveStateReader,
-            Reeve.Infrastructure.Integrations.MatterBridge.EfMatterBridgeLiveStateReader>();
+        services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeDeviceReader,
+            Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeDeviceReader>();
         services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeIntegrationHost>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeIntegrationHost>());
         services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeSessionInbound>(sp =>

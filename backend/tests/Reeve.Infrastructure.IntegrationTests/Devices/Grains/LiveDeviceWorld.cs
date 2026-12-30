@@ -105,11 +105,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal DeviceIngestViewCache IngestViews(IServiceProvider services) =>
         new(
-            async (id, cancellationToken) =>
-            {
-                await using var scope = services.CreateAsyncScope();
-                return await DeviceIngestView.LoadAsync(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, cancellationToken);
-            },
+            services.GetRequiredService<IServiceScopeFactory>(),
             Clock,
             new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
             new DeviceIngestViewPending(),

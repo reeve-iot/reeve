@@ -1,6 +1,10 @@
+using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
+using Reeve.Api.IntegrationTests.ClusterHost.MatterBridge;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Clients;
 
@@ -32,11 +36,12 @@ public sealed class IdleHomeTests(IdleHomeFactory factory, ITestOutputHelper out
             await rig.WaitAssignedEverywhereAsync(pool);
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
-            await rig.SeedDeviceAsync(instanceId);
+            var bridge = await ExposeOverMatterAsync(rig, await rig.SeedDeviceAsync(instanceId));
 
             await using var counts = new StatementCounts(factory.PostgresConnectionString);
             await AliveForAsync(counts, rig.B.ReplicaId, Settling);
             await counts.StartAsync();
+            var before = bridge.Snapshots.Count;
             await AliveForAsync(counts, rig.B.ReplicaId, Counted);
 
             var statements = await counts.ReadAsync();
@@ -45,6 +50,7 @@ public sealed class IdleHomeTests(IdleHomeFactory factory, ITestOutputHelper out
                 output.WriteLine($"{statement.Calls,6} {statement.Text}");
             }
 
+            bridge.Snapshots.Count.Should().BeGreaterThan(before + 1, "the bridge is sent the whole picture again and again while nothing happens");
             IdleStatements.Unexpected(statements).Should().BeEmpty(
                 "an idle home sends only what IdleStatements lists; a new poll needs an entry there that says why it cannot wait for an event");
         }
@@ -57,6 +63,27 @@ public sealed class IdleHomeTests(IdleHomeFactory factory, ITestOutputHelper out
         {
             await rig.FinishAsync(failure);
         }
+    }
+
+    private async Task<ConnectedBridge> ExposeOverMatterAsync(PoolHostArrangement rig, Guid pooledDevice)
+    {
+        var button = Guid.NewGuid();
+        await factory.CreateTypedDeviceAsync(button, nameof(DeviceType.SceneController), "{}", "{}");
+        Guid[] devices = [pooledDevice, button];
+        using var client = factory.CreateClient();
+        (await client.PutAsJsonAsync("api/integrations/matter-bridge",
+            new UpdateMatterBridgeConfigRequest(true, "idle", TestAuthHandler.UserId, null, null, "Idle", false, null))).EnsureSuccessStatusCode();
+        foreach (var device in devices)
+        {
+            (await client.PutAsJsonAsync($"api/integrations/matter-bridge/devices/{device}", new UpdateMatterBridgeDeviceExposureRequest(true)))
+                .EnsureSuccessStatusCode();
+        }
+
+        await factory.AwaitAppliedAsync(rig.B.Services);
+        var bridge = await ConnectedBridge.ConnectAsync(rig.B.Services);
+        await Waits.UntilAsync(
+            () => bridge.Snapshots.Any(snapshot => snapshot.Devices.Count == devices.Length), "the bridge holds a picture of every device");
+        return bridge;
     }
 
     private static void AsInProduction(IServiceCollection services) => services.AddSingleton(PoolClientSettings.Default);

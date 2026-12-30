@@ -40,19 +40,15 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var bus = new FakeClusterBus();
+        var time = new CountingTime();
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, clusterBus: bus);
+            Substitute.For<ISceneControlAccess>(), false, time: time, clusterBus: bus);
         var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         link.SetPublishObserverForTest((kind, payload) =>
         {
             if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
         });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
+        await StartAndSettleAsync(link, time);
         var on = State(light.Id, light.Id, 5, true);
         await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, on));
         await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, on with { StateVersion = 7 }));
@@ -62,96 +58,43 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     [Fact]
-    public async Task Heal_selects_a_device_whose_held_online_flag_differs_from_the_database()
+    public async Task A_rebuild_keeps_the_newest_state_version_so_an_older_report_after_it_is_dropped()
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var reader = new MutableLiveStateReader();
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader);
-        var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, payload) =>
-        {
-            if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
-        var online = State(light.Id, light.Id, 7, true);
-        await link.PushStateForTestAsync(StateSnapshot(light.Id), online.CanonicalState,
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(light.Id, 7, []), CancellationToken.None);
-        await BoundedAsync(link.RebuildOnceAsync(CancellationToken.None));
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(light.Id, 7, false);
-        reader.States[light.Id] = online with { Online = false };
-        await BoundedAsync(link.HealLiveStateAsync(CancellationToken.None));
-        frames.Select(frame => frame.Availability).Should().Equal("Online", "Offline");
-        await BoundedAsync(link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task Heal_sends_state_after_active_source_changes_without_a_new_report()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var reader = new MutableLiveStateReader();
         var bus = new FakeClusterBus();
+        var time = new CountingTime();
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, clusterBus: bus, liveStateReader: reader);
-        var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, payload) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-            if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
+            Substitute.For<ISceneControlAccess>(), false, time: time, clusterBus: bus);
+        var frames = RecordStateMessages(link);
+        await StartAndSettleAsync(link, time);
+        await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, State(light.Id, light.Id, 6, true)));
+        frames.Should().ContainSingle();
 
-        var oldSource = Guid.NewGuid();
-        var newSource = Guid.NewGuid();
-        await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, State(light.Id, oldSource, 5, true)));
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(newSource, 5, true);
-        reader.States[light.Id] = new MatterBridgeLiveState(light.Id, newSource, 5, true, DateTimeOffset.UnixEpoch,
-            new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: false) });
+        await BoundedAsync(link.RebuildOnceAsync(CancellationToken.None));
+        await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, State(light.Id, light.Id, 5, false)));
 
-        await BoundedAsync(link.HealLiveStateAsync(CancellationToken.None));
-
-        frames.Should().HaveCount(2);
-        frames[1].CanonicalState["light.isOn"]!.Toggle.Should().BeFalse();
+        frames.Should().ContainSingle();
         await BoundedAsync(link.DisposeAsync());
     }
 
     [Fact]
-    public async Task Heal_caches_an_unprojectable_state_until_its_probe_changes()
+    public async Task A_bus_that_reconnected_reconciles_the_exposure()
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var source = Guid.NewGuid();
-        var reader = new MutableLiveStateReader();
+        var bus = new FakeClusterBus();
+        var time = new CountingTime();
+        var reconciles = 0;
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader);
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, _) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
+            Substitute.For<ISceneControlAccess>(), false, time: time, clusterBus: bus, reconcileExposure: _ =>
+            {
+                reconciles++;
+                return Task.CompletedTask;
+            });
+        await StartAndSettleAsync(link, time);
 
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(source, 3, true);
-        await BoundedAsync(link.HealLiveStateAsync(CancellationToken.None));
-        reader.ReadCount.Should().Be(2);
-        await BoundedAsync(link.HealLiveStateAsync(CancellationToken.None));
-        reader.ReadCount.Should().Be(2, "an unchanged unprojectable probe is cached");
+        await BoundedAsync(bus.TriggerReconcileAsync(ClusterChannels.MatterBridgeLiveState));
 
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(source, 4, true);
-        reader.States[light.Id] = State(light.Id, source, 4, true);
-        await BoundedAsync(link.HealLiveStateAsync(CancellationToken.None));
-        reader.ReadCount.Should().Be(3);
+        reconciles.Should().Be(1);
         await BoundedAsync(link.DisposeAsync());
     }
 
@@ -170,80 +113,19 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     [Fact]
-    public async Task Periodic_heal_does_not_read_devices_while_bridge_session_is_down()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var reader = new MutableLiveStateReader();
-        var time = new SignalingTimeProvider(DateTimeOffset.UnixEpoch);
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader, time: time,
-            periodicInterval: TimeSpan.FromSeconds(45), channel: new OfflineSessionChannel());
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, _) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
-        await time.TimerRegistered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        var readsAfterStart = reader.ReadCount;
-        time.Advance(TimeSpan.FromSeconds(45));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 2);
-        reader.ReadCount.Should().Be(readsAfterStart);
-        reader.ProbeCount.Should().Be(0);
-        await BoundedAsync(link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task Reconcile_during_a_heal_queues_an_additional_non_forced_pass()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var source = Guid.NewGuid();
-        var reader = new MutableLiveStateReader();
-        var bus = new FakeClusterBus();
-        var channel = new FirstStateSendUnavailableChannel();
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(source, 3, true);
-        reader.States[light.Id] = State(light.Id, source, 3, true);
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, channel: channel, clusterBus: bus, liveStateReader: reader);
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, _) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await channel.FirstStateAttempt.Task.WaitAsync(TimeSpan.FromSeconds(2));
-
-        await BoundedAsync(bus.TriggerReconcileAsync(ClusterChannels.MatterBridgeLiveState));
-        channel.ReleaseFirstAttempt.TrySetResult();
-        await WaitUntilAsync(() => channel.AcceptedStates.Count == 1);
-
-        channel.StateAttemptCount.Should().Be(2);
-        await BoundedAsync(link.DisposeAsync());
-    }
-
-    [Fact]
     public async Task Active_source_switch_accepts_a_lower_version_from_the_new_source()
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var bus = new FakeClusterBus();
+        var time = new CountingTime();
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, clusterBus: bus);
+            Substitute.For<ISceneControlAccess>(), false, time: time, clusterBus: bus);
         var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         link.SetPublishObserverForTest((kind, payload) =>
         {
             if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
         });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
+        await StartAndSettleAsync(link, time);
         await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, State(light.Id, light.Id, 12, true)));
         var newSource = Guid.NewGuid();
         await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, State(light.Id, newSource, 1, false)));
@@ -257,17 +139,10 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var bus = new FakeClusterBus();
         var channel = new FirstStateSendUnavailableChannel();
+        var time = new CountingTime();
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, clusterBus: bus, channel: channel);
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, _) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
+            Substitute.For<ISceneControlAccess>(), false, time: time, clusterBus: bus, channel: channel);
+        await StartAndSettleAsync(link, time);
         var firstSend = bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, State(light.Id, light.Id, 10, true));
         await channel.FirstStateAttempt.Task.WaitAsync(TimeSpan.FromSeconds(2));
         channel.ReleaseFirstAttempt.TrySetResult();
@@ -276,6 +151,14 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await WaitUntilAsync(() => channel.AcceptedStates.Count == 1);
         channel.AcceptedStates.Single().Availability.Should().Be("Offline");
         await BoundedAsync(link.DisposeAsync());
+    }
+
+    private static async Task StartAndSettleAsync(MatterBridgeIntegrationHost.RunningLink link, CountingTime time)
+    {
+        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
+        var timers = time.Timers;
+        await BoundedAsync(link.StartAsync(CancellationToken.None));
+        await WaitUntilAsync(() => time.Timers > timers);
     }
 
     private static MatterBridgeLiveState State(Guid deviceId, Guid sourceId, long version, bool online) => new(
@@ -289,19 +172,15 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var bus = new FakeClusterBus();
+        var time = new CountingTime();
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, clusterBus: bus);
+            Substitute.For<ISceneControlAccess>(), false, time: time, clusterBus: bus);
         var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         link.SetPublishObserverForTest((kind, payload) =>
         {
             if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
         });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
+        await StartAndSettleAsync(link, time);
 
         var id = light.Id;
         var t2 = DateTimeOffset.UnixEpoch.AddSeconds(2);
@@ -339,18 +218,15 @@ public sealed partial class MatterBridgeIntegrationHostTests
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var bus = new FakeClusterBus();
+        var time = new CountingTime();
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, clusterBus: bus);
+            Substitute.For<ISceneControlAccess>(), false, time: time, clusterBus: bus);
         var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         link.SetPublishObserverForTest((kind, payload) =>
         {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
             if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
         });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await StartAndSettleAsync(link, time);
         var state = new MatterBridgeLiveState(light.Id, light.Id, 1, true, DateTimeOffset.UnixEpoch,
             new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: true) });
         await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, state));
@@ -369,18 +245,15 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
         var bus = new FakeClusterBus();
         var channel = new RecordingSessionChannel();
+        var time = new CountingTime();
         var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, channel: channel, clusterBus: bus);
+            Substitute.For<ISceneControlAccess>(), false, time: time, channel: channel, clusterBus: bus);
         var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         link.SetPublishObserverForTest((kind, payload) =>
         {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
             if (kind == MatterBridgeCommandKinds.State && payload is MatterBridgeStateMessage message) frames.Add(message);
         });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await StartAndSettleAsync(link, time);
 
         var id = light.Id;
         var start = DateTimeOffset.UtcNow;
@@ -412,362 +285,6 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     [Fact]
-    public async Task Heal_sends_current_database_state_when_a_live_frame_was_lost()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var sourceId = Guid.NewGuid();
-        var reader = new MutableLiveStateReader();
-        var time = new SignalingTimeProvider(DateTimeOffset.UnixEpoch);
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader, time: time,
-            periodicInterval: TimeSpan.FromSeconds(45));
-        var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, payload) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-            if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(sourceId, 7, true);
-        reader.States[light.Id] = new MatterBridgeLiveState(light.Id, sourceId, 7, true, DateTimeOffset.UnixEpoch,
-            new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: false) });
-        await time.AdvanceUntilHealPassCountAsync(link, 2, TimeSpan.FromSeconds(45));
-        await WaitUntilAsync(() => frames.Count == 1);
-        frames.Should().ContainSingle();
-        frames[0].CanonicalState["light.isOn"]!.Toggle.Should().BeFalse();
-        await BoundedAsync(link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task Heal_drops_a_stale_database_read_and_a_rebuild_does_not_clear_the_version_watermark()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var bus = new FakeClusterBus();
-        var reader = new MutableLiveStateReader();
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, clusterBus: bus, liveStateReader: reader,
-            time: TimeProvider.System);
-        var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, payload) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-            if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
-        var current = new MatterBridgeLiveState(light.Id, light.Id, 6, true, DateTimeOffset.UnixEpoch,
-            new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: false) });
-        await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, current));
-        frames.Should().ContainSingle();
-
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(light.Id, 7, true);
-        reader.States[light.Id] = current with { StateVersion = 5, CanonicalState = new Dictionary<string, CanonicalCapabilityStateValue?>
-        {
-            ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: true),
-        } };
-        await BoundedAsync(link.HealLiveStateAsync(CancellationToken.None));
-        frames.Should().ContainSingle("the same-source v5 read is below the delivered v6 watermark");
-
-        link.ResetContentDedupBaseline();
-        await BoundedAsync(bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, current with { StateVersion = 4 }));
-        frames.Should().ContainSingle("an exposure rebuild resets dedup state but preserves ordering watermarks");
-        await BoundedAsync(link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task Session_open_during_a_heal_queues_a_forced_pass_after_the_unavailable_send()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var sourceId = Guid.NewGuid();
-        var reader = new MutableLiveStateReader();
-        var channel = new FirstStateSendUnavailableChannel();
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(sourceId, 3, true);
-        reader.States[light.Id] = new MatterBridgeLiveState(light.Id, sourceId, 3, true, DateTimeOffset.UnixEpoch,
-            new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: true) });
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, channel: channel, liveStateReader: reader);
-        await using var host = BuildHostFor(link);
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await channel.FirstStateAttempt.Task.WaitAsync(TimeSpan.FromSeconds(2));
-
-        host.OnBridgeSessionOpened();
-        channel.ReleaseFirstAttempt.TrySetResult();
-        await WaitUntilAsync(() => channel.AcceptedStates.Count == 1);
-
-        channel.StateAttemptCount.Should().Be(2, "the forced session-open heal must run after the in-flight pass");
-        channel.AcceptedStates.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task Session_open_sends_held_state_to_the_new_bridge_session()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var sourceId = Guid.NewGuid();
-        var reader = new MutableLiveStateReader();
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(sourceId, 3, true);
-        reader.States[light.Id] = State(light.Id, sourceId, 3, true);
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader,
-            channel: new RecordingSessionChannel());
-        await using var host = BuildHostFor(link);
-        var frames = new ConcurrentQueue<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, payload) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-            if (kind == MatterBridgeCommandKinds.State) frames.Enqueue((MatterBridgeStateMessage)payload!);
-        });
-
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1 && frames.Count == 1);
-
-        host.OnBridgeSessionOpened();
-
-        await WaitUntilAsync(() => frames.Count == 2);
-        frames.Should().HaveCount(2, "the new session needs its own initial state even when Held matches the database");
-        await BoundedAsync(link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task Session_open_heal_started_inside_a_scope_runs_outside_that_scope()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var sourceId = Guid.NewGuid();
-        var scopes = new AmbientContext();
-        var reader = new MutableLiveStateReader();
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(sourceId, 3, true);
-        reader.States[light.Id] = State(light.Id, sourceId, 3, true);
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader,
-            channel: new RecordingSessionChannel());
-        await using var host = BuildHostFor(link);
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, _) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
-        var scopeAtRead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        reader.OnRead = () => scopeAtRead.TrySetResult(scopes.Entered);
-
-        using (scopes.Enter())
-        {
-            host.OnBridgeSessionOpened();
-        }
-
-        (await scopeAtRead.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeFalse();
-        await BoundedAsync(link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task Bus_reconcile_triggers_a_live_state_heal()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var bus = new FakeClusterBus();
-        var reader = new MutableLiveStateReader();
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, clusterBus: bus, liveStateReader: reader,
-            periodicInterval: TimeSpan.FromSeconds(45));
-        var frames = new List<MatterBridgeStateMessage>();
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, payload) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
-            if (kind == MatterBridgeCommandKinds.State) frames.Add((MatterBridgeStateMessage)payload!);
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
-        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(light.Id, 1, true);
-        reader.States[light.Id] = new MatterBridgeLiveState(light.Id, light.Id, 1, true, DateTimeOffset.UnixEpoch,
-            new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: true) });
-        await BoundedAsync(bus.TriggerReconcileAsync(ClusterChannels.MatterBridgeLiveState));
-        frames.Should().ContainSingle();
-        await BoundedAsync(link.DisposeAsync());
-    }
-
-    private sealed class HealRig
-    {
-        public required MatterBridgeIntegrationHost.RunningLink Link { get; init; }
-        public required SignalingTimeProvider Time { get; init; }
-        public required RecordingSessionChannel Channel { get; init; }
-        public required FakeClusterBus Bus { get; init; }
-        public required MutableLiveStateReader Reader { get; init; }
-        public required TypedDeviceSummaryResponse Light { get; init; }
-        public required MatterBridgeLiveState Live { get; init; }
-        public List<MatterBridgeStateMessage> Frames { get; } = new();
-        public int SnapshotCount;
-    }
-
-    private static async Task<HealRig> StartHealRigAsync()
-    {
-        var light = SummaryFor("Desk Lamp", DeviceType.Light);
-        var sourceId = Guid.NewGuid();
-        var reader = new MutableLiveStateReader();
-        var bus = new FakeClusterBus();
-        var channel = new RecordingSessionChannel();
-        var time = new SignalingTimeProvider(DateTimeOffset.UnixEpoch);
-        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), false, channel: channel, clusterBus: bus, liveStateReader: reader,
-            time: time, periodicInterval: TimeSpan.FromSeconds(45));
-        var live = new MatterBridgeLiveState(light.Id, sourceId, 7, true, DateTimeOffset.UnixEpoch,
-            new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: false) });
-        var rig = new HealRig { Link = link, Time = time, Channel = channel, Bus = bus, Reader = reader, Light = light, Live = live };
-        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.SetPublishObserverForTest((kind, payload) =>
-        {
-            if (kind == MatterBridgeCommandKinds.ExposeSnapshot)
-            {
-                Interlocked.Increment(ref rig.SnapshotCount);
-                snapshotSent.TrySetResult();
-            }
-            if (kind == MatterBridgeCommandKinds.State) rig.Frames.Add((MatterBridgeStateMessage)payload!);
-        });
-        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
-        await BoundedAsync(link.StartAsync(CancellationToken.None));
-        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
-        await time.TimerRegistered.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        return rig;
-    }
-
-    private static async Task DeliverLiveStateThatNeverArrivesAsync(HealRig rig)
-    {
-        await BoundedAsync(rig.Bus.DeliverAsync(ClusterChannels.MatterBridgeLiveState, rig.Live));
-        rig.Frames.Should().ContainSingle();
-        rig.Reader.Probes[rig.Light.Id] = new MatterBridgeLiveStateProbe(rig.Live.SourceId, rig.Live.StateVersion, true);
-        rig.Reader.States[rig.Light.Id] = rig.Live;
-    }
-
-    private static async Task StepAsync(HealRig rig, TimeSpan amount)
-    {
-        var timers = rig.Time.TimersCreated;
-        rig.Time.Advance(amount);
-        await WaitUntilAsync(() => rig.Time.TimersCreated > timers);
-    }
-
-    private static async Task StepProbeIntervalsAsync(HealRig rig, int count)
-    {
-        for (var step = 0; step < count; step++) await StepAsync(rig, TimeSpan.FromSeconds(45));
-    }
-
-    [Fact]
-    public async Task A_frame_lost_after_it_counted_as_sent_is_resent_once_the_forced_resync_interval_passes()
-    {
-        var rig = await StartHealRigAsync();
-        await DeliverLiveStateThatNeverArrivesAsync(rig);
-
-        await StepProbeIntervalsAsync(rig, 13);
-        rig.Frames.Should().ContainSingle("585 s is inside the interval and the probe equals what is held");
-
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().HaveCount(2);
-        rig.Frames[1].SequenceNumber.Should().BeGreaterThan(rig.Frames[0].SequenceNumber);
-        rig.Frames[1].CanonicalState["light.isOn"]!.Toggle.Should().BeFalse();
-
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().HaveCount(2, "the interval restarts from the forced pass");
-        await BoundedAsync(rig.Link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task A_new_bridge_session_id_seen_on_two_consecutive_passes_resends_every_exposed_device()
-    {
-        var rig = await StartHealRigAsync();
-        await DeliverLiveStateThatNeverArrivesAsync(rig);
-
-        rig.Channel.SessionId = Guid.NewGuid();
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().ContainSingle("the first sighting may precede the bridge's HELLO_ACK, where frames are dropped");
-
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().HaveCount(2);
-        rig.Frames[1].SequenceNumber.Should().BeGreaterThan(rig.Frames[0].SequenceNumber);
-
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().HaveCount(2, "the new id is recorded, so the next pass is a normal one");
-        await BoundedAsync(rig.Link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task A_session_id_that_changes_again_before_it_is_confirmed_waits_for_a_stable_id()
-    {
-        var rig = await StartHealRigAsync();
-        await DeliverLiveStateThatNeverArrivesAsync(rig);
-
-        rig.Channel.SessionId = Guid.NewGuid();
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Channel.SessionId = Guid.NewGuid();
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().ContainSingle("each id was seen once");
-
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().HaveCount(2);
-        await BoundedAsync(rig.Link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task An_unchanged_bridge_session_id_sends_no_state_frames_on_periodic_passes()
-    {
-        var rig = await StartHealRigAsync();
-        await DeliverLiveStateThatNeverArrivesAsync(rig);
-
-        await StepProbeIntervalsAsync(rig, 13);
-        rig.Frames.Should().ContainSingle();
-        await BoundedAsync(rig.Link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task A_forced_resend_whose_sends_all_fail_is_retried_on_the_next_pass_for_a_new_session()
-    {
-        var rig = await StartHealRigAsync();
-        await DeliverLiveStateThatNeverArrivesAsync(rig);
-
-        rig.Channel.Accept = false;
-        rig.Channel.SessionId = Guid.NewGuid();
-        await StepProbeIntervalsAsync(rig, 2);
-        rig.Frames.Should().HaveCount(2, "the forced resend was attempted and refused");
-
-        rig.Channel.Accept = true;
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().HaveCount(3, "the new id was not recorded, so the next pass forces again");
-
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().HaveCount(3);
-        await BoundedAsync(rig.Link.DisposeAsync());
-    }
-
-    [Fact]
-    public async Task A_forced_resync_whose_sends_all_fail_does_not_restart_the_interval()
-    {
-        var rig = await StartHealRigAsync();
-        await DeliverLiveStateThatNeverArrivesAsync(rig);
-
-        rig.Channel.Accept = false;
-        await StepProbeIntervalsAsync(rig, 14);
-        rig.Frames.Should().HaveCount(2, "the interval passed and the resend was refused");
-
-        rig.Channel.Accept = true;
-        await StepProbeIntervalsAsync(rig, 1);
-        rig.Frames.Should().HaveCount(3, "the interval still counts from the last forced pass that delivered");
-        await BoundedAsync(rig.Link.DisposeAsync());
-    }
-
-    [Fact]
     public async Task Expose_set_is_the_intersection_of_visible_exposed_and_eligible_plus_scenes()
     {
         var light = SummaryFor("Living Room Light", DeviceType.Light);
@@ -793,7 +310,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         ConfigureSceneList(scenes, [new SceneSummary(sceneId, "Movie Night")]);
 
         var link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), scenes, exposeCoordinators: false,
-            liveStateReader: new EmptyLiveStateReader { ExposedScenes = { sceneId } });
+            exposedScenes: [sceneId]);
 
         var set = await link.BuildExposeSetAsync(CancellationToken.None);
 
@@ -886,7 +403,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var scenes = Substitute.For<ISceneControlAccess>();
         ConfigureSceneList(scenes, [on, off]);
         var link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), scenes, exposeCoordinators: false,
-            liveStateReader: new EmptyLiveStateReader { ExposedScenes = { on.Id, off.Id } });
+            exposedScenes: [on.Id, off.Id]);
 
         var disabled = await link.BuildAndStampSnapshotForTestAsync(CancellationToken.None);
         disabled.Devices.Select(d => d.LogicalDeviceId).Should().Equal(on.Id.ToString());
@@ -912,7 +429,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var scenes = Substitute.For<ISceneControlAccess>();
         ConfigureSceneList(scenes, [exported, enabledNotExported, disabledNotExported]);
         var link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), scenes, exposeCoordinators: false,
-            liveStateReader: new EmptyLiveStateReader { ExposedScenes = { exported.Id } });
+            exposedScenes: [exported.Id]);
 
         var snapshot = await link.BuildAndStampSnapshotForTestAsync(CancellationToken.None);
 
@@ -1187,7 +704,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         ConfigureSceneList(scenes, [new SceneSummary(exportedSceneId, "Movie Night")]);
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), Substitute.For<IDeviceControlAccess>(), scenes, false,
             cameraScopeFactory: SceneScopeFactory(sceneService),
-            liveStateReader: new EmptyLiveStateReader { ExposedScenes = { exportedSceneId } });
+            exposedScenes: [exportedSceneId]);
         var responses = new List<MatterBridgeCommandResponse>();
         link.SetPublishObserverForTest((_, payload) =>
         {
@@ -1415,87 +932,6 @@ public sealed partial class MatterBridgeIntegrationHostTests
         snapshot.SequenceNumber.Should().BeGreaterThan(before);
         stampedDuringBuild.Should().BeGreaterThan(snapshot.SequenceNumber!.Value);
         after.Should().BeGreaterThan(stampedDuringBuild!.Value);
-    }
-
-    [Fact]
-    public async Task Snapshot_keeps_the_endpoint_shape_of_a_device_with_no_online_source()
-    {
-        var lamp = SummaryFor("Desk Lamp", DeviceType.Light) with { Availability = "Offline", CanonicalState = null, AvailabilityDescriptor = null };
-        var lastKnown = new CapabilityAvailabilityDescriptor(DeviceType.Light,
-            [new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, Controllable: true, Label: "On")]);
-        var reader = new MutableLiveStateReader();
-        var linkQuality = new UnmappedPropertyResponse("linkquality", "Link quality", "Number", 120d, null, null, null, true, null, null);
-        reader.SnapshotContents[lamp.Id] = new MatterBridgeSnapshotContent("Offline", null, lastKnown, [linkQuality]);
-        var link = BuildLink(ExposedLightRead(lamp, out _), Substitute.For<IDeviceControlAccess>(),
-            Substitute.For<ISceneControlAccess>(), exposeCoordinators: false, liveStateReader: reader);
-
-        var snapshot = await link.BuildAndStampSnapshotForTestAsync(CancellationToken.None);
-
-        var device = snapshot.Devices.Should().ContainSingle(d => d.LogicalDeviceId == lamp.Id.ToString()).Subject;
-        device.Availability.Should().Be("Offline");
-        device.AvailabilityDescriptor.Capabilities.Should().NotBeEmpty();
-        device.UnmappedProperties.Should().ContainSingle(p => p.Key == "linkquality");
-        device.CanonicalState.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task Snapshot_carries_availability_and_state_read_from_the_primary_not_the_visible_device_read()
-    {
-        var lamp = SummaryFor("Desk Lamp", DeviceType.Light) with
-        {
-            Availability = "Online",
-            CanonicalState = new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: true) },
-        };
-        var other = SummaryFor("Other", DeviceType.Light);
-        var primary = new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: false) };
-        var reader = new MutableLiveStateReader();
-        reader.SnapshotContents[lamp.Id] = new MatterBridgeSnapshotContent("Offline", primary, lamp.AvailabilityDescriptor);
-        var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(lamp, other));
-        var metadata = Substitute.For<IPluginDeviceMetadata>();
-        metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
-            new Dictionary<Guid, JsonDocument?> { [lamp.Id] = Exposed(true), [other.Id] = Exposed(true) }));
-        read.DeviceMetadata.Returns(metadata);
-        var scenes = Substitute.For<ISceneControlAccess>();
-        ConfigureSceneList(scenes, []);
-        var link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), scenes, exposeCoordinators: false, liveStateReader: reader);
-
-        var snapshot = await link.BuildAndStampSnapshotForTestAsync(CancellationToken.None);
-
-        var device = snapshot.Devices.Single(d => d.LogicalDeviceId == lamp.Id.ToString());
-        device.Availability.Should().Be("Offline");
-        device.CanonicalState!["light.isOn"]!.Toggle.Should().BeFalse();
-        snapshot.Devices.Single(d => d.LogicalDeviceId == other.Id.ToString()).Availability.Should().Be("Online");
-    }
-
-    [Fact]
-    public async Task Snapshot_carries_the_area_labels_read_from_the_primary_and_drops_them_once_cleared()
-    {
-        var robot = SummaryFor("Robot", DeviceType.Vacuum);
-        var other = SummaryFor("Other", DeviceType.Light);
-        var reader = new MutableLiveStateReader();
-        reader.SnapshotContents[robot.Id] = new MatterBridgeSnapshotContent(
-            "Online", null, robot.AvailabilityDescriptor, null, new Dictionary<string, string> { ["Kuchnia"] = "Kitchen" });
-        var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentityId, Arg.Any<CancellationToken>()).Returns(MatterBridgeFacadeRecords.Of(robot, other));
-        var metadata = Substitute.For<IPluginDeviceMetadata>();
-        metadata.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult<IReadOnlyDictionary<Guid, JsonDocument?>>(
-            new Dictionary<Guid, JsonDocument?> { [robot.Id] = Exposed(true), [other.Id] = Exposed(true) }));
-        read.DeviceMetadata.Returns(metadata);
-        var scenes = Substitute.For<ISceneControlAccess>();
-        ConfigureSceneList(scenes, []);
-        var link = BuildLink(read, Substitute.For<IDeviceControlAccess>(), scenes, exposeCoordinators: false, liveStateReader: reader);
-
-        var labelled = await link.BuildAndStampSnapshotForTestAsync(CancellationToken.None);
-        reader.SnapshotContents[robot.Id] = reader.SnapshotContents[robot.Id] with { AreaLabels = new Dictionary<string, string> { ["Kuchnia"] = "Cooking room" } };
-        var renamed = await link.BuildAndStampSnapshotForTestAsync(CancellationToken.None);
-        reader.SnapshotContents[robot.Id] = reader.SnapshotContents[robot.Id] with { AreaLabels = new Dictionary<string, string>() };
-        var cleared = await link.BuildAndStampSnapshotForTestAsync(CancellationToken.None);
-
-        labelled.Devices.Single(d => d.LogicalDeviceId == robot.Id.ToString()).AreaLabels.Should().Equal(new Dictionary<string, string> { ["Kuchnia"] = "Kitchen" });
-        renamed.Devices.Single(d => d.LogicalDeviceId == robot.Id.ToString()).AreaLabels.Should().Equal(new Dictionary<string, string> { ["Kuchnia"] = "Cooking room" });
-        cleared.Devices.Single(d => d.LogicalDeviceId == robot.Id.ToString()).AreaLabels.Should().BeNull("a cleared label leaves nothing for the bridge to show");
-        labelled.Devices.Single(d => d.LogicalDeviceId == other.Id.ToString()).AreaLabels.Should().BeNull();
     }
 
     [Fact]
@@ -2281,7 +1717,8 @@ public sealed partial class MatterBridgeIntegrationHostTests
         TimeSpan? periodicInterval = null,
         FakeClusterBus? clusterBus = null,
         ISystemClock? clock = null,
-        IMatterBridgeLiveStateReader? liveStateReader = null,
+        HashSet<Guid>? exposedScenes = null,
+        Func<CancellationToken, Task>? reconcileExposure = null,
         MatterBridgeConfigViews? views = null,
         PluginGrantTypeState? grantState = null,
         Reeve.Application.Telemetry.DomainMetrics? metrics = null,
@@ -2293,8 +1730,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             InstanceId: "matter-bridge-test",
             BridgeIdentityId: BridgeIdentityId,
             ExposeCoordinators: exposeCoordinators);
-        liveStateReader ??= new EmptyLiveStateReader();
-        var derived = views is null ? new DerivedMatterViews(BridgeIdentityId, options, read, scenes, () => (liveStateReader as EmptyLiveStateReader)?.ExposedScenes ?? []) : null;
+        var derived = views is null ? new DerivedMatterViews(BridgeIdentityId, options, read, scenes, () => exposedScenes ?? []) : null;
         var hostServices = new FakeHostServices(derived?.Read ?? read, control, sceneGrant ? scenes : null);
 
         if (clock is null)
@@ -2321,10 +1757,10 @@ public sealed partial class MatterBridgeIntegrationHostTests
             options, hostServices, scopeFactory, clock, eventSink, eventFeed,
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             clusterBus ?? new FakeClusterBus(),
-            liveStateReader,
+            new SummaryDeviceReader(derived?.Read ?? read),
             views ?? derived!.OfLink,
             metrics ?? new PressMetricsProbe().Metrics,
-            _ => Task.CompletedTask,
+            reconcileExposure ?? (_ => Task.CompletedTask),
             sessionChannel, logger ?? NullLogger<MatterBridgeIntegrationHost.RunningLink>.Instance)
         {
             TimeProvider = time ?? TimeProvider.System,
@@ -2346,102 +1782,6 @@ public sealed partial class MatterBridgeIntegrationHostTests
         return scopes;
     }
 
-    private sealed class EmptyLiveStateReader : IMatterBridgeLiveStateReader
-    {
-        public HashSet<Guid> ExposedScenes { get; } = [];
-        public Task<IReadOnlyDictionary<Guid, MatterBridgeLiveStateProbe>> ProbeAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, MatterBridgeLiveStateProbe>>(new Dictionary<Guid, MatterBridgeLiveStateProbe>());
-        public Task<IReadOnlyDictionary<Guid, MatterBridgeLiveState>> ReadAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, MatterBridgeLiveState>>(new Dictionary<Guid, MatterBridgeLiveState>());
-        public Task<IReadOnlyDictionary<Guid, MatterBridgeSnapshotContent>> ReadSnapshotContentAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, MatterBridgeSnapshotContent>>(new Dictionary<Guid, MatterBridgeSnapshotContent>());
-    }
-
-    private sealed class MutableLiveStateReader : IMatterBridgeLiveStateReader
-    {
-        private int probeCount;
-        private int readCount;
-        private int readCompletedCount;
-        public int ProbeCount => Volatile.Read(ref probeCount);
-        public int ReadCount => Volatile.Read(ref readCount);
-        public int ReadCompletedCount => Volatile.Read(ref readCompletedCount);
-        public ConcurrentDictionary<Guid, MatterBridgeLiveStateProbe> Probes { get; } = new();
-        public ConcurrentDictionary<Guid, MatterBridgeLiveState> States { get; } = new();
-        public ConcurrentDictionary<Guid, MatterBridgeSnapshotContent> SnapshotContents { get; } = new();
-        public Action? OnRead { get; set; }
-        public Task<IReadOnlyDictionary<Guid, MatterBridgeSnapshotContent>> ReadSnapshotContentAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, MatterBridgeSnapshotContent>>(SnapshotContents.Where(pair => ids.Contains(pair.Key)).ToDictionary());
-        public Task<IReadOnlyDictionary<Guid, MatterBridgeLiveStateProbe>> ProbeAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
-        {
-            Interlocked.Increment(ref probeCount);
-            return Task.FromResult<IReadOnlyDictionary<Guid, MatterBridgeLiveStateProbe>>(Probes.Where(pair => ids.Contains(pair.Key)).ToDictionary());
-        }
-        public Task<IReadOnlyDictionary<Guid, MatterBridgeLiveState>> ReadAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
-        {
-            OnRead?.Invoke();
-            Interlocked.Increment(ref readCount);
-            IReadOnlyDictionary<Guid, MatterBridgeLiveState> result = States.Where(pair => ids.Contains(pair.Key)).ToDictionary();
-            Interlocked.Increment(ref readCompletedCount);
-            return Task.FromResult(result);
-        }
-    }
-
-    private sealed class SignalingTimeProvider : TimeProvider
-    {
-        private readonly FakeTimeProvider inner;
-        private readonly object gate = new();
-        private readonly List<ParkedTimer> parked = new();
-        private int timersCreated;
-        public int TimersCreated => Volatile.Read(ref timersCreated);
-        public TaskCompletionSource TimerRegistered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public SignalingTimeProvider(DateTimeOffset start) => inner = new FakeTimeProvider(start);
-        public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
-        public override long TimestampFrequency => inner.TimestampFrequency;
-        public override long GetTimestamp() => inner.GetTimestamp();
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new ParkedTimer(this, inner.CreateTimer(callback, state, dueTime, period), dueTime);
-            lock (gate) parked.Add(timer);
-            Interlocked.Increment(ref timersCreated);
-            TimerRegistered.TrySetResult();
-            return timer;
-        }
-        public void Advance(TimeSpan amount) => inner.Advance(amount);
-
-        private bool IsParkedOn(TimeSpan due)
-        {
-            lock (gate) return parked.Exists(timer => timer.Due == due);
-        }
-
-        public async Task AdvanceUntilHealPassCountAsync(MatterBridgeIntegrationHost.RunningLink link, int count, TimeSpan interval)
-        {
-            await Spin.UntilAsync(() => link.CompletedHealPassCount >= count || IsParkedOn(interval), TimeSpan.FromSeconds(30));
-            while (link.CompletedHealPassCount < count)
-            {
-                var timers = TimersCreated;
-                Advance(interval);
-                await Spin.UntilAsync(() => link.CompletedHealPassCount >= count || TimersCreated > timers, TimeSpan.FromSeconds(30));
-            }
-            link.CompletedHealPassCount.Should().BeGreaterThanOrEqualTo(count);
-        }
-
-        private sealed class ParkedTimer(SignalingTimeProvider owner, ITimer timer, TimeSpan due) : ITimer
-        {
-            public TimeSpan Due { get; } = due;
-            public bool Change(TimeSpan dueTime, TimeSpan period) => timer.Change(dueTime, period);
-            public void Dispose()
-            {
-                lock (owner.gate) owner.parked.Remove(this);
-                timer.Dispose();
-            }
-            public ValueTask DisposeAsync()
-            {
-                Dispose();
-                return ValueTask.CompletedTask;
-            }
-        }
-    }
-
     private sealed class RecordingSessionChannel : IMatterBridgeSessionChannel
     {
         public readonly List<Reeve.Adapters.Protocol.Session.SessionEnvelope> Sent = new();
@@ -2452,29 +1792,6 @@ public sealed partial class MatterBridgeIntegrationHostTests
         {
             Sent.Add(command);
             return ValueTask.FromResult(Accept);
-        }
-    }
-
-    private sealed class BlockingFirstStateSessionChannel : IMatterBridgeSessionChannel
-    {
-        private int stateSendCount;
-        public TaskCompletionSource FirstStateSendStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource ReleaseFirstState { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public int StateSendCount => Volatile.Read(ref stateSendCount);
-        public ConcurrentQueue<MatterBridgeStateMessage> AcceptedStates { get; } = new();
-        public Guid SessionId { get; set; } = Guid.NewGuid();
-        public ValueTask<Guid?> GetBridgeSessionIdAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<Guid?>(SessionId);
-        public async ValueTask<bool> SendCommandAsync(Reeve.Adapters.Protocol.Session.SessionEnvelope command, CancellationToken cancellationToken = default)
-        {
-            var state = MatterBridgeSessionFrames.TryReadState(command);
-            if (!state.IsSuccess) return true;
-            if (Interlocked.Increment(ref stateSendCount) == 1)
-            {
-                FirstStateSendStarted.TrySetResult();
-                await ReleaseFirstState.Task.WaitAsync(cancellationToken);
-            }
-            AcceptedStates.Enqueue(state.Payload!);
-            return true;
         }
     }
 
@@ -2500,13 +1817,6 @@ public sealed partial class MatterBridgeIntegrationHostTests
             AcceptedStates.Enqueue(state.Payload!);
             return true;
         }
-    }
-
-    private sealed class OfflineSessionChannel : IMatterBridgeSessionChannel
-    {
-        public ValueTask<Guid?> GetBridgeSessionIdAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<Guid?>(null);
-        public ValueTask<bool> SendCommandAsync(Reeve.Adapters.Protocol.Session.SessionEnvelope command, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(false);
     }
 
     private sealed class RefusingSessionChannel : IMatterBridgeSessionChannel

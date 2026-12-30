@@ -137,8 +137,9 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(_ => DateTimeOffset.UtcNow);
         var read = Substitute.For<IDeviceReadAccess>();
-        read.GetVisibleDevicesForUserAsync(BridgeIdentity, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyCollection<Reeve.Contracts.Devices.DeviceSummary>>([VisibleDevice(deviceId, deviceType)]));
+        var devices = Substitute.For<IMatterBridgeDeviceReader>();
+        devices.ReadVisibleAsync(BridgeIdentity, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<Guid, MatterBridgeDeviceContent> { [deviceId] = new("Online", null, null) });
         var options = new MatterBridgeOptions(true, "integration", BridgeIdentity);
         var views = new MatterBridgeConfigViews(
             ViewOf(new MatterBridgeState(
@@ -152,7 +153,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
             options, new TestHostServices(read, Substitute.For<ISceneControlAccess>()),
             Substitute.For<IServiceScopeFactory>(), clock, null!, events,
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), bus,
-            Substitute.For<IMatterBridgeLiveStateReader>(), views, TestDomainMetrics.Create(), _ => Task.CompletedTask,
+            devices, views, TestDomainMetrics.Create(), _ => Task.CompletedTask,
             new RecordingSession(), NullLogger<MatterBridgeIntegrationHost.RunningLink>.Instance);
     }
 
@@ -163,48 +164,6 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         view.TryGet().Returns(state);
         return view;
     }
-
-    private static Reeve.Contracts.Devices.DeviceSummary VisibleDevice(Guid deviceId, string deviceType) => new()
-    {
-        Id = deviceId,
-        SourceId = "source",
-        FriendlyName = "lamp",
-        DeviceType = deviceType,
-        Availability = "Online",
-        RoomId = null,
-        RoomName = null,
-        CategoryId = null,
-        CategoryKey = null,
-        CategoryName = null,
-        CapturedAtUtc = DateTimeOffset.UtcNow,
-        LastSeenAtUtc = DateTimeOffset.UtcNow,
-        Freshness = "Fresh",
-        IsControllable = true,
-        EffectiveAccess = new Reeve.Contracts.Devices.EffectiveDeviceAccess
-        {
-            DeviceId = deviceId,
-            CanView = true,
-            CanControl = true,
-            ResolutionSource = "Role",
-            OverrideMode = null,
-            IsTimeRestricted = false,
-            IsWithinAllowedWindow = true,
-        },
-        UnmappedProperties = [],
-        Capabilities = null,
-        AvailabilityDescriptor = null,
-        CanonicalState = null,
-        PluginTypeId = null,
-        PluginDisplayName = null,
-        LocationSubject = null,
-        Silent = false,
-        RetiredAtUtc = null,
-        ReplacedByDeviceId = null,
-        ReplacedByFriendlyName = null,
-        ReplacementRemoved = false,
-        ExcludeFromAverageTemperature = false,
-        LastEvent = null,
-    };
 
     private static TypedDeviceSnapshot Snapshot(Guid id, DateTimeOffset timestamp) =>
         new(id, "source", "Light", true, new Dictionary<string, JsonElement>(), timestamp);

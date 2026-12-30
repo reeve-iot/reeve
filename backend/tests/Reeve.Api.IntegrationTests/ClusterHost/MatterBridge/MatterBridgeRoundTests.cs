@@ -7,13 +7,14 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Requests;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.MatterBridge.Protocol;
+using Reeve.Infrastructure.Plugins;
 
 namespace Reeve.Api.IntegrationTests.ClusterHost.MatterBridge;
 
 [Collection("IntegrationTests")]
-public sealed class MatterBridgeRoundTests(ReeveApiFactory factory, ITestOutputHelper output) : IDisposable
+public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposable
 {
     private readonly HttpClient host = factory.CreateClient();
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
@@ -31,24 +32,52 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory, ITestOutputH
 
         var sent = await statements.OfAsync(() => home.Link.RebuildOnceAsync(CancellationToken.None));
 
-        output.WriteLine($"{deviceCount} devices: {sent.Count} statements{Environment.NewLine}{string.Join(Environment.NewLine, sent)}");
-        home.Bridge.Snapshots.Last().Devices.Should().HaveCount(deviceCount);
         sent.Should().BeEmpty();
+        var repeated = home.Bridge.Snapshots.Last();
+        repeated.Devices.Select(device => Guid.Parse(device.LogicalDeviceId)).Should().BeEquivalentTo(home.Devices);
+        repeated.Devices.Should().OnlyContain(device => device.Availability == "Online");
+        repeated.Devices.Single(device => device.FriendlyName == home.LightName).CanonicalState!["light.brightness"]!.Number.Should().Be(70);
     }
 
     [Theory]
     [InlineData(3)]
     [InlineData(30)]
-    public async Task A_plugin_that_goes_down_costs_the_next_round_one_statement_whatever_the_home_size(int deviceCount)
+    public async Task A_round_after_every_held_view_was_dropped_sends_one_statement(int deviceCount)
     {
         await using var home = await StartAsync(deviceCount);
         using var statements = new MarkedStatements();
         await home.Link.RebuildOnceAsync(CancellationToken.None);
-        home.Replica.Services.GetRequiredService<Reeve.Infrastructure.Plugins.DeviceIngestViewCache>().InvalidateAll();
+        home.Replica.Services.GetRequiredService<DeviceIngestViewCache>().InvalidateAll();
 
         var sent = await statements.OfAsync(() => home.Link.RebuildOnceAsync(CancellationToken.None));
 
-        sent.Should().HaveCountLessThanOrEqualTo(2);
+        sent.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_room_that_is_given_or_renamed_reaches_the_bridge_without_the_periodic_send()
+    {
+        await using var home = await StartAsync(3);
+        var device = home.Devices[0];
+        var room = await factory.CreateRoomAsync("Kitchen");
+
+        await ChangeAsync(db => db.LogicalDevices.Single(entity => entity.Id == device).AssignRoom(room, DateTimeOffset.UtcNow));
+        await ShownInAsync(home.Bridge, device, "Kitchen");
+
+        await ChangeAsync(db => db.Entry(db.Rooms.Single(entity => entity.Id == room)).Property(entity => entity.Name).CurrentValue = "Dining room");
+        await ShownInAsync(home.Bridge, device, "Dining room");
+    }
+
+    private static Task ShownInAsync(ConnectedBridge bridge, Guid device, string room) => ClusterAcceptance.Waits.UntilAsync(
+        () => bridge.Snapshots.Last().Devices.Any(sent => sent.LogicalDeviceId == device.ToString() && sent.RoomName == room),
+        $"the bridge shows the device in {room}");
+
+    private async Task ChangeAsync(Action<ReeveDbContext> change)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        change(db);
+        await db.SaveChangesAsync();
     }
 
     private async Task<Home> StartAsync(int deviceCount)
@@ -86,6 +115,8 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory, ITestOutputH
 
     private sealed record Home(ReplicaHost Replica, ConnectedBridge Bridge, IReadOnlyList<Guid> Devices) : IAsyncDisposable
     {
+        public string LightName => "Light 0";
+
         public MatterBridgeIntegrationHost.RunningLink Link => Replica.Services.GetRequiredService<MatterBridgeIntegrationHost>().LinkForTest!;
 
         public ValueTask DisposeAsync() => Replica.DisposeAsync();
