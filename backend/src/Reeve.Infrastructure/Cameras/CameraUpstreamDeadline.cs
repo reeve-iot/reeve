@@ -2,14 +2,28 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Infrastructure.Cameras;
 
-internal sealed class CameraUpstreamDeadline(Uri uri, TimeSpan budget, TimeProvider clock, ILogger logger) : IDisposable
+internal sealed class CameraUpstreamDeadline : IDisposable
 {
-    private readonly CancellationTokenSource timer = new(budget, clock);
+    private readonly Uri uri;
+    private readonly TimeSpan budget;
+    private readonly TimeProvider clock;
+    private readonly ILogger logger;
+    private readonly CancellationTokenSource timer;
+    private TimeSpan left;
+
+    public CameraUpstreamDeadline(Uri uri, TimeSpan budget, TimeProvider clock, ILogger logger)
+    {
+        this.uri = uri;
+        this.budget = budget;
+        this.clock = clock;
+        this.logger = logger;
+        left = budget;
+        timer = new CancellationTokenSource(Timeout.InfiniteTimeSpan, clock);
+    }
 
     public bool HasPassed => timer.IsCancellationRequested;
 
-    public CancellationTokenSource LinkedTo(CancellationToken cancellationToken) =>
-        CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timer.Token);
+    public Wait WaitForCamera(CancellationToken cancellationToken) => new(this, cancellationToken);
 
     public CameraUpstreamUnavailableException CutShort(OperationCanceledException exception)
     {
@@ -20,4 +34,29 @@ internal sealed class CameraUpstreamDeadline(Uri uri, TimeSpan budget, TimeProvi
     }
 
     public void Dispose() => timer.Dispose();
+
+    internal sealed class Wait : IDisposable
+    {
+        private readonly CameraUpstreamDeadline deadline;
+        private readonly CancellationTokenSource linked;
+        private readonly long started;
+
+        public Wait(CameraUpstreamDeadline deadline, CancellationToken cancellationToken)
+        {
+            this.deadline = deadline;
+            linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.timer.Token);
+            started = deadline.clock.GetTimestamp();
+            deadline.timer.CancelAfter(deadline.left);
+        }
+
+        public CancellationToken Token => linked.Token;
+
+        public void Dispose()
+        {
+            deadline.timer.CancelAfter(Timeout.InfiniteTimeSpan);
+            var left = deadline.left - deadline.clock.GetElapsedTime(started);
+            deadline.left = left > TimeSpan.Zero ? left : TimeSpan.Zero;
+            linked.Dispose();
+        }
+    }
 }

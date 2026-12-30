@@ -18,7 +18,7 @@ internal sealed class CameraDeadlineStream(Stream inner, CameraUpstreamDeadline 
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        using var reading = deadline.LinkedTo(cancellationToken);
+        using var reading = deadline.WaitForCamera(cancellationToken);
         try
         {
             reading.Token.ThrowIfCancellationRequested();

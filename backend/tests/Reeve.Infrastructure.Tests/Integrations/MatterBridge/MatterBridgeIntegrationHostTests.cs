@@ -2244,12 +2244,10 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var origins = Substitute.For<ICameraMediaOriginResolver>();
         origins.ResolveAsync(Arg.Any<Guid>(), "cam-1", Arg.Any<CancellationToken>())
             .Returns(new CameraMediaOrigin(new Uri("http://192.0.2.10:1984"), SnapshotPath: "/api/frame.jpeg", MseStreamPath: null));
-        var picture = new System.IO.Pipelines.Pipe();
-        await picture.Writer.WriteAsync(new byte[] { 0xFF, 0xD8 });
-        var handler = new StalledPictureHandler(picture.Reader.AsStream());
+        var picture = new StallingPictureStream([0xFF, 0xD8]);
         var time = new FakeTimeProvider();
-        var capture = CaptureThroughLink(deviceId, access, origins, handler, time);
-        await handler.Asked.WaitAsync(TimeSpan.FromSeconds(30));
+        var capture = CaptureThroughLink(deviceId, access, origins, new PictureHandler(picture), time);
+        await picture.Stalled.WaitAsync(TimeSpan.FromSeconds(30));
 
         time.Advance(new CameraMediaOptions().SnapshotTimeout);
 
@@ -2289,17 +2287,32 @@ public sealed partial class MatterBridgeIntegrationHostTests
         return send.Payload.Should().BeOfType<MatterBridgeSnapshotResponse>().Subject;
     }
 
-    private sealed class StalledPictureHandler(Stream picture) : HttpMessageHandler
+    private sealed class StallingPictureStream(byte[] sent) : MemoryStream
     {
-        private readonly TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool served;
 
-        public Task Asked => asked.Task;
+        public Task Stalled => stalled.Task;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            asked.TrySetResult();
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(picture) });
+            if (!served && sent.Length > 0)
+            {
+                served = true;
+                sent.CopyTo(buffer);
+                return sent.Length;
+            }
+
+            stalled.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
         }
+    }
+
+    private sealed class PictureHandler(Stream picture) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(picture) });
     }
 
     private sealed class StubJpegHandler(byte[] frame) : HttpMessageHandler

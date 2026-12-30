@@ -54,10 +54,10 @@ public sealed class CameraProxyClient(HttpClient http, ILogger<CameraProxyClient
         }
 
         var expiry = deadline is { } budget ? new CameraUpstreamDeadline(uri, budget, clock, logger) : null;
-        using var opening = expiry?.LinkedTo(cancellationToken);
 
         try
         {
+            using var opening = expiry?.WaitForCamera(cancellationToken);
             var response = await http
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, opening?.Token ?? cancellationToken)
                 .ConfigureAwait(false);

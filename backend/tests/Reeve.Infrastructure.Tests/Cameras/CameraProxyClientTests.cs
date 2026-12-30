@@ -197,19 +197,38 @@ public class CameraProxyClientTests
     }
 
     [Fact]
-    public async Task Refuses_the_rest_of_a_picture_once_its_deadline_has_passed()
+    public async Task Does_not_count_the_time_in_which_nobody_reads_against_the_camera()
     {
         using var workload = new HalfPictureWorkload();
         var time = new FakeTimeProvider();
         using var opened = await Client(new SocketsHttpHandler(), time)
             .OpenAsync(workload.Uri, null, CancellationToken.None, deadline: TimeSpan.FromSeconds(5))
             .WaitAsync(Patience);
+        await opened.Body.ReadExactlyAsync(new byte[HalfPictureWorkload.HalfLength]).AsTask().WaitAsync(Patience);
 
-        time.Advance(TimeSpan.FromSeconds(5));
+        time.Advance(TimeSpan.FromHours(1));
         workload.SendTheRest();
 
-        var act = () => ReadAllAsync(opened).WaitAsync(Patience);
-        await act.Should().ThrowAsync<CameraUpstreamUnavailableException>();
+        (await ReadAllAsync(opened).WaitAsync(Patience)).Should().Equal(4, 5, 6);
+    }
+
+    [Fact]
+    public async Task Adds_up_every_wait_for_the_camera_against_one_deadline()
+    {
+        var first = new TaskCompletionSource<int>();
+        var second = new TaskCompletionSource<int>();
+        var time = new FakeTimeProvider();
+        using var opened = await Client(new StepwiseUpstream(first.Task, second.Task), time).OpenAsync(
+            new Uri("http://wl:1984/api/frame.jpeg"), null, CancellationToken.None, deadline: TimeSpan.FromSeconds(5));
+        var firstRead = opened.Body.ReadAsync(new byte[1]).AsTask();
+        time.Advance(TimeSpan.FromSeconds(3));
+        first.SetResult(1);
+        await firstRead.WaitAsync(Patience);
+        var secondRead = opened.Body.ReadAsync(new byte[1]).AsTask();
+
+        time.Advance(TimeSpan.FromSeconds(2));
+
+        await secondRead.Invoking(r => r.WaitAsync(Patience)).Should().ThrowAsync<CameraUpstreamUnavailableException>();
     }
 
     [Fact]
@@ -312,6 +331,20 @@ public class CameraProxyClientTests
         {
             ct.ThrowIfCancellationRequested();
             throw new HttpRequestException("connection refused");
+        }
+    }
+
+    private sealed class StepwiseUpstream(params Task<int>[] reads) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StepwiseStream(reads)) });
+
+        private sealed class StepwiseStream(Task<int>[] reads) : MemoryStream
+        {
+            private int next;
+
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+                => await reads[next++].WaitAsync(cancellationToken);
         }
     }
 

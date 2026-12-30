@@ -1,4 +1,3 @@
-using System.IO.Pipelines;
 using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -193,9 +192,10 @@ public sealed class CameraStreamResultTests
     public async Task A_picture_whose_deadline_passes_before_any_byte_answers_that_the_camera_is_unavailable()
     {
         var time = new FakeTimeProvider();
-        var picture = new Pipe();
+        var picture = new StallingPictureStream([]);
         var (context, body) = Context();
         var running = new CameraStreamResult(await OpenAsync(picture, time), CameraMediaKind.Image).ExecuteResultAsync(context);
+        await picture.Stalled.WaitAsync(Patience);
 
         time.Advance(PictureDeadline);
 
@@ -210,15 +210,14 @@ public sealed class CameraStreamResultTests
     public async Task A_picture_cut_in_the_middle_by_its_deadline_is_aborted_not_finished()
     {
         var time = new FakeTimeProvider();
-        var picture = new Pipe();
-        await picture.Writer.WriteAsync(new byte[] { 1, 2, 3 });
+        var picture = new StallingPictureStream([1, 2, 3]);
         var response = new ResponseCutRecorder();
         var http = response.Context(Services);
-        var written = new FirstWriteSignalStream();
+        var written = new MemoryStream();
         http.Response.Body = written;
         var running = new CameraStreamResult(await OpenAsync(picture, time), CameraMediaKind.Image)
             .ExecuteResultAsync(new ActionContext(http, new RouteData(), new ActionDescriptor()));
-        await written.FirstWrite.WaitAsync(Patience);
+        await picture.Stalled.WaitAsync(Patience);
         response.Started = true;
 
         time.Advance(PictureDeadline);
@@ -232,12 +231,34 @@ public sealed class CameraStreamResultTests
 
     private static readonly TimeSpan PictureDeadline = TimeSpan.FromSeconds(5);
 
-    private static Task<CameraUpstreamResponse> OpenAsync(Pipe picture, TimeProvider time)
+    private static Task<CameraUpstreamResponse> OpenAsync(Stream picture, TimeProvider time)
     {
-        var content = new StreamContent(picture.Reader.AsStream());
+        var content = new StreamContent(picture);
         content.Headers.ContentType = new("image/jpeg");
         return new CameraProxyClient(new HttpClient(new AnsweringHandler(content)), NullLogger<CameraProxyClient>.Instance, time)
             .OpenAsync(new Uri("http://wl:1984/api/frame.jpeg"), null, CancellationToken.None, PictureDeadline);
+    }
+
+    private sealed class StallingPictureStream(byte[] sent) : MemoryStream
+    {
+        private readonly TaskCompletionSource stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool served;
+
+        public Task Stalled => stalled.Task;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!served && sent.Length > 0)
+            {
+                served = true;
+                sent.CopyTo(buffer);
+                return sent.Length;
+            }
+
+            stalled.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
     }
 
     private sealed class AnsweringHandler(HttpContent content) : HttpMessageHandler
