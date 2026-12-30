@@ -103,6 +103,18 @@ Upgrading from 1.7.4:
   ([the full stop](docs/operations/upgrading.md#the-full-stop)). On Helm, set `backend.strategy` back to `Recreate` first
   if you changed it.
 
+## [1.8.0-alpha.2] - 2026-12-30
+
+The second early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
+before 1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.2/CHANGELOG.md#unreleased)
+  lists. It has database migrations, also from 1.8.0-alpha.1, so every replica has to be stopped for the upgrade. Going
+  back means restoring the backup taken before it.
+- New since 1.8.0-alpha.1: an idle home asks the database for almost nothing, the values of helpers and the definitions
+  of triggers and workflows are read from memory, and a workflow starts in one step with ReeveWorkflow 3.1.0. The host
+  provides Reeve SDK 1.18.0.
+
 ## [1.8.0-alpha.1] - 2026-12-29
 
 An early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change before
