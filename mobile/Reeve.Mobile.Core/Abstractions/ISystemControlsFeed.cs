@@ -12,9 +12,10 @@ public interface ISystemControlsFeed
         Action<IReadOnlyList<SystemControlDescriptor>> onNext,
         Action<Exception> onError);
 
-    void RereadAfterCommand();
+    Task<SystemControlResponse> PerformAsync(
+        string controlId,
+        SystemControlActionRequest request,
+        CancellationToken cancellationToken = default);
 
     bool TryGetPublished(string controlId, [MaybeNullWhen(false)] out SystemControlDescriptor descriptor);
-
-    Task<bool> IsCriticalAsync(string controlId, string capabilityKey, CancellationToken cancellationToken = default);
 }

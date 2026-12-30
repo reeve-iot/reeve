@@ -32,13 +32,8 @@ public class ReeveControlsProviderService : ControlsProviderService
 {
     private const int SignedOutRequestCode = 0x5EE_D001;
 
-    private readonly Lazy<IReeveApiClient> apiClient =
-        new(() => ServiceProviderAccessor.GetRequiredService<IReeveApiClient>());
-
     private readonly Lazy<ISystemControlsFeed> feed =
         new(() => ServiceProviderAccessor.GetRequiredService<ISystemControlsFeed>());
-
-    private IReeveApiClient ApiClient => apiClient.Value;
 
     private ISystemControlsFeed Feed => feed.Value;
 
@@ -161,33 +156,7 @@ public class ReeveControlsProviderService : ControlsProviderService
             return SystemControlResponse.Fail;
         }
 
-        if (!DeviceControlGangs.TryParseControlId(controlId, out var deviceId, out var channelIndex))
-        {
-            return SystemControlResponse.Fail;
-        }
-
-        var devices = await ApiClient.GetDevicesAsync().ConfigureAwait(false);
-        var device = devices.FirstOrDefault(d => d.Id == deviceId);
-        if (device is null)
-        {
-            return SystemControlResponse.Fail;
-        }
-
-        var result = SystemControlCommandFactory.BuildCanonicalCommand(device, request, channelIndex);
-        if (result.Command is null || result.ResolvedCapabilityKey is null)
-        {
-            return SystemControlResponse.Fail;
-        }
-
-        if (!request.IsChallengeConfirmed
-            && await Feed.IsCriticalAsync(controlId, result.ResolvedCapabilityKey).ConfigureAwait(false))
-        {
-            return SystemControlResponse.ChallengeAck;
-        }
-
-        await ApiClient.SendCanonicalCommandAsync(deviceId, result.Command).ConfigureAwait(false);
-        Feed.RereadAfterCommand();
-        return SystemControlResponse.Ok;
+        return await Feed.PerformAsync(controlId, request).ConfigureAwait(false);
     }
 
     private static SystemControlActionRequest? ProjectAction(ControlAction? action) => action switch
