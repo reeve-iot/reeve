@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Reeve.Domain.Entities;
 
 namespace Reeve.Domain.Alerts;
@@ -25,7 +26,26 @@ public static class AlertRules
     }
 
     public static bool VisiblyChanged(AlertRecord? before, AlertRecord after) =>
-        before is null || before with { LastSeenAtUtc = after.LastSeenAtUtc, Parameters = after.Parameters } != after;
+        before is null
+        || !SameDocument(before.Payload.MetadataJson, after.Payload.MetadataJson)
+        || before with
+        {
+            LastSeenAtUtc = after.LastSeenAtUtc,
+            Parameters = after.Parameters,
+            Payload = before.Payload with { MetadataJson = after.Payload.MetadataJson },
+        } != after;
+
+    public static bool SameDocument(string? stored, string? next)
+    {
+        if (stored is null || next is null || string.Equals(stored, next, StringComparison.Ordinal))
+        {
+            return string.Equals(stored, next, StringComparison.Ordinal);
+        }
+
+        using var before = JsonDocument.Parse(stored);
+        using var after = JsonDocument.Parse(next);
+        return JsonElement.DeepEquals(before.RootElement, after.RootElement);
+    }
 
     public static bool ShouldPurge(bool active, DateTimeOffset lastSeenAtUtc, DateTimeOffset now, TimeSpan retention)
     {

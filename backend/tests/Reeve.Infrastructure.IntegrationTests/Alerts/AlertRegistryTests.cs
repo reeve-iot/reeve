@@ -288,6 +288,26 @@ public sealed class AlertRegistryTests
         notifier.Seen.Should().HaveCount(3, "an operation that changes nothing, or finds no alert, announces nothing");
     }
 
+    [Fact]
+    public async Task A_repeated_raise_is_announced_only_when_the_metadata_the_store_kept_says_something_else()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var notifier = new CommittedStateNotifier(db.Database.GetConnectionString()!);
+        var store = new EfAlertRegistry(db, notifier);
+        var request = Condition("documented", T0) with { Payload = new AlertPayload("message", null, null, null, """{"replicas":["reeve-0"],"n":1}""") };
+        await store.RaiseAsync(request);
+
+        await store.RaiseAsync(request with { RaisedAtUtc = T0.AddSeconds(30) });
+        notifier.Seen.Should().HaveCount(1);
+
+        await store.RaiseAsync(request with
+        {
+            RaisedAtUtc = T0.AddSeconds(60),
+            Payload = request.Payload with { MetadataJson = """{"replicas":["reeve-1"],"n":1}""" },
+        });
+        notifier.Seen.Should().HaveCount(2);
+    }
+
     private sealed class CommittedStateNotifier(string connection) : IAlertChangeNotifier
     {
         public List<(string Kind, bool Committed)> Seen { get; } = [];
