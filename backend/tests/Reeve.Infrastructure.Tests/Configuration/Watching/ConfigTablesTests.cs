@@ -82,6 +82,9 @@ public sealed class ConfigTablesTests
         { "UPDATE core.device_model_findings SET cleared_at = @at", [ConfigGroup.References] },
         { "UPDATE core.device_model_findings SET severity = @severity", [ConfigGroup.References] },
         { "UPDATE core.device_model_findings SET message = @message", [] },
+        { "UPDATE core.geofences SET \"MinLatitude\" = @min, \"RadiusMeters\" = @radius", [ConfigGroup.Geofences] },
+        { "UPDATE core.geofences SET \"Name\" = @name", [] },
+        { "DELETE FROM core.geofences AS g WHERE g.\"UserId\" = @user", [ConfigGroup.Geofences] },
         { HelperValueWriter.WriteSql, [] },
         { HelperGrain.ClaimSql, [] },
     };

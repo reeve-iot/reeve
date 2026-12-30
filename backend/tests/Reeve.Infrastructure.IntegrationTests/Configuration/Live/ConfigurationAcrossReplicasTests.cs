@@ -12,11 +12,14 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
+using Reeve.Contracts;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.DependencyInjection;
+using Reeve.Infrastructure.Geofences;
+using Reeve.Infrastructure.Geofences.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
@@ -64,6 +67,35 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
 
         Home(first).Current.Name.Should().Be("Harbour House");
         await Spin.UntilAsync(() => Home(second).Current.Name == "Harbour House", Generous);
+    }
+
+    [Fact]
+    public async Task A_zone_that_is_drawn_moved_or_removed_is_the_same_on_every_replica()
+    {
+        await using var scope = first.Main.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var owner = Guid.NewGuid();
+        db.SeedUser(owner);
+        await db.SaveChangesAsync();
+        var zones = new GeofenceService(db);
+
+        var school = await zones.CreateGeofenceAsync(owner, new CreateGeofenceRequest("School", 52, 21, 100));
+        await SeenEverywhereAsync(areas => areas.Single().Latitude == 52);
+
+        await zones.UpdateGeofenceAsync(school.Id, new UpdateGeofenceRequest("School", 53, 21, 100));
+        await SeenEverywhereAsync(areas => areas.Single().Latitude == 53);
+
+        await zones.DeleteGeofenceAsync(school.Id);
+        await SeenEverywhereAsync(areas => areas.Count == 0);
+
+        async Task SeenEverywhereAsync(Func<IReadOnlyList<GeofenceArea>, bool> seen)
+        {
+            seen(Zones(first)).Should().BeTrue();
+            await Spin.UntilAsync(() => seen(Zones(second)), Generous);
+        }
+
+        static IReadOnlyList<GeofenceArea> Zones(ClusterSilo silo) =>
+            silo.Main.GetRequiredService<IConfigView<GeofenceState>>().Current.Areas;
     }
 
     [Fact]
@@ -186,7 +218,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         services.AddSingleton<IClusterBus>(provider => provider.GetRequiredService<ObservedBus>());
         services.AddSingleton(Registry());
         services.AddSingleton<IReplicaIdentity>(new ReplicaIdentity("replica"));
-        services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup();
+        services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
     }
 
     private IAlertRegistry Registry()

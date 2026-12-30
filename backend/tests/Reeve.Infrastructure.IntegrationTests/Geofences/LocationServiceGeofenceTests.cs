@@ -40,6 +40,7 @@ public class LocationServiceGeofenceTests
             _deviceStateFeed,
             _fires,
             _fires,
+            new StoredGeofences(_dbContext),
             _systemClock,
             HomeConfigs.Over(_dbContext),
             NullLogger<LocationService>.Instance,

@@ -387,6 +387,9 @@ public sealed class AdministrationService(
         await dbContext.UserGeofenceSignals
             .Where(row => row.UserId == userId || geofenceIds.Contains(row.GeofenceId))
             .ExecuteDeleteAsync(cancellationToken);
+        await dbContext.Geofences
+            .Where(entity => entity.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
         await using (var workflowScope = await workflowTransaction.BeginAsync(cancellationToken))
         {
             await workflowDb.SaveChangesAsync(cancellationToken);

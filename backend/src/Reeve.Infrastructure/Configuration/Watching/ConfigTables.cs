@@ -77,6 +77,7 @@ internal sealed partial class ConfigTables
         Of<Home>(
             ConfigGroup.Home, e => e.Name, e => e.Latitude, e => e.Longitude, e => e.RadiusMeters, e => e.TimeZoneId, e => e.Locale,
             e => e.Currency),
+        Of<Geofence>(ConfigGroup.Geofences, e => e.Latitude, e => e.Longitude, e => e.RadiusMeters),
         Of<ResourceIndex>(
             ConfigGroup.Indexes, e => e.Name, e => e.Url, e => e.Branch, e => e.Priority, e => e.Enabled, e => e.CredentialId),
         Of<IntegrationSetting>(ConfigGroup.SignIn, e => e.ValueJson),

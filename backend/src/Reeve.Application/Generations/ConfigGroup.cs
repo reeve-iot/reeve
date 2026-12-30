@@ -22,4 +22,5 @@ public enum ConfigGroup
     Deliveries,
     Upkeep,
     References,
+    Geofences,
 }

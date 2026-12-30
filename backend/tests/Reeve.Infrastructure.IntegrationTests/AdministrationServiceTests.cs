@@ -1,3 +1,4 @@
+using Reeve.Application.Generations;
 using System.Data.Common;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Administration;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using NSubstitute;
@@ -311,7 +313,8 @@ public sealed class AdministrationServiceTests
     [Fact]
     public async Task DeleteUserAsync_removes_the_geofences_the_user_created_and_their_direction_latches()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(DeleteUserAsync_removes_the_geofences_the_user_created_and_their_direction_latches));
+        var changes = Substitute.For<IConfigChanges>();
+        using var dbContext = WatchedDbContext.Create(nameof(DeleteUserAsync_removes_the_geofences_the_user_created_and_their_direction_latches), changes);
         var clock = new TestClock(DateTimeOffset.UtcNow);
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var member = await CreateUserAsync(dbContext, "member", SeedIds.HouseholdMemberRoleId, clock.UtcNow);
@@ -325,9 +328,11 @@ public sealed class AdministrationServiceTests
             new UserGeofenceSignal(other.Id, office.Id, true, clock.UtcNow));
         await dbContext.SaveChangesAsync();
         var service = CreateService(dbContext);
+        changes.ClearReceivedCalls();
 
         await service.DeleteUserAsync(admin.Id, member.Id);
 
+        await changes.Received(1).PublishAsync(ConfigGroup.Geofences, Arg.Any<CancellationToken>());
         dbContext.ChangeTracker.Clear();
         (await dbContext.Geofences.Select(entity => entity.Id).ToListAsync()).Should().Equal(office.Id);
         (await dbContext.UserGeofenceSignals.ToListAsync()).Should().ContainSingle()

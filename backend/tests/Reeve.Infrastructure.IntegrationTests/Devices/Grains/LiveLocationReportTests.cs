@@ -7,9 +7,11 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Geofences.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.Geofences;
 using Reeve.Infrastructure.Locations;
@@ -164,6 +166,46 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
         Presence((await world.HeldAsync(source.DeviceId, source.SourceId)).RawPayloadJson).Should().Be("home");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public async Task A_report_reads_the_last_position_the_device_and_its_person_only(int zones)
+    {
+        var userId = await world.SeedMemberAsync();
+        var home = HomeConfigs.Of(HomeConfigGroup.Unset with { Latitude = HomeLatitude, Longitude = 19, RadiusMeters = 100 });
+        var geofences = new SettableConfigView<GeofenceState>(new GeofenceState(
+            [.. Enumerable.Range(0, zones).Select(_ => new GeofenceArea(Guid.NewGuid(), 10, 10, 100, 9.9, 10.1, 9.9, 10.1))]));
+        await ReportAsync(HomeLatitude, 0);
+
+        var samePlace = await ReportAsync(HomeLatitude, 1);
+        var littleFurther = await ReportAsync(HomeLatitude + 0.0001, 2);
+        var leavingHome = await ReportAsync(AwayLatitude, 3);
+
+        new[] { samePlace, littleFurther, leavingHome }.Should().AllSatisfy(statements =>
+        {
+            statements.Count(sql => sql.StartsWith("SELECT", StringComparison.Ordinal)).Should().Be(3);
+            statements.Should().HaveCount(4);
+        });
+
+        async Task<IReadOnlyList<string>> ReportAsync(double latitude, int minute)
+        {
+            var counter = new IntegrationTests.CommandCounter();
+            await using var database = world.Database(counter);
+            try
+            {
+                world.Clock.UtcNow = DeviceRows.Start.AddMinutes(minute);
+                await Service(database, userId, home, world.States, geofences: geofences)
+                    .UpdateLocationAsync(userId, null, Request(latitude, world.Clock.UtcNow));
+            }
+            finally
+            {
+                world.Clock.UtcNow = DeviceRows.Start;
+            }
+
+            return counter.Commands;
+        }
+    }
+
     private static UpdateUserLocationRequest Request(double latitude, DateTimeOffset at) =>
         new(latitude, 19, null, 100, null, null, at, DeviceKind.Phone, "pocket");
 
@@ -198,7 +240,7 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
 
     private LocationService Service(
         ReeveDbContext database, Guid userId, IFeatureConfig<HomeConfig> home, ILiveDeviceStates states,
-        InfrastructureDeviceStateFeed? feed = null)
+        InfrastructureDeviceStateFeed? feed = null, IConfigView<GeofenceState>? geofences = null)
     {
         var rig = new GeofenceFireRig(userId);
         return new LocationService(
@@ -207,6 +249,7 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
             feed ?? new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>()),
             rig,
             rig,
+            geofences ?? new StoredGeofences(database),
             world.Clock,
             home,
             NullLogger<LocationService>.Instance,
