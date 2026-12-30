@@ -25,7 +25,7 @@ A candidate leaves the list when its TTL expires and is removed 30 minutes later
 keeps its first-seen time. A dismissed candidate is removed a day after its TTL expired, so a phone that is out for the
 day stays dismissed. After a restart the list is read back from the database, dismissals included, and every candidate
 gets a full TTL again, because the stored last-seen time is only that of the last write. The list can therefore show a
-device that is already gone for up to that long.
+device that is already gone for up to that long, and a full one takes no new device for the first two scan intervals.
 
 | Provider | Type tag | Identifier | Requirement | Privacy note |
 |---|---|---|---|---|

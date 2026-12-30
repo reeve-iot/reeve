@@ -23,6 +23,8 @@ internal sealed partial class DiscoveryCandidateList
 
     private const string StorageKey = "core:discovery";
 
+    private const int DetailReaders = 8;
+
     private readonly Dictionary<(string Type, string Identifier), Candidate> held = [];
     private readonly IApplicationScopes scopes;
     private readonly TimeProvider time;
@@ -30,6 +32,7 @@ internal sealed partial class DiscoveryCandidateList
     private readonly int limit;
     private readonly TimeSpan timeToLive;
     private readonly TimeSpan quietAfter;
+    private List<Candidate> overLimit = [];
     private bool isFull;
 
     private DiscoveryCandidateList(IApplicationScopes scopes, DiscoveryOptions options, TimeProvider time, ILogger logger)
@@ -80,6 +83,7 @@ internal sealed partial class DiscoveryCandidateList
             }
         }
 
+        overLimit = await RemoveAsync(overLimit);
         await RemoveAsync([.. held.Values.Where(candidate => candidate.KeptUntil <= now)]);
         await MakeRoomAsync(unknown.Count, now);
         var room = Math.Max(0, limit - held.Count);
@@ -120,28 +124,38 @@ internal sealed partial class DiscoveryCandidateList
         var rows = await services.GetRequiredService<ReeveDbContext>().DiscoveredCandidates
             .AsNoTracking()
             .ToListAsync(cancellationToken);
-        var storage = services.GetRequiredKeyedService<IObjectStorage>(StorageKey);
         var expiresAt = time.GetUtcNow() + timeToLive;
-        foreach (var row in rows)
+        var stored = LeastMissedFirst(rows.Select(row => new Candidate(row.Id, row.Type, row.Identifier, row.FirstSeenUtc)
         {
-            var stored = await storage.GetBytesAsync(DiscoveredCandidate.MetadataKey(row.Type, row.Identifier), cancellationToken);
-            var candidate = new Candidate(row.Id, row.Type, row.Identifier, row.FirstSeenUtc)
-            {
-                SuggestedPluginTypeId = row.SuggestedPluginTypeId,
-                LastSeen = row.LastSeenUtc,
-                ExpiresAt = expiresAt,
-                DismissedAt = row.DismissedAtUtc,
-            };
+            SuggestedPluginTypeId = row.SuggestedPluginTypeId,
+            LastSeen = row.LastSeenUtc,
+            ExpiresAt = expiresAt,
+            DismissedAt = row.DismissedAtUtc,
+        })).ToList();
+        overLimit = [.. stored.Take(stored.Count - limit)];
+        foreach (var candidate in stored.Skip(overLimit.Count))
+        {
+            held.Add((candidate.Type, candidate.Identifier), candidate);
+        }
+
+        var unread = new Queue<Candidate>(held.Values);
+        await Task.WhenAll(Enumerable.Range(0, DetailReaders).Select(_ => ReadDetailsAsync(unread, cancellationToken)));
+    }
+
+    private async Task ReadDetailsAsync(Queue<Candidate> unread, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.Open();
+        var storage = scope.ServiceProvider.GetRequiredKeyedService<IObjectStorage>(StorageKey);
+        while (unread.TryDequeue(out var candidate))
+        {
+            var stored = await storage.GetBytesAsync(
+                DiscoveredCandidate.MetadataKey(candidate.Type, candidate.Identifier), cancellationToken);
             if (stored is not null && Encoding.UTF8.GetString(stored) is var metadata && DiscoveryMetadata.IsReadable(metadata))
             {
                 candidate.Metadata = metadata;
                 candidate.StoredMetadata = DiscoveryMetadata.OfTheDevice(metadata);
             }
-
-            held.Add((row.Type, row.Identifier), candidate);
         }
-
-        await RemoveAsync([.. LeastMissedFirst(held.Values).Take(held.Count - limit)]);
     }
 
     private async Task RefreshAsync(Candidate candidate, DeviceSighting sighting, DateTimeOffset now)
@@ -214,16 +228,18 @@ internal sealed partial class DiscoveryCandidateList
             .Take(held.Count + wanted - limit)]);
     }
 
-    private async Task RemoveAsync(IReadOnlyCollection<Candidate> candidates)
+    private async Task<List<Candidate>> RemoveAsync(IReadOnlyCollection<Candidate> candidates)
     {
         if (candidates.Count == 0)
         {
-            return;
+            return [];
         }
 
         await using var scope = scopes.Open();
         var storage = scope.ServiceProvider.GetRequiredKeyedService<IObjectStorage>(StorageKey);
         var removable = new List<Candidate>();
+        var stuck = new List<Candidate>();
+        Exception? firstFailure = null;
         foreach (var candidate in candidates)
         {
             try
@@ -233,8 +249,19 @@ internal sealed partial class DiscoveryCandidateList
             }
             catch (Exception failure)
             {
-                LogNotRemoved(logger, failure, candidate.Type, candidate.Identifier);
+                stuck.Add(candidate);
+                firstFailure ??= failure;
             }
+        }
+
+        if (firstFailure is not null)
+        {
+            LogNotRemoved(logger, firstFailure, stuck.Count);
+        }
+
+        if (removable.Count == 0)
+        {
+            return stuck;
         }
 
         var ids = removable.Select(candidate => candidate.Id).ToList();
@@ -245,6 +272,8 @@ internal sealed partial class DiscoveryCandidateList
         {
             held.Remove((candidate.Type, candidate.Identifier));
         }
+
+        return stuck;
     }
 
     private async Task KeepFailureAsync(Task save, DeviceSighting sighting, List<Exception> failures)
@@ -280,8 +309,8 @@ internal sealed partial class DiscoveryCandidateList
     [LoggerMessage(Level = LogLevel.Error, Message = "The discovered device ({Type}, {Identifier}) could not be saved.")]
     private static partial void LogNotSaved(ILogger logger, Exception failure, string type, string identifier);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "The stored details of the discovered device ({Type}, {Identifier}) could not be deleted. It stays until the next scan.")]
-    private static partial void LogNotRemoved(ILogger logger, Exception failure, string type, string identifier);
+    [LoggerMessage(Level = LogLevel.Error, Message = "The stored details of {Count} discovered device(s) that are gone could not be deleted. They stay stored until the next scan.")]
+    private static partial void LogNotRemoved(ILogger logger, Exception failure, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The list of discovered devices holds its limit of {Limit} (Discovery:MaxCandidates), all of them seen lately, so {Refused} further device(s) are not listed.")]
     private static partial void LogFull(ILogger logger, int limit, int refused);

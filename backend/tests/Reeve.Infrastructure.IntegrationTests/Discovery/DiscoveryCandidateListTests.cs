@@ -155,15 +155,17 @@ public sealed class DiscoveryCandidateListTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Stored_devices_over_the_limit_go_at_the_start_from_the_one_seen_longest_ago()
+    public async Task Stored_devices_over_the_limit_are_not_read_at_the_start_and_go_with_the_first_pass()
     {
         await using var world = await DiscoveryCandidateWorld.CreateAsync(new DiscoveryOptions { MaxCandidates = 2 });
         await world.AddRowAsync("older", DiscoveryCandidateWorld.Start.AddMinutes(-40));
         await world.AddRowAsync("oldest", DiscoveryCandidateWorld.Start.AddMinutes(-50));
         await world.AddRowAsync("newest", DiscoveryCandidateWorld.Start.AddMinutes(-1));
 
-        await world.RestartAsync();
+        (await world.StatementsOfAsync(world.RestartAsync)).Should().Be(3, "the rows are one statement and each kept device is one read");
+        world.List.Current().Select(candidate => candidate.Identifier).Should().Equal("newest", "older");
 
+        await world.SeeAsync(Sighting("oldest"), Sighting("older"), Sighting("newest"));
         Identifiers(await world.RowsAsync()).Should().BeEquivalentTo("older", "newest");
     }
 

@@ -211,7 +211,7 @@ public sealed class TestController : ControllerBase
             cancellationToken);
         await _liveStates.ResetAsync(deviceIds);
         await _liveHelpers.ResetAsync(helperIds);
-        await cluster.Grains.GetGrain<IDiscoveryCandidatesGrain>(0).AsReference<IGrainManagementExtension>().DeactivateOnIdle();
+        await cluster.Grains.GetGrain<IDiscoveryCandidatesGrain>(0).AsReference<IGrainManagementExtension>().DeactivateOnIdle(cancellationToken);
         await KeepThePoolStackAsync(preserveSubstrate, cancellationToken);
 
         _dbContext.ChangeTracker.Clear();

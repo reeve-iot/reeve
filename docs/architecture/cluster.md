@@ -1068,7 +1068,7 @@ it. When a candidate was last seen, its expiry and its signal strength live only
 nothing sends no statement, however many devices there are. It stores a candidate that is new, changed or dismissed
 before it counts, and deletes one that is gone.
 
-An activation reads all stored rows and their details once. A replica that dies takes the last-seen times along, and the
+An activation reads the stored rows once, and the details of as many as the limit allows; the first pass deletes the rest. A replica that dies takes the last-seen times along, and the
 next scan brings them back. When an insert meets a row the grain does not know, because another activation or an earlier
 release stored it, that sighting is reported as not saved and the grain ends; the next call starts it from the stored rows.
 

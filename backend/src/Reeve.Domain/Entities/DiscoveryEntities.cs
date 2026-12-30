@@ -36,7 +36,7 @@ public sealed class DiscoveredCandidate
 
     public DateTimeOffset ExpiresAtUtc { get; private set; }
 
-    public DateTimeOffset? DismissedAtUtc { get; private set; }
+    public DateTimeOffset? DismissedAtUtc { get; init; }
 
     public static string MetadataKey(string type, string identifier)
     {
