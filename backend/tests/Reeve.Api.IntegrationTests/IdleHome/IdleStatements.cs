@@ -7,8 +7,6 @@ internal static class IdleStatements
         new("update_i_am_alive_time", 150, "every silo of the backend says each 5 s and every silo of a pool each 15 s that it lives"),
         new("FROM OrleansMembershipVersionTable", 180, "every silo of the backend looks each 5 s and every silo of a pool each 15 s for a silo that fell silent, and every backend each 30 s for one that lost the database"),
         new("FROM OrleansRemindersTable", 100, "every backend looks each 5 min for the reminders of its ranges, one statement for each range"),
-        new("FROM automation.automation_triggers AS a INNER JOIN automation.automations AS a0", 4, "the clock reads its schedules each minute"),
-        new("FROM core.alerts AS a WHERE a.state = $2 AND a.kind = ANY", 4, "the clock compares the alerts about its triggers each minute"),
     ];
 
     public static IReadOnlyList<string> Unexpected(IReadOnlyList<CountedStatement> statements)

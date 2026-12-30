@@ -33,7 +33,7 @@ internal sealed class AutomationClockGrain(
     private bool waitsForPlugins = true;
     private CancellationToken hostStarted;
     private CancellationToken hostStopping;
-    private IReadOnlyList<ClockTrigger> triggers = [];
+    private ClockTick lastTick = ClockTick.NotRead;
     private DateTimeOffset nextTick = DateTimeOffset.MinValue;
     private volatile bool automationsChanged;
     private volatile bool helpersAreStale = true;
@@ -83,11 +83,12 @@ internal sealed class AutomationClockGrain(
             return;
         }
 
+        var last = lastTick with { IsCurrent = lastTick.IsCurrent && !automationsChanged };
         automationsChanged = false;
+        lastTick = last with { IsCurrent = false };
         nextTick = DateTimeOffset.MinValue;
-        var tick = await clock.TickAsync(triggers, cancellationToken);
-        triggers = tick.Triggers;
-        nextTick = time.GetUtcNow() + tick.Pause;
+        lastTick = await clock.TickAsync(last, cancellationToken);
+        nextTick = time.GetUtcNow() + lastTick.Pause;
     }
 
     private async Task<bool> ArePluginsReadyAsync(CancellationToken cancellationToken)

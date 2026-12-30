@@ -7,6 +7,8 @@ internal sealed record SchedulePage(DateTimeOffset? Due, DateTimeOffset? Missed,
     public static SchedulePage WaitingForLocation { get; } = Empty with { WaitsForLocation = true };
 
     public bool WaitsForLocation { get; private init; }
+
+    public bool MovesMark => WaitsForLocation || Due is not null || Missed is not null;
 }
 
 internal static class ScheduleBook

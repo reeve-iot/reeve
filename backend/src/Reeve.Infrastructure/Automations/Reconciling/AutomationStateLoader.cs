@@ -10,7 +10,7 @@ internal static class AutomationStateLoader
     {
         var automations = await db.Automations.AsNoTracking().OrderBy(row => row.Id)
             .Select(row => new AutomationRow(
-                row.Id, row.IsEnabled, row.WorkflowId, row.InputParametersJson, row.IsDebugMode, row.CreatedByUserId,
+                row.Id, row.Name, row.IsEnabled, row.WorkflowId, row.InputParametersJson, row.IsDebugMode, row.CreatedByUserId,
                 row.TriggerMatchMode))
             .ToListAsync(cancellationToken);
         var triggers = await db.AutomationTriggers.AsNoTracking().OrderBy(row => row.Id)

@@ -26,7 +26,7 @@ internal sealed partial class ClockAlerts(IServiceScopeFactory scopes, TimeProvi
             cancellationToken: cancellationToken);
     }
 
-    public async Task ReconcileFaultsAsync(IReadOnlyCollection<ClockTrigger> triggers, CancellationToken cancellationToken)
+    public async Task<bool> ReconcileFaultsAsync(IReadOnlyCollection<ClockTrigger> triggers, CancellationToken cancellationToken)
     {
         var failing = triggers
             .Select(trigger => (Trigger: trigger, Failure: FailureOf(trigger)))
@@ -35,7 +35,7 @@ internal sealed partial class ClockAlerts(IServiceScopeFactory scopes, TimeProvi
                 faulty.Trigger.Id, faulty.Trigger.AutomationId, faulty.Trigger.TriggerTypeId, faulty.Failure!))
             .ToList();
         await using var scope = scopes.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<TriggerArmAlerts>().ReconcileAsync(failing, cancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<TriggerArmAlerts>().ReconcileAsync(failing, cancellationToken);
     }
 
     private static TriggerArmFailure? FailureOf(ClockTrigger trigger)
