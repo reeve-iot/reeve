@@ -425,8 +425,9 @@ internal sealed class DeviceIngestQueue
     {
         while (true)
         {
+            var written = Volatile.Read(ref _statesWritten);
             if (_stateUpdateChannel.Reader.Count > 0 || !_latestDroppedStates.IsEmpty) return;
-            Volatile.Read(ref _statesWritten)?.TrySetResult();
+            written?.TrySetResult();
             Interlocked.Increment(ref _parkedLoops);
             try
             {
@@ -444,8 +445,9 @@ internal sealed class DeviceIngestQueue
     {
         while (true)
         {
+            var published = Volatile.Read(ref _feedsPublished);
             if (_feedMirrorChannel.Reader.Count > 0 || !_latestDroppedFeedPublishes.IsEmpty) return true;
-            Volatile.Read(ref _feedsPublished)?.TrySetResult();
+            published?.TrySetResult();
             Interlocked.Increment(ref _parkedLoops);
             try
             {

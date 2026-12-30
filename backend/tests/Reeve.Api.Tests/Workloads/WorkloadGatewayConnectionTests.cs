@@ -52,13 +52,27 @@ public sealed class WorkloadGatewayConnectionTests
     }
 
     [Fact]
-    public async Task A_throwing_sink_does_not_tear_down_the_session()
+    public async Task A_session_whose_snapshot_the_sink_could_not_handle_closes_so_that_the_adapter_sends_it_again()
+    {
+        using var socket = new FakeWebSocket();
+        var connection = NewConnection(socket, new ThrowingSink());
+        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
+        socket.CompleteInbound();
+
+        await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
+
+        connection.IsClosed.Should().BeTrue();
+        connection.ServerCloseCause.Should().Be(WorkloadSessionDisconnectCause.SnapshotNotHandled);
+    }
+
+    [Fact]
+    public async Task A_state_the_sink_could_not_handle_does_not_tear_down_the_session()
     {
         using var socket = new FakeWebSocket();
         var connection = NewConnection(socket, new ThrowingSink());
 
-        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
-        socket.EnqueueInbound(SessionProtocol.Serialize(SessionProtocol.CreateSnapshot(new SnapshotPayload([], []))));
+        socket.EnqueueInbound(StateFrame());
+        socket.EnqueueInbound(StateFrame());
         socket.CompleteInbound();
 
         await connection.ReceiveLoopAsync(() => Now, CancellationToken.None);
@@ -265,6 +279,9 @@ public sealed class WorkloadGatewayConnectionTests
         (await watchdog.WaitAsync(TimeSpan.FromSeconds(30))).Should().Be(WorkloadSessionDisconnectCause.HeartbeatTimeout);
         socket.SentFrames.Should().BeEmpty("a session judged dead is closed, not pinged");
     }
+
+    private static string StateFrame() =>
+        SessionProtocol.Serialize(SessionProtocol.CreateData(new DeviceStateMessage("lamp", new Dictionary<string, object> { ["on"] = true }), SessionDataKinds.State));
 
     private sealed class BlockingSnapshotSink : IWorkloadSessionSink
     {

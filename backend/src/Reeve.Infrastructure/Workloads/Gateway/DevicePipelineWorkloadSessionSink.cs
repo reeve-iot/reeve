@@ -471,10 +471,10 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
     private static partial void LogIngestorDispatchErrorSuppressed(ILogger logger, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
 #pragma warning restore SYSLIB1025
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The device states of a session of workload {InstanceId} are dropped, because its snapshot did not go to the incarnation of the plugin instance {ModuleInstanceId} that runs now. The start of the instance asks the adapter to reconnect, and its next snapshot carries them. Further states of this session are dropped without a log line.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "The device states of a session of workload {InstanceId} are dropped, because no running incarnation of the plugin instance {ModuleInstanceId} got its snapshot. The start of the instance asks the adapter to reconnect, and its next snapshot carries them. Further states of this session are dropped without a log line.")]
     private static partial void LogStatesOfAnotherIncarnation(ILogger logger, Guid instanceId, Guid moduleInstanceId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Workload {InstanceId} sent a device state before its snapshot, so the plugin instance {ModuleInstanceId} cannot know the device and the state is dropped. An adapter sends its snapshot first in every session. Further states of this session before a snapshot are dropped without a log line.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Workload {InstanceId} sent a device state before a snapshot that could be read, so the plugin instance {ModuleInstanceId} cannot know the device and the state is dropped. An adapter sends its snapshot first in every session. Further states of this session before a snapshot are dropped without a log line.")]
     private static partial void LogStateBeforeSnapshot(ILogger logger, Guid instanceId, Guid moduleInstanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the owner of workload {InstanceId} is stopped.")]

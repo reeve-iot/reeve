@@ -356,6 +356,6 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: type '{PluginTypeId}' is registration-only (e.g. a workflow-block provider) and has no runnable instance; skipping start.")]
     internal static partial void LogSkippedRegistrationOnlyType(ILogger logger, Guid instanceId, string pluginTypeId);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Asking the sessions of plugin instance {InstanceId} to resend their state failed.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The adapter sessions of plugin instance {InstanceId} could not be asked to reconnect after its start. The instance does not get their device states until the adapter reconnects; restart the adapter or the instance.")]
     private static partial void LogSessionResyncFailed(ILogger logger, Exception exception, Guid instanceId);
 }

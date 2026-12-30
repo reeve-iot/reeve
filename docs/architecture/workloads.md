@@ -444,6 +444,9 @@ that answer.
   with it and their sidecars reconnect to another one.
 - The server's own work is not peer silence. A sink call still running after three liveness windows (270 s
   at the default heartbeat) is stalled: the session closes with the cause `DispatchStalled`.
+- A session whose snapshot the server could not handle, for example because the database did not answer, closes with
+  the cause `SnapshotNotHandled`, and the sidecar sends the snapshot again when it reconnects. A frame of another kind that
+  fails is dropped and the session stays.
 
 The adapter outage singleton runs the session-outage pass every 30 s on one replica of the home. It takes the enabled
 instances and their workload rows from [the state in memory](cluster.md#configuration-writes) and reads the tables again
