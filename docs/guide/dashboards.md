@@ -44,6 +44,19 @@ If you have several dashboards, each one is a tab at the top. Drag the tabs into
 More widgets are under **Extensions > Widgets**, on the **Gallery** tab, such as **Light group**, **Covers & blinds**
 and **Safety board**. After you install one, you choose which devices it gets, and it can reach only those.
 
+## What the room summary says about safety
+
+The **Safety** tile covers the leak, freeze, smoke, CO, gas and tamper sensors of the room:
+
+| It says | It means |
+|---|---|
+| All clear | Every safety sensor answers and none has detected anything |
+| 1 sensor unavailable | Nothing is detected, but that sensor is offline, has gone quiet or never reported. Check its battery and its plugin |
+| Alarm | A sensor has detected something. It stays when that sensor stops answering, until the list of devices is read again |
+
+A smoke or gas detector whose battery died can still count as answering, because Reeve does not watch how long these
+have been quiet. Test them by hand as their maker advises.
+
 ## Share a dashboard with the household
 
 A new dashboard is yours alone until you share it. Open it, choose **Edit dashboard** and then **Publish**. The others

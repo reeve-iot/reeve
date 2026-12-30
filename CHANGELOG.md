@@ -44,7 +44,7 @@ Changed:
 - **Sending plugin files to a pool allocates less memory.**
 - **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker. On the Manual provider,
   one with an adapter session has to be rendered and redeployed
-  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1170)).
+  ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1171)).
 - **Adopting a workload of another installation removes it.** It was relabelled and kept running before, without an instance
   that could use it. A workload you deployed yourself keeps running, as before.
 - **Reeve SDK 1.18.0.** The host provides SDK 1.18.0, so a plugin whose manifest requires it installs.
@@ -85,6 +85,9 @@ Fixed:
 
 - **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be
   followed by another on the same connection, which the device had already closed.
+- **A workload with a volume group can write its new volume on Docker.** When the image already had a directory at the
+  path, the workload was denied access to the empty volume and restarted in a loop, as the Matter bridge did with its
+  suggested user and group. One that is already in the loop recovers when the upgrade applies it again.
 - **A long refusal of a command is kept.** A plugin's reason of more than 500 characters no longer loses the command's
   outcome: the command is recorded as failed with the start of the reason.
 - **A device with a very long name is no longer left out.** A name of more than 200 characters from a plugin is shortened
@@ -96,12 +99,30 @@ Fixed:
   leftovers that already exist.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A safety sensor that stopped answering no longer reads as safe.** The Safety tile of the room summary said
+  `All clear` for a leak, smoke or gas sensor that was offline, silent or had never reported. It now says, for example,
+  `1 sensor unavailable`, so a dashboard that was green can stop being green
+  ([what the tile says](docs/guide/dashboards.md#what-the-room-summary-says-about-safety)). The cards of smoke and gas
+  detectors say `Unknown` instead of `Safe`. The room's presence, temperature and humidity ignore sensors that do not
+  answer, and its Health tile no longer asks for attention because a healthy sensor has been quiet for half an hour.
 
 Upgrading from 1.7.4:
 
 - **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
   ([the full stop](docs/operations/upgrading.md#the-full-stop)). On Helm, set `backend.strategy` back to `Recreate` first
   if you changed it.
+
+## [1.8.0-alpha.2] - 2026-12-30
+
+The second early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
+before 1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.2/CHANGELOG.md#unreleased)
+  lists. It has database migrations, also from 1.8.0-alpha.1, so every replica has to be stopped for the upgrade. Going
+  back means restoring the backup taken before it.
+- New since 1.8.0-alpha.1: an idle home asks the database for far less, the values of helpers and the definitions of
+  triggers and workflows are read from memory, and a workflow starts in one step with ReeveWorkflow 3.1.0. The host
+  provides Reeve SDK 1.18.0.
 
 ## [1.8.0-alpha.1] - 2026-12-29
 
