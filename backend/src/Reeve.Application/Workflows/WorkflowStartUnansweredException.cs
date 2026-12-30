@@ -4,6 +4,7 @@ public enum WorkflowStartUnansweredKind
 {
     Undecided,
     RunGone,
+    NotStored,
 }
 
 public sealed class WorkflowStartUnansweredException : Exception
@@ -23,6 +24,7 @@ public sealed class WorkflowStartUnansweredException : Exception
     {
         WorkflowStartUnansweredKind.Undecided => "workflow_start_undecided",
         WorkflowStartUnansweredKind.RunGone => "workflow_run_gone",
+        WorkflowStartUnansweredKind.NotStored => "workflow_start_not_stored",
         _ => throw new InvalidOperationException($"Unknown unanswered start {Kind}."),
     };
 
@@ -30,15 +32,23 @@ public sealed class WorkflowStartUnansweredException : Exception
 
     public Guid ExecutionId { get; }
 
-    public static WorkflowStartUnansweredException AdmitFailed(Guid workflowId, Guid executionId, Exception fault) => new(
+    public static WorkflowStartUnansweredException OutcomeUnknown(Guid workflowId, Guid executionId, Exception fault) => new(
         WorkflowStartUnansweredKind.Undecided,
         workflowId,
         executionId,
-        $"Run {executionId} of workflow '{workflowId}' is stored, and the workflow did not say whether it starts. "
-        + "The workflow's backstop decides it, so do not start the workflow again; look the run up in its history. "
-        + "A queued run appears there once it gets a place, and one that never does was refused by the budget or cancelled "
-        + "while it waited.",
+        $"The start of run {executionId} of workflow '{workflowId}' gave no answer, so the run may be stored. "
+        + "The workflow's backstop drives a stored run within about a minute, so do not start the workflow again before you have "
+        + "looked the run up in its history. A queued run appears there once it gets a place, and one that never does was not "
+        + "stored, was refused by the budget or was cancelled while it waited.",
         fault);
+
+    public static WorkflowStartUnansweredException NotStored(Guid workflowId, Guid executionId) => new(
+        WorkflowStartUnansweredKind.NotStored,
+        workflowId,
+        executionId,
+        $"Run {executionId} of workflow '{workflowId}' could not be stored and does not start. The server's log says why. "
+        + "The workflow may be started again.",
+        null);
 
     public static WorkflowStartUnansweredException RunGone(Guid workflowId, Guid executionId) => new(
         WorkflowStartUnansweredKind.RunGone,

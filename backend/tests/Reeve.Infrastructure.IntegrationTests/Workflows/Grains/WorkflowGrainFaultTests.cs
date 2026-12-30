@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Workflows.Grains;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using Xunit;
@@ -19,18 +21,105 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await world.DisposeAsync();
 
     [Fact]
-    public async Task A_reconcile_that_fails_after_it_granted_a_place_fails_the_waiting_call()
+    public async Task A_promotion_that_fails_after_it_committed_answers_the_waiting_call_that_the_run_started()
     {
         var (workflowId, first, second) = await OneRunningOneQueuedAsync();
         var placed = await WaitingForPlaceAsync(workflowId, second);
         await world.FinishAsync(first);
         store.FailAfterCommit = true;
 
+        await world.Workflow(workflowId).Reconcile();
+
+        (await placed.WaitAsync(Generous)).Should().BeOfType<WorkflowStartAnswer.Started>();
+        (await world.RowAsync(second))!.State.Should().Be(MachineRunState.Running);
+    }
+
+    [Fact]
+    public async Task A_promotion_that_fails_before_it_committed_fails_the_waiting_call()
+    {
+        var (workflowId, first, second) = await OneRunningOneQueuedAsync();
+        var placed = await WaitingForPlaceAsync(workflowId, second);
+        await world.FinishAsync(first);
+        store.FailBeforeDecision = true;
+
+        await world.Workflow(workflowId).Reconcile();
+
+        await placed.Awaiting(waiting => waiting.WaitAsync(Generous)).Should().ThrowAsync<TimeoutException>();
+        (await world.RowAsync(second))!.State.Should().Be(MachineRunState.Queued);
+    }
+
+    [Fact]
+    public async Task A_start_the_store_could_not_take_is_answered_as_not_stored_and_logged()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
+        store.FailBeforeDecision = true;
+        var start = await world.NewRunAsync(workflowId);
+
+        var answer = await world.Workflow(workflowId).Start(start);
+
+        answer.Should().BeOfType<WorkflowStartAnswer.NotStored>();
+        (await world.RowAsync(start.ExecutionId)).Should().BeNull();
+        world.Logs.Entries.Should().ContainSingle(entry =>
+            entry.Level == LogLevel.Error && entry.Message.Contains(start.ExecutionId.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_start_whose_commit_lost_its_answer_fails_the_call_and_the_backstop_tells_the_stored_run_to_run()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
+        store.LoseStartAnswer = true;
+        var start = await world.NewRunAsync(workflowId);
+
+        var call = () => world.Workflow(workflowId).Start(start);
+
+        await call.Should().ThrowAsync<Exception>();
+        (await world.ReminderCountAsync()).Should().Be(1);
+        await world.TickAsync(workflowId);
+        await world.Signals.NextRunAsync(start.ExecutionId);
+    }
+
+    [Fact]
+    public async Task A_start_whose_commit_lost_its_answer_fails_the_call_that_waits_for_the_run_it_displaced()
+    {
+        var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Restart);
+        await world.Workflow(workflowId).Start(await world.NewRunAsync(workflowId));
+        var displaced = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(displaced);
+        var placed = await WaitingForPlaceAsync(workflowId, displaced.ExecutionId);
+        store.LoseStartAnswer = true;
+        var start = await world.NewRunAsync(workflowId);
+
+        var call = () => world.Workflow(workflowId).Start(start);
+
+        await call.Should().ThrowAsync<Exception>();
+        await placed.Awaiting(waiting => waiting.WaitAsync(Generous)).Should().ThrowAsync<Exception>()
+            .WithMessage("*The answer was lost.*");
+        (await world.RowAsync(displaced.ExecutionId)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_start_that_is_stored_and_then_fails_to_promote_is_answered_as_queued()
+    {
+        var (workflowId, _, _) = await OneRunningOneQueuedAsync();
+        store.FailPromotion = true;
+
+        var answer = await world.Workflow(workflowId).Start(await world.NewRunAsync(workflowId));
+
+        answer.Should().BeOfType<WorkflowStartAnswer.Queued>();
+    }
+
+    [Fact]
+    public async Task A_reconcile_whose_listing_fails_throws_and_fails_the_waiting_call()
+    {
+        var (workflowId, _, second) = await OneRunningOneQueuedAsync();
+        var placed = await WaitingForPlaceAsync(workflowId, second);
+        store.FailListing = true;
+
         var reconcile = () => world.Workflow(workflowId).Reconcile();
 
         await reconcile.Should().ThrowAsync<TimeoutException>();
-        await placed.Awaiting(waiting => waiting.WaitAsync(Generous)).Should().ThrowAsync<TimeoutException>();
-        (await world.RowAsync(second))!.State.Should().Be(MachineRunState.Running);
+        await placed.Awaiting(waiting => waiting.WaitAsync(Generous)).Should().ThrowAsync<TimeoutException>()
+            .WithMessage("The store could not be reached.");
     }
 
     [Fact]
@@ -49,14 +138,14 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     private async Task<(Guid WorkflowId, Guid Running, Guid Queued)> OneRunningOneQueuedAsync()
     {
         var workflowId = await world.CreateWorkflowAsync(WorkflowMode.Queued);
-        var first = await world.AdmitAsync(workflowId);
-        await world.Workflow(workflowId).Admit(first);
-        var second = await world.AdmitAsync(workflowId);
-        (await world.Workflow(workflowId).Admit(second)).Should().BeOfType<Infrastructure.Workflows.Grains.WorkflowStartAnswer.Queued>();
-        return (workflowId, first, second);
+        var first = await world.NewRunAsync(workflowId);
+        await world.Workflow(workflowId).Start(first);
+        var second = await world.NewRunAsync(workflowId);
+        (await world.Workflow(workflowId).Start(second)).Should().BeOfType<WorkflowStartAnswer.Queued>();
+        return (workflowId, first.ExecutionId, second.ExecutionId);
     }
 
-    private async Task<Task> WaitingForPlaceAsync(Guid workflowId, Guid executionId)
+    private async Task<Task<WorkflowStartAnswer>> WaitingForPlaceAsync(Guid workflowId, Guid executionId)
     {
         var looked = store.NextReadOf(executionId);
         var placed = world.Workflow(workflowId).Placed(executionId, CancellationToken.None);
@@ -71,10 +160,35 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
 
         public bool FailAfterCommit { get; set; }
 
+        public bool FailBeforeDecision { get; set; }
+
+        public bool FailListing { get; set; }
+
+        public bool FailPromotion { get; set; }
+
+        public bool LoseStartAnswer { get; set; }
+
         public Task NextReadOf(Guid executionId)
         {
             watched = executionId;
             return read.Task;
+        }
+
+        public async Task<MachineRunDecision> StartAsync(
+            MachineRunAdmission admission,
+            DateTimeOffset now,
+            Func<MachineRunSnapshot, MachineRunHistory> opening,
+            CancellationToken cancellationToken = default)
+        {
+            if (FailBeforeDecision)
+            {
+                throw Lost();
+            }
+
+            var decision = await inner.StartAsync(admission, now, opening, cancellationToken);
+            return LoseStartAnswer
+                ? throw new MachineRunStoreException(MachineRunStoreRules.StartUnconfirmed, "The answer was lost.")
+                : decision;
         }
 
         public Task AdmitAsync(MachineRunAdmission admission, CancellationToken cancellationToken = default) =>
@@ -85,14 +199,18 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
             DateTimeOffset now,
             Func<MachineRunSnapshot, MachineRunHistory> opening,
             CancellationToken cancellationToken = default) =>
-            CommittedAsync(inner.DecideAsync(executionId, now, opening, cancellationToken));
+            FailBeforeDecision
+                ? Task.FromException<MachineRunDecision>(Lost())
+                : CommittedAsync(inner.DecideAsync(executionId, now, opening, cancellationToken));
 
         public Task<MachineRunPromotion> PromoteAsync(
             Guid workflowId,
             DateTimeOffset now,
             Func<MachineRunSnapshot, MachineRunHistory> opening,
             CancellationToken cancellationToken = default) =>
-            CommittedAsync(inner.PromoteAsync(workflowId, now, opening, cancellationToken));
+            FailBeforeDecision || FailPromotion
+                ? Task.FromException<MachineRunPromotion>(Lost())
+                : CommittedAsync(inner.PromoteAsync(workflowId, now, opening, cancellationToken));
 
         public Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default) =>
             CommittedAsync(inner.CommitAsync(commit, cancellationToken));
@@ -113,7 +231,9 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
         }
 
         public Task<IReadOnlyList<MachineRunRow>> ListUnfinishedAsync(Guid? workflowId, CancellationToken cancellationToken = default) =>
-            inner.ListUnfinishedAsync(workflowId, cancellationToken);
+            FailListing
+                ? Task.FromException<IReadOnlyList<MachineRunRow>>(Lost())
+                : inner.ListUnfinishedAsync(workflowId, cancellationToken);
 
         public Task<IReadOnlyList<MachineRunPinned>> FindPinnedAsync(
             IReadOnlyCollection<Guid>? versionIds,
@@ -124,6 +244,8 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
         public Task<IReadOnlyList<MachineRunWaiter>> FindWaitersAsync(
             IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>
             inner.FindWaitersAsync(keys, cancellationToken);
+
+        private static TimeoutException Lost() => new("The store could not be reached.");
 
         private async Task<T> CommittedAsync<T>(Task<T> commit)
         {

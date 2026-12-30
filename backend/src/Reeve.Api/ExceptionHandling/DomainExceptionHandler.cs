@@ -374,6 +374,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             BlueprintCSharpScriptApprovalRequiredException => (StatusCodes.Status403Forbidden, ForbiddenTitle),
             WorkflowStartRefusedException { IsFault: false, Code: MachineKernelRules.RunEndsAtStart } => (StatusCodes.Status400BadRequest, BadRequestTitle),
             WorkflowStartUnansweredException { Kind: WorkflowStartUnansweredKind.Undecided } => (StatusCodes.Status504GatewayTimeout, GatewayTimeoutTitle),
+            WorkflowStartUnansweredException { Kind: WorkflowStartUnansweredKind.NotStored } => (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle),
             WorkflowStartUnansweredException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkflowOutcomeLostException => (StatusCodes.Status504GatewayTimeout, GatewayTimeoutTitle),
             WorkflowStartRefusedException { IsFault: false, Code: WorkflowScriptingSwitch.RefusedStartCode } => (StatusCodes.Status409Conflict, ConflictTitle),

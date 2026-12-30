@@ -37,7 +37,7 @@ public sealed class WorkflowStartsTests
     private readonly IWorkflowStartAdmission admission = Substitute.For<IWorkflowStartAdmission>();
     private readonly IWorkflowNodeValidator validator = Substitute.For<IWorkflowNodeValidator>();
     private readonly IWorkflowBlocks blocks = Substitute.For<IWorkflowBlocks>();
-    private readonly IMachineRunStore store = Substitute.For<IMachineRunStore>();
+    private readonly List<WorkflowRunStart> sent = [];
     private readonly List<WorkflowExecutionLog> rows = [];
     private readonly Workflow workflow;
 
@@ -50,7 +50,7 @@ public sealed class WorkflowStartsTests
         blocks.Generation.Returns(((IWorkflowBlocks)registered).Generation);
         cluster.Grains.Returns(grains);
         grains.GetGrain<IWorkflowGrain>(Arg.Any<Guid>()).Returns(grain);
-        grain.Admit(Arg.Any<Guid>()).Returns(new WorkflowStartAnswer.Started());
+        grain.Start(Arg.Do<WorkflowRunStart>(sent.Add)).Returns(new WorkflowStartAnswer.Started());
         scopes.CreateScope().Returns(world.Scope);
         world.Scope.Services.Returns(Substitute.For<IServiceProvider>());
         admission.DecideAsync(Arg.Any<WorkflowStartRequest>(), Arg.Any<CancellationToken>())
@@ -72,7 +72,7 @@ public sealed class WorkflowStartsTests
 
         (await start.Should().ThrowAsync<WorkflowStartRefusedException>()).Which.Code.Should().Be("workflow-disabled");
         blocks.DidNotReceive().Find(Arg.Any<string>());
-        await store.DidNotReceiveWithAnyArgs().AdmitAsync(default!, default);
+        sent.Should().BeEmpty();
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class WorkflowStartsTests
     }
 
     [Fact]
-    public async Task A_replica_without_a_silo_opens_and_reads_nothing()
+    public async Task A_replica_without_a_silo_reads_and_starts_nothing()
     {
         var gate = new BackendClusterGate();
 
@@ -95,35 +95,47 @@ public sealed class WorkflowStartsTests
 
         await start.Should().ThrowAsync<WorkflowHostStartingException>();
         scopes.DidNotReceive().CreateScope();
-        await grain.DidNotReceive().Open();
+        sent.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_stored_run_whose_admission_throws_is_reported_as_unanswered()
+    public async Task A_start_the_workflow_gives_no_answer_to_is_reported_as_unknown()
     {
         var fault = new TimeoutException();
-        grain.Admit(Arg.Any<Guid>()).ThrowsAsync(fault);
+        grain.Start(Arg.Any<WorkflowRunStart>()).ThrowsAsync(fault);
 
         var start = () => StartAsync(new WorkflowStartCommand(workflow.Id));
 
         var thrown = (await start.Should().ThrowAsync<WorkflowStartUnansweredException>()).Which;
+        thrown.Kind.Should().Be(WorkflowStartUnansweredKind.Undecided);
         thrown.WorkflowId.Should().Be(workflow.Id);
-        thrown.Message.Should().Contain("do not start the workflow again").And.Contain("refused by the budget");
         thrown.InnerException.Should().BeSameAs(fault);
-        await grain.Received(1).Admit(thrown.ExecutionId);
-        await store.Received(1).AdmitAsync(
-            Arg.Is<MachineRunAdmission>(run => run.ExecutionId == thrown.ExecutionId), Arg.Any<CancellationToken>());
+        sent.Should().ContainSingle().Which.ExecutionId.Should().Be(thrown.ExecutionId);
     }
 
     [Fact]
-    public async Task A_stored_run_the_workflow_does_not_find_is_reported_as_unanswered()
+    public async Task A_run_that_could_not_be_stored_is_reported_as_one_that_may_be_started_again()
     {
-        grain.Admit(Arg.Any<Guid>()).Returns(new WorkflowStartAnswer.Missing());
+        grain.Start(Arg.Any<WorkflowRunStart>()).Returns(new WorkflowStartAnswer.NotStored());
 
         var start = () => StartAsync(new WorkflowStartCommand(workflow.Id));
 
-        (await start.Should().ThrowAsync<WorkflowStartUnansweredException>()).Which.Message
-            .Should().Contain("did not start").And.Contain("may be started again");
+        (await start.Should().ThrowAsync<WorkflowStartUnansweredException>()).Which.Kind
+            .Should().Be(WorkflowStartUnansweredKind.NotStored);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_the_run_of_a_debug_session_is_marked_and_takes_its_id(bool debugged)
+    {
+        Guid? session = debugged ? Guid.NewGuid() : null;
+
+        await StartAsync(new WorkflowStartCommand(workflow.Id) { DebugSessionId = session });
+
+        var start = sent.Should().ContainSingle().Subject;
+        start.Debugged.Should().Be(debugged);
+        (start.ExecutionId == session).Should().Be(debugged);
     }
 
     [Fact]
@@ -137,8 +149,6 @@ public sealed class WorkflowStartsTests
             retryPolicyJson: """{"maxAttempts":3,"backoffStrategy":"exponential","initialDelayMs":250}""");
         Publish(root, """[{"name":"Note","type":"String","isRequired":true}]""", Recording("a"), Calling("c", callee));
         world.Store.LoadAsync(root.Id, Arg.Any<CancellationToken>()).Returns(root);
-        MachineRunAdmission? stored = null;
-        await store.AdmitAsync(Arg.Do<MachineRunAdmission>(run => stored = run), Arg.Any<CancellationToken>());
         var chain = new[] { Guid.NewGuid(), Guid.NewGuid() };
         var fire = new AbstractionsFire
         {
@@ -156,15 +166,15 @@ public sealed class WorkflowStartsTests
             RecordLogEntries = true,
         });
 
-        stored.Should().NotBeNull();
-        stored!.WorkflowId.Should().Be(root.Id);
+        grains.Received().GetGrain<IWorkflowGrain>(root.Id);
+        var stored = sent.Should().ContainSingle().Subject;
         stored.OwnerUserId.Should().Be(root.CreatedByUserId);
         stored.AutomationId.Should().Be(fire.AutomationId);
         stored.StartKind.Should().Be(WorkflowStartKind.Trigger);
         stored.TraceMode.Should().Be(WorkflowTraceMode.Full);
         stored.RecordLogEntries.Should().BeTrue();
         var pins = new[] { (root.Id, root.CurrentVersion!.Id), (callee.Id, callee.CurrentVersion!.Id) };
-        stored.PinnedVersions.Select(pin => (pin.WorkflowId, pin.VersionId)).Should().BeEquivalentTo(pins);
+        stored.Pins.Select(pin => (pin.WorkflowId, pin.VersionId)).Should().BeEquivalentTo(pins);
         var image = RunImageSerializer.Deserialize(stored.Image);
         image.ExecutionId.Should().Be(stored.ExecutionId);
         image.UserId.Should().Be(root.CreatedByUserId);
@@ -193,7 +203,7 @@ public sealed class WorkflowStartsTests
         thrown.Reason.Should().Be(WorkflowFailureReasons.NodeValidationRefused);
         thrown.WorkflowVersionId.Should().Be(callee.CurrentVersion!.Id);
         rows.Should().ContainSingle();
-        await store.DidNotReceiveWithAnyArgs().AdmitAsync(default!, default);
+        sent.Should().BeEmpty();
     }
 
     [Fact]
@@ -207,7 +217,7 @@ public sealed class WorkflowStartsTests
         (await start.Should().ThrowAsync<WorkflowStartFindingsException>()).Which.Reason
             .Should().Be(WorkflowFailureReasons.StartArgumentsInvalid);
         rows.Should().ContainSingle();
-        await store.DidNotReceiveWithAnyArgs().AdmitAsync(default!, default);
+        sent.Should().BeEmpty();
     }
 
     [Fact]
@@ -216,7 +226,7 @@ public sealed class WorkflowStartsTests
         var start = () => StartAsync(Fired("key"), cancellationToken: new CancellationToken(canceled: true));
 
         await start.Should().ThrowAsync<OperationCanceledException>();
-        await grain.DidNotReceive().Open();
+        sent.Should().BeEmpty();
     }
 
     [Fact]
@@ -233,31 +243,13 @@ public sealed class WorkflowStartsTests
         var start = () => StartAsync(new WorkflowStartCommand(workflow.Id), cancellationToken: cancellation.Token);
 
         await start.Should().ThrowAsync<OperationCanceledException>();
-        await store.DidNotReceiveWithAnyArgs().AdmitAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task A_start_cancelled_while_the_run_is_stored_is_still_admitted_and_answered()
-    {
-        using var cancellation = new CancellationTokenSource();
-        store.AdmitAsync(Arg.Any<MachineRunAdmission>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                cancellation.Cancel();
-                call.Arg<CancellationToken>().ThrowIfCancellationRequested();
-                return Task.CompletedTask;
-            });
-
-        var result = await StartAsync(new WorkflowStartCommand(workflow.Id), cancellationToken: cancellation.Token);
-
-        var id = result.Should().BeOfType<WorkflowStartResult.Started>().Which.ExecutionId;
-        await grain.Received(1).Admit(id);
+        sent.Should().BeEmpty();
     }
 
     [Fact]
     public async Task An_overflow_the_workflow_rejects_is_a_concurrency_refusal()
     {
-        grain.Admit(Arg.Any<Guid>()).Returns(new WorkflowStartAnswer.Refused("errored", "queue_full"));
+        grain.Start(Arg.Any<WorkflowRunStart>()).Returns(new WorkflowStartAnswer.Refused("errored", "queue_full"));
 
         var start = () => StartAsync(new WorkflowStartCommand(workflow.Id));
 
@@ -270,29 +262,27 @@ public sealed class WorkflowStartsTests
     [MemberData(nameof(Answers))]
     public async Task Every_answer_of_the_workflow_reaches_the_caller(string answer)
     {
-        grain.Admit(Arg.Any<Guid>()).Returns(AnswerNamed(answer));
+        grain.Start(Arg.Any<WorkflowRunStart>()).Returns(AnswerNamed(answer));
 
         var result = await StartAsync(new WorkflowStartCommand(workflow.Id));
 
-        var id = () => (Guid)grain.ReceivedCalls().Last().GetArguments()[0]!;
+        var id = () => sent.Should().ContainSingle().Subject.ExecutionId;
         result.Should().Be(answer switch
         {
             "started" => new WorkflowStartResult.Started(id()),
             "queued" => new WorkflowStartResult.Queued(id()),
             "restart-pending" => new WorkflowStartResult.RestartPending(id()),
-            "cancelled" => new WorkflowStartResult.Cancelled(id()),
             _ => new WorkflowStartResult.NotStarted("skipped", "busy"),
         });
     }
 
-    public static TheoryData<string> Answers => ["started", "queued", "restart-pending", "cancelled", "skipped"];
+    public static TheoryData<string> Answers => ["started", "queued", "restart-pending", "skipped"];
 
     private static WorkflowStartAnswer AnswerNamed(string answer) => answer switch
     {
         "started" => new WorkflowStartAnswer.Started(),
         "queued" => new WorkflowStartAnswer.Queued(),
         "restart-pending" => new WorkflowStartAnswer.RestartPending(),
-        "cancelled" => new WorkflowStartAnswer.Cancelled(),
         _ => new WorkflowStartAnswer.Refused("skipped", "busy"),
     };
 
@@ -339,7 +329,7 @@ public sealed class WorkflowStartsTests
             blocks, NullLoggerFactory.Instance, NullHelperResolver.Instance, executorOptions, TimeSpan.FromSeconds(5), sandbox: null,
             compilation: compilation);
         var admitter = new WorkflowStartAdmitter(
-            guards, recorder, runner, blocks, executorOptions, store, Options.Create(options), time,
+            guards, recorder, runner, blocks, executorOptions, Options.Create(options), time,
             NullLogger<WorkflowStartAdmitter>.Instance);
         var starts = new WorkflowStarts(
             through ?? cluster, scopes, guards, compiler, admitter,

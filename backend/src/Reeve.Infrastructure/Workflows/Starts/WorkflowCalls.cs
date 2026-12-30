@@ -37,7 +37,6 @@ internal sealed partial class WorkflowCalls(
         return started.Result switch
         {
             WorkflowStartResult.NotStarted refused => new WorkflowCallResult.NotStarted(refused.Outcome, refused.Reason),
-            WorkflowStartResult.Cancelled cancelled => new WorkflowCallResult.Cancelled(cancelled.ExecutionId),
             WorkflowStartResult.Started run =>
                 await FollowAsync(call, run.ExecutionId, ProgramOf(started), waitsForPlace: false, cancellationToken),
             WorkflowStartResult.Queued run =>

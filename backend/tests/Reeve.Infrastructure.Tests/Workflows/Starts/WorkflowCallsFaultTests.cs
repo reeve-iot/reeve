@@ -161,7 +161,7 @@ public sealed class WorkflowCallsFaultTests
             .Returns<Task<WorkflowStartedProgram>>(async _ =>
             {
                 await caller.CancelAsync();
-                throw WorkflowStartUnansweredException.AdmitFailed(workflowId, runId, new TimeoutException());
+                throw WorkflowStartUnansweredException.OutcomeUnknown(workflowId, runId, new TimeoutException());
             });
 
         var call = () => CallAsync(cancelsRun, caller.Token);

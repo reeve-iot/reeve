@@ -61,7 +61,7 @@ internal sealed partial class WorkflowRunBootSweep(IMachineRunStore store, IGrai
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "The unfinished workflow runs could not be listed when the silo started; their own reminders drive the ones that have them.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "The unfinished workflow runs could not be listed when the silo started; their reminders and their workflows' reminders drive them.")]
     private static partial void LogSweepFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The workflow run {ExecutionId} could not be driven when the silo started.")]

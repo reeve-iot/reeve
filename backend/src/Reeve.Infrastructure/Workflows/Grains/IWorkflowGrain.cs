@@ -6,11 +6,8 @@ namespace Reeve.Infrastructure.Workflows.Grains;
 [Alias("reeve.workflow.IWorkflowGrain")]
 public interface IWorkflowGrain : IGrainWithGuidKey
 {
-    [Alias("Open")]
-    Task Open(Guid? debugRunId = null);
-
-    [Alias("Admit")]
-    Task<WorkflowStartAnswer> Admit(Guid executionId);
+    [Alias("Start")]
+    Task<WorkflowStartAnswer> Start(WorkflowRunStart start);
 
     [AlwaysInterleave]
     [ResponseTimeout("1.00:00:00")]

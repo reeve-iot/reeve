@@ -826,7 +826,8 @@ does not start a run immediately (skipped, restarted, queued, dropped) writes no
 | A newer restart-mode trigger claimed the single permit (host shutdown and client disconnect are not mapped to `499`) | `499` | Empty |
 | The workflow has no blocks, or a container refuses its entry | `400` | Problem details with `code: "machine_run_ends_at_start"` |
 | The run parked on a trigger or a condition | `200` | An empty map; the run goes on |
-| The wait for the outcome was lost, or the start was stored and not yet decided | `504` | Problem details with `code: "child_outcome_lost"` or `"workflow_start_undecided"`, the workflow's and the run's id |
+| The wait for the outcome was lost, or the start gave no answer and the run may be stored | `504` | Problem details with `code: "child_outcome_lost"` or `"workflow_start_undecided"`, the workflow's and the run's id |
+| The run could not be stored; the workflow may be started again | `503` | Problem details with `code: "workflow_start_not_stored"`, the workflow's and the run's id |
 | The run was refused or removed before it started | `409` | Problem details with `code: "workflow_run_gone"` |
 
 **Deleting a workflow** is refused while it has an unfinished run, and so is deleting a blueprint-installed workflow
