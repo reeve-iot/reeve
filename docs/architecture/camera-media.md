@@ -79,7 +79,8 @@ sends headers would otherwise hold the request, and the browser, open forever. S
 live body mid-flight; the viewer's disconnect ends a stream. The deadline is owned by the response and
 disposed with it. It counts only the time spent waiting for the camera, so a viewer who pauses a clip or reads it slowly
 does not use it up. A picture or clip it cuts short is never delivered as a complete one: the request answers 503 when
-nothing has been sent yet and is aborted otherwise, and the Matter bridge gets a failed snapshot.
+nothing has been sent yet and is aborted otherwise, and the Matter bridge gets a failed snapshot. A camera that
+answers success with an empty body is unavailable too: the request answers 503.
 
 ### Media responses are `no-store`, and the upstream's status is restated
 

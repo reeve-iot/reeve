@@ -70,6 +70,26 @@ public sealed class NativeGuardTests : IPoolCaller, IInstanceCalls, IPoolOutputs
     };
 
     [Theory]
+    [InlineData(2)]
+    [InlineData(7)]
+    public async Task A_host_call_of_a_class_the_plugin_may_not_choose_goes_out_as_an_ordinary_call(int callClass)
+    {
+        await ExpectAsync(true, "host.settings.get", () => guard.Services.Host.CallAsync("host.settings.get", Element("""{"instanceId":"OWN"}"""), Json, Json, OfType with { Class = (PoolCallClass)callClass }, CancellationToken.None));
+
+        options.Should().ContainSingle().Which.Class.Should().Be(PoolCallClass.Normal);
+    }
+
+    [Fact]
+    public async Task A_host_call_of_the_workload_answers_work_of_its_own_instance_passes()
+    {
+        var way = OfType with { Owner = PoolOwners.Work(PoolOwners.Instance(own), "workload-answers"), Work = "workload-answers" };
+
+        await ExpectAsync(true, "host.workloads.send-await", () => guard.Services.Host.CallAsync("host.workloads.send-await", Element("""{"instanceId":"OWN"}"""), Json, Json, way, CancellationToken.None));
+
+        options.Should().ContainSingle().Which.Work.Should().Be("workload-answers");
+    }
+
+    [Theory]
     [MemberData(nameof(Ways))]
     public async Task A_host_call_takes_the_place_of_its_own_subject_only(string what, bool passes, Func<NativeGuardTests, PoolCallOptions> way)
     {

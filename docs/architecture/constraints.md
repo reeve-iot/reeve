@@ -413,10 +413,22 @@ call on the grain of the instance or the scope, through the replica's client of 
 `CallResult` and the failure mapping below it turns each case into the exception the caller knows. A pool the replica has
 no connected client for fails the call with `session_ended` and the reason, without sending anything. That caller sends
 the calls of instances and scopes through a gate, one for each pool on each backend replica: a call beyond 48 at once, or
-beyond 16 of one owner, waits in the backend instead of being sent and refused. Feeds, the describe of a type and the
+beyond 16 of one owner, waits in the backend instead of being sent and refused. Adapter
+frame calls take no such place; they have a lane of 8 of their own. Feeds, the describe of a type and the
 open, the probe and the close of a scope are grain methods that take no such place. A new caller takes
 `GrainPoolCallers` and never a client or a grain reference of its own, because a call that passes the gate by is refused
 as `busy` in a burst.
+
+### A call that waits for a workload's answer holds no place that reading the answer needs
+
+A workload session is read one frame at a time, and the answer to a command arrives behind the frames the workload sent
+before it. A call that itself waits for that answer therefore never holds a place that delivering those frames needs, in either
+direction, however many instances are busy. From the backend to a pool, the adapter frame calls have the class
+`WorkloadFrame` with a lane of its own, apart from the places of commands, blocks and flows. From a pool to the backend,
+an awaited workload command runs under the work `workload-answers`, apart from the places of the instance's other host
+calls, among them its device reports. A new call that waits for a workload's answer keeps this rule. A call that waits for
+it indirectly, such as a peer call or a command a plugin sends to another plugin's device, holds an ordinary place; the
+limit of 16 for one owner and the call's deadline bound what such calls can hold up.
 
 ### A host endpoint serves an instance on any replica and a binding on its own
 
@@ -495,17 +507,20 @@ side; an error about a value names its type or its key, never the value.
 ### A pool-to-host call that can run long carries no lane
 
 A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
-catch-up, carries the owner and no lane, so it neither waits behind the binding's device events nor
+catch-up, carries an owner and no lane, so it neither waits behind the binding's device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except `host.script.workflows.trigger`, which has no deadline because it waits for the
 workflow a script starts to end. That call runs under its own owner, the type's owner with the work `script-triggers`,
 so a waiting trigger never holds a place of the type's other host calls. Waiting triggers still hold places of the
-pool's 48 outbound calls, at most 32 of them, which leaves the other owners of that pool 16. Each owner, an instance or the code of one
+pool's 48 outbound calls, at most 32 of them, which leaves the other owners of that pool 16. An awaited workload
+command runs under the instance's owner with the work `workload-answers`, with 16 places of its own for each instance
+and at most 32 for all of them. Each owner, an instance or the code of one
 plugin type (`PoolOwners`), has at most 16 outstanding calls in each direction, so a
 long call cannot take the places of other owners. A block of a run that a script started is refused with
 `plugin-block-nested-places-taken` when every one of the 16 block places of its type, or of the 32 block places all types
 share, on the replica that runs the workflow is taken, instead
-of queueing behind the blocks that wait for it. A call has one of two classes: ordinary or urgent (8 places).
+of queueing behind the blocks that wait for it. A call has one of three classes: ordinary, urgent (8 places) or
+workload frame (8 places, the backend's adapter frame calls only).
 
 ### The pool never resolves a name it sends to the proxy
 

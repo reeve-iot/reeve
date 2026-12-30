@@ -39,4 +39,5 @@ public static class PoolWork
     public const string Blocks = "blocks";
     public const string Flow = "flow";
     public const string ScriptTriggers = "script-triggers";
+    public const string WorkloadAnswers = "workload-answers";
 }

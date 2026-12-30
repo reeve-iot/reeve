@@ -6,6 +6,7 @@ public enum PoolCallClass
 {
     Normal,
     Urgent,
+    WorkloadFrame,
 }
 
 public abstract record PoolRoute

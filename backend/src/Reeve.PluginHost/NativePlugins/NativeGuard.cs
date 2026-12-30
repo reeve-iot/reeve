@@ -78,7 +78,7 @@ internal sealed class NativeGuard : IPoolCaller, IInstanceCalls, IPoolOutputs, I
 
         if (options.Class != PoolCallClass.Urgent)
         {
-            return await pool.Host.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken).ConfigureAwait(false);
+            return await pool.Host.CallAsync(target, request, requestInfo, responseInfo, options with { Class = PoolCallClass.Normal }, cancellationToken).ConfigureAwait(false);
         }
 
         var place = Interlocked.Increment(ref urgent);
@@ -142,7 +142,7 @@ internal sealed class NativeGuard : IPoolCaller, IInstanceCalls, IPoolOutputs, I
             _ => true,
         };
         return routed
-            && (options.Work is null or PoolWork.ScriptTriggers)
+            && (options.Work is null or PoolWork.ScriptTriggers or PoolWork.WorkloadAnswers)
             && named.Select(PoolOwners.Instance).Append(PoolOwners.Type(pluginTypeId)).Any(owner => options.Owner == (options.Work is { } work ? PoolOwners.Work(owner, work) : owner))
             && (options.Lane is null || named.Append(options.Binding ?? named[0]).Any(lane => options.Lane == PoolOwners.Lane(lane)));
     }

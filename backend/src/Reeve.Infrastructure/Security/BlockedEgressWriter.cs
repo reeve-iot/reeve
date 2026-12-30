@@ -124,7 +124,7 @@ public sealed partial class BlockedEgressWriter : BackgroundService
             var s = pending.Signal;
             if (_rowsOfThisHour.TryGetValue(key, out var standingId) && standing.TryGetValue(standingId, out var row))
             {
-                row.RecordOccurrence(pending.LastSeenUtc, pending.OccurrenceCount);
+                row.RecordOccurrence(pending.LastSeenUtc, pending.WorkflowExecutionId, pending.OccurrenceCount);
                 continue;
             }
 
@@ -134,7 +134,7 @@ public sealed partial class BlockedEgressWriter : BackgroundService
                 dbContext.BlockedEgressEvents.Add(new BlockedEgressEvent(
                     rowId, pending.Host, s.Port, Fit(s.Scheme, MaxSchemeLength), Fit(s.ResolvedIp, MaxResolvedIpLength),
                     Fit(s.Reason, MaxReasonLength)!, Fit(s.Subsystem, MaxSubsystemLength)!,
-                    Fit(s.PluginTypeId, MaxPluginTypeIdLength), s.PluginInstanceId, s.WorkflowExecutionId, s.ActorUserId,
+                    Fit(s.PluginTypeId, MaxPluginTypeIdLength), s.PluginInstanceId, pending.WorkflowExecutionId, s.ActorUserId,
                     pending.FirstSeenUtc, pending.LastSeenUtc, pending.OccurrenceCount));
                 added.Add((key, rowId));
             }
@@ -197,12 +197,13 @@ public sealed partial class BlockedEgressWriter : BackgroundService
             var host = string.IsNullOrWhiteSpace(signal.Host) ? NoHost : signal.Host.ToLowerInvariant();
             if (host.Length > MaxHostLength) host = host[..MaxHostLength];
             var key = new CoalesceKey(
-                EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason, signal.WorkflowExecutionId, signal.ActorUserId);
+                EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason, signal.ActorUserId);
 
             if (coalesced.TryGetValue(key, out var pending))
             {
                 pending.OccurrenceCount++;
                 pending.LastSeenUtc = now;
+                pending.WorkflowExecutionId = signal.WorkflowExecutionId;
                 continue;
             }
 
@@ -284,6 +285,7 @@ public sealed partial class BlockedEgressWriter : BackgroundService
             FirstSeenUtc = now;
             LastSeenUtc = now;
             OccurrenceCount = 1;
+            WorkflowExecutionId = signal.WorkflowExecutionId;
         }
 
         public BlockedEgressSignal Signal { get; }
@@ -291,8 +293,9 @@ public sealed partial class BlockedEgressWriter : BackgroundService
         public DateTimeOffset FirstSeenUtc { get; }
         public DateTimeOffset LastSeenUtc { get; set; }
         public int OccurrenceCount { get; set; }
+        public Guid? WorkflowExecutionId { get; set; }
     }
 
     private readonly record struct CoalesceKey(
-        string Subsystem, Guid? PluginInstanceId, string Host, int? Port, string Reason, Guid? WorkflowExecutionId, Guid? ActorUserId);
+        string Subsystem, Guid? PluginInstanceId, string Host, int? Port, string Reason, Guid? ActorUserId);
 }

@@ -647,8 +647,9 @@ A frame call of `IAdapterTelemetryIngestor` or `IAdapterDataFrameIngestor` ends 
 cancels the token you were given. The frame is dropped and the
 failure is logged, as one that throws is, and the adapter session stays open. The gateway's own bound on a stalled
 dispatch closes a session only when one envelope's dispatch outlasts it, for example a snapshot whose frames each wait
-their 30 s. Each frame call that waits holds one of the instance's 16 places until it answers or its 30 s end, one per
-adapter session, so a plugin that hangs in its ingest with many adapter sessions delays its own commands by up to 30 s.
+their 30 s. Each frame call that waits holds one of the 8 places a backend replica has for the frame calls of a pool
+until it answers or its 30 s end, one per adapter session, so a plugin that hangs in its ingest with many adapter
+sessions delays the frames of the other plugins in its pool by up to 30 s. Your commands take none of these places.
 The payload of a data frame crosses as a string and must fit one 1 MiB call once
 JSON has escaped it: a frame that does not is refused before it reaches you and dropped the same way. The backend's
 proxy escapes the payload when it writes the call: a quotation mark and each of the HTML-sensitive characters `<`, `>`,
