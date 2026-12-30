@@ -409,55 +409,91 @@ public sealed class LogicalDeviceAggregateTests
     }
 
     [Fact]
-    public void ActiveSourceId_is_pure_and_does_not_mutate_state()
+    public void A_sticky_device_keeps_the_backup_after_the_primary_returns_and_leaves_it_when_it_fails()
     {
-        var p = CreateSource("p");
-        var s = CreateSource("s");
-        var device = new LogicalDevice(_logicalDeviceId, "Light", "Name", null, p, _now);
-        device.AttachSource(s, _now);
+        var (device, p, s) = StickyPair();
 
-        var firstCall = device.ActiveSourceId;
-        var secondCall = device.ActiveSourceId;
+        device.RecordSourceHealth(p.Id, SourceHealth.Offline, _now.AddMinutes(1));
+        device.ActiveSourceId.Should().Be(s.Id);
 
-        firstCall.Should().Be(p.Id);
-        secondCall.Should().Be(p.Id);
-        device.LastActiveSourceId.Should().BeNull();
-        device.UpdatedAtUtc.Should().Be(_now);
+        device.RecordSourceHealth(p.Id, SourceHealth.Online, _now.AddMinutes(2));
+        device.ActiveSourceId.Should().Be(s.Id);
+        device.LastActiveSourceId.Should().Be(s.Id);
+
+        device.RecordSourceHealth(s.Id, SourceHealth.Offline, _now.AddMinutes(3));
+        device.ActiveSourceId.Should().Be(p.Id);
+
+        device.RecordSourceHealth(s.Id, SourceHealth.Online, _now.AddMinutes(4));
+        device.ActiveSourceId.Should().Be(p.Id);
     }
 
     [Fact]
-    public void SelectActiveSource_persists_selection_and_updates_timestamp()
+    public void A_sticky_device_keeps_its_source_when_the_order_changes()
+    {
+        var (device, p, s) = StickyPair();
+
+        device.PromotePrimary(s.Id, _now.AddMinutes(1));
+        device.ActiveSourceId.Should().Be(p.Id);
+
+        device.ReorderPriorities([p.Id, s.Id], _now.AddMinutes(2));
+        device.ReorderPriorities([s.Id, p.Id], _now.AddMinutes(3));
+        device.ActiveSourceId.Should().Be(p.Id);
+    }
+
+    [Fact]
+    public void A_device_made_sticky_keeps_the_source_that_is_active_at_that_moment()
     {
         var p = CreateSource("p");
         var s = CreateSource("s");
         var device = new LogicalDevice(_logicalDeviceId, "Light", "Name", null, p, _now);
         device.AttachSource(s, _now);
+        device.RecordSourceHealth(p.Id, SourceHealth.Offline, _now);
 
-        var selected = device.SelectActiveSource(_now.AddSeconds(1));
+        device.SetFailoverPolicy(FailoverPolicy.Sticky, _now);
+        device.RecordSourceHealth(p.Id, SourceHealth.Online, _now);
 
-        selected.Should().Be(p.Id);
+        device.ActiveSourceId.Should().Be(s.Id);
+        device.SetFailoverPolicy(FailoverPolicy.PreferPrimary, _now);
+        device.ActiveSourceId.Should().Be(p.Id);
+    }
+
+    [Fact]
+    public void A_sticky_device_moves_on_when_its_active_source_is_detached_and_stays_when_another_is()
+    {
+        var (device, p, s) = StickyPair();
+        var third = CreateSource("third");
+        device.AttachSource(third, _now);
+        device.RecordSourceHealth(p.Id, SourceHealth.Offline, _now);
+        device.RecordSourceHealth(p.Id, SourceHealth.Online, _now);
+
+        device.DetachSource(third.Id, _now);
+        device.ActiveSourceId.Should().Be(s.Id);
+
+        device.DetachSource(s.Id, _now);
+        device.ActiveSourceId.Should().Be(p.Id);
         device.LastActiveSourceId.Should().Be(p.Id);
-        device.UpdatedAtUtc.Should().Be(_now.AddSeconds(1));
     }
 
     [Fact]
-    public void ActiveSource_Sticky_selection_logic()
+    public void A_sticky_device_stored_without_its_active_source_keeps_the_one_its_sources_name()
+    {
+        var p = DeviceSource.Hydrate(Guid.NewGuid(), _pluginInstanceId, "p", "Light", "v1", SourceHealth.Offline, _now, 0, []);
+        var s = DeviceSource.Hydrate(Guid.NewGuid(), _pluginInstanceId, "s", "Light", "v1", SourceHealth.Online, _now, 1, []);
+        var device = LogicalDevice.Hydrate(_logicalDeviceId, "Light", "Name", null, FailoverPolicy.Sticky, null, [p, s], _now, _now);
+
+        device.RecordSourceHealth(p.Id, SourceHealth.Online, _now);
+
+        device.ActiveSourceId.Should().Be(s.Id);
+    }
+
+    private (LogicalDevice Device, DeviceSource Primary, DeviceSource Secondary) StickyPair()
     {
         var p = CreateSource("p");
         var s = CreateSource("s");
         var device = new LogicalDevice(_logicalDeviceId, "Light", "Name", null, p, _now);
         device.AttachSource(s, _now);
         device.SetFailoverPolicy(FailoverPolicy.Sticky, _now);
-
-        device.SelectActiveSource(_now).Should().Be(p.Id);
-
-        device.RecordSourceHealth(p.Id, SourceHealth.Offline, _now.AddMinutes(1));
-        device.SelectActiveSource(_now.AddMinutes(1)).Should().Be(s.Id);
-        device.LastActiveSourceId.Should().Be(s.Id);
-
-        device.RecordSourceHealth(p.Id, SourceHealth.Online, _now.AddMinutes(2));
-        device.ActiveSourceId.Should().Be(s.Id);
-        device.SelectActiveSource(_now.AddMinutes(2)).Should().Be(s.Id);
+        return (device, p, s);
     }
 
     [Fact]

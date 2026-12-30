@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -20,7 +21,7 @@ internal enum CameraMediaKind
 /// script, so an upstream that answers HTML or JavaScript cannot run it as the signed-in viewer.
 /// </summary>
 internal sealed class CameraStreamResult(
-    CameraUpstreamResponse upstream, CameraMediaKind kind, bool endsOnShutdown = false)
+    CameraUpstreamResponse upstream, CameraMediaKind kind, bool endsOnShutdown = false, Action? onIncomplete = null)
     : IActionResult
 {
     private const string ImageContentSecurityPolicy =
@@ -28,6 +29,8 @@ internal sealed class CameraStreamResult(
 
     private const string VideoContentSecurityPolicy =
         "sandbox allow-same-origin; default-src 'none'; media-src 'self'; frame-ancestors 'none'";
+
+    private const int CopyBufferSize = 81920;
 
     private const string Fallback = "application/octet-stream";
 
@@ -59,6 +62,7 @@ internal sealed class CameraStreamResult(
             ? http.LinkedToShutdown()
             : CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
         var cancellationToken = streaming.Token;
+        var complete = false;
 
         try
         {
@@ -76,7 +80,7 @@ internal sealed class CameraStreamResult(
             response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(kind);
             response.Headers.XContentTypeOptions = "nosniff";
 
-            await upstream.Body.CopyToAsync(response.Body, cancellationToken).ConfigureAwait(false);
+            complete = await CopyAsync(upstream.Body, response.Body, cancellationToken).ConfigureAwait(false) > 0;
         }
         catch (OperationCanceledException)
         {
@@ -93,9 +97,46 @@ internal sealed class CameraStreamResult(
                 }
             }
         }
+        catch (CameraUpstreamUnavailableException)
+        {
+            if (response.HasStarted)
+            {
+                http.Abort();
+            }
+            else
+            {
+                await WriteOurOwnFailureAsync(response, HttpStatusCode.ServiceUnavailable, cancellationToken).ConfigureAwait(false);
+            }
+        }
         finally
         {
+            if (!complete)
+            {
+                onIncomplete?.Invoke();
+            }
+
             upstream.Dispose();
+        }
+    }
+
+    private static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        try
+        {
+            var copied = 0L;
+            int read;
+            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                copied += read;
+            }
+
+            return copied;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

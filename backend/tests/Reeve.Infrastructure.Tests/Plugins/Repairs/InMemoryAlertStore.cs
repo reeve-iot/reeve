@@ -10,6 +10,10 @@ internal sealed class InMemoryAlertStore : IAlertRegistry, IAlertLookup, IOpenAl
 
     public Action? AfterOpenRead { get; set; }
 
+    public Exception? RaiseFailure { get; set; }
+
+    public int OpenReads { get; private set; }
+
     public List<AlertRaiseRequest> Requests { get; } = [];
 
     public IReadOnlyCollection<AlertRecord> Rows
@@ -19,6 +23,7 @@ internal sealed class InMemoryAlertStore : IAlertRegistry, IAlertLookup, IOpenAl
 
     public Task RaiseAsync(AlertRaiseRequest request, int countDelta = 1, CancellationToken cancellationToken = default)
     {
+        if (RaiseFailure is not null) return Task.FromException(RaiseFailure);
         lock (gate)
         {
             Requests.Add(request);
@@ -61,6 +66,7 @@ internal sealed class InMemoryAlertStore : IAlertRegistry, IAlertLookup, IOpenAl
                 .Where(row => row.State == AlertState.Open && kinds.Contains(row.Kind, StringComparer.Ordinal))
                 .Select(row => new OpenAlertRef(row.Fingerprint, row.Kind, row.Parameters, row.Payload.MetadataJson))
                 .ToArray();
+            OpenReads++;
             AfterOpenRead?.Invoke();
             return Task.FromResult(result);
         }

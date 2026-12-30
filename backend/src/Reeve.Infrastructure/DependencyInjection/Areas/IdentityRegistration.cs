@@ -143,6 +143,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<LoginAttemptGate>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IPersonalAccessTokenService, PersonalAccessTokenService>();
+        services.AddSingleton<PatRejectionWindow>();
     }
 
     private static void RegisterSecondFactors(IServiceCollection services, IConfiguration configuration)

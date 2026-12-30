@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
@@ -25,7 +27,8 @@ internal static class HelperContexts
         var devices = new StoredDeviceView(scopes);
         return new HelperEvaluationContextBuilder(
             clock, homeConfig ?? HomeConfigs.Default, devices, IngestViews(scopes, clock, devices),
-            liveStates ?? new FakeLiveDeviceStates(scopes));
+            liveStates ?? new FakeLiveDeviceStates(scopes),
+            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()));
     }
 
     public static HelperResolver Resolver(

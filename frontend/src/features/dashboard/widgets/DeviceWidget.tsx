@@ -5,6 +5,7 @@ import CircularProgress from '@mui/material/CircularProgress'
 import { queryKeys } from '../../../lib/queryKeys'
 import { apiClient } from '../../../lib/api'
 import { DeviceControlPanel } from '../../devices/DeviceControlPanel'
+import { useSensorSilence } from '../../devices/useSensorSilence'
 import type { TypedDeviceSummary, TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
 import type { DeviceWidget as DeviceWidgetType } from '../types'
 import { useReportRemovedTargets } from '../removedTargets'
@@ -19,6 +20,8 @@ export function DeviceWidget({ widget }: DeviceWidgetProps) {
     queryKey: queryKeys.typedDevice(widget.deviceId),
     queryFn: ({ signal }) => apiClient.devices.getTypedDevice(widget.deviceId, signal),
   })
+
+  const silent = useSensorSilence(device)
 
   const removed = isRemovedTarget(error)
   useReportRemovedTargets(removed ? [{ kind: 'device', targetId: widget.deviceId }] : [])
@@ -73,7 +76,7 @@ export function DeviceWidget({ widget }: DeviceWidgetProps) {
   return (
     <Box sx={{ height: '100%' }}>
       <DeviceControlPanel
-        device={visibleDevice}
+        device={{ ...visibleDevice, silent }}
         canControl={device.effectiveAccess.canControl}
         compact={false}
         showExtraInfo={false}

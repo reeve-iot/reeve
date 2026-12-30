@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
+using Reeve.Tests.Shared;
 using AppAuthorizationService = Reeve.Application.Authorization.IAuthorizationService;
 
 namespace Reeve.Api.Tests.Controllers;
@@ -105,7 +106,7 @@ public sealed class AdminUserManagementCapabilityTests : IAsyncDisposable
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
         var tokens = new PersonalAccessTokenService(
             _dbContext, clock, NullLogger<PersonalAccessTokenService>.Instance,
-            Substitute.For<IHubCredentialRevocationNotifier>(), capabilities);
+            Substitute.For<IHubCredentialRevocationNotifier>(), capabilities, AccessViews.Over(_dbContext), new DatabaseUserGrantSource(_dbContext));
         var options = Options.Create(new WebAuthnOptions
         {
             RpId = "test.example.com",

@@ -1,7 +1,9 @@
 using System.Data.Common;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
@@ -22,6 +24,7 @@ public sealed partial class UtilityAggregationReadsTests
         await using var db = TestDbContextFactory.Create(nameof(Telemetry_reads_per_meter_do_not_grow_with_the_number_of_buckets_and_the_buckets_add_up_to_the_meter_totals) + Guid.NewGuid(), interceptors: [reads]);
         var deltaDevice = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0xDELTA", "Delta", "Outlet", null, DeviceAvailability.Online, Day);
         var powerDevice = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0xPOWER", "Power", "Outlet", null, DeviceAvailability.Online, Day);
+        LogicalDeviceTestBuilder.AddDeviceState(db, powerDevice, JsonDocument.Parse("{}"), Day, Day);
         var delta = new UtilityMeter(Guid.NewGuid(), "Delta", Domain.Entities.UtilityType.Electricity, deltaDevice.Id, "energy", "kWh",
             Domain.Entities.MeasurementKind.DeltaUsage, null, null, true, null, Day);
         var power = new UtilityMeter(Guid.NewGuid(), "Power", Domain.Entities.UtilityType.Electricity, powerDevice.Id, "power", "W",
@@ -30,13 +33,12 @@ public sealed partial class UtilityAggregationReadsTests
 
         db.TelemetrySamples.AddRange(
             Sample(deltaDevice.Id, "energy", 10, 1), Sample(deltaDevice.Id, "energy", 70, 2), Sample(deltaDevice.Id, "energy", 130, 3),
-            Sample(powerDevice.Id, "power", 0, 1000), Sample(powerDevice.Id, "power", 30, 1000), Sample(powerDevice.Id, "power", 60, 1000),
-            Sample(powerDevice.Id, "power", 90, 1000), Sample(powerDevice.Id, "power", 120, 1000), Sample(powerDevice.Id, "power", 150, 1000));
+            Sample(powerDevice.Id, "power", 0, 1000), Sample(powerDevice.Id, "power", 150, 0));
         await db.SaveChangesAsync();
 
         var from = Day;
         var to = Day.AddHours(3);
-        var consumption = new ConsumptionCalculationService(db);
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
         var aggregation = new UtilityAggregationService(db, consumption, Substitute.For<ITariffEvaluationService>(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
         async Task<(int Reads, UtilityAggregationResponse Result)> Request(string granularity)
@@ -50,8 +52,7 @@ public sealed partial class UtilityAggregationReadsTests
         var (readsOfOneBucket, _) = await Request(UtilityGranularity.Day);
         var (readsOfThreeBuckets, result) = await Request(UtilityGranularity.Hour);
 
-        readsOfOneBucket.Should().Be(5,
-            "each meter probes its first raw reading and reads its rows once, and the power meter also reads the first reading after the range to anchor its end");
+        readsOfOneBucket.Should().Be(4, "each meter probes its first raw reading and reads its rows once");
         readsOfThreeBuckets.Should().Be(readsOfOneBucket, "each meter's telemetry is read once for the range and sliced into buckets in memory");
 
         var totalOf = async (UtilityMeter m) => (await consumption.CalculateAsync(m, from, to, CancellationToken.None)).NormalizedValue;
@@ -61,6 +62,38 @@ public sealed partial class UtilityAggregationReadsTests
             first => first.Should().BeApproximately(1 + 1.0, 1e-9),
             second => second.Should().BeApproximately(2 + 1.0, 1e-9),
             third => third.Should().BeApproximately(3 + 0.5, 1e-9));
+    }
+
+    [Fact]
+    public async Task A_historical_preview_reads_a_meter_once_however_many_components_the_tariff_has()
+    {
+        var reads = new TelemetryReadCounter();
+        await using var db = TestDbContextFactory.Create(nameof(A_historical_preview_reads_a_meter_once_however_many_components_the_tariff_has) + Guid.NewGuid(), interceptors: [reads]);
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0xPOWER", "Power", "Outlet", null, DeviceAvailability.Online, Day);
+        LogicalDeviceTestBuilder.AddDeviceState(db, device, JsonDocument.Parse("{}"), Day, Day);
+        var meter = new UtilityMeter(Guid.NewGuid(), "Power", Domain.Entities.UtilityType.Electricity, device.Id, "power", "W",
+            Domain.Entities.MeasurementKind.InstantaneousPower, null, null, true, null, Day);
+        db.UtilityMeters.Add(meter);
+        db.TelemetrySamples.AddRange(Sample(device.Id, "power", 0, 1000), Sample(device.Id, "power", 150, 0));
+        var plan = new TariffPlan(Guid.NewGuid(), "Rates", Domain.Entities.UtilityType.Electricity, "PLN", null, null, 1, Domain.Entities.TariffMode.AdvancedFormula, Day);
+        plan.SetFormula(new TariffFormula(Guid.NewGuid(), plan.Id, "usage * rate + usage * day_rate", "0"));
+        plan.AddVariable(new TariffVariable(Guid.NewGuid(), plan.Id, "usage", Domain.Entities.TariffVariableKind.MeasuredUsage, "kWh", null, null));
+        plan.AddVariable(new TariffVariable(Guid.NewGuid(), plan.Id, "rate", Domain.Entities.TariffVariableKind.Constant, "PLN/kWh", 2, null));
+        plan.AddVariable(new TariffVariable(Guid.NewGuid(), plan.Id, "day_rate", Domain.Entities.TariffVariableKind.ScheduledCoefficient, "PLN/kWh", 1, null));
+        db.TariffPlans.Add(plan);
+        await db.SaveChangesAsync();
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
+        var tariff = new TariffEvaluationService(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, NullLogger<TariffEvaluationService>.Instance);
+        var preview = new UtilityPreviewService(db, tariff, consumption, new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
+        await consumption.CalculateAsync(meter, Day, Day.AddHours(3), CancellationToken.None);
+        var readsOfOneCalculation = reads.Count;
+
+        var result = await preview.HistoricalPreviewAsync(Guid.NewGuid(),
+            new HistoricalSensorPreviewRequest(meter.Id, null, null, false, Day, Day.AddHours(3), plan.Id));
+
+        (reads.Count - readsOfOneCalculation).Should().Be(readsOfOneCalculation);
+        result.TotalUsage.Should().BeApproximately(2.5, 1e-9);
+        result.EstimatedCost.Should().BeApproximately(7.5, 1e-9);
     }
 
     private static TelemetrySample Sample(Guid deviceId, string metric, int minute, double value) =>

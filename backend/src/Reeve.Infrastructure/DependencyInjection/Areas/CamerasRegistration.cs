@@ -32,6 +32,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneIngestPeers>();
         services.AddScoped<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraPaths>();
         services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneCameraCodecs>();
+        services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneStillOrigins>();
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraTransportObstacles,
             Reeve.Infrastructure.Cameras.MediaPlane.MediaPlaneTransportObstacles>();
         services.AddScoped<Reeve.Infrastructure.Cameras.ICameraMediaOriginResolver>(sp =>

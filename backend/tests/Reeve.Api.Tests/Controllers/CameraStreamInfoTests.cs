@@ -55,6 +55,7 @@ public class CameraStreamInfoTests
         return new CameraMediaController(
             access,
             origins,
+            TestStillOrigins.WithoutAPlane(),
             Substitute.For<ICameraViewerSlotGate>(),
             new CameraProxyClient(new HttpClient(), NullLogger<CameraProxyClient>.Instance),
             opener,

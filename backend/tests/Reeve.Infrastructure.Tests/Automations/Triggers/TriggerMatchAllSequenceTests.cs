@@ -183,7 +183,7 @@ public sealed class TriggerMatchAllSequenceTests
             _db.SaveChanges();
 
             _view.State = AutomationState.Build(
-                [new AutomationRow(_automationId, true, Guid.NewGuid(), null, false, Guid.NewGuid(), _matchMode)],
+                [new AutomationRow(_automationId, "Auto", true, Guid.NewGuid(), null, false, Guid.NewGuid(), _matchMode)],
                 [.. new[] { insideTrigger, outsideTrigger }.Select(trigger =>
                     new TriggerRow(trigger.Id, _automationId, trigger.TriggerTypeId, trigger.ConfigurationJson, true))]);
             await _subscriber.StartAsync(CancellationToken.None);

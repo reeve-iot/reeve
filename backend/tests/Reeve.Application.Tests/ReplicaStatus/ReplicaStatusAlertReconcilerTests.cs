@@ -102,6 +102,53 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
+    public async Task An_alert_that_already_stands_with_the_same_text_and_metadata_is_not_raised_again()
+    {
+        reports.Set(Report(Own, faulted: [Fault(Matter)], providers: [new SecretProviderStatus("vault", "Unhealthy", "sealed", T0)], unresolved: 2,
+            configuration: [Refused("egress", "bad")], awaitingRestart: [Refused("workloads", "needs a restart")]));
+        var first = await Pass();
+        first.Raised.Should().Be(5);
+
+        alerts.Now += TimeSpan.FromSeconds(30);
+        var second = await Pass();
+
+        second.Raised.Should().Be(0);
+        alerts.Raises.Should().Be(5);
+        LoadFault(Matter)!.LastSeenAtUtc.Should().Be(T0);
+    }
+
+    [Fact]
+    public async Task A_standing_alert_is_raised_again_when_its_text_or_the_replicas_it_names_change()
+    {
+        reports.Set(Report(Own, faulted: [Fault(Matter, "boom")]));
+        await Pass();
+
+        reports.Set(Report(Own, faulted: [Fault(Matter, "no answer")]));
+        alerts.Now += TimeSpan.FromSeconds(30);
+        (await Pass()).Raised.Should().Be(1);
+        LoadFault(Matter)!.Payload.Message.Should().Contain("no answer");
+
+        reports.Set(Report("reeve-1", faulted: [Fault(Matter, "no answer")]));
+        alerts.Now += TimeSpan.FromSeconds(30);
+        (await Pass()).Raised.Should().Be(1);
+        LoadFault(Matter)!.LastSeenAtUtc.Should().Be(alerts.Now);
+    }
+
+    [Fact]
+    public async Task A_cleared_alert_is_raised_again_when_its_cause_returns_with_the_same_text()
+    {
+        reports.Set(Report(Own, configuration: [Refused("egress", "bad")]));
+        await Pass();
+        reports.Set(Report(Own));
+        await Pass();
+        reports.Set(Report(Own, configuration: [Refused("egress", "bad")]));
+
+        (await Pass()).Raised.Should().Be(1);
+
+        ConfigurationAlert("egress", Own)!.Occurrence.Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_refused_section_says_the_last_valid_configuration_stays_in_force_and_a_held_back_rule_does_not()
     {
         reports.Set(Report(Own, configuration: [Refused("egress", "bad"), Refused(ManagedConfigurationError.OidcLocalLoginRule, "DisableLocalLogin is not applied")]));
@@ -1061,6 +1108,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
         public Guid? FailRaiseFor { get; set; }
         public bool FailNextClear { get; set; }
         public int RowCount => rows.Count;
+        public int Raises { get; private set; }
 
         public AlertRecord? Find(string fingerprint) => rows.GetValueOrDefault(fingerprint);
 
@@ -1074,6 +1122,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
         public Task RaiseAsync(AlertRaiseRequest request, int countDelta = 1, CancellationToken cancellationToken = default)
         {
             if (FailRaiseFor is { } id && request.Fingerprint.PluginInstanceId == id) throw new InvalidOperationException("write failed");
+            Raises++;
             var kind = AlertKindCatalog.All[request.Fingerprint.Kind];
             rows.TryGetValue(request.Fingerprint.Hash, out var current);
             rows[request.Fingerprint.Hash] = AlertTransition.Raise(kind, request.Fingerprint, current, Guid.NewGuid(), request.Severity,
@@ -1096,7 +1145,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
         }
 
         public IEnumerable<OpenAlertRef> ListOpen() => rows.Values.Where(r => r.State == AlertState.Open)
-            .Select(r => new OpenAlertRef(r.Fingerprint, r.Kind, r.Parameters, r.Payload.MetadataJson)).ToList();
+            .Select(r => new OpenAlertRef(r.Fingerprint, r.Kind, r.Parameters, r.Payload.MetadataJson, r.Payload.Message)).ToList();
 
         public Task<bool> AcknowledgeAsync(string fingerprint, Guid userId, DateTimeOffset now, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<bool> SnoozeAsync(string fingerprint, TimeSpan duration, Guid? userId, string? note, DateTimeOffset now, CancellationToken cancellationToken = default) => throw new NotSupportedException();

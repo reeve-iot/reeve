@@ -6,7 +6,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import HelpOutlinedIcon from '@mui/icons-material/HelpOutlined'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { toneTint } from '../../ui/tone'
-import type { Detection } from '../detection'
+import { UNKNOWN_DETECTION_LABEL, type Detection } from '../detection'
 
 const LOOK = {
   detected: { Icon: WarningAmberIcon, iconColor: 'error.main', textColor: 'errorText', tone: 'error' },
@@ -22,7 +22,7 @@ function verdictLabel(detection: Detection, alarmLabel: string): string | null {
     case 'clear':
       return 'Safe'
     case 'unknown':
-      return 'Unknown'
+      return UNKNOWN_DETECTION_LABEL
     case 'undeclared':
       return null
   }

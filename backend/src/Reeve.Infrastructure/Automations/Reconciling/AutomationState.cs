@@ -46,6 +46,7 @@ internal sealed record AutomationRecord(AutomationRow Row, ImmutableArray<Trigge
 
 internal sealed record AutomationRow(
     Guid Id,
+    string Name,
     bool IsEnabled,
     Guid WorkflowId,
     string? InputParametersJson,

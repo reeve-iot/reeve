@@ -133,7 +133,8 @@ internal sealed partial class DeviceGrain(
             || !DeviceStateChange.SameTypedState(held?.TypedStateJson, report.TypedStateJson);
         var version = source.Version + 1;
         sources[report.SourceId] = new Source(version, new HeldSourceState(
-            report.SourceId, report.RawPayloadJson, report.TypedStateJson, report.CapturedAtUtc, report.ObservedAtUtc, version));
+            report.SourceId, report.RawPayloadJson, report.TypedStateJson, report.CapturedAtUtc, report.ObservedAtUtc, version,
+            report.ReportedAtUtc));
         writer.Offer(
             new DeviceStateRow(
                 report.SourceId, this.GetPrimaryKey(), report.RawPayloadJson, report.TypedStateJson,

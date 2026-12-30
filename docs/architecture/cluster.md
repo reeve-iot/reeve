@@ -582,8 +582,9 @@ after the run grain was collected or by a cancel, leaves its entry in the device
 delivers to it, and the run grain detaches it then; on a device that reports nothing the entry stays until the device
 grain ends. A detach that fails is handled the same way.
 
-An availability report reads the held state, with the waiting runs, before it stores the health. A run that attaches
-between that read and the publish misses the switch of the active source until the next report.
+The announcement of a [switch of the active source](device-model.md#a-switch-of-the-active-source) reads the held state,
+with the waiting runs, after the commit. A run that attaches later takes the new source's value itself, unless its
+replica has not yet heard that the device changed; then it misses the switch until the next report.
 
 #### Who asks the grain
 
@@ -624,11 +625,13 @@ When the history of a batch cannot be stored, all its updates go back to their s
 the repeat shows no change: the pushes to the feeds were sent the first time, but the telemetry and the state events of
 that batch are missing.
 
-An availability report reads the held state before it stores the health. When the read fails the health has not changed, and
-the plugin's next availability report is taken in full. A location report asks the grain before it stores the location:
-when the grain does not answer, the request fails and the phone sends the report again. Only the first report of a phone
-has stored something by then, its device and its location, because the grain has to find the device. Its repeat then
-counts as a second fix at the same place, so the geofences it already stood in are noted only with the next crossing.
+An availability report asks the grain before it stores the health. When the grain does not answer, the health has not
+changed, and the plugin's next availability report is taken in full. A location report asks the grain before it stores
+the location: when the grain does not answer, the request fails and the phone sends the report again. If the grain took
+the presence and only its answer was lost, the repeat shows no change, so the state event and the presence trigger are
+missing. Only the first report of a phone has stored something by then, its device and its location, because the grain
+has to find the device. Its repeat then counts as a second fix at the same place, so the geofences it already stood in
+are noted only with the next crossing.
 
 **Reset follows the commit.** When a change removes a device, or deletes or moves one of its sources, the grain of the
 device that lost it is reset after the transaction commits, or after the save when there is no transaction. A rollback
@@ -672,7 +675,10 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   result type requests the helper. The request ends the grain once the grain's own replica has reloaded, and the next
   call starts it from the stored row. An activation of an expression helper requests one evaluation, which makes up
   for one that ran or waited when the previous activation ended.
-- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `Reset` and `Refused`. A refusal of a value is an answer, not
+- **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `SourceSwitched`, `Reset` and `Refused`. `SourceSwitched` drops
+  the replica's view of the device before it requests an evaluation, so the evaluation reads the new source even when
+  the replica has not yet heard of the switch. It and `InputsChanged` carry the time of a report that
+  [arrived too late to start an automation](automation.md#evaluation). A refusal of a value is an answer, not
   an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
   and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends
   with the held value announces nothing, and an evaluation that moves neither the value nor the status stores nothing.
@@ -932,7 +938,7 @@ Every replica keeps the configuration in memory. PostgreSQL holds the truth, a m
 
 **Groups.** The configuration is divided into groups (`ConfigGroup`): plugins, devices, access, helpers, automations,
 Matter, egress, utility meters, home, indexes, sign-in, object storage, media plane, workloads, workflows, alerts,
-deployments, deliveries, upkeep and references. Each group is
+deployments, deliveries, upkeep, references, geofences and the baby monitor. Each group is
 one immutable state that a replica loads in one read from the primary database and swaps as a whole. A read of equal rows
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
@@ -1023,8 +1029,9 @@ and a claim of rows changes nothing it reads. A deleted alert, plugin instance, 
 too, because the database deletes their rows of the outbox with them. `Upkeep` says whether a plugin operation is open,
 a grant is staged or a device setup is unfinished, and holds the workload updates that ended within the last hour and
 the stored trusted keys. The work itself still reads and locks the tables. A raise that repeats an alert with the same
-content changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge reads
-`Deployments` too, and falls back to the tables for a workload row the state does not know yet. Screens and the actions
+content changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge, a plugin's
+command to its workload and its question whether that workload is connected read `Deployments` too, and fall back to the
+tables for a workload row the state does not know yet. Screens and the actions
 of a person read the tables. The session-outage pass judges from the state and reads the tables once more before it
 marks a device offline.
 
@@ -1075,6 +1082,18 @@ request to the own replica runs the same handler without the network.
 The caller's cancellation surfaces as an exception. The caller's timeout ends the wait, not the handler, and no
 caller waits longer than 10 minutes for another replica. A replica that crashed without a trace counts as active until the cluster declares it dead,
 so a request to it waits until then or until the timeout. Nothing is repeated: the caller decides whether to ask again.
+
+### The discovered devices are one grain
+
+`IDiscoveryCandidatesGrain`, with the key 0, holds the [discovery candidates](../reference/discovery.md#model) of the home.
+The scan and every replica with adapter sessions hand it what they saw, and the list and the dismissal of the API go to
+it. When a candidate was last seen, its expiry and its signal strength live only in its memory, so a sighting that changes
+nothing sends no statement, however many devices there are. It stores a candidate that is new, changed or dismissed
+before it counts, and deletes one that is gone.
+
+An activation reads the stored rows once, and the details of as many as the limit allows; the first pass deletes the rest. A replica that dies takes the last-seen times along, and the
+next scan brings them back. When an insert meets a row the grain does not know, because another activation or an earlier
+release stored it, that sighting is reported as not saved and the grain ends; the next call starts it from the stored rows.
 
 ### A flow is one grain
 

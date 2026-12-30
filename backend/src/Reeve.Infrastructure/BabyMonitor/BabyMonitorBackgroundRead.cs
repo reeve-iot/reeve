@@ -28,6 +28,4 @@ internal sealed class BabyMonitorBackgroundRead<T>(TimeProvider time, TimeSpan e
         running = null;
         return finished;
     }
-
-    public void MakeDue() => startedAt = null;
 }

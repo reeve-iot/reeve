@@ -20,6 +20,7 @@ namespace Reeve.Infrastructure.Tests.Automations.Clock;
 public sealed class AutomationClockTests : IDisposable
 {
     private const string AtSeven = """{"cronExpression":"0 7 * * *"}""";
+    private const string AtEight = """{"cronExpression":"0 8 * * *"}""";
 
     private static readonly DateTimeOffset Seven = new(2026, 5, 4, 7, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset LongAgo = Seven.AddDays(-30);
@@ -31,7 +32,7 @@ public sealed class AutomationClockTests : IDisposable
     private readonly HomeConfigProvider home = HomeConfigs.Provider();
     private readonly ServiceProvider services;
     private readonly AutomationClock clock;
-    private IReadOnlyList<ClockTrigger> lastRead = [];
+    private ClockTick last = ClockTick.NotRead;
 
     public AutomationClockTests()
     {
@@ -86,7 +87,7 @@ public sealed class AutomationClockTests : IDisposable
     {
         home.Install(UtcHome());
         stored.Add("Cron", AtSeven, mark: Seven.AddDays(-1));
-        lastRead = await stored.ReadEnabledAsync(CancellationToken.None);
+        last = last with { Triggers = await stored.ReadEnabledAsync(CancellationToken.None) };
         stored.IsAway = true;
 
         var whileAway = await TickAsync();
@@ -192,9 +193,10 @@ public sealed class AutomationClockTests : IDisposable
             HomeConfigs.Provider(), time, NullLogger<AutomationClock>.Instance);
         stored.Add("Cron", AtSeven, mark: Seven.AddDays(-1));
 
-        var tick = await waiting.TickAsync([], TestContext.Current.CancellationToken);
+        var tick = await waiting.TickAsync(ClockTick.NotRead, TestContext.Current.CancellationToken);
 
         tick.Pause.Should().Be(AutomationClock.PauseWithoutHome);
+        tick.IsCurrent.Should().BeFalse();
         fires.Fired.Should().BeEmpty();
     }
 
@@ -251,8 +253,91 @@ public sealed class AutomationClockTests : IDisposable
     {
         stored.Add("acme.trigger", "{}", mark: null);
         await TickAsync();
-        lastRead = [];
+        last = ClockTick.NotRead;
         stored.IsAway = true;
+
+        await TickAsync();
+
+        OpenAlerts(TriggerArmAlerts.Kind).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Schedules_that_are_not_due_are_read_once()
+    {
+        home.Install(UtcHome());
+        stored.Add("Cron", AtSeven, mark: Seven);
+        stored.Add("StateChange", "{}", mark: null);
+
+        await TickUntilAsync(Seven.AddHours(3));
+
+        stored.Reads.Should().Be(1);
+        alerts.OpenReads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_schedule_is_read_before_and_after_its_run()
+    {
+        home.Install(UtcHome());
+        stored.Add("Cron", AtEight, mark: Seven);
+
+        await TickUntilAsync(Seven.AddHours(3));
+
+        fires.Fired.Should().ContainSingle();
+        stored.Reads.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_schedule_that_another_activation_ran_meanwhile_is_not_reported_as_missed()
+    {
+        home.Install(UtcHome());
+        var trigger = stored.Add("Cron", AtEight, mark: Seven);
+        await TickAsync();
+        await stored.TryAdvanceAsync(trigger.Id, Seven.AddHours(1), CancellationToken.None);
+        time.Advance(TimeSpan.FromMinutes(75));
+
+        await TickAsync();
+
+        fires.Fired.Should().BeEmpty();
+        OpenAlerts(ClockAlerts.MissedKind).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_schedule_that_was_removed_before_the_clock_heard_of_it_does_not_run()
+    {
+        home.Install(UtcHome());
+        var trigger = stored.Add("Cron", AtEight, mark: Seven);
+        await TickAsync();
+        stored.Remove(trigger);
+        stored.TakeChange();
+        time.Advance(TimeSpan.FromHours(1));
+
+        await TickAsync();
+
+        fires.Fired.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Schedules_that_could_not_be_read_are_read_again()
+    {
+        home.Install(UtcHome());
+        stored.IsAway = true;
+        await TickAsync();
+        var trigger = stored.Add("Cron", AtSeven, mark: Seven.AddDays(-1));
+        stored.TakeChange();
+        stored.IsAway = false;
+
+        await TickAsync();
+
+        fires.Fired.Should().ContainSingle(fire => fire.TriggerId == trigger.Id);
+    }
+
+    [Fact]
+    public async Task An_alert_about_a_faulty_trigger_that_could_not_be_raised_is_raised_at_the_next_tick()
+    {
+        stored.Add("acme.trigger", "{}", mark: null);
+        alerts.RaiseFailure = new InvalidOperationException("the database is away");
+        await TickAsync();
+        alerts.RaiseFailure = null;
 
         await TickAsync();
 
@@ -263,9 +348,8 @@ public sealed class AutomationClockTests : IDisposable
 
     private async Task<ClockTick> TickAsync()
     {
-        var tick = await clock.TickAsync(lastRead, TestContext.Current.CancellationToken);
-        lastRead = tick.Triggers;
-        return tick;
+        last = await clock.TickAsync(stored.TakeChange() ? last with { IsCurrent = false } : last, TestContext.Current.CancellationToken);
+        return last;
     }
 
     private async Task TickUntilAsync(DateTimeOffset end)
@@ -284,6 +368,9 @@ public sealed class AutomationClockTests : IDisposable
     {
         private readonly List<ClockTrigger> rows = [];
         private readonly Lock gate = new();
+        private bool changed;
+
+        public int Reads { get; private set; }
 
         public bool IsAway { get; set; }
 
@@ -294,16 +381,29 @@ public sealed class AutomationClockTests : IDisposable
             var row = new ClockTrigger(
                 Guid.NewGuid(), Guid.NewGuid(), "Porch light", type, configuration, LongAgo, updated ?? LongAgo, mark);
             rows.Add(row);
+            changed = true;
             return row;
         }
 
-        public void Remove(ClockTrigger trigger) => rows.RemoveAll(row => row.Id == trigger.Id);
+        public void Remove(ClockTrigger trigger)
+        {
+            rows.RemoveAll(row => row.Id == trigger.Id);
+            changed = true;
+        }
+
+        public bool TakeChange()
+        {
+            var taken = changed;
+            changed = false;
+            return taken;
+        }
 
         public Task<IReadOnlyList<ClockTrigger>> ReadEnabledAsync(CancellationToken cancellationToken)
         {
             ThrowIfAway();
             lock (gate)
             {
+                Reads++;
                 return Task.FromResult<IReadOnlyList<ClockTrigger>>([.. rows]);
             }
         }

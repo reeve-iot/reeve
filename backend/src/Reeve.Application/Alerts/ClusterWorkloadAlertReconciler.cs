@@ -25,7 +25,8 @@ public sealed class ClusterWorkloadAlertReconciler(
         var desired = DesiredAlerts(deployment.RetainedVolumes);
 
         var now = clock.UtcNow;
-        foreach (var item in desired.Values)
+        foreach (var item in desired.Values.Where(item => !open.Any(standing =>
+                     standing.Fingerprint == item.Fingerprint.Hash && standing.Says(item.Message, item.Metadata))))
             await RaiseDesiredAsync(item, now, cancellationToken).ConfigureAwait(false);
 
         foreach (var stale in open.Where(item => !desired.ContainsKey(item.Fingerprint)))

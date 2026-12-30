@@ -141,6 +141,8 @@ A source the caller cannot reach answers `404`, not `403`, so the endpoints do n
 
 A logical device owns one or more sources and a failover policy. Commands go to the active source only. Source health is judged by the health check alone.
 
+The policy decides which source is active. *Prefer primary* takes the first working source in the order, so a source that returns takes over again. *Sticky* keeps the source that took over until it fails or is removed. When another source becomes active, through a failure, a return or an operator's change, helpers that read the device are evaluated again and waiting workflow runs see the new source's value. The switch itself starts no automation. `GET api/logical-devices/{id}/active-source` only reads.
+
 ### Merging
 
 Merging is explicit and never automatic, and is allowed only between devices of the same type. Duplicate suggestions come from exact matches on strong identifiers and are advisory. `POST api/logical-devices/{targetId}/merge/{sourceLogicalDeviceId}` merges the second device into the first. Capability keys do not change.
@@ -169,7 +171,7 @@ Source health is judged when it is read. An explicit Degraded or Offline passes 
 
 Only devices that report on a cadence have a silence threshold: sensors (`Automations:Freshness:SensorLabelTtlSeconds`, 1800 s) and presence reporters (`PresenceLabelTtlSeconds`, 900 s). Lights, switches, outlets and cameras report on change, so silence says nothing about them: they are fresh while the driver reports Online and offline when it reports Offline. An operator's per-device window gives any type a threshold, and a threshold of zero disables decay. The freshness label is `fresh`, `stale`, `offline` or `unknown` (no state yet).
 
-Automation triggers do not read the label. They skip a change whose source timestamp is older than `Automations:Freshness:StaleTtlSeconds` (120 s). The device summary also carries `silent: true` for a sensor or presence reporter silent for longer than `Automations:Freshness:SilentAfterSeconds` (86400 s). It does not change `availability`, but Basic surfaces on the web treat the device as unavailable.
+Automation triggers do not read the label. They skip a change whose source timestamp is older than `Automations:Freshness:StaleTtlSeconds` (120 s), and the change of a helper computed from it. The device and the helper still take the value. The device summary also carries `silent: true` for a sensor or presence reporter silent for longer than `Automations:Freshness:SilentAfterSeconds` (86400 s). It does not change `availability`, but Basic surfaces on the web treat the device as unavailable.
 
 ### Offline recording by the host
 

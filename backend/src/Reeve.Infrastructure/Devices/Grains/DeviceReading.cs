@@ -9,7 +9,11 @@ public sealed record HeldSourceState(
     [property: Id(2)] string? TypedStateJson,
     [property: Id(3)] DateTimeOffset CapturedAtUtc,
     [property: Id(4)] DateTimeOffset? ObservedAtUtc,
-    [property: Id(5)] long StateVersion);
+    [property: Id(5)] long StateVersion,
+    [property: Id(6)] DateTimeOffset? ReportedAtUtc = null)
+{
+    public DateTimeOffset ValueAtUtc => ReportedAtUtc ?? ObservedAtUtc ?? CapturedAtUtc;
+}
 
 [GenerateSerializer, Immutable, Alias("reeve.device.DeviceReading")]
 public sealed record DeviceReading(

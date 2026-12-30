@@ -128,9 +128,14 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
     public async Task A_frame_that_arrives_while_the_link_starts_is_handled_once_it_runs()
     {
         var device = Guid.NewGuid();
+        var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var control = Substitute.For<IDeviceControlAccess>();
         control.SendCanonicalCommandForUserAsync(Identity, device, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>())
-            .Returns(MatterBridgeFacadeRecords.Accepted(device));
+            .Returns(_ =>
+            {
+                ran.TrySetResult();
+                return MatterBridgeFacadeRecords.Accepted(device);
+            });
         var starting = new GatedHostServices(MatterHostParts.Services(control));
         await using var host = await StartedAsync(starting.Factory);
         sessions.Open();
@@ -141,8 +146,25 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         starting.Release.SetResult();
         await frame.WaitAsync(HangGuard);
 
-        await control.Received(1).SendCanonicalCommandForUserAsync(
-            Identity, device, Arg.Any<CanonicalDeviceCommandRequest>(), Arg.Any<CancellationToken>());
+        await ran.Task.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_command_the_controller_gave_up_on_while_the_link_started_never_runs()
+    {
+        var control = Substitute.For<IDeviceControlAccess>();
+        var starting = new GatedHostServices(MatterHostParts.Services(control));
+        await using var host = await StartedAsync(starting.Factory);
+        sessions.Open();
+        await starting.Entered.Task.WaitAsync(HangGuard);
+
+        var frame = host.IngestDataAsync(CommandFrame(Guid.NewGuid(), answerWithinMs: 3000)).AsTask();
+        time.Advance(TimeSpan.FromSeconds(3));
+        starting.Release.SetResult();
+        await frame.WaitAsync(HangGuard);
+        await host.LinkForTest!.WaitForRequestsIdleForTestAsync().WaitAsync(HangGuard);
+
+        await control.DidNotReceiveWithAnyArgs().SendCanonicalCommandForUserAsync(default, default, default!, default);
     }
 
     [Fact]
@@ -404,10 +426,10 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         views.Matter.Publish(MatterViews.BridgeState(options));
     }
 
-    private static Reeve.Adapters.Protocol.Session.SessionEnvelope CommandFrame(Guid device) =>
+    private static Reeve.Adapters.Protocol.Session.SessionEnvelope CommandFrame(Guid device, int? answerWithinMs = null) =>
         MatterBridgeSessionFrames.CreateCanonicalCommandData(new MatterBridgeCanonicalCommand(
             "corr-" + device, device.ToString(), 1,
-            new CanonicalDeviceCommandRequest(DeviceType.Light, [new DeviceCommandValue("light.isOn", CapabilityKind.Toggle, BoolValue: true)])));
+            new CanonicalDeviceCommandRequest(DeviceType.Light, [new DeviceCommandValue("light.isOn", CapabilityKind.Toggle, BoolValue: true)]), answerWithinMs));
 
     private static MatterViews Serving(MatterBridgeOptions options) =>
         MatterViews.Of(MatterViews.BridgeState(options), MatterViews.DeviceStateOf());

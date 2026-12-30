@@ -311,9 +311,9 @@ windows, and the owners of presence devices
 PostgreSQL after any access change and replaces the previous one on every replica, and none of it is re-read from
 PostgreSQL per request. A right that is taken away stops working at once on the replica that saved the change and within
 moments on the others; [the limits](../cluster.md#configuration-writes) are a replica the message does not reach and one
-that is cut off from the database, for as long as that lasts. Two questions still go
-to PostgreSQL, because they guard a write: which permissions an administrator may grant, and whether they may manage
-a given user.
+that is cut off from the database, for as long as that lasts. Three questions still go to PostgreSQL. Two guard a write:
+which permissions an administrator may grant, and whether they may manage a given user. The third is whether the owner
+of a personal access token is active, which is read with the token.
 
 The audience of a device is the active users holding `devices.view` or `devices.control` through a role,
 without the users with a `Hidden` override on that device and with the active users with a `ViewOnly`
@@ -322,8 +322,9 @@ override. For a member's presence device the role holders are narrowed first to 
 windows. A device that no override names, including one just created, reaches the default audience.
 
 A token request takes its permission codes from the token's claims only for the token's owner; for any other user
-they come from the state. A user the state does not hold has no rights. The one exception is the grants of a session:
-for a user created an instant ago on another replica they are read once from the database. A replica that has not
+they come from the state. A user the state does not hold has no rights. The one exception is the grants of a session
+or of a token's owner: for a user the state gives no permission, such as one created an instant ago on another replica,
+they are read from the database. A replica that has not
 loaded the state refuses an access check with `ConfigurationNotLoadedException` and sends no push, rather than answer
 without it.
 
@@ -362,9 +363,13 @@ ceiling:
 - **Owner**: the issuing user's *current* permissions, so a token can never outrank or outlive the person
   behind it.
 
+A request reads the token's own row with the owner's status from PostgreSQL, so a revoked token and a disabled owner
+stop it at once on every replica. The owner's permissions come from [the `access` state](#the-access-state): a changed
+role counts on the next request after the replica has loaded the change.
+
 Never widen that set anywhere else. The intersection is computed once and read from principal claims, but
 only to answer for the token's **own owner**. A token says nothing about anybody else, so a question about
-any other user is answered from that user's roles in the database, exactly as the session-cookie path is. A
+any other user is answered from the `access` state, exactly as the session-cookie path is. A
 token principal that names no user at all is refused rather than guessed at. A token's scope is part of the
 intersection, so a token scoped to device permissions holds no scene access even when its owner does.
 

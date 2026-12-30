@@ -39,7 +39,7 @@ afterEach(() => {
 })
 
 describe('BasicAutomationsPage', () => {
-  it('marks an automation that uses a removed device or helper', async () => {
+  it('marks an automation that uses something that was removed', async () => {
     vi.spyOn(apiClient.automations, 'list').mockResolvedValue([
       { ...automation(MORNING_ID, 'Morning routine'), brokenTriggerCount: 0, missingReferenceCount: 1 },
       { ...automation(HOLIDAY_ID, 'Holiday mode'), brokenTriggerCount: 0, missingReferenceCount: 0 },
@@ -48,7 +48,7 @@ describe('BasicAutomationsPage', () => {
     renderPage()
 
     const rows = await screen.findAllByTestId('basic-automation-row')
-    expect(rows[0]).toHaveTextContent('Uses a removed device or helper')
+    expect(rows[0]).toHaveTextContent('Uses something that was removed')
     expect(rows[1]).not.toHaveTextContent('removed')
   })
 

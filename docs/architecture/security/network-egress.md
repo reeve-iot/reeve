@@ -452,11 +452,13 @@ instance (only where the subject is one) or workflow execution. A visible block 
 nothing" into a diagnosable event.
 
 Recording never blocks the request: observations go through a bounded channel that drops the oldest entry under
-sustained overflow. The writer coalesces identical signals into one row per flush window and caps rows per host,
-so a noisy host cannot flood the table. An over-long text field is truncated to its column, and an unparsed URL
-gets a stand-in host, so the attempt still has a row. Drops and cap sheds are logged as deltas per flush.
+sustained overflow. The writer coalesces identical signals: each replica keeps one row an hour for a subject, host, port,
+reason, workflow execution and user, and counts the repeats in it. The row shows the scheme and the resolved address of the
+first refusal. It also caps the rows per host in a flush window, so a noisy host cannot flood the table. An over-long
+text field is truncated to its column, and an unparsed URL gets a stand-in host, so the attempt still has a row. Drops
+and cap sheds are logged as deltas per flush.
 
-Each coalesced row also raises an `egress.denied` alert for that subject, host and port, and the same
+Each flush also raises an `egress.denied` alert for every subject, host and port refused in it, and the same
 subject's next allowed call to that host and port clears it (see [alerts](../../reference/alerts.md)). The
 clear is queued and never runs in the request, and a denial recorded after the allowed call stays open.
 

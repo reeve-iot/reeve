@@ -44,9 +44,9 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
     private readonly Dictionary<Guid, LiveFieldTickets> ticketsById = [];
     private long lastTicket;
 
-    private bool commandReadRunning;
-    private bool commandReadOwed;
-    private long settleGeneration;
+    private readonly Dictionary<Guid, bool> commandReadOwedByDevice = [];
+    private readonly Dictionary<Guid, long> settleGenerations = [];
+    private long lastSettleGeneration;
     private readonly Dictionary<string, PublishedSystemControl> published =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly List<SystemControlSubscription> subscriptions = [];
@@ -89,7 +89,84 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
     public Func<Task> CommandSettleWait { get; set; } = () => Task.Delay(TimeSpan.FromSeconds(2));
 
-    public void RereadAfterCommand()
+    public async Task<SystemControlResponse> PerformAsync(
+        string controlId,
+        SystemControlActionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!DeviceControlGangs.TryParseControlId(controlId, out var deviceId, out var channelIndex))
+        {
+            return SystemControlResponse.Fail;
+        }
+
+        var device = HeldDevice(deviceId)
+            ?? await ReadDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        if (device is null)
+        {
+            return SystemControlResponse.Fail;
+        }
+
+        var result = SystemControlCommandFactory.BuildCanonicalCommand(device, request, channelIndex);
+        if (result.Command is null || result.ResolvedCapabilityKey is null)
+        {
+            return SystemControlResponse.Fail;
+        }
+
+        if (!request.IsChallengeConfirmed
+            && await IsCriticalAsync(controlId, result.ResolvedCapabilityKey, cancellationToken).ConfigureAwait(false))
+        {
+            return SystemControlResponse.ChallengeAck;
+        }
+
+        await apiClient.SendCanonicalCommandAsync(deviceId, result.Command, cancellationToken).ConfigureAwait(false);
+        RereadAfterCommand(deviceId);
+        return SystemControlResponse.Ok;
+    }
+
+    private TypedDeviceSummaryResponse? HeldDevice(Guid deviceId)
+    {
+        lock (gate)
+        {
+            return devicesById.GetValueOrDefault(deviceId);
+        }
+    }
+
+    private async Task<TypedDeviceSummaryResponse?> ReadDeviceAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        using var load = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        load.CancelAfter(snapshotTimeout);
+
+        if (!sessionService.IsAuthenticated)
+        {
+            await EnsureSessionRehydratedAsync(load.Token).ConfigureAwait(false);
+        }
+
+        if (!sessionService.IsAuthenticated)
+        {
+            return null;
+        }
+
+        var epoch = BeginAuthenticatedLoad();
+        var ticket = NextTicket();
+
+        var detail = await apiClient.GetDeviceAsync(deviceId, load.Token).ConfigureAwait(false);
+        var read = detail.ToSummary();
+        lock (gate)
+        {
+            if (!MayPublish(epoch))
+            {
+                return null;
+            }
+
+            PostToSubscribers(PublishRead(read, ticket, clock()).Retirements);
+        }
+
+        return read;
+    }
+
+    public void RereadAfterCommand(Guid deviceId)
     {
         long generation;
         lock (gate)
@@ -99,14 +176,15 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
                 return;
             }
 
-            generation = ++settleGeneration;
+            generation = ++lastSettleGeneration;
+            settleGenerations[deviceId] = generation;
         }
 
-        RequestCommandRead();
-        _ = RereadOnceSettledAsync(generation);
+        RequestCommandRead(deviceId);
+        _ = RereadOnceSettledAsync(deviceId, generation);
     }
 
-    private async Task RereadOnceSettledAsync(long generation)
+    private async Task RereadOnceSettledAsync(Guid deviceId, long generation)
     {
         try
         {
@@ -120,16 +198,18 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
         lock (gate)
         {
-            if (generation != settleGeneration)
+            if (generation != settleGenerations.GetValueOrDefault(deviceId))
             {
                 return;
             }
+
+            settleGenerations.Remove(deviceId);
         }
 
-        RequestCommandRead();
+        RequestCommandRead(deviceId);
     }
 
-    private void RequestCommandRead()
+    private void RequestCommandRead(Guid deviceId)
     {
         lock (gate)
         {
@@ -138,37 +218,37 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
                 return;
             }
 
-            if (commandReadRunning)
+            if (commandReadOwedByDevice.ContainsKey(deviceId))
             {
-                commandReadOwed = true;
+                commandReadOwedByDevice[deviceId] = true;
                 return;
             }
 
-            commandReadRunning = true;
+            commandReadOwedByDevice[deviceId] = false;
         }
 
-        _ = RunCommandReadsAsync();
+        _ = RunCommandReadsAsync(deviceId);
     }
 
-    private async Task RunCommandReadsAsync()
+    private async Task RunCommandReadsAsync(Guid deviceId)
     {
         while (true)
         {
-            await ReadAfterCommandAsync().ConfigureAwait(false);
+            await ReadAfterCommandAsync(deviceId).ConfigureAwait(false);
             lock (gate)
             {
-                if (!commandReadOwed)
+                if (!commandReadOwedByDevice[deviceId])
                 {
-                    commandReadRunning = false;
+                    commandReadOwedByDevice.Remove(deviceId);
                     return;
                 }
 
-                commandReadOwed = false;
+                commandReadOwedByDevice[deviceId] = false;
             }
         }
     }
 
-    private async Task ReadAfterCommandAsync()
+    private async Task ReadAfterCommandAsync(Guid deviceId)
     {
         var load = new CancellationTokenSource(snapshotTimeout);
         int epoch;
@@ -182,27 +262,16 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
         try
         {
-            var devices = await apiClient.GetDevicesAsync(load.Token).ConfigureAwait(false);
-            var descriptors = new List<SystemControlDescriptor>();
+            var detail = await apiClient.GetDeviceAsync(deviceId, load.Token).ConfigureAwait(false);
             lock (gate)
             {
-                if (!MayPublish(epoch))
+                if (!MayPublish(epoch) || !devicesById.TryGetValue(deviceId, out var cached))
                 {
                     return;
                 }
 
-                var readAt = clock();
-                foreach (var read in devices)
-                {
-                    if (devicesById.TryGetValue(read.Id, out var cached))
-                    {
-                        var result = PublishMergedRead(cached, read, ticket, readAt);
-                        descriptors.AddRange(result.Projection);
-                        descriptors.AddRange(result.Retirements);
-                    }
-                }
-
-                PostToSubscribers(descriptors);
+                var result = PublishMergedRead(cached, detail.ToSummary(), ticket, clock());
+                PostToSubscribers([.. result.Projection, .. result.Retirements]);
             }
         }
         catch (Exception ex)

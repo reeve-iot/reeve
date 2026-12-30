@@ -34,7 +34,7 @@ public sealed class PooledProxiesTests
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [Type] = factory },
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]),
             versions: new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { [Type] = "1.0.0" });
-        var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, TimeProvider.System);
+        var callers = new GrainPoolCallers(Substitute.For<IPoolClients>(), bindings, "backend-test", TimeProvider.System);
         proxies = new PooledProxies(registry, () => callers, new FixedPluginConfig(), TimeProvider.System);
     }
 

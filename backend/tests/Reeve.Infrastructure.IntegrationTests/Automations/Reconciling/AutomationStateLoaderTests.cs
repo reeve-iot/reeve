@@ -2,10 +2,13 @@ using System.Data;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations.Reconciling;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 
@@ -64,6 +67,26 @@ public sealed class AutomationStateLoaderTests
         var second = await AutomationStateLoader.LoadAsync(read, CancellationToken.None);
 
         second.Triggers.Select(trigger => trigger.Id).Should().NotContain(later).And.HaveCount(1);
+    }
+
+    [Fact]
+    public async Task A_rename_is_told_to_those_who_follow_the_automations()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(A_rename_is_told_to_those_who_follow_the_automations)}-{Guid.NewGuid():N}");
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        await SeedAutomationAsync(db, await SeedWorkflowAsync(db, userId), userId, isEnabled: true, null);
+        var snapshot = new ConfigSnapshot<(List<AutomationRow> Automations, List<TriggerRow> Triggers), AutomationState>(
+            ConfigGroup.Automations, ct => AutomationStateLoader.LoadAsync(db, ct), (rows, _) => AutomationState.Build(rows.Automations, rows.Triggers),
+            TimeProvider.System, NullLogger<ConfigSnapshot<(List<AutomationRow> Automations, List<TriggerRow> Triggers), AutomationState>>.Instance);
+        await snapshot.ReloadAsync(TestContext.Current.CancellationToken);
+        var told = 0;
+        snapshot.Changed += () => told++;
+
+        await db.Automations.ExecuteUpdateAsync(update => update.SetProperty(row => row.Name, "Porch light"));
+        await snapshot.ReloadAsync(TestContext.Current.CancellationToken);
+
+        told.Should().Be(1);
     }
 
     private static async Task<Guid> SeedWorkflowAsync(ReeveDbContext db, Guid userId)

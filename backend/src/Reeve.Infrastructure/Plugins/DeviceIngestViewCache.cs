@@ -20,7 +20,7 @@ public sealed class DeviceIngestViewCache : IDisposable
     private const int MaxNegativeEntries = 2_048;
     private static readonly TimeSpan NegativeTtl = TimeSpan.FromSeconds(15);
 
-    private readonly Func<Guid, CancellationToken, Task<DeviceIngestView?>> _load;
+    private readonly Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<DeviceIngestView>>> _load;
     private readonly ISystemClock _clock;
     private readonly IClusterBus _clusterBus;
     private readonly DeviceIngestViewPending _pending;
@@ -42,7 +42,7 @@ public sealed class DeviceIngestViewCache : IDisposable
         IClusterBus clusterBus,
         DeviceIngestViewPending pending,
         IConfigView<DeviceState> devices)
-        : this((id, ct) => LoadInScopeAsync(scopeFactory, id, ct), clock, clusterBus, pending, devices)
+        : this(clock, clusterBus, pending, devices, (ids, ct) => LoadInScopeAsync(scopeFactory, ids, ct))
     {
     }
 
@@ -52,6 +52,16 @@ public sealed class DeviceIngestViewCache : IDisposable
         IClusterBus clusterBus,
         DeviceIngestViewPending pending,
         IConfigView<DeviceState> devices)
+        : this(clock, clusterBus, pending, devices, (ids, ct) => LoadEachAsync(load, ids, ct))
+    {
+    }
+
+    private DeviceIngestViewCache(
+        ISystemClock clock,
+        IClusterBus clusterBus,
+        DeviceIngestViewPending pending,
+        IConfigView<DeviceState> devices,
+        Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<DeviceIngestView>>> load)
     {
         _load = load;
         _clock = clock;
@@ -82,6 +92,8 @@ public sealed class DeviceIngestViewCache : IDisposable
             });
         devices.Changed += ForgetChangedDevices;
     }
+
+    internal event Action<DeviceIngestViewInvalidation>? Invalidated;
 
     internal int Count => _entries.Count;
 
@@ -144,14 +156,43 @@ public sealed class DeviceIngestViewCache : IDisposable
 
     internal ValueTask<DeviceIngestView?> GetAsync(Guid logicalDeviceId, CancellationToken cancellationToken)
     {
-        if (_entries.TryGetValue(logicalDeviceId, out var entry)
-            && ReferenceEquals(entry.Device, KnownDevice(logicalDeviceId)))
+        return Held(logicalDeviceId) is { } view
+            ? new ValueTask<DeviceIngestView?>(view)
+            : new ValueTask<DeviceIngestView?>(LoadOneAsync(logicalDeviceId, cancellationToken));
+    }
+
+    internal async Task<IReadOnlyDictionary<Guid, DeviceIngestView>> GetAsync(
+        IReadOnlyCollection<Guid> logicalDeviceIds, CancellationToken cancellationToken)
+    {
+        var views = new Dictionary<Guid, DeviceIngestView>(logicalDeviceIds.Count);
+        List<Guid>? missing = null;
+        foreach (var id in logicalDeviceIds)
         {
-            return new ValueTask<DeviceIngestView?>(entry.View);
+            if (Held(id) is { } view)
+            {
+                views[id] = view;
+            }
+            else
+            {
+                (missing ??= []).Add(id);
+            }
         }
 
-        return new ValueTask<DeviceIngestView?>(LoadAsync(logicalDeviceId, cancellationToken));
+        if (missing is not null)
+        {
+            foreach (var view in await LoadAsync(missing, cancellationToken).ConfigureAwait(false))
+            {
+                views[view.Id] = view;
+            }
+        }
+
+        return views;
     }
+
+    private DeviceIngestView? Held(Guid logicalDeviceId) =>
+        _entries.TryGetValue(logicalDeviceId, out var entry) && ReferenceEquals(entry.Device, KnownDevice(logicalDeviceId))
+            ? entry.View
+            : null;
 
     public void Invalidate(IReadOnlyCollection<Guid> logicalDeviceIds, IReadOnlyCollection<Guid>? sourceIds = null)
     {
@@ -197,30 +238,44 @@ public sealed class DeviceIngestViewCache : IDisposable
         }
     }
 
-    private async Task<DeviceIngestView?> LoadAsync(Guid logicalDeviceId, CancellationToken cancellationToken)
+    private async Task<DeviceIngestView?> LoadOneAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
+        (await LoadAsync([logicalDeviceId], cancellationToken).ConfigureAwait(false)).SingleOrDefault();
+
+    private async Task<IReadOnlyList<DeviceIngestView>> LoadAsync(
+        IReadOnlyCollection<Guid> logicalDeviceIds, CancellationToken cancellationToken)
     {
         var epoch = Interlocked.Read(ref _epoch);
-        var device = KnownDevice(logicalDeviceId);
-        var view = await _load(logicalDeviceId, cancellationToken).ConfigureAwait(false);
-        if (view is null)
+        var known = logicalDeviceIds.ToDictionary(id => id, KnownDevice);
+        var views = await _load(logicalDeviceIds, cancellationToken).ConfigureAwait(false);
+        foreach (var view in views)
         {
-            _entries.TryRemove(logicalDeviceId, out _);
-            return null;
+            if (known.Remove(view.Id, out var device))
+            {
+                Hold(view, device, epoch);
+            }
         }
 
-        if (_entries.Count >= MaxEntries && !_entries.ContainsKey(logicalDeviceId))
+        foreach (var absent in known.Keys)
         {
-            return view;
+            _entries.TryRemove(absent, out _);
+        }
+
+        return views;
+    }
+
+    private void Hold(DeviceIngestView view, DeviceRecord? device, long epoch)
+    {
+        if (_entries.Count >= MaxEntries && !_entries.ContainsKey(view.Id))
+        {
+            return;
         }
 
         var entry = new Entry(view, device);
-        _entries[logicalDeviceId] = entry;
+        _entries[view.Id] = entry;
         if (Interlocked.Read(ref _epoch) != epoch)
         {
-            _entries.TryRemove(KeyValuePair.Create(logicalDeviceId, entry));
+            _entries.TryRemove(KeyValuePair.Create(view.Id, entry));
         }
-
-        return view;
     }
 
     private void InvalidateLocal(IReadOnlyCollection<Guid> logicalDeviceIds, IReadOnlyCollection<Guid> sourceIds)
@@ -231,11 +286,16 @@ public sealed class DeviceIngestViewCache : IDisposable
             _entries.TryRemove(id, out _);
         }
 
-        if (sourceIds.Count == 0)
+        if (sourceIds.Count > 0)
         {
-            return;
+            ForgetHoldersOf(sourceIds);
         }
 
+        Invalidated?.Invoke(new DeviceIngestViewInvalidation([.. logicalDeviceIds], [.. sourceIds]));
+    }
+
+    private void ForgetHoldersOf(IReadOnlyCollection<Guid> sourceIds)
+    {
         foreach (var pair in _entries)
         {
             foreach (var source in pair.Value.View.Sources)
@@ -254,6 +314,7 @@ public sealed class DeviceIngestViewCache : IDisposable
         Interlocked.Increment(ref _epoch);
         _entries.Clear();
         ForgetUnknownSources();
+        Invalidated?.Invoke(new DeviceIngestViewInvalidation([], [], All: true));
     }
 
     private void ForgetChangedDevices()
@@ -281,14 +342,31 @@ public sealed class DeviceIngestViewCache : IDisposable
     private DeviceRecord? KnownDevice(Guid logicalDeviceId) =>
         _devices.TryGet() is { } state && state.TryGetRecord(logicalDeviceId, out var device) ? device : null;
 
-    private static async Task<DeviceIngestView?> LoadInScopeAsync(
+    private static async Task<IReadOnlyList<DeviceIngestView>> LoadInScopeAsync(
         IServiceScopeFactory scopeFactory,
-        Guid logicalDeviceId,
+        IReadOnlyCollection<Guid> logicalDeviceIds,
         CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await DeviceIngestView.LoadAsync(dbContext, logicalDeviceId, cancellationToken).ConfigureAwait(false);
+        return await DeviceIngestView.LoadAsync(dbContext, logicalDeviceIds, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<DeviceIngestView>> LoadEachAsync(
+        Func<Guid, CancellationToken, Task<DeviceIngestView?>> load,
+        IReadOnlyCollection<Guid> logicalDeviceIds,
+        CancellationToken cancellationToken)
+    {
+        var views = new List<DeviceIngestView>(logicalDeviceIds.Count);
+        foreach (var id in logicalDeviceIds)
+        {
+            if (await load(id, cancellationToken).ConfigureAwait(false) is { } view)
+            {
+                views.Add(view);
+            }
+        }
+
+        return views;
     }
 
     public void Dispose()

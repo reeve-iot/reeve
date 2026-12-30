@@ -116,8 +116,7 @@ public sealed record MatterBridgeConfigResponse(
     int VendorId,
     int ProductId,
     string? FabricLabel,
-    bool ExposeCoordinators,
-    int CommandTimeoutMs);
+    bool ExposeCoordinators);
 
 /// <summary>The last-seen commissioning snapshot. QR and manual code are present only while a window is open; null/false otherwise.</summary>
 public sealed record MatterBridgeCommissioningStateResponse(
@@ -166,8 +165,7 @@ public sealed record UpdateMatterBridgeConfigRequest(
     [Range(0, 0xFFFF)] int? VendorId,
     [Range(0, 0xFFFF)] int? ProductId,
     [StringLength(64)] [NoControlCharacters] string? FabricLabel,
-    bool ExposeCoordinators,
-    [Range(100, 60000)] int? CommandTimeoutMs);
+    bool ExposeCoordinators);
 
 /// <summary>One household user that may be selected as the bridge identity.</summary>
 public sealed record MatterBridgeIdentityCandidate(

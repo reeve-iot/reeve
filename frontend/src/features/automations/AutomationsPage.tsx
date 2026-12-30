@@ -467,7 +467,7 @@ function describeRunFailurePlaces(inputs: number, blocks: number): string | null
     .filter((place): place is string => place !== null)
   if (places.length === 0) return null
   const single = inputs + blocks === 1
-  return `${places.join(' and ')} ${single ? 'names' : 'name'} a removed device or helper; runs that need ${single ? 'it' : 'them'} fail`
+  return `${places.join(' and ')} ${single ? 'names' : 'name'} something that was removed; runs that need ${single ? 'it' : 'them'} fail`
 }
 
 function AutomationCard({
@@ -509,7 +509,7 @@ function AutomationCard({
                   titleAccess="Debug mode on"
                 />
               )}
-              {missingCount > 0 && <StatusPill tone="warning">References a removed device or helper</StatusPill>}
+              {missingCount > 0 && <StatusPill tone="warning">Refers to something that was removed</StatusPill>}
               {!automation.isEnabled && disabledState !== null && <StatusPill tone="warning">{disabledState}</StatusPill>}
               <ModelFindingBadge errors={automation.modelFindingCount} warnings={automation.modelWarningCount} />
             </Box>
@@ -521,10 +521,10 @@ function AutomationCard({
             {missingCount > 0 && (
               <Alert severity="warning" sx={{ mb: 1 }} data-testid="automation-broken-trigger-warning">
                 {automation.brokenTriggerCount > 0 && (automation.brokenTriggerCount === automation.triggerCount
-                  ? `This automation cannot run: ${automation.triggerCount === 1 ? 'its trigger references' : 'its triggers reference'} a removed device or helper. `
-                  : `${automation.brokenTriggerCount} of ${automation.triggerCount} triggers ${automation.brokenTriggerCount === 1 ? 'references' : 'reference'} a removed device or helper and will never fire. `)}
+                  ? `This automation cannot run: ${automation.triggerCount === 1 ? 'its trigger references' : 'its triggers reference'} something that was removed. `
+                  : `${automation.brokenTriggerCount} of ${automation.triggerCount} triggers ${automation.brokenTriggerCount === 1 ? 'references' : 'reference'} something that was removed and will never fire. `)}
                 {runFailures !== null && `${runFailures}. `}
-                Edit the automation to see what is missing and point it at a current device.
+                Edit the automation to see what is missing and point it at something that exists.
               </Alert>
             )}
             <Typography

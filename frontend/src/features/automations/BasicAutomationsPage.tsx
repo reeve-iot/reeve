@@ -121,7 +121,7 @@ function BasicAutomationRow({ automation, onToggle }: BasicAutomationRowProps) {
           )}
           {Math.max(automation.missingReferenceCount, automation.brokenTriggerCount) > 0 && (
             <Box sx={{ mt: 0.5 }}>
-              <StatusPill tone="warning">Uses a removed device or helper</StatusPill>
+              <StatusPill tone="warning">Uses something that was removed</StatusPill>
             </Box>
           )}
         </Box>

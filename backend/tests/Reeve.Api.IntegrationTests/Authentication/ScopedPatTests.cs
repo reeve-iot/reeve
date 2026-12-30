@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Domain.Authorization;
+using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -61,6 +62,37 @@ public sealed class ScopedPatTests
         var resp = await patClient.GetAsync("/api/devices");
 
         resp.StatusCode.Should().Be(HttpStatusCode.OK, "NULL Scopes token must have full access");
+    }
+
+    [Fact]
+    public async Task A_role_taken_away_counts_on_the_next_request_with_the_token()
+    {
+        var userId = await ArrangeUserAsync(SeedIds.AdministratorRoleId);
+        var (rawToken, _) = await IssuePat(new CreatePersonalAccessTokenRequest("script", null));
+        var patClient = CreatePatClient(rawToken);
+        (await patClient.GetAsync("/api/admin/users")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+
+        db.UserRoles.RemoveRange(await db.UserRoles.Where(row => row.UserId == userId).ToListAsync());
+        await db.SaveChangesAsync();
+        await factory.AwaitAppliedAsync();
+        (await patClient.GetAsync("/api/admin/users")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_disabled_owner_who_keeps_the_role_is_refused_on_the_next_request_with_the_token()
+    {
+        var userId = await ArrangeUserAsync(SeedIds.AdministratorRoleId);
+        var (rawToken, _) = await IssuePat(new CreatePersonalAccessTokenRequest("script", null));
+        var patClient = CreatePatClient(rawToken);
+        (await patClient.GetAsync("/api/admin/users")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+
+        (await db.Users.SingleAsync(user => user.Id == userId)).SetStatus(UserStatus.Disabled);
+        await db.SaveChangesAsync();
+        (await patClient.GetAsync("/api/admin/users")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

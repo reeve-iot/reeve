@@ -334,6 +334,7 @@ const builders = {
     logicalDeviceId: asString(o["logicalDeviceId"]!),
     fabricIndex: asNumber(o["fabricIndex"]!),
     request: buildCommandRequest(asObject(o["request"]!)),
+    ...(o["answerWithinMs"] !== undefined ? { answerWithinMs: asNumber(o["answerWithinMs"]) } : {}),
   }),
 
   MatterBridgeSceneActivate: (o: JsonObject): MatterBridgeSceneActivate => ({

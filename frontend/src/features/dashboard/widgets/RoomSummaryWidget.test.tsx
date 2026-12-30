@@ -77,12 +77,9 @@ describe('RoomSummaryWidget', () => {
     it('report a scene that did not fully apply instead of passing it off as done', async () => {
       useAuthStore.setState({ user: buildUser(['devices.view', 'scenes.control']), status: 'authenticated' })
       const sceneId = '99999999-9999-4999-8999-999999999999'
-      const sceneSummary = { id: sceneId, name: 'Dinner', icon: null, color: null, isEnabled: true }
+      const sceneSummary = { id: sceneId, name: 'Dinner', icon: null, color: null, isEnabled: true, deviceIds: [testIds.kitchenLight] }
       vi.spyOn(apiClient.scenes, 'list').mockResolvedValue([sceneSummary] as never)
-      vi.spyOn(apiClient.scenes, 'get').mockResolvedValue({
-        ...sceneSummary,
-        actions: [{ deviceId: testIds.kitchenLight, capabilityKey: 'light.isOn', targetValueJson: '{}' }],
-      } as never)
+      const sceneRead = vi.spyOn(apiClient.scenes, 'get')
       vi.spyOn(apiClient.scenes, 'activate').mockResolvedValue({
         dispatchedActionCount: 1,
         skippedActions: [{ deviceId: testIds.kitchenLight, capabilityKey: 'light.isOn', reason: 'DeviceOffline', detail: 'offline' }],
@@ -97,6 +94,7 @@ describe('RoomSummaryWidget', () => {
         await vi.waitFor(() => expect(notices).toContainEqual(expect.objectContaining({
           title: 'Scene', message: 'Scene partly activated — 1 device offline', level: 'warning',
         })))
+        expect(sceneRead).not.toHaveBeenCalled()
       } finally {
         window.removeEventListener('reeve:notification', listener)
       }

@@ -176,8 +176,7 @@ public sealed class EcosystemsViewModelTests
             "vendorId": 65521,
             "productId": 32769,
             "fabricLabel": null,
-            "exposeCoordinators": false,
-            "commandTimeoutMs": 5000
+            "exposeCoordinators": false
           },
           "healthStatus": "healthy",
           "healthMessage": null,

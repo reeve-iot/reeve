@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Geofences.Reconciling;
 
 namespace Reeve.Infrastructure.Locations;
 
@@ -27,6 +28,7 @@ public sealed class LocationService(
     InfrastructureDeviceStateFeed deviceStateFeed,
     IAutomationFires automationFires,
     IConfigView<AutomationState> automations,
+    IConfigView<GeofenceState> geofences,
     ISystemClock systemClock,
     IFeatureConfig<HomeConfig> homeConfig,
     ILogger<LocationService> logger,
@@ -84,15 +86,36 @@ public sealed class LocationService(
         }
 
         var enabledTriggers = automations.Current;
+        var areas = geofences.Current.Areas;
 
-        var (pendingNotifications, reportStored) = await UpdateReporterPresenceAsync(userId, request, cancellationToken);
-        cancellationToken = reportStored ? CancellationToken.None : cancellationToken;
-
-        var crossings = await EvaluateGeofencesAsync(request, latestLocation, cancellationToken);
+        var pendingNotifications = await UpdateReporterPresenceAsync(userId, request, cancellationToken);
 
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveReportAsync();
+        }
+        finally
+        {
+            foreach (var notification in pendingNotifications)
+            {
+                await NotifyAsync(userId, notification);
+            }
+        }
+
+        var crossings = EvaluateGeofences(areas, request, latestLocation);
+        var won = await ClaimGeofenceCrossingsAsync(userId, crossings);
+
+        foreach (var fire in GeofenceTriggers.FiresOf(enabledTriggers, userId, won, request.RecordedAtUtc))
+        {
+            automationFires.Enqueue(fire);
+        }
+    }
+
+    private async Task SaveReportAsync()
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateException presenceRace) when (presenceRace.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
@@ -101,19 +124,7 @@ public sealed class LocationService(
                 throw;
             }
 
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-
-        var won = await ClaimGeofenceCrossingsAsync(userId, crossings);
-
-        foreach (var fire in GeofenceTriggers.FiresOf(enabledTriggers, userId, won, request.RecordedAtUtc))
-        {
-            automationFires.Enqueue(fire);
-        }
-
-        foreach (var notification in pendingNotifications)
-        {
-            await NotifyAsync(userId, notification);
+            await dbContext.SaveChangesAsync(CancellationToken.None);
         }
     }
 
@@ -125,11 +136,11 @@ public sealed class LocationService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "The presence change of user {UserId} is stored, but it could not be announced.", userId);
+            logger.LogWarning(ex, "The presence change of user {UserId} could not be announced.", userId);
         }
     }
 
-    private async Task<(IReadOnlyCollection<Func<Task>> Notifications, bool ReportStored)> UpdateReporterPresenceAsync(Guid userId, UpdateUserLocationRequest request, CancellationToken cancellationToken)
+    private async Task<IReadOnlyCollection<Func<Task>>> UpdateReporterPresenceAsync(Guid userId, UpdateUserLocationRequest request, CancellationToken cancellationToken)
     {
         var notifications = new List<Func<Task>>();
         var sourceId = LocationReporter.SourceId(request.DeviceKind, userId, request.ReporterLabel);
@@ -147,12 +158,15 @@ public sealed class LocationService(
 
         var home = homeConfig.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Home));
 
-        var (presenceValue, previousPresence) = await ReadPresenceAsync(home, logicalDevice, request, cancellationToken);
+        var presenceValue = PresenceAt(home, request);
+        var activeSourceId = logicalDevice.Sources.First(source => source.Id == logicalDevice.ActiveSourceId).Id;
+        var held = createdInThisReport ? null : await HeldStateAsync(logicalDevice, activeSourceId, cancellationToken);
+        var previousPresence = held?.RawPayloadJson is { } raw ? PresenceOf(raw) : null;
 
         JsonElement? presenceState = presenceValue is null ? null : JsonSerializer.SerializeToElement(new { presence = presenceValue });
         var stateJson = presenceState?.GetRawText();
 
-        await ReportStateAsync(logicalDevice, stateJson, createdInThisReport, now, cancellationToken);
+        await ReportStateAsync(logicalDevice, activeSourceId, stateJson, held is not null, now);
 
         if (presenceValue is not null && previousPresence != presenceValue)
         {
@@ -183,21 +197,20 @@ public sealed class LocationService(
                 CancellationToken.None));
         }
 
-        return (notifications, createdInThisReport);
+        return notifications;
     }
 
     private async Task ReportStateAsync(
-        LogicalDevice device, string? presenceJson, bool createdInThisReport, DateTimeOffset now, CancellationToken cancellationToken)
+        LogicalDevice device, Guid activeSourceId, string? presenceJson, bool holdsState, DateTimeOffset now)
     {
-        var activeSourceId = device.Sources.First(source => source.Id == device.ActiveSourceId).Id;
-        if (presenceJson is null && !createdInThisReport && await HoldsStateAsync(device, activeSourceId, cancellationToken))
+        if (presenceJson is null && holdsState)
         {
             device.CurrentState?.MarkSeen(now);
             return;
         }
 
         var report = new DeviceReport(activeSourceId, presenceJson, null, now, null, presenceJson is null ? [] : [PresenceKey]);
-        var answers = await liveStates.ReportAsync(device.Id, [report], cancellationToken);
+        var answers = await liveStates.ReportAsync(device.Id, [report], CancellationToken.None);
         if (answers is not [DeviceReportAnswer.Accepted])
         {
             throw new InvalidOperationException(
@@ -205,10 +218,10 @@ public sealed class LocationService(
         }
     }
 
-    private async Task<bool> HoldsStateAsync(LogicalDevice device, Guid sourceId, CancellationToken cancellationToken)
+    private async Task<HeldSourceState?> HeldStateAsync(LogicalDevice device, Guid sourceId, CancellationToken cancellationToken)
     {
         var reading = await liveStates.ReadAsync([device.AsAsked()], cancellationToken);
-        return reading[device.Id].Sources.Any(state => state.SourceId == sourceId);
+        return reading[device.Id].Sources.SingleOrDefault(state => state.SourceId == sourceId);
     }
 
     private async Task<(LogicalDevice Device, bool CreatedInThisReport)> ResolveReporterDeviceAsync(
@@ -301,55 +314,34 @@ public sealed class LocationService(
         return deviceDisplayName;
     }
 
-    private async Task<(string? PresenceValue, string? PreviousPresence)> ReadPresenceAsync(
-        HomeConfig home,
-        LogicalDevice logicalDevice,
-        UpdateUserLocationRequest request,
-        CancellationToken cancellationToken)
+    private static string? PresenceAt(HomeConfig home, UpdateUserLocationRequest request)
     {
         if (home.Latitude is not { } homeLatitude || home.Longitude is not { } homeLongitude)
         {
-            return (null, null);
+            return null;
         }
 
         var distance = CalculateDistance(request.Latitude!.Value, request.Longitude!.Value, homeLatitude, homeLongitude);
-        var presenceValue = distance <= home.RadiusMeters ? "home" : "away";
-
-        var previousPresence = await dbContext.DeviceStateEvents
-            .Where(e => e.LogicalDeviceId == logicalDevice.Id && e.StateProperty == PresenceKey)
-            .OrderByDescending(e => e.OccurredAtUtc)
-            .ThenByDescending(e => e.Id)
-            .Select(e => e.NewValue)
-            .FirstOrDefaultAsync(cancellationToken);
-        return (presenceValue, previousPresence);
+        return distance <= home.RadiusMeters ? "home" : "away";
     }
 
-    private async Task<IReadOnlyCollection<GeofenceCrossing>> EvaluateGeofencesAsync(
-        UpdateUserLocationRequest request,
-        UserLocationResponse? latestLocation,
-        CancellationToken cancellationToken)
+    private static string? PresenceOf(string rawPayloadJson)
     {
-        var geofencesById = new Dictionary<Guid, Geofence>();
+        using var state = JsonDocument.Parse(rawPayloadJson);
+        return state.RootElement.TryGetProperty(PresenceKey, out var presence) ? presence.GetString() : null;
+    }
 
-        foreach (var geofence in await GetCandidateGeofencesAsync(request.Latitude!.Value, request.Longitude!.Value, cancellationToken))
-        {
-            geofencesById[geofence.Id] = geofence;
-        }
-
-        if (latestLocation is not null &&
-            (latestLocation.Latitude, latestLocation.Longitude) != (request.Latitude.Value, request.Longitude.Value))
-        {
-            foreach (var geofence in await GetCandidateGeofencesAsync(latestLocation.Latitude, latestLocation.Longitude, cancellationToken))
-            {
-                geofencesById[geofence.Id] = geofence;
-            }
-        }
-
+    private static List<GeofenceCrossing> EvaluateGeofences(
+        IReadOnlyList<GeofenceArea> areas,
+        UpdateUserLocationRequest request,
+        UserLocationResponse? latestLocation)
+    {
         var crossings = new List<GeofenceCrossing>();
 
-        foreach (var geofence in geofencesById.Values)
+        foreach (var geofence in areas.Where(area => area.BoxHolds(request.Latitude!.Value, request.Longitude!.Value)
+            || latestLocation is not null && area.BoxHolds(latestLocation.Latitude, latestLocation.Longitude)))
         {
-            var currentDistance = CalculateDistance(request.Latitude.Value, request.Longitude.Value, geofence.Latitude, geofence.Longitude);
+            var currentDistance = CalculateDistance(request.Latitude!.Value, request.Longitude!.Value, geofence.Latitude, geofence.Longitude);
             var isCurrentlyIn = currentDistance <= geofence.RadiusMeters;
 
             if (latestLocation == null)
@@ -539,20 +531,6 @@ public sealed class LocationService(
         }
 
         return won;
-    }
-
-    private Task<List<Geofence>> GetCandidateGeofencesAsync(
-        double latitude,
-        double longitude,
-        CancellationToken cancellationToken)
-    {
-        return dbContext.Geofences
-            .Where(g =>
-                g.MinLatitude <= latitude &&
-                g.MaxLatitude >= latitude &&
-                g.MinLongitude <= longitude &&
-                g.MaxLongitude >= longitude)
-            .ToListAsync(cancellationToken);
     }
 
     private static double CalculateDistance(double lat1, double lon1, double lat2, double lon2)

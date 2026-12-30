@@ -19,6 +19,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using NSubstitute;
+using Orleans;
+using Orleans.Core.Internal;
 using Reeve.Api;
 using Reeve.Api.IntegrationTests.BackendCluster;
 using Reeve.Application.BabyMonitor;
@@ -32,6 +34,7 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Discovery.Mdns;
 using Reeve.Infrastructure.Integrations;
@@ -737,8 +740,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 scope.ServiceProvider
                     .GetRequiredService<Reeve.Workloads.Core.WorkloadOrchestratorSettingsCache>()
                     .Invalidate();
-                ((Reeve.Infrastructure.BabyMonitor.BabyMonitorCameraIndex)scope.ServiceProvider
-                    .GetRequiredService<Reeve.Infrastructure.BabyMonitor.IBabyMonitorCameraIndex>()).Invalidate();
 
                 if (firstTime)
                 {
@@ -751,6 +752,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             if (devicesMayBeStale)
             {
                 await PublishEveryConfigurationAsync();
+                await ForgetDiscoveredDevicesAsync();
             }
 
             ResetRateLimits();
@@ -760,6 +762,10 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             resetLock.Release();
         }
     }
+
+    private Task ForgetDiscoveredDevicesAsync() =>
+        Services.GetRequiredService<IBackendCluster>().Grains.GetGrain<IDiscoveryCandidatesGrain>(0)
+            .AsReference<IGrainManagementExtension>().DeactivateOnIdle().AsTask();
 
     private void ResetRateLimits()
     {

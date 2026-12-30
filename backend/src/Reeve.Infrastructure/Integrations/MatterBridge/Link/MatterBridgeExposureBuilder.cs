@@ -1,8 +1,4 @@
-using Reeve.Application.Plugins;
-using Reeve.Contracts;
-using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.MatterBridge.Protocol;
@@ -13,9 +9,9 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge.Link;
 internal sealed class MatterBridgeExposureBuilder(
     MatterBridgeOptions options,
     Func<PluginGrantTypeState> grantState,
-    Func<IDeviceReadAccess> deviceRead,
+    Func<PluginDeviceTypeScope> grantedTypes,
     MatterBridgeConfigViews views,
-    IMatterBridgeLiveStateReader liveStateReader,
+    IMatterBridgeDeviceReader deviceReader,
     MatterBridgeLinkSequence sequence,
     MatterBridgeStateDelivery delivery)
 {
@@ -43,44 +39,29 @@ internal sealed class MatterBridgeExposureBuilder(
         MatterBridgeConfig config, CancellationToken ct)
     {
         var matter = config.Bridge;
-        var deviceState = config.Devices;
-        var bridgeUserId = options.BridgeIdentityId!.Value;
-        var visible = await deviceRead().GetVisibleDevicesForUserAsync(bridgeUserId, ct).ConfigureAwait(false);
-
-        var result = new List<MatterBridgeExposeDevice>();
-        var exposedVisible = new Dictionary<Guid, DeviceType>();
-        var exposable = new List<(DeviceSummary Device, DeviceType Type)>();
-        foreach (var device in visible)
+        var scope = grantedTypes();
+        var exposable = new List<(Guid Id, string FriendlyName, DeviceType Type, MatterDeviceExposure Exposure)>();
+        foreach (var (id, deviceExposure) in matter.ExposedDevices)
         {
-            if (!deviceState.TryGetRecord(device.Id, out var record) || record.RetiredAtUtc is not null)
+            if (config.Devices.TryGetRecord(id, out var record) && record.RetiredAtUtc is null
+                && scope.Admits(record.DeviceType)
+                && Enum.TryParse<DeviceType>(record.DeviceType, ignoreCase: false, out var type)
+                && MatterBridgeProjection.IsEligibleType(type, options.ExposeCoordinators))
             {
-                continue;
+                exposable.Add((id, record.FriendlyName, type, deviceExposure));
             }
-            if (!Enum.TryParse<DeviceType>(record.DeviceType, ignoreCase: false, out var type)
-                || !MatterBridgeProjection.IsEligibleType(type, options.ExposeCoordinators)
-                || !matter.ExposedDevices.ContainsKey(device.Id))
-            {
-                continue;
-            }
-            exposable.Add((device with { FriendlyName = record.FriendlyName, DeviceType = record.DeviceType }, type));
         }
 
-        var content = await liveStateReader.ReadSnapshotContentAsync(exposable.Select(e => e.Device.Id).ToArray(), ct).ConfigureAwait(false);
-        foreach (var (device, type) in exposable)
+        var visible = await deviceReader.ReadVisibleAsync(
+            options.BridgeIdentityId!.Value, [.. exposable.Select(device => device.Id)], ct).ConfigureAwait(false);
+        var result = new List<MatterBridgeExposeDevice>();
+        var exposedVisible = new Dictionary<Guid, DeviceType>();
+        foreach (var (id, friendlyName, type, deviceExposure) in exposable
+            .OrderBy(device => device.FriendlyName, StringComparer.Ordinal).ThenBy(device => device.Id))
         {
-            var current = content.TryGetValue(device.Id, out var fresh)
-                ? device with
-                {
-                    Availability = fresh.Availability,
-                    CanonicalState = fresh.CanonicalState,
-                    AvailabilityDescriptor = device.AvailabilityDescriptor ?? fresh.Descriptor,
-                    UnmappedProperties = device.UnmappedProperties.Count == 0 && fresh.UnmappedProperties is { } props ? props.ToRecords() : device.UnmappedProperties,
-                }
-                : device;
-            var exposure = matter.ExposedDevices[device.Id];
-            result.Add(MatterBridgeProjection.ToExposeDevice(
-                current, exposure.ExportedName, exposure.OnOffKind, content.TryGetValue(device.Id, out var read) ? read.AreaLabels : null, exposure.AppliedAutoOnOffKind));
-            exposedVisible[device.Id] = type;
+            if (!visible.TryGetValue(id, out var content)) continue;
+            result.Add(MatterBridgeProjection.ToExposeDevice(id, friendlyName, type, deviceExposure, content));
+            exposedVisible[id] = type;
         }
 
         var retained = new List<string>();

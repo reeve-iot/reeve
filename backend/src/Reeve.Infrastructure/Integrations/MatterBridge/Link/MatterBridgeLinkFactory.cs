@@ -42,7 +42,7 @@ internal sealed class MatterBridgeLinkFactory(
     internal sealed record Channels(
         IMatterBridgeSessionChannel SessionChannel,
         IClusterBus Bus,
-        IMatterBridgeLiveStateReader LiveStateReader);
+        IMatterBridgeDeviceReader DeviceReader);
 
     internal sealed record Services(
         IServiceScopeFactory ScopeFactory,
@@ -109,7 +109,7 @@ internal sealed class MatterBridgeLinkFactory(
                 feeds.DeviceEvents,
                 feeds.TypedDeviceState,
                 channels.Bus,
-                channels.LiveStateReader,
+                channels.DeviceReader,
                 views,
                 services.Metrics,
                 reconcileExposure,

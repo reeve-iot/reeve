@@ -11,6 +11,7 @@ internal sealed class TariffEvaluationService(
     IFormulaEngine formulaEngine,
     IScheduledCoefficientResolver coefficientResolver,
     IFeatureConfig<HomeConfig> homeConfig,
+    TimeProvider timeProvider,
     ILogger<TariffEvaluationService> logger) : ITariffEvaluationService
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -362,11 +363,17 @@ internal sealed class TariffEvaluationService(
                 var bucketSamples = SampleSlicingHelper.Slice(samples, bucketFrom, bucketTo, meter.MeasurementKind);
                 var result = consumptionService.Calculate(bucketSamples, meter.MeasurementKind, meter.Unit);
                 bucketUsage += result.NormalizedValue;
-                AddQualityWarnings(meter, result.Flags, warnings);
+                AddWindowWarnings(meter, bucketFrom, result.Flags, warnings);
             }
         }
 
         return bucketUsage;
+    }
+
+    private void AddWindowWarnings(UtilityMeter meter, DateTimeOffset windowFrom, IEnumerable<UsageQualityFlag> flags, List<string> warnings)
+    {
+        if (windowFrom < timeProvider.GetUtcNow())
+            AddQualityWarnings(meter, flags, warnings);
     }
 
     private static void AddQualityWarnings(UtilityMeter meter, IEnumerable<UsageQualityFlag> flags, List<string> warnings)
@@ -607,7 +614,7 @@ internal sealed class TariffEvaluationService(
 
             totalCost += usageResult.NormalizedValue * rateResolution.Value;
             foreach (var w in rateResolution.Warnings) warnings.Add(w);
-            AddQualityWarnings(meter, usageResult.Flags, warnings);
+            AddWindowWarnings(meter, bFrom, usageResult.Flags, warnings);
         }
 
         return totalCost;

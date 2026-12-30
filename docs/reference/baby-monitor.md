@@ -101,8 +101,7 @@ run:
   with another camera clears it.
 - The retired camera is kept from clean-up while a profile names it.
 
-A running monitor reads its profile again at once after an edit and otherwise every 60 seconds, so a replaced camera can keep
-serving for that long. A manager cannot re-point or delete a profile while the monitor is
+A running monitor takes an edit or a replaced camera over with the next sound, and otherwise within a second. A manager cannot re-point or delete a profile while the monitor is
 off.
 
 ## Permissions
@@ -212,7 +211,7 @@ A detection counts when its sound class is one the profile lists (ignoring case)
 confidence reaches the minimum (a missing confidence passes). The same class is counted once per two seconds, whatever
 reported it.
 
-A new profile, camera or sound class is picked up within `BabyMonitor:CameraIndexRefreshSeconds` (default 10).
+A new profile, camera or sound class counts from the next sound on. With more than one replica the others follow within moments.
 
 ### Listening reports
 

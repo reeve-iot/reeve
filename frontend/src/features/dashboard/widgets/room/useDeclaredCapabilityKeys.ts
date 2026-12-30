@@ -7,7 +7,7 @@ import { BASIC_AVAILABILITY_REFETCH_MS } from '../../../devices/typedDevicesQuer
 import { isUndescribedSensor, type DeclaredCapabilityKeys } from './roomAggregates'
 
 export function useDeclaredCapabilityKeys(devices: readonly TypedDeviceSummary[]): DeclaredCapabilityKeys {
-  const deviceIds = devices.filter(isUndescribedSensor).map((device) => device.id).sort()
+  const deviceIds = devices.filter(isUndescribedSensor).map((device) => device.id)
   const { data: details } = useQuery({
     queryKey: queryKeys.typedDevicesBulk(deviceIds),
     queryFn: () => apiClient.devices.getTypedDevicesBulk(deviceIds),

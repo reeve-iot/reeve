@@ -198,10 +198,13 @@ whose configuration cannot be parsed is left out of the index with one warning a
 ### One clock grain serves every schedule
 
 `AutomationClockGrain` is a grain of the [backend cluster](cluster.md#the-backend-cluster) with one activation for the
-installation. It reads every enabled trigger of the enabled automations with one query, when it activates, when the
-automation configuration changes and at least every 60 seconds, and sets its timer to the nearest due time, at most 60
-seconds ahead. It also evaluates helpers that depend on the time ([evaluation](#evaluation)) and keeps the alert
-`automation.trigger_unarmed`.
+installation. It reads every enabled trigger of the enabled automations with one query and holds the list in memory. It
+reads again when the automation configuration changes, whenever an occurrence in that list is open, before it acts on it,
+and after a read that failed. A clock that was cut off for a while therefore never acts on what it knew before. Its
+timer is set to the nearest due time, at most 60 seconds ahead, and a tick at which nothing is due sends no statement. It
+also evaluates helpers that depend on the time ([evaluation](#evaluation)) and, after each read, updates the alert
+`automation.trigger_unarmed`; an update that failed is repeated after a new read. The name of an automation is part of
+the configuration it follows, because `automation.schedule_missed` shows it.
 
 - **The mark.** `automations.trigger_marks` stores per schedule the time up to which its occurrences are handled. Before
   a start the clock advances the mark with one statement that writes only when the stored time is earlier. If no row
@@ -308,9 +311,13 @@ the limit the answer is 409 with `errorCode` `location.reporter-limit`.
 
 A geofence crossing is computed per reporter from that reporter's previous fix. PostgreSQL decides which crossings are
 news (an upsert with zero affected rows means the direction was already announced). A reporter with no previous fix
-seeds the latch and never announces. The replica that won a crossing starts the geofence triggers for it. After the first
-save of a report the work no longer depends on the phone's connection, so a phone that drops the line loses no arrival,
-and a notification that fails is logged and does not stop the triggers.
+seeds the latch and never announces. The replica that won a crossing starts the geofence triggers for it.
+
+The zones come from the [configuration in memory](cluster.md#configuration-writes), so a changed zone applies on another
+replica moments after the save. The presence a report is compared with is the one the device grain holds. Once the grain
+has taken the new presence and answered, the work no longer depends on the phone's connection, so a phone that drops the
+line loses no arrival. A notification that fails is logged and does not stop the triggers. If the database does not save
+the report, the phone gets an error and the change of presence is announced, but it is missing from the device's history.
 
 A report with `sentAtUtc`, as the phone's has, is dated by its age (now minus the gap between the client's send and
 capture stamps), so a clock offset neither reorders fixes nor moves them into the future. A report without it keeps the
@@ -486,8 +493,17 @@ Expressions are parsed and size-checked at write time.
   takes the value, which is stored later, and only a value or status that changed is stored. A replica that has reloaded
   a changed expression, debounce, type or result type requests the helper.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
-  comes from a helper. The freshness gate runs before dispatch, so a stale
-  replay cannot chain into automations.
+  comes from a helper.
+- A report that is older than `Automations:Freshness:StaleTtlSeconds` when it arrives is evaluated like any other, and
+  its time travels with the request. The change of the helper carries that time, so
+  the trigger on the helper drops it as a trigger on the device does, and a helper that reads this one passes it on. The
+  late report no longer counts once its device has a fresh value when the pass reads it, or once the helper it came from
+  has changed again. A pass that answers a late report of one device and a fresh one of another carries the time of the
+  late one: its change starts no automation.
+- A [switch of the active source](device-model.md#a-switch-of-the-active-source) requests the helpers that depend on the
+  device without a report, so they read the new source at once. The time of the value the new source holds counts like
+  that of a late report, so a switch to an old value starts no automation either. The device grain holds the time a
+  report names in memory only; after it has moved, the time the value arrived counts.
 
 Changing a helper's value type is refused, listing the blockers, while any of these names the helper: an unfinished
 run or parked suspension of a version that reads or writes it, a `SetHelperValue` or `IncrementHelper` node, a state-change trigger
@@ -506,17 +522,17 @@ scan resumes an automation only when it was enabled when the model disabled it a
 write clears the resume marker). See
 [device model disable and re-enable](../reference/automation-and-workflows.md#automatic-resume).
 
-Removing a device or helper deletes nothing that refers to it. A reference is missing when its device has no
-`logical_devices` row or its helper no `helpers` row (a retired device is still a row). One batched reader computes this
-on read for scene actions, automation triggers, bound inputs, the literal device and helper blocks of the bound
-workflow's current version, and dashboard widgets. Scene actions keep their device id with no foreign key.
+Removing a device, helper, scene, called workflow or geofence deletes nothing that refers to it. A reference is missing
+when its target has no row (a retired device is still a row). One batched reader computes this on read for scene actions,
+automation triggers, bound inputs, the blocks of the bound workflow's current version that name a device, helper, scene
+or workflow by a literal id, and dashboard widgets. Scene actions keep their device id with no foreign key.
 
 Every object with a missing reference shows it in its list and detail, and the
 [device follow-ups](../reference/automation-and-workflows.md#device-follow-ups) reconcile one Condition alert per
-automation, scene and shared dashboard. Sub-workflows, wired or expression targets, raw vendor blocks and
-custom-widget bindings are not scanned and surface when a run fails. Device ids are never reused, so re-pairing or a
-merge leaves the old references missing until re-pointed. Activation skips a removed device's action with
-`DeviceNotFound`.
+automation, scene and shared dashboard. The blocks inside a called workflow, wired or expression targets, raw vendor
+blocks and custom-widget bindings are not scanned and surface when a run fails. Device ids are never reused, so
+re-pairing or a merge leaves the old references missing until re-pointed. Activation skips a removed device's action
+with `DeviceNotFound`.
 
 ## Scenes
 
@@ -574,7 +590,8 @@ parsed at write time (blank is a legal no-op), and a stored one that reaches eva
 
 - A period variable is evaluated once per period only if it is additive. Non-additive ones are seeded with the real
   value. Non-finite results are coerced to 0 with a data-quality warning.
-- A `CumulativeCounter` bucket takes a baseline. `DeltaUsage` and `InstantaneousPower` do not.
+- A `CumulativeCounter` bucket takes a baseline, and an `InstantaneousPower` bucket starts with the value held from before it.
+  `DeltaUsage` takes neither.
 
 Utility enums are parsed strictly, because they are stored as ordinals. A missing meter reference is a 404, and an
 invalid date range or one too wide for its granularity is refused. The Utilities widget shows costs in its tariff's currency, or the home's without a tariff. A stored `USD` override is

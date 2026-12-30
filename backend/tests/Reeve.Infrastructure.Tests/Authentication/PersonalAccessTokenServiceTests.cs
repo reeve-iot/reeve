@@ -11,6 +11,7 @@ using Reeve.Infrastructure.Persistence.SeedData;
 using System.Security.Cryptography;
 using System.Text;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Authentication;
 
@@ -23,7 +24,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task IssueAsync_returns_raw_token_and_response()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         var userName = "test_user";
         await SeedUserAsync(userId, userName);
@@ -41,7 +42,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task IssueAsync_hash_is_deterministic_and_lowercase_hex()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -59,7 +60,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task IssueAsync_prefix_is_8_chars_starting_with_pat_()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -75,7 +76,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task IssueAsync_stores_only_hash_not_raw_token()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -91,7 +92,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task IssueAsync_stores_token_with_expiry()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var expiresAt = systemClock.UtcNow.AddDays(30);
@@ -105,7 +106,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task IssueAsync_stores_token_with_null_expiry_for_long_lived_tokens()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -118,7 +119,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task IssueAsync_throws_when_expiry_is_in_the_past()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var pastDate = systemClock.UtcNow.AddDays(-1);
@@ -132,7 +133,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ResolveAsync_returns_success_for_valid_token()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var issueResult = await service.IssueAsync(userId, "Valid Token", null);
@@ -147,7 +148,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ResolveAsync_returns_failure_for_malformed_token()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
 
         var result = await service.ResolveAsync("invalid_token", "Pat");
 
@@ -159,7 +160,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ResolveAsync_returns_failure_for_token_without_prefix()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
 
         var result = await service.ResolveAsync("dGVzdHRva2VudmFsdWU0Mnh5emdwN2s3d3E1YzhndDB3", "Pat");
 
@@ -171,7 +172,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ResolveAsync_returns_success_when_token_found_in_database()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -190,7 +191,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ResolveAsync_returns_failure_for_expired_token()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var expiresAt = systemClock.UtcNow.AddDays(-1);
@@ -219,7 +220,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ResolveAsync_returns_failure_for_revoked_token()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var issueResult = await service.IssueAsync(userId, "Token to Revoke", null);
@@ -239,7 +240,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ResolveAsync_refuses_the_token_of_an_inactive_user_and_names_the_token(UserStatus status)
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         dbContext.Users.Add(new User(userId, "inactive_user", "inactive_user", "inactive_user@example.com", status, false));
         await dbContext.SaveChangesAsync();
@@ -266,7 +267,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task RevokeAsync_marks_token_as_revoked()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var issueResult = await service.IssueAsync(userId, "Token to Revoke", null);
@@ -281,7 +282,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ListForUserAsync_returns_tokens_for_user()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -299,7 +300,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ListForUserAsync_does_not_return_raw_token()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var issueResult = await service.IssueAsync(userId, "Test Token", null);
@@ -314,7 +315,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ListForUserAsync_excludes_tokens_from_other_users()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var user1Id = Guid.NewGuid();
         var user2Id = Guid.NewGuid();
         await SeedUserAsync(user1Id, "user1");
@@ -333,7 +334,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task RecordUsageAsync_updates_last_used()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var issueResult = await service.IssueAsync(userId, "Usage Token", null);
@@ -352,7 +353,7 @@ public sealed class PersonalAccessTokenServiceTests
         mockClock.UtcNow.Returns(now);
 
         var service = new PersonalAccessTokenService(dbContext, mockClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
         var issueResult = await service.IssueAsync(userId, "Debounce Token", null);
@@ -379,7 +380,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task ResolveAsync_includes_user_permissions_in_principal()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserWithRoleAsync(userId, "test_user");
         var issueResult = await service.IssueAsync(userId, "Permission Token", null);
@@ -471,7 +472,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task RevokeAllForUserAsync_returns_only_newly_revoked_ids()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -493,7 +494,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task RevokeAllForUserAsync_returns_empty_list_when_no_active_tokens()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -509,7 +510,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task RevokeAllForUserAsync_marks_all_active_tokens_as_revoked()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
         var userId = Guid.NewGuid();
         await SeedUserAsync(userId, "test_user");
 
@@ -539,7 +540,7 @@ public sealed class PersonalAccessTokenServiceTests
             interceptedDbContext,
             systemClock,
             Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(interceptedDbContext), new DatabaseUserGrantSource(interceptedDbContext));
 
         var userId = Guid.NewGuid();
         interceptedDbContext.Users.Add(new User(userId, "batch_user", "batch_user", "batch@example.com", UserStatus.Active, false));
@@ -564,7 +565,7 @@ public sealed class PersonalAccessTokenServiceTests
     public async Task RevokeAllForUserAsync_does_not_revoke_other_users_tokens()
     {
         var service = new PersonalAccessTokenService(dbContext, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(dbContext), new DatabaseUserGrantSource(dbContext));
 
         var userAId = Guid.NewGuid();
         var userBId = Guid.NewGuid();
@@ -694,7 +695,7 @@ public sealed class PersonalAccessTokenServiceTests
 
     private PersonalAccessTokenService CreateService(ReeveDbContext context, IHubCredentialRevocationNotifier? notifier = null) =>
         new(context, systemClock, Substitute.For<Microsoft.Extensions.Logging.ILogger<PersonalAccessTokenService>>(),
-            notifier ?? Substitute.For<IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            notifier ?? Substitute.For<IHubCredentialRevocationNotifier>(), Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, AccessViews.Over(context), new DatabaseUserGrantSource(context));
 
     private static async Task SeedUserAsync(ReeveDbContext context, Guid userId)
     {

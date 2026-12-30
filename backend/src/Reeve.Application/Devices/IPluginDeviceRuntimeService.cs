@@ -25,7 +25,7 @@ public interface IPluginDeviceRuntimeService
         string externalId,
         CancellationToken cancellationToken = default);
 
-    Task RecordSourceHealthAsync(
+    Task<bool> RecordSourceHealthAsync(
         Guid logicalDeviceId,
         Guid sourceId,
         SourceHealth health,
@@ -52,4 +52,7 @@ public sealed record PluginDeviceRuntimeResolution(
     Guid DeviceSourceId,
     string ExternalId,
     bool CreatedLogicalDevice,
-    bool CreatedDeviceSource);
+    bool CreatedDeviceSource)
+{
+    public bool ActiveSourceSwitched { get; init; }
+}

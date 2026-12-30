@@ -448,16 +448,17 @@ refuse the merge.
 with `409` naming the meters. A plugin that reports such a device removed does not delete it. Reeve keeps it, marks it
 offline and raises the warning `device.kept_for_meters`, which clears when the device is deleted or reported again. Creating or editing a meter that reads from a device whose plugin instance is being deleted is refused with `409` and the reason `source_device_being_removed`.
 
-**Missing references.** A reference is missing when its device or helper no longer exists. This is computed on read and
-never stored. Device ids are never reused, so a re-paired device is new and old references stay missing until you
-re-point them.
+**Missing references.** A reference is missing when its device, helper, scene, called workflow or geofence no longer
+exists. This is computed on read and never stored. Device ids are never reused, so a re-paired device is new and old
+references stay missing until you re-point them.
 
 - A scene reports `missingDeviceActionCount` and shows each such action as "Removed device" with a remove button.
   Activation skips it as `DeviceNotFound`.
 - An automation reports `missingReferenceCount` on the list and `missingReferences` on the detail, covering triggers,
-  bound inputs and the device and helper blocks of the published version. Targets reached through sub-workflows, wires,
-  expressions, raw-property blocks or custom widgets are not listed ahead of time, and a run that reaches one fails the
-  node.
+  bound inputs and the blocks of the published version that name a device, helper, scene or workflow. Each entry says
+  which kind of thing was removed. Targets reached through sub-workflows, wires, expressions, raw-property blocks or
+  custom widgets, and a scene or helper handed to a called workflow as an argument, are not listed ahead of time, and a
+  run that reaches one fails the node.
 - A dashboard shows a banner and a warning strip on each widget that names a removed target, with **Remove widget**
   while editing.
 - System status raises one warning per automation, scene and shared dashboard with a missing reference:
@@ -905,10 +906,10 @@ Resync of the exposure snapshot is served by the replica the bridge is connected
   optimistic value until the next state frame.
 - Saved bridge settings apply on the replica that runs the link, and a 30 s reconcile repairs a missed one.
 - Live state reaches an ecosystem without a device read per change, and a report that changes nothing sends
-  nothing. A lost state message is healed from the held state of the devices within 45 s.
-- A device whose sources are all offline turns unreachable in the ecosystem with the next periodic snapshot (about
-  45 s, at most about 90 s). It keeps its endpoint and last shape, so a rename, room, type or label edit reaches
-  controllers only once the device is `Online` again.
+  nothing. A lost state message is healed by the next periodic snapshot within 25 s.
+- A device whose sources are all offline turns unreachable in the ecosystem within about a second. It
+  keeps its endpoint and last shape, so a rename, room, type or label edit reaches controllers only once the device is
+  `Online` again.
 - A button press seen by a replica the bridge is not connected to is published to the one it is connected to. It
   arrives at most once. It is lost while the bridge is not connected and when the two replicas cannot reach each other.
 - A device that is un-exposed, or that the bridge identity may no longer see, stops publishing once the link
@@ -1192,7 +1193,7 @@ The Overview tab has a status line, the ten worst open alerts and one box per ar
 |---|---|
 | Alerts | alerts by state and area with the acknowledge, snooze, silence and repair actions. Filters live in the address, so a link opens already narrowed. See [alerts](alerts.md) |
 | Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours |
-| Automations & devices | automations disabled automatically, devices that objects still refer to through features they no longer have, and automations, scenes and shared dashboards that refer to removed devices or helpers |
+| Automations & devices | automations disabled automatically, devices that objects still refer to through features they no longer have, and automations, scenes and shared dashboards that refer to something that was removed |
 | Security | secret provider health and unresolved references, the key ring, configured certificates with expiry highlighted, open egress denials |
 | Cluster (`home.manage`) | every active replica with its build and start time, or that it did not answer; Restart, and each replica's log tail |
 

@@ -39,7 +39,7 @@ Severities are Info, Warning, Error and Critical.
 | `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger can never fire: its type does not exist, or its schedule or configuration is invalid. Correct it or choose another trigger. |
 | `automation.schedule_missed` | automations | Warning | event | `automations.manage` | A schedule or sun trigger did not run because no replica could start it within 10 minutes of its due time. Start the automation by hand if it still matters. |
 | `home.location_missing` | automations | Warning | condition | `automations.manage` | Sun triggers never fire because the home has no location. Set the location in the home settings (needs `home.manage`). |
-| `automation.references_missing` | automations | Warning | condition | `automations.manage` | An automation refers to removed devices or helpers. See [removed devices](../operations/troubleshooting.md#removed-devices). |
+| `automation.references_missing` | automations | Warning | condition | `automations.manage` | An automation refers to a removed device, helper, scene, called workflow or geofence. See [removed devices](../operations/troubleshooting.md#removed-devices). |
 | `scene.references_missing` | automations | Warning | condition | `scenes.manage` | A scene has actions on removed devices; activation skips them. |
 | `dashboard.references_missing` | automations | Warning | condition | `dashboards.manage` | A shared dashboard shows removed devices or helpers. |
 | `device.dependencies_broken` | devices | Error | condition | `devices.manage` | Objects refer to features the device no longer has. Open the device and fix the findings. |
@@ -62,6 +62,7 @@ An alert is identified by a fingerprint built from its kind and the kind's decla
 
 - The attention epoch moves only when the alert did not need attention and now does. A re-raise that is silenced, or a snooze expiring on an alert that already needs attention, does not move it.
 - A condition's count is the number of occurrences: it grows when a resolved condition is raised again, not on repeated raises. An event's count grows by the number of raises it merged.
+- The two checks of the [health pass](#the-health-pass) that raise the alerts of [replica status reports](#replica-status-reports) and of [cluster and workload conditions](#cluster-and-workload-conditions) raise a standing alert again only when its message or its metadata changed. For these alerts `lastSeenAtUtc` is therefore the time of the last change, not of the last check: an open alert with an old time still stands.
 - A resolved alert ignores acknowledgement. Clearing an event resolves it only when its acknowledgement covers the current occurrence and severity.
 - Snoozing or silencing again keeps the higher level of the existing suppression of the same mode. An expired snooze counts as absent. A new snooze replaces the end time.
 - All timestamps must be UTC.
@@ -75,7 +76,7 @@ Alerts live in `core.alerts`, one row per fingerprint. Snoozes and silences live
 - An unwritable raise (text over the column size, metadata that is not JSON, a non-UTC time, a severity the kind does not allow) throws to the producer.
 - An explicit operation on a fingerprint first writes that fingerprint's buffered raises, so it is not overtaken by them. A transient failure of that write fails the operation. A permanent one (Postgres data and integrity errors) is logged and the buffered raise is dropped.
 - A raise for a plugin instance that no longer exists is dropped.
-- The [health pass](#the-health-pass) deletes expired snoozes within a minute of their end, and once an hour purges alerts that are not active and were last seen longer ago than `Alerts:Retention` (default 30 days).
+- The [health pass](#the-health-pass) deletes expired snoozes within a minute of their end, and once an hour purges alerts that are not active and whose last raise and resolution both lie longer ago than `Alerts:Retention` (default 30 days).
 
 ## Delivery
 
@@ -225,7 +226,7 @@ names, then "and N more". A workflow that calls a named one does not start eithe
 
 ### Missing references
 
-`automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to a removed device or helper. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
+`automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to something that was removed: a device or a helper, and for an automation also a scene, a workflow it calls or a geofence. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
 
 - The [device follow-ups](automation-and-workflows.md#device-follow-ups) derive them from state, so every delete path converges on them. They raise an alert that is absent or whose count or object name changed, and clear one whose object no longer has a missing reference or no longer exists.
 - They are shown to holders of `automations.manage`, `scenes.manage` and `dashboards.manage` respectively.
@@ -236,7 +237,7 @@ names, then "and N more". A workflow that calls a named one does not start eithe
 A Warning condition for each enabled automation with an enabled trigger that can never fire: its type does not exist, or
 its schedule or configuration is invalid.
 
-- The replica that runs the clock checks every enabled trigger when it starts, when an automation changes and at least every 60 seconds. It raises the alert at the first check that finds such a trigger.
+- The replica that runs the clock checks every enabled trigger when it starts, when an automation changes and when a schedule is due. It raises the alert at the first check that finds such a trigger.
 - The message and metadata hold the count of such triggers and the reasons, for example that a trigger type does not exist.
 - It clears once every trigger of the automation is valid, or the trigger or automation is removed or disabled.
 - A sun trigger that waits for the home location raises `home.location_missing` instead.
@@ -303,7 +304,7 @@ An alert is raised on known-present evidence from any live report. It is cleared
 
 ### The reconcile pass
 
-Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
+Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows, unless it is already open with the same message and metadata, and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
 
 ### Configuration alerts
 
@@ -392,8 +393,8 @@ the checks after it still run.
 A snooze therefore ends up to a minute after its time.
 
 The checks take open alerts, workload rows, retained volumes and pools from
-[the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do leaves the
-tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership and, while a
+[the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do, or only
+alerts that already stand unchanged, leaves the tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership and, while a
 `device.kept_for_meters` alert is open, the read of the kept devices.
 
 ## Cluster and workload conditions
@@ -443,6 +444,8 @@ All filters are optional and evaluated in SQL, so `total` counts only the matchi
 | `subjectType`, `subjectId` | A device, automation, scene or workflow. A scene or workflow without `subjectId` keeps every alert of that subject type. |
 | `pluginInstanceId` | Alerts of one plugin instance. |
 | `limit`, `offset` | Paging. `limit` is 1 to 500, default 100. |
+
+The most severe alerts come first. Within a severity an open alert is ordered by `lastSeenAtUtc` and a resolved one by the time it was resolved, newest first.
 
 The attention count and `criticalCount` (matching alerts at Critical) in the response cover everything the caller may see, not just the page.
 

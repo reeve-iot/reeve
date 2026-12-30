@@ -26,6 +26,8 @@ Changed:
   values are dropped from the stored run; the run, its version, how it ended and its history stay.
   [`Workflow:ExecutionHistory:ValueRetentionDays`](docs/operations/configuration.md#automation-run-history) sets the
   number of days. The first cleanup after the upgrade does this for older runs too, and it cannot be undone.
+- **The blocked-egress log keeps one row an hour for a refusal that repeats.** The row counts the repeats, so a plugin
+  that keeps retrying a blocked connection no longer fills the log.
 - **The upgrade deletes the recorded steps of all earlier runs.** The runs and their log entries stay, without steps. Take
   a backup first if the steps matter.
 - **Telemetry takes much less disk space.** Telemetry older than 14 days is compressed and a redundant index is
@@ -48,6 +50,8 @@ Changed:
   database password and the signing key already were. The secret files of declared workload settings are still read again.
 - **Managed configuration files are read every 30 seconds** instead of every second, so an edit can take that long to apply.
 - **Sending plugin files to a pool allocates less memory.**
+- **A tap in the Android Device Controls panel no longer waits for the whole device list.** The app sends the command at
+  once and afterwards reads only the device it was sent to.
 - **Every workload with a volume restarts once after the upgrade**, on Kubernetes and on Docker. On the Manual provider,
   one with an adapter session has to be rendered and redeployed
   ([upgrading](docs/operations/upgrading.md#the-workloads-library-is-1180)).
@@ -66,6 +70,9 @@ Changed:
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,
   which fails at the block that uses the device if it reaches it.
+- **A connected Matter bridge no longer reads the database every 25 seconds.** The picture of the home it is sent comes
+  from memory. A device that is moved to another room or stops answering, and a room that is renamed, reach the
+  ecosystem at once.
 - **An idle home sends the database far fewer statements.** A home with two replicas and a plugin pool sent about
   900 a minute with nothing to do; a home with three now sends about 105, and almost all of them are how the replicas and
   pools notice each other.
@@ -84,6 +91,14 @@ Changed:
     hour instead of 6 minutes. Alerts past their retention are removed once an hour.
   - A replica that alone loses the database is taken out of the cluster after two to two and a half minutes instead of
     about 30 seconds. A pool with a single process that crashed and returns at a new address is back after about a minute.
+- **Discovered devices cost the database nothing while nothing changes.** Every scan read and wrote each unknown device in
+  the network, and a scan of 50 took 101 to 201 statements. The list is now held in memory and stored only when a device
+  appears, changes, is dismissed or is gone. The limit `Discovery:MaxCandidates` holds at once instead of once a day, a
+  device that is present keeps its place in a full list, and a dismissed device stays dismissed until it has been away
+  for a day.
+- **A change to a baby monitor profile applies at once.** The profiles are held in memory instead of being read from the
+  database every 10 seconds, so a new profile, camera or sound class counts from the next sound on.
+  `BabyMonitor:CameraIndexRefreshSeconds` is no longer read; remove it.
 - **Old workload tokens are deleted.** Tokens that were revoked or expired more than 90 days ago are deleted once a day,
   and the API no longer lists them. The audit log still shows when a token was issued, rotated or revoked.
 - **Old workload updates are deleted.** Finished updates older than 90 days are deleted once a day with their steps. The
@@ -93,11 +108,24 @@ Changed:
 
 Fixed:
 
+- **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
+  drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
+  too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
+  or until the last report of an offline device. **Totals, costs and budgets of the last 90 days change with the
+  upgrade**; older periods are still read from hourly averages. When a device fell silent and came back, its last value
+  is counted for the whole silence ([the meter rules](docs/reference/utility-resources.md#meters)).
 - **Devices such as DLNA renderers no longer flicker offline.** A request that asked to close its connection could be
   followed by another on the same connection, which the device had already closed.
 - **A workload with a volume group can write its new volume on Docker.** When the image already had a directory at the
   path, the workload was denied access to the empty volume and restarted in a loop, as the Matter bridge did with its
   suggested user and group. One that is already in the loop recovers when the upgrade applies it again.
+- **A burst of commands to plugins no longer loses some of them.** When more than 64 commands reached the plugins of one
+  pool at the same moment, for example when many automations started at sunset, the rest were refused and nobody repeated
+  them. They now wait for their turn, and one slow plugin no longer takes the places of the others. At most 48 commands of
+  a replica run in a pool at once, 16 of them for one plugin instance, and a command still fails when it is not done
+  30 seconds after it was given. Workflow blocks of plugins wait in the same way: at most 16 blocks of one plugin and 32
+  of all plugins of a pool run at once for a replica, and the wait counts toward the timeout of the node. The backend and
+  the plugin pools have to run this release for a home with more than one replica to have the full effect.
 - **Deleting a workload's data on Docker also deletes a volume it had restored.** The volume stayed on the disk and was
   not listed any more. One that an earlier release left behind stays until you delete it by hand.
 - **A long refusal of a command is kept.** A plugin's reason of more than 500 characters no longer loses the command's
@@ -109,14 +137,41 @@ Fixed:
 - **Deleted users and merged devices leave nothing behind.** Deleting a user now deletes their personal dashboards, and
   merging two devices removes the merge suggestions of the device that is merged away. The upgrade removes such
   leftovers that already exist.
+- **One device that does not answer no longer holds up the whole Matter bridge.** Commands to other devices, scenes,
+  camera pictures and pairing messages waited up to 30 seconds for each such device. Every device now has a queue of its
+  own, and a command the controller has already reported as failed no longer runs late. The bridge's "Command timeout"
+  field, which had no effect, is gone.
+- **A cost with a time-of-day rate no longer warns about hours that are still to come.** When a rate changed later in the
+  day, the Utilities widget said that the sensor reported nothing, or reported infrequently, although the meter worked.
+  The costs are the same.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
+- **A camera preview made of still pictures asks far less of the media plane.** Every picture, one a second, asked the
+  plugin and sent the media plane three to four requests to prepare it. That now happens once a minute per camera.
+- **A changed camera password reaches the media plane after a restart of the backend.** The media plane kept the old
+  password and the camera had no picture until the media plane was restarted.
+- **A camera that stops in the middle of a picture no longer holds the request.** The time limit of a snapshot, a
+  detection's still and its clip now covers the whole picture. Such a camera could also hold every other request of
+  the Matter bridge for minutes.
 - **A safety sensor that stopped answering no longer reads as safe.** The Safety tile of the room summary said
   `All clear` for a leak, smoke or gas sensor that was offline, silent or had never reported. It now says, for example,
   `1 sensor unavailable`, so a dashboard that was green can stop being green
   ([what the tile says](docs/guide/dashboards.md#what-the-room-summary-says-about-safety)). The cards of smoke and gas
-  detectors say `Unknown` instead of `Safe`. The room's presence, temperature and humidity ignore sensors that do not
-  answer, and its Health tile no longer asks for attention because a healthy sensor has been quiet for half an hour.
+  detectors say `Unknown` instead of `Safe`, and a sensor card says `Unknown` instead of a green `Dry`, `Clear` or
+  `Closed`. A detected leak or gas stays on the card, for an offline sensor until the page reads it again. The room's
+  presence, temperature and humidity ignore sensors that do not answer, and its Health tile no longer asks for attention
+  because a healthy sensor has been quiet for half an hour. An open page now notices that a sensor went silent also while
+  other devices keep reporting.
+- **A helper follows a report that arrives late.** When a device reported a state more than two minutes old, for example
+  after its plugin had lost the connection, the device showed the new value and the helpers computed from it kept the old
+  one until the next report. They now follow at once. Such a change starts no automation, on the device or on the helper.
+- **A sticky device keeps its backup source.** The device returned to its first source as soon as that worked again,
+  unless someone had opened the device meanwhile. It now stays on the backup until that fails.
+- **Helpers and waiting workflow runs notice a change of the active source.** When another source of a device took over,
+  a helper kept the old source's value until the next report, and a waiting run could miss the new one.
+- **An automation says when its scene, called workflow or geofence was removed.** It looked healthy, but its runs failed,
+  did not start or were never triggered. The automation now names what is gone, and System status shows the same alert
+  as for a removed helper.
 
 Upgrading from 1.7.4:
 
@@ -127,6 +182,20 @@ Upgrading from 1.7.4:
   recorded afterwards. [Back up the database](docs/operations/backup-and-restore.md) first if you need them.
 - **The values of finished runs are removed** by the first cleanup, for every run that finished more than a day ago. To
   keep them longer, set `Workflow:ExecutionHistory:ValueRetentionDays` before the new release starts.
+
+## [1.8.0-alpha.3] - 2026-12-30
+
+The third early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
+before 1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.3/CHANGELOG.md#unreleased)
+  lists. It has no database migration of its own since 1.8.0-alpha.2; an upgrade from an earlier release still needs every
+  replica stopped.
+- New since 1.8.0-alpha.2: devices, alerts, phone locations, access tokens and the Matter bridge cause far fewer
+  database statements when nothing changed, a slow device no longer holds up the whole Matter bridge, and a burst of
+  commands to plugins waits instead of being refused.
+- A meter that counts energy from power readings holds the last value, so its totals of the last 90 days can change after
+  the upgrade.
 
 ## [1.8.0-alpha.2] - 2026-12-30
 

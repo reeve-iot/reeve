@@ -1,9 +1,11 @@
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
@@ -16,17 +18,20 @@ public sealed class HelperExpressionScope
     private readonly Func<TypedExpression, CancellationToken, Task<ExpressionEvaluationScope>> evaluation;
 
     internal HelperExpressionScope(
-        ExpressionTypingScope typing, string typingSignature,
+        ExpressionTypingScope typing, string typingSignature, IReadOnlySet<Guid> freshDevices,
         Func<TypedExpression, CancellationToken, Task<ExpressionEvaluationScope>> evaluation)
     {
         Typing = typing;
         TypingSignature = typingSignature;
+        FreshDevices = freshDevices;
         this.evaluation = evaluation;
     }
 
     public ExpressionTypingScope Typing { get; }
 
     public string TypingSignature { get; }
+
+    public IReadOnlySet<Guid> FreshDevices { get; }
 
     public Task<ExpressionEvaluationScope> EvaluationAsync(TypedExpression tree, CancellationToken cancellationToken) =>
         evaluation(tree, cancellationToken);
@@ -37,7 +42,9 @@ public sealed class HelperEvaluationContextBuilder(
     IFeatureConfig<HomeConfig> homeConfig,
     IConfigView<DeviceState> devices,
     DeviceIngestViewCache ingestViews,
-    ILiveDeviceStates liveStates)
+    ILiveDeviceStates liveStates,
+    IOptions<AutomationFreshnessOptions> freshness,
+    IOptions<TelemetryIngestOptions> telemetryIngest)
 {
     public async Task<HelperExpressionScope> BuildAsync(
         IHelperResolver? helperResolver,
@@ -45,7 +52,7 @@ public sealed class HelperEvaluationContextBuilder(
         string expressionBody,
         CancellationToken cancellationToken)
     {
-        var readings = await ReadDevicesAsync(referencedDeviceNames, cancellationToken);
+        var (readings, freshDevices) = await ReadDevicesAsync(referencedDeviceNames, cancellationToken);
         var utcNow = clock.UtcNow;
         var localNow = TimeZoneInfo.ConvertTime(utcNow, ResolveHomeTimeZone());
 
@@ -57,7 +64,7 @@ public sealed class HelperEvaluationContextBuilder(
             ? new Dictionary<HelperPath, NamespacePathCheckAnswer>()
             : await resolver.CheckAsync(paths, cancellationToken).ConfigureAwait(false);
         var typing = TypingScope(answers, readings);
-        return new HelperExpressionScope(typing, TypingSignature(readings), async (tree, token) =>
+        return new HelperExpressionScope(typing, TypingSignature(readings), freshDevices, async (tree, token) =>
         {
             var values = tree.HelperPaths.Count == 0
                 ? new Dictionary<HelperPath, object?>()
@@ -71,13 +78,14 @@ public sealed class HelperEvaluationContextBuilder(
         });
     }
 
-    private async Task<IReadOnlyDictionary<string, HelperDeviceReading>> ReadDevicesAsync(
+    private async Task<(IReadOnlyDictionary<string, HelperDeviceReading> Readings, IReadOnlySet<Guid> Fresh)> ReadDevicesAsync(
         IReadOnlySet<string> names, CancellationToken cancellationToken)
     {
         var readings = new Dictionary<string, HelperDeviceReading>(StringComparer.Ordinal);
+        var fresh = new HashSet<Guid>();
         if (names.Count == 0)
         {
-            return readings;
+            return (readings, fresh);
         }
 
         var state = devices.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Devices));
@@ -98,15 +106,22 @@ public sealed class HelperEvaluationContextBuilder(
             cancellationToken);
         foreach (var (name, view) in named)
         {
-            readings[name] = ReadingOf(view, held[view.Id]);
+            var active = held[view.Id].Sources.FirstOrDefault(source => source.SourceId == view.ActiveSourceId);
+            readings[name] = ReadingOf(view, active);
+            if (active is not null && !IsStale(active))
+            {
+                fresh.Add(view.Id);
+            }
         }
 
-        return readings;
+        return (readings, fresh);
     }
 
-    private static HelperDeviceReading ReadingOf(DeviceIngestView view, DeviceReading reading)
+    private bool IsStale(HeldSourceState held) => StateFreshnessGate.IsStale(
+        held.ValueAtUtc, held.CapturedAtUtc, clock, freshness.Value.StaleTtl, telemetryIngest.Value.SourceTimeWindow, out _);
+
+    private static HelperDeviceReading ReadingOf(DeviceIngestView view, HeldSourceState? active)
     {
-        var active = reading.Sources.FirstOrDefault(source => source.SourceId == view.ActiveSourceId);
         using var typedState = active?.TypedStateJson is { } typed ? JsonDocument.Parse(typed) : null;
         using var rawPayload = active?.RawPayloadJson is { } raw ? JsonDocument.Parse(raw) : null;
 

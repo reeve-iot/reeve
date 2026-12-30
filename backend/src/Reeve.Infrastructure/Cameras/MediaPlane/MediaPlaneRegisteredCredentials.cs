@@ -10,6 +10,6 @@ public sealed class MediaPlaneRegisteredCredentials
 
     public void Forgotten(string path) => registered.TryRemove(path, out _);
 
-    public bool KnownToDiffer(string path, string fingerprint) =>
-        registered.TryGetValue(path, out var known) && !string.Equals(known, fingerprint, StringComparison.Ordinal);
+    public bool IsRegistered(string path, string fingerprint) =>
+        registered.TryGetValue(path, out var known) && string.Equals(known, fingerprint, StringComparison.Ordinal);
 }

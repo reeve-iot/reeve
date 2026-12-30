@@ -31,7 +31,6 @@ interface ConfigDraft {
   productId: string
   fabricLabel: string
   exposeCoordinators: boolean
-  commandTimeoutMs: string
 }
 
 function draftFromStatus(status: MatterBridgeStatusResponse): ConfigDraft {
@@ -43,7 +42,6 @@ function draftFromStatus(status: MatterBridgeStatusResponse): ConfigDraft {
     productId: String(c.productId),
     fabricLabel: c.fabricLabel ?? '',
     exposeCoordinators: c.exposeCoordinators,
-    commandTimeoutMs: String(c.commandTimeoutMs),
   }
 }
 
@@ -261,7 +259,6 @@ export function MatterBridgeOverviewPage() {
                   productId: parseIntOrNull(config.productId),
                   fabricLabel: config.fabricLabel || null,
                   exposeCoordinators: config.exposeCoordinators,
-                  commandTimeoutMs: parseIntOrNull(config.commandTimeoutMs),
                 })
               }}
             >
@@ -299,7 +296,7 @@ export function MatterBridgeOverviewPage() {
                       fullWidth
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <TextField
                       label="Vendor ID"
                       size="small"
@@ -310,24 +307,13 @@ export function MatterBridgeOverviewPage() {
                       fullWidth
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <TextField
                       label="Product ID"
                       size="small"
                       value={config.productId}
                       disabled={fieldsLocked}
                       onChange={(event) => update((current) => ({ ...current, productId: event.target.value }))}
-                      fullWidth
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
-                    <TextField
-                      label="Command timeout (ms)"
-                      type="number"
-                      size="small"
-                      value={config.commandTimeoutMs}
-                      disabled={fieldsLocked}
-                      onChange={(event) => update((current) => ({ ...current, commandTimeoutMs: event.target.value }))}
                       fullWidth
                     />
                   </Grid>

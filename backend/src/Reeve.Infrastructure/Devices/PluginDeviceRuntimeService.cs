@@ -58,16 +58,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         CancellationToken cancellationToken = default)
     {
         var now = clock.UtcNow;
-        var pluginInstanceExists = await dbContext.PluginInstances
-            .AnyAsync(instance => instance.Id == request.PluginInstanceId, cancellationToken);
-        if (!pluginInstanceExists)
-        {
-            logger.LogWarning(
-                "Skipping discovered device {ExternalId} because plugin instance {PluginInstanceId} no longer exists.",
-                request.ExternalId,
-                request.PluginInstanceId);
-            throw new InvalidOperationException($"Plugin instance {request.PluginInstanceId} no longer exists.");
-        }
+        await RequirePluginInstanceAsync(request, cancellationToken);
 
         var externalId = NormalizeRequired(request.ExternalId, nameof(request.ExternalId));
         _ = NormalizeRequired(request.SourceUniqueKey, nameof(request.SourceUniqueKey));
@@ -79,6 +70,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         DeviceSource source;
         string previousFriendlyName;
         DeviceAvailability? previousAvailability;
+        Guid? previousActiveSourceId;
         bool createdLogicalDevice, createdDeviceSource;
         var baseNow = now;
         UnwrittenDeviceStates unwritten;
@@ -98,6 +90,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             DeviceSource? foundSource = found?.Sources.First(s => s.PluginInstanceId == request.PluginInstanceId && s.ExternalId == externalId);
 
             previousAvailability = found?.Availability;
+            previousActiveSourceId = found?.ActiveSourceId;
             if (found != null)
             {
                 now = EnsureMonotonicTimestamp(now, found.UpdatedAtUtc);
@@ -166,7 +159,25 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             source.Id,
             source.ExternalId,
             createdLogicalDevice,
-            createdDeviceSource);
+            createdDeviceSource)
+        {
+            ActiveSourceSwitched = !createdLogicalDevice
+                && ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId),
+        };
+    }
+
+    private async Task RequirePluginInstanceAsync(PluginDeviceRuntimeDiscoveryRequest request, CancellationToken cancellationToken)
+    {
+        var pluginInstanceExists = await dbContext.PluginInstances
+            .AnyAsync(instance => instance.Id == request.PluginInstanceId, cancellationToken);
+        if (!pluginInstanceExists)
+        {
+            logger.LogWarning(
+                "Skipping discovered device {ExternalId} because plugin instance {PluginInstanceId} no longer exists.",
+                request.ExternalId,
+                request.PluginInstanceId);
+            throw new InvalidOperationException($"Plugin instance {request.PluginInstanceId} no longer exists.");
+        }
     }
 
     private void ApplyReportedDeviceType(
@@ -361,7 +372,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             : new PluginDeviceRuntimeResolution(ownerId, found.Id, found.ExternalId, false, false);
     }
 
-    public async Task RecordSourceHealthAsync(
+    public async Task<bool> RecordSourceHealthAsync(
         Guid logicalDeviceId,
         Guid sourceId,
         ContractSourceHealth health,
@@ -377,17 +388,19 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
 
         if (aggregate == null)
         {
-            return;
+            return false;
         }
 
         var now = EnsureMonotonicTimestamp(timestamp ?? clock.UtcNow, aggregate.UpdatedAtUtc);
         var previousAvailability = aggregate.Availability;
+        var previousActiveSourceId = aggregate.ActiveSourceId;
 
         try
         {
             RecordHealth(aggregate, sourceId, (DomainSourceHealth)health, now);
             await dbContext.SaveChangesAsync(cancellationToken);
             await NotifyChangedAsync(aggregate, unwritten, previousAvailability, deferPush, cancellationToken);
+            return ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId);
         }
         catch (InvalidLogicalDeviceOperationDomainException ex)
         {
@@ -397,6 +410,8 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         {
             logger.LogWarning(ex, "Logical device runtime source health update skipped because source {SourceId} was not found on logical device {LogicalDeviceId}.", sourceId, logicalDeviceId);
         }
+
+        return false;
     }
 
     public async Task NotifyRehomedAsync(

@@ -164,7 +164,7 @@ public sealed class PluginHealthReplicaAttributionTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: view,
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(instanceManager));
+            flows: TestPluginFlows.InProcess(instanceManager), switches: new RecordingSourceSwitches());
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>

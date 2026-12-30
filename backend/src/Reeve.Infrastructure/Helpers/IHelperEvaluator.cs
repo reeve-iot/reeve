@@ -20,4 +20,5 @@ internal sealed record HelperEvaluation(
     TimeSpan Debounce,
     HelperEvaluationStatus? Status = null,
     string? Detail = null,
-    string? ValueJson = null);
+    string? ValueJson = null,
+    IReadOnlySet<Guid>? FreshDevices = null);

@@ -315,7 +315,8 @@
           "numberValue": 60
         }
       ]
-    }
+    },
+    "answerWithinMs": 3000
   },
   "_comment_CanonicalCommand_tokenset": "A TokenSet command on the device type that actually has one.",
   "MatterBridgeCanonicalCommandVacuum": {

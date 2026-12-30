@@ -1,21 +1,12 @@
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Adapters.Protocol;
-using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
-using Reeve.Domain.Applications;
-using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.Infrastructure.Workloads.Gateway;
-using Reeve.Workloads.Abstractions;
-using Reeve.Workloads.Abstractions.Domain;
-using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Api.IntegrationTests.ClusterHost.MatterBridge;
 
@@ -67,7 +58,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
-            new UpdateMatterBridgeConfigRequest(false, "replica-instance", null, null, null, "Replica fabric", false, null)))
+            new UpdateMatterBridgeConfigRequest(false, "replica-instance", null, null, null, "Replica fabric", false)))
             .EnsureSuccessStatusCode();
 
         await factory.AwaitAppliedAsync(replica.Services);
@@ -83,7 +74,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         var lamp = await factory.CreateLogicalDeviceAsync("Light", "Lamp", null, plugin, "ext-1");
         await using var peer = await ReplicaHost.StartServingAsync(factory);
         await SaveOptionsAsync("peer-instance", "Peer fabric");
-        await ConnectBridgeAsync(peer.Services);
+        await ConnectedBridge.ConnectAsync(peer.Services);
         var link = await LinkOfAsync(peer.Services, held => held.Options.InstanceId == "peer-instance");
         link.ExposedVisibleDevicesForTest.Should().NotContainKey(lamp);
 
@@ -99,7 +90,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         await PrepareAsync();
         await using var peer = await ReplicaHost.StartServingAsync(factory);
         await SaveOptionsAsync("first-instance", "First fabric");
-        await ConnectBridgeAsync(peer.Services);
+        await ConnectedBridge.ConnectAsync(peer.Services);
         var first = await LinkOfAsync(peer.Services, held => held.Options.InstanceId == "first-instance");
 
         await SaveOptionsAsync("second-instance", "Second fabric");
@@ -111,35 +102,8 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
 
     private async Task SaveOptionsAsync(string instanceId, string fabricLabel) =>
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
-            new UpdateMatterBridgeConfigRequest(true, instanceId, TestAuthHandler.UserId, null, null, fabricLabel, false, null)))
+            new UpdateMatterBridgeConfigRequest(true, instanceId, TestAuthHandler.UserId, null, null, fabricLabel, false)))
             .EnsureSuccessStatusCode();
-
-    private static async Task ConnectBridgeAsync(IServiceProvider replica)
-    {
-        using var scope = replica.CreateScope();
-        var application = new WorkloadApplication(
-            Guid.NewGuid(), MatterBridgeWellKnownIds.ApplicationTypeId, "Matter bridge",
-            new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)), null, DateTimeOffset.UtcNow);
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        db.WorkloadApplications.Add(application);
-        await db.SaveChangesAsync();
-        var workload = WorkloadInstance.Create(
-            Guid.NewGuid(), application.Id, MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId, DateTimeOffset.UtcNow);
-        await scope.ServiceProvider.GetRequiredService<IWorkloadInstanceRepository>().AddAsync(workload);
-        await replica.GetRequiredService<IWorkloadSessionRegistry>().RegisterAsync(new BridgeSession(workload.Id));
-    }
-
-    private sealed class BridgeSession(Guid workloadInstanceId) : IWorkloadSessionHandle
-    {
-        public CancellationToken ClosingToken => CancellationToken.None;
-        public Guid InstanceId => workloadInstanceId;
-        public Guid SessionId => Info.SessionId;
-        public WorkloadSessionInfo Info { get; } = new(
-            workloadInstanceId, Guid.NewGuid(), "spec-hash", new ProtocolRange("1", "1"), "1.0.0", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
-        public ValueTask<bool> SendCommandAsync(AdapterCommand command, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
-        public ValueTask<bool> SendAsync(SessionEnvelope envelope, CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
-        public ValueTask CloseAsync(string reason, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-    }
 
     private static async Task<MatterBridgeIntegrationHost.RunningLink> LinkOfAsync(
         IServiceProvider replica, Func<MatterBridgeIntegrationHost.RunningLink, bool> match)

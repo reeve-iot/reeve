@@ -85,6 +85,8 @@
     <Compile Include="..\Shared\ReeveMachineProbeBlocks.cs" Link="Shared\ReeveMachineProbeBlocks.cs" />
     <Compile Include="..\Shared\InProcessAlertSubscribers.cs" Link="Shared\InProcessAlertSubscribers.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Spin.cs" Link="Shared\Spin.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Helpers\HelperGraphTestState.cs" Link="Shared\HelperGraphTestState.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Helpers\RecordingHelperRequests.cs" Link="Shared\RecordingHelperRequests.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\DemoContent\ScriptedSeeder.cs" Link="Shared\ScriptedSeeder.cs" />
     <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
     <Compile Include="..\Shared\TestMatchGate.cs" Link="Shared\TestMatchGate.cs" />
@@ -100,6 +102,7 @@
     <Compile Include="..\Shared\FakeClusterBus.cs" Link="Shared\FakeClusterBus.cs" />
     <Compile Include="..\Shared\SettableConfigView.cs" Link="Shared\SettableConfigView.cs" />
     <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
+    <Compile Include="..\Shared\RecordingSourceSwitches.cs" Link="Shared\RecordingSourceSwitches.cs" />
     <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />
     <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />
     <Compile Include="..\Shared\TestPluginInstanceManagers.cs" Link="Shared\TestPluginInstanceManagers.cs" />

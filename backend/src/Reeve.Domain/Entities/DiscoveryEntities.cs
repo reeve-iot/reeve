@@ -36,7 +36,7 @@ public sealed class DiscoveredCandidate
 
     public DateTimeOffset ExpiresAtUtc { get; private set; }
 
-    public DateTimeOffset? DismissedAtUtc { get; private set; }
+    public DateTimeOffset? DismissedAtUtc { get; init; }
 
     public static string MetadataKey(string type, string identifier)
     {
@@ -54,18 +54,6 @@ public sealed class DiscoveredCandidate
             }
         }
         return $"{type}/{safe}";
-    }
-
-    public void UpdateSeen(DateTimeOffset lastSeenUtc, DateTimeOffset expiresAtUtc, string? suggestedPluginTypeId)
-    {
-        LastSeenUtc = lastSeenUtc;
-        ExpiresAtUtc = expiresAtUtc;
-        SuggestedPluginTypeId = suggestedPluginTypeId;
-    }
-
-    public void Dismiss(DateTimeOffset dismissedAtUtc)
-    {
-        DismissedAtUtc = dismissedAtUtc;
     }
 }
 

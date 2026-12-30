@@ -2,7 +2,6 @@ using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Configuration;
@@ -20,23 +19,13 @@ internal sealed partial class MatterBridgeCameraRequests(
 {
     private const int MaxSnapshotBytes = 2 * 1024 * 1024;
 
-    internal async Task OnSnapshotRequestFrameAsync(SessionEnvelope envelope)
-    {
-        if (MatterBridgeSessionFrames.TryReadSnapshotRequest(envelope) is { IsSuccess: true, Payload: { } snapshot })
-        {
-            await HandleSnapshotRequestAsync(snapshot).ConfigureAwait(false);
-        }
-    }
+    internal Task RefuseAsync(MatterBridgeSnapshotRequest request, string errorCode, string message) =>
+        SendSnapshotResponseAsync(SnapshotFailure(request.CorrelationId, errorCode, message), linkStop.Token);
 
-    internal async Task OnMediaTicketRequestFrameAsync(SessionEnvelope envelope)
-    {
-        if (MatterBridgeSessionFrames.TryReadMediaTicketRequest(envelope) is { IsSuccess: true, Payload: { } mediaTicket })
-        {
-            await HandleMediaTicketRequestAsync(mediaTicket).ConfigureAwait(false);
-        }
-    }
+    internal Task RefuseAsync(MatterBridgeMediaTicketRequest request, string errorCode, string message) =>
+        SendMediaTicketResponseAsync(MediaTicketFailure(request.CorrelationId, errorCode, message), linkStop.Token);
 
-    private async Task HandleSnapshotRequestAsync(MatterBridgeSnapshotRequest request)
+    internal async Task HandleAsync(MatterBridgeSnapshotRequest request)
     {
         MatterBridgeSnapshotResponse response;
         if (!Guid.TryParse(request.LogicalDeviceId, out var deviceId))
@@ -53,6 +42,25 @@ internal sealed partial class MatterBridgeCameraRequests(
         }
 
         await SendSnapshotResponseAsync(response, linkStop.Token).ConfigureAwait(false);
+    }
+
+    internal async Task HandleAsync(MatterBridgeMediaTicketRequest request)
+    {
+        MatterBridgeMediaTicketResponse response;
+        if (!Guid.TryParse(request.LogicalDeviceId, out var deviceId))
+        {
+            response = MediaTicketFailure(request.CorrelationId, MatterBridgeProjection.NotVisibleReason, $"Invalid logicalDeviceId '{request.LogicalDeviceId}'.");
+        }
+        else if (options.BridgeIdentityId is not { } bridgeUserId || bridgeUserId == Guid.Empty)
+        {
+            response = MediaTicketFailure(request.CorrelationId, MatterBridgeProjection.NotVisibleReason, "The bridge has no identity to read as.");
+        }
+        else
+        {
+            response = await IssueMediaTicketAsync(request.CorrelationId, bridgeUserId, deviceId).ConfigureAwait(false);
+        }
+
+        await SendMediaTicketResponseAsync(response, linkStop.Token).ConfigureAwait(false);
     }
 
     private async Task<MatterBridgeSnapshotResponse> CaptureSnapshotAsync(string correlationId, Guid bridgeUserId, Guid deviceId)
@@ -122,25 +130,6 @@ internal sealed partial class MatterBridgeCameraRequests(
 
     private static MatterBridgeSnapshotResponse SnapshotFailure(string correlationId, string errorCode, string message) =>
         new(correlationId, Success: false, ErrorCode: errorCode, ErrorMessage: message);
-
-    private async Task HandleMediaTicketRequestAsync(MatterBridgeMediaTicketRequest request)
-    {
-        MatterBridgeMediaTicketResponse response;
-        if (!Guid.TryParse(request.LogicalDeviceId, out var deviceId))
-        {
-            response = MediaTicketFailure(request.CorrelationId, MatterBridgeProjection.NotVisibleReason, $"Invalid logicalDeviceId '{request.LogicalDeviceId}'.");
-        }
-        else if (options.BridgeIdentityId is not { } bridgeUserId || bridgeUserId == Guid.Empty)
-        {
-            response = MediaTicketFailure(request.CorrelationId, MatterBridgeProjection.NotVisibleReason, "The bridge has no identity to read as.");
-        }
-        else
-        {
-            response = await IssueMediaTicketAsync(request.CorrelationId, bridgeUserId, deviceId).ConfigureAwait(false);
-        }
-
-        await SendMediaTicketResponseAsync(response, linkStop.Token).ConfigureAwait(false);
-    }
 
     private async Task<MatterBridgeMediaTicketResponse> IssueMediaTicketAsync(string correlationId, Guid bridgeUserId, Guid deviceId)
     {

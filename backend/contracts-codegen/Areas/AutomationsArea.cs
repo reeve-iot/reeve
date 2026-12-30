@@ -190,6 +190,7 @@ internal sealed class AutomationsArea : ContractArea
             .Member<SceneSummaryResponse>(nameof(SceneSummaryResponse.ModelFindingCount)).Default(0, MayBeAbsent)
             .Member<SceneSummaryResponse>(nameof(SceneSummaryResponse.ModelWarningCount)).Default(0, MayBeAbsent)
             .Member<SceneSummaryResponse>(nameof(SceneSummaryResponse.MissingDeviceActionCount)).Default(0, MayBeAbsent)
+            .Member<SceneSummaryResponse>(nameof(SceneSummaryResponse.DeviceIds)).DefaultEmpty(MayBeAbsent)
             .Member<SceneResponse>(nameof(SceneResponse.BypassExecutorPermissions)).Default(true, MayBeAbsent)
             .Member<SceneResponse>(nameof(SceneResponse.ModelFindingCount)).Default(0, MayBeAbsent)
             .Member<SceneResponse>(nameof(SceneResponse.ModelWarningCount)).Default(0, MayBeAbsent);

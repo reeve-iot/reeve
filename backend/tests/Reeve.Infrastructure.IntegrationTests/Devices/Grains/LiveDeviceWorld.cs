@@ -105,11 +105,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal DeviceIngestViewCache IngestViews(IServiceProvider services) =>
         new(
-            async (id, cancellationToken) =>
-            {
-                await using var scope = services.CreateAsyncScope();
-                return await DeviceIngestView.LoadAsync(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, cancellationToken);
-            },
+            services.GetRequiredService<IServiceScopeFactory>(),
             Clock,
             new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus(),
             new DeviceIngestViewPending(),
@@ -154,12 +150,12 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         return seeded with { SourceId = source.Id };
     }
 
-    internal async Task<long> ReportAsync(SeededDevice device, CanonicalContracts.CanonicalDevice? state, string? raw = null)
+    internal async Task<long> ReportAsync(SeededDevice device, CanonicalContracts.CanonicalDevice? state, string? raw = null, DateTimeOffset? reportedAtUtc = null)
     {
         var before = await RowAsync(device.SourceId);
         var answers = await Grain(device.DeviceId).ReportAsync(
         [
-            new DeviceReport(device.SourceId, raw, state is null ? null : Json(state), ReportedAt, null, []),
+            new DeviceReport(device.SourceId, raw, state is null ? null : Json(state), ReportedAt, null, [], reportedAtUtc),
         ]);
         var accepted = answers.Should().ContainSingle().Which.Should().BeOfType<DeviceReportAnswer.Accepted>().Subject;
         (await RowAsync(device.SourceId)).Should().Be(before, "the writer never stores while the clock stands still");

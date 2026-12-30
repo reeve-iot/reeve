@@ -157,6 +157,7 @@ public sealed class AdapterOutageAcrossSilosTests : IAsyncLifetime
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddSingleton(Options.Create(new AutomationFreshnessOptions()));
         GateTestKit.AddGate(services);
+        services.AddSingleton<IActiveSourceSwitches, RecordingSourceSwitches>();
         services.AddScoped<IPluginInstanceOutage, PluginInstanceOutage>();
 
         AddInstalledAdapter(services);

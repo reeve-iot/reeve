@@ -37,7 +37,7 @@ public sealed class PooledFeedForwarderCompositionTests
         {
             services = composed;
             composed.AddPoolClusterStore();
-            services.AddSingleton(new GrainPoolCallers(clients, new PooledBindings(), TimeProvider.System, _ => grains));
+            services.AddSingleton(new GrainPoolCallers(clients, new PooledBindings(), "backend-test", TimeProvider.System, _ => grains));
             services.AddSingleton<PooledFeedScopes, AllTypesFeedScopes>();
             services.AddSingleton<IConfigView<DeviceState>>(owned);
         });

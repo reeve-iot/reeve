@@ -50,7 +50,14 @@ internal static class MatterBridgeStateLoader
         var descriptors = await db.Database.SqlQueryRaw<MatterDescriptorRow>(DescriptorsOfExposedDevices)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return new MatterBridgeRows(options, devices, scenes) { AreaLabels = areaLabels, Descriptors = descriptors };
+        var exposed = devices.Select(device => device.LogicalDeviceId).ToArray();
+        var rooms = await db.LogicalDevices.AsNoTracking()
+            .Where(device => exposed.Contains(device.Id) && device.Room != null)
+            .OrderBy(device => device.Id)
+            .Select(device => new MatterRoomRow(device.Id, device.Room!.Name))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return new MatterBridgeRows(options, devices, scenes) { AreaLabels = areaLabels, Descriptors = descriptors, Rooms = rooms };
     }
 
     internal static MatterDeviceExposure? ExposureOf(JsonDocument? document)

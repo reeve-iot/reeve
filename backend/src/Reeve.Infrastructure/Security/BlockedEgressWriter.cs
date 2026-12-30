@@ -30,6 +30,8 @@ public sealed partial class BlockedEgressWriter : BackgroundService
     private const int MaxSubsystemLength = 64;
     private const int MaxPluginTypeIdLength = 256;
 
+    private readonly Dictionary<CoalesceKey, Guid> _rowsOfThisHour = [];
+    private DateTimeOffset _hour;
     private long _sheddedCount;
     private long _lastLoggedDropped;
     private long _lastLoggedShedded;
@@ -114,24 +116,40 @@ public sealed partial class BlockedEgressWriter : BackgroundService
 
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        foreach (var pending in coalesced.Values.ToArray())
+        ForgetRowsOfEarlierHours();
+        var standing = await RowsToCountInAsync(dbContext, coalesced.Keys, cancellationToken);
+        var added = new List<(CoalesceKey Key, Guid RowId)>();
+        foreach (var (key, pending) in coalesced.ToArray())
         {
             var s = pending.Signal;
+            if (_rowsOfThisHour.TryGetValue(key, out var standingId) && standing.TryGetValue(standingId, out var row))
+            {
+                row.RecordOccurrence(pending.LastSeenUtc, pending.OccurrenceCount);
+                continue;
+            }
+
+            var rowId = Guid.NewGuid();
             try
             {
                 dbContext.BlockedEgressEvents.Add(new BlockedEgressEvent(
-                    Guid.NewGuid(), pending.Host, s.Port, Fit(s.Scheme, MaxSchemeLength), Fit(s.ResolvedIp, MaxResolvedIpLength),
+                    rowId, pending.Host, s.Port, Fit(s.Scheme, MaxSchemeLength), Fit(s.ResolvedIp, MaxResolvedIpLength),
                     Fit(s.Reason, MaxReasonLength)!, Fit(s.Subsystem, MaxSubsystemLength)!,
                     Fit(s.PluginTypeId, MaxPluginTypeIdLength), s.PluginInstanceId, s.WorkflowExecutionId, s.ActorUserId,
                     pending.FirstSeenUtc, pending.LastSeenUtc, pending.OccurrenceCount));
+                added.Add((key, rowId));
             }
             catch (ArgumentException ex)
             {
                 _logger.LogWarning(ex, "A blocked-egress signal from {Subsystem} could not be recorded.", s.Subsystem);
-                coalesced.Remove(new CoalesceKey(EgressAlertSubject.Of(s), s.PluginInstanceId, pending.Host, s.Port, s.Reason));
+                coalesced.Remove(key);
             }
         }
         await dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var (key, rowId) in added)
+        {
+            _rowsOfThisHour[key] = rowId;
+        }
+
         var alerts = scope.ServiceProvider.GetRequiredKeyedService<IAlertRegistry>(CoalescingAlertRegistry.StoreKey);
         foreach (var pending in coalesced.Values)
         {
@@ -147,6 +165,26 @@ public sealed partial class BlockedEgressWriter : BackgroundService
         return drained;
     }
 
+    private void ForgetRowsOfEarlierHours()
+    {
+        var now = _clock.UtcNow;
+        var hour = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerHour));
+        if (hour != _hour)
+        {
+            _rowsOfThisHour.Clear();
+            _hour = hour;
+        }
+    }
+
+    private async Task<Dictionary<Guid, BlockedEgressEvent>> RowsToCountInAsync(
+        ReeveDbContext dbContext, IEnumerable<CoalesceKey> denials, CancellationToken cancellationToken)
+    {
+        var rowIds = denials.Where(_rowsOfThisHour.ContainsKey).Select(key => _rowsOfThisHour[key]).ToArray();
+        return rowIds.Length == 0
+            ? []
+            : await dbContext.BlockedEgressEvents.Where(row => rowIds.Contains(row.Id)).ToDictionaryAsync(row => row.Id, cancellationToken);
+    }
+
     private int Drain(Dictionary<CoalesceKey, Pending> coalesced)
     {
         var perHost = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -158,7 +196,8 @@ public sealed partial class BlockedEgressWriter : BackgroundService
             var now = _clock.UtcNow;
             var host = string.IsNullOrWhiteSpace(signal.Host) ? NoHost : signal.Host.ToLowerInvariant();
             if (host.Length > MaxHostLength) host = host[..MaxHostLength];
-            var key = new CoalesceKey(EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason);
+            var key = new CoalesceKey(
+                EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason, signal.WorkflowExecutionId, signal.ActorUserId);
 
             if (coalesced.TryGetValue(key, out var pending))
             {
@@ -255,5 +294,5 @@ public sealed partial class BlockedEgressWriter : BackgroundService
     }
 
     private readonly record struct CoalesceKey(
-        string Subsystem, Guid? PluginInstanceId, string Host, int? Port, string Reason);
+        string Subsystem, Guid? PluginInstanceId, string Host, int? Port, string Reason, Guid? WorkflowExecutionId, Guid? ActorUserId);
 }

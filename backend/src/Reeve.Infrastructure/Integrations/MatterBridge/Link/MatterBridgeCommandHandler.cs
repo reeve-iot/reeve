@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
-using Reeve.Adapters.Protocol.Session;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;
 
@@ -10,7 +9,7 @@ internal sealed partial class MatterBridgeCommandHandler(
     MatterBridgeOptions options,
     IPluginHostServices hostServices,
     MatterBridgeLinkSender sender,
-    CancellationTokenSource linkStop,
+    Func<TimeProvider> time,
     ILogger logger)
 {
     private const int MaxDedupEntries = 4096;
@@ -22,16 +21,20 @@ internal sealed partial class MatterBridgeCommandHandler(
         hostServices.TryGet<IDeviceControlAccess>()
             ?? throw new InvalidOperationException("Matter bridge requires the 'devices.control' capability.");
 
-    internal async Task OnCanonicalCommandFrameAsync(SessionEnvelope envelope)
-    {
-        if (MatterBridgeSessionFrames.TryReadCanonicalCommand(envelope) is { IsSuccess: true, Payload: { } command })
-        {
-            await HandleCanonicalCommandAsync(command).ConfigureAwait(false);
-        }
-    }
+    internal Task RefuseAsync(MatterBridgeCanonicalCommand command, string errorCode, string message) =>
+        SendCommandResponseAsync(
+            MatterBridgeProjection.ToErrorResponse(command.CorrelationId, errorCode, message, durationMs: null));
 
-    private async Task HandleCanonicalCommandAsync(MatterBridgeCanonicalCommand command)
+    internal async Task HandleAsync(MatterBridgeCanonicalCommand command, long receivedAt)
     {
+        if (command.AnswerWithinMs is { } limit && time().GetElapsedTime(receivedAt).TotalMilliseconds >= limit)
+        {
+            LogLateCommandRefused(logger, command.LogicalDeviceId, limit);
+            await RefuseAsync(command, "TooLate",
+                $"The command waited longer than {limit} ms for an earlier one to the same device, so it did not run.").ConfigureAwait(false);
+            return;
+        }
+
         var claim = TryClaimCorrelation(command.CorrelationId);
         if (!claim.Claimed)
         {
@@ -52,7 +55,7 @@ internal sealed partial class MatterBridgeCommandHandler(
 
         RememberResponse(command.CorrelationId, response);
 
-        await SendCommandResponseAsync(response, linkStop.Token).ConfigureAwait(false);
+        await SendCommandResponseAsync(response).ConfigureAwait(false);
     }
 
     private async Task ReplayDuplicateAsync(string correlationId, MatterBridgeCommandResponse? cachedResponse)
@@ -60,7 +63,7 @@ internal sealed partial class MatterBridgeCommandHandler(
         if (cachedResponse is { } prior)
         {
             LogDuplicateCommandCached(logger, correlationId);
-            await SendCommandResponseAsync(prior, linkStop.Token).ConfigureAwait(false);
+            await SendCommandResponseAsync(prior).ConfigureAwait(false);
         }
         else
         {
@@ -77,10 +80,11 @@ internal sealed partial class MatterBridgeCommandHandler(
                 command.CorrelationId, MatterBridgeProjection.NotVisibleReason, $"Invalid logicalDeviceId '{command.LogicalDeviceId}'.", sw.Elapsed.TotalMilliseconds);
         }
 
+        using var limit = new CancellationTokenSource(MatterBridgeAcceptedAction.Limit, time());
         try
         {
             var result = await DeviceControl
-                .SendCanonicalCommandForUserAsync(options.BridgeIdentityId!.Value, deviceId, command.Request, linkStop.Token)
+                .SendCanonicalCommandForUserAsync(options.BridgeIdentityId!.Value, deviceId, command.Request, limit.Token)
                 .ConfigureAwait(false);
             return MatterBridgeProjection.ToCommandResponse(command.CorrelationId, result, sw.Elapsed.TotalMilliseconds);
         }
@@ -89,6 +93,12 @@ internal sealed partial class MatterBridgeCommandHandler(
             return MatterBridgeProjection.ToErrorResponse(
                 command.CorrelationId, "NotControllable", ex.Message, sw.Elapsed.TotalMilliseconds);
         }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            return MatterBridgeProjection.ToErrorResponse(
+                command.CorrelationId, MatterBridgeAcceptedAction.UnconfirmedReason, MatterBridgeAcceptedAction.UnconfirmedMessage,
+                sw.Elapsed.TotalMilliseconds);
+        }
         catch (Exception ex)
         {
             return MatterBridgeProjection.ToErrorResponse(
@@ -96,11 +106,14 @@ internal sealed partial class MatterBridgeCommandHandler(
         }
     }
 
-    private Task<bool> SendCommandResponseAsync(MatterBridgeCommandResponse response, CancellationToken ct) =>
-        sender.SendCommandAsync(
+    private async Task SendCommandResponseAsync(MatterBridgeCommandResponse response)
+    {
+        using var limit = new CancellationTokenSource(MatterBridgeAcceptedAction.Limit, time());
+        await sender.SendCommandAsync(
             MatterBridgeCommandKinds.CommandResponse,
             MatterBridgeSessionFrames.CreateCommandResponseCommand(response, Guid.NewGuid()),
-            response, ct);
+            response, limit.Token).ConfigureAwait(false);
+    }
 
     private (bool Claimed, MatterBridgeCommandResponse? CachedResponse) TryClaimCorrelation(string correlationId)
     {
@@ -146,6 +159,9 @@ internal sealed partial class MatterBridgeCommandHandler(
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Matter bridge refused a command to device {DeviceId}: it waited longer than {LimitMs} ms for an earlier one, and the controller has already reported it as failed.")]
+    private static partial void LogLateCommandRefused(ILogger logger, string deviceId, int limitMs);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Matter bridge dropped a duplicate canonical command (correlationId {CorrelationId}); re-emitting the cached response.")]
     private static partial void LogDuplicateCommandCached(ILogger logger, string correlationId);

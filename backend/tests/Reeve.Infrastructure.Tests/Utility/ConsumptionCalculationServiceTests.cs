@@ -234,7 +234,7 @@ public sealed class ConsumptionCalculationServiceTests
     }
 
     [Fact]
-    public void InstantaneousPower_TrapezoidalIntegration_ReturnsCorrectWh()
+    public void InstantaneousPower_ConstantPower_ReturnsCorrectWh()
     {
         var samples = Samples((0, 1000), (60, 1000));
 
@@ -247,9 +247,9 @@ public sealed class ConsumptionCalculationServiceTests
     }
 
     [Fact]
-    public void InstantaneousPower_VaryingPower_IntegratesCorrectly()
+    public void InstantaneousPower_ValueHoldsUntilTheNextReading()
     {
-        var samples = Samples((0, 0), (60, 2000));
+        var samples = Samples((0, 0), (60, 2000), (90, 0));
 
         var result = ConsumptionCalculator.Calculate(samples, MeasurementKind.InstantaneousPower, "W");
 
@@ -269,49 +269,23 @@ public sealed class ConsumptionCalculationServiceTests
     }
 
     [Fact]
-    public void InstantaneousPower_OneSample_SetsSparseSamplesAndPartialEstimateFlags()
+    public void InstantaneousPower_OneSample_IsAPartialEstimateOfZero()
     {
-        var samples = Samples((0, 500));
-
-        var result = ConsumptionCalculator.Calculate(samples, MeasurementKind.InstantaneousPower, "W");
+        var result = ConsumptionCalculator.Calculate(Samples((0, 500)), MeasurementKind.InstantaneousPower, "W");
 
         result.RawValue.Should().Be(0);
-        result.Flags.Should().Contain(UsageQualityFlag.SparseSamples);
-        result.Flags.Should().Contain(UsageQualityFlag.PartialEstimate);
-        result.Flags.Should().NotContain(UsageQualityFlag.Ok);
+        result.Flags.Should().Equal(UsageQualityFlag.PartialEstimate);
     }
 
     [Fact]
-    public void InstantaneousPower_SparseGap_SetsSparseSamplesAndPartialEstimateFlags()
+    public void InstantaneousPower_ManyHoursWithoutAChange_AreNotAnEstimate()
     {
-        var samples = Samples((0, 1000), (180, 1000));
+        var samples = Samples((0, 1000), (1, 200), (2, 1000), (182, 0));
 
         var result = ConsumptionCalculator.Calculate(samples, MeasurementKind.InstantaneousPower, "W");
 
-        result.Flags.Should().Contain(UsageQualityFlag.SparseSamples);
-        result.Flags.Should().Contain(UsageQualityFlag.PartialEstimate);
-    }
-
-    [Fact]
-    public void InstantaneousPower_SparseGap_StillComputesIntegration()
-    {
-        var samples = Samples((0, 1000), (180, 1000));
-
-        var result = ConsumptionCalculator.Calculate(samples, MeasurementKind.InstantaneousPower, "W");
-
-        result.RawValue.Should().BeApproximately(3000, 1e-6);
-        result.NormalizedValue.Should().BeApproximately(3.0, 1e-6);
-    }
-
-    [Fact]
-    public void InstantaneousPower_DenseGap_DoesNotSetSparseSamplesFlag()
-    {
-        var samples = Samples((0, 1000), (60, 1000), (120, 1000));
-
-        var result = ConsumptionCalculator.Calculate(samples, MeasurementKind.InstantaneousPower, "W");
-
-        result.Flags.Should().NotContain(UsageQualityFlag.SparseSamples);
-        result.Flags.Should().ContainSingle().Which.Should().Be(UsageQualityFlag.Ok);
+        result.RawValue.Should().BeApproximately((1000 + 200) / 60.0 + 3000, 1e-6);
+        result.Flags.Should().Equal(UsageQualityFlag.Ok);
     }
 
     [Fact]
@@ -343,11 +317,11 @@ public sealed class ConsumptionCalculationServiceTests
     [Fact]
     public void InstantaneousPower_MultipleSegments_AccumulatesCorrectly()
     {
-        var samples = Samples((0, 1000), (30, 2000), (60, 1000));
+        var samples = Samples((0, 1000), (30, 2000), (60, 0));
 
         var result = ConsumptionCalculator.Calculate(samples, MeasurementKind.InstantaneousPower, "W");
 
-        var expectedWh = (1000 + 2000) / 2.0 * 0.5 + (2000 + 1000) / 2.0 * 0.5;
+        var expectedWh = 1000 * 0.5 + 2000 * 0.5;
         result.RawValue.Should().BeApproximately(expectedWh, 1e-6);
         result.NormalizedValue.Should().BeApproximately(expectedWh / 1000.0, 1e-6);
         result.NormalizedUnit.Should().Be("kWh");
@@ -415,7 +389,7 @@ public sealed class ConsumptionCalculationServiceTests
     {
         var samples = new List<SamplePoint>
         {
-            new(T(60), 1000),
+            new(T(60), 0),
             new(T(0), 1000)
         };
 

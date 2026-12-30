@@ -338,6 +338,29 @@ public sealed class EgressSecurityApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task Blocked_list_finds_a_row_whose_hour_spans_the_asked_time_range()
+    {
+        await SeedAdminAsync();
+        var start = factory.Clock.UtcNow;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            db.BlockedEgressEvents.Add(new BlockedEgressEvent(Guid.NewGuid(), "spanning.example.com", 443, "https", null, "HostNotAllowlisted",
+                "core:webhook", null, null, null, null, start, start.AddMinutes(50), 9));
+            await db.SaveChangesAsync();
+        }
+
+        (await HostsInAsync(start.AddMinutes(10), start.AddMinutes(20))).Should().Equal("spanning.example.com");
+        (await HostsInAsync(start.AddMinutes(-20), start.AddMinutes(-10))).Should().BeEmpty();
+        (await HostsInAsync(start.AddMinutes(51), start.AddMinutes(60))).Should().BeEmpty();
+
+        async Task<IEnumerable<string>> HostsInAsync(DateTimeOffset from, DateTimeOffset to) =>
+            (await client.GetFromJsonAsync<PaginatedBlockedEgressResponse>(
+                $"/api/admin/egress/blocked?fromUtc={Uri.EscapeDataString(from.ToString("O"))}&toUtc={Uri.EscapeDataString(to.ToString("O"))}"))!
+            .Entries.Select(row => row.Host);
+    }
+
     private async Task<Guid> SeedBlockedAsync(string host, string reason, string? pluginTypeId = null, Guid? pluginInstanceId = null)
     {
         using var scope = factory.Services.CreateScope();

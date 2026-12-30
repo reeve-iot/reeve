@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Devices.MissingReferences;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Geofences.Reconciling;
 using Reeve.Infrastructure.Helpers.Reconciling;
 using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.Maintenance;
@@ -24,7 +25,7 @@ namespace Reeve.Infrastructure.Tests.Devices.ModelChanges;
 
 public sealed class DeviceFollowUpsRegistrationTests : IAsyncLifetime
 {
-    private const int AsksAtStart = 6;
+    private const int AsksAtStart = 7;
 
     private static readonly TimeSpan Hang = TimeSpan.FromSeconds(30);
 
@@ -34,6 +35,7 @@ public sealed class DeviceFollowUpsRegistrationTests : IAsyncLifetime
     private readonly FakeConfigView<ReferenceState> references = new(References("Evening"));
     private readonly FakeConfigView<AutomationState> automations = new(AutomationState.Build([], []));
     private readonly FakeConfigView<HelperState> helpers = new(HelperState.Load([], []));
+    private readonly FakeConfigView<GeofenceState> geofences = new(new GeofenceState([]));
     private readonly FakePluginConfigView plugins = new();
     private readonly FakeConfigView<HomeConfig> home = new(HomeConfigGroup.Unset);
     private ServiceProvider services = null!;
@@ -57,6 +59,7 @@ public sealed class DeviceFollowUpsRegistrationTests : IAsyncLifetime
             .AddSingleton<IConfigView<ReferenceState>>(references)
             .AddSingleton<IConfigView<AutomationState>>(automations)
             .AddSingleton<IConfigView<HelperState>>(helpers)
+            .AddSingleton<IConfigView<GeofenceState>>(geofences)
             .AddSingleton<IConfigView<PluginConfig>>(plugins)
             .AddSingleton(new HomeConfigProvider(home, ManagedFeatureSet.None))
             .AddDeviceFollowUps()
@@ -103,6 +106,14 @@ public sealed class DeviceFollowUpsRegistrationTests : IAsyncLifetime
     public async Task A_change_of_the_helpers_asks_for_the_follow_ups()
     {
         helpers.Publish(HelperState.Load([new HelperRow(Guid.NewGuid(), "h", null)], []));
+
+        (await NextAskAsync()).Should().Be(DeviceFollowUpsStep.Name);
+    }
+
+    [Fact]
+    public async Task A_change_of_the_geofences_asks_for_the_follow_ups()
+    {
+        geofences.Publish(new GeofenceState([]));
 
         (await NextAskAsync()).Should().Be(DeviceFollowUpsStep.Name);
     }

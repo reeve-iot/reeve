@@ -213,7 +213,7 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         db.ChangeTracker.Clear();
         var meter = new UtilityMeter(Guid.NewGuid(), "Meter", Domain.Entities.UtilityType.Electricity, deviceId, "delta", "kWh",
             Domain.Entities.MeasurementKind.DeltaUsage, null, null, true, null, At);
-        var usage = await new ConsumptionCalculationService(db)
+        var usage = await new ConsumptionCalculationService(db, TimeProvider.System)
             .CalculateAsync(meter, At.AddMinutes(-5), At.AddMinutes(5), CancellationToken.None);
         usage.RawValue.Should().Be(15, "each reading counts once however many replicas delivered it");
     }

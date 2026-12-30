@@ -42,6 +42,11 @@ internal static class SampleSlicingHelper
         return result;
     }
 
+    public static IReadOnlyList<SamplePoint> HoldUntil(IReadOnlyList<SamplePoint> samples, DateTimeOffset until) =>
+        samples.Count > 0 && !samples[^1].LineToNext && samples[^1].RecordedAtUtc < until
+            ? [.. samples, samples[^1] with { RecordedAtUtc = until }]
+            : samples;
+
     private static List<SamplePoint> SlicePower(IReadOnlyList<SamplePoint> samples, DateTimeOffset from, DateTimeOffset to)
     {
         var first = FirstAtOrAfter(samples, from, 0);
@@ -49,19 +54,20 @@ internal static class SampleSlicingHelper
         var result = new List<SamplePoint>(end - first + 2);
 
         if (first > 0 && first < samples.Count && samples[first].RecordedAtUtc > from)
-            result.Add(Between(samples[first - 1], samples[first], from));
+            result.Add(ValueAt(from, samples[first - 1], samples[first]));
         for (var i = first; i < end; i++) result.Add(samples[i]);
         if (end > 0 && end < samples.Count && from < to)
-            result.Add(Between(samples[end - 1], samples[end], to));
+            result.Add(ValueAt(to, samples[end - 1], samples[end]));
 
         return result;
     }
 
-    private static SamplePoint Between(SamplePoint before, SamplePoint after, DateTimeOffset at)
+    private static SamplePoint ValueAt(DateTimeOffset at, SamplePoint before, SamplePoint after)
     {
-        var span = (after.RecordedAtUtc - before.RecordedAtUtc).Ticks;
-        var share = span == 0 ? 0 : (double)(at - before.RecordedAtUtc).Ticks / span;
-        return new SamplePoint(at, before.NumericValue + (after.NumericValue - before.NumericValue) * share);
+        if (!before.LineToNext) return before with { RecordedAtUtc = at };
+
+        var share = (double)(at - before.RecordedAtUtc).Ticks / (after.RecordedAtUtc - before.RecordedAtUtc).Ticks;
+        return before with { RecordedAtUtc = at, NumericValue = before.NumericValue + (after.NumericValue - before.NumericValue) * share };
     }
 
     private static int FirstAtOrAfter(IReadOnlyList<SamplePoint> samples, DateTimeOffset at, int lo)
