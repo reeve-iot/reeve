@@ -80,11 +80,9 @@ public sealed partial class MediaMtxControlClient(
             }
         }
 
-        if (Holds(path, held.Source, pullAddress)
-            || await HeldByPeerAsync(path, held.Source, peers, cancellationToken).ConfigureAwait(false))
+        if (await UseHeldAsync(path, held, source, pullAddress, peers, cancellationToken).ConfigureAwait(false) is { } used)
         {
-            await AwaitReadyAsync(path, held.HeldOpen, cancellationToken).ConfigureAwait(false);
-            return true;
+            return used;
         }
 
         if (refusals.IsPaused(path, fingerprint))
@@ -93,6 +91,53 @@ public sealed partial class MediaMtxControlClient(
         }
 
         return await RecreatePathAsync(path, body, fingerprint, source, pullAddress, peers, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool?> UseHeldAsync(
+        string path,
+        Registration held,
+        MediaPlaneSource source,
+        string pullAddress,
+        MediaPlanePeerSources peers,
+        CancellationToken cancellationToken)
+    {
+        if (held.Source is null)
+        {
+            return null;
+        }
+
+        if (Holds(path, held.Source, pullAddress)
+            || await HeldByPeerAsync(path, held.Source, peers, cancellationToken).ConfigureAwait(false))
+        {
+            await AwaitReadyAsync(path, held.HeldOpen, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        return SameWithHiddenCredentials(held.Source, pullAddress)
+            ? await SendCredentialAsync(path, source, pullAddress, held.HeldOpen, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    private async Task<bool> SendCredentialAsync(
+        string path, MediaPlaneSource source, string pullAddress, bool heldOpen, CancellationToken cancellationToken)
+    {
+        LogPathCredentialSent(logger, source, path);
+        var status = await SendAsync(
+                HttpMethod.Patch,
+                $"v3/config/paths/patch/{Uri.EscapeDataString(path)}",
+                new Dictionary<string, object> { ["source"] = pullAddress },
+                source,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (!Succeeded(status))
+        {
+            return false;
+        }
+
+        unready.Ready(path);
+        credentials.Registered(path, CredentialFingerprint(pullAddress));
+        await AwaitReadyAsync(path, heldOpen, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private async Task<bool> RecreatePathAsync(
@@ -123,14 +168,7 @@ public sealed partial class MediaMtxControlClient(
         }
 
         var after = await AfterRefusalAsync(path, fingerprint, source, cancellationToken).ConfigureAwait(false);
-        if (!Holds(path, after.Source, pullAddress)
-            && !await HeldByPeerAsync(path, after.Source, peers, cancellationToken).ConfigureAwait(false))
-        {
-            return false;
-        }
-
-        await AwaitReadyAsync(path, after.HeldOpen, cancellationToken).ConfigureAwait(false);
-        return true;
+        return await UseHeldAsync(path, after, source, pullAddress, peers, cancellationToken).ConfigureAwait(false) ?? false;
     }
 
     private async Task AwaitReadyAsync(string path, bool heldOpen, CancellationToken cancellationToken)
@@ -224,19 +262,13 @@ public sealed partial class MediaMtxControlClient(
     }
 
     private async Task<bool> HeldByPeerAsync(
-        string path, string? held, MediaPlanePeerSources peers, CancellationToken cancellationToken)
+        string path, string held, MediaPlanePeerSources peers, CancellationToken cancellationToken)
     {
-        if (held is null)
-        {
-            return false;
-        }
-
         foreach (var peer in await peers(cancellationToken).ConfigureAwait(false))
         {
             if (TryComposePullAddress(peer) is { } peerAddress
                 && (string.Equals(held, peerAddress, StringComparison.Ordinal)
-                    || (MediaPlaneHeldAddress.HidesCredentials(held)
-                        && MediaPlaneHeldAddress.SameButForCredentials(held, peerAddress))))
+                    || SameWithHiddenCredentials(held, peerAddress)))
             {
                 LogPathHeldByPeer(logger, path, peer);
                 return true;
@@ -246,12 +278,14 @@ public sealed partial class MediaMtxControlClient(
         return false;
     }
 
-    private bool Holds(string path, string? held, string pullAddress) =>
-        held is not null
-        && (string.Equals(held, pullAddress, StringComparison.Ordinal)
-            || (MediaPlaneHeldAddress.HidesCredentials(held)
-                && MediaPlaneHeldAddress.SameButForCredentials(held, pullAddress)
-                && !credentials.KnownToDiffer(path, CredentialFingerprint(pullAddress))));
+    private bool Holds(string path, string held, string pullAddress) =>
+        string.Equals(held, pullAddress, StringComparison.Ordinal)
+        || (SameWithHiddenCredentials(held, pullAddress)
+            && credentials.IsRegistered(path, CredentialFingerprint(pullAddress)));
+
+    private static bool SameWithHiddenCredentials(string held, string pullAddress) =>
+        MediaPlaneHeldAddress.HidesCredentials(held)
+        && MediaPlaneHeldAddress.SameButForCredentials(held, pullAddress);
 
     private static string CredentialFingerprint(string pullAddress) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(pullAddress)));
@@ -724,6 +758,9 @@ public sealed partial class MediaMtxControlClient(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The media plane holds a different address for {Source}; recreating its path.")]
     private static partial void LogPathAddressDiffers(ILogger logger, MediaPlaneSource source);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane hides the credentials it holds for {Source}; sending them for {Path}.")]
+    private static partial void LogPathCredentialSent(ILogger logger, MediaPlaneSource source, string path);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The media plane pulls {Path} from another running replica ({Peer}); leaving it there.")]
     private static partial void LogPathHeldByPeer(ILogger logger, string path, MediaPlaneSource peer);
