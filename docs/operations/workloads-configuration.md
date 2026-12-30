@@ -19,7 +19,7 @@ How workloads work is explained in [workloads](../architecture/workloads.md), an
 | `Workloads:OrphanSweep:Interval` | `00:05:00` | How often it runs. Must be longer than zero, or the start is refused |
 | `Workloads:OrphanSweep:MaxOrphansPerPass` | `5` | Most workloads it removes in one pass. When more have no owner, it removes none |
 | `Workloads:ProductImages:Components:<component>:Ref`, `Tag`, `Digest` | `matter-bridge`: `Ref` `ghcr.io/reeve-iot/reeve-matter-bridge`; `plugin-pool`: `Ref` `ghcr.io/reeve-iot/reeve-plugin-pool`; `media-plane`: `Ref` `ghcr.io/reeve-iot/reeve-media-plane`; for each `Tag` the running Reeve version | The image an application's `image.component` runs. A `plugin-pool` override should name the backend's own build: a pool of another build is served, calls between the builds may fail, and an alert names the pool after 10 minutes. `Ref` carries no tag, so a registry mirror applies to it. With `Digest` the render pins by digest; a tag alone renders as it is. A component with no entry fails closed at render |
-| `Workloads:Reconciler:*`, `Workloads:UpdateWalk:*`, `Workloads:Repairs:*` | | See [reconciler and repair thresholds](#reconciler-and-repair-thresholds) |
+| `Workloads:Reconciler:*`, `Workloads:UpdateWalk:*`, `Workloads:UpdateHistory:*`, `Workloads:Repairs:*` | | See [reconciler and repair thresholds](#reconciler-and-repair-thresholds) |
 
 Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{workloadId}`. The provider fixes this root. It is not a setting.
 
@@ -278,7 +278,7 @@ To remove a section, restart without it. The settings stay as declared and becom
 
 ## Reconciler and repair thresholds
 
-The workload libraries read these keys. Each is a number of seconds, and the environment variable form is
+The workload libraries read these keys. The name of each says its unit, and the environment variable form is
 `Workloads__<Section>__<Key>`.
 
 | Setting | Default | Effect |
@@ -286,5 +286,7 @@ The workload libraries read these keys. Each is a number of seconds, and the env
 | `Workloads:Reconciler:StatusResyncSeconds` | `300` | Interval of the full status and drift pass that runs next to the watch events. A change of a container whose event is lost is noticed after at most this long. A deploy or removal that failed, for example because the registry did not answer, is tried again by the same pass. 1 to 3600. |
 | `Workloads:Reconciler:DeployStalledAfterSeconds` | `600` | A workload that is still not ready this long after its deploy started is reported `Degraded` with the engine's reason. The full pass checks it, so the report can come up to `StatusResyncSeconds` later. |
 | `Workloads:UpdateWalk:IdleFallbackSeconds` | `600` | How often the engine looks for an open update when nothing told it of one. Starting an update wakes it at once. 1 to 3600. |
+| `Workloads:UpdateHistory:RetentionDays` | `90` | Finished updates older than this are deleted with their steps. The newest update of each workload and unfinished updates are kept. 1 to 3650. |
+| `Workloads:UpdateHistory:SweepIntervalHours` | `24` | How often they are deleted. 1 to 168. |
 | `Workloads:Repairs:StuckWarningAfterSeconds` | `900` | A workload left `Degraded`, `Failed` or `Unknown` this long raises the `workload.<id>.stuck` repair, as a Warning, and as an Error for `Failed`. |
 | `Workloads:Repairs:CrashLoopWindowSeconds` | `900` | A restart count that has not risen for this long clears the `crashloop` repair. |
