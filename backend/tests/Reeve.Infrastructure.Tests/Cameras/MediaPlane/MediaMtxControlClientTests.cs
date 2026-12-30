@@ -31,6 +31,10 @@ public partial class MediaMtxControlClientTests
 
         public (HttpStatusCode Status, string Body)? RefusesAdds { get; set; }
 
+        public (HttpStatusCode Status, string Body)? RefusesPatches { get; set; }
+
+        public string? Holding(string path) => paths.GetValueOrDefault(path);
+
         public string? AnotherReplicaAddsFirst { get; set; }
 
         public Func<HttpStatusCode?>? OnRead { get; set; }
@@ -119,8 +123,22 @@ public partial class MediaMtxControlClientTests
                     return new HttpResponseMessage(HttpStatusCode.NotFound);
                 }
 
-                onDemand[name] = JsonElement.Parse(body)
-                    .GetProperty("sourceOnDemand").GetBoolean();
+                if (RefusesPatches is { } refused)
+                {
+                    return new HttpResponseMessage(refused.Status) { Content = new StringContent(refused.Body) };
+                }
+
+                var patched = JsonElement.Parse(body);
+                if (patched.TryGetProperty("source", out var source))
+                {
+                    paths[name] = source.GetString()!;
+                }
+
+                if (patched.TryGetProperty("sourceOnDemand", out var hold))
+                {
+                    onDemand[name] = hold.GetBoolean();
+                }
+
                 return new HttpResponseMessage(HttpStatusCode.OK);
             }
 
@@ -283,6 +301,9 @@ public partial class MediaMtxControlClientTests
 
     private static int Adds(Plane plane) =>
         plane.Calls.Count(call => call.Path.Contains("/paths/add/", StringComparison.Ordinal));
+
+    private static List<Call> Patches(Plane plane) =>
+        [.. plane.Calls.Where(call => call.Path.Contains("/paths/patch/", StringComparison.Ordinal))];
 
     private static MediaPlaneSource ACamera() => new(new Uri("rtsp://camera.invalid:554/stream"), "operator", "p@ss word/1");
 
@@ -710,20 +731,91 @@ public partial class MediaMtxControlClientTests
         Adds(plane).Should().Be(1);
     }
 
-    [Fact]
-    public async Task A_new_password_for_a_path_this_replica_registered_recreates_it_even_when_the_plane_hides_credentials()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_password_reaches_a_plane_that_hides_credentials_whether_or_not_the_backend_was_restarted(
+        bool restarted)
     {
         var plane = new Plane { HidesCredentials = true };
         var client = Client(plane);
-        await client.EnsurePathAsync("cam-1", ACamera(), CancellationToken.None);
+        await client.EnsurePathAsync("cam-1", AHeldCamera(), CancellationToken.None);
 
-        var changed = await client.EnsurePathAsync(
-            "cam-1", ACamera() with { Password = "rotated" }, CancellationToken.None);
+        var changed = await (restarted ? Client(plane) : client).EnsurePathAsync(
+            "cam-1", AHeldCamera() with { Password = "rotated" }, CancellationToken.None);
 
         changed.Should().BeTrue();
-        plane.Calls.Should().ContainSingle(call => call.Method == HttpMethod.Delete);
-        plane.Calls.Last(call => call.Path.Contains("/paths/add/", StringComparison.Ordinal))
-            .Body.Should().Contain("operator:rotated@camera.invalid");
+        plane.Holding("cam-1").Should().Be("rtsp://operator:rotated@camera.invalid:554/stream");
+    }
+
+    [Fact]
+    public async Task A_replica_that_does_not_know_the_password_the_plane_holds_sends_the_address_once_and_nothing_else()
+    {
+        var plane = new Plane { HidesCredentials = true };
+        plane.AlreadyHolds("cam-1", PulledAddress);
+        var client = Client(plane);
+
+        for (var viewer = 0; viewer < 3; viewer++)
+        {
+            (await client.EnsurePathAsync("cam-1", AHeldCamera(), CancellationToken.None)).Should().BeTrue();
+        }
+
+        var patch = Patches(plane).Should().ContainSingle().Subject;
+        JsonElement.Parse(patch.Body).EnumerateObject().Select(field => field.Name).Should().Equal("source");
+        plane.Holding("cam-1").Should().Be(PulledAddress);
+        plane.Calls.Should().NotContain(call => call.Method == HttpMethod.Delete);
+        Adds(plane).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_new_password_that_another_replica_already_sent_does_not_recreate_the_path()
+    {
+        var plane = new Plane { HidesCredentials = true };
+        var first = Client(plane);
+        var second = Client(plane);
+        await first.EnsurePathAsync("cam-1", ACamera(), CancellationToken.None);
+        await second.EnsurePathAsync("cam-1", ACamera(), CancellationToken.None);
+
+        var rotated = ACamera() with { Password = "rotated" };
+        await first.EnsurePathAsync("cam-1", rotated, CancellationToken.None);
+        await second.EnsurePathAsync("cam-1", rotated, CancellationToken.None);
+
+        plane.Calls.Should().NotContain(call => call.Method == HttpMethod.Delete);
+        Adds(plane).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_address_the_plane_did_not_take_is_sent_again_by_the_next_viewer_and_its_password_is_not_logged()
+    {
+        var plane = new Plane { HidesCredentials = true };
+        plane.AlreadyHolds("cam-1", PulledAddress);
+        plane.RefusesPatches = (HttpStatusCode.InternalServerError, """{"error":"cannot use operator:rotated"}""");
+        var recorder = new Recorder();
+        var client = Client(plane, new Logger<MediaMtxControlClient>(new Wrapper(recorder)));
+        var rotated = ACamera() with { Password = "rotated" };
+
+        (await client.EnsurePathAsync("cam-1", rotated, CancellationToken.None)).Should().BeFalse();
+        plane.RefusesPatches = null;
+        (await client.EnsurePathAsync("cam-1", rotated, CancellationToken.None)).Should().BeTrue();
+
+        plane.Holding("cam-1").Should().Be("rtsp://operator:rotated@camera.invalid:554/stream");
+        recorder.Lines.Should().NotBeEmpty().And.NotContain(line => line.Contains("rotated"));
+    }
+
+    [Fact]
+    public async Task A_new_password_for_a_camera_that_was_down_is_waited_for()
+    {
+        var plane = new Plane { HidesCredentials = true };
+        var clock = new StepClock();
+        plane.NotReadyReads["cam-1"] = int.MaxValue;
+        var client = Client(plane, clock: clock, readyWait: TimeSpan.FromSeconds(1));
+        await clock.DriveAsync(client.EnsurePathAsync("cam-1", AHeldCamera(), CancellationToken.None), Step);
+        plane.NotReadyReads["cam-1"] = 2;
+
+        await clock.DriveAsync(
+            client.EnsurePathAsync("cam-1", AHeldCamera() with { Password = "rotated" }, CancellationToken.None), Step);
+
+        plane.NotReadyReads["cam-1"].Should().Be(0);
     }
 
     [Fact]
@@ -918,6 +1010,22 @@ public partial class MediaMtxControlClientTests
 
         registered.Should().BeTrue();
         Adds(plane).Should().Be(2, "the race's already-exists answer is not a verdict on the body");
+    }
+
+    [Fact]
+    public async Task A_recreated_path_another_replica_registered_first_takes_this_replica_s_password_when_the_plane_hides_it()
+    {
+        var plane = new Plane
+        {
+            HidesCredentials = true,
+            AnotherReplicaAddsFirst = "rtsp://operator:old@camera.invalid:554/stream",
+        };
+        plane.AlreadyHolds("cam-1", "rtsp://operator:old@elsewhere.invalid:554/stream");
+
+        var registered = await Client(plane).EnsurePathAsync("cam-1", ACamera(), CancellationToken.None);
+
+        registered.Should().BeTrue();
+        plane.Holding("cam-1").Should().Be(PulledAddress);
     }
 
     [Fact]
