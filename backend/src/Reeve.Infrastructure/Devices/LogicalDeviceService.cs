@@ -707,7 +707,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         bool logicalDeviceRemoved;
         RemovedDeviceSource removedSource;
         var modelRemovalRecorded = false;
-        var anotherSourceTookOver = false;
+        var activeSourceSwitched = false;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -738,7 +738,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
                 var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
                 var previousActiveSourceId = aggregate.ActiveSourceId;
                 var detached = aggregate.DetachSource(sourceId, now);
-                anotherSourceTookOver = ActiveSourceSelection.AnotherTookOver(previousActiveSourceId, aggregate.ActiveSourceId);
+                activeSourceSwitched = ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId);
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDeviceId, sourceId, cancellationToken);
                 modelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(detached);
@@ -759,7 +759,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             return new RemovePhysicalDeviceResponse(sourceId, logicalDeviceId);
         }
 
-        if (anotherSourceTookOver) await switches.AnnounceAsync([logicalDeviceId]);
+        if (activeSourceSwitched) await switches.AnnounceAsync([logicalDeviceId]);
         await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: false, cancellationToken);
         try
         {
@@ -997,7 +997,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     }
 
     private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId) =>
-        ActiveSourceSelection.AnotherTookOver(previousActiveSourceId, device.ActiveSourceId)
+        ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId)
             ? switches.AnnounceAsync([device.Id])
             : Task.CompletedTask;
 

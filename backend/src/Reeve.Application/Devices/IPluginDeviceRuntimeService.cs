@@ -54,5 +54,5 @@ public sealed record PluginDeviceRuntimeResolution(
     bool CreatedLogicalDevice,
     bool CreatedDeviceSource)
 {
-    public bool AnotherSourceTookOver { get; init; }
+    public bool ActiveSourceSwitched { get; init; }
 }

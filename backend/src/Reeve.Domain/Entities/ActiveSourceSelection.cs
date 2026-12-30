@@ -37,7 +37,7 @@ public static class ActiveSourceSelection
         return bestIndex < 0 ? null : sources[bestIndex].Id;
     }
 
-    public static bool AnotherTookOver(Guid? before, Guid? after) => after is not null && after != before;
+    public static bool Switched(Guid? before, Guid? after) => after != before;
 
     public static DeviceAvailability AvailabilityOf(SourceHealth? activeSourceHealth) => activeSourceHealth switch
     {

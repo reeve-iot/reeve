@@ -17,8 +17,6 @@ namespace Reeve.Infrastructure.Devices;
 public interface IActiveSourceSwitches
 {
     Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds);
-
-    Task PublishStateAsync(Guid logicalDeviceId);
 }
 
 public sealed partial class ActiveSourceSwitches(
@@ -42,7 +40,11 @@ public sealed partial class ActiveSourceSwitches(
         {
             await using var scope = scopes.CreateAsyncScope();
             var notifier = scope.ServiceProvider.GetRequiredService<ILogicalDeviceRealtimeNotifier>();
-            var devices = await LoadAsync(scope, logicalDeviceIds);
+            var devices = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().LogicalDevices.AsNoTracking()
+                .Include(device => device.Sources).ThenInclude(source => source.CurrentState)
+                .AsSplitQuery()
+                .Where(device => logicalDeviceIds.Contains(device.Id))
+                .ToListAsync();
             await Task.WhenAll(devices.Select(device => AnnounceAsync(notifier, device)));
         }
         catch (Exception exception)
@@ -51,32 +53,15 @@ public sealed partial class ActiveSourceSwitches(
         }
     }
 
-    public Task PublishStateAsync(Guid logicalDeviceId) =>
-        AttemptAsync(logicalDeviceId, async () =>
-        {
-            await using var scope = scopes.CreateAsyncScope();
-            foreach (var device in await LoadAsync(scope, [logicalDeviceId]))
-            {
-                await PublishAsync(device);
-            }
-        });
-
-    private static Task<List<LogicalDevice>> LoadAsync(AsyncServiceScope scope, IReadOnlyCollection<Guid> logicalDeviceIds) =>
-        scope.ServiceProvider.GetRequiredService<ReeveDbContext>().LogicalDevices.AsNoTracking()
-            .Include(device => device.Sources).ThenInclude(source => source.CurrentState)
-            .AsSplitQuery()
-            .Where(device => logicalDeviceIds.Contains(device.Id))
-            .ToListAsync();
-
     private async Task AnnounceAsync(ILogicalDeviceRealtimeNotifier notifier, LogicalDevice device)
     {
-        if (device.ActiveSourceId is not { } activeSourceId)
+        await AttemptAsync(device.Id, () => notifier.NotifyActiveSourceChangedAsync(
+            new LogicalDeviceActiveSourceChangedEvent(device.Id, device.ActiveSourceId), CancellationToken.None));
+        if (device.ActiveSourceId is null)
         {
             return;
         }
 
-        await AttemptAsync(device.Id, () => notifier.NotifyActiveSourceChangedAsync(
-            new LogicalDeviceActiveSourceChangedEvent(device.Id, activeSourceId), CancellationToken.None));
         await AttemptAsync(device.Id, () => PublishAsync(device));
         await RequestHelpersAsync(device.Id);
     }
@@ -124,9 +109,9 @@ public sealed partial class ActiveSourceSwitches(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Another source took over on {DeviceCount} devices, but nothing was told about it. Helpers and waiting runs see the new source at its next report.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The active source changed on {DeviceCount} devices, but nothing was told about it. Helpers and waiting runs see the new source at its next report.")]
     private static partial void LogNotAnnounced(ILogger logger, Exception exception, int deviceCount);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The state of logical device {LogicalDeviceId} was not passed on to everything that follows its active source. What was missed sees it at the next report.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The active source of logical device {LogicalDeviceId} changed, but not everything was told about it. What was missed sees the new source at its next report.")]
     private static partial void LogPartlyAnnounced(ILogger logger, Exception exception, Guid logicalDeviceId);
 }

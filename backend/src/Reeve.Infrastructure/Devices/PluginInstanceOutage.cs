@@ -94,7 +94,7 @@ public sealed partial class PluginInstanceOutage(
 
         List<Guid> deviceIds;
         List<Guid> changedSourceIds;
-        List<Guid> takenOverDeviceIds;
+        List<Guid> switchedDeviceIds;
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             var candidates = dbContext.DeviceSources.Where(affected).Where(notSeenSince).Where(seenInSession).Where(listed)
@@ -123,7 +123,7 @@ public sealed partial class PluginInstanceOutage(
             await dbContext.LogicalDevices
                 .Where(d => deviceIds.Contains(d.Id) && d.UpdatedAtUtc < now)
                 .ExecuteUpdateAsync(d => d.SetProperty(p => p.UpdatedAtUtc, now), cancellationToken);
-            takenOverDeviceIds = await ElectAgainAsync(elections, cancellationToken);
+            switchedDeviceIds = await ElectAgainAsync(elections, cancellationToken);
             foreach (var deviceId in deviceIds)
                 ingestViews.InvalidateAfterCommit(dbContext, deviceId);
             await transaction.CommitAsync(cancellationToken);
@@ -141,7 +141,7 @@ public sealed partial class PluginInstanceOutage(
                 LogInstanceRunningSourcesOnline(logger, instanceId, deviceIds.Count);
                 break;
         }
-        await switches.AnnounceAsync(takenOverDeviceIds);
+        await switches.AnnounceAsync(switchedDeviceIds);
         await NotifyAsync(deviceIds, now, cancellationToken);
         return changedSourceIds;
     }
@@ -160,7 +160,7 @@ public sealed partial class PluginInstanceOutage(
     {
         var after = (await ReadElectionsAsync([.. before.Select(election => election.DeviceId)], cancellationToken))
             .ToDictionary(election => election.DeviceId);
-        var takenOver = new List<Guid>();
+        var switched = new List<Guid>();
         foreach (var election in before)
         {
             if (!after.TryGetValue(election.DeviceId, out var current))
@@ -176,13 +176,13 @@ public sealed partial class PluginInstanceOutage(
                     .ExecuteUpdateAsync(set => set.SetProperty(device => device.LastActiveSourceId, active), cancellationToken);
             }
 
-            if (ActiveSourceSelection.AnotherTookOver(activeBefore, active))
+            if (ActiveSourceSelection.Switched(activeBefore, active))
             {
-                takenOver.Add(current.DeviceId);
+                switched.Add(current.DeviceId);
             }
         }
 
-        return takenOver;
+        return switched;
     }
 
     private sealed record Candidate(Guid Id, DomainSourceHealth Health, int Priority) : IFailoverCandidate;

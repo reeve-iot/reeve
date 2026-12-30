@@ -1066,7 +1066,7 @@ public sealed partial class PluginManagementService(
                 dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, now));
             }
 
-            if (ActiveSourceSelection.AnotherTookOver(previousActiveSourceId, logicalDevice.ActiveSourceId))
+            if (ActiveSourceSelection.Switched(previousActiveSourceId, logicalDevice.ActiveSourceId))
                 progress.SwitchedDeviceIds.Add(logicalDevice.Id);
         }
     }

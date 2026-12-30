@@ -141,6 +141,8 @@ A source the caller cannot reach answers `404`, not `403`, so the endpoints do n
 
 A logical device owns one or more sources and a failover policy. Commands go to the active source only. Source health is judged by the health check alone.
 
+The policy decides which source is active. *Prefer primary* takes the first working source in the order, so a source that returns takes over again. *Sticky* keeps the source that took over until it fails or is removed. When another source becomes active, through a failure, a return or an operator's change, helpers that read the device are evaluated again and waiting workflow runs see the new source's value. The switch itself starts no automation. `GET api/logical-devices/{id}/active-source` only reads.
+
 ### Merging
 
 Merging is explicit and never automatic, and is allowed only between devices of the same type. Duplicate suggestions come from exact matches on strong identifiers and are advisory. `POST api/logical-devices/{targetId}/merge/{sourceLogicalDeviceId}` merges the second device into the first. Capability keys do not change.

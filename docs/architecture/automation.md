@@ -488,6 +488,8 @@ Expressions are parsed and size-checked at write time.
 - The dispatcher dispatches only when a helper in the current graph depends on the device or the event
   comes from a helper. The freshness gate runs before dispatch, so a stale
   replay cannot chain into automations.
+- A [switch of the active source](device-model.md#a-switch-of-the-active-source) requests the helpers that depend on the
+  device without a report, so they read the new source at once.
 
 Changing a helper's value type is refused, listing the blockers, while any of these names the helper: an unfinished
 run or parked suspension of a version that reads or writes it, a `SetHelperValue` or `IncrementHelper` node, a state-change trigger

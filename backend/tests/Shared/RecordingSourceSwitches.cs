@@ -18,6 +18,4 @@ internal sealed class RecordingSourceSwitches : IActiveSourceSwitches
 
         return Task.CompletedTask;
     }
-
-    public Task PublishStateAsync(Guid logicalDeviceId) => Task.CompletedTask;
 }

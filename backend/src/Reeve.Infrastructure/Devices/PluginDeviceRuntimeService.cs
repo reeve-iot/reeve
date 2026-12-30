@@ -170,8 +170,8 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             createdLogicalDevice,
             createdDeviceSource)
         {
-            AnotherSourceTookOver = !createdLogicalDevice
-                && ActiveSourceSelection.AnotherTookOver(previousActiveSourceId, aggregate.ActiveSourceId),
+            ActiveSourceSwitched = !createdLogicalDevice
+                && ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId),
         };
     }
 
@@ -395,7 +395,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             RecordHealth(aggregate, sourceId, (DomainSourceHealth)health, now);
             await dbContext.SaveChangesAsync(cancellationToken);
             await NotifyChangedAsync(aggregate, unwritten, previousAvailability, deferPush, cancellationToken);
-            return ActiveSourceSelection.AnotherTookOver(previousActiveSourceId, aggregate.ActiveSourceId);
+            return ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId);
         }
         catch (InvalidLogicalDeviceOperationDomainException ex)
         {
