@@ -37,7 +37,7 @@ internal sealed partial class GrainHelperValues(
         var answer = await call;
         if (answer is HelperAnswer.Held { Unannounced: { } change })
         {
-            await change.TryPublishAsync(feed, helperId, logger);
+            await change.TryPublishAsync(feed, helperId, lateReportAtUtc: null, logger);
         }
 
         return answer;

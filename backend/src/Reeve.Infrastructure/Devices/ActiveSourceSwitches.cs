@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -29,6 +31,8 @@ public sealed partial class ActiveSourceSwitches(
     IHelperEvaluationRequests helpers,
     HelperMetrics metrics,
     ISystemClock clock,
+    IOptions<AutomationFreshnessOptions> freshness,
+    IOptions<TelemetryIngestOptions> telemetryIngest,
     ILogger<ActiveSourceSwitches> logger) : IActiveSourceSwitches
 {
     public Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds) =>
@@ -75,7 +79,7 @@ public sealed partial class ActiveSourceSwitches(
             await AttemptAsync(device.Id, () => PublishAsync(device));
         }
 
-        await RequestHelpersAsync(device.Id);
+        await RequestHelpersAsync(device);
     }
 
     private async Task PublishAsync(LogicalDevice device)
@@ -95,18 +99,30 @@ public sealed partial class ActiveSourceSwitches(
             CancellationToken.None);
     }
 
-    private async Task RequestHelpersAsync(Guid logicalDeviceId)
+    private async Task RequestHelpersAsync(LogicalDevice device)
     {
-        if (graphs.TryGet() is not { } graph)
+        if (graphs.TryGet()?.DependentsOfDevice(device.Id) is not { Count: > 0 } dependents)
         {
             return;
         }
 
-        await Task.WhenAll(graph.DependentsOfDevice(logicalDeviceId).Select(helperId =>
+        DateTimeOffset? lateReportAtUtc = null;
+        await AttemptAsync(device.Id, async () => lateReportAtUtc = await LateReportAsync(device));
+        await Task.WhenAll(dependents.Select(helperId =>
         {
             metrics.RecordEvaluationTriggered(HelperTriggerSource.Device);
-            return helpers.RequestAfterSwitchAsync(helperId, logicalDeviceId);
+            return helpers.RequestAfterSwitchAsync(helperId, device.Id, lateReportAtUtc);
         }));
+    }
+
+    private async Task<DateTimeOffset?> LateReportAsync(LogicalDevice device)
+    {
+        var reading = (await liveStates.ReadAsync([device.AsAsked()], CancellationToken.None))[device.Id];
+        var valueAtUtc = reading.Sources.FirstOrDefault(source => source.SourceId == device.ActiveSourceId)?.ValueAtUtc;
+        return StateFreshnessGate.IsStale(
+            valueAtUtc, clock.UtcNow, clock, freshness.Value.StaleTtl, telemetryIngest.Value.SourceTimeWindow, out _)
+            ? valueAtUtc
+            : null;
     }
 
     private async Task AttemptAsync(Guid logicalDeviceId, Func<Task> announce)

@@ -1329,7 +1329,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         var snapshot = new DeviceStateSnapshot(
             device.Id, device.ActiveExternalId, applied.Storable.RawForDb ?? string.Empty, now,
-            SourceTimestampUtc: update.CanonicalState?.LastUpdateUtc)
+            SourceTimestampUtc: update.SourceObservedAtUtc)
         {
             CanonicalState = carriedCanonicalState,
         };

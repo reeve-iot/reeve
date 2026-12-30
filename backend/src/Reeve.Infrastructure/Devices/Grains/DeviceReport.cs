@@ -9,7 +9,8 @@ public sealed record DeviceReport(
     [property: Id(2)] string? TypedStateJson,
     [property: Id(3)] DateTimeOffset CapturedAtUtc,
     [property: Id(4)] DateTimeOffset? ObservedAtUtc,
-    [property: Id(5)] string[] Properties);
+    [property: Id(5)] string[] Properties,
+    [property: Id(6)] DateTimeOffset? ReportedAtUtc = null);
 
 [GenerateSerializer, Immutable, Alias("reeve.device.WaitingRun")]
 public sealed record WaitingRun(

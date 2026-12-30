@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Helpers;
@@ -25,5 +27,7 @@ internal static class SourceSwitchRegistration
             helpers ?? new NoOpHelperEvaluationRequests(),
             TestHelperMetrics.Create(),
             provider.GetRequiredService<ISystemClock>(),
+            Options.Create(new AutomationFreshnessOptions()),
+            Options.Create(new TelemetryIngestOptions()),
             NullLogger<ActiveSourceSwitches>.Instance));
 }

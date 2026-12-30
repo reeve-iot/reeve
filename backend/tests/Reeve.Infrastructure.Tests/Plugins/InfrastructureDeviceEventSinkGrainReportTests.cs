@@ -473,7 +473,9 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
             services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
             services.AddSingleton<IActiveSourceSwitches>(scoped => new ActiveSourceSwitches(
                 scoped.GetRequiredService<IServiceScopeFactory>(), LiveStates, TypedFeed, new HelperGraphTestState().Graphs,
-                new RecordingHelperRequests(), TestHelperMetrics.Create(), systemClock, NullLogger<ActiveSourceSwitches>.Instance));
+                new RecordingHelperRequests(), TestHelperMetrics.Create(), systemClock,
+                Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+                NullLogger<ActiveSourceSwitches>.Instance));
             provider = services.BuildServiceProvider();
 
             Runtime.RecordSourceHealthAsync(

@@ -7,11 +7,11 @@ namespace Reeve.Infrastructure.Helpers;
 
 internal sealed partial class HelperEvaluationRequests(IBackendCluster cluster, ILogger<HelperEvaluationRequests> logger) : IHelperEvaluationRequests
 {
-    public Task<bool> RequestAsync(Guid helperId) =>
-        AskAsync(helperId, grain => grain.InputsChangedAsync());
+    public Task<bool> RequestAsync(Guid helperId, ChangedHelperInput? input = null) =>
+        AskAsync(helperId, grain => grain.InputsChangedAsync(input?.DeviceOrHelperId, input?.LateReportAtUtc));
 
-    public Task<bool> RequestAfterSwitchAsync(Guid helperId, Guid logicalDeviceId) =>
-        AskAsync(helperId, grain => grain.SourceSwitchedAsync(logicalDeviceId));
+    public Task<bool> RequestAfterSwitchAsync(Guid helperId, Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc = null) =>
+        AskAsync(helperId, grain => grain.SourceSwitchedAsync(logicalDeviceId, lateReportAtUtc));
 
     private async Task<bool> AskAsync(Guid helperId, Func<IHelperGrain, Task> ask)
     {

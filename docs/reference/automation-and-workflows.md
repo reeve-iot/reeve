@@ -314,6 +314,7 @@ then](../operations/running-multiple-replicas.md#automations-when-a-replica-dies
 | The first report ever, or the replaced state cannot read the capability or held no typed state (raw-only) | No previous value, so no fire. The next change is seen. |
 | A report without a typed state (raw-only), or one from a source that is not the active one | No fire. |
 | A report older than `Automations:Freshness:StaleTtlSeconds` | No fire. A later fresh report with the same value has no edge either. |
+| A helper change computed from such a report | The helper takes the new value. No fire. |
 
 A switch of the active source is no report and fires nothing. The first report after it is compared with the last state of that source. A helper change
 carries its own previous and new value.

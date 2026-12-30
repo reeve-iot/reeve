@@ -26,6 +26,7 @@ internal sealed partial class HelperGrain(
     ILogger<HelperGrain> logger) : Grain, IHelperGrain, IGrainMigrationParticipant
 {
     private const string WaitingRequest = "waitingRequest";
+    private const string LateReports = "lateReports";
 
     internal const string ClaimSql = """
         UPDATE automation.helpers SET value_version = value_version + {1}
@@ -88,7 +89,11 @@ internal sealed partial class HelperGrain(
         }
     }
 
-    public void OnDehydrate(IDehydrationContext dehydrationContext) => dehydrationContext.TryAddValue(WaitingRequest, true);
+    public void OnDehydrate(IDehydrationContext dehydrationContext)
+    {
+        dehydrationContext.TryAddValue(WaitingRequest, true);
+        dehydrationContext.TryAddValue(LateReports, window.LateReports);
+    }
 
     public void OnRehydrate(IRehydrationContext rehydrationContext)
     {
@@ -96,6 +101,13 @@ internal sealed partial class HelperGrain(
         {
             hasMoved = true;
             window.Request();
+            if (rehydrationContext.TryGetValue(LateReports, out Dictionary<Guid, DateTimeOffset>? late))
+            {
+                foreach (var (deviceOrHelperId, reportedAtUtc) in late!)
+                {
+                    window.Request(deviceOrHelperId, reportedAtUtc);
+                }
+            }
         }
     }
 
@@ -146,17 +158,17 @@ internal sealed partial class HelperGrain(
         return state.ValueJson == previous ? Held(state) : await AnnounceAsync(state, previous, now);
     }
 
-    public async Task SourceSwitchedAsync(Guid logicalDeviceId)
+    public async Task SourceSwitchedAsync(Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc)
     {
         await using (var scope = scopes.Open())
         {
             scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>().EvictLocal(logicalDeviceId);
         }
 
-        await InputsChangedAsync();
+        await InputsChangedAsync(logicalDeviceId, lateReportAtUtc);
     }
 
-    public Task InputsChangedAsync()
+    public Task InputsChangedAsync(Guid? deviceOrHelperId, DateTimeOffset? lateReportAtUtc)
     {
         if (state is null)
         {
@@ -171,7 +183,7 @@ internal sealed partial class HelperGrain(
             return Task.CompletedTask;
         }
 
-        window.Request();
+        window.Request(deviceOrHelperId, lateReportAtUtc);
         EvaluateWhenDue();
         return Task.CompletedTask;
     }
@@ -261,7 +273,7 @@ internal sealed partial class HelperGrain(
             Offer(held);
         }
 
-        return valueMoved ? PublishAsync(held, previous, now) : Task.CompletedTask;
+        return valueMoved ? PublishAsync(held, previous, now, window.LateReportAtUtc(evaluation.FreshDevices)) : Task.CompletedTask;
     }
 
     private async Task<HelperAnswer> AnnounceAsync(State held, string previous, DateTimeOffset capturedAtUtc)
@@ -272,12 +284,12 @@ internal sealed partial class HelperGrain(
             return answer with { Unannounced = Change(held, previous, capturedAtUtc) };
         }
 
-        await PublishAsync(held, previous, capturedAtUtc);
+        await PublishAsync(held, previous, capturedAtUtc, lateReportAtUtc: null);
         return answer;
     }
 
-    private Task PublishAsync(State held, string previous, DateTimeOffset capturedAtUtc) =>
-        Change(held, previous, capturedAtUtc).TryPublishAsync(feed, this.GetPrimaryKey(), logger);
+    private Task PublishAsync(State held, string previous, DateTimeOffset capturedAtUtc, DateTimeOffset? lateReportAtUtc) =>
+        Change(held, previous, capturedAtUtc).TryPublishAsync(feed, this.GetPrimaryKey(), lateReportAtUtc, logger);
 
     private HelperChange Change(State held, string previous, DateTimeOffset capturedAtUtc)
     {

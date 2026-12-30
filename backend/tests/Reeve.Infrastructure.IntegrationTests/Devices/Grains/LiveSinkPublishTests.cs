@@ -288,6 +288,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         follower.HelperRequests.Should().Equal(follower.HelperId);
         follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
         follower.StateWrites.Should().Be(1);
+        follower.LateHelperRequests.Should().BeEmpty();
     }
 
     [Fact]
@@ -297,12 +298,55 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         await AddSecondSourceAsync(device, brightness: 40);
         await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
 
-        await follower.SendAsync(sink => ReportAsync(
-            sink, device, TestLamps.Light(brightness: 70) with { LastUpdateUtc = world.Clock.UtcNow.AddMinutes(-10) }));
+        var observedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
 
+        await follower.SendAsync(sink => ReportAsync(
+            sink, device, TestLamps.Light(brightness: 70) with { LastUpdateUtc = observedAtUtc }));
+
+        follower.LateHelperRequests.Should().Equal((follower.HelperId, observedAtUtc));
         follower.HelperRequests.Should().Equal(follower.HelperId);
         follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
         follower.TypedStates.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_switch_to_a_source_that_reported_long_ago_carries_the_time_of_that_report_to_the_helper()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        var reportedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
+        await AddSecondSourceAsync(device, brightness: 40, reportedAtUtc);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        await follower.SendAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
+
+        follower.LateHelperRequests.Should().Equal((follower.HelperId, reportedAtUtc));
+    }
+
+    [Fact]
+    public async Task A_switch_to_a_source_that_has_just_replayed_an_old_state_carries_the_time_of_that_state_to_the_helper()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        var second = await AddSecondSourceAsync(device, brightness: 40);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+        var observedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
+
+        await follower.SendAsync(sink => ReportAsync(sink, second, TestLamps.Light(brightness: 70) with { LastUpdateUtc = observedAtUtc }));
+        await follower.SendAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
+
+        follower.LateHelperRequests.Should().Equal((follower.HelperId, observedAtUtc));
+    }
+
+    [Fact]
+    public async Task A_late_report_without_a_typed_state_carries_its_time_to_the_helper()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+        var observedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
+
+        await follower.SendAsync(sink => sink.DeviceStateChangedAsync(
+            device.ExternalId, """{"effect":"rainbow"}""", observedAtUtc, CancellationToken.None));
+
+        follower.LateHelperRequests.Should().Equal((follower.HelperId, observedAtUtc));
     }
 
     [Fact]
@@ -416,6 +460,8 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
 
         public IReadOnlyCollection<Guid> HelperRequestsAfterSwitch => requests.RequestedAfterSwitch;
 
+        public IReadOnlyCollection<(Guid HelperId, DateTimeOffset ReportedAtUtc)> LateHelperRequests => requests.Late;
+
         public IReadOnlyCollection<TypedDeviceSnapshot> TypedStates => typedStates;
 
         public IReadOnlyCollection<double?> TypedBrightness => typedBrightness;
@@ -479,7 +525,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         }
     }
 
-    private async Task AddSecondSourceAsync(SeededDevice device, int brightness)
+    private async Task<SeededDevice> AddSecondSourceAsync(SeededDevice device, int brightness, DateTimeOffset? reportedAtUtc = null)
     {
         await using var database = world.Database();
         var logical = await database.LogicalDevices.Include(found => found.Sources).SingleAsync(found => found.Id == device.DeviceId);
@@ -491,11 +537,12 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         database.DeviceCurrentStates.Add(new DeviceCurrentState(
             source.Id,
             null,
-            DeviceRows.Start,
-            DeviceRows.Start,
+            reportedAtUtc ?? DeviceRows.Start,
+            reportedAtUtc ?? DeviceRows.Start,
             JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Light(brightness: brightness))),
             capabilityDescriptorJson: JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Descriptor()))));
         await database.SaveChangesAsync();
+        return device with { SourceId = source.Id, ExternalId = source.ExternalId };
     }
 
     private sealed class WakingAsync : IAsyncDisposable

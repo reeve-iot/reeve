@@ -46,6 +46,7 @@ public sealed record HelperEventState(
         string previousValue,
         string newValue,
         DateTimeOffset capturedAtUtc,
+        DateTimeOffset? lateReportAtUtc,
         CancellationToken cancellationToken)
     {
         var sourceExternalId = HelperEventConstants.BuildSourceId(helperId);
@@ -64,7 +65,7 @@ public sealed record HelperEventState(
             SourceId: sourceExternalId,
             StateJson: JsonSerializer.Serialize(envelope),
             CapturedAtUtc: capturedAtUtc,
-            SourceTimestampUtc: capturedAtUtc);
+            SourceTimestampUtc: lateReportAtUtc ?? capturedAtUtc);
 
         return feed.PublishAsync(snapshot, cancellationToken);
     }
@@ -73,13 +74,14 @@ public sealed record HelperEventState(
 internal static partial class HelperChangePublishing
 {
     public static async Task TryPublishAsync(
-        this HelperChange change, InfrastructureDeviceStateFeed feed, Guid helperId, ILogger logger)
+        this HelperChange change, InfrastructureDeviceStateFeed feed, Guid helperId, DateTimeOffset? lateReportAtUtc,
+        ILogger logger)
     {
         try
         {
             await HelperEventState.EmitChangeAsync(
                 feed, helperId, change.Name, change.AttachedDeviceId, change.PreviousValue, change.NewValue,
-                change.CapturedAtUtc, CancellationToken.None);
+                change.CapturedAtUtc, lateReportAtUtc, CancellationToken.None);
         }
         catch (Exception exception)
         {

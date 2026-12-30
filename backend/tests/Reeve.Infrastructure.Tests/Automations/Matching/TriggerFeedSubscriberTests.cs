@@ -98,12 +98,29 @@ public sealed class TriggerFeedSubscriberTests
             (BuiltInTriggerTypes.StateChange, $$"""{"helperId":"{{Watched}}","toValue":"true"}"""),
             (BuiltInTriggerTypes.StateChange, MotionTrigger));
 
-        await HelperEventState.EmitChangeAsync(_states, Watched, "guests", null, "false", "true", Now, CancellationToken.None);
+        await HelperEventState.EmitChangeAsync(_states, Watched, "guests", null, "false", "true", Now, null, CancellationToken.None);
 
         var fire = _fires.Should().ContainSingle().Subject;
         fire.TriggerId.Should().Be(_view.State!.EnabledTriggers[0].Id);
         fire.OccurredAtUtc.Should().Be(Now);
         fire.FiringDeviceId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(120, -300, 0)]
+    [InlineData(120, -10, 1)]
+    [InlineData(120, null, 1)]
+    [InlineData(0, -86400, 1)]
+    public async Task A_helper_change_that_comes_from_a_late_report_fires_nothing(int limitSeconds, int? reportSecondsFromNow, int fires)
+    {
+        _freshness.StaleTtlSeconds = limitSeconds;
+        await StartAsync((BuiltInTriggerTypes.StateChange, $$"""{"helperId":"{{Watched}}","toValue":"true"}"""));
+
+        await HelperEventState.EmitChangeAsync(
+            _states, Watched, "guests", null, "false", "true", Now,
+            reportSecondsFromNow is { } offset ? Now.AddSeconds(offset) : null, CancellationToken.None);
+
+        _fires.Should().HaveCount(fires);
     }
 
     [Fact]

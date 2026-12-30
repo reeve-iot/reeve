@@ -663,7 +663,8 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
   for one that ran or waited when the previous activation ended.
 - **Calls.** `Read`, `Set`, `Increment`, `InputsChanged`, `SourceSwitched`, `Reset` and `Refused`. `SourceSwitched` drops
   the replica's view of the device before it requests an evaluation, so the evaluation reads the new source even when
-  the replica has not yet heard of the switch. A refusal of a value is an answer, not
+  the replica has not yet heard of the switch. It and `InputsChanged` carry the time of a report that
+  [arrived too late to start an automation](automation.md#evaluation). A refusal of a value is an answer, not
   an exception. `Read`, `Reset` and `Refused` give up after 2 s. Each accepted value or status raises the version by one
   and is handed to the writer. `Set` always stores and announces the value. An evaluation or an increment that ends
   with the held value announces nothing, and an evaluation that moves neither the value nor the status stores nothing.
