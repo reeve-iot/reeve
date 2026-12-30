@@ -160,6 +160,7 @@ System status, tab Cluster, box "Background work" shows each step with its last 
 | `discovery-clean-up` | Delete old discovered devices | 1 day | Discovered devices that have expired are deleted. |
 | `audit-retention` | Delete old audit entries | 1 day | Audit entries older than `Audit:RetentionDays` are deleted. |
 | `blocked-egress-retention` | Delete old blocked requests | 1 day | Old entries of blocked requests are deleted. |
+| `workload-token-retention` | Delete old workload tokens | 1 day | Workload tokens that were revoked or expired more than 90 days ago are deleted. |
 | `idle-sign-ins` | Keep unused plugin sign-ins alive | 1 day | A plugin sign-in that was not renewed for 7 days is renewed, so it does not lapse. |
 
 A daily step has no fixed hour. It runs a day after its last run, counted from the last start or move of the background work.
