@@ -422,11 +422,13 @@ script can actuate a critical capability unasked. Every new interactive surface 
 
 ## State storage
 
-Each source's current-state row carries the canonical typed state (authoritative, and the only state non-plugin code reads),
-the raw vendor payload retained verbatim, and that source's capability descriptor. The logical device surfaces the active
-source's typed state. State is per source because keying it per logical device would collapse multi-source reports to
-last-writer-wins ([constraints](constraints.md#state-is-stored-per-source)). Reading the raw payload above the source
-boundary is a layering violation.
+Each source's current-state row carries the canonical typed state (authoritative, and the only state non-plugin code
+reads), the raw vendor payload retained verbatim, and that source's capability descriptor. The times of the last report
+and the version of the state are in a small row of their own, `core.device_last_reports`, so a report that repeats the
+state does not write the documents again. `DeviceCurrentState` maps both rows, and neither exists without the other. The
+logical device surfaces the active source's typed state. State is per source because keying it per logical device would
+collapse multi-source reports to last-writer-wins ([constraints](constraints.md#state-is-stored-per-source)). Reading
+the raw payload above the source boundary is a layering violation.
 
 - Canonical state is read through one typed reader. It never navigates stored JSON by key. An unknown key, an absent
   capability, a kind mismatch or malformed JSON is a clean miss. Scalar accessors resolve scalar kinds only. Structured

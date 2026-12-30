@@ -151,9 +151,10 @@ internal static class DeviceRows
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
             """
-            SELECT typed_state_json::text, raw_payload_json::text, "CapturedAtUtc", source_observed_at_utc, state_version,
+            SELECT typed_state_json::text, raw_payload_json::text, captured_at_utc, source_observed_at_utc, state_version,
                    capability_descriptor_json::text
-            FROM core.device_current_states WHERE device_source_id = @source
+            FROM core.device_current_states JOIN core.device_last_reports USING (device_source_id)
+            WHERE device_source_id = @source
             """,
             connection);
         command.Parameters.AddWithValue("source", sourceId);
@@ -179,9 +180,11 @@ internal static class DeviceRows
         await using var command = new NpgsqlCommand(
             """
             INSERT INTO core.device_current_states
-                (device_source_id, raw_payload_json, typed_state_json, "CapturedAtUtc", "LastSeenAtUtc", source_observed_at_utc,
-                 state_version, capability_descriptor_json)
-            VALUES (@source, @raw::jsonb, @typed::jsonb, @captured, @captured, @observed, @version, @descriptor::jsonb)
+                (device_source_id, raw_payload_json, typed_state_json, capability_descriptor_json)
+            VALUES (@source, @raw::jsonb, @typed::jsonb, @descriptor::jsonb);
+            INSERT INTO core.device_last_reports
+                (device_source_id, captured_at_utc, last_seen_at_utc, source_observed_at_utc, state_version)
+            VALUES (@source, @captured, @captured, @observed, @version)
             """,
             connection);
         command.Parameters.AddWithValue("source", sourceId);
@@ -283,11 +286,14 @@ internal sealed class WatchedTime : FakeTimeProvider
 internal sealed class StateWrites : DbCommandInterceptor
 {
     private int writes;
+    private int valueWrites;
     private int commands;
     private TaskCompletionSource? held;
     private TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public int Writes => Volatile.Read(ref writes);
+
+    public int ValueWrites => Volatile.Read(ref valueWrites);
 
     public int Commands => Volatile.Read(ref commands);
 
@@ -314,7 +320,8 @@ internal sealed class StateWrites : DbCommandInterceptor
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref commands);
-        if (command.CommandText.Contains("INSERT INTO core.device_current_states", StringComparison.Ordinal))
+        var storesValues = command.CommandText.Contains("INSERT INTO core.device_current_states", StringComparison.Ordinal);
+        if (storesValues || command.CommandText.Contains("UPDATE core.device_last_reports", StringComparison.Ordinal))
         {
             if (held is { } gate)
             {
@@ -328,6 +335,10 @@ internal sealed class StateWrites : DbCommandInterceptor
             }
 
             Interlocked.Increment(ref writes);
+            if (storesValues)
+            {
+                Interlocked.Increment(ref valueWrites);
+            }
         }
 
         return result;

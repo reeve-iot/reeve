@@ -59,8 +59,9 @@ internal sealed partial class HelperValueWriter(
     protected override long VersionOf(HelperValueRow row) => row.Version;
 
     protected override async Task<IReadOnlyDictionary<Guid, HeldRowResult>> StoreAsync(
-        IReadOnlyList<HelperValueRow> rows, CancellationToken cancellationToken)
+        IReadOnlyList<HeldRow<HelperValueRow>> held, CancellationToken cancellationToken)
     {
+        var rows = held.Select(row => row.Row).ToArray();
         await using var scope = scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         object[] parameters =

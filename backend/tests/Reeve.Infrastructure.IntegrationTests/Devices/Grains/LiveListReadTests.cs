@@ -59,7 +59,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
         world.Offer(device, TestLamps.Light(brightness: 70), 100);
         await using var database = world.Database();
         await database.Database.ExecuteSqlAsync(
-            $"UPDATE core.device_current_states SET state_version = 200 WHERE device_source_id = {device.SourceId}");
+            $"UPDATE core.device_last_reports SET state_version = 200 WHERE device_source_id = {device.SourceId}");
 
         var brightness = await ListedBrightnessAsync(listing, database, device, userId);
 

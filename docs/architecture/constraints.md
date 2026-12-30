@@ -643,7 +643,7 @@ that stretch.
   times, one report after the other, so it also rejects an older report from another replica. A consumer that orders
   one device's state across replicas uses the per-source state version, never a capture time.
 - A plugin instance hands the realtime push of a state to the instance's realtime queue after the device grain has
-  accepted the state and the batch's history has committed. The current-state row is stored later, so whoever reads the
+  accepted the state. The current-state row and the history are stored later, so whoever reads the
   state because of a push asks the grain, or lays the unwritten rows over what it read. The instance never awaits a send or sends inline beside the queue. The queue is bounded, drops its oldest push when full and counts the drop, since a push is a hint the client can recover from and a reading is not.
 
 ### A bridged cluster is declared before it is written

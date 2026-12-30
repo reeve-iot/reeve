@@ -43,6 +43,9 @@ Changed:
   for example after it reconnects, cost about 15 statements for each unchanged device. Now an announcement that repeats
   the last one is skipped. The first one after a start of the backend, and one after any change of the device, is still
   checked in full.
+- **A device that repeats its state writes less.** Once a minute Reeve stores that the device was heard. It now updates
+  one small row for that instead of the whole state with its documents. The upgrade moves the times into a new table: a
+  database migration, for which every replica has to be stopped.
 - **Device history is stored once a second.** The readings and state changes of all plugins are held in memory and stored
   together, instead of in a transaction for each group of reports, so charts are up to a second behind. States,
   automations and live updates no longer wait until it is stored. A replica that dies loses up to the last second of

@@ -538,12 +538,16 @@ public sealed class DeviceModelGate(
         var json = JsonSerializer.Serialize(descriptor, CapabilityDescriptorSerialization.Options);
         await db.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO core.device_current_states
-                (device_source_id, capability_descriptor_json, "CapturedAtUtc", "LastSeenAtUtc", state_version)
-            VALUES ({sourceId}, {json}::jsonb, {now}, {now}, 0)
+            WITH report AS (
+                INSERT INTO core.device_last_reports (device_source_id, captured_at_utc, last_seen_at_utc, state_version)
+                VALUES ({sourceId}, {now}, {now}, 0)
+                ON CONFLICT (device_source_id) DO UPDATE SET last_seen_at_utc = EXCLUDED.last_seen_at_utc
+                RETURNING device_source_id
+            )
+            INSERT INTO core.device_current_states (device_source_id, capability_descriptor_json)
+            SELECT device_source_id, {json}::jsonb FROM report
             ON CONFLICT (device_source_id) DO UPDATE SET
-                capability_descriptor_json = EXCLUDED.capability_descriptor_json,
-                "LastSeenAtUtc" = EXCLUDED."LastSeenAtUtc"
+                capability_descriptor_json = EXCLUDED.capability_descriptor_json
             """,
             cancellationToken).ConfigureAwait(false);
         ingestViewPending.AddSource(db, sourceId);

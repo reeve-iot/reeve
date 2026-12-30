@@ -11,6 +11,8 @@ internal enum HeldRowResult
     Refused,
 }
 
+internal readonly record struct HeldRow<TRow>(TRow Row, bool ValueStored);
+
 internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
     where TKey : notnull
     where TRow : class
@@ -75,6 +77,7 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
             }
             else if (!entry.Changed)
             {
+                entry.ValueStored = false;
                 var soon = now + ChangeWindow;
                 entry.DueAt = entry.DueAt is { } due && due < soon ? due : soon;
                 entry.Changed = true;
@@ -170,7 +173,7 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
     protected abstract long VersionOf(TRow row);
 
     protected abstract Task<IReadOnlyDictionary<TKey, HeldRowResult>> StoreAsync(
-        IReadOnlyList<TRow> rows, CancellationToken cancellationToken);
+        IReadOnlyList<HeldRow<TRow>> rows, CancellationToken cancellationToken);
 
     protected abstract void OnNotNewer(TRow row);
 
@@ -230,14 +233,14 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
             {
                 if (everything || entry.Changed || entry.DueAt <= now)
                 {
-                    batch.Add(new Taken(entry, held, entry.Changed));
+                    batch.Add(new Taken(entry, held, entry.Changed, entry.ValueStored));
                     entry.InFlight = held;
                     entry.Held = null;
                     entry.Changed = false;
                     entry.DueAt = null;
                 }
             }
-            else if (entry.InFlight is null && now - entry.SettledAt > TimeOnlyInterval)
+            else if (entry.InFlight is null && entry.ValueStored && now - entry.SettledAt > TimeOnlyInterval)
             {
                 (idle ??= []).Add(key);
             }
@@ -309,7 +312,8 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
 
     private async Task StoreBatchAsync(Taken[] batch, Round round, CancellationToken cancellationToken)
     {
-        var results = await StoreAsync([.. batch.Select(taken => taken.Row)], cancellationToken).ConfigureAwait(false);
+        var results = await StoreAsync(
+            [.. batch.Select(taken => new HeldRow<TRow>(taken.Row, taken.ValueStored))], cancellationToken).ConfigureAwait(false);
         foreach (var (key, result) in results)
         {
             round.Results.Add(key, result);
@@ -319,9 +323,10 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
     private List<Action> Confirm(Taken[] settled, Round round, TimeSpan now)
     {
         var reports = new List<Action>();
-        foreach (var (entry, row, _) in settled)
+        foreach (var (entry, row, _, _) in settled)
         {
             entry.InFlight = null;
+            entry.ValueStored = false;
             var key = KeyOf(row);
             if (round.Rejected.TryGetValue(key, out var rejection))
             {
@@ -341,6 +346,10 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
             {
                 reports.Add(() => OnRefused(row));
             }
+            else
+            {
+                entry.ValueStored = !entry.Changed;
+            }
 
             entry.SettledAt = now;
             if (entry.Held is not null && !entry.Changed)
@@ -354,7 +363,7 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
 
     private static void Keep(Taken[] batch, TimeSpan now)
     {
-        foreach (var (entry, row, changed) in batch)
+        foreach (var (entry, row, changed, _) in batch)
         {
             entry.InFlight = null;
             entry.Held ??= row;
@@ -417,12 +426,14 @@ internal abstract class HeldRowWriter<TKey, TRow> : IAfterSiloStop, IDisposable
 
         public bool Changed { get; set; }
 
+        public bool ValueStored { get; set; } = true;
+
         public TimeSpan? DueAt { get; set; }
 
         public TimeSpan? SettledAt { get; set; }
     }
 
-    private readonly record struct Taken(Entry Entry, TRow Row, bool Changed);
+    private readonly record struct Taken(Entry Entry, TRow Row, bool Changed, bool ValueStored);
 
     private sealed class Round
     {

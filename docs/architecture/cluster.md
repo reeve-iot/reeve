@@ -604,9 +604,10 @@ the row it loaded, and a condition or a helper sees no value.
 
 #### Who reports to the grain
 
-The event sink of a plugin instance and `LocationService`, which reports the presence of a phone. Nothing else writes the
-state columns of the current-state row; the device model gate writes the descriptor and the last-seen time into the same
-row, with one statement that also creates it, without a state and with version 0.
+The event sink of a plugin instance and `LocationService`, which reports the presence of a phone. Nothing else writes
+the state columns of the current-state row or, but for the last-seen time, its row of last-report times. The device
+model gate writes the descriptor and the last-seen time, with one statement that also creates both rows, without a state
+and with version 0.
 
 The sink takes a batch in three steps. It prepares every update, health included, sends one report per device to all
 grains of the batch in parallel, and then derives telemetry, state events and pushes from the answers. It holds the locks
@@ -646,15 +647,18 @@ it](security/known-limitations.md#operational-notes).
 A report causes no database statement by itself. `DeviceStateWriter`, one per replica, holds the newest state of each
 source that is not stored yet. The first change starts a delay of 250 ms, after which one statement stores every changed
 state. A report that changes nothing but the time is stored one minute after the last write of its source, whether or
-not another report follows, and within 250 ms when this replica has not written the source in the last minute. A raw
-payload that carries a time of its own counts as a change. While nothing waits, the writer has no timer and opens no
-connection.
+not another report follows, and within 250 ms when this replica has not written the source in the last minute. It
+updates only the source's row in `core.device_last_reports`, which holds the times and the state version, and leaves the
+row with the state documents alone. A raw payload that carries a time of its own counts as a change. A state that still
+waits, or whose last write failed or was refused, is written in full by the next report, repeated or not. While nothing
+waits, the writer has no timer and opens no connection.
 
-The statement writes a row only if the source still belongs to the device and the version is above the stored one. A row
-refused for its version is logged as a warning: two activations of the grain reported at the same time, or the answer to
-an earlier write of the same row was lost with its connection. A write that
-fails keeps its rows, and the next attempt follows after 250 ms. When PostgreSQL rejects a value, the rows of that write
-are stored one by one, and the rejected one is dropped with a warning that names its source.
+Changed states and repeated ones take one statement each; a repeat whose small row is missing or newer goes through the
+one for changed states. Both write a row only if the source still belongs to the device and the version is above the
+stored one. A row refused for its version is logged as a warning: two activations of the grain reported at the same
+time, or the answer to an earlier write of the same row was lost with its connection. A write that fails keeps its rows,
+and the next attempt follows after 250 ms. When PostgreSQL rejects a value, the rows of that write are stored one by
+one, and the rejected one is dropped with a warning that names its source.
 
 A replica that stops stores what is left [after its silo has stopped](#start-and-stop). A replica that is lost takes
 with it at most the last 250 ms of changes and the last minute of unchanged reports, or everything since the database

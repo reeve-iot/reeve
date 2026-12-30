@@ -133,7 +133,7 @@ public sealed class DeviceAreaLabelServiceTests
         await a.Service.SetAsync(a.AdminId, a.VacuumId, Name("Area 11001", "Kitchen"));
         var vacuum = await a.Db.LogicalDevices.Include(device => device.Sources).SingleAsync(device => device.Id == a.VacuumId);
         var sourceId = vacuum.Sources.Single().Id;
-        await a.Db.DeviceCurrentStates.Where(state => state.DeviceSourceId == sourceId).ExecuteDeleteAsync();
+        await a.Db.Database.ExecuteSqlAsync($"DELETE FROM core.device_current_states WHERE device_source_id = {sourceId}");
         a.Db.ChangeTracker.Clear();
         ReportAreas(a.Db, vacuum, "Area 11002");
         await a.Db.SaveChangesAsync();

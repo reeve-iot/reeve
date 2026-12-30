@@ -126,12 +126,11 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
     }
 
     [Fact]
-    public async Task An_unanswered_device_is_not_counted_as_poison_when_another_state_fails_its_batch()
+    public async Task An_unanswered_device_is_not_counted_as_poison_when_its_batch_then_fails()
     {
-        await using var rig = new Rig();
+        await using var rig = new Rig(measuringFails: () => new InvalidOperationException("the readings cannot be processed"));
         var silent = rig.Add("silent");
         rig.Add("measuring", deviceType: "Sensor");
-        rig.FailingBatchesOf("measuring", () => new InvalidOperationException("the state cannot be processed"));
         const int failures = 8;
         const int rejectedPasses = 4;
         rig.Silence(silent.DeviceId, failures);
@@ -176,12 +175,12 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
     }
 
     [Fact]
-    public async Task A_device_is_sent_again_when_its_batch_fails_at_the_database()
+    public async Task An_unanswered_device_is_sent_again_when_its_batch_then_fails_at_the_database()
     {
-        await using var rig = new Rig();
+        await using var rig = new Rig(measuringFails: () => new NpgsqlException("The connection is gone."));
         var silent = rig.Add("silent");
         var measuring = rig.Add("measuring", deviceType: "Sensor");
-        rig.FailingBatchesOf("measuring", () => new NpgsqlException("The connection is gone."), times: 1);
+        rig.Silence(silent.DeviceId, times: 1);
 
         await rig.BatchAsync(() =>
         [
@@ -189,7 +188,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
             rig.Sink.DeviceStateChangedAsync("measuring", """{"temperature":21}""", CancellationToken.None),
         ]);
         await rig.Clock.AdvanceOnceCreatedAsync(1, DeviceIngestQueue.FailedPassRetryDelay);
-        await Spin.UntilAsync(() => rig.CallsFor(silent.DeviceId) == 1 && rig.CallsFor(measuring.DeviceId) == 1);
+        await Spin.UntilAsync(() => rig.CallsFor(silent.DeviceId) == 2 && rig.CallsFor(measuring.DeviceId) == 2);
 
         Preset(rig.LiveStates.HeldState(silent.DeviceId, silent.SourceId)!.TypedStateJson).Should().Be("one");
         rig.Sink.DroppedUpdateCount.Should().Be(0);
@@ -471,7 +470,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         private readonly TestClock systemClock = new(T0);
         private readonly ServiceProvider provider;
 
-        public Rig(IHistoryStore? history = null)
+        public Rig(IHistoryStore? history = null, Func<Exception>? measuringFails = null)
         {
             var database = Guid.NewGuid().ToString();
             Runtime.FindByExternalIdAsync(instanceId, Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -493,7 +492,9 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
             services.AddHeldHistory();
             services.AddSingleton<SettableConfigView<UtilityMeterState>>();
             services.AddSingleton<IConfigView<UtilityMeterState>>(sp => sp.GetRequiredService<SettableConfigView<UtilityMeterState>>());
-            services.AddSingleton<DeltaUsageMeterIndex>();
+            services.AddTransient(sp => measuringFails is null
+                ? ActivatorUtilities.CreateInstance<DeltaUsageMeterIndex>(sp)
+                : throw measuringFails());
             services.AddSingleton(Runtime);
             services.AddSingleton(Notifier);
             services.AddSingleton(Gate);
@@ -598,12 +599,6 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
         }
 
         public void Move(string externalId, Guid toDevice) => sources[externalId] = sources[externalId] with { DeviceId = toDevice };
-
-        public void FailingBatchesOf(string externalId, Func<Exception> failure, int times = int.MaxValue) =>
-            Sink.ProcessedStateUpdateObserver = (source, _, _) =>
-            {
-                if (source == externalId && times-- > 0) throw failure();
-            };
 
         public void Silence(Guid deviceId, int times)
         {
