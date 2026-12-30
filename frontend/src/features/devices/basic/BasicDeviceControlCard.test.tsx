@@ -379,6 +379,17 @@ describe('unavailability', () => {
     expectOneNeutralUnavailabilityLabel()
   })
 
+  it.each(['SmokeCoDetector', 'GasDetector'])('gives an unavailable %s one unavailability label, and no safe verdict', (deviceType) => {
+    renderCard(
+      <BasicDeviceControlCard
+        device={makeDevice({ deviceType, availability: 'Offline', availabilityDescriptor: null, canonicalState: null } as Partial<TypedDeviceSummary>)}
+      />,
+    )
+
+    expectOneNeutralUnavailabilityLabel()
+    expect(screen.queryByText('Safe')).not.toBeInTheDocument()
+  })
+
   it('explains an unavailable control without naming which arm fired', () => {
     renderCard(<BasicDeviceControlCard device={makeDevice({ availability: 'Offline' })} />)
 

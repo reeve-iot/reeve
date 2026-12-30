@@ -9,7 +9,7 @@ public sealed class CameraUpstreamUnavailableException(Uri uri, Exception inner,
 public sealed class CameraUpstreamResponse : IDisposable
 {
     private readonly HttpResponseMessage message;
-    private readonly IDisposable? deadline;
+    private readonly CameraUpstreamDeadline? deadline;
 
     public CameraUpstreamResponse(HttpResponseMessage message)
         : this(message, deadline: null)

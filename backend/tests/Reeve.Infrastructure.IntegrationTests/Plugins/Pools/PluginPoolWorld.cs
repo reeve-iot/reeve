@@ -55,10 +55,10 @@ public sealed class PluginPoolWorld : IAsyncLifetime
 
     public async Task<IReadOnlyList<ConfigGroup>> AnnouncedAsync(Func<ReeveDbContext, Task> work)
     {
-        changes.Groups.Clear();
+        var announced = changes.RecordFromHere();
         await using var scope = Scope();
         await work(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
-        return [.. changes.Groups];
+        return [.. announced];
     }
 
     private static ServiceProvider Compose(string connectionString, IConfigChanges changes)
@@ -95,11 +95,18 @@ public sealed class PluginPoolWorld : IAsyncLifetime
 
     private sealed class RecordedChanges : IConfigChanges
     {
-        public ConcurrentQueue<ConfigGroup> Groups { get; } = new();
+        private readonly AsyncLocal<ConcurrentQueue<ConfigGroup>?> recording = new();
+
+        public ConcurrentQueue<ConfigGroup> RecordFromHere()
+        {
+            var groups = new ConcurrentQueue<ConfigGroup>();
+            recording.Value = groups;
+            return groups;
+        }
 
         public Task PublishAsync(ConfigGroup group, CancellationToken ct)
         {
-            Groups.Enqueue(group);
+            recording.Value?.Enqueue(group);
             return Task.CompletedTask;
         }
     }
