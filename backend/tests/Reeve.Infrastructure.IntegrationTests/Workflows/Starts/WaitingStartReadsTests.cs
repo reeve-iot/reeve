@@ -4,6 +4,7 @@ using Npgsql;
 using Orleans;
 using Orleans.Runtime;
 using Orleans.Runtime.Placement;
+using Reeve.Application.Workflows;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Starts;
@@ -97,16 +98,18 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
     public async Task The_outputs_come_with_the_answer_and_large_ones_from_the_stored_run(int length, int reads)
     {
         await StartWorldAsync(OneProbe);
-        var text = new string('x', length);
+        var text = new string(new Random(1).GetItems<char>("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", length));
         await world.RewriteDefinitionAsync(
             world.WorkflowId,
             MachineGraphs.Chain(
                 new GraphStep("a", Probe),
+                new GraphStep("b", Probe),
                 new GraphStep("out", WorkflowGraphHelpers.WorkflowOutputBlockTypeId)
                 {
-                    Literals = new Dictionary<string, object?> { ["Text"] = text },
+                    Wires = new Dictionary<string, (string, string)> { ["Text"] = ("a", "Text") },
                 }),
             """[{"name":"Text","type":"String"}]""");
+        world.Board.Text = text;
         using var statements = new DatabaseStatements(DatabaseName);
 
         var result = await CallOnOtherSiloAsync();
@@ -252,33 +255,27 @@ public sealed class WaitingStartReadsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_run_that_waits_for_its_run_message_on_a_stopping_replica_goes_on_elsewhere()
+    public async Task A_replica_that_stops_before_the_run_message_came_fails_the_caller_and_the_run_goes_on_elsewhere()
     {
         await StartWorldAsync(OneProbe, options => options.RunPatience = TimeSpan.FromHours(1));
         await StartWithoutWaitingAsync();
-        var asks = 0;
-        var askedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        gates.BeforeSettled = _ =>
-        {
-            if (Interlocked.Increment(ref asks) == 2)
-            {
-                askedAgain.TrySetResult();
-            }
-
-            return Task.CompletedTask;
-        };
-        var stopped = Task.CompletedTask;
+        var leaving = world.Cluster.Silos[1];
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         gates.BeforeRun = async executionId =>
         {
+            gates.BeforeRun = null;
             await world.Arrivals.OfAsync(executionId);
-            stopped = world.Cluster.StopAsync(world.Cluster.Silos[1]);
-            await askedAgain.Task.WaitAsync(WorkflowRunWorld.Generous);
+            await Task.Run(() => world.Cluster.StopAsync(leaving));
+            stopped.TrySetResult();
         };
 
-        var result = await CallOnOtherSiloAsync();
-        await stopped.WaitAsync(WorkflowRunWorld.Generous);
+        var call = () => CallOnOtherSiloAsync();
 
-        result.Should().BeOfType<WorkflowCallResult.Completed>();
+        var lost = (await call.Should().ThrowAsync<WorkflowOutcomeLostException>()).Which;
+        lost.InnerException.Should().BeOfType<WorkflowWaitSiloStoppingException>();
+        await stopped.Task.WaitAsync(WorkflowRunWorld.Generous);
+        await world.Grain(world.Cluster.Silos[0], lost.ExecutionId).Run();
+        await world.Arrivals.ReleaseHandledAsync(lost.ExecutionId);
         world.Board.CountOf("a").Should().Be(2);
     }
 

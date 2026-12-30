@@ -345,8 +345,7 @@ costs the database no more when somebody waits for it. `Placed` reads the row on
 
 - `Settled` answers from what the activation read or stored last. It may reach the run before the `Run` that carries the
   [grant](#the-workflow-run-grain). The activation then stays unopened until that `Run` arrives, holds the other calls
-  it gets, and reads the row after one second without it. Only the first `Settled` of a start waits like this. A silo that
-  begins to stop meanwhile gives the unopened run up, and the caller asks again.
+  it gets, and reads the row after one second without it. Only the first `Settled` of a start waits like this.
 - `Ended` hands over the image the run ended with, and the caller takes the outcome and the outputs from it. An image
   above 64 KiB is not handed over.
 - A run that somebody waits for stays in memory for up to 30 seconds after its end, until `Ended` was called, so that a
@@ -362,8 +361,8 @@ What a caller is answered:
 - A run that sleeps is waited through. A run that parks until something happens, on a trigger or on a recheck, answers
   parked, and goes on without the caller.
 - A silo that begins to stop fails the waiting calls of a run that is not running a step (asleep, held or waiting to try
-  again) and of a queued or restart-pending run. A step that is running keeps the grace of a stop, and a run that ends
-  within it answers its outcome. A step that is cut off moves its run, and the caller asks again.
+  again, or not opened yet) and of a queued or restart-pending run. A step that is running keeps the grace of a stop,
+  and a run that ends within it answers its outcome. A step that is cut off moves its run, and the caller asks again.
 - A reconcile or a cancel of the workflow grain that fails also fails the calls that wait for a place: every one for a
   reconcile, the cancelled run's for a cancel. So does a start whose commit lost its answer, for every one. A reconcile that could not decide or promote a run fails those it cannot
   answer with a start or a refusal.

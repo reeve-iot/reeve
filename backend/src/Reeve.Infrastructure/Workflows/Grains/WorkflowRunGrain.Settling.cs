@@ -154,7 +154,7 @@ internal sealed partial class WorkflowRunGrain
         if (closure == Closure.Unopened && !opening)
         {
             DeactivateOnIdle();
-            waiters.Answer(ExecutionId, WorkflowRunSettling.Moved);
+            FailForStop();
         }
     }
 
