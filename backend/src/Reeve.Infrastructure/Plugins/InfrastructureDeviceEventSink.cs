@@ -92,6 +92,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private SemaphoreSlim GetDeviceLock(string sourceId) => _deviceLocks.For(_sources.CanonicalSourceKey(sourceId));
     private readonly PluginSourceResolutions _sources;
     private readonly SourceHealthLedger _health;
+    private readonly RepeatedAnnouncements _announcements;
     internal int KnownLogicalSourceCount => _sources.KnownLogicalSourceCount;
     internal int OfflineReportCount => _health.OfflineReportCount;
     internal int KnownAliasCount => _sources.KnownAliasCount;
@@ -138,6 +139,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _motionRepeaters = new CameraMotionRepeaters(instanceId, serviceScopeFactory, ingestViewCache, HeldMotionAsync, _timeProvider, logger);
         _sources = new PluginSourceResolutions(instanceId, ingestViewCache);
         _health = new SourceHealthLedger(ingestViewCache, _sources);
+        _announcements = new RepeatedAnnouncements(ownershipIndex, ingestViewCache);
         _payloads = new DeviceEventPayloadSanitiser(instanceId, logger);
         _channelWarnings = new ChannelDeclarationWarnings(instanceId, logger);
         _telemetry = new DeviceStateTelemetry(instanceId, logger);
@@ -411,6 +413,20 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var descriptor = DiscoveredDeviceDescriptors.Build(device, droppedOptionMetadata);
         if (await RejectOrAcceptReportAsync(device.SourceId, descriptor, cancellationToken).ConfigureAwait(false)) return null;
 
+        var request = new PluginDeviceRuntimeDiscoveryRequest(instanceId, device.SourceId, sourceTopic, deviceType, friendlyName, firmwareVersion)
+        {
+            FriendlyNameIsFallback = string.IsNullOrWhiteSpace(device.FriendlyName),
+            DescriptorFollows = descriptor is not null,
+        };
+        var announcement = origin == ModelChangeOrigin.Discovery && CollapseRequestOf(device, replacedSourceIds) is null
+            ? await _announcements.OpenAsync(request, descriptor, cancellationToken).ConfigureAwait(false)
+            : default;
+        if (announcement.AlreadyChecked is { } known)
+        {
+            CacheLogicalSource(device.SourceId, known, sourceTopic);
+            return null;
+        }
+
         foreach (var drop in droppedOptionMetadata)
         {
             logger.LogWarning("Plugin instance {InstanceId}: option metadata dropped for {SourceId}: {Reason}",
@@ -419,17 +435,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         var capabilities = DeviceCapabilityRows.FromDescriptor(descriptor).ToList();
         var registration = await runtimeService.SyncDiscoveredDeviceAsync(
-            new PluginDeviceRuntimeDiscoveryRequest(
-                instanceId,
-                device.SourceId,
-                sourceTopic,
-                deviceType,
-                friendlyName,
-                firmwareVersion)
-            {
-                FriendlyNameIsFallback = string.IsNullOrWhiteSpace(device.FriendlyName),
-                DescriptorFollows = descriptor is not null,
-            },
+            request,
             capabilities.Select(c => new ContractDeviceCapabilityDto(c.Key, c.DisplayName, c.IsControllable)).ToList(),
             ContractSourceHealth.Online,
             DeferLogicalDevicePush,
@@ -463,7 +469,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return null;
         }
 
-        await CorrelateOnboardingAsync(scope.ServiceProvider, device.SourceId, gated.Registration.LogicalDeviceId, cancellationToken);
+        if (await CorrelateOnboardingAsync(scope.ServiceProvider, device.SourceId, gated.Registration.LogicalDeviceId, cancellationToken))
+        {
+            announcement.Checked(gated.Registration);
+        }
+
         return redescribeJobId is null ? null : gated.Applied;
     }
 
@@ -549,19 +559,21 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         return new GatedRegistration(rehomed, applied);
     }
 
-    private async Task CorrelateOnboardingAsync(IServiceProvider services, string sourceId, Guid deviceId, CancellationToken cancellationToken)
+    private async Task<bool> CorrelateOnboardingAsync(IServiceProvider services, string sourceId, Guid deviceId, CancellationToken cancellationToken)
     {
         try
         {
             var correlation = services.GetRequiredService<IOnboardingCorrelationService>();
             await correlation.CorrelateDeviceAsync(
                 instanceId, sourceId, deviceId.ToString(), cancellationToken);
+            return true;
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex,
                 "Plugin instance {InstanceId}: onboarding correlation for device {SourceId} failed; device discovery is unaffected.",
                 instanceId, sourceId);
+            return false;
         }
     }
 

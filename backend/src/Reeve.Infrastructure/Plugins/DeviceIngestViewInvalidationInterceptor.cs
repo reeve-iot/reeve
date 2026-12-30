@@ -91,6 +91,9 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : AfterCommi
             case DeviceChannelLabel label:
                 pending.Add(db, label.LogicalDeviceId);
                 break;
+            case DeviceModelFinding { ClearedAtUtc: null } finding:
+                pending.Add(db, finding.DeviceId);
+                break;
             case DeviceCurrentState state when DescriptorChanged(entry):
                 (descriptorSources ??= []).Add(state.DeviceSourceId);
                 break;
@@ -130,7 +133,7 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : AfterCommi
             AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: false);
         }
 
-        if (IsModified(entry, nameof(DeviceSource.Health)) || IsModified(entry, nameof(DeviceSource.OfflineByHost)))
+        if (PublishedSourceFields.Any(field => IsModified(entry, field)))
         {
             AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: true);
         }
@@ -144,7 +147,7 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : AfterCommi
         {
             foreach (var entry in tracker.Entries())
             {
-                if (entry.Entity is LogicalDevice or DeviceSource or DeviceChannelLabel or DeviceCurrentState)
+                if (entry.Entity is LogicalDevice or DeviceSource or DeviceChannelLabel or DeviceCurrentState or DeviceModelFinding)
                 {
                     return true;
                 }
@@ -171,6 +174,13 @@ public sealed partial class DeviceIngestViewInvalidationInterceptor : AfterCommi
         nameof(DeviceSource.ExternalId),
         nameof(DeviceSource.Priority),
         LogicalDeviceIdColumn,
+    ];
+
+    private static readonly string[] PublishedSourceFields =
+    [
+        nameof(DeviceSource.Health),
+        nameof(DeviceSource.OfflineByHost),
+        nameof(DeviceSource.ReportedName),
     ];
 
     private static bool CarriedFieldChanged(EntityEntry entry, string[] fields)

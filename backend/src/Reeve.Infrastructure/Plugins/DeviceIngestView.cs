@@ -32,6 +32,8 @@ internal sealed class DeviceIngestView
 
     public string? CriticalCapabilityKeysJson { get; init; }
 
+    public CheckedAnnouncements CheckedAnnouncements { get; } = new();
+
     public Guid? ActiveSourceId => ActiveSource?.Id;
 
     public CapabilityAvailabilityDescriptor? ActiveDescriptor => ActiveSource?.Descriptor;
