@@ -5,18 +5,26 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.EntityFrameworkCore;
 
 namespace Reeve.Infrastructure.Devices.MissingReferences;
 
-public enum MissingReferenceKind { Device, Helper }
+public enum MissingReferenceKind { Device, Helper, Scene, Workflow, Geofence }
 
 public sealed record MissingReference(Guid ObjectId, string Location, MissingReferenceKind Kind, Guid TargetId)
 {
     public MissingReferenceResponse ToResponse() =>
-        new(Location, Kind == MissingReferenceKind.Device ? "device" : "helper", TargetId);
+        new(Location, Kind switch
+        {
+            MissingReferenceKind.Device => "device",
+            MissingReferenceKind.Helper => "helper",
+            MissingReferenceKind.Scene => "scene",
+            MissingReferenceKind.Workflow => "workflow",
+            _ => "geofence",
+        }, TargetId);
 }
 
 internal static class MissingReferenceReader
@@ -50,16 +58,19 @@ internal static class MissingReferenceReader
             var scan = current.TryGetValue(automation.WorkflowId, out var versionId) ? scans.GetValueOrDefault(versionId) : null;
             foreach (var (parameter, deviceId) in AutomationInputReferenceReader.BoundDeviceParameters(automation.InputParametersJson, scan?.InputParametersJson))
                 candidates.Add(new(automation.Id, $"input:{parameter}", MissingReferenceKind.Device, deviceId));
+            foreach (var (parameter, sceneId) in AutomationInputReferenceReader.BoundSceneParameters(automation.InputParametersJson, scan?.InputParametersJson))
+                candidates.Add(new(automation.Id, $"input:{parameter}", MissingReferenceKind.Scene, sceneId));
             if (scan is null) continue;
             candidates.AddRange(scan.Blocks.Select(block => new MissingReference(automation.Id, $"workflow:{block.Reference}", block.Kind, block.TargetId)));
         }
 
-        return await FilterMissingAsync(db, candidates, cancellationToken);
+        var missingWorkflows = await MissingAsync(workflowDb.Workflows.Select(workflow => workflow.Id), TargetsOf(candidates, MissingReferenceKind.Workflow), cancellationToken);
+        return await FilterMissingAsync(db, candidates, missingWorkflows, cancellationToken);
     }
 
     public static async Task<IReadOnlyList<MissingReference>> ForTriggerAsync(ReeveDbContext db, AutomationTrigger trigger,
         CancellationToken cancellationToken) =>
-        (await FilterMissingAsync(db, TriggerCandidates(trigger.AutomationId, trigger).ToList(), cancellationToken))[trigger.AutomationId].ToList();
+        (await FilterMissingAsync(db, TriggerCandidates(trigger.AutomationId, trigger).ToList(), new HashSet<Guid>(), cancellationToken))[trigger.AutomationId].ToList();
 
     private static IEnumerable<MissingReference> TriggerCandidates(Guid automationId, AutomationTrigger trigger)
     {
@@ -67,6 +78,8 @@ internal static class MissingReferenceReader
             yield return new(automationId, $"trigger:{trigger.Id}", MissingReferenceKind.Device, deviceId);
         if (ReadHelperId(trigger.ConfigurationJson) is { } helperId)
             yield return new(automationId, $"trigger:{trigger.Id}", MissingReferenceKind.Helper, helperId);
+        if (GeofenceTriggers.ZoneOf(trigger.TriggerTypeId, trigger.ConfigurationJson) is { } geofenceId)
+            yield return new(automationId, $"trigger:{trigger.Id}", MissingReferenceKind.Geofence, geofenceId);
     }
 
     private sealed record VersionScan(string? InputParametersJson, IReadOnlyList<(string Reference, MissingReferenceKind Kind, Guid TargetId)> Blocks);
@@ -95,7 +108,7 @@ internal static class MissingReferenceReader
         {
             var blocks = WorkflowReferenceDefinitionReader.Read(workflowOf[version.Id], version.DefinitionJson)
                 .Select(block => (block.Reference, MissingReferenceKind.Device, block.DeviceId))
-                .Concat(HelperBlockReferences.Read(version.DefinitionJson).Select(block => (block.Reference, MissingReferenceKind.Helper, block.HelperId)))
+                .Concat(BlockReferences.Read(version.DefinitionJson))
                 .ToList();
             result[version.Id] = Scans[version.Id] = new VersionScan(version.InputParametersJson, blocks);
         }
@@ -112,34 +125,35 @@ internal static class MissingReferenceReader
             candidates.AddRange(devices.Select(reference => new MissingReference(id, $"widget:{reference.Path}", MissingReferenceKind.Device, reference.DeviceId)));
             candidates.AddRange(helpers.Select(reference => new MissingReference(id, $"widget:{reference.Path}", MissingReferenceKind.Helper, reference.HelperId)));
         }
-        return await FilterMissingAsync(db, candidates, cancellationToken);
+        return await FilterMissingAsync(db, candidates, new HashSet<Guid>(), cancellationToken);
     }
 
-    public static async Task<IReadOnlySet<Guid>> MissingDevicesAsync(ReeveDbContext db, IEnumerable<Guid> deviceIds, CancellationToken cancellationToken)
+    public static Task<IReadOnlySet<Guid>> MissingDevicesAsync(ReeveDbContext db, IEnumerable<Guid> deviceIds, CancellationToken cancellationToken) =>
+        MissingAsync(db.LogicalDevices.Select(device => device.Id), deviceIds, cancellationToken);
+
+    private static async Task<IReadOnlySet<Guid>> MissingAsync(IQueryable<Guid> existing, IEnumerable<Guid> named, CancellationToken cancellationToken)
     {
-        var ids = deviceIds.Distinct().ToArray();
+        var ids = named.Distinct().ToArray();
         if (ids.Length == 0) return new HashSet<Guid>();
-        var existing = await db.LogicalDevices.AsNoTracking().Where(device => ids.Contains(device.Id)).Select(device => device.Id)
-            .ToListAsync(cancellationToken);
-        return ids.Except(existing).ToHashSet();
+        return ids.Except(await existing.Where(id => ids.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
     }
 
-    private static async Task<IReadOnlySet<Guid>> MissingHelpersAsync(ReeveDbContext db, IEnumerable<Guid> helperIds, CancellationToken cancellationToken)
-    {
-        var ids = helperIds.Distinct().ToArray();
-        if (ids.Length == 0) return new HashSet<Guid>();
-        var existing = await db.Helpers.AsNoTracking().Where(helper => ids.Contains(helper.Id)).Select(helper => helper.Id)
-            .ToListAsync(cancellationToken);
-        return ids.Except(existing).ToHashSet();
-    }
+    private static IEnumerable<Guid> TargetsOf(IEnumerable<MissingReference> candidates, MissingReferenceKind kind) =>
+        candidates.Where(item => item.Kind == kind).Select(item => item.TargetId);
 
     private static async Task<ILookup<Guid, MissingReference>> FilterMissingAsync(ReeveDbContext db, List<MissingReference> candidates,
-        CancellationToken cancellationToken)
+        IReadOnlySet<Guid> missingWorkflows, CancellationToken cancellationToken)
     {
-        var devices = await MissingDevicesAsync(db, candidates.Where(item => item.Kind == MissingReferenceKind.Device).Select(item => item.TargetId), cancellationToken);
-        var helpers = await MissingHelpersAsync(db, candidates.Where(item => item.Kind == MissingReferenceKind.Helper).Select(item => item.TargetId), cancellationToken);
+        var missing = new Dictionary<MissingReferenceKind, IReadOnlySet<Guid>>
+        {
+            [MissingReferenceKind.Device] = await MissingDevicesAsync(db, TargetsOf(candidates, MissingReferenceKind.Device), cancellationToken),
+            [MissingReferenceKind.Helper] = await MissingAsync(db.Helpers.Select(helper => helper.Id), TargetsOf(candidates, MissingReferenceKind.Helper), cancellationToken),
+            [MissingReferenceKind.Scene] = await MissingAsync(db.Scenes.Select(scene => scene.Id), TargetsOf(candidates, MissingReferenceKind.Scene), cancellationToken),
+            [MissingReferenceKind.Geofence] = await MissingAsync(db.Geofences.Select(geofence => geofence.Id), TargetsOf(candidates, MissingReferenceKind.Geofence), cancellationToken),
+            [MissingReferenceKind.Workflow] = missingWorkflows,
+        };
         return candidates
-            .Where(item => item.Kind == MissingReferenceKind.Device ? devices.Contains(item.TargetId) : helpers.Contains(item.TargetId))
+            .Where(item => missing[item.Kind].Contains(item.TargetId))
             .Distinct()
             .ToLookup(item => item.ObjectId);
     }

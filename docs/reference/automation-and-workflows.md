@@ -1087,19 +1087,21 @@ device that does not exist. See [missing references](#missing-references).
 
 ## Missing references
 
-A stored device or helper id with no row behind it is a missing reference. It is computed on read, batched, so a list
-costs a fixed number of queries whatever its length. A retired device is still a row and is never missing. It raises
-`device.replaced` instead. The scan covers:
+A stored id of a device, helper, scene, workflow or geofence with no row behind it is a missing reference.
+It is computed on read, batched, so a list costs a fixed number of queries whatever its length. A retired device is
+still a row and is never missing. It raises `device.replaced` instead. The scan covers:
 
 | Where | Reference label |
 |---|---|
 | Scene actions | `action:<id>` |
-| Automation triggers (the trigger's device, and a `StateChange` trigger's `helperId`) | `trigger:<id>` |
-| Bound inputs | `input:<parameter>` |
-| Blocks of the bound workflow's current version: literal device targets, and the literal `HelperId` of `SetHelperValue` or `IncrementHelper` | `workflow:<node reference>` |
+| Automation triggers (the trigger's device, a `StateChange` trigger's `helperId`, and a geofence trigger's `geofenceId`) | `trigger:<id>` |
+| Bound inputs that take a device, a device capability or a scene | `input:<parameter>` |
+| Blocks of the bound workflow's current version: literal device targets, and the literal `HelperId` of `SetHelperValue` or `IncrementHelper`, `Scene` of `ActivateScene` and `WorkflowId` of `SubWorkflow` | `workflow:<node reference>` |
 | Dashboard widgets: device, camera, chart and statistics-table references, and the `helperId` of the three helper widgets | `widget:<path>` |
 
-It does not follow sub-workflows, wired or expression targets, `Raw*Property` vendor blocks or custom-widget bindings.
+A literal id counts wherever it is stored, in the block or on its incoming connection. The scan does not look at the
+blocks inside a called workflow or at a scene or helper handed to it as an argument, and does not follow wired or
+expression targets, `Raw*Property` vendor blocks or custom-widget bindings.
 
 The automation summary reports `BrokenTriggerCount` (triggers), `MissingReferenceCount` (distinct places),
 `MissingInputCount` and `MissingBlockCount` (the inputs and workflow blocks among them). Every dashboard response
@@ -1109,7 +1111,7 @@ helper) is logged as one warning with the workflow, trigger, node and message an
 
 The [device follow-ups](#device-follow-ups) reconcile one Condition alert per automation, scene and shared dashboard
 with a missing reference (see [alerts](alerts.md#device-and-automation-alerts)). The demo seeder rebuilds demo scenes,
-dashboards and automations that have a missing reference, replacing the user's edits to them.
+dashboards and automations that miss a device or a helper, replacing the user's edits to them.
 
 ## Troubleshooting
 
@@ -1241,7 +1243,7 @@ the automation. Demo automations the reseed rebuilt resume once no missing devic
 The `device-follow-ups` step also raises and clears the alerts about devices, missing references, automations disabled
 for a reason that is gone, a missing home location, a missing C# Script plugin and called workflows with their own run
 policy. It has no period. It runs after a restart, a minute after a run that failed, when a finished collapse could not
-clear its alert, and after a change of what it judges: a device, a helper, an automation or its triggers, the current
+clear its alert, and after a change of what it judges: a device, a helper, a geofence, an automation or its triggers, the current
 version or run policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
 or the home. Device reports, helper values, runs and health changes do not run it. A change made directly in the
 database, past Reeve, is seen with the next change made through Reeve or after a restart. An alert that cannot be

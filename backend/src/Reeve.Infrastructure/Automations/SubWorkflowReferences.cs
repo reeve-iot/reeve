@@ -6,7 +6,7 @@ namespace Reeve.Infrastructure.Automations;
 
 internal static class SubWorkflowReferences
 {
-    private const string WorkflowIdKey = "WorkflowId";
+    internal const string WorkflowIdKey = "WorkflowId";
 
     public static IReadOnlySet<Guid> Read(WorkflowDefinition definition)
     {

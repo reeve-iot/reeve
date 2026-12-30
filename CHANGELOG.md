@@ -163,6 +163,9 @@ Fixed:
   unless someone had opened the device meanwhile. It now stays on the backup until that fails.
 - **Helpers and waiting workflow runs notice a change of the active source.** When another source of a device took over,
   a helper kept the old source's value until the next report, and a waiting run could miss the new one.
+- **An automation says when its scene, called workflow or geofence was removed.** It looked healthy, but its runs failed,
+  did not start or were never triggered. The automation now names what is gone, and System status shows the same alert
+  as for a removed helper.
 
 Upgrading from 1.7.4:
 

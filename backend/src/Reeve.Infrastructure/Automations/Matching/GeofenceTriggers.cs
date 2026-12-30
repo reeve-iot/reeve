@@ -33,10 +33,18 @@ internal static class GeofenceTriggers
             .ToList();
     }
 
+    public static Guid? ZoneOf(string triggerTypeId, string configurationJson) =>
+        IsGeofence(triggerTypeId) && TryParse(configurationJson) is { } config && IdOf(config, "geofenceId") is { } zone && zone != Guid.Empty
+            ? zone
+            : null;
+
+    private static bool IsGeofence(string triggerTypeId) =>
+        triggerTypeId.Equals(BuiltInTriggerTypes.GeofenceEnter, StringComparison.OrdinalIgnoreCase)
+        || triggerTypeId.Equals(BuiltInTriggerTypes.GeofenceLeave, StringComparison.OrdinalIgnoreCase);
+
     private static bool Matches(EnabledTrigger trigger, IReadOnlyCollection<ZoneCrossing> crossings)
     {
-        var onEnter = trigger.TriggerTypeId.Equals(BuiltInTriggerTypes.GeofenceEnter, StringComparison.OrdinalIgnoreCase);
-        if (!onEnter && !trigger.TriggerTypeId.Equals(BuiltInTriggerTypes.GeofenceLeave, StringComparison.OrdinalIgnoreCase))
+        if (!IsGeofence(trigger.TriggerTypeId))
         {
             return false;
         }
@@ -47,6 +55,7 @@ internal static class GeofenceTriggers
             return false;
         }
 
+        var onEnter = trigger.TriggerTypeId.Equals(BuiltInTriggerTypes.GeofenceEnter, StringComparison.OrdinalIgnoreCase);
         var zone = IdOf(config, "geofenceId") ?? Guid.Empty;
         return crossings.Any(crossing =>
             crossing.Entered == onEnter && (zone == Guid.Empty || crossing.GeofenceId == zone));
@@ -61,7 +70,7 @@ internal static class GeofenceTriggers
         {
             return TriggerConfiguration.Parse(configurationJson);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
             return null;
         }

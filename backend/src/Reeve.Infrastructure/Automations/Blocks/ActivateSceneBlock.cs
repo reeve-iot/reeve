@@ -30,7 +30,7 @@ public sealed class ActivateSceneBlock : IWorkflowBlockPlugin
 
 public sealed class ActivateSceneBlockFactory : IWorkflowBlockFactory
 {
-    private const string SceneField = "Scene";
+    internal const string SceneField = "Scene";
 
     public string BlockTypeId => "ActivateScene";
     public string DisplayName => "Activate Scene";

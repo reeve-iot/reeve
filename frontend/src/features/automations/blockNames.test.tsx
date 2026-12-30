@@ -46,6 +46,19 @@ describe('blocks named by the lists around a workflow', () => {
     expect(await screen.findByText((_, element) => element?.tagName === 'LI' && element.textContent!.startsWith(text))).toBeInTheDocument()
   })
 
+  it.each([
+    ['scene', 'workflow:node:http:Scene'],
+    ['workflow', 'workflow:node:http:WorkflowId'],
+    ['geofence', 'trigger:t1'],
+  ])('says that a %s was removed', async (kind, location) => {
+    answering()
+
+    render(<MissingReferenceList workflowId="wf" triggerIds={['t1']} references={[{ location, kind, targetId: 'x' } as never]} />)
+
+    expect(screen.getByText(`Refers to 1 removed ${kind}`)).toBeInTheDocument()
+    expect(await screen.findByRole('listitem')).toHaveTextContent(`: removed ${kind}`)
+  })
+
   it('names the block and its container in a diagnostic of a save', async () => {
     answering('Ask the meter')
 
