@@ -63,6 +63,7 @@ public sealed partial class PluginManagementService(
     Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
+    IActiveSourceSwitches switches,
     ILogger<PluginManagementService>? logger = null,
     Reeve.Workloads.Abstractions.IWorkloadLifecycleService? workloadLifecycle = null,
     Reeve.Workloads.Abstractions.IWorkloadDeploymentContextSource? workloadDeploymentContextSource = null,
@@ -951,6 +952,8 @@ public sealed partial class PluginManagementService(
 
         if (progress.ModelRemovalRecorded) modelJobSignal.Pulse();
 
+        await switches.AnnounceAsync(progress.SwitchedDeviceIds);
+
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
 
         if (progress.RemovedAnyDevice)
@@ -973,6 +976,8 @@ public sealed partial class PluginManagementService(
         internal List<Guid> RemovedDeviceIds { get; } = new();
 
         internal bool ModelRemovalRecorded { get; set; }
+
+        internal List<Guid> SwitchedDeviceIds { get; } = new();
     }
 
     private async Task RemoveInstanceRowsAsync(
@@ -1053,12 +1058,16 @@ public sealed partial class PluginManagementService(
         }
         else
         {
+            var previousActiveSourceId = logicalDevice.ActiveSourceId;
             foreach (var source in sourcesToRemove.OrderBy(source => source.Id))
             {
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, afterTeardown);
                 progress.ModelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, now));
             }
+
+            if (ActiveSourceSelection.AnotherTookOver(previousActiveSourceId, logicalDevice.ActiveSourceId))
+                progress.SwitchedDeviceIds.Add(logicalDevice.Id);
         }
     }
 

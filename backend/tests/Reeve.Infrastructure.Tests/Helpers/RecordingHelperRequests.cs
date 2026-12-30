@@ -16,4 +16,6 @@ internal sealed class RecordingHelperRequests : IHelperEvaluationRequests
         requested.Enqueue(helperId);
         return Task.FromResult(AreReached);
     }
+
+    public Task<bool> RequestAfterSwitchAsync(Guid helperId, Guid logicalDeviceId) => RequestAsync(helperId);
 }

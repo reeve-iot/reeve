@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Grains;
 
+using DomainFailoverPolicy = Reeve.Domain.Entities.FailoverPolicy;
 using DomainSourceHealth = Reeve.Domain.Entities.SourceHealth;
 
 namespace Reeve.Infrastructure.Devices;
@@ -41,6 +42,7 @@ public sealed partial class PluginInstanceOutage(
     DeviceIngestViewCache ingestViews,
     IOptions<AutomationFreshnessOptions> freshnessOptions,
     ILiveDeviceStates liveStates,
+    IActiveSourceSwitches switches,
     ILogger<PluginInstanceOutage> logger) : IPluginInstanceOutage
 {
     public Task RecordAsync(Guid instanceId, CancellationToken cancellationToken) =>
@@ -92,6 +94,7 @@ public sealed partial class PluginInstanceOutage(
 
         List<Guid> deviceIds;
         List<Guid> changedSourceIds;
+        List<Guid> takenOverDeviceIds;
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             var candidates = dbContext.DeviceSources.Where(affected).Where(notSeenSince).Where(seenInSession).Where(listed)
@@ -104,6 +107,7 @@ public sealed partial class PluginInstanceOutage(
                 .Where(s => sourceIds.Contains(s.Id) && EF.Property<Guid?>(s, "LogicalDeviceId") != null)
                 .Select(s => EF.Property<Guid>(s, "LogicalDeviceId")).Distinct().ToListAsync(cancellationToken);
 
+            var elections = await ReadElectionsAsync(deviceIds, cancellationToken);
             var updated = await candidates
                 .Where(s => sourceIds.Contains(s.Id))
                 .ExecuteUpdateAsync(s => s
@@ -119,6 +123,7 @@ public sealed partial class PluginInstanceOutage(
             await dbContext.LogicalDevices
                 .Where(d => deviceIds.Contains(d.Id) && d.UpdatedAtUtc < now)
                 .ExecuteUpdateAsync(d => d.SetProperty(p => p.UpdatedAtUtc, now), cancellationToken);
+            takenOverDeviceIds = await ElectAgainAsync(elections, cancellationToken);
             foreach (var deviceId in deviceIds)
                 ingestViews.InvalidateAfterCommit(dbContext, deviceId);
             await transaction.CommitAsync(cancellationToken);
@@ -136,8 +141,57 @@ public sealed partial class PluginInstanceOutage(
                 LogInstanceRunningSourcesOnline(logger, instanceId, deviceIds.Count);
                 break;
         }
+        await switches.AnnounceAsync(takenOverDeviceIds);
         await NotifyAsync(deviceIds, now, cancellationToken);
         return changedSourceIds;
+    }
+
+    private Task<List<Election>> ReadElectionsAsync(List<Guid> deviceIds, CancellationToken cancellationToken) =>
+        dbContext.LogicalDevices.AsNoTracking()
+            .Where(device => deviceIds.Contains(device.Id))
+            .Select(device => new Election(
+                device.Id,
+                device.FailoverPolicy,
+                device.LastActiveSourceId,
+                device.Sources.Select(source => new Candidate(source.Id, source.Health, source.Priority)).ToList()))
+            .ToListAsync(cancellationToken);
+
+    private async Task<List<Guid>> ElectAgainAsync(List<Election> before, CancellationToken cancellationToken)
+    {
+        var after = (await ReadElectionsAsync([.. before.Select(election => election.DeviceId)], cancellationToken))
+            .ToDictionary(election => election.DeviceId);
+        var takenOver = new List<Guid>();
+        foreach (var election in before)
+        {
+            if (!after.TryGetValue(election.DeviceId, out var current))
+            {
+                continue;
+            }
+
+            var activeBefore = election.Winner(election.LastActiveSourceId);
+            var active = current.Winner(activeBefore);
+            if (current.Sources.Count > 1 && active != current.LastActiveSourceId)
+            {
+                await dbContext.LogicalDevices.Where(device => device.Id == current.DeviceId)
+                    .ExecuteUpdateAsync(set => set.SetProperty(device => device.LastActiveSourceId, active), cancellationToken);
+            }
+
+            if (ActiveSourceSelection.AnotherTookOver(activeBefore, active))
+            {
+                takenOver.Add(current.DeviceId);
+            }
+        }
+
+        return takenOver;
+    }
+
+    private sealed record Candidate(Guid Id, DomainSourceHealth Health, int Priority) : IFailoverCandidate;
+
+    private sealed record Election(
+        Guid DeviceId, DomainFailoverPolicy FailoverPolicy, Guid? LastActiveSourceId, List<Candidate> Sources)
+    {
+        public Guid? Winner(Guid? lastActiveSourceId) =>
+            ActiveSourceSelection.Select(Sources, FailoverPolicy, lastActiveSourceId);
     }
 
     private async Task NotifyAsync(List<Guid> deviceIds, DateTimeOffset now, CancellationToken cancellationToken)

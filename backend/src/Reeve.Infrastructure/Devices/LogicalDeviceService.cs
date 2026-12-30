@@ -44,6 +44,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         ISourceRemovalNotifier sourceRemovals,
         IWorkflowDraftRewriter drafts,
         ILiveDeviceStates liveStates,
+        IActiveSourceSwitches switches,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
         this.dbContext = dbContext;
@@ -51,6 +52,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.modelJobSignal = modelJobSignal;
         this.clock = clock;
         this.liveStates = liveStates;
+        this.switches = switches;
         this.notifier = notifier;
         this.logger = logger;
         this.currentUserAccessor = currentUserAccessor;
@@ -66,6 +68,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly IDeviceModelJobSignal modelJobSignal;
     private readonly ISystemClock clock;
     private readonly ILiveDeviceStates liveStates;
+    private readonly IActiveSourceSwitches switches;
     private readonly ILogicalDeviceRealtimeNotifier notifier;
     private readonly ILogger<LogicalDeviceService> logger;
     private readonly ICurrentUserAccessor currentUserAccessor;
@@ -283,6 +286,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         var reparentedSourceIds = new HashSet<Guid>();
         var attachRecorded = false;
+        var previousActiveSourceId = target.ActiveSourceId;
         var now = EnsureMonotonicTimestamp(clock.UtcNow, target.UpdatedAtUtc, sourceAggregate.UpdatedAtUtc);
         try
         {
@@ -336,6 +340,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         await transaction.CommitAsync(cancellationToken);
         LogMergeOutcome(sourceLogicalDeviceId, targetId, repointed);
         if (attachRecorded) modelJobSignal.Pulse();
+        await AnnounceSwitchAsync(target, previousActiveSourceId);
         await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
 
         await NotifyChangedAsync(await GetDtoByIdAsync(targetId, cancellationToken), cancellationToken);
@@ -412,6 +417,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         if (aggregate == null) throw new LogicalDeviceNotFoundException(logicalDeviceId);
 
         var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
+        var previousActiveSourceId = aggregate.ActiveSourceId;
         var modelRemovalRecorded = false;
         try
         {
@@ -438,6 +444,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             await transaction.CommitAsync(cancellationToken);
             if (modelRemovalRecorded) modelJobSignal.Pulse();
 
+            await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
             await NotifyChangedAsync(aggregate.Id, cancellationToken);
             await NotifyChangedAsync(newId, cancellationToken);
 
@@ -475,8 +482,10 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var aggregate = await GetAggregateAsync(logicalDeviceId, cancellationToken);
         try
         {
+            var previousActiveSourceId = aggregate.ActiveSourceId;
             aggregate.PromotePrimary(sourceId, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
             await dbContext.SaveChangesAsync(cancellationToken);
+            await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
             await NotifyChangedAsync(aggregate.Id, cancellationToken);
         }
         catch (SourceNotFoundDomainException ex)
@@ -489,8 +498,10 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     {
         await EnsureCanManageAsync(logicalDeviceId, cancellationToken);
         var aggregate = await GetAggregateAsync(logicalDeviceId, cancellationToken);
+        var previousActiveSourceId = aggregate.ActiveSourceId;
         aggregate.SetFailoverPolicy((DomainFailoverPolicy)policy, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
         await NotifyChangedAsync(aggregate.Id, cancellationToken);
     }
 
@@ -588,8 +599,10 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var aggregate = await GetAggregateAsync(logicalDeviceId, cancellationToken);
         try
         {
+            var previousActiveSourceId = aggregate.ActiveSourceId;
             aggregate.ReorderPriorities(orderedSourceIds, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
             await dbContext.SaveChangesAsync(cancellationToken);
+            await AnnounceSwitchAsync(aggregate, previousActiveSourceId);
             await NotifyChangedAsync(aggregate.Id, cancellationToken);
         }
         catch (SourceNotFoundDomainException ex)
@@ -694,6 +707,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         bool logicalDeviceRemoved;
         RemovedDeviceSource removedSource;
         var modelRemovalRecorded = false;
+        var anotherSourceTookOver = false;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -722,7 +736,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             else
             {
                 var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
+                var previousActiveSourceId = aggregate.ActiveSourceId;
                 var detached = aggregate.DetachSource(sourceId, now);
+                anotherSourceTookOver = ActiveSourceSelection.AnotherTookOver(previousActiveSourceId, aggregate.ActiveSourceId);
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDeviceId, sourceId, cancellationToken);
                 modelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(detached);
@@ -743,6 +759,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             return new RemovePhysicalDeviceResponse(sourceId, logicalDeviceId);
         }
 
+        if (anotherSourceTookOver) await switches.AnnounceAsync([logicalDeviceId]);
         await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: false, cancellationToken);
         try
         {
@@ -863,16 +880,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     {
         await EnsureCanViewAsync(logicalDeviceId, cancellationToken);
         var aggregate = await GetAggregateAsync(logicalDeviceId, cancellationToken);
-        var oldActiveId = aggregate.LastActiveSourceId;
-        var activeId = aggregate.SelectActiveSource(EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
-
-        if (activeId != oldActiveId)
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await NotifyActiveSourceChangedAsync(logicalDeviceId, activeId, cancellationToken);
-        }
-
-        return activeId;
+        return aggregate.ActiveSourceId;
     }
 
     public async Task<IReadOnlyList<MergeSuggestionDto>> GetMergeSuggestionsAsync(CancellationToken cancellationToken = default)
@@ -988,17 +996,10 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         }
     }
 
-    private async Task NotifyActiveSourceChangedAsync(Guid id, Guid? activeSourceId, CancellationToken ct)
-    {
-        try
-        {
-            await notifier.NotifyActiveSourceChangedAsync(new LogicalDeviceActiveSourceChangedEvent(id, activeSourceId), ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to send LogicalDeviceActiveSourceChanged notification for {LogicalDeviceId}", id);
-        }
-    }
+    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId) =>
+        ActiveSourceSelection.AnotherTookOver(previousActiveSourceId, device.ActiveSourceId)
+            ? switches.AnnounceAsync([device.Id])
+            : Task.CompletedTask;
 
     private async Task EnsureCanViewAsync(Guid logicalDeviceId, CancellationToken ct)
     {
