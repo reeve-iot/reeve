@@ -147,6 +147,55 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_value_that_changes_again_while_the_one_before_is_being_stored_is_stored_next()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState()))[0];
+        writes.Hold();
+        writer.Offer(Row(source, 2, 20), changed: true);
+        time.Advance(Window);
+        await writes.Reached.WaitAsync(Generous);
+        writer.Offer(Row(source, 3, 21), changed: true);
+        writes.Release();
+        await SettledAsync();
+
+        await PassAsync(Window);
+
+        var stored = await StoredAsync(source);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!)).Should().Be((3L, 21d));
+    }
+
+    [Fact]
+    public async Task A_repeat_after_a_refused_repeat_stores_the_value()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState(Version: 5)))[0];
+        writer.Offer(Row(source, 4, 20), changed: false);
+        await PassAsync(Window);
+        writer.Offer(Row(source, 6, 20), changed: false);
+
+        await PassAsync(Minute);
+
+        var stored = await StoredAsync(source);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!)).Should().Be((6L, 20d));
+    }
+
+    [Fact]
+    public async Task A_refused_value_is_stored_by_a_repeat_that_comes_long_after()
+    {
+        var sources = await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState(Version: 5), new StoredState());
+        writer.Offer(Row(sources[0], 4, 20), changed: true);
+        await PassAsync(Window);
+        time.Advance(Minute + Minute);
+        writer.Offer(Row(sources[1], 2, 30), changed: true);
+        await PassAsync(Window);
+        writer.Offer(Row(sources[0], 6, 20), changed: false);
+
+        await PassAsync(Window);
+
+        var stored = await StoredAsync(sources[0]);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!)).Should().Be((6L, 20d));
+    }
+
+    [Fact]
     public async Task A_repeat_whose_answer_was_lost_is_written_again_without_a_warning()
     {
         var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState(Version: 6)))[0];

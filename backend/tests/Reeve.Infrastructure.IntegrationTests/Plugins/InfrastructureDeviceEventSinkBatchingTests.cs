@@ -85,6 +85,7 @@ public sealed class InfrastructureDeviceEventSinkBatchingTests
         await using var harness = await Harness.CreateAsync(TimeSpan.Zero);
         await harness.Sink.DeviceStateChangedAsync("lamp-1", """{"state":"ON","brightness":40}""", CancellationToken.None);
         await harness.Sink.WaitForSinkDrainAsync();
+        harness.Inserts.Clear();
         harness.Inserts.LoseNextAnswer();
 
         var flush = () => harness.Sink.History.FlushAsync(CancellationToken.None);
