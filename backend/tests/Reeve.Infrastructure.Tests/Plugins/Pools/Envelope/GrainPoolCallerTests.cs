@@ -308,6 +308,73 @@ public sealed class GrainPoolCallerTests
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }
 
+    [Fact]
+    public async Task A_call_names_the_backend_process_that_sends_it()
+    {
+        var rig = new Rig();
+
+        await Command(rig.Caller(), Guid.NewGuid());
+
+        rig.Grains.Calls.Should().ContainSingle().Which.Call.Caller.Should().Be("backend-test");
+    }
+
+    [Fact]
+    public async Task Calls_of_one_instance_beyond_its_places_wait_while_another_instance_and_a_health_read_go_on()
+    {
+        var answers = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = Guid.NewGuid();
+        var rig = new Rig();
+        rig.Grains.Script = (_, _) => rig.Grains.Calls[^1].Route == new PoolCallRoute.Instance(slow)
+            ? answers.Task
+            : Task.FromResult<CallResult>(new CallResult.Ok(EmptyAnswer));
+        var caller = rig.Caller();
+        var waiting = Enumerable.Range(0, 100).Select(_ => Command(caller, slow)).ToList();
+
+        await Command(caller, Guid.NewGuid());
+        await Command(caller, Guid.NewGuid(), PoolCallClass.Urgent);
+
+        rig.Grains.Calls.Count(sent => sent.Route == new PoolCallRoute.Instance(slow)).Should().Be(PoolCallLimits.MaxOutstandingPerOwner);
+        answers.SetResult(new CallResult.Ok(EmptyAnswer));
+        await Task.WhenAll(waiting);
+        rig.Grains.Calls.Should().HaveCount(102);
+    }
+
+    [Fact]
+    public async Task A_call_that_waited_is_sent_with_what_is_left_of_its_deadline()
+    {
+        var answers = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rig = new Rig { Script = (_, _) => answers.Task };
+        var caller = rig.Caller();
+        var instance = Guid.NewGuid();
+        var calls = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner + 1).Select(_ => Command(caller, instance)).ToList();
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        answers.SetResult(new CallResult.Ok(EmptyAnswer));
+        await Task.WhenAll(calls);
+
+        rig.Grains.Calls[^1].Call.Deadline.Should().Be(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task The_calls_that_still_wait_when_the_callers_are_disposed_end_as_a_session_that_ended()
+    {
+        var answers = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rig = new Rig { Script = (_, _) => answers.Task };
+        var callers = rig.Callers();
+        var instance = Guid.NewGuid();
+        var sent = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner).Select(_ => Command(callers.For(PoolId), instance)).ToList();
+        var waiting = Command(callers.For(PoolId), instance);
+
+        callers.Dispose();
+
+        (await ((Func<Task>)(() => waiting)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        answers.SetResult(new CallResult.Ok(EmptyAnswer));
+        await Task.WhenAll(sent);
+    }
+
+    private static Task<PoolEmpty> Command(IPoolCaller caller, Guid instance, PoolCallClass callClass = PoolCallClass.Normal) =>
+        caller.CallAsync("plugin.test", new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, new PoolCallOptions(Deadline: TimeSpan.FromSeconds(30), Owner: PoolOwners.Instance(instance), Class: callClass, Route: new PoolRoute.Instance(instance)), CancellationToken.None);
+
     private sealed class Rig
     {
         private readonly PooledBindings bindings = new();
@@ -333,11 +400,13 @@ public sealed class GrainPoolCallerTests
             return binding;
         }
 
-        public GrainPoolCaller Caller()
+        public GrainPoolCaller Caller() => Callers().For(PoolId);
+
+        public GrainPoolCallers Callers()
         {
             var clients = Substitute.For<IPoolClients>();
             clients.For(PoolId).Returns(_ => Result ?? new PoolClientResult.Connected(Substitute.For<Orleans.IClusterClient>(), Lost));
-            return new GrainPoolCaller(PoolId, clients, bindings, Clock, _ => Grains);
+            return new GrainPoolCallers(clients, bindings, "backend-test", Clock, _ => Grains);
         }
     }
 

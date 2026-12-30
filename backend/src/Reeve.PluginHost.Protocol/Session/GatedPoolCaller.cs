@@ -73,6 +73,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         }
 
         var completion = new TaskCompletionSource<TResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waitBound = options.DeadlineFromSend ? null : options.Deadline;
         Pending? pending = null;
         pending = new Pending(
             options.Owner,
@@ -82,14 +83,14 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                 PoolCallClass.Urgent => urgent,
                 _ => null,
             },
-            options.Deadline,
+            waitBound,
             timeProvider.GetTimestamp(),
             remaining => Begin(
                 pending!,
                 completion,
                 remaining is { } left && left <= TimeSpan.Zero
                     ? Task.FromException<TResponse>(DeadlineExceeded())
-                    : inner.CallAsync(target, request, requestInfo, responseInfo, options with { Deadline = remaining }, cancellationToken)));
+                    : inner.CallAsync(target, request, requestInfo, responseInfo, options with { Deadline = options.DeadlineFromSend ? options.Deadline : remaining }, cancellationToken)));
         pending.Registration = cancellationToken.Register(() => Abandon(pending, () => completion.TrySetCanceled(cancellationToken)));
         pending.Fail = exception => completion.TrySetException(exception);
 
@@ -103,11 +104,11 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             }
             else if (pending.Lane is { } lane)
             {
-                startNow = AdmitToLane(pending, completion, options.Deadline, lane);
+                startNow = AdmitToLane(pending, completion, waitBound, lane);
             }
             else
             {
-                AdmitToOwnerQueue(pending, completion, options.Deadline, out startNow, out refusal);
+                AdmitToOwnerQueue(pending, completion, waitBound, out startNow, out refusal);
             }
         }
 

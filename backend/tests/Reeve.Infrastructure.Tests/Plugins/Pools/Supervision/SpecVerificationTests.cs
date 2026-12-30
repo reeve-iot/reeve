@@ -33,7 +33,7 @@ public sealed class SpecVerificationTests
     {
         var clients = Substitute.For<IPoolClients>();
         clients.For(Pool).Returns(_ => clientResult);
-        var callers = new Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers(clients, new PooledBindings(), TimeProvider.System);
+        var callers = new Reeve.Infrastructure.Plugins.Pools.Envelope.GrainPoolCallers(clients, new PooledBindings(), "backend-test", TimeProvider.System);
         var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
         verification = new PooledTypeVerification(
             TimeProvider.System,

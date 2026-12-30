@@ -11,6 +11,8 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge;
 
 internal interface IMatterBridgeDeviceReader
 {
+    event Action<DeviceIngestViewInvalidation> Outdated;
+
     Task<IReadOnlyDictionary<Guid, MatterBridgeDeviceContent>> ReadVisibleAsync(
         Guid userId, IReadOnlyCollection<Guid> logicalDeviceIds, CancellationToken ct);
 }
@@ -25,6 +27,12 @@ internal sealed class MatterBridgeDeviceReader(
     IServiceScopeFactory scopeFactory, DeviceIngestViewCache views, ILiveDeviceStates liveStates, ISystemClock clock)
     : IMatterBridgeDeviceReader
 {
+    public event Action<DeviceIngestViewInvalidation> Outdated
+    {
+        add => views.Invalidated += value;
+        remove => views.Invalidated -= value;
+    }
+
     public async Task<IReadOnlyDictionary<Guid, MatterBridgeDeviceContent>> ReadVisibleAsync(
         Guid userId, IReadOnlyCollection<Guid> logicalDeviceIds, CancellationToken ct)
     {

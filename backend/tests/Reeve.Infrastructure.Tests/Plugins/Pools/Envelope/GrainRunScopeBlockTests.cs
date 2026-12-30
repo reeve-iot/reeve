@@ -303,7 +303,7 @@ public sealed class GrainRunScopeBlockTests : IAsyncLifetime
         var scopes = new GrainTypeScopes(
             TestPluginBuilds.Over(InertFileLists.Instance, PooledFactories.Hashes),
             assignments,
-            () => new GrainPoolCallers(EnvelopeCluster.ClientsOf(client), bindings, TimeProvider.System, scopesOf: grains => recorded.Over(new ClusterClientScopeGrains(grains))),
+            () => new GrainPoolCallers(EnvelopeCluster.ClientsOf(client), bindings, "backend-test", TimeProvider.System, scopesOf: grains => recorded.Over(new ClusterClientScopeGrains(grains))),
             bindings,
             Reeve.Infrastructure.Tests.Plugins.Pools.Egress.PooledEgressParts.WithoutGates,
             Options.Create(new PluginsOptions()),

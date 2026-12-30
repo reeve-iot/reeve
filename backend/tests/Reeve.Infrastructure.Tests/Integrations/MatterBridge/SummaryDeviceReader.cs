@@ -1,12 +1,19 @@
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 
 internal sealed class SummaryDeviceReader(IDeviceReadAccess visible) : IMatterBridgeDeviceReader
 {
+    public event Action<DeviceIngestViewInvalidation> Outdated
+    {
+        add { }
+        remove { }
+    }
+
     public async Task<IReadOnlyDictionary<Guid, MatterBridgeDeviceContent>> ReadVisibleAsync(
         Guid userId, IReadOnlyCollection<Guid> logicalDeviceIds, CancellationToken ct) =>
         (await visible.GetVisibleDevicesForUserAsync(userId, ct))

@@ -211,7 +211,7 @@ public sealed class PooledFeedClusterTests : IAsyncLifetime
 
         public Task StartAsync()
         {
-            var callers = new GrainPoolCallers(EnvelopeCluster.ClientsOf(Client), new PooledBindings(), TimeProvider.System);
+            var callers = new GrainPoolCallers(EnvelopeCluster.ClientsOf(Client), new PooledBindings(), "backend-test", TimeProvider.System);
             forwarder = new PooledFeedForwarder(state, typed, Proxies, new AllTypesFeedScopes(), ownership, callers, NullLogger<PooledFeedForwarder>.Instance);
             return forwarder.StartAsync(CancellationToken.None);
         }

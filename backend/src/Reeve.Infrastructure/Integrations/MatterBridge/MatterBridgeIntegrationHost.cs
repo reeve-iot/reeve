@@ -30,6 +30,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     private readonly IWorkloadSessionRegistry sessions;
     private readonly MatterBridgeConfigViews views;
     private readonly MatterBridgeStateSignal stateSignal;
+    private readonly IMatterBridgeDeviceReader deviceReader;
     private readonly ILogger<MatterBridgeIntegrationHost> logger;
     private readonly TimeProvider time;
     private readonly MatterBridgeLinkSupervisor supervisor;
@@ -67,6 +68,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         this.sessions = sessions;
         views = new MatterBridgeConfigViews(bridgeView, deviceView, accessView, pluginView);
         this.stateSignal = stateSignal;
+        this.deviceReader = deviceReader;
         this.logger = logger;
         time = timeProvider ?? TimeProvider.System;
 
@@ -153,6 +155,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         views.Bridge.Changed += OnLinkInputChanged;
         views.Devices.Changed += OnExposureInputChanged;
         views.Access.Changed += OnExposureInputChanged;
+        deviceReader.Outdated += OnDevicesOutdated;
         stateSignalSubscription = stateSignal.Subscribe(OnLinkInputChanged);
 
         configLoop.Start();
@@ -172,6 +175,15 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
     }
 
     private void OnExposureInputChanged() => supervisor.Link?.OnExposureInputChanged();
+
+    private void OnDevicesOutdated(DeviceIngestViewInvalidation outdated)
+    {
+        if (outdated.All || outdated.SourceIds.Length > 0
+            || (views.Bridge.TryGet() is { } bridge && Array.Exists(outdated.LogicalDeviceIds, bridge.ExposedDevices.ContainsKey)))
+        {
+            OnExposureInputChanged();
+        }
+    }
 
     private void OnLinkInputChanged()
     {
@@ -195,6 +207,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         views.Bridge.Changed -= OnLinkInputChanged;
         views.Devices.Changed -= OnExposureInputChanged;
         views.Access.Changed -= OnExposureInputChanged;
+        deviceReader.Outdated -= OnDevicesOutdated;
         stateSignalSubscription?.Dispose();
         await configLoop.StopAsync().ConfigureAwait(false);
         await supervisor.StopAsync().ConfigureAwait(false);
@@ -246,6 +259,8 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         internal TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
         internal TimeSpan PeriodicRebuildInterval { get; init; } = TimeSpan.FromSeconds(25);
+
+        internal TimeSpan ExposureSpacing { get; init; } = TimeSpan.FromSeconds(1);
 
         private readonly SemaphoreSlim rebuildSignal = new(0, 1);
         private int rebuildRequested;
@@ -360,6 +375,12 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                     periodic = first == elapsed;
                 }
 
+                if (!periodic && Volatile.Read(ref resendRequested) == 0)
+                {
+                    await SpaceFromLastExposureAsync(token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) break;
+                }
+
                 Interlocked.Exchange(ref rebuildRequested, 0);
                 var resend = Interlocked.Exchange(ref resendRequested, 0) != 0
                     || periodic
@@ -374,6 +395,15 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
                 {
                     logger.LogWarning(ex, "Matter bridge exposure rebuild failed; the next request or tick retries.");
                 }
+            }
+        }
+
+        private async Task SpaceFromLastExposureAsync(CancellationToken token)
+        {
+            var left = ExposureSpacing - TimeProvider.GetElapsedTime(sentExposureAt);
+            if (left > TimeSpan.Zero)
+            {
+                await Task.Delay(left, TimeProvider, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
 

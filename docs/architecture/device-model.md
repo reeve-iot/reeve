@@ -50,7 +50,8 @@ A state report that makes its own source active goes to both feeds itself, as ev
 report. Its announcement then only tells browsers, phones and helpers. The report itself does not request the helpers, so
 a helper is requested once. A switch is not a change of a value: the announcement does not go to the triggers' feed, and
 starts no automation. A plugin that stops announces the switches still waiting, for at most five seconds.
-When no source is left to take over, only browsers and phones are told; helpers and waiting runs keep what they have. A
+When no source is left to take over, only browsers and phones are told; helpers and waiting runs keep what they have. The
+Matter bridge does not wait for the announcement: it is sent a new picture when a replica drops the view of the device. A
 part of an announcement that fails is logged and not repeated, and what it missed sees the new source at its next report.
 
 ### Merging and detaching
