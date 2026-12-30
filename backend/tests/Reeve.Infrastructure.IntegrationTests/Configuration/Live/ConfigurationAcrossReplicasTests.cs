@@ -80,10 +80,10 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         var zones = new GeofenceService(db);
 
         var school = await zones.CreateGeofenceAsync(owner, new CreateGeofenceRequest("School", 52, 21, 100));
-        await SeenEverywhereAsync(areas => areas.Single().Latitude == 52);
+        await SeenEverywhereAsync(areas => areas is [{ Latitude: 52 }]);
 
         await zones.UpdateGeofenceAsync(school.Id, new UpdateGeofenceRequest("School", 53, 21, 100));
-        await SeenEverywhereAsync(areas => areas.Single().Latitude == 53);
+        await SeenEverywhereAsync(areas => areas is [{ Latitude: 53 }]);
 
         await zones.DeleteGeofenceAsync(school.Id);
         await SeenEverywhereAsync(areas => areas.Count == 0);
@@ -133,8 +133,11 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         await Spin.UntilAsync(() => Home(second).Current.Name == "Lake House", Generous);
 
         await SetReachableAsync(false);
-        await AnnounceAsync(ConfigGroup.Home);
-        await AnnounceAsync(ConfigGroup.Egress);
+        foreach (var snapshot in Snapshots(first))
+        {
+            await AnnounceAsync(snapshot.Group);
+        }
+
         await TickUntilAsync(() => cluster.Silos.All(silo => Snapshots(silo).All(snapshot => snapshot.Status.FailedLoads > 0)));
         cluster.Silos.Should().OnlyContain(silo => Home(silo).Current.Name == "Lake House");
 

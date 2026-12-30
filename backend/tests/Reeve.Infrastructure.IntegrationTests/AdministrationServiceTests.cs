@@ -327,6 +327,7 @@ public sealed class AdministrationServiceTests
             new UserGeofenceSignal(member.Id, office.Id, true, clock.UtcNow),
             new UserGeofenceSignal(other.Id, office.Id, true, clock.UtcNow));
         await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
         var service = CreateService(dbContext);
         changes.ClearReceivedCalls();
 
