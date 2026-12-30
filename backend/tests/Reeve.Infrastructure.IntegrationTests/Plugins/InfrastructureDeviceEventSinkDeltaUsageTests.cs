@@ -159,7 +159,7 @@ public sealed class InfrastructureDeviceEventSinkDeltaUsageTests
     }
 
     private static async Task<double> UsageAsync(Persistence.ReeveDbContext db, UtilityMeter meter) =>
-        (await new ConsumptionCalculationService(db).CalculateAsync(meter, At.AddMinutes(-1), At.AddMinutes(5), CancellationToken.None)).RawValue;
+        (await new ConsumptionCalculationService(db, TimeProvider.System).CalculateAsync(meter, At.AddMinutes(-1), At.AddMinutes(5), CancellationToken.None)).RawValue;
 
     private static Task<int> CountAsync(Persistence.ReeveDbContext db, Guid deviceId, string metric) =>
         db.TelemetrySamples.CountAsync(t => t.LogicalDeviceId == deviceId && t.MetricName == metric);

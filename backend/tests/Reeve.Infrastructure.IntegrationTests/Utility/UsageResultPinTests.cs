@@ -93,29 +93,29 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("W")]
-    [InlineData("kW")]
-    public async Task Power_with_one_sample_is_sparse_and_partial_whatever_the_unit(string unit)
+    [InlineData("W", UsageQualityFlag.PartialEstimate)]
+    [InlineData("kW", UsageQualityFlag.UnsupportedConversion)]
+    public async Task A_single_power_reading_of_a_device_that_is_gone_is_held_for_no_time(string unit, UsageQualityFlag flag)
     {
         var meter = Meter(MeasurementKind.InstantaneousPower, unit);
         Seed(meter, (10, 500));
 
         var result = await Window(meter, Day, Day.AddHours(1));
 
-        result.Flags.Should().Equal(UsageQualityFlag.SparseSamples, UsageQualityFlag.PartialEstimate);
+        result.Flags.Should().Equal(flag);
         (result.RawValue, result.NormalizedValue, result.NormalizedUnit).Should().Be((0, 0, "kWh"));
     }
 
     [Fact]
-    public async Task Power_integrates_by_the_trapezoid_rule_in_watt_hours()
+    public async Task Power_integrates_each_reading_until_the_next_one_in_watt_hours()
     {
         var meter = Meter(MeasurementKind.InstantaneousPower, "W");
-        Seed(meter, (0, 0), (30, 1000), (60, 400));
+        Seed(meter, (0, 0), (30, 1000), (60, 400), (90, 0));
 
         var result = await Window(meter, Day, Day.AddHours(2));
 
-        result.RawValue.Should().BeApproximately(600, 1e-9);
-        result.NormalizedValue.Should().BeApproximately(0.6, 1e-12);
+        result.RawValue.Should().BeApproximately(700, 1e-9);
+        result.NormalizedValue.Should().BeApproximately(0.7, 1e-12);
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
     }
 
@@ -123,7 +123,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     public async Task Power_reported_only_on_change_is_carried_across_a_window_without_readings()
     {
         var meter = Meter(MeasurementKind.InstantaneousPower, "W");
-        Seed(meter, (-30, 1000), (90, 1000));
+        Seed(meter, (-30, 1000), (90, 0));
 
         var result = await Window(meter, Day, Day.AddHours(1));
 
@@ -132,33 +132,26 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Power_is_interpolated_to_the_window_edges_from_the_readings_around_it()
+    public async Task Power_at_the_window_edges_is_the_last_reading_before_them()
     {
         var meter = Meter(MeasurementKind.InstantaneousPower, "W");
-        Seed(meter, (-30, 0), (30, 1200), (90, 1200));
+        Seed(meter, (-30, 200), (30, 1200), (90, 0));
 
         var result = await Window(meter, Day, Day.AddHours(1));
 
-        result.RawValue.Should().BeApproximately((600 + 1200) / 2.0 * 0.5 + 1200 * 0.5, 1e-9);
+        result.RawValue.Should().BeApproximately(200 * 0.5 + 1200 * 0.5, 1e-9);
     }
 
     [Fact]
-    public async Task Power_gap_of_exactly_two_hours_is_dense_and_one_second_more_is_sparse()
+    public async Task Power_that_does_not_change_for_hours_is_measured_and_not_an_estimate()
     {
-        var dense = Meter(MeasurementKind.InstantaneousPower, "W");
-        Seed(dense, (0, 1000), (120, 1000));
-        var sparse = Meter(MeasurementKind.InstantaneousPower, "W");
-        Seed(sparse, (0, 1000));
-        db.TelemetrySamples.Add(new TelemetrySample(Guid.NewGuid(), sparse.SourceDeviceId, Day.AddHours(2).AddSeconds(1), sparse.SourceProperty, 1000, null, null, null, "normal"));
-        await db.SaveChangesAsync();
+        var meter = Meter(MeasurementKind.InstantaneousPower, "W");
+        Seed(meter, (0, 100), (1, 200), (2, 100), (3, 1000), (603, 0));
 
-        var denseResult = await Window(dense, Day, Day.AddDays(1));
-        var sparseResult = await Window(sparse, Day, Day.AddDays(1));
+        var result = await Window(meter, Day, Day.AddDays(1));
 
-        denseResult.Flags.Should().Equal(UsageQualityFlag.Ok);
-        denseResult.RawValue.Should().BeApproximately(2000, 1e-9);
-        sparseResult.Flags.Should().Equal(UsageQualityFlag.SparseSamples, UsageQualityFlag.PartialEstimate);
-        sparseResult.RawValue.Should().BeApproximately(1000 * (2 + 1.0 / 3600), 1e-9, "the sparse estimate is still integrated");
+        result.RawValue.Should().BeApproximately(400 / 60.0 + 10_000, 1e-9);
+        result.Flags.Should().Equal(UsageQualityFlag.Ok);
     }
 
     [Fact]
@@ -206,17 +199,6 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         (result.RawValue, result.NormalizedValue).Should().Be((0, 0));
     }
 
-    [Fact]
-    public async Task Power_with_a_sparse_gap_keeps_one_pair_of_flags_when_the_gap_heuristic_agrees()
-    {
-        var meter = Meter(MeasurementKind.InstantaneousPower, "W");
-        Seed(meter, (0, 100), (1, 100), (2, 100), (3, 100), (153, 100), (313, 100), (483, 100), (663, 100));
-
-        var result = await Window(meter, Day, Day.AddDays(1));
-
-        result.Flags.Should().Equal(UsageQualityFlag.SparseSamples, UsageQualityFlag.PartialEstimate);
-    }
-
     [Theory]
     [InlineData(new[] { 60.0, 60, 300, 360, 420 }, true)]
     [InlineData(new[] { 180.0, 180, 60, 60, 540 }, false)]
@@ -254,18 +236,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Power_gap_heuristic_alone_replaces_ok_by_sparse_samples_without_partial_estimate()
-    {
-        var meter = Meter(MeasurementKind.InstantaneousPower, "W");
-        SeedGaps(meter, 60, 60, 300, 360, 420);
-
-        var result = await Window(meter, Day, Day.AddDays(1));
-
-        result.Flags.Should().Equal(UsageQualityFlag.SparseSamples);
-    }
-
-    [Fact]
-    public async Task Power_samples_sharing_an_instant_are_paired_in_id_order()
+    public async Task Of_power_samples_sharing_an_instant_the_last_in_id_order_is_held()
     {
         var meter = Meter(MeasurementKind.InstantaneousPower, "W");
         Guid Id(int n) => new($"00000000-0000-0000-0000-{n:D12}");
@@ -282,7 +253,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddHours(4));
 
-        result.RawValue.Should().BeApproximately(105, 1e-9);
+        result.RawValue.Should().BeApproximately(200, 1e-9);
     }
 
     [Fact]
@@ -315,17 +286,17 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Power_pair_across_a_bucket_edge_is_split_between_the_buckets_by_time_and_the_buckets_add_up_to_the_total()
+    public async Task Power_held_across_a_bucket_edge_is_split_between_the_buckets_by_time_and_the_buckets_add_up_to_the_total()
     {
         var meter = await SaveMeter(MeasurementKind.InstantaneousPower, "W");
-        Seed(meter, (0, 1000), (30, 1000), (90, 1000), (120, 1000));
+        Seed(meter, (0, 1000), (90, 500), (150, 0));
 
         var response = await Aggregate(meter, Day, Day.AddHours(3), UtilityGranularity.Hour);
 
         response.TimeSeries.Select(p => p.Usage).Should().SatisfyRespectively(
             first => first.Should().BeApproximately(1.0, 1e-9),
-            second => second.Should().BeApproximately(1.0, 1e-9),
-            third => third.Should().Be(0));
+            second => second.Should().BeApproximately(0.75, 1e-9),
+            third => third.Should().BeApproximately(0.25, 1e-9));
         response.Rows.Single().Usage.Should().BeApproximately(2.0, 1e-9);
     }
 
@@ -382,16 +353,16 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Scheduled_coefficient_buckets_split_a_power_pair_across_the_boundary_by_time_and_warn_about_a_sparse_bucket()
+    public async Task Scheduled_coefficient_buckets_split_held_power_at_the_boundary_and_do_not_call_it_infrequent()
     {
         var meter = Meter(MeasurementKind.InstantaneousPower, "W");
-        Seed(meter, (240, 1000), (300, 1000), (330, 1000), (390, 1000), (511, 1000));
+        Seed(meter, (240, 1000), (390, 0), (480, 1000), (780, 0));
 
         await db.SaveChangesAsync();
         var result = await Tariff().EvaluateAsync(ScheduledPlan(meter), Day, Day.AddDays(1), [meter]);
 
-        result.VariableCost.Should().BeApproximately(2 * 1 + 2 * (0.5 + 121.0 / 60), 1e-9);
-        result.QualityWarnings.Should().Contain(w => w.Contains("Meter 'Meter'", StringComparison.Ordinal) && w.Contains("infrequently", StringComparison.Ordinal));
+        result.VariableCost.Should().BeApproximately(2 * 1 + 2 * (0.5 + 5), 1e-9);
+        result.QualityWarnings.Should().NotContain(w => w.Contains("infrequently", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -439,16 +410,16 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     private async Task<UsageResult> Window(UtilityMeter meter, DateTimeOffset from, DateTimeOffset to)
     {
         await db.SaveChangesAsync();
-        return await new ConsumptionCalculationService(db).CalculateAsync(meter, from, to, CancellationToken.None);
+        return await new ConsumptionCalculationService(db, TimeProvider.System).CalculateAsync(meter, from, to, CancellationToken.None);
     }
 
     private TariffEvaluationService Tariff() =>
-        new(new ConsumptionCalculationService(db), new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, NullLogger<TariffEvaluationService>.Instance);
+        new(new ConsumptionCalculationService(db, TimeProvider.System), new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, NullLogger<TariffEvaluationService>.Instance);
 
     private async Task<UtilityAggregationResponse> Aggregate(UtilityMeter meter, DateTimeOffset from, DateTimeOffset to, string granularity, Guid? planId = null)
     {
         await db.SaveChangesAsync();
-        var consumption = new ConsumptionCalculationService(db);
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
         var service = new UtilityAggregationService(db, consumption, Tariff(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
         return await service.GetAggregationAsync(Guid.NewGuid(),
             new UtilityAggregationRequest(["Electricity"], [meter.Id], null, null, planId, from, to, granularity, UtilityGroupBy.Meter, false));

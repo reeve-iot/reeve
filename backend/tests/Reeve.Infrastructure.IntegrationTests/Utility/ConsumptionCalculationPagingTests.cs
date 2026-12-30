@@ -28,7 +28,7 @@ public sealed class ConsumptionCalculationPagingTests
 
         var meter = new UtilityMeter(Guid.NewGuid(), "Meter", UtilityType.Electricity, deviceId, "delta", "kWh",
             MeasurementKind.DeltaUsage, null, null, true, null, Start);
-        var service = new ConsumptionCalculationService(db);
+        var service = new ConsumptionCalculationService(db, TimeProvider.System);
 
         var samples = await service.GetSamplesAsync(meter, Start, Start.AddDays(1), CancellationToken.None);
         var usage = service.Calculate(samples, meter.MeasurementKind, meter.Unit);
@@ -53,7 +53,7 @@ public sealed class ConsumptionCalculationPagingTests
 
         var meter = new UtilityMeter(Guid.NewGuid(), "Meter", UtilityType.Electricity, deviceId, "delta", "kWh",
             MeasurementKind.DeltaUsage, null, null, true, null, Start);
-        var service = new ConsumptionCalculationService(db);
+        var service = new ConsumptionCalculationService(db, TimeProvider.System);
         var from = Start.AddMinutes(30);
         var to = Start.AddSeconds(rows);
 
@@ -87,7 +87,7 @@ public sealed class ConsumptionCalculationPagingTests
         var unit = kind == MeasurementKind.DeltaUsage ? "kWh" : "W";
         var meter = new UtilityMeter(Guid.NewGuid(), "Meter", UtilityType.Electricity, deviceId, "metric", unit,
             kind, null, null, true, null, Start);
-        var service = new ConsumptionCalculationService(db);
+        var service = new ConsumptionCalculationService(db, TimeProvider.System);
 
         var from = Start.AddMinutes(edgeMinutes);
         var to = Start.AddDays(4).AddMinutes(-edgeMinutes);

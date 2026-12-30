@@ -30,13 +30,12 @@ public sealed partial class UtilityAggregationReadsTests
 
         db.TelemetrySamples.AddRange(
             Sample(deltaDevice.Id, "energy", 10, 1), Sample(deltaDevice.Id, "energy", 70, 2), Sample(deltaDevice.Id, "energy", 130, 3),
-            Sample(powerDevice.Id, "power", 0, 1000), Sample(powerDevice.Id, "power", 30, 1000), Sample(powerDevice.Id, "power", 60, 1000),
-            Sample(powerDevice.Id, "power", 90, 1000), Sample(powerDevice.Id, "power", 120, 1000), Sample(powerDevice.Id, "power", 150, 1000));
+            Sample(powerDevice.Id, "power", 0, 1000), Sample(powerDevice.Id, "power", 150, 0));
         await db.SaveChangesAsync();
 
         var from = Day;
         var to = Day.AddHours(3);
-        var consumption = new ConsumptionCalculationService(db);
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
         var aggregation = new UtilityAggregationService(db, consumption, Substitute.For<ITariffEvaluationService>(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
         async Task<(int Reads, UtilityAggregationResponse Result)> Request(string granularity)
@@ -50,8 +49,7 @@ public sealed partial class UtilityAggregationReadsTests
         var (readsOfOneBucket, _) = await Request(UtilityGranularity.Day);
         var (readsOfThreeBuckets, result) = await Request(UtilityGranularity.Hour);
 
-        readsOfOneBucket.Should().Be(5,
-            "each meter probes its first raw reading and reads its rows once, and the power meter also reads the first reading after the range to anchor its end");
+        readsOfOneBucket.Should().Be(4, "each meter probes its first raw reading and reads its rows once");
         readsOfThreeBuckets.Should().Be(readsOfOneBucket, "each meter's telemetry is read once for the range and sliced into buckets in memory");
 
         var totalOf = async (UtilityMeter m) => (await consumption.CalculateAsync(m, from, to, CancellationToken.None)).NormalizedValue;

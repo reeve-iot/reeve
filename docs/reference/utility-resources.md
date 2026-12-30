@@ -28,7 +28,7 @@ runs the scan.
 |---|---|---|
 | Cumulative counter | A running total | `CounterUse`: each step between consecutive readings, the last reading at or before the window start as baseline, belongs to the bucket of the later reading and windows and buckets are `(from, to]`; a fall to under half the previous reading is a reset and the new reading counts as use, a smaller fall (or exactly half) counts none |
 | Delta usage | Consumption since the last sample | Summing deltas |
-| Instantaneous power | Current power | Integrating power over time |
+| Instantaneous power | Current power | Integrating power over time, each reading held until the next one |
 
 Meters form a hierarchy. A **main meter** has no parent; with a main meter and children configured, the dashboard
 shows unassigned usage as main minus children. An electricity main meter with children, included in calculations, is also the home's current
@@ -44,7 +44,9 @@ sub-meters is refused with 400.
 |---|---|
 | The recognised unit set is **closed** | Short symbols plus the canonical capability-catalog spellings. Energy normalises to kilowatt-hours, volume to cubic metres. Anything else raises an unsupported-conversion flag and **the meter reports zero**. |
 | A cumulative meter's per-bucket usage **includes the last sample before the bucket start** as an anchor | Without it, bucket sums undercount against the whole-window total and single-sample buckets read zero. |
-| A power meter's reading is **interpolated to every range and bucket edge**, from the last reading before the range and the first one after it | Without it, the time between a bucket's last reading and the next bucket's first is integrated by nobody, and a plug that reports only on change shows empty hours while it draws power. |
+| A power reading **holds until the next one**, across every range, bucket and tariff boundary | A reading is stored only when the value changes, so no new row means the same power. Hours without a reading are measured, not estimated, and raise no flag. |
+| The last power reading holds **until now while the device is online**, and until its last report while it is offline | A heater that is still on is counted up to this moment, and nothing is counted for the future. A device is online while one of its sources is. |
+| A silence that ended is **billed at the last value** | Reeve does not store when a device was offline. A plug that fell silent at 2000 W and came back twelve hours later with 0 W adds 24 kWh, and the total, which had stopped at its last report, jumps when it comes back. |
 | A whole-home main meter is configured deliberately | Infrastructure devices behind smart plugs do not add up to a home. |
 | A meter behind a counted meter is not counted again | Usage is summed over the **counted** meters of a scope: the selected meters without one whose parent, or any meter further up its chain, is selected with the same utility type. A water meter under an electricity meter is therefore counted in the water row. The rule applies within each scope: the whole selection for the widget's total (`estimatedTotalCost`), its time series and a preview, and each row on its own in a breakdown, so a room holding only sub-meters shows their use and a breakdown by meter shows every picked meter, while the total counts the home once. The sub-meters still count towards the whole-home coverage. A preview by device, by room or of the whole home counts the meters included in calculations whose utility type is the tariff's; a preview of one picked meter counts that meter. |
 | A tariff is priced once per scope | The widget evaluates the tariff once for each row and once for the total over the row's or the selection's meters of the tariff's type, as a preview does. A measured-usage variable mapped to a meter resolves among every selected meter of that scope, sub-meters included, so `ev * ev_rate` with `ev` mapped to a charger behind the main meter prices the charger. The time series without a time-of-day value spreads the total variable cost over the buckets by the counted meters' use. |
@@ -165,9 +167,9 @@ warning and reports no unit.
 |---|---|
 | `Ok` | Nothing detected |
 | `CounterResetDetected` | A cumulative counter fell to under half its previous reading; the new reading was counted as use since the reset |
-| `SparseSamples` | A gap exceeds twice the expected interval |
+| `SparseSamples` | A gap exceeds twice the expected interval. For power only a gap of more than two hours in history read from the hourly aggregate raises it |
 | `MissingSamples` | No samples for part of the range |
-| `PartialEstimate` | Power integration ran with incomplete coverage |
+| `PartialEstimate` | Power integration ran with incomplete coverage: a gap as above, or a single reading that is held for no time |
 | `UnsupportedConversion` | The source unit cannot be normalised |
 
 With a whole-home main meter the dashboard shows main, measured, unassigned (main minus measured) and a coverage
@@ -212,6 +214,13 @@ before the first and after the last aggregated hour is read raw. Either way, an 
 | Delta usage | The sum of its deltas | The whole sum goes to the side the hour ends in |
 | Instantaneous power | Its average, held as constant power over the hour | Each side gets the energy of its share of the hour |
 
+Between two aggregated hours of a power meter with no reading in between, the raw readings give the value that held,
+and it is counted for those hours. Once the raw readings are gone, the last value of an hour is not known, and the power
+is taken to run in a straight line from one hour's average to the next. A total of a period older than 90 days is
+therefore a rougher estimate than the one shown while its raw readings were kept, and it can differ from it. A power
+value that has not changed for as long as raw telemetry is kept is not known either: the period reads as 0 with
+`MissingSamples` until the next stored reading.
+
 The aggregate's average is per reading, not weighted by time, so a sensor that reports irregularly within an hour, or
 once near its end, weighs that hour by those readings. A counter reset inside an hour is not seen as a reset: the hour's
 highest reading comes from before the reset, and the fall to the next hour's reading is treated like any other fall
@@ -222,6 +231,7 @@ between two readings (more than half is a reset, less is counted as no use).
 | Symptom | Cause and fix |
 |---|---|
 | A meter reads zero forever | Its unit string is outside the recognised set and cannot be normalised. |
+| A power meter's total jumped when a device came back | The last value before the silence was counted for the whole silence. See [the meter rules](#meters). |
 | Bucket sums do not add up to the whole-window total | The anchor sample before the bucket start is missing from the query. |
 | A monthly standing charge appears multiplied | A fixed term was written into the variable expression, which the editor accepts. Move it to the fixed expression. |
 | The calculation fails outright | A scheduled coefficient has no default and no rule matched. |

@@ -56,7 +56,7 @@ export const measurementKindOptions: MeasurementKindInfo[] = [
     value: 'InstantaneousPower',
     label: 'Current power draw',
     description:
-      'The sensor reports how much is being drawn right now, in watts. Usage is estimated by integrating power over time between readings, so sparse reporting makes the estimate rougher. Requires a unit of watts.',
+      'The sensor reports how much is being drawn right now, in watts. Usage is found by integrating power over time: each reading counts until the next one, and the last one until now, so a sensor that reports only changes is measured correctly. If the device goes silent, its last reading counts for the silence once it is back. Requires a unit of watts.',
   },
 ]
 

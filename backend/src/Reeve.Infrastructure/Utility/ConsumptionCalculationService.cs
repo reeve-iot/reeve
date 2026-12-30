@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Utility;
 
 internal static class ConsumptionCalculator
 {
-    private static readonly TimeSpan SparseGapThreshold = TimeSpan.FromHours(2);
+    private static readonly TimeSpan SparseLineThreshold = TimeSpan.FromHours(2);
 
     public static UsageResult Calculate(
         IReadOnlyList<SamplePoint> samples,
@@ -27,7 +27,7 @@ internal static class ConsumptionCalculator
             _ => throw new ArgumentOutOfRangeException(nameof(measurementKind), measurementKind, null)
         };
 
-        if (sorted.Count > 2)
+        if (sorted.Count > 2 && measurementKind != MeasurementKind.InstantaneousPower)
         {
             var gaps = new List<double>();
             for (int i = 0; i < sorted.Count - 1; i++)
@@ -120,13 +120,6 @@ internal static class ConsumptionCalculator
             return new UsageResult(0, 0, normalizedUnit, flags);
         }
 
-        if (sorted.Count == 1)
-        {
-            flags.Add(UsageQualityFlag.SparseSamples);
-            flags.Add(UsageQualityFlag.PartialEstimate);
-            return new UsageResult(0, 0, normalizedUnit, flags);
-        }
-
         if (!(MeterUnits.TryGet(unit, out var power) && power.Quantity == MeterQuantity.Power))
         {
             flags.Add(UsageQualityFlag.UnsupportedConversion);
@@ -134,24 +127,21 @@ internal static class ConsumptionCalculator
         }
 
         double rawWh = 0;
-        var hasSparseGap = false;
+        var hasSparseLine = false;
 
         for (var i = 0; i < sorted.Count - 1; i++)
         {
-            var deltaHours = (sorted[i + 1].RecordedAtUtc - sorted[i].RecordedAtUtc).TotalHours;
-            var avgPower = (sorted[i].NumericValue + sorted[i + 1].NumericValue) / 2.0;
-            rawWh += avgPower * deltaHours;
-
-            if (sorted[i + 1].RecordedAtUtc - sorted[i].RecordedAtUtc > SparseGapThreshold)
-                hasSparseGap = true;
+            var (current, next) = (sorted[i], sorted[i + 1]);
+            var span = next.RecordedAtUtc - current.RecordedAtUtc;
+            var watts = current.LineToNext ? (current.NumericValue + next.NumericValue) / 2.0 : current.NumericValue;
+            rawWh += watts * span.TotalHours;
+            hasSparseLine |= current.LineToNext && span > SparseLineThreshold;
         }
 
-        if (hasSparseGap)
-        {
+        if (hasSparseLine)
             flags.Add(UsageQualityFlag.SparseSamples);
+        if (hasSparseLine || sorted.Count == 1)
             flags.Add(UsageQualityFlag.PartialEstimate);
-        }
-
         if (flags.Count == 0)
             flags.Add(UsageQualityFlag.Ok);
 
@@ -169,7 +159,10 @@ internal static class ConsumptionCalculator
     }
 }
 
-internal sealed class ConsumptionCalculationService(ReeveDbContext db, ILogger<ConsumptionCalculationService>? logger = null) : IConsumptionCalculationService
+internal sealed class ConsumptionCalculationService(
+    ReeveDbContext db,
+    TimeProvider timeProvider,
+    ILogger<ConsumptionCalculationService>? logger = null) : IConsumptionCalculationService
 {
     private const int MaxSamplesInMemory = 10000;
 
@@ -193,10 +186,9 @@ internal sealed class ConsumptionCalculationService(ReeveDbContext db, ILogger<C
         DateTimeOffset toUtc,
         CancellationToken ct)
     {
-        var samples = await WindowSamplesAsync(meter, fromUtc, toUtc, ct);
         return meter.MeasurementKind == MeasurementKind.InstantaneousPower
-            ? SampleSlicingHelper.Slice(await AnchorPowerAsync(meter, samples, fromUtc, toUtc, ct), fromUtc, toUtc, meter.MeasurementKind)
-            : samples;
+            ? await PowerSamplesAsync(meter, fromUtc, toUtc, ct)
+            : await WindowSamplesAsync(meter, fromUtc, toUtc, ct);
     }
 
     private async Task<List<SamplePoint>> WindowSamplesAsync(
@@ -205,48 +197,101 @@ internal sealed class ConsumptionCalculationService(ReeveDbContext db, ILogger<C
         DateTimeOffset toUtc,
         CancellationToken ct)
     {
-        var hours = await AggregatedHoursAsync(meter, fromUtc, toUtc, ct);
+        var (hours, firstRaw) = await AggregatedHoursAsync(meter, fromUtc, toUtc, ct);
         if (hours.Count == 0)
             return await RawSamplesAsync(meter, fromUtc, toUtc, ct);
 
         var head = await RawSamplesAsync(meter, fromUtc, hours[0].Bucket, ct);
         var tail = new List<SamplePoint>();
         await AppendRawWindowAsync(tail, meter, hours[^1].Bucket + HourlySamplePoints.Hour, toUtc, ct);
-        return HourlySamplePoints.Stitch(head, meter.MeasurementKind, hours, tail);
+        var heldAfterHour = await LastReadingsBeforeEmptyHoursAsync(meter, hours, firstRaw, ct);
+        return HourlySamplePoints.Stitch(head, meter.MeasurementKind, hours, tail, heldAfterHour);
     }
 
-    private async Task<List<SamplePoint>> AnchorPowerAsync(
+    private async Task<IReadOnlyList<SamplePoint>> PowerSamplesAsync(
         UtilityMeter meter,
-        List<SamplePoint> samples,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
         CancellationToken ct)
     {
-        IReadOnlyCollection<(Guid LogicalDeviceId, string MetricName)> series = [(meter.SourceDeviceId, meter.SourceProperty)];
-        var anchored = new List<SamplePoint>(samples.Count + 2);
+        var now = timeProvider.GetUtcNow();
+        var until = toUtc < now ? toUtc : now;
+        if (until <= fromUtc) return [];
+
+        var samples = await WindowSamplesAsync(meter, fromUtc, until, ct);
         if (samples.Count == 0 || samples[0].RecordedAtUtc > fromUtc)
-        {
-            anchored.AddRange((await counterFeed.EdgePointsAsync(series, fromUtc, CounterReadingFeed.Edge.LastBefore, ct))
-                .Select(reading => new SamplePoint(reading.Bucket, reading.Value)));
-        }
+            samples.InsertRange(0, await EdgeSampleAsync(meter, fromUtc, CounterReadingFeed.Edge.LastBefore, ct));
+        if (samples.Count == 0) return samples;
 
-        anchored.AddRange(samples);
-        if (samples.Count == 0 || samples[^1].RecordedAtUtc < toUtc)
-        {
-            anchored.AddRange((await counterFeed.EdgePointsAsync(series, toUtc, CounterReadingFeed.Edge.FirstAtOrAfter, ct))
-                .Select(reading => new SamplePoint(reading.Bucket, reading.Value)));
-        }
+        if (samples[^1].LineToNext)
+            samples.AddRange(await EdgeSampleAsync(meter, until, CounterReadingFeed.Edge.FirstAtOrAfter, ct));
 
-        return anchored;
+        var held = SampleSlicingHelper.HoldUntil(samples, await HeldUntilAsync(meter, now, ct));
+        return SampleSlicingHelper.Slice(held, fromUtc, until, meter.MeasurementKind);
     }
 
-    private async Task<IReadOnlyList<DeviceTelemetryHourlyRow>> AggregatedHoursAsync(
+    private async Task<DateTimeOffset> HeldUntilAsync(UtilityMeter meter, DateTimeOffset now, CancellationToken ct)
+    {
+        var sources = await db.DeviceSources.AsNoTracking()
+            .Where(source => source.LogicalDeviceId == meter.SourceDeviceId)
+            .Select(source => new { source.Health, LastReportUtc = (DateTimeOffset?)source.CurrentState!.LastSeenAtUtc })
+            .ToListAsync(ct);
+        if (sources.Any(source => source.Health != SourceHealth.Offline)) return now;
+
+        var lastReading = await EdgeSampleAsync(meter, now, CounterReadingFeed.Edge.LastAtOrBefore, ct);
+        return sources.Select(source => source.LastReportUtc)
+            .Concat(lastReading.Select(reading => (DateTimeOffset?)reading.RecordedAtUtc))
+            .Max() ?? now;
+    }
+
+    private async Task<IEnumerable<SamplePoint>> EdgeSampleAsync(
+        UtilityMeter meter,
+        DateTimeOffset boundaryUtc,
+        CounterReadingFeed.Edge edge,
+        CancellationToken ct) =>
+        (await counterFeed.EdgePointsAsync([(meter.SourceDeviceId, meter.SourceProperty)], boundaryUtc, edge, ct))
+            .Select(reading => new SamplePoint(reading.Bucket, reading.Value));
+
+    private async Task<Dictionary<DateTimeOffset, double>> LastReadingsBeforeEmptyHoursAsync(
+        UtilityMeter meter,
+        IReadOnlyList<DeviceTelemetryHourlyRow> hours,
+        DateTimeOffset firstRaw,
+        CancellationToken ct)
+    {
+        if (meter.MeasurementKind != MeasurementKind.InstantaneousPower) return [];
+
+        var beforeEmpty = hours
+            .Where((hour, i) => i == hours.Count - 1 || hours[i + 1].Bucket > hour.Bucket + HourlySamplePoints.Hour)
+            .Select(hour => hour.Bucket)
+            .Where(bucket => bucket >= HourlyReadPlan.HourStart(firstRaw))
+            .ToArray();
+        if (beforeEmpty.Length == 0) return [];
+
+        var (deviceId, metric) = (meter.SourceDeviceId, meter.SourceProperty);
+        var readings = await db.Set<DeviceTelemetryHourlyRow>()
+            .Where(hour => hour.LogicalDeviceId == deviceId && hour.MetricName == metric && beforeEmpty.Contains(hour.Bucket))
+            .Select(hour => new
+            {
+                hour.Bucket,
+                Last = db.TelemetrySamples
+                    .Where(s => s.LogicalDeviceId == deviceId && s.MetricName == metric && s.NumericValue != null
+                        && s.RecordedAtUtc >= hour.Bucket && s.RecordedAtUtc < hour.Bucket.AddHours(1))
+                    .OrderByDescending(s => s.RecordedAtUtc).ThenByDescending(s => s.Id)
+                    .Select(s => s.NumericValue)
+                    .FirstOrDefault(),
+            })
+            .Where(hour => hour.Last != null)
+            .ToListAsync(ct);
+        return readings.ToDictionary(hour => hour.Bucket, hour => hour.Last!.Value);
+    }
+
+    private async Task<(IReadOnlyList<DeviceTelemetryHourlyRow> Hours, DateTimeOffset FirstRaw)> AggregatedHoursAsync(
         UtilityMeter meter,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
         CancellationToken ct)
     {
-        if (!HourlyReadPlan.MayUseHours(meter.MeasurementKind, fromUtc, toUtc)) return [];
+        if (!HourlyReadPlan.MayUseHours(meter.MeasurementKind, fromUtc, toUtc)) return ([], fromUtc);
 
         IReadOnlyCollection<(Guid LogicalDeviceId, string MetricName)> series = [(meter.SourceDeviceId, meter.SourceProperty)];
         var probed = (await counterFeed.EdgePointsAsync(series, HourlyReadPlan.HourStart(fromUtc), CounterReadingFeed.Edge.FirstAtOrAfter, ct))
@@ -254,9 +299,9 @@ internal sealed class ConsumptionCalculationService(ReeveDbContext db, ILogger<C
             .FirstOrDefault();
         var firstRaw = HourlyReadPlan.FirstRaw(fromUtc, toUtc, probed);
         var rawReadings = (await hourlyQueries.GetHourlyTotalsAsync(series, firstRaw - HourlySamplePoints.Hour, toUtc, ct)).Sum(t => t.Count);
-        if (HourlyReadPlan.Buckets(meter.MeasurementKind, fromUtc, toUtc, probed, rawReadings) is not { } buckets) return [];
+        if (HourlyReadPlan.Buckets(meter.MeasurementKind, fromUtc, toUtc, probed, rawReadings) is not { } buckets) return ([], firstRaw);
 
-        return await hourlyQueries.GetHourlyAggregatesAsync(series, buckets.First, buckets.Last, ct);
+        return (await hourlyQueries.GetHourlyAggregatesAsync(series, buckets.First, buckets.Last, ct), firstRaw);
     }
 
     private async Task<List<SamplePoint>> RawSamplesAsync(
