@@ -9,7 +9,6 @@ internal static class WorkflowMappingDescription
     [
         "MachineRunBudgetEntity",
         "MachineRunEntity",
-        "MachineRunPinEntity",
         "MachineRunWaitEntity",
         "Workflow",
         "WorkflowCompilation",

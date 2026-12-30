@@ -239,7 +239,9 @@ never synced. A failed repository waits for its own retry. The install side neve
   in one transaction, and answers what became of it: started, queued, waiting for a restart, refused, or not stored.
   `PlaceReleased`, `Reconcile` and `Cancel` are the other calls, and `Placed` waits until a queued or restart-pending run has a place or
   never gets one ([waiting callers](#a-caller-that-waits-for-the-outcome)).
-- A reconcile asks the kernel to decide, records the decisions, and tells the run grains to cancel or to run. The grain
+- A start that has to wait for a place gives none to other waiting runs. They get one at the reconcile that follows a
+  place given back, or at the next tick of the backstop.
+- A reconcile asks the kernel to promote the waiting runs and decide the undecided ones, records the decisions, and tells the run grains to cancel or to run. The grain
   never awaits a run grain. Every reconcile tells every running run to run again, so a lost message is sent again.
 - A run the kernel could not decide or promote is logged as a warning and tried again at the next reconcile. The
   decisions the reconcile did reach stand, and the running runs are still told to run.

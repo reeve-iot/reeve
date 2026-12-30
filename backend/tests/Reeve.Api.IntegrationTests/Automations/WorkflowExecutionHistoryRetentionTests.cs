@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,7 @@ using ReeveWorkflow.Core.Model;
 
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Hosting;
+using ReeveWorkflow.Machine;
 using Reeve.Tests.Shared;
 namespace Reeve.Api.IntegrationTests.Automations;
 
@@ -50,7 +52,7 @@ public sealed class WorkflowExecutionHistoryRetentionTests
         (await CountLogsAsync(expired)).Should().Be(0, "a finished run past the window must be deleted");
         (await CountEntriesAsync(expired)).Should().Be(0, "the cascade must take the log entries with it");
         (await CountStepsAsync(expired)).Should()
-            .Be(0, "the cascade must take the execution_node_log hypertable rows with it");
+            .Be(0, "the cascade must take the recorded steps with it");
     }
 
     [Fact]
@@ -137,6 +139,65 @@ public sealed class WorkflowExecutionHistoryRetentionTests
         {
             factory.Clock.Reset();
         }
+    }
+
+    [Fact]
+    public async Task The_sweep_Reeve_registered_clears_the_values_of_a_day_old_run_and_its_detail_still_explains_it()
+    {
+        var workflowId = await CreateFailingWorkflowAsync();
+        await client.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { InputParameters = new { secret = 41 } });
+        var executionId = (await MachineRunProbe.FinishedAsync(factory.Services, workflowId)).ExecutionId;
+        var before = await DetailAsync(executionId);
+        before.WorkflowVersion.Should().BePositive();
+        before.CurrentBlockPath.Should().Be("divide");
+        before.FailureReason.Should().NotBeNullOrEmpty();
+        var registered = factory.Services.GetServices<IHostedService>()
+            .OfType<ReeveWorkflow.History.WorkflowExecutionHistoryRetentionService>()
+            .Single();
+
+        try
+        {
+            factory.Clock.UtcNow = factory.Clock.UtcNow.AddHours(23);
+            await registered.RunSweepTickAsync(CancellationToken.None);
+            (await ParametersOfAsync(executionId)).Should().ContainKey("secret");
+
+            factory.Clock.UtcNow = factory.Clock.UtcNow.AddHours(2);
+            await registered.RunSweepTickAsync(CancellationToken.None);
+        }
+        finally
+        {
+            factory.Clock.Reset();
+        }
+
+        (await ParametersOfAsync(executionId)).Should().BeEmpty();
+        var after = await DetailAsync(executionId);
+        after.WorkflowVersion.Should().Be(before.WorkflowVersion);
+        after.CurrentBlockPath.Should().Be(before.CurrentBlockPath);
+        after.FailureReason.Should().Be(before.FailureReason);
+    }
+
+    private async Task<Guid> CreateFailingWorkflowAsync()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var definition = """{"nodes":[{"id":"in1","blockTypeId":"WorkflowInput","configuration":{},"position":{"x":0,"y":0}},{"id":"divide","blockTypeId":"Math","configuration":{"A":1,"B":0,"Op":"Div"},"position":{"x":0,"y":0}}],"edges":[{"id":"c0","sourceNodeId":"in1","targetNodeId":"divide","mappings":{}}]}""";
+        var response = await client.PostAsJsonAsync(
+            "/api/workflows",
+            new CreateWorkflowRequest(
+                "Retention Failing WF", null, SeededWorkflow.WellFormed(definition),
+                """[{"name":"secret","type":"Number"}]""", null));
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadCreatedWorkflowAsync())!.Id;
+    }
+
+    private async Task<WorkflowExecutionStateDetailResponse> DetailAsync(Guid executionId) =>
+        (await client.GetFromJsonAsync<WorkflowExecutionStateDetailResponse>(
+            $"/api/workflows/executions/{executionId}", JsonSerializerOptions.Web))!;
+
+    private async Task<IReadOnlyDictionary<string, JsonElement>> ParametersOfAsync(Guid executionId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var snapshot = await scope.ServiceProvider.GetRequiredService<IMachineRunStore>().FindAsync(executionId);
+        return RunImageSerializer.Deserialize(snapshot!.Image).Parameters;
     }
 
     private async Task SweepAsync()

@@ -22,6 +22,12 @@ Added:
 
 Changed:
 
+- **The values a finished automation run worked with are removed after a day.** Its parameters, trigger data and working
+  values are dropped from the stored run; the run, its version, how it ended and its history stay.
+  [`Workflow:ExecutionHistory:ValueRetentionDays`](docs/operations/configuration.md#automation-run-history) sets the
+  number of days. The first cleanup after the upgrade does this for older runs too, and it cannot be undone.
+- **The upgrade deletes the recorded steps of all earlier runs.** The runs and their log entries stay, without steps. Take
+  a backup first if the steps matter.
 - **Telemetry takes much less disk space.** Telemetry older than 14 days is compressed and a redundant index is
   removed. After the upgrade the database compresses the existing history in the background, and its disk use drops.
 - **A replica takes many times more device reports.** The current state of a device and the workflow runs that wait on
@@ -114,6 +120,10 @@ Upgrading from 1.7.4:
 - **A full stop.** This release has a database migration: stop every replica and start the fleet on this release
   ([the full stop](docs/operations/upgrading.md#the-full-stop)). On Helm, set `backend.strategy` back to `Recreate` first
   if you changed it.
+- **The recorded steps of all runs made before the upgrade are deleted.** A run still in progress shows only the steps
+  recorded afterwards. [Back up the database](docs/operations/backup-and-restore.md) first if you need them.
+- **The values of finished runs are removed** by the first cleanup, for every run that finished more than a day ago. To
+  keep them longer, set `Workflow:ExecutionHistory:ValueRetentionDays` before the new release starts.
 
 ## [1.8.0-alpha.2] - 2026-12-30
 

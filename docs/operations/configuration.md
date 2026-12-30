@@ -781,6 +781,7 @@ alert catalogue.
 | `Workflow:Retention:MaxVersionsPerWorkflow` | `50` | 1-10000. Superseded versions kept per workflow, newest first |
 | `Workflow:Retention:RetentionDays` | `365` | 1-36500. How long an older superseded version stays restorable |
 | `Workflow:ExecutionHistory:RetentionDays` | `90` | 1-3650. How long a finished automation run stays readable |
+| `Workflow:ExecutionHistory:ValueRetentionDays` | `1` | 1-3650. How long a finished automation run keeps the values in its stored state. A number above `RetentionDays` counts as `RetentionDays` |
 | `Workflow:ExecutionHistory:SweepIntervalHours` | `6` | 1-168. Hours between sweeps; the first one runs at boot |
 | `Workflow:ExecutionHistory:DeleteBatchSize` | `1000` | 50-50000. Rows per delete statement |
 | `Workflow:ExecutionHistory:MaxDeletesPerSweep` | `50000` | 50-5000000. Per-table ceiling for one sweep, so a first run over years of backlog does not monopolise the database; the rest waits for the next pass |
@@ -811,7 +812,12 @@ replica.
 ### Automation run history
 
 `Workflow:ExecutionHistory` covers everything one run leaves behind: the execution log, its log entries, its
-`execution_node_log` node steps and the stored run. One retention setting governs them.
+`execution_node_log` node steps and the stored run. `RetentionDays` governs when they are deleted.
+
+A finished run keeps the values in its stored state (parameters, trigger data and what its blocks wrote) for
+`ValueRetentionDays`. The first sweep after that removes them, so up to `SweepIntervalHours` later, and later still
+while a backlog is worked off. This cannot be undone. The version, the times, the ending, the failing block, a failure
+message of up to 2000 characters and the history stay.
 
 Only *finished* runs are eligible. A run that is running, waiting for a place or parked is live engine state, not
 history, so age alone never makes it a candidate; a run parked on a wait survives however long it waits. The sweep runs

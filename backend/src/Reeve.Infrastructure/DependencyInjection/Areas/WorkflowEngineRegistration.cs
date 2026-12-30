@@ -42,6 +42,7 @@ public static partial class ServiceCollectionExtensions
             options.ExecutionHistory = new ReeveWorkflow.History.WorkflowExecutionHistoryRetentionOptions
             {
                 RetentionDays = configured.ExecutionHistory.RetentionDays,
+                ValueRetentionDays = configured.ExecutionHistory.ValueRetentionDays,
                 DeleteBatchSize = configured.ExecutionHistory.DeleteBatchSize,
                 MaxDeletesPerSweep = configured.ExecutionHistory.MaxDeletesPerSweep,
                 SweepIntervalHours = configured.ExecutionHistory.SweepIntervalHours,
