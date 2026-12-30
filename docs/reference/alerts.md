@@ -62,6 +62,7 @@ An alert is identified by a fingerprint built from its kind and the kind's decla
 
 - The attention epoch moves only when the alert did not need attention and now does. A re-raise that is silenced, or a snooze expiring on an alert that already needs attention, does not move it.
 - A condition's count is the number of occurrences: it grows when a resolved condition is raised again, not on repeated raises. An event's count grows by the number of raises it merged.
+- The two checks of the [health pass](#the-health-pass) that raise the alerts of [replica status reports](#replica-status-reports) and of [cluster and workload conditions](#cluster-and-workload-conditions) raise a standing alert again only when its message or its metadata changed. For these alerts `lastSeenAtUtc` is therefore the time of the last change, not of the last check: an open alert with an old time still stands.
 - A resolved alert ignores acknowledgement. Clearing an event resolves it only when its acknowledgement covers the current occurrence and severity.
 - Snoozing or silencing again keeps the higher level of the existing suppression of the same mode. An expired snooze counts as absent. A new snooze replaces the end time.
 - All timestamps must be UTC.
@@ -75,7 +76,7 @@ Alerts live in `core.alerts`, one row per fingerprint. Snoozes and silences live
 - An unwritable raise (text over the column size, metadata that is not JSON, a non-UTC time, a severity the kind does not allow) throws to the producer.
 - An explicit operation on a fingerprint first writes that fingerprint's buffered raises, so it is not overtaken by them. A transient failure of that write fails the operation. A permanent one (Postgres data and integrity errors) is logged and the buffered raise is dropped.
 - A raise for a plugin instance that no longer exists is dropped.
-- The [health pass](#the-health-pass) deletes expired snoozes within a minute of their end, and once an hour purges alerts that are not active and were last seen longer ago than `Alerts:Retention` (default 30 days).
+- The [health pass](#the-health-pass) deletes expired snoozes within a minute of their end, and once an hour purges alerts that are not active and whose last raise and resolution both lie longer ago than `Alerts:Retention` (default 30 days).
 
 ## Delivery
 
@@ -392,8 +393,8 @@ the checks after it still run.
 A snooze therefore ends up to a minute after its time.
 
 The checks take open alerts, workload rows, retained volumes and pools from
-[the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do leaves the
-tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership and, while a
+[the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do, or only
+alerts that already stand unchanged, leaves the tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership and, while a
 `device.kept_for_meters` alert is open, the read of the kept devices.
 
 ## Cluster and workload conditions
@@ -443,6 +444,8 @@ All filters are optional and evaluated in SQL, so `total` counts only the matchi
 | `subjectType`, `subjectId` | A device, automation, scene or workflow. A scene or workflow without `subjectId` keeps every alert of that subject type. |
 | `pluginInstanceId` | Alerts of one plugin instance. |
 | `limit`, `offset` | Paging. `limit` is 1 to 500, default 100. |
+
+The most severe alerts come first. Within a severity an open alert is ordered by `lastSeenAtUtc` and a resolved one by the time it was resolved, newest first.
 
 The attention count and `criticalCount` (matching alerts at Critical) in the response cover everything the caller may see, not just the page.
 

@@ -47,12 +47,13 @@ public static class AlertRules
         return JsonElement.DeepEquals(before.RootElement, after.RootElement);
     }
 
-    public static bool ShouldPurge(bool active, DateTimeOffset lastSeenAtUtc, DateTimeOffset now, TimeSpan retention)
+    public static bool ShouldPurge(
+        bool active, DateTimeOffset lastSeenAtUtc, DateTimeOffset? resolvedAtUtc, DateTimeOffset now, TimeSpan retention)
     {
         RequireUtc(lastSeenAtUtc, nameof(lastSeenAtUtc));
         RequireUtc(now, nameof(now));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(retention, TimeSpan.Zero);
-        return !active && lastSeenAtUtc < now - retention;
+        return !active && lastSeenAtUtc < now - retention && !(resolvedAtUtc >= now - retention);
     }
 
     internal static void RequireUtc(DateTimeOffset value, string parameterName)

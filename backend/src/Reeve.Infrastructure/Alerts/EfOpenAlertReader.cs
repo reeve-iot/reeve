@@ -16,9 +16,9 @@ public sealed class EfOpenAlertReader(IServiceScopeFactory scopeFactory) : IOpen
         var wanted = kinds.ToArray();
         var rows = await db.AlertRows.AsNoTracking()
             .Where(row => row.State == AlertState.Open && wanted.Contains(row.Kind))
-            .Select(row => new { row.Fingerprint, row.Kind, row.ParametersJson, row.MetadataJson })
+            .Select(row => new { row.Fingerprint, row.Kind, row.ParametersJson, row.MetadataJson, row.Message })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return rows.Select(row => new OpenAlertRef(row.Fingerprint, row.Kind,
-            JsonSerializer.Deserialize<Dictionary<string, string>>(row.ParametersJson) ?? [], row.MetadataJson)).ToList();
+            JsonSerializer.Deserialize<Dictionary<string, string>>(row.ParametersJson) ?? [], row.MetadataJson, row.Message)).ToList();
     }
 }

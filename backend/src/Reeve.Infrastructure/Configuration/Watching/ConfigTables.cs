@@ -90,7 +90,7 @@ internal sealed partial class ConfigTables
             e => e.OverflowBehavior),
         Of<WorkflowEnabledState>(ConfigGroup.Workflows, e => e.IsEnabled),
 
-        Of<AlertRow>(ConfigGroup.Alerts, e => e.State, e => e.Active, e => e.MetadataJson),
+        Of<AlertRow>(ConfigGroup.Alerts, e => e.State, e => e.Active, e => e.MetadataJson, e => e.Message),
         Of<AlertSuppressionRow>(ConfigGroup.Alerts, e => e.Mode, e => e.UntilUtc),
         Of<PluginInstance>(ConfigGroup.Alerts),
 

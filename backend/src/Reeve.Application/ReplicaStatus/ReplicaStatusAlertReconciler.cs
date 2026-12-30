@@ -97,6 +97,9 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
         foreach (var alert in desired.Values)
         {
+            if (open.Any(item => item.Fingerprint == alert.Fingerprint.Hash && item.Says(alert.Message, alert.MetadataJson)))
+                continue;
+
             try
             {
                 await alerts.RaiseAsync(new AlertRaiseRequest(alert.Fingerprint, alert.Kind.Severity!.Value,

@@ -263,6 +263,19 @@ public sealed class AlertRegistryTests
     }
 
     [Fact]
+    public async Task An_alert_that_stood_unchanged_longer_than_the_retention_is_kept_for_the_retention_after_it_ended()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var store = Registry(db);
+        var standing = Condition("vol-standing", T0);
+        await store.RaiseAsync(standing);
+        await store.ClearAsync(standing.Fingerprint.Hash, T0.AddDays(60));
+
+        (await store.RunMaintenanceAsync(TimeSpan.FromDays(30), T0.AddDays(61))).AlertsPurged.Should().Be(0);
+        (await store.RunMaintenanceAsync(TimeSpan.FromDays(30), T0.AddDays(91))).AlertsPurged.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Subscribers_are_told_after_the_commit_and_only_when_what_a_viewer_sees_changed()
     {
         await using var db = await TestDbContextFactory.CreateAsync();

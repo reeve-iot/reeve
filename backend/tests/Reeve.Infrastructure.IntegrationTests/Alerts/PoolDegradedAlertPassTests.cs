@@ -65,9 +65,10 @@ public sealed class PoolDegradedAlertPassTests
         raised.Parameters["poolId"].Should().Be(Pool);
         (await Row(db)).Message.Should().Be("Pool 'garage' runs 2 of 3 replicas.");
 
+        var raisedAt = time.GetUtcNow();
         await Pass(db, reconciler, TimeSpan.FromMinutes(5));
         var row = await Row(db);
-        (row.Occurrence, row.OccurrenceCount).Should().Be((1, 1));
+        (row.Occurrence, row.OccurrenceCount, row.LastSeenAtUtc).Should().Be((1, 1, raisedAt));
 
         Membership(active: 3);
         await Pass(db, reconciler, TimeSpan.FromSeconds(30));
