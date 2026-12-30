@@ -117,6 +117,18 @@ public sealed class AlertAccessTests
         AlertRules.VisiblyChanged(before, before with { Payload = before.Payload with { Message = "other" } }).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("""{"replicas":["reeve-0"],"poolId":"garage"}""", """{"poolId": "garage", "replicas": ["reeve-0"]}""", false)]
+    [InlineData("""{"replicas":["reeve-0"]}""", """{"replicas": ["reeve-1"]}""", true)]
+    [InlineData("""{"replicas":["reeve-0"]}""", null, true)]
+    [InlineData(null, """{"replicas":["reeve-0"]}""", true)]
+    public void Metadata_is_a_visible_change_only_when_the_document_differs(string? stored, string? raised, bool changed)
+    {
+        var before = Alert() with { Payload = new AlertPayload("msg", null, null, null, stored) };
+
+        AlertRules.VisiblyChanged(before, before with { Payload = before.Payload with { MetadataJson = raised } }).Should().Be(changed);
+    }
+
     private static AlertRecord Alert() => new(Guid.NewGuid(), "fp", "workload.diagnostic", new Dictionary<string, string>(), null,
         IssueSeverity.Error, AlertLifecycle.Condition, new AlertPayload("msg", null, null, null, null), true, AlertState.Open, 1, 1,
         Now, Now, null, 1, Now, null, null, null, null);

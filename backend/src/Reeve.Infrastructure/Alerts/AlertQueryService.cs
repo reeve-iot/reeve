@@ -28,7 +28,7 @@ public sealed class AlertQueryService(
         var (total, critical) = await CountTotalAndCriticalAsync(matching, cancellationToken);
         var attention = await matching.Where(NeedsAttention(now)).CountAsync(cancellationToken);
         var rows = await matching
-            .OrderByDescending(row => row.Severity).ThenByDescending(row => row.LastSeenAtUtc).ThenBy(row => row.Id)
+            .OrderByDescending(row => row.Severity).ThenByDescending(row => row.ResolvedAtUtc ?? row.LastSeenAtUtc).ThenBy(row => row.Id)
             .Skip(Math.Max(0, query.Offset)).Take(Math.Clamp(query.Limit, 1, MaxLimit))
             .ToListAsync(cancellationToken);
         return new AlertPage(await ToItemsAsync(rows, now, cancellationToken), total, attention, critical);

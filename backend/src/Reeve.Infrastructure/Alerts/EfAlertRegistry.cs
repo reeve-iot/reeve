@@ -157,7 +157,7 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
         int found, removed;
         do
         {
-            var candidates = await db.AlertRows.AsNoTracking().Where(x => !x.Active && x.LastSeenAtUtc < cutoff)
+            var candidates = await db.AlertRows.AsNoTracking().Where(x => !x.Active && x.LastSeenAtUtc < cutoff && (x.ResolvedAtUtc == null || x.ResolvedAtUtc < cutoff))
                 .OrderBy(x => x.LastSeenAtUtc).Select(x => new { x.Id, x.Fingerprint }).Take(MaintenanceBatch).ToListAsync(cancellationToken);
             found = candidates.Count;
             removed = 0;
@@ -194,7 +194,7 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
     private async Task<bool> PurgeRowAsync(Guid id, DateTimeOffset now, TimeSpan retention, CancellationToken cancellationToken)
     {
         var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
-        if (row is null || !AlertRules.ShouldPurge(row.Active, row.LastSeenAtUtc, now, retention)) return false;
+        if (row is null || !AlertRules.ShouldPurge(row.Active, row.LastSeenAtUtc, row.ResolvedAtUtc, now, retention)) return false;
         db.AlertRows.Remove(row);
         return true;
     }
