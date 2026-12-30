@@ -119,8 +119,8 @@ part. A host that fails to start after its silo joined takes the silo out of the
 
 Work that has to follow the last grain call implements `IAfterSiloStop` in the main container. `BackendSiloHost` calls it
 once the silo has stopped, inside the same 30 s. A call that fails or runs out of time is logged and does not fail the
-stop. The writers of [the device grain](#the-device-grain) and [the helper grain](#the-helper-grain) store there what is
-still left.
+stop. The writers of [the device grain](#the-device-grain) and [the helper grain](#the-helper-grain), and the
+`CommandLogWriter` of [the command log](data.md#the-command-log), store there what is still left.
 
 Each silo of the backend writes its alive time every 5 s and reads the membership table every 5 s; the silos of a
 [pool](plugins.md) do so every 15 s. The probes between silos keep Orleans' times, but two of Orleans' safeguards are

@@ -44,6 +44,10 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
 
     public Exception? Failure { get; set; }
 
+    public Func<Task>? Finishing { get; set; }
+
+    public Action? Accepting { get; set; }
+
     public void Hold(Guid logicalDeviceId, params HeldSourceState[] states)
     {
         lock (gate)
@@ -120,6 +124,7 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
         ThrowIfTold();
         Accepted.Add((logicalDeviceId, command));
         commands[logicalDeviceId] = [.. commands.GetValueOrDefault(logicalDeviceId) ?? [], command];
+        Accepting?.Invoke();
         return Task.CompletedTask;
     }
 
@@ -127,7 +132,7 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
     {
         ThrowIfTold();
         Finished.Add((logicalDeviceId, command));
-        return Task.CompletedTask;
+        return Finishing?.Invoke() ?? Task.CompletedTask;
     }
 
     public Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run)

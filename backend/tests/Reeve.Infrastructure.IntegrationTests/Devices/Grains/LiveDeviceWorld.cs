@@ -172,14 +172,26 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
     internal async Task<HeldSourceState> HeldAsync(Guid deviceId, Guid sourceId) =>
         (await Grain(deviceId).ReadAsync([sourceId])).Sources.Single(source => source.SourceId == sourceId);
 
-    internal async Task<Guid> SeedMemberAsync(Guid? role = null)
+    internal async Task<Guid> SeedMemberAsync(Guid? role = null, string name = "Member")
     {
         await using var database = Database();
         var id = Guid.NewGuid();
-        database.Users.Add(new User(id, $"user-{id:N}", "Member", null, UserStatus.Active, false));
+        database.Users.Add(new User(id, $"user-{id:N}", name, null, UserStatus.Active, false));
         database.UserRoles.Add(new UserRole(id, role ?? SeedIds.HouseholdMemberRoleId, DeviceRows.Start));
         await database.SaveChangesAsync();
         return id;
+    }
+
+    internal async Task<Guid> SeedAuditReaderAsync()
+    {
+        var userId = await SeedMemberAsync(name: "Auditor");
+        await using var database = Database();
+        var role = new Role(Guid.NewGuid(), $"audit-{userId:N}", "Reads the audit log", false);
+        database.Roles.Add(role);
+        database.RolePermissions.Add(new RolePermission(role.Id, SeedIds.PermissionAuditViewId));
+        database.UserRoles.Add(new UserRole(userId, role.Id, DeviceRows.Start));
+        await database.SaveChangesAsync();
+        return userId;
     }
 
     internal AuthorizationService Authorization(ReeveDbContext database) =>

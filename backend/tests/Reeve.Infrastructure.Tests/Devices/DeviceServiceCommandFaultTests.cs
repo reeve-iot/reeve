@@ -343,6 +343,23 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
     }
 
     [Fact]
+    public async Task The_accepted_command_is_reported_while_the_finished_report_is_still_unanswered()
+    {
+        await SeedSwitchableDeviceAsync();
+        var finishing = new TaskCompletionSource();
+        var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _liveStates.Finishing = () => finishing.Task;
+        _liveStates.Accepting = accepted.SetResult;
+
+        var sending = SwitchOnAsync();
+        await accepted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        sending.IsCompleted.Should().BeFalse();
+        finishing.SetResult();
+        (await sending).Status.Should().Be(CommandExecutionStatus.Accepted.ToString());
+    }
+
+    [Fact]
     public async Task A_command_the_plugin_refuses_is_not_reported()
     {
         await SeedSwitchableDeviceAsync();

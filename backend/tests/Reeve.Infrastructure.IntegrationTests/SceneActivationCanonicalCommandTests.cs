@@ -588,22 +588,25 @@ public sealed class SceneActivationCanonicalCommandTests
             .Select(e => e.Status).ToList().Should().HaveCount(3).And.OnlyContain(status => status == CommandExecutionStatus.Accepted);
     }
 
-    [Fact]
-    public async Task ActivateScene_runs_the_same_statements_for_eight_devices_as_for_one_and_audits_nothing()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ActivateScene_runs_the_same_statements_for_eight_devices_as_for_one_and_audits_nothing(bool bypassExecutorPermissions)
     {
-        var one = await ActivationStatementsAsync(1);
-        var eight = await ActivationStatementsAsync(8);
+        var one = await ActivationStatementsAsync(1, bypassExecutorPermissions);
+        var eight = await ActivationStatementsAsync(8, bypassExecutorPermissions);
 
         eight.Should().Be(one);
     }
 
-    private static async Task<int> ActivationStatementsAsync(int devices)
+    private static async Task<int> ActivationStatementsAsync(int devices, bool bypassExecutorPermissions)
     {
         await using var dbContext = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
         var harness = new Harness(dbContext, clock, countsEveryStatement: true);
         var user = harness.CreateHouseholdMember();
-        var scene = new Scene(Guid.NewGuid(), "Lock Up", null, null, null, true, user.Id, clock.UtcNow, bypassExecutorPermissions: true);
+        var scene = new Scene(Guid.NewGuid(), "Lock Up", null, null, null, true, user.Id, clock.UtcNow, bypassExecutorPermissions);
+        var plugins = new List<RecordingScenePlugin>();
         for (var index = 0; index < devices; index++)
         {
             var deviceId = harness.AddDevice(
@@ -612,7 +615,8 @@ public sealed class SceneActivationCanonicalCommandTests
                 new CapabilityAvailabilityDescriptor(
                     DeviceType.Lock,
                     [new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, Controllable: true, "Lock state", AllowedTokens: ["locked", "unlocked"])]),
-                out _);
+                out var plugin);
+            plugins.Add(plugin);
             scene.AddDeviceAction(new SceneDeviceAction(
                 Guid.NewGuid(), scene.Id, deviceId, "lock.lockState", """{"kind":1,"tokenValue":"locked"}""", clock.UtcNow));
         }
@@ -625,6 +629,7 @@ public sealed class SceneActivationCanonicalCommandTests
         await dbContext.FlushCommandLogAsync();
 
         result.DispatchedActionCount.Should().Be(devices);
+        plugins.Should().AllSatisfy(plugin => plugin.ReceivedCommands.Should().ContainSingle());
         harness.Audit.ReceivedCalls().Should().BeEmpty();
         (await dbContext.AuditEntries.AsNoTracking().CountAsync()).Should().Be(0);
         (await dbContext.DeviceCommandLogs.AsNoTracking().CountAsync()).Should().Be(devices);

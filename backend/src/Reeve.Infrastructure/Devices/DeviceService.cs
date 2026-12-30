@@ -302,11 +302,11 @@ public sealed class DeviceService(
 
         entry.Complete(status, systemClock.UtcNow, failureReason);
         commandLog.Add(entry);
-        await ReportFinishedAsync(entry);
-        if (accepted is not null && outcome is DispatchOutcome.Accepted)
-        {
-            await ReportAcceptedAsync(deviceId, accepted);
-        }
+        await Task.WhenAll(
+            ReportFinishedAsync(entry),
+            accepted is not null && outcome is DispatchOutcome.Accepted
+                ? ReportAcceptedAsync(deviceId, accepted)
+                : Task.CompletedTask);
 
         if (metric is not null)
         {

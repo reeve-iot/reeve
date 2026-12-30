@@ -21,10 +21,12 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
     public ValueTask DisposeAsync() => world.DisposeAsync();
 
     [Fact]
-    public async Task Both_device_pages_show_a_finished_command_with_its_sender_before_the_flush_and_once_after_it()
+    public async Task Both_device_pages_show_a_finished_command_once_and_name_its_sender_only_to_those_who_may_see_it()
     {
         var device = await world.SeedAsync(TestLamps.Light());
-        var userId = await world.SeedMemberAsync();
+        var userId = await world.SeedMemberAsync(name: "Sender");
+        var otherId = await world.SeedMemberAsync(name: "Other");
+        var auditorId = await world.SeedAuditReaderAsync();
         await using var database = world.Database();
         var writer = world.CommandLog;
 
@@ -33,11 +35,18 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
                 new CanonicalDeviceCommandRequest(DeviceType.Light, [DeviceCommandValue.Toggle("light.isOn", true)]));
 
         (await database.DeviceCommandLogs.AsNoTracking().CountAsync()).Should().Be(0);
-        await AssertShownOnceAsync(device, userId, response.CommandLogId);
+        await AssertShownToEachReaderAsync();
         await writer.FlushAsync(CancellationToken.None);
         (await database.DeviceCommandLogs.AsNoTracking().CountAsync()).Should().Be(1);
-        await AssertShownOnceAsync(device, userId, response.CommandLogId);
+        await AssertShownToEachReaderAsync();
         (await database.AuditEntries.AsNoTracking().CountAsync()).Should().Be(0);
+
+        async Task AssertShownToEachReaderAsync()
+        {
+            await AssertShownOnceAsync(device, userId, response.CommandLogId, "Sender");
+            await AssertShownOnceAsync(device, otherId, response.CommandLogId, null);
+            await AssertShownOnceAsync(device, auditorId, response.CommandLogId, "Sender");
+        }
     }
 
     [Fact]
@@ -61,7 +70,7 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
         later.Should().BeEmpty();
     }
 
-    private async Task AssertShownOnceAsync(SeededDevice device, Guid userId, Guid commandId)
+    private async Task AssertShownOnceAsync(SeededDevice device, Guid userId, Guid commandId, string? sender)
     {
         await using var database = world.Database();
         var authorization = world.Authorization(database);
@@ -74,7 +83,9 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
                 LiveDeviceWorld.Plugin(device).Manager, TestSessionLoss.None(), world.States)
             .GetPhysicalDeviceAsync(userId, device.SourceId);
 
-        logical.RecentCommands.Should().ContainSingle(command => command.Id == commandId && command.RequestedBy == "Member");
-        physical.RecentCommands.Should().ContainSingle(command => command.Id == commandId && command.RequestedBy == "Member");
+        logical.RecentCommands.Should().ContainSingle(command => command.Id == commandId)
+            .Which.RequestedBy.Should().Be(sender);
+        physical.RecentCommands.Should().ContainSingle(command => command.Id == commandId)
+            .Which.RequestedBy.Should().Be(sender);
     }
 }
