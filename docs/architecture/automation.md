@@ -198,10 +198,13 @@ whose configuration cannot be parsed is left out of the index with one warning a
 ### One clock grain serves every schedule
 
 `AutomationClockGrain` is a grain of the [backend cluster](cluster.md#the-backend-cluster) with one activation for the
-installation. It reads every enabled trigger of the enabled automations with one query, when it activates, when the
-automation configuration changes and at least every 60 seconds, and sets its timer to the nearest due time, at most 60
-seconds ahead. It also evaluates helpers that depend on the time ([evaluation](#evaluation)) and keeps the alert
-`automation.trigger_unarmed`.
+installation. It reads every enabled trigger of the enabled automations with one query and holds the list in memory. It
+reads again when the automation configuration changes, whenever an occurrence in that list is open, before it acts on it,
+and after a read that failed. A clock that was cut off for a while therefore never acts on what it knew before. Its
+timer is set to the nearest due time, at most 60 seconds ahead, and a tick at which nothing is due sends no statement. It
+also evaluates helpers that depend on the time ([evaluation](#evaluation)) and, after each read, updates the alert
+`automation.trigger_unarmed`; an update that failed is repeated after a new read. The name of an automation is part of
+the configuration it follows, because `automation.schedule_missed` shows it.
 
 - **The mark.** `automations.trigger_marks` stores per schedule the time up to which its occurrences are handled. Before
   a start the clock advances the mark with one statement that writes only when the stored time is earlier. If no row

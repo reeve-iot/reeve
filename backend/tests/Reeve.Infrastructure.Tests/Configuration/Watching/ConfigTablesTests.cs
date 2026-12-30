@@ -85,7 +85,7 @@ public sealed class ConfigTablesTests
         { "UPDATE dashboard.shared_dashboards SET \"Name\" = @name", [ConfigGroup.References] },
         { "UPDATE dashboard.shared_dashboards SET \"IsDefault\" = @default", [] },
         { "UPDATE automation.automations SET \"DisabledReason\" = @reason", [ConfigGroup.References] },
-        { "UPDATE automation.automations SET \"Name\" = @name", [ConfigGroup.References] },
+        { "UPDATE automation.automations SET \"Name\" = @name", [ConfigGroup.Automations, ConfigGroup.References] },
         { "UPDATE core.device_model_findings SET cleared_at = @at", [ConfigGroup.References] },
         { "UPDATE core.device_model_findings SET severity = @severity", [ConfigGroup.References] },
         { "UPDATE core.device_model_findings SET message = @message", [] },
