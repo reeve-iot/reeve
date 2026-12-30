@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
@@ -61,6 +62,38 @@ public sealed partial class UtilityAggregationReadsTests
             first => first.Should().BeApproximately(1 + 1.0, 1e-9),
             second => second.Should().BeApproximately(2 + 1.0, 1e-9),
             third => third.Should().BeApproximately(3 + 0.5, 1e-9));
+    }
+
+    [Fact]
+    public async Task A_historical_preview_reads_a_meter_once_however_many_components_the_tariff_has()
+    {
+        var reads = new TelemetryReadCounter();
+        await using var db = TestDbContextFactory.Create(nameof(A_historical_preview_reads_a_meter_once_however_many_components_the_tariff_has) + Guid.NewGuid(), interceptors: [reads]);
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0xPOWER", "Power", "Outlet", null, DeviceAvailability.Online, Day);
+        LogicalDeviceTestBuilder.AddDeviceState(db, device, JsonDocument.Parse("{}"), Day, Day);
+        var meter = new UtilityMeter(Guid.NewGuid(), "Power", Domain.Entities.UtilityType.Electricity, device.Id, "power", "W",
+            Domain.Entities.MeasurementKind.InstantaneousPower, null, null, true, null, Day);
+        db.UtilityMeters.Add(meter);
+        db.TelemetrySamples.AddRange(Sample(device.Id, "power", 0, 1000), Sample(device.Id, "power", 150, 0));
+        var plan = new TariffPlan(Guid.NewGuid(), "Rates", Domain.Entities.UtilityType.Electricity, "PLN", null, null, 1, Domain.Entities.TariffMode.AdvancedFormula, Day);
+        plan.SetFormula(new TariffFormula(Guid.NewGuid(), plan.Id, "usage * rate + usage * day_rate", "0"));
+        plan.AddVariable(new TariffVariable(Guid.NewGuid(), plan.Id, "usage", Domain.Entities.TariffVariableKind.MeasuredUsage, "kWh", null, null));
+        plan.AddVariable(new TariffVariable(Guid.NewGuid(), plan.Id, "rate", Domain.Entities.TariffVariableKind.Constant, "PLN/kWh", 2, null));
+        plan.AddVariable(new TariffVariable(Guid.NewGuid(), plan.Id, "day_rate", Domain.Entities.TariffVariableKind.ScheduledCoefficient, "PLN/kWh", 1, null));
+        db.TariffPlans.Add(plan);
+        await db.SaveChangesAsync();
+        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
+        var tariff = new TariffEvaluationService(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, NullLogger<TariffEvaluationService>.Instance);
+        var preview = new UtilityPreviewService(db, tariff, consumption, new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
+        await consumption.CalculateAsync(meter, Day, Day.AddHours(3), CancellationToken.None);
+        var readsOfOneCalculation = reads.Count;
+
+        var result = await preview.HistoricalPreviewAsync(Guid.NewGuid(),
+            new HistoricalSensorPreviewRequest(meter.Id, null, null, false, Day, Day.AddHours(3), plan.Id));
+
+        (reads.Count - readsOfOneCalculation).Should().Be(readsOfOneCalculation);
+        result.TotalUsage.Should().BeApproximately(2.5, 1e-9);
+        result.EstimatedCost.Should().BeApproximately(7.5, 1e-9);
     }
 
     private static TelemetrySample Sample(Guid deviceId, string metric, int minute, double value) =>

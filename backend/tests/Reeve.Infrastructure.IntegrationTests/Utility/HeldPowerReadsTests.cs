@@ -157,6 +157,29 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Raw_readings_whose_hours_were_never_averaged_count_between_the_averaged_and_the_measured_hours()
+    {
+        const int RawFromHour = 10;
+        const int Hours = 72;
+        clock.SetUtcNow(Day.AddHours(Hours));
+        var meter = await MeterOf(DeviceAvailability.Online, lastReport: Day);
+        Seed(meter, [.. Enumerable.Range(0, RawFromHour).Select(hour => ((double)hour, 1000.0))]);
+        await RefreshHours();
+        await db.TelemetrySamples.ExecuteDeleteAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO telemetry.device_telemetry ("Id", logical_device_id, "RecordedAtUtc", "MetricName", "NumericValue", "Quality")
+            SELECT gen_random_uuid(), {meter.SourceDeviceId}::uuid, {Day.AddHours(RawFromHour)}::timestamptz + make_interval(secs => s), {meter.SourceProperty}, 2000, 'normal'
+            FROM generate_series(0, {(Hours - RawFromHour) * 3600 - 1}) s
+            """);
+        await db.Database.ExecuteSqlAsync($"CALL refresh_continuous_aggregate('telemetry.device_telemetry_hourly', {Day.AddHours(RawFromHour + 6)}::timestamptz, NULL);");
+
+        var result = await Usage(meter, 0, Hours);
+
+        result.NormalizedValue.Should().BeApproximately(RawFromHour + (Hours - RawFromHour) * 2, 1e-6);
+        result.Flags.Should().Equal(UsageQualityFlag.Ok);
+    }
+
+    [Fact]
     public async Task The_value_of_an_offline_source_ends_at_its_last_report_while_another_source_without_it_is_online()
     {
         var meter = await MeterOf(DeviceAvailability.Offline, lastReport: Day.AddHours(10));

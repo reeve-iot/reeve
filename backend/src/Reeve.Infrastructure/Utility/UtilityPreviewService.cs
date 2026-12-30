@@ -84,9 +84,12 @@ internal sealed class UtilityPreviewService(
         bool mixedUnits = false;
         var warnings = new List<string>();
 
+        var meterSamples = new Dictionary<Guid, IReadOnlyList<SamplePoint>>();
         foreach (var meter in countedMeters)
         {
-            var usageResult = await consumptionService.CalculateAsync(meter, request.FromUtc, request.ToUtc, ct);
+            var samples = await consumptionService.GetSamplesAsync(meter, request.FromUtc, request.ToUtc, ct);
+            meterSamples[meter.Id] = samples;
+            var usageResult = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
             totalUsage += usageResult.NormalizedValue;
             warnings.AddRange(UsageQualityFlagDescriptions.DescribeAll(usageResult.Flags));
             if (unit == null)
@@ -110,7 +113,8 @@ internal sealed class UtilityPreviewService(
         }
 
         var result = await tariffEvaluationService.EvaluateAsync(
-            plan, request.FromUtc, request.ToUtc, selectedMeters, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
+            plan, request.FromUtc, request.ToUtc, selectedMeters,
+            preFetchedSamples: meterSamples, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
         warnings.AddRange(result.QualityWarnings);
 
         if (!double.IsFinite(totalUsage))

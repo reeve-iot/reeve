@@ -212,7 +212,8 @@ internal sealed class ConsumptionCalculationService(
         }
         else
         {
-            tail.AddRange(await MeasuredPowerHoursAsync(meter, hours[averaged.Count].Bucket, hours[^1].Bucket, ct));
+            var measuredFrom = averaged.Count == 0 ? hours[0].Bucket : averaged[^1].Bucket + HourlySamplePoints.Hour;
+            tail.AddRange(await MeasuredPowerHoursAsync(meter, measuredFrom, hours[^1].Bucket, ct));
             await AppendRawWindowAsync(tail, meter, hours[^1].Bucket, toUtc, ct);
         }
 
