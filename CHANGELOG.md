@@ -103,6 +103,9 @@ Fixed:
 - **Deleted users and merged devices leave nothing behind.** Deleting a user now deletes their personal dashboards, and
   merging two devices removes the merge suggestions of the device that is merged away. The upgrade removes such
   leftovers that already exist.
+- **A cost with a time-of-day rate no longer warns about hours that are still to come.** When a rate changed later in the
+  day, the Utilities widget said that the sensor reported nothing, or reported infrequently, although the meter worked.
+  The costs are the same.
 - **A plugin starts without a long wait after its type moved to another pool.** A replica that had not read the move yet
   could refuse the new pool, and the instance then started 30 seconds or more later.
 - **A safety sensor that stopped answering no longer reads as safe.** The Safety tile of the room summary said

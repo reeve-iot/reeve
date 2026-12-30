@@ -263,6 +263,6 @@ public sealed class CountedMeterSelectionTests
         }
 
         private static TariffEvaluationService Evaluator(ConsumptionCalculationService consumption) =>
-            new(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, NullLogger<TariffEvaluationService>.Instance);
+            new(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, NullLogger<TariffEvaluationService>.Instance);
     }
 }

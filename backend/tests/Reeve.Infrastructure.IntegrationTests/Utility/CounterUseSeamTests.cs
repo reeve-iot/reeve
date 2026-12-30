@@ -168,7 +168,7 @@ public sealed class CounterUseSeamTests
         await db.SaveChangesAsync();
 
         var consumption = new ConsumptionCalculationService(db);
-        var tariffs = new TariffEvaluationService(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default,
+        var tariffs = new TariffEvaluationService(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TariffEvaluationService>.Instance);
         var aggregation = new UtilityAggregationService(db, consumption, tariffs, new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
