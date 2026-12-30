@@ -1337,9 +1337,11 @@ and room to run in turn, one call each, the owner after the one served last firs
 order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips its
 owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in one
 queue in arrival order that is served before any other. On the backend's side the
-urgent lane holds the health reads; nothing else the backend sends is urgent. On the pool's side the host calls a plugin blocks a thread on are urgent.
+urgent lane holds the health reads; nothing else the backend sends is urgent. The 2 s of a health read start when it is
+sent (`PoolCallOptions.DeadlineFromSend`), so health getters that hang delay the reads behind them and never make a
+healthy instance look as if it had not answered. On the pool's side the host calls a plugin blocks a thread on are urgent.
 Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because they touch
-only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call is made and
+only the queue of one owner and the list of owners that are ready. The deadline of every other call starts when the call is made and
 covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and fails as
 a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
@@ -2822,8 +2824,7 @@ can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`, 
 `plugin.adapter.data-frame`), the drain calls (`plugin.drain.capture` and
 `plugin.drain.restore`), the menu read (`plugin.menu`), the view build, the diagnostics collection and view, the source
 removal calls, the discovery scan, the onboarding context and commission, the HTTP endpoint request and the start and
-ended calls of an action flow; its create, start, stop, dispose and health calls are urgent, carry no owner and count
-toward neither limit. From the pool, an instance is one owner with 16 places: its host service calls, the
+ended calls of an action flow; its health read is urgent and counts toward neither limit. From the pool, an instance is one owner with 16 places: its host service calls, the
 baseline calls, every facade call and the chunk calls of the object storage all carry the instance as owner. Slow
 calls of an instance queue only its own calls, so 16 long calls of any kind never take a place from another instance.
 The calls a plugin blocks a thread on (the data protector, `GetPeers()`, `Limits` of the object

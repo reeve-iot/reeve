@@ -412,9 +412,11 @@ Every call the backend makes into a pool goes through the `IPoolCaller` that `Gr
 call on the grain of the instance or the scope, through the replica's client of the pool. It answers a closed
 `CallResult` and the failure mapping below it turns each case into the exception the caller knows. A pool the replica has
 no connected client for fails the call with `session_ended` and the reason, without sending anything. That caller sends
-through a gate, one for each pool on each backend replica: a call beyond 48 at once, or beyond 16 of one owner, waits in
-the backend with its deadline running instead of being sent and refused. A new caller takes `GrainPoolCallers` and never
-a client or a grain reference of its own, because a call that passes the gate by is refused as `busy` in a burst.
+the calls of instances and scopes through a gate, one for each pool on each backend replica: a call beyond 48 at once, or
+beyond 16 of one owner, waits in the backend instead of being sent and refused. Feeds, the describe of a type and the
+open, the probe and the close of a scope are grain methods that take no such place. A new caller takes
+`GrainPoolCallers` and never a client or a grain reference of its own, because a call that passes the gate by is refused
+as `busy` in a burst.
 
 ### A host endpoint serves an instance on any replica and a binding on its own
 
