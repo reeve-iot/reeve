@@ -5,6 +5,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication.Reconciling;
 using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Infrastructure.Automations.Reconciling;
+using Reeve.Infrastructure.BabyMonitor.Reconciling;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Helpers.Reconciling;
@@ -37,7 +38,7 @@ public sealed class ConfigGroupLoadTests(ReeveApiFactory factory)
             await snapshot.ReloadAsync(CancellationToken.None);
         }
 
-        services.GetServices<IConfigSnapshot>().Should().HaveCount(12).And.OnlyContain(snapshot => snapshot.Status.IsLoaded);
+        services.GetServices<IConfigSnapshot>().Should().HaveCount(13).And.OnlyContain(snapshot => snapshot.Status.IsLoaded);
     }
 
     [Fact]
@@ -117,6 +118,7 @@ public sealed class ConfigGroupLoadTests(ReeveApiFactory factory)
             .AddObjectStorageConfigGroup()
             .AddMediaPlaneConfigGroup()
             .AddWorkflowsConfigGroup()
+            .AddBabyMonitorConfigGroup()
             .BuildServiceProvider();
     }
 }

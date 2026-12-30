@@ -12,7 +12,6 @@ public sealed class BabyMonitorOptions
     [Range(2, 600)] public int HealthFailingSeconds { get; set; } = 60;
     [Range(5, 300)] public int PictureProbeIntervalSeconds { get; set; } = 30;
     [Range(0, 86400)] public int PictureProbeWarmupSeconds { get; set; } = 180;
-    [Range(1, 300)] public int CameraIndexRefreshSeconds { get; set; } = 10;
     [Range(1, 3600)] public int TestAlertCooldownSeconds { get; set; } = 30;
     [Range(1, 64)] public int MaxSessionsPerProfile { get; set; } = 16;
 }

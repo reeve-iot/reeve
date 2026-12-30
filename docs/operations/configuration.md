@@ -902,7 +902,6 @@ actions report whether they worked.
 | `BabyMonitor:HealthFailingSeconds` | `60` | 2-600. How long a camera must fail before the profile lists a fault in `State.Health`; clearing takes half of it. Lowering it trades false alarms for speed |
 | `BabyMonitor:PictureProbeIntervalSeconds` | `30` | 5-300. How often each watched camera's picture is checked; a picture run is broken by a silence of 2.5 times this |
 | `BabyMonitor:PictureProbeWarmupSeconds` | `180` | 0-86400. How long after a replica starts, or after a camera's plugin is re-enabled, a plugin that is not running is not counted as a fault |
-| `BabyMonitor:CameraIndexRefreshSeconds` | `10` | 1-300. How long a replica's camera-to-profile index serves sound detections before reloading; a new profile, camera or sound class starts receiving sounds within this |
 | `BabyMonitor:TestAlertCooldownSeconds` | `30` | 1-3600. Minimum gap between test alarms from one session |
 | `BabyMonitor:MaxSessionsPerProfile` | `16` | 1-64. A start beyond it answers 409 |
 

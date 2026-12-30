@@ -2,10 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Reeve.Application.BabyMonitor;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Api.IntegrationTests;
 
@@ -58,6 +60,34 @@ public sealed class BabyMonitorEvaluatorApiTests : IDisposable
         var started = await _client.StartSessionAsync(member, profile, "first-answer-phone");
 
         started.State.EvaluatorLastCommittedAtUtc.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_profile_created_a_moment_ago_hears_the_very_next_sound()
+    {
+        var (_, _, earlierCamera, _) = await StartMonitorAsync("earlier-profile");
+        await PublishSoundAsync(earlierCamera);
+        var (profile, member, camera, _) = await StartMonitorAsync("new-profile");
+
+        await PublishSoundAsync(camera);
+
+        var delivered = await _factory.BabyMonitorMessages.WaitForAsync(
+            item => item.UserId == member && item.Message.ProfileId == profile && item.Message.Kind == BabyMonitorMessageKinds.Alert,
+            1, TimeSpan.FromSeconds(15));
+        delivered.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_sound_and_a_sign_of_listening_find_their_profiles_without_a_statement()
+    {
+        var (_, _, camera, _) = await StartMonitorAsync("no-statement");
+        var listening = _factory.Services.GetRequiredService<IBabyMonitorListeningIngest>();
+        using var statements = new DatabaseStatements(new NpgsqlConnectionStringBuilder(_factory.PostgresConnectionString).Database!);
+
+        await listening.OnListeningAsync(camera, null, CancellationToken.None);
+        await PublishSoundAsync(camera);
+
+        statements.Taken().Should().NotContain(text => text.Contains("baby_monitor_profiles"));
     }
 
     [Fact]

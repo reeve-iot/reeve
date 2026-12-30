@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.BackendCluster;
@@ -12,7 +13,7 @@ public interface IBabyMonitorListeningIngest
 }
 
 public sealed partial class BabyMonitorSoundIngest(
-    IBabyMonitorCameraIndex index,
+    IConfigView<BabyMonitorHousehold> households,
     IBackendCluster cluster,
     ILogger<BabyMonitorSoundIngest> logger) : IBabyMonitorListeningIngest
 {
@@ -25,8 +26,7 @@ public sealed partial class BabyMonitorSoundIngest(
         }
 
         var cameraId = snapshot.LogicalDeviceId;
-        var profiles = (await index.GetAsync(ct).ConfigureAwait(false)).ProfilesFor(cameraId, soundClass);
-        if (profiles.Count == 0)
+        if (households.TryGet()?.ProfilesFor(cameraId, soundClass) is not { Count: > 0 } profiles)
         {
             return;
         }
@@ -37,7 +37,7 @@ public sealed partial class BabyMonitorSoundIngest(
 
     public async Task OnListeningAsync(Guid cameraId, string? soundClass, CancellationToken ct)
     {
-        var profiles = (await index.GetAsync(ct).ConfigureAwait(false)).ProfilesListeningTo(cameraId);
+        var profiles = households.TryGet()?.ProfilesListeningTo(cameraId) ?? [];
         var heard = SoundClassList.Normalise(soundClass);
         await TellAsync(profiles, grain => grain.OnListeningAsync(cameraId, heard), ct).ConfigureAwait(false);
     }

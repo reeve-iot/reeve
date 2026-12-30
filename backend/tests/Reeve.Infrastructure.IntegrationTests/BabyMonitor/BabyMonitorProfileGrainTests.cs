@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.BabyMonitor.Evaluation;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.BackendCluster;
@@ -16,7 +17,7 @@ using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 namespace Reeve.Infrastructure.IntegrationTests.BabyMonitor;
 
 [Collection("InfrastructureIntegration")]
-public sealed class BabyMonitorProfileGrainTests : IAsyncLifetime, IBabyMonitorMessageSender, IBabyMonitorProfileSource
+public sealed class BabyMonitorProfileGrainTests : IAsyncLifetime, IBabyMonitorMessageSender, IConfigView<BabyMonitorHousehold>
 {
     private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
 
@@ -96,9 +97,7 @@ public sealed class BabyMonitorProfileGrainTests : IAsyncLifetime, IBabyMonitorM
         return Task.CompletedTask;
     }
 
-    Task<BabyMonitorHousehold> IBabyMonitorProfileSource.LoadAsync(CancellationToken ct) => throw new NotSupportedException();
-
-    Task<BabyMonitorProfileSnapshot?> IBabyMonitorProfileSource.LoadAsync(Guid profileId, CancellationToken ct) => Task.FromResult(deleted ? null : profile);
+    public BabyMonitorHousehold? TryGet() => new(deleted ? [] : [profile]);
 
     private IBabyMonitorProfileGrain Room(ClusterSilo silo) =>
         silo.Main.GetRequiredService<IBackendCluster>().Grains.GetGrain<IBabyMonitorProfileGrain>(profile.Id);
