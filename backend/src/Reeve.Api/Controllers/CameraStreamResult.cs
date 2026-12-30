@@ -20,7 +20,7 @@ internal enum CameraMediaKind
 /// script, so an upstream that answers HTML or JavaScript cannot run it as the signed-in viewer.
 /// </summary>
 internal sealed class CameraStreamResult(
-    CameraUpstreamResponse upstream, CameraMediaKind kind, bool endsOnShutdown = false)
+    CameraUpstreamResponse upstream, CameraMediaKind kind, bool endsOnShutdown = false, Action? onIncomplete = null)
     : IActionResult
 {
     private const string ImageContentSecurityPolicy =
@@ -59,6 +59,7 @@ internal sealed class CameraStreamResult(
             ? http.LinkedToShutdown()
             : CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
         var cancellationToken = streaming.Token;
+        var complete = false;
 
         try
         {
@@ -77,6 +78,7 @@ internal sealed class CameraStreamResult(
             response.Headers.XContentTypeOptions = "nosniff";
 
             await upstream.Body.CopyToAsync(response.Body, cancellationToken).ConfigureAwait(false);
+            complete = true;
         }
         catch (OperationCanceledException)
         {
@@ -106,6 +108,11 @@ internal sealed class CameraStreamResult(
         }
         finally
         {
+            if (!complete)
+            {
+                onIncomplete?.Invoke();
+            }
+
             upstream.Dispose();
         }
     }
