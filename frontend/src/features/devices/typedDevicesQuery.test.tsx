@@ -23,9 +23,9 @@ describe('basicTypedDevicesQueryOptions', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
     renderHook(() => useQuery(basicTypedDevicesQueryOptions), { wrapper })
-    const pushFor = async (count: number) => {
+    const pushFor = async (count: number, everyMs = PUSH_EVERY_MS) => {
       for (let sent = 0; sent < count; sent += 1) {
-        await act(() => vi.advanceTimersByTimeAsync(PUSH_EVERY_MS))
+        await act(() => vi.advanceTimersByTimeAsync(everyMs))
         act(() => {
           client.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) => current && [...current])
         })
@@ -48,6 +48,15 @@ describe('basicTypedDevicesQueryOptions', () => {
 
     await pushFor(PUSHES_PER_INTERVAL)
     expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it('re-reads the list in its rhythm when pushes come twice a second', async () => {
+    const read = vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([])
+    const { pushFor } = watchList()
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    await pushFor(BASIC_AVAILABILITY_REFETCH_MS / 500 + 1, 500)
+    expect(read).toHaveBeenCalledTimes(2)
   })
 
   it('waits a whole interval after a failed re-read', async () => {
