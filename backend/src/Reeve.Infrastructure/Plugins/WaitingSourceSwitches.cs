@@ -7,29 +7,22 @@ namespace Reeve.Infrastructure.Plugins;
 
 internal sealed partial class WaitingSourceSwitches(Guid instanceId, IServiceScopeFactory scopes, TimeProvider time, ILogger logger)
 {
-    private readonly ConcurrentDictionary<Guid, SwitchReport> waiting = new();
+    private readonly ConcurrentDictionary<Guid, bool> waiting = new();
 
-    internal void Add(Guid logicalDeviceId, SwitchReport report) =>
-        waiting.AddOrUpdate(logicalDeviceId, report, (_, earlier) => report.After(earlier));
+    internal void Add(Guid logicalDeviceId, bool statePublished) =>
+        waiting.AddOrUpdate(logicalDeviceId, statePublished, (_, before) => before && statePublished);
 
     internal Task AnnounceAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
-        waiting.TryRemove(logicalDeviceId, out var report)
-            ? AnnounceAsync(switches => switches.AnnounceAsync(new Dictionary<Guid, SwitchReport> { [logicalDeviceId] = report }))
-                .WaitAsync(cancellationToken)
+        waiting.TryRemove(logicalDeviceId, out var statePublished)
+            ? AnnounceAsync(switches => statePublished
+                ? switches.AnnounceWithoutStateAsync(logicalDeviceId)
+                : switches.AnnounceAsync([logicalDeviceId])).WaitAsync(cancellationToken)
             : Task.CompletedTask;
 
     internal async Task AnnounceLeftAsync(TimeSpan bound)
     {
-        var left = new Dictionary<Guid, SwitchReport>();
-        foreach (var logicalDeviceId in waiting.Keys)
-        {
-            if (waiting.TryRemove(logicalDeviceId, out var report))
-            {
-                left.Add(logicalDeviceId, report with { StatePublished = false });
-            }
-        }
-
-        if (left.Count == 0)
+        Guid[] left = [.. waiting.Keys.Where(id => waiting.TryRemove(id, out _))];
+        if (left.Length == 0)
         {
             return;
         }
@@ -40,7 +33,7 @@ internal sealed partial class WaitingSourceSwitches(Guid instanceId, IServiceSco
         }
         catch (Exception exception)
         {
-            LogNotAnnouncedAtStop(logger, exception, instanceId, left.Count);
+            LogNotAnnouncedAtStop(logger, exception, instanceId, left.Length);
         }
     }
 

@@ -19,5 +19,5 @@ internal sealed class RecordingSourceSwitches : IActiveSourceSwitches
         return Task.CompletedTask;
     }
 
-    public Task AnnounceAsync(IReadOnlyDictionary<Guid, SwitchReport> reportsByLogicalDevice) => AnnounceAsync([.. reportsByLogicalDevice.Keys]);
+    public Task AnnounceWithoutStateAsync(Guid logicalDeviceId) => AnnounceAsync([logicalDeviceId]);
 }

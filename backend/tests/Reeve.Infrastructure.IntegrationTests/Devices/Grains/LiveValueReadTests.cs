@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
@@ -58,14 +60,7 @@ public sealed class LiveValueReadTests(LiveDeviceWorld world) : IClassFixture<Li
         var name = $"Lamp{Guid.NewGuid():N}";
         var device = await SeedAsync(name, """{"watts":1}""");
         await using var services = Services();
-        var view = new FakeDeviceView();
-        view.Set(DeviceState.Load(
-        [
-            new DeviceRow(device.DeviceId, name, "Light", null,
-                [new SourceRow(device.SourceId, device.PluginInstanceId, device.ExternalId, 0, "Light")]),
-        ]));
-        var builder = new HelperEvaluationContextBuilder(
-            world.Clock, HomeConfigs.Default, view, services.GetRequiredService<DeviceIngestViewCache>(), world.States);
+        var builder = Builder(services, device, name);
         var brightness = $"${{device.{name}.light.brightness}}";
         var watts = $"jsonPath(${{deviceRaw.{name}}}, \"$.watts\", \"Number\")";
         await EvaluateAsync(builder, name, brightness);
@@ -78,6 +73,39 @@ public sealed class LiveValueReadTests(LiveDeviceWorld world) : IClassFixture<Li
         world.Commands.Count.Should().Be(before);
         Convert.ToDouble(typed).Should().Be(65);
         Convert.ToDouble(raw).Should().Be(42);
+    }
+
+    [Fact]
+    public async Task The_helper_context_tells_a_device_with_a_late_report_from_one_with_a_fresh_report()
+    {
+        var name = $"Lamp{Guid.NewGuid():N}";
+        var device = await SeedAsync(name);
+        await using var services = Services();
+        var builder = Builder(services, device, name);
+
+        await world.ReportAsync(device, TestLamps.Light(brightness: 65), reportedAtUtc: world.Clock.UtcNow.AddMinutes(-10));
+        var late = await FreshDevicesAsync(builder, name);
+        await world.ReportAsync(device, TestLamps.Light(brightness: 70), reportedAtUtc: world.Clock.UtcNow);
+        var fresh = await FreshDevicesAsync(builder, name);
+
+        late.Should().BeEmpty();
+        fresh.Should().Equal(device.DeviceId);
+    }
+
+    private static async Task<IReadOnlySet<Guid>> FreshDevicesAsync(HelperEvaluationContextBuilder builder, string name) =>
+        (await builder.BuildAsync(null, new HashSet<string> { name }, $"${{device.{name}.light.brightness}}", CancellationToken.None)).FreshDevices;
+
+    private HelperEvaluationContextBuilder Builder(ServiceProvider services, SeededDevice device, string name)
+    {
+        var view = new FakeDeviceView();
+        view.Set(DeviceState.Load(
+        [
+            new DeviceRow(device.DeviceId, name, "Light", null,
+                [new SourceRow(device.SourceId, device.PluginInstanceId, device.ExternalId, 0, "Light")]),
+        ]));
+        return new HelperEvaluationContextBuilder(
+            world.Clock, HomeConfigs.Default, view, services.GetRequiredService<DeviceIngestViewCache>(), world.States,
+            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()));
     }
 
     private static async Task<object?> EvaluateAsync(HelperEvaluationContextBuilder builder, string name, string body)

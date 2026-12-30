@@ -75,6 +75,31 @@ public sealed class LateReportHelperTests(ReeveApiFactory factory) : IAsyncLifet
         }
     }
 
+    [Fact]
+    public async Task A_fresh_report_that_follows_late_ones_at_once_starts_its_automation()
+    {
+        var (deviceId, instanceId) = await SeedSensorAsync();
+        var isCold = await CreateHelperAsync("is_cold", "${device.kitchen.sensor.temperature} < 22");
+        var isColdIndoors = await CreateHelperAsync("is_cold_indoors", "${helper.is_cold}");
+        await HelperAsync(isColdIndoors, "false");
+        var afterFresh = new[] { await CreateAutomationAsync(isCold, "true"), await CreateAutomationAsync(isColdIndoors, "true") };
+        await factory.AwaitAppliedAsync();
+        await using var sink = CreateSink(instanceId);
+        factory.Clock.UtcNow += TimeSpan.FromMinutes(10);
+
+        for (var minutes = 9; minutes > 2; minutes--)
+        {
+            await ReportAsync(sink, deviceId, Warm + minutes, age: TimeSpan.FromMinutes(minutes));
+        }
+
+        await ReportAsync(sink, deviceId, Cold, age: TimeSpan.Zero);
+
+        foreach (var workflowId in afterFresh)
+        {
+            await MachineRunProbe.FinishedAsync(factory.Services, workflowId);
+        }
+    }
+
     private Task ReportAsync(InfrastructureDeviceEventSink sink, Guid deviceId, double temperature, TimeSpan age)
     {
         factory.Clock.UtcNow += TimeSpan.FromSeconds(1);

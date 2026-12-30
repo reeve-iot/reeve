@@ -26,7 +26,7 @@ internal sealed partial class HelperGrain(
     ILogger<HelperGrain> logger) : Grain, IHelperGrain, IGrainMigrationParticipant
 {
     private const string WaitingRequest = "waitingRequest";
-    private const string LateReport = "lateReport";
+    private const string LateReports = "lateReports";
 
     internal const string ClaimSql = """
         UPDATE automation.helpers SET value_version = value_version + {1}
@@ -92,7 +92,7 @@ internal sealed partial class HelperGrain(
     public void OnDehydrate(IDehydrationContext dehydrationContext)
     {
         dehydrationContext.TryAddValue(WaitingRequest, true);
-        dehydrationContext.TryAddValue(LateReport, window.LateReportAtUtc);
+        dehydrationContext.TryAddValue(LateReports, window.LateReports);
     }
 
     public void OnRehydrate(IRehydrationContext rehydrationContext)
@@ -100,7 +100,14 @@ internal sealed partial class HelperGrain(
         if (rehydrationContext.TryGetValue(WaitingRequest, out bool isWaiting) && isWaiting)
         {
             hasMoved = true;
-            window.Request(rehydrationContext.TryGetValue(LateReport, out DateTimeOffset? late) ? late : null);
+            window.Request();
+            if (rehydrationContext.TryGetValue(LateReports, out Dictionary<Guid, DateTimeOffset>? late))
+            {
+                foreach (var (deviceOrHelperId, reportedAtUtc) in late!)
+                {
+                    window.Request(deviceOrHelperId, reportedAtUtc);
+                }
+            }
         }
     }
 
@@ -158,10 +165,10 @@ internal sealed partial class HelperGrain(
             scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>().EvictLocal(logicalDeviceId);
         }
 
-        await InputsChangedAsync(lateReportAtUtc);
+        await InputsChangedAsync(logicalDeviceId, lateReportAtUtc);
     }
 
-    public Task InputsChangedAsync(DateTimeOffset? lateReportAtUtc)
+    public Task InputsChangedAsync(Guid? deviceOrHelperId, DateTimeOffset? lateReportAtUtc)
     {
         if (state is null)
         {
@@ -176,7 +183,7 @@ internal sealed partial class HelperGrain(
             return Task.CompletedTask;
         }
 
-        window.Request(lateReportAtUtc);
+        window.Request(deviceOrHelperId, lateReportAtUtc);
         EvaluateWhenDue();
         return Task.CompletedTask;
     }
@@ -266,7 +273,7 @@ internal sealed partial class HelperGrain(
             Offer(held);
         }
 
-        return valueMoved ? PublishAsync(held, previous, now, window.LateReportAtUtc) : Task.CompletedTask;
+        return valueMoved ? PublishAsync(held, previous, now, window.LateReportAtUtc(evaluation.FreshDevices)) : Task.CompletedTask;
     }
 
     private async Task<HelperAnswer> AnnounceAsync(State held, string previous, DateTimeOffset capturedAtUtc)

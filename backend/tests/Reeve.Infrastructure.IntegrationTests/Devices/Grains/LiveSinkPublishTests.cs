@@ -323,6 +323,23 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
     }
 
     [Fact]
+    public async Task A_switch_to_a_source_that_has_just_replayed_an_old_state_carries_the_time_of_that_state_to_the_helper()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        var second = await AddSecondSourceAsync(device, brightness: 40);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+        var observedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
+
+        await follower.SendAsync(async sink =>
+        {
+            await ReportAsync(sink, second, TestLamps.Light(brightness: 70) with { LastUpdateUtc = observedAtUtc });
+            await sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None);
+        });
+
+        follower.LateHelperRequests.Should().Equal((follower.HelperId, observedAtUtc));
+    }
+
+    [Fact]
     public async Task A_late_report_without_a_typed_state_carries_its_time_to_the_helper()
     {
         var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
@@ -511,7 +528,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         }
     }
 
-    private async Task AddSecondSourceAsync(SeededDevice device, int brightness, DateTimeOffset? reportedAtUtc = null)
+    private async Task<SeededDevice> AddSecondSourceAsync(SeededDevice device, int brightness, DateTimeOffset? reportedAtUtc = null)
     {
         await using var database = world.Database();
         var logical = await database.LogicalDevices.Include(found => found.Sources).SingleAsync(found => found.Id == device.DeviceId);
@@ -528,6 +545,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Light(brightness: brightness))),
             capabilityDescriptorJson: JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Descriptor()))));
         await database.SaveChangesAsync();
+        return device with { SourceId = source.Id, ExternalId = source.ExternalId };
     }
 
     private sealed class WakingAsync : IAsyncDisposable

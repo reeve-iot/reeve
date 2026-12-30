@@ -165,14 +165,14 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
     {
         private readonly ConcurrentQueue<Guid> requests = new();
 
-        public Task<bool> RequestAsync(Guid helperId, DateTimeOffset? lateReportAtUtc = null)
+        public Task<bool> RequestAsync(Guid helperId, ChangedHelperInput? input = null)
         {
             requests.Enqueue(helperId);
             return Task.FromResult(true);
         }
 
         public Task<bool> RequestAfterSwitchAsync(Guid helperId, Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc = null) =>
-            RequestAsync(helperId, lateReportAtUtc);
+            RequestAsync(helperId, new ChangedHelperInput(logicalDeviceId, lateReportAtUtc));
 
         public Guid[] TakeAll()
         {

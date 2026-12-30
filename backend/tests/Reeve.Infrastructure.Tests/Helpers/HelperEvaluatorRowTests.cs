@@ -108,7 +108,8 @@ public sealed class HelperEvaluatorRowTests
             graphs,
             new HelperTypedTreeCache(),
             new HelperEvaluationContextBuilder(
-                clock, HomeConfigs.Default, view, HelperContexts.IngestViews(scopes, clock), new FakeLiveDeviceStates(scopes)),
+                clock, HomeConfigs.Default, view, HelperContexts.IngestViews(scopes, clock), new FakeLiveDeviceStates(scopes),
+                Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions())),
             NullLogger<HelperEvaluator>.Instance);
 
         var lagging = await evaluator.EvaluateAsync(helper, CancellationToken.None);

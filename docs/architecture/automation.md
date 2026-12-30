@@ -489,12 +489,13 @@ Expressions are parsed and size-checked at write time.
   comes from a helper.
 - A report that is older than `Automations:Freshness:StaleTtlSeconds` when it arrives is evaluated like any other, and
   its time travels with the request. The change of the helper carries that time, so
-  the trigger on the helper drops it as a trigger on the device does, and a helper that reads this one passes it on. A
-  pass that answers a late report and a fresh one carries the time of the late one: its change starts no automation.
+  the trigger on the helper drops it as a trigger on the device does, and a helper that reads this one passes it on. The
+  late report no longer counts once its device has a fresh value when the pass reads it, or once the helper it came from
+  has changed again. A pass that answers a late report of one device and a fresh one of another carries the time of the
+  late one: its change starts no automation.
 - A [switch of the active source](device-model.md#a-switch-of-the-active-source) requests the helpers that depend on the
-  device without a report, so they read the new source at once. The time of the
-  report that made the switch, or else of the value the new source holds, counts like that of a late report, so a
-  switch to an old value starts no automation either.
+  device without a report, so they read the new source at once. The time of the value the new source holds counts like
+  that of a late report, so a switch to an old value starts no automation either.
 
 Changing a helper's value type is refused, listing the blockers, while any of these names the helper: an unfinished
 run or parked suspension of a version that reads or writes it, a `SetHelperValue` or `IncrementHelper` node, a state-change trigger

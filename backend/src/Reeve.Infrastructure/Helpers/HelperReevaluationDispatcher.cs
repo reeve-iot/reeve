@@ -67,17 +67,16 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         if (_graphs.TryGet() is not { } graph)
             return Task.CompletedTask;
 
-        var lateReportAtUtc = StateFreshnessGate.IsStale(snapshot, _clock, _staleTtl, _sourceTimeWindow, out _)
-            ? snapshot.SourceTimestampUtc
-            : null;
+        var isLate = StateFreshnessGate.IsStale(snapshot, _clock, _staleTtl, _sourceTimeWindow, out _);
+        var input = new ChangedHelperInput(snapshot.LogicalDeviceId, isLate ? snapshot.SourceTimestampUtc : null);
         if (snapshot.SourceId.StartsWith(HelperEventConstants.SourceIdPrefix, StringComparison.Ordinal))
-            DispatchForHelper(snapshot, graph, lateReportAtUtc);
+            DispatchForHelper(snapshot, graph, input);
         else
-            DispatchForDevice(snapshot, graph, lateReportAtUtc);
+            DispatchForDevice(snapshot, graph, input);
         return Task.CompletedTask;
     }
 
-    private void DispatchForDevice(DeviceStateSnapshot snapshot, HelperGraph graph, DateTimeOffset? lateReportAtUtc)
+    private void DispatchForDevice(DeviceStateSnapshot snapshot, HelperGraph graph, ChangedHelperInput input)
     {
         var affectedHelpers = graph.DependentsOfDevice(snapshot.LogicalDeviceId);
         if (affectedHelpers.Count == 0)
@@ -85,10 +84,10 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
             return;
         }
         Request(affectedHelpers, HelperTriggerSource.Device, graph.DeviceNameOf(snapshot.LogicalDeviceId) ?? snapshot.LogicalDeviceId.ToString(),
-            lateReportAtUtc);
+            input);
     }
 
-    private void DispatchForHelper(DeviceStateSnapshot snapshot, HelperGraph graph, DateTimeOffset? lateReportAtUtc)
+    private void DispatchForHelper(DeviceStateSnapshot snapshot, HelperGraph graph, ChangedHelperInput input)
     {
         var envelope = HelperEventState.TryParse(snapshot.StateJson, out var parsedEnvelope) ? parsedEnvelope : null;
         var helperName = NormalizeNonEmpty(envelope?.HelperName);
@@ -116,14 +115,14 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
             affectedHelpers,
             HelperTriggerSource.Helper,
             attachedKey != null ? $"{standaloneKey} | {attachedKey}" : standaloneKey,
-            lateReportAtUtc);
+            input);
     }
 
-    private void Request(IReadOnlySet<Guid> affectedHelpers, string triggerSource, string lookupDescription, DateTimeOffset? lateReportAtUtc)
+    private void Request(IReadOnlySet<Guid> affectedHelpers, string triggerSource, string lookupDescription, ChangedHelperInput input)
     {
         foreach (var helperId in affectedHelpers)
         {
-            _ = _requests.RequestAsync(helperId, lateReportAtUtc);
+            _ = _requests.RequestAsync(helperId, input);
             _metrics.RecordEvaluationTriggered(triggerSource);
         }
 

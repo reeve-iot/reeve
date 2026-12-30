@@ -929,16 +929,16 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     }
 
     private void QueueSwitches(IReadOnlyCollection<Guid> logicalDeviceIds) =>
-        QueueSwitches(logicalDeviceIds.ToDictionary(id => id, _ => default(SwitchReport)));
+        QueueSwitches(logicalDeviceIds.ToDictionary(id => id, _ => false));
 
-    private void QueueSwitches(Dictionary<Guid, SwitchReport> reportsByDevice)
+    private void QueueSwitches(Dictionary<Guid, bool> statePublishedByDevice)
     {
-        foreach (var (logicalDeviceId, report) in reportsByDevice)
+        foreach (var (logicalDeviceId, statePublished) in statePublishedByDevice)
         {
-            _switches.Add(logicalDeviceId, report);
+            _switches.Add(logicalDeviceId, statePublished);
         }
 
-        _ingestQueue.EnqueueFeedPublishes([.. reportsByDevice.Keys.Select(AnnounceSwitch)]);
+        _ingestQueue.EnqueueFeedPublishes([.. statePublishedByDevice.Keys.Select(AnnounceSwitch)]);
     }
 
     private QueuedFeedPublish AnnounceSwitch(Guid logicalDeviceId) =>
@@ -976,7 +976,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private async Task ProcessBatchAsync(IReadOnlyCollection<DeviceStateUpdate> updates, StateBatchOutcome outcome, CancellationToken cancellationToken)
     {
         var feedPublishes = new List<QueuedFeedPublish>();
-        var switchedDevices = new Dictionary<Guid, SwitchReport>();
+        var switchedDevices = new Dictionary<Guid, bool>();
         try
         {
             await StoreBatchAsync(updates, feedPublishes, switchedDevices, outcome, cancellationToken);
@@ -989,7 +989,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     }
 
     private async Task StoreBatchAsync(
-        IReadOnlyCollection<DeviceStateUpdate> updates, List<QueuedFeedPublish> feedPublishes, Dictionary<Guid, SwitchReport> switchedDevices,
+        IReadOnlyCollection<DeviceStateUpdate> updates, List<QueuedFeedPublish> feedPublishes, Dictionary<Guid, bool> switchedDevices,
         StateBatchOutcome outcome, CancellationToken cancellationToken)
     {
         if (updates.Count == 0) return;
@@ -1146,7 +1146,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
         if (healthResult.ActiveSourceSwitched)
         {
-            batch.SwitchedDevices[logicalResolution.LogicalDeviceId] = default;
+            batch.StatePublishedBySwitchedDevice[logicalResolution.LogicalDeviceId] = false;
         }
 
         var device = await batch.DeviceViews.GetAsync(logicalResolution.LogicalDeviceId, cancellationToken);
@@ -1320,7 +1320,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var update = applied.Update;
         var device = applied.Device;
         var now = update.CapturedAtUtc;
-        var switched = batch.SwitchedDevices.TryGetValue(device.Id, out var switchReport);
+        var switched = batch.StatePublishedBySwitchedDevice.ContainsKey(device.Id);
         var activeDescriptor = applied.ActiveDescriptor;
         var carriedCanonicalState = update.CanonicalState is { } canonicalForCarry
             ? Automations.Triggers.CanonicalCapabilityValueReader.BuildAll(
@@ -1347,12 +1347,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             batch.FeedPublishes.Add(PublishTypedState(typedDeviceStateFeed, typedSnapshot, applied.CanonicalStateMap,
                 new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(
                     applied.Resolution.DeviceSourceId, accepted.StateVersion, accepted.WaitingRuns), deviceIngest.QueueItemOverheadBytes));
-            switchReport = switchReport with { StatePublished = true };
-        }
-
-        if (switched)
-        {
-            batch.SwitchedDevices[device.Id] = switchReport.ReportedAt(update.SourceObservedAtUtc);
+            if (switched)
+            {
+                batch.StatePublishedBySwitchedDevice[device.Id] = true;
+            }
         }
     }
 
@@ -1363,7 +1361,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         DeviceIngestBatch DeviceViews,
         List<QueuedRealtimePush> Notifications,
         List<QueuedFeedPublish> FeedPublishes,
-        Dictionary<Guid, SwitchReport> SwitchedDevices,
+        Dictionary<Guid, bool> StatePublishedBySwitchedDevice,
         List<TelemetryReading> Readings,
         TelemetryLastValues LastValues);
 

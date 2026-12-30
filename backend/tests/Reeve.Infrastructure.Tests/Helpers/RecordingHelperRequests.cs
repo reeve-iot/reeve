@@ -17,10 +17,10 @@ internal sealed class RecordingHelperRequests : IHelperEvaluationRequests
 
     public bool AreReached { get; set; } = true;
 
-    public Task<bool> RequestAsync(Guid helperId, DateTimeOffset? lateReportAtUtc = null)
+    public Task<bool> RequestAsync(Guid helperId, ChangedHelperInput? input = null)
     {
         requested.Enqueue(helperId);
-        if (lateReportAtUtc is { } reportedAtUtc)
+        if (input?.LateReportAtUtc is { } reportedAtUtc)
         {
             late.Enqueue((helperId, reportedAtUtc));
         }
@@ -31,6 +31,6 @@ internal sealed class RecordingHelperRequests : IHelperEvaluationRequests
     public Task<bool> RequestAfterSwitchAsync(Guid helperId, Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc = null)
     {
         requestedAfterSwitch.Enqueue(helperId);
-        return RequestAsync(helperId, lateReportAtUtc);
+        return RequestAsync(helperId, new ChangedHelperInput(logicalDeviceId, lateReportAtUtc));
     }
 }

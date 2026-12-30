@@ -29,6 +29,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
 {
     private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(10);
+    private static readonly Guid Sensor = Guid.NewGuid();
     private static readonly TimeSpan ChangeWindow = TimeSpan.FromMilliseconds(250);
 
     private readonly FakeTimeProvider time = new(TimeProvider.System.GetUtcNow());
@@ -155,6 +156,19 @@ public sealed class HelperGrainTests : IAsyncLifetime
 
         await Spin.UntilAsync(() => Task.FromResult(times.Count == 3), Generous);
         times.Should().Equal(("1", late), ("2", late), ("3", now));
+    }
+
+    [Fact]
+    public async Task A_late_report_whose_device_has_a_fresh_value_by_then_does_not_count()
+    {
+        var now = time.GetUtcNow();
+        await RequestAsync(cluster.Silos[0], helper, now.AddMinutes(-5));
+        var pass = await evaluator.NextAsync();
+
+        pass.End.SetResult(new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.Ok, null, "1", new HashSet<Guid> { Sensor }));
+
+        await Spin.UntilAsync(() => Task.FromResult(!times.IsEmpty), Generous);
+        times.Should().Equal(("1", now));
     }
 
     [Fact]
@@ -578,7 +592,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
     }
 
     private static Task RequestAsync(ClusterSilo silo, Guid helperId, DateTimeOffset? lateReportAtUtc = null) =>
-        silo.Grains.GetGrain<IHelperGrain>(helperId).InputsChangedAsync(lateReportAtUtc);
+        silo.Grains.GetGrain<IHelperGrain>(helperId).InputsChangedAsync(lateReportAtUtc is null ? null : Sensor, lateReportAtUtc);
 
     private static async Task<HelperReading> ReadAsync(ClusterSilo silo, Guid helperId) =>
         Held(await silo.Grains.GetGrain<IHelperGrain>(helperId).ReadAsync());

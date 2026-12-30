@@ -6,17 +6,35 @@ internal sealed class HelperEvaluationWindow(TimeProvider time)
     private bool isEvaluating;
     private long? lastStart;
     private TimeSpan debounce;
-    private DateTimeOffset? lateInPass;
-    private DateTimeOffset? lateInRequests;
+    private Dictionary<Guid, DateTimeOffset> lateInPass = [];
+    private Dictionary<Guid, DateTimeOffset> lateInRequests = [];
 
     public TimeSpan? Wait => isRequested && !isEvaluating ? RestOfWindow() : null;
 
-    public DateTimeOffset? LateReportAtUtc => Earlier(lateInPass, lateInRequests);
+    public Dictionary<Guid, DateTimeOffset> LateReports => new(lateInPass.Concat(lateInRequests)
+        .GroupBy(late => late.Key, late => late.Value)
+        .Select(late => KeyValuePair.Create(late.Key, late.Min())));
 
-    public void Request(DateTimeOffset? lateReportAtUtc = null)
+    public DateTimeOffset? LateReportAtUtc(IReadOnlySet<Guid>? freshDevices = null) => LateReports
+        .Where(late => freshDevices?.Contains(late.Key) is not true)
+        .Min(late => (DateTimeOffset?)late.Value);
+
+    public void Request(Guid? deviceOrHelperId = null, DateTimeOffset? lateReportAtUtc = null)
     {
         isRequested = true;
-        lateInRequests = Earlier(lateInRequests, lateReportAtUtc);
+        if (deviceOrHelperId is not { } inputId)
+        {
+            return;
+        }
+
+        if (lateReportAtUtc is { } reportedAtUtc)
+        {
+            lateInRequests[inputId] = reportedAtUtc;
+        }
+        else
+        {
+            lateInRequests.Remove(inputId);
+        }
     }
 
     public void Start()
@@ -24,21 +42,18 @@ internal sealed class HelperEvaluationWindow(TimeProvider time)
         isRequested = false;
         isEvaluating = true;
         lastStart = time.GetTimestamp();
-        lateInPass = LateReportAtUtc;
-        lateInRequests = null;
+        lateInPass = LateReports;
+        lateInRequests = [];
     }
 
     public void End(TimeSpan debounceOfHelper)
     {
         debounce = debounceOfHelper;
-        lateInPass = null;
+        lateInPass = [];
         End();
     }
 
     public void End() => isEvaluating = false;
-
-    private static DateTimeOffset? Earlier(DateTimeOffset? one, DateTimeOffset? other) =>
-        one is null || other < one ? other : one;
 
     private TimeSpan RestOfWindow()
     {

@@ -20,19 +20,7 @@ public interface IActiveSourceSwitches
 {
     Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds);
 
-    Task AnnounceAsync(IReadOnlyDictionary<Guid, SwitchReport> reportsByLogicalDevice);
-}
-
-public readonly record struct SwitchReport(bool StatePublished, DateTimeOffset? ReportedAtUtc)
-{
-    public SwitchReport After(SwitchReport earlier) =>
-        this with { StatePublished = StatePublished && earlier.StatePublished, ReportedAtUtc = Oldest(ReportedAtUtc, earlier.ReportedAtUtc) };
-
-    public SwitchReport ReportedAt(DateTimeOffset? reportedAtUtc) =>
-        this with { ReportedAtUtc = Oldest(ReportedAtUtc, reportedAtUtc) };
-
-    private static DateTimeOffset? Oldest(DateTimeOffset? one, DateTimeOffset? other) =>
-        one is null || other < one ? other : one;
+    Task AnnounceWithoutStateAsync(Guid logicalDeviceId);
 }
 
 public sealed partial class ActiveSourceSwitches(
@@ -48,11 +36,14 @@ public sealed partial class ActiveSourceSwitches(
     ILogger<ActiveSourceSwitches> logger) : IActiveSourceSwitches
 {
     public Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds) =>
-        AnnounceAsync(logicalDeviceIds.Distinct().ToDictionary(id => id, _ => default(SwitchReport)));
+        AnnounceAsync(logicalDeviceIds, publishState: true);
 
-    public async Task AnnounceAsync(IReadOnlyDictionary<Guid, SwitchReport> reportsByLogicalDevice)
+    public Task AnnounceWithoutStateAsync(Guid logicalDeviceId) =>
+        AnnounceAsync([logicalDeviceId], publishState: false);
+
+    private async Task AnnounceAsync(IReadOnlyCollection<Guid> logicalDeviceIds, bool publishState)
     {
-        if (reportsByLogicalDevice.Count == 0)
+        if (logicalDeviceIds.Count == 0)
         {
             return;
         }
@@ -64,17 +55,17 @@ public sealed partial class ActiveSourceSwitches(
             var devices = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().LogicalDevices.AsNoTracking()
                 .Include(device => device.Sources).ThenInclude(source => source.CurrentState)
                 .AsSplitQuery()
-                .Where(device => reportsByLogicalDevice.Keys.Contains(device.Id))
+                .Where(device => logicalDeviceIds.Contains(device.Id))
                 .ToListAsync();
-            await Task.WhenAll(devices.Select(device => AnnounceAsync(notifier, device, reportsByLogicalDevice[device.Id])));
+            await Task.WhenAll(devices.Select(device => AnnounceAsync(notifier, device, publishState)));
         }
         catch (Exception exception)
         {
-            LogNotAnnounced(logger, exception, reportsByLogicalDevice.Count);
+            LogNotAnnounced(logger, exception, logicalDeviceIds.Count);
         }
     }
 
-    private async Task AnnounceAsync(ILogicalDeviceRealtimeNotifier notifier, LogicalDevice device, SwitchReport report)
+    private async Task AnnounceAsync(ILogicalDeviceRealtimeNotifier notifier, LogicalDevice device, bool publishState)
     {
         await AttemptAsync(device.Id, () => notifier.NotifyActiveSourceChangedAsync(
             new LogicalDeviceActiveSourceChangedEvent(device.Id, device.ActiveSourceId), CancellationToken.None));
@@ -83,12 +74,12 @@ public sealed partial class ActiveSourceSwitches(
             return;
         }
 
-        if (!report.StatePublished)
+        if (publishState)
         {
             await AttemptAsync(device.Id, () => PublishAsync(device));
         }
 
-        await RequestHelpersAsync(device, report.ReportedAtUtc);
+        await RequestHelpersAsync(device);
     }
 
     private async Task PublishAsync(LogicalDevice device)
@@ -108,16 +99,15 @@ public sealed partial class ActiveSourceSwitches(
             CancellationToken.None);
     }
 
-    private async Task RequestHelpersAsync(LogicalDevice device, DateTimeOffset? reportedAtUtc)
+    private async Task RequestHelpersAsync(LogicalDevice device)
     {
         if (graphs.TryGet()?.DependentsOfDevice(device.Id) is not { Count: > 0 } dependents)
         {
             return;
         }
 
-        var now = clock.UtcNow;
-        var lateReportAtUtc = LateOrNull(reportedAtUtc, now);
-        await AttemptAsync(device.Id, async () => lateReportAtUtc ??= LateOrNull(await HeldSinceAsync(device), now));
+        DateTimeOffset? lateReportAtUtc = null;
+        await AttemptAsync(device.Id, async () => lateReportAtUtc = await LateReportAsync(device));
         await Task.WhenAll(dependents.Select(helperId =>
         {
             metrics.RecordEvaluationTriggered(HelperTriggerSource.Device);
@@ -125,18 +115,15 @@ public sealed partial class ActiveSourceSwitches(
         }));
     }
 
-    private async Task<DateTimeOffset?> HeldSinceAsync(LogicalDevice device)
+    private async Task<DateTimeOffset?> LateReportAsync(LogicalDevice device)
     {
         var reading = (await liveStates.ReadAsync([device.AsAsked()], CancellationToken.None))[device.Id];
-        var held = reading.Sources.FirstOrDefault(source => source.SourceId == device.ActiveSourceId);
-        return held?.ObservedAtUtc ?? held?.CapturedAtUtc;
-    }
-
-    private DateTimeOffset? LateOrNull(DateTimeOffset? reportedAtUtc, DateTimeOffset now) =>
-        StateFreshnessGate.IsStale(
-            reportedAtUtc, now, clock, freshness.Value.StaleTtl, telemetryIngest.Value.SourceTimeWindow, out _)
-            ? reportedAtUtc
+        var valueAtUtc = reading.Sources.FirstOrDefault(source => source.SourceId == device.ActiveSourceId)?.ValueAtUtc;
+        return StateFreshnessGate.IsStale(
+            valueAtUtc, clock.UtcNow, clock, freshness.Value.StaleTtl, telemetryIngest.Value.SourceTimeWindow, out _)
+            ? valueAtUtc
             : null;
+    }
 
     private async Task AttemptAsync(Guid logicalDeviceId, Func<Task> announce)
     {
