@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Contracts.Serialization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Utility;
@@ -86,25 +88,38 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
         (await Usage(meter, 15, 24)).NormalizedValue.Should().Be(0);
     }
 
-    [Fact]
-    public async Task Hours_without_a_reading_hold_the_last_one_when_the_range_is_too_dense_to_read_raw()
+    [Theory]
+    [InlineData(true, 5)]
+    [InlineData(false, 1)]
+    public async Task The_last_value_counts_past_its_reading_only_while_an_online_device_still_holds_it(bool stillReportsPower, double expectedKwh)
+    {
+        var meter = await MeterOf(DeviceAvailability.Online, lastReport: Day.AddHours(13), reportsPower: stillReportsPower);
+        Seed(meter, (-72, 0), (4, 500), (6, 499.9999));
+
+        (await Usage(meter, 0, 24)).NormalizedValue.Should().BeApproximately(expectedKwh, 0.001);
+    }
+
+    [Theory]
+    [InlineData(3600, 1200)]
+    [InlineData(24 * 3600, 8 * 3600 + 300)]
+    public async Task A_range_too_dense_to_read_raw_weighs_every_reading_by_the_time_it_held(int cycleSeconds, int drawingSeconds)
     {
         const int Days = 7;
-        const int ReadingsPerDay = 8 * 3600;
-        (Days * ReadingsPerDay).Should().BeGreaterThan(HourlyReadPlan.MaxRawSamplesPerMeter);
+        var cycles = Days * 24 * 3600 / cycleSeconds;
+        (cycles * (drawingSeconds + 1)).Should().BeGreaterThan(HourlyReadPlan.MaxRawSamplesPerMeter);
         clock.SetUtcNow(Day.AddDays(Days + 1));
         var meter = await MeterOf(DeviceAvailability.Online, lastReport: Day);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO telemetry.device_telemetry ("Id", logical_device_id, "RecordedAtUtc", "MetricName", "NumericValue", "Quality")
-            SELECT gen_random_uuid(), {meter.SourceDeviceId}::uuid, {Day}::timestamptz + make_interval(days => d, secs => s),
-                   {meter.SourceProperty}, CASE WHEN s = {ReadingsPerDay - 1} THEN 0 WHEN s % 2 = 0 THEN 1000 ELSE 2000 END, 'normal'
-            FROM generate_series(0, {Days - 1}) d, generate_series(0, {ReadingsPerDay - 1}) s
+            SELECT gen_random_uuid(), {meter.SourceDeviceId}::uuid, {Day}::timestamptz + make_interval(secs => c * {cycleSeconds} + s),
+                   {meter.SourceProperty}, CASE WHEN s = {drawingSeconds} THEN 0 WHEN s % 2 = 0 THEN 1000 ELSE 2000 END, 'normal'
+            FROM generate_series(0, {cycles - 1}) c, generate_series(0, {drawingSeconds}) s
             """);
         await RefreshHours();
 
         var result = await Usage(meter, 0, Days * 24);
 
-        result.NormalizedValue.Should().BeApproximately(Days * 8 * 1.5, 0.01);
+        result.NormalizedValue.Should().BeApproximately(cycles * drawingSeconds * 1.5 / 3600, 0.001);
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
     }
 
@@ -131,12 +146,16 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync("CALL refresh_continuous_aggregate('telemetry.device_telemetry_hourly', NULL, NULL);");
     }
 
-    private async Task<UtilityMeter> MeterOf(DeviceAvailability availability, DateTimeOffset lastReport)
+    private async Task<UtilityMeter> MeterOf(DeviceAvailability availability, DateTimeOffset lastReport, bool reportsPower = true)
     {
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(
             db, Guid.NewGuid(), "0xPLUG", "Plug", "Outlet", null, availability, Day.AddDays(-10));
-        db.DeviceCurrentStates.Add(new DeviceCurrentState(device.Sources.Single().Id, JsonDocument.Parse("{}"), lastReport, lastReport));
-        var meter = new UtilityMeter(Guid.NewGuid(), "Plug", Domain.Entities.UtilityType.Electricity, device.Id, "power", "W",
+        var state = JsonSerializer.SerializeToDocument<OutletDevice>(
+            new OutletDevice(device.Id, "0xPLUG", "Plug", true, lastReport, [new OutletChannel(1, true)], reportsPower ? new PowerSpec(Power: 500) : null),
+            JsonSerializerOptionsDefaults.CanonicalWire);
+        db.DeviceCurrentStates.Add(new DeviceCurrentState(
+            device.Sources.Single().Id, JsonDocument.Parse("{}"), lastReport, lastSeenAtUtc: Day.AddHours(13), typedStateJson: state));
+        var meter = new UtilityMeter(Guid.NewGuid(), "Plug", Domain.Entities.UtilityType.Electricity, device.Id, "outlet.power.power", "W",
             MeasurementKind.InstantaneousPower, null, null, true, null, Day);
         db.UtilityMeters.Add(meter);
         await db.SaveChangesAsync();

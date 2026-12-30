@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -22,6 +23,7 @@ public sealed partial class UtilityAggregationReadsTests
         await using var db = TestDbContextFactory.Create(nameof(Telemetry_reads_per_meter_do_not_grow_with_the_number_of_buckets_and_the_buckets_add_up_to_the_meter_totals) + Guid.NewGuid(), interceptors: [reads]);
         var deltaDevice = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0xDELTA", "Delta", "Outlet", null, DeviceAvailability.Online, Day);
         var powerDevice = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0xPOWER", "Power", "Outlet", null, DeviceAvailability.Online, Day);
+        LogicalDeviceTestBuilder.AddDeviceState(db, powerDevice, JsonDocument.Parse("{}"), Day, Day);
         var delta = new UtilityMeter(Guid.NewGuid(), "Delta", Domain.Entities.UtilityType.Electricity, deltaDevice.Id, "energy", "kWh",
             Domain.Entities.MeasurementKind.DeltaUsage, null, null, true, null, Day);
         var power = new UtilityMeter(Guid.NewGuid(), "Power", Domain.Entities.UtilityType.Electricity, powerDevice.Id, "power", "W",

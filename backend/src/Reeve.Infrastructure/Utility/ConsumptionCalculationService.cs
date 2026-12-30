@@ -204,8 +204,18 @@ internal sealed class ConsumptionCalculationService(
         var head = await RawSamplesAsync(meter, fromUtc, hours[0].Bucket, ct);
         var tail = new List<SamplePoint>();
         await AppendRawWindowAsync(tail, meter, hours[^1].Bucket + HourlySamplePoints.Hour, toUtc, ct);
-        var heldAfterHour = await LastReadingsBeforeEmptyHoursAsync(meter, hours, firstRaw, ct);
-        return HourlySamplePoints.Stitch(head, meter.MeasurementKind, hours, tail, heldAfterHour);
+        if (meter.MeasurementKind != MeasurementKind.InstantaneousPower)
+            return HourlySamplePoints.Stitch(head, meter.MeasurementKind, hours, tail);
+
+        var firstMeasured = HourlyReadPlan.HourStart(firstRaw);
+        var averaged = hours.Where(hour => hour.Bucket < firstMeasured).ToList();
+        if (averaged.Count < hours.Count)
+        {
+            var measured = await MeasuredPowerHoursAsync(meter, hours[averaged.Count].Bucket, hours[^1].Bucket + HourlySamplePoints.Hour, ct);
+            tail.InsertRange(0, measured);
+        }
+
+        return HourlySamplePoints.Stitch(head, meter.MeasurementKind, averaged, tail);
     }
 
     private async Task<IReadOnlyList<SamplePoint>> PowerSamplesAsync(
@@ -232,16 +242,26 @@ internal sealed class ConsumptionCalculationService(
 
     private async Task<DateTimeOffset> HeldUntilAsync(UtilityMeter meter, DateTimeOffset now, CancellationToken ct)
     {
-        var sources = await db.DeviceSources.AsNoTracking()
-            .Where(source => source.LogicalDeviceId == meter.SourceDeviceId)
-            .Select(source => new { source.Health, LastReportUtc = (DateTimeOffset?)source.CurrentState!.LastSeenAtUtc })
+        var states = await db.DeviceSources.AsNoTracking()
+            .Where(source => source.LogicalDeviceId == meter.SourceDeviceId && source.CurrentState != null)
+            .Select(source => new
+            {
+                source.Health,
+                source.CurrentState!.CapturedAtUtc,
+                source.CurrentState.TypedStateJson,
+                source.CurrentState.CapabilityDescriptorJson,
+            })
             .ToListAsync(ct);
-        if (sources.Any(source => source.Health != SourceHealth.Offline)) return now;
+        var holding = states
+            .Where(state => HeldCapabilityKeys.Of(state.TypedStateJson, state.CapabilityDescriptorJson)?.Contains(meter.SourceProperty) ?? true)
+            .ToList();
+        if (holding.Any(state => state.Health != SourceHealth.Offline)) return now;
 
         var lastReading = await EdgeSampleAsync(meter, now, CounterReadingFeed.Edge.LastAtOrBefore, ct);
-        return sources.Select(source => source.LastReportUtc)
-            .Concat(lastReading.Select(reading => (DateTimeOffset?)reading.RecordedAtUtc))
-            .Max() ?? now;
+        return holding.Select(state => state.CapturedAtUtc)
+            .Concat(lastReading.Select(reading => reading.RecordedAtUtc))
+            .DefaultIfEmpty(now)
+            .Max();
     }
 
     private async Task<IEnumerable<SamplePoint>> EdgeSampleAsync(
@@ -252,37 +272,32 @@ internal sealed class ConsumptionCalculationService(
         (await counterFeed.EdgePointsAsync([(meter.SourceDeviceId, meter.SourceProperty)], boundaryUtc, edge, ct))
             .Select(reading => new SamplePoint(reading.Bucket, reading.Value));
 
-    private async Task<Dictionary<DateTimeOffset, double>> LastReadingsBeforeEmptyHoursAsync(
+    private async Task<IEnumerable<SamplePoint>> MeasuredPowerHoursAsync(
         UtilityMeter meter,
-        IReadOnlyList<DeviceTelemetryHourlyRow> hours,
-        DateTimeOffset firstRaw,
+        DateTimeOffset fromHour,
+        DateTimeOffset toHour,
         CancellationToken ct)
     {
-        if (meter.MeasurementKind != MeasurementKind.InstantaneousPower) return [];
-
-        var beforeEmpty = hours
-            .Where((hour, i) => i == hours.Count - 1 || hours[i + 1].Bucket > hour.Bucket + HourlySamplePoints.Hour)
-            .Select(hour => hour.Bucket)
-            .Where(bucket => bucket >= HourlyReadPlan.HourStart(firstRaw))
-            .ToArray();
-        if (beforeEmpty.Length == 0) return [];
-
-        var (deviceId, metric) = (meter.SourceDeviceId, meter.SourceProperty);
-        var readings = await db.Set<DeviceTelemetryHourlyRow>()
-            .Where(hour => hour.LogicalDeviceId == deviceId && hour.MetricName == metric && beforeEmpty.Contains(hour.Bucket))
-            .Select(hour => new
-            {
-                hour.Bucket,
-                Last = db.TelemetrySamples
-                    .Where(s => s.LogicalDeviceId == deviceId && s.MetricName == metric && s.NumericValue != null
-                        && s.RecordedAtUtc >= hour.Bucket && s.RecordedAtUtc < hour.Bucket.AddHours(1))
-                    .OrderByDescending(s => s.RecordedAtUtc).ThenByDescending(s => s.Id)
-                    .Select(s => s.NumericValue)
-                    .FirstOrDefault(),
-            })
-            .Where(hour => hour.Last != null)
-            .ToListAsync(ct);
-        return readings.ToDictionary(hour => hour.Bucket, hour => hour.Last!.Value);
+        var hours = await db.Database.SqlQuery<MeasuredPowerHour>($"""
+            SELECT hour_end AS "EndUtc",
+                   min(at) AS "FirstReadingUtc",
+                   sum(watts * extract(epoch FROM least(next_at, hour_end) - at)::float8)
+                       / extract(epoch FROM hour_end - min(at))::float8 AS "AverageWatts",
+                   max(watts) FILTER (WHERE next_at >= hour_end) AS "LastWatts"
+            FROM (SELECT time_bucket('1 hour', "RecordedAtUtc") + interval '1 hour' AS hour_end,
+                         "RecordedAtUtc" AS at,
+                         "NumericValue" AS watts,
+                         lead("RecordedAtUtc", 1, 'infinity') OVER (ORDER BY "RecordedAtUtc", "Id") AS next_at
+                  FROM telemetry.device_telemetry
+                  WHERE logical_device_id = {meter.SourceDeviceId} AND "MetricName" = {meter.SourceProperty} AND "NumericValue" IS NOT NULL
+                    AND "RecordedAtUtc" >= {fromHour} AND "RecordedAtUtc" < {toHour}) readings
+            GROUP BY hour_end
+            """).OrderBy(hour => hour.EndUtc).ToListAsync(ct);
+        return hours.SelectMany(hour => new[]
+        {
+            new SamplePoint(hour.FirstReadingUtc, hour.AverageWatts),
+            new SamplePoint(hour.EndUtc, hour.LastWatts),
+        });
     }
 
     private async Task<(IReadOnlyList<DeviceTelemetryHourlyRow> Hours, DateTimeOffset FirstRaw)> AggregatedHoursAsync(
@@ -366,6 +381,8 @@ internal sealed class ConsumptionCalculationService(
     {
         return ConsumptionCalculator.Calculate(samples, measurementKind, unit, logger);
     }
+
+    private sealed record MeasuredPowerHour(DateTimeOffset EndUtc, DateTimeOffset FirstReadingUtc, double AverageWatts, double LastWatts);
 
     private sealed record SampleRow(DateTimeOffset RecordedAtUtc, Guid Id, double NumericValue);
 }

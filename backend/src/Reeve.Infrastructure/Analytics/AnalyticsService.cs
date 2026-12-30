@@ -662,14 +662,10 @@ public sealed class AnalyticsService(
         HashSet<string>? held = null;
         foreach (var (stateJson, descriptorJson) in sources)
         {
-            var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(descriptorJson);
-            if (CanonicalDeviceStateReader.ReadTypedState(stateJson, descriptor) is not { } state) continue;
+            if (HeldCapabilityKeys.Of(stateJson, descriptorJson) is not { } keys) continue;
 
             held ??= new HashSet<string>(StringComparer.Ordinal);
-            foreach (var (key, value) in CanonicalDeviceStateMap.Build(state, descriptor))
-            {
-                if (value is not null) held.Add(key);
-            }
+            held.UnionWith(keys);
         }
 
         return held;

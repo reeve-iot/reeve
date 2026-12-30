@@ -10,10 +10,7 @@ internal static class HourlySamplePoints
 
     private static readonly TimeSpan LastTickOfHour = Hour - TimeSpan.FromTicks(1);
 
-    public static IEnumerable<SamplePoint> Of(
-        MeasurementKind kind,
-        IEnumerable<DeviceTelemetryHourlyRow> rows,
-        IReadOnlyDictionary<DateTimeOffset, double>? heldAfterHour = null) => kind switch
+    public static IEnumerable<SamplePoint> Of(MeasurementKind kind, IEnumerable<DeviceTelemetryHourlyRow> rows) => kind switch
     {
         MeasurementKind.CumulativeCounter => rows
             .Where(row => row.Max.HasValue)
@@ -26,9 +23,7 @@ internal static class HourlySamplePoints
             .SelectMany(row => new[]
             {
                 new SamplePoint(row.Bucket, row.Avg!.Value),
-                heldAfterHour is not null && heldAfterHour.TryGetValue(row.Bucket, out var held)
-                    ? new SamplePoint(row.Bucket + Hour, held)
-                    : new SamplePoint(row.Bucket + LastTickOfHour, row.Avg.Value, LineToNext: true)
+                new SamplePoint(row.Bucket + LastTickOfHour, row.Avg.Value, LineToNext: true)
             })
     };
 
@@ -36,11 +31,10 @@ internal static class HourlySamplePoints
         IEnumerable<SamplePoint> rawHead,
         MeasurementKind kind,
         IEnumerable<DeviceTelemetryHourlyRow> hours,
-        IEnumerable<SamplePoint> rawTail,
-        IReadOnlyDictionary<DateTimeOffset, double>? heldAfterHour = null)
+        IEnumerable<SamplePoint> rawTail)
     {
         var samples = rawHead.ToList();
-        samples.AddRange(Of(kind, hours, heldAfterHour));
+        samples.AddRange(Of(kind, hours));
         samples.AddRange(rawTail);
         return samples;
     }
