@@ -111,9 +111,9 @@ internal sealed partial class WorkflowRunGrain
 
     private async Task TakeEarlyAsync()
     {
-        var calls = early.ToArray();
+        var held = early.ToArray();
         early.Clear();
-        foreach (var call in calls)
+        foreach (var call in held)
         {
             await call(this);
         }

@@ -192,7 +192,7 @@ internal sealed partial class WorkflowGrain(
             : new WorkflowStartAnswer.Queued();
     }
 
-    private void Refuse(Guid executionId, string outcome, string? reason)
+    private void Refuse(Guid executionId, string outcome, string reason)
     {
         refusals.Remember(executionId, new WorkflowStartAnswer.Refused(outcome, reason));
         DropMarks(executionId);

@@ -55,7 +55,8 @@ public sealed class WorkflowRunMemoryTests
         var serializer = services.GetRequiredService<Serializer>();
         var ending = WorkflowRunEnding.Of(new StoredRun(Row(MachineRunState.Finished), [1, 2, 3]));
 
-        serializer.Deserialize<WorkflowRunEnding>(serializer.SerializeToArray(ending)).Image.Should().Equal(1, 2, 3);
+        serializer.Deserialize<WorkflowRunEnding>(serializer.SerializeToArray(ending))
+            .Should().BeOfType<WorkflowRunEnding>().Which.Image.Should().Equal(1, 2, 3);
     }
 
     [Theory]
