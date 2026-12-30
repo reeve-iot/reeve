@@ -64,6 +64,25 @@ public sealed class ScopedPatTests
     }
 
     [Fact]
+    public async Task A_role_taken_away_and_an_account_disabled_count_on_the_next_request_with_the_token()
+    {
+        var userId = await ArrangeUserAsync();
+        var (rawToken, _) = await IssuePat(new CreatePersonalAccessTokenRequest("script", null));
+        var patClient = CreatePatClient(rawToken);
+        (await patClient.GetAsync("/api/devices")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+
+        db.UserRoles.RemoveRange(await db.UserRoles.Where(row => row.UserId == userId).ToListAsync());
+        await db.SaveChangesAsync();
+        (await patClient.GetAsync("/api/devices")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        (await db.Users.SingleAsync(user => user.Id == userId)).SetStatus(Reeve.Domain.Entities.UserStatus.Disabled);
+        await db.SaveChangesAsync();
+        (await patClient.GetAsync("/api/devices")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task Null_ip_allowlist_pat_accesses_from_any_ip()
     {
         await ArrangeUserAsync();

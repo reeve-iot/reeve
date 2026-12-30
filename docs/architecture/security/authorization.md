@@ -363,13 +363,13 @@ ceiling:
 - **Owner**: the issuing user's *current* permissions, so a token can never outrank or outlive the person
   behind it.
 
-A request reads the token's own row from PostgreSQL, so a revoked token stops at once on every replica. The owner's
-status and permissions come from [the `access` state](#the-access-state): a disabled owner or a changed role counts on
-the next request after the replica has loaded the change.
+A request reads the token's own row with the owner's status from PostgreSQL, so a revoked token and a disabled owner
+stop it at once on every replica. The owner's permissions come from [the `access` state](#the-access-state): a changed
+role counts on the next request after the replica has loaded the change.
 
 Never widen that set anywhere else. The intersection is computed once and read from principal claims, but
 only to answer for the token's **own owner**. A token says nothing about anybody else, so a question about
-any other user is answered from that user's roles in the database, exactly as the session-cookie path is. A
+any other user is answered from the `access` state, exactly as the session-cookie path is. A
 token principal that names no user at all is refused rather than guessed at. A token's scope is part of the
 intersection, so a token scoped to device permissions holds no scene access even when its owner does.
 

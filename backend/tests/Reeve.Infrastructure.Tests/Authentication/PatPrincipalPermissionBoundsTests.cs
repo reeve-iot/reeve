@@ -47,33 +47,38 @@ public sealed class PatPrincipalPermissionBoundsTests
     }
 
     [Fact]
-    public async Task A_right_taken_from_the_owner_is_gone_from_the_token_on_the_next_request()
+    public async Task A_right_the_memory_no_longer_holds_is_gone_from_the_token_on_the_next_request()
     {
-        var (service, userId) = await ArrangeMemberWithOnlyAsync(PermissionCodes.DevicesView, PermissionCodes.DevicesControl);
-        var issued = await service.IssueAsync(userId, "script", null);
+        var (arranged, userId) = await ArrangeMemberWithOnlyAsync(PermissionCodes.DevicesView, PermissionCodes.DevicesControl);
+        var issued = await arranged.IssueAsync(userId, "script", null);
+        var access = Substitute.For<IConfigView<AccessState>>();
+        var service = Service(access, new DatabaseUserGrantSource(dbContext));
+
+        access.TryGet().Returns(StateOf(userId, PermissionCodes.DevicesView, PermissionCodes.DevicesControl));
         PermissionsOf((await service.ResolveAsync(issued.RawToken, "Pat")).Principal!)
             .Should().BeEquivalentTo([PermissionCodes.DevicesView, PermissionCodes.DevicesControl]);
 
-        dbContext.RolePermissions.Remove(
-            await dbContext.RolePermissions.SingleAsync(row => row.Permission.Code == PermissionCodes.DevicesControl));
-        await dbContext.SaveChangesAsync();
-
+        access.TryGet().Returns(StateOf(userId, PermissionCodes.DevicesView));
         PermissionsOf((await service.ResolveAsync(issued.RawToken, "Pat")).Principal!)
             .Should().BeEquivalentTo([PermissionCodes.DevicesView]);
     }
 
-    [Fact]
-    public async Task An_owner_disabled_in_memory_is_refused_without_asking_the_database()
+    [Theory]
+    [InlineData(UserStatus.Disabled)]
+    [InlineData(UserStatus.Pending)]
+    public async Task An_owner_who_is_not_active_is_refused_although_the_memory_still_holds_the_rights(UserStatus status)
     {
-        var (service, userId) = await ArrangeMemberWithOnlyAsync(PermissionCodes.DevicesView);
-        var issued = await service.IssueAsync(userId, "script", null);
-        var grants = Substitute.For<IUserGrantSource>();
+        var (arranged, userId) = await ArrangeMemberWithOnlyAsync(PermissionCodes.DevicesView);
+        var issued = await arranged.IssueAsync(userId, "script", null);
+        var service = Service(AccessViews.Of(StateOf(userId, PermissionCodes.DevicesView)), new DatabaseUserGrantSource(dbContext));
+        var owner = await dbContext.Users.SingleAsync(user => user.Id == userId);
+        dbContext.Entry(owner).Property(user => user.Status).CurrentValue = status;
+        await dbContext.SaveChangesAsync();
 
-        var result = await Service(AccessViews.Of(StateOf(userId, UserStatus.Disabled)), grants).ResolveAsync(issued.RawToken, "Pat");
+        var result = await service.ResolveAsync(issued.RawToken, "Pat");
 
         result.Reason.Should().Be(PatRejectionReason.Revoked);
         result.TokenId.Should().Be(issued.Token.Id);
-        await grants.DidNotReceive().ReadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -83,15 +88,15 @@ public sealed class PatPrincipalPermissionBoundsTests
     {
         var (service, userId) = await ArrangeMemberWithOnlyAsync(PermissionCodes.DevicesView);
         var issued = await service.IssueAsync(userId, "script", null);
-        var state = isLoaded ? StateOf(Guid.NewGuid(), UserStatus.Active) : null;
+        var state = isLoaded ? StateOf(Guid.NewGuid(), PermissionCodes.DevicesControl) : null;
 
         var result = await Service(AccessViews.Of(state), new DatabaseUserGrantSource(dbContext)).ResolveAsync(issued.RawToken, "Pat");
 
         PermissionsOf(result.Principal!).Should().BeEquivalentTo([PermissionCodes.DevicesView]);
     }
 
-    private static AccessState StateOf(Guid userId, UserStatus status) =>
-        AccessState.Build(new AccessRows([(userId, status)], [(userId, PermissionCodes.DevicesView)], [], [], []));
+    private static AccessState StateOf(Guid userId, params string[] codes) =>
+        AccessState.Build(new AccessRows([(userId, UserStatus.Active)], [.. codes.Select(code => (userId, code))], [], [], []));
 
     private PersonalAccessTokenService Service(IConfigView<AccessState> access, IUserGrantSource grants) => new(
         dbContext,
