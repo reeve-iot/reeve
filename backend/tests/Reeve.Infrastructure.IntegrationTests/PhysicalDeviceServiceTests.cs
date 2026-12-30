@@ -791,7 +791,7 @@ public sealed class PhysicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches());
     }
 
     private LogicalDeviceService CreateWriteService(
@@ -808,7 +808,7 @@ public sealed class PhysicalDeviceServiceTests
             _authorizationService,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), _sourceRemovals,
             new NoWorkflowDraftRewrites(),
-            new FakeLiveDeviceStates());
+            new FakeLiveDeviceStates(), new RecordingSourceSwitches());
 
     private sealed class RecordedSql : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

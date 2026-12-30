@@ -126,6 +126,10 @@ Fixed:
 - **A helper follows a report that arrives late.** When a device reported a state more than two minutes old, for example
   after its plugin had lost the connection, the device showed the new value and the helpers computed from it kept the old
   one until the next report. They now follow at once. Such a change starts no automation, on the device or on the helper.
+- **A sticky device keeps its backup source.** The device returned to its first source as soon as that worked again,
+  unless someone had opened the device meanwhile. It now stays on the backup until that fails.
+- **Helpers and waiting workflow runs notice a change of the active source.** When another source of a device took over,
+  a helper kept the old source's value until the next report, and a waiting run could miss the new one.
 
 Upgrading from 1.7.4:
 

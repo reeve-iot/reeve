@@ -27,7 +27,7 @@ public sealed class CollapseJobHandlerTests
     private CollapseJobHandler Handler()
     {
         registries.Create(Request.PluginInstanceId).Returns(issues);
-        return new CollapseJobHandler(gate, runtime, registries, NullLogger<CollapseJobHandler>.Instance);
+        return new CollapseJobHandler(gate, runtime, registries, new RecordingSourceSwitches(), NullLogger<CollapseJobHandler>.Instance);
     }
 
     private static DeviceModelJob Job(string? options = null) => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Source, Target,

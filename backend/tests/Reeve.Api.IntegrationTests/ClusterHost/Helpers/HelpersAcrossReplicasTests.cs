@@ -171,6 +171,9 @@ public sealed class HelpersAcrossReplicasTests(ReeveApiFactory factory)
             return Task.FromResult(true);
         }
 
+        public Task<bool> RequestAfterSwitchAsync(Guid helperId, Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc = null) =>
+            RequestAsync(helperId, lateReportAtUtc);
+
         public Guid[] TakeAll()
         {
             var taken = new List<Guid>();

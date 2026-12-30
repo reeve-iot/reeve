@@ -5,9 +5,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Helpers;
+using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -544,19 +546,20 @@ public sealed class HelperReevaluationDispatcherTests
             Options.Create(new TelemetryIngestOptions()),
             NullLogger<HelperReevaluationDispatcher>.Instance);
 
-    private sealed class StubStateFeed : IDeviceStateFeed
+    private sealed class StubStateFeed : IDeviceStateWriteFeed
     {
-        private readonly List<Func<DeviceStateSnapshot, CancellationToken, Task>> _handlers = new();
+        private readonly List<Func<DeviceStateSnapshot, DeviceStateWrite?, CancellationToken, Task>> _handlers = new();
 
-        public void Subscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler) => _handlers.Add(handler);
-        public void Unsubscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler) => _handlers.Remove(handler);
+        public void Subscribe(Func<DeviceStateSnapshot, DeviceStateWrite?, CancellationToken, Task> handler) => _handlers.Add(handler);
+        public void Unsubscribe(Func<DeviceStateSnapshot, DeviceStateWrite?, CancellationToken, Task> handler) => _handlers.Remove(handler);
 
-        public Func<DeviceStateSnapshot, CancellationToken, Task> SingleHandler => _handlers.Single();
+        public Func<DeviceStateSnapshot, CancellationToken, Task> SingleHandler =>
+            (snapshot, cancellationToken) => _handlers.Single()(snapshot, null, cancellationToken);
 
         public async Task PublishAsync(DeviceStateSnapshot snapshot, CancellationToken ct)
         {
             foreach (var h in _handlers.ToList())
-                await h(snapshot, ct).ConfigureAwait(false);
+                await h(snapshot, null, ct).ConfigureAwait(false);
         }
     }
 }

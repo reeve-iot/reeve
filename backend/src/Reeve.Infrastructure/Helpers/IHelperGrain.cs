@@ -17,6 +17,9 @@ internal interface IHelperGrain : IGrainWithGuidKey
     [Alias("InputsChanged")]
     Task InputsChangedAsync(DateTimeOffset? lateReportAtUtc = null);
 
+    [Alias("SourceSwitched")]
+    Task SourceSwitchedAsync(Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc = null);
+
     [Alias("Reset"), ResponseTimeout("00:00:02")]
     Task ResetAsync();
 

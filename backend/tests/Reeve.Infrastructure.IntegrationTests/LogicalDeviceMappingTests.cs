@@ -183,7 +183,6 @@ public sealed class LogicalDeviceMappingTests
         using (var context = CreateContext(dbName, true))
         {
             var device = new LogicalDevice(id, "Light", "Bulb", null, source, _now);
-            device.SelectActiveSource(_now);
             context.LogicalDevices.Add(device);
             await context.SaveChangesAsync();
         }

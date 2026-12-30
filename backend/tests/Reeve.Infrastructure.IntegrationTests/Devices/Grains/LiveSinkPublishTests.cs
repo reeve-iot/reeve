@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
 using AwesomeAssertions;
@@ -18,19 +19,24 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.Plugins;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Helpers;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workflows.Grains;
 using Reeve.Infrastructure.Workflows.Waking;
+using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Hosting;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
+using LogicalDeviceActiveSourceChangedEvent = Reeve.Contracts.Devices.LogicalDeviceActiveSourceChangedEvent;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 
@@ -53,7 +59,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             return Task.CompletedTask;
         });
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        await using var provider = Services(notifier);
+        await using var provider = Services(notifier, typedFeed: feed);
 
         await using (var sink = InfrastructureDeviceEventSinkCanonicalStateTests.CreateSink(
             provider, device.PluginInstanceId, world.Clock, notifier, typedFeed: feed))
@@ -243,8 +249,8 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         var run = new WaitingRun(Guid.NewGuid(), Brightness, 1, await world.SeedMemberAsync(SeedIds.AdministratorRoleId));
         await world.Grain(device.DeviceId).AttachAsync(run);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        await using var provider = Services(notifier);
         var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
+        await using var provider = Services(notifier, typedFeed: typedFeed);
         await using var waking = await WakingAsync.StartAsync(world, typedFeed);
         await using var sink = InfrastructureDeviceEventSinkCanonicalStateTests.CreateSink(
             provider, device.PluginInstanceId, world.Clock, notifier, typedFeed: typedFeed);
@@ -254,6 +260,151 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         var delivery = await waking.DeliveredAsync();
 
         delivery.Variables!["value"].Should().Be(40d);
+    }
+
+    [Fact]
+    public async Task A_switch_by_an_availability_report_asks_a_helper_once_and_starts_nothing_that_waits_for_a_change()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        await AddSecondSourceAsync(device, brightness: 40);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        await follower.SendAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
+
+        follower.HelperRequests.Should().Equal(follower.HelperId);
+        follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
+        follower.StateWrites.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_state_report_that_brings_the_first_source_back_asks_a_helper_once()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor(), health: SourceHealth.Offline);
+        await AddSecondSourceAsync(device, brightness: 40);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        await follower.SendAsync(sink => ReportAsync(sink, device, TestLamps.Light(brightness: 70)));
+
+        follower.HelperRequests.Should().Equal(follower.HelperId);
+        follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
+        follower.StateWrites.Should().Be(1);
+        follower.LateHelperRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_replayed_old_state_that_brings_the_first_source_back_asks_a_helper_once()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor(), health: SourceHealth.Offline);
+        await AddSecondSourceAsync(device, brightness: 40);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        var observedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
+
+        await follower.SendAsync(sink => ReportAsync(
+            sink, device, TestLamps.Light(brightness: 70) with { LastUpdateUtc = observedAtUtc }));
+
+        follower.LateHelperRequests.Should().Equal((follower.HelperId, observedAtUtc));
+        follower.HelperRequests.Should().Equal(follower.HelperId);
+        follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
+        follower.TypedStates.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_switch_to_a_source_that_reported_long_ago_carries_the_time_of_that_report_to_the_helper()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        var reportedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
+        await AddSecondSourceAsync(device, brightness: 40, reportedAtUtc);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        await follower.SendAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
+
+        follower.LateHelperRequests.Should().Equal((follower.HelperId, reportedAtUtc));
+    }
+
+    [Fact]
+    public async Task A_late_report_without_a_typed_state_carries_its_time_to_the_helper()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+        var observedAtUtc = world.Clock.UtcNow.AddMinutes(-10);
+
+        await follower.SendAsync(sink => sink.DeviceStateChangedAsync(
+            device.ExternalId, """{"effect":"rainbow"}""", observedAtUtc, CancellationToken.None));
+
+        follower.LateHelperRequests.Should().Equal((follower.HelperId, observedAtUtc));
+    }
+
+    [Fact]
+    public async Task Every_report_after_the_first_source_came_back_reaches_the_typed_feed()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor(), health: SourceHealth.Offline);
+        await AddSecondSourceAsync(device, brightness: 40);
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        await follower.SendAsync(async sink =>
+        {
+            await ReportAsync(sink, device, TestLamps.Light(brightness: 70));
+            await ReportAsync(sink, device, TestLamps.Light(brightness: 20));
+        });
+
+        follower.TypedBrightness.Should().Equal(70, 20);
+        follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
+    }
+
+    [Fact]
+    public async Task A_switch_that_still_waits_when_the_plugin_stops_is_announced()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        await AddSecondSourceAsync(device, brightness: 40);
+        var other = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor(), pluginInstanceId: device.PluginInstanceId);
+        var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+        await using (follower)
+        {
+            var publishing = follower.HoldStateFeed();
+            await follower.StartSendingAsync(sink => ReportAsync(sink, other, TestLamps.Light(brightness: 70)));
+            await publishing.WaitAsync(TimeSpan.FromSeconds(30));
+            await follower.StartSendingAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
+            follower.HelperRequests.Should().BeEmpty();
+        }
+
+        follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
+    }
+
+    [Fact]
+    public async Task A_late_state_report_that_brings_the_first_source_back_asks_a_helper_once()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        await AddSecondSourceAsync(device, brightness: 40);
+        var late = TestLamps.Light(brightness: 70);
+        await using (var earlier = await DeviceFollower.StartAsync(this, world.Clock, device))
+        {
+            await earlier.SendAsync(sink => ReportAsync(
+                sink, device, TestLamps.Light(brightness: 80) with { LastUpdateUtc = late.LastUpdateUtc!.Value.AddSeconds(1) }));
+            await earlier.SendAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
+        }
+
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        await follower.SendAsync(sink => ReportAsync(sink, device, late));
+
+        follower.HelperRequests.Should().Equal(follower.HelperId);
+        follower.HelperRequestsAfterSwitch.Should().Equal(follower.HelperId);
+        follower.StateWrites.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_device_that_loses_its_last_working_source_tells_viewers_and_leaves_helpers_alone()
+    {
+        var device = await world.SeedAsync(TestLamps.Light(brightness: 10), TestLamps.Descriptor());
+        await using var follower = await DeviceFollower.StartAsync(this, world.Clock, device);
+
+        await follower.SendAsync(sink => sink.DeviceAvailabilityChangedAsync(device.ExternalId, false, CancellationToken.None));
+
+        await follower.Viewers.Received(1).NotifyActiveSourceChangedAsync(
+            new LogicalDeviceActiveSourceChangedEvent(device.DeviceId, null), Arg.Any<CancellationToken>());
+        follower.HelperRequests.Should().BeEmpty();
+        follower.TypedStates.Should().BeEmpty();
     }
 
     [Fact]
@@ -272,7 +423,95 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         delivery!.Variables!["value"].Should().Be(70d);
     }
 
-    private async Task AddSecondSourceAsync(SeededDevice device, int brightness)
+    private static Task ReportAsync(InfrastructureDeviceEventSink sink, SeededDevice device, CanonicalDevice state) =>
+        sink.DeviceStateChangedAsync(device.ExternalId, state, rawVendorPayload: null, CancellationToken.None);
+
+    private sealed class DeviceFollower : IAsyncDisposable
+    {
+        private readonly HelperGraphTestState graph = new();
+        private readonly RecordingHelperRequests requests = new();
+        private readonly ConcurrentQueue<TypedDeviceSnapshot> typedStates = new();
+        private readonly ConcurrentQueue<double?> typedBrightness = new();
+        private int stateWrites;
+        private TaskCompletionSource? held;
+        private HelperReevaluationDispatcher dispatcher = null!;
+        private ServiceProvider provider = null!;
+        private InfrastructureDeviceEventSink sink = null!;
+
+        public Guid HelperId { get; } = Guid.NewGuid();
+
+        public ILogicalDeviceRealtimeNotifier Viewers { get; } = Substitute.For<ILogicalDeviceRealtimeNotifier>();
+
+        public IReadOnlyCollection<Guid> HelperRequests => requests.Requested;
+
+        public IReadOnlyCollection<Guid> HelperRequestsAfterSwitch => requests.RequestedAfterSwitch;
+
+        public IReadOnlyCollection<(Guid HelperId, DateTimeOffset ReportedAtUtc)> LateHelperRequests => requests.Late;
+
+        public IReadOnlyCollection<TypedDeviceSnapshot> TypedStates => typedStates;
+
+        public IReadOnlyCollection<double?> TypedBrightness => typedBrightness;
+
+        public int StateWrites => Volatile.Read(ref stateWrites);
+
+        public static async Task<DeviceFollower> StartAsync(LiveSinkPublishTests tests, TestClock clock, SeededDevice device)
+        {
+            var follower = new DeviceFollower();
+            follower.graph.Name(device.DeviceId, device.Name);
+            follower.graph.SetDependencies(follower.HelperId, [$"device:{device.Name}:{Brightness}"]);
+            var stateFeed = new InfrastructureDeviceStateFeed(Substitute.For<ILogger<InfrastructureDeviceStateFeed>>());
+            stateFeed.Subscribe(async (_, cancellationToken) =>
+            {
+                Interlocked.Increment(ref follower.stateWrites);
+                if (follower.held is { } publishing)
+                {
+                    publishing.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+            });
+            var typedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
+            typedFeed.SubscribeCanonical((snapshot, state, _, _) =>
+            {
+                follower.typedStates.Enqueue(snapshot);
+                follower.typedBrightness.Enqueue((double?)state[Brightness]?.Number);
+                return Task.CompletedTask;
+            });
+            follower.dispatcher = new HelperReevaluationDispatcher(
+                stateFeed, follower.graph.Graphs, follower.requests, TestHelperMetrics.Create(), clock,
+                Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+                NullLogger<HelperReevaluationDispatcher>.Instance);
+            await follower.dispatcher.StartAsync(CancellationToken.None);
+            var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+            follower.provider = tests.Services(
+                notifier, typedFeed: typedFeed, viewers: follower.Viewers, graphs: follower.graph.Graphs, helpers: follower.requests);
+            follower.sink = InfrastructureDeviceEventSinkCanonicalStateTests.CreateSink(
+                follower.provider, device.PluginInstanceId, clock, notifier, stateFeed, typedFeed);
+            return follower;
+        }
+
+        public Task HoldStateFeed()
+        {
+            held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return held.Task;
+        }
+
+        public Task StartSendingAsync(Func<InfrastructureDeviceEventSink, Task> report) => report(sink);
+
+        public async Task SendAsync(Func<InfrastructureDeviceEventSink, Task> report)
+        {
+            await report(sink);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await sink.DisposeAsync();
+            await dispatcher.StopAsync(CancellationToken.None);
+            await provider.DisposeAsync();
+        }
+    }
+
+    private async Task AddSecondSourceAsync(SeededDevice device, int brightness, DateTimeOffset? reportedAtUtc = null)
     {
         await using var database = world.Database();
         var logical = await database.LogicalDevices.Include(found => found.Sources).SingleAsync(found => found.Id == device.DeviceId);
@@ -284,8 +523,8 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         database.DeviceCurrentStates.Add(new DeviceCurrentState(
             source.Id,
             null,
-            DeviceRows.Start,
-            DeviceRows.Start,
+            reportedAtUtc ?? DeviceRows.Start,
+            reportedAtUtc ?? DeviceRows.Start,
             JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Light(brightness: brightness))),
             capabilityDescriptorJson: JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Descriptor()))));
         await database.SaveChangesAsync();
@@ -381,7 +620,13 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
         public Task ResetAsync(IReadOnlyCollection<Guid> logicalDeviceIds) => answering.ResetAsync(logicalDeviceIds);
     }
 
-    private ServiceProvider Services(IDeviceRealtimeNotifier notifier, ILiveDeviceStates? states = null) =>
+    private ServiceProvider Services(
+        IDeviceRealtimeNotifier notifier,
+        ILiveDeviceStates? states = null,
+        InfrastructureTypedDeviceStateFeed? typedFeed = null,
+        ILogicalDeviceRealtimeNotifier? viewers = null,
+        HelperGraphs? graphs = null,
+        IHelperEvaluationRequests? helpers = null) =>
         world.InvalidatingServices(services =>
         {
             if (states is not null)
@@ -390,7 +635,8 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             }
 
             services.AddSingleton(notifier);
-            services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
+            services.AddSingleton(viewers ?? new NoOpLogicalDeviceRealtimeNotifier());
+            services.AddActiveSourceSwitches(typedFeed, graphs, helpers);
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton(Substitute.For<IHelperDeviceRenameHandler>());

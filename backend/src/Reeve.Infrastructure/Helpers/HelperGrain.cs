@@ -151,6 +151,16 @@ internal sealed partial class HelperGrain(
         return state.ValueJson == previous ? Held(state) : await AnnounceAsync(state, previous, now);
     }
 
+    public async Task SourceSwitchedAsync(Guid logicalDeviceId, DateTimeOffset? lateReportAtUtc)
+    {
+        await using (var scope = scopes.Open())
+        {
+            scope.ServiceProvider.GetRequiredService<DeviceIngestViewCache>().EvictLocal(logicalDeviceId);
+        }
+
+        await InputsChangedAsync(lateReportAtUtc);
+    }
+
     public Task InputsChangedAsync(DateTimeOffset? lateReportAtUtc)
     {
         if (state is null)

@@ -316,7 +316,7 @@ then](../operations/running-multiple-replicas.md#automations-when-a-replica-dies
 | A report older than `Automations:Freshness:StaleTtlSeconds` | No fire. A later fresh report with the same value has no edge either. |
 | A helper change computed from such a report | The helper takes the new value. No fire. |
 
-After a switch of the active source, the first report is compared with the last state of that source. A helper change
+A switch of the active source is no report and fires nothing. The first report after it is compared with the last state of that source. A helper change
 carries its own previous and new value.
 
 **Configuring a trigger in the editor.** Every trigger type has a form of its own. `GET /api/trigger-types` lists the types
@@ -521,7 +521,7 @@ as a warning naming the node, without a stack trace. That holds inside a loop, a
 
 **The predicate wait.** `WaitForProperty` parks with kind `Predicate`. `TimeoutSeconds` defaults to 300 and must be
 above zero. Each report on the device's **active source**, after the batch committed, wakes the runs parked on that
-device and property, once per report. The library evaluates the predicate: a satisfied one resumes the run, a false
+device and property, once per report. A switch of the active source wakes them with the new source's value. The library evaluates the predicate: a satisfied one resumes the run, a false
 one leaves it parked, and the library's own pass times a row out. `Outcome` is `satisfied` or `timed_out`, and `Value`
 is the value for which the predicate held, null on a timeout. A parked run whose workflow owner may not view the
 device is not woken, as if the device were silent for that owner. It stays parked until its timeout, or until a report

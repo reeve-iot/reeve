@@ -31,6 +31,28 @@ Failover reads the stored health value. The read-time presentation described und
 every projection: equal priorities keep the earlier source, and a device with no active source reads as offline. A failover
 to another source of the same device is not a model change.
 
+The device remembers its active source with every change of a source's health and of its sources, their order or the
+policy, in the same transaction. Sticky election starts from the remembered source, so a backup stays active when a
+better source returns and is given up only when it fails or is removed. Reading the active source writes nothing.
+
+### A switch of the active source
+
+`IActiveSourceSwitches` announces every switch, once and after its commit. A plugin's report, discovery or removal, the
+host recording or lifting an [outage](#a-down-plugin-instance-holds-its-sources-offline), and an operator changing the
+order or the policy, merging, detaching or removing a source all call it. It reads the new source's held state and
+
+- tells open browsers and phones which source is active,
+- publishes the state on the typed feed, which wakes the workflow runs waiting on a property of the device and reaches
+  the Matter bridge and subscribed plugins,
+- requests the helpers that depend on the device.
+
+A state report that makes its own source active goes to both feeds itself, as every report does, so waiting runs see each
+report. Its announcement then only tells browsers, phones and helpers. The report itself does not request the helpers, so
+a helper is requested once. A switch is not a change of a value: the announcement does not go to the triggers' feed, and
+starts no automation. A plugin that stops announces the switches still waiting, for at most five seconds.
+When no source is left to take over, only browsers and phones are told; helpers and waiting runs keep what they have. A
+part of an announcement that fails is logged and not repeated, and what it missed sees the new source at its next report.
+
 ### Merging and detaching
 
 - Merge only within one device type. Two different concrete types conflict and the merge is refused. `Unknown` on either

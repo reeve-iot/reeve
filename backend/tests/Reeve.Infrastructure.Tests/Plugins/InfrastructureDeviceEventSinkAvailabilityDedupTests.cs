@@ -318,14 +318,14 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                 if (deferPush is null)
                 {
                     order.Enqueue($"inline:{health}");
-                    return Task.CompletedTask;
+                    return Task.FromResult(false);
                 }
                 deferPush(_ =>
                 {
                     order.Enqueue($"logical:{health}");
                     return health == ContractSourceHealth.Online ? hanging.Task : Task.CompletedTask;
                 });
-                return Task.CompletedTask;
+                return Task.FromResult(false);
             });
         try
         {
@@ -708,7 +708,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                 cachedHealth = call.ArgAt<ContractSourceHealth>(2);
                 cachedByHost = false;
                 if (recordInvalidatesView) ingestViewCache?.Invalidate([logicalDeviceId]);
-                return Task.CompletedTask;
+                return Task.FromResult(false);
             });
 
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();

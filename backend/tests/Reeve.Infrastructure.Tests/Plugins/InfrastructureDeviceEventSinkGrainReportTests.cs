@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using NSubstitute;
@@ -15,11 +16,13 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
+using Reeve.Infrastructure.Tests.Helpers;
 using Reeve.Infrastructure.Utility;
 using Reeve.Infrastructure.Utility.Reconciling;
 using Reeve.Tests.Shared;
@@ -466,6 +469,13 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 },
                 systemClock, new FakeClusterBus(), new DeviceIngestViewPending(), new FakeDeviceView());
             services.AddSingleton(views);
+            TypedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
+            services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
+            services.AddSingleton<IActiveSourceSwitches>(scoped => new ActiveSourceSwitches(
+                scoped.GetRequiredService<IServiceScopeFactory>(), LiveStates, TypedFeed, new HelperGraphTestState().Graphs,
+                new RecordingHelperRequests(), TestHelperMetrics.Create(), systemClock,
+                Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+                NullLogger<ActiveSourceSwitches>.Instance));
             provider = services.BuildServiceProvider();
 
             Runtime.RecordSourceHealthAsync(
@@ -482,19 +492,20 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
 
                     if (!seededDevices.ContainsKey(call.ArgAt<Guid>(0)))
                     {
-                        return;
+                        return false;
                     }
 
                     await using var scope = provider.CreateAsyncScope();
                     var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
                     var device = await db.LogicalDevices.Include(found => found.Sources)
                         .SingleAsync(found => found.Id == call.ArgAt<Guid>(0));
+                    var previousActiveSourceId = device.ActiveSourceId;
                     device.RecordSourceHealth(call.ArgAt<Guid>(1), (SourceHealth)health, T0);
                     await db.SaveChangesAsync();
                     views.Invalidate([device.Id]);
+                    return ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId);
                 });
 
-            TypedFeed = new InfrastructureTypedDeviceStateFeed(Substitute.For<ILogger<InfrastructureTypedDeviceStateFeed>>());
             TypedFeed.SubscribeCanonical((snapshot, _, stamp, _) =>
             {
                 published.Enqueue(new Publish(snapshot.LogicalDeviceId, stamp.Version));

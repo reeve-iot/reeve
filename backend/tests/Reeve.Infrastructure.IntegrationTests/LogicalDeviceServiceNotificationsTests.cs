@@ -21,6 +21,7 @@ public sealed class LogicalDeviceServiceNotificationsTests
     private readonly DateTimeOffset _now = new(2026, 4, 26, 20, 0, 0, TimeSpan.Zero);
     private readonly TestClock _clock;
     private readonly ILogicalDeviceRealtimeNotifier _notifier;
+    private readonly RecordingSourceSwitches _switches = new();
     private readonly ILogger<LogicalDeviceService> _logger;
     private readonly ICurrentUserAccessor _currentUserAccessor = Substitute.For<ICurrentUserAccessor>();
     private readonly IAuthorizationService _authorizationService = Substitute.For<IAuthorizationService>();
@@ -179,35 +180,25 @@ public sealed class LogicalDeviceServiceNotificationsTests
     }
 
     [Fact]
-    public async Task GetActiveSourceAsync_publishes_active_source_changed_only_when_changed()
+    public async Task A_promotion_announces_a_switch_only_when_another_source_becomes_active()
     {
-        using var dbContext = TestDbContextFactory.Create(nameof(GetActiveSourceAsync_publishes_active_source_changed_only_when_changed));
+        using var dbContext = TestDbContextFactory.Create(nameof(A_promotion_announces_a_switch_only_when_another_source_becomes_active));
         var service = CreateService(dbContext);
         var id = Guid.NewGuid();
-        var s1 = CreateSource("s1");
-        var s2 = CreateSource("s2");
-        var device = new LogicalDevice(id, "Light", "Device", null, s1, _now);
-        device.AttachSource(s2, _now);
+        var first = CreateSource("s1");
+        var second = CreateSource("s2");
+        var device = new LogicalDevice(id, "Light", "Device", null, first, _now);
+        device.AttachSource(second, _now);
+        device.RecordSourceHealth(first.Id, Reeve.Domain.Entities.SourceHealth.Online, _now);
+        device.RecordSourceHealth(second.Id, Reeve.Domain.Entities.SourceHealth.Online, _now);
         dbContext.LogicalDevices.Add(device);
         await dbContext.SaveChangesAsync();
 
-        device.SelectActiveSource(_now);
-        device.LastActiveSourceId.Should().Be(s1.Id);
-        await dbContext.SaveChangesAsync();
+        await service.PromotePrimaryAsync(id, first.Id);
+        _switches.Announced.Should().BeEmpty();
 
-        await service.GetActiveSourceAsync(id);
-        await _notifier.DidNotReceiveWithAnyArgs().NotifyActiveSourceChangedAsync(default!);
-
-        device.RecordSourceHealth(s1.Id, Reeve.Domain.Entities.SourceHealth.Offline, _now);
-        await dbContext.SaveChangesAsync();
-        dbContext.ChangeTracker.Clear();
-        _notifier.ClearReceivedCalls();
-
-        await service.GetActiveSourceAsync(id);
-
-        await _notifier.Received(1).NotifyActiveSourceChangedAsync(
-            Arg.Is<LogicalDeviceActiveSourceChangedEvent>(e => e.LogicalDeviceId == id && e.ActiveSourceId == s2.Id),
-            Arg.Any<CancellationToken>());
+        await service.PromotePrimaryAsync(id, second.Id);
+        _switches.Announced.Should().Equal(id);
     }
 
     [Fact]
@@ -253,7 +244,7 @@ public sealed class LogicalDeviceServiceNotificationsTests
             _logger,
             _currentUserAccessor,
             _authorizationService,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), _switches);
     }
 
     private static DeviceSource CreateSource(string extId = "ext-1", string deviceType = "Light")

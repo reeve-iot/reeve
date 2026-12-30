@@ -601,7 +601,7 @@ public sealed class DeviceRemovalHistoryTests
             pluginTypes: Substitute.For<IPluginTypeView>(),
             pluginHealthView: TestPluginHealth.Local(Substitute.For<IPluginInstanceManager>()),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(instanceManager));
+            flows: TestPluginFlows.InProcess(instanceManager), switches: new RecordingSourceSwitches());
         guard.Armed = true;
         return (service, dbContext, instanceManager, instanceId, deviceId, otherDeviceId);
     }

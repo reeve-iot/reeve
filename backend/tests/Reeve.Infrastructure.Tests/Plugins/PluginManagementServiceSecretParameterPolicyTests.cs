@@ -421,7 +421,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             lifecycleWriter: new InMemoryLifecycleWriter(db),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: switchGate ?? NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(instanceManager));
+            flows: TestPluginFlows.InProcess(instanceManager), switches: new RecordingSourceSwitches());
         return (service, source, settings);
     }
 
