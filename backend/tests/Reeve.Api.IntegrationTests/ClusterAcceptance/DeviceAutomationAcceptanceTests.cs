@@ -72,7 +72,7 @@ public sealed class DeviceAutomationAcceptanceTests(ClusterAcceptanceFactory fac
     {
         var workflow = await DeviceAutomationProbe.CreateWorkflowAsync(client, name);
         var automation = await DeviceAutomationProbe.CreateAutomationAsync(client, name, workflow, requested);
-        await factory.AwaitAppliedAsync();
+        await Task.WhenAll(factory.Hosts.Select(host => factory.AwaitAppliedAsync(host)));
         return [.. requested.Select(request => automation.Triggers.Single(trigger => trigger.TriggerTypeId == request.TriggerTypeId).Id)];
     }
 

@@ -33,7 +33,7 @@ public sealed class PluginFacadeRecordMapperTests
         ["device detail"] = new(typeof(TypedDeviceDetailResponse), dto => PluginFacadeRecordMapper.ToRecord((TypedDeviceDetailResponse)dto), ["basicTilePreferences"]),
         ["device command result"] = new(typeof(DeviceCommandResponse), dto => PluginFacadeRecordMapper.ToRecord((DeviceCommandResponse)dto), []),
         ["device history"] = new(typeof(DeviceHistoryResponse), dto => PluginFacadeRecordMapper.ToRecord((DeviceHistoryResponse)dto), []),
-        ["scene summary"] = new(typeof(SceneSummaryResponse), dto => PluginFacadeRecordMapper.ToRecord((SceneSummaryResponse)dto), ["icon", "color"]),
+        ["scene summary"] = new(typeof(SceneSummaryResponse), dto => PluginFacadeRecordMapper.ToRecord((SceneSummaryResponse)dto), ["icon", "color", "deviceIds"]),
         ["scene detail"] = new(typeof(SceneResponse), dto => PluginFacadeRecordMapper.ToRecord((SceneResponse)dto), ["icon", "color"]),
         ["scene activation"] = new(typeof(SceneActivationResult), dto => PluginFacadeRecordMapper.ToRecord((SceneActivationResult)dto), []),
         ["room"] = new(typeof(RoomResponse), dto => PluginFacadeRecordMapper.ToRecord((RoomResponse)dto), ["sortOrder", "icon"]),
