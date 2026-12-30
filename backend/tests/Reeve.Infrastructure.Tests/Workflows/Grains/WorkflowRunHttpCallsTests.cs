@@ -52,7 +52,7 @@ public sealed class WorkflowRunHttpCallsTests
                 IngestViewCaching.Standalone(Substitute.For<ISystemClock>()),
                 TestMatchGate.EveryDeviceVisible,
                 NullLogger<DevicePropertyWaits>.Instance),
-            _ => { }));
+            _ => { }), new WorkflowRunMemory());
 
     private static Task<MachineRunCommitResult> Stored() =>
         Task.FromResult<MachineRunCommitResult>(new MachineRunCommitResult.Committed(null!, false));

@@ -438,6 +438,8 @@ internal sealed class HeldKernel(bool holdsStep) : IWorkflowRunKernel
 
     public Guid? WorkflowId => null;
 
+    public StoredRun? Latest => null;
+
     public Task Stepping => stepping.Task.WaitAsync(WorkflowRunWorld.Generous);
 
     public Task Cancelled => cancelled.Task.WaitAsync(WorkflowRunWorld.Generous);

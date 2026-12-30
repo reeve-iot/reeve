@@ -16,6 +16,11 @@ public interface IWorkflowRunGrain : IGrainWithGuidKey
     Task<WorkflowRunSettling> Settled(CancellationToken cancellationToken);
 
     [AlwaysInterleave]
+    [ResponseTimeout("00:00:02")]
+    [Alias("Ended")]
+    Task<WorkflowRunEnding?> Ended();
+
+    [AlwaysInterleave]
     [Alias("Cancel")]
     Task Cancel();
 

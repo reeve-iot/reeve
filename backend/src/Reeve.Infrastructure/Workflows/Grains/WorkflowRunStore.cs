@@ -2,12 +2,13 @@ using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
-internal sealed class WorkflowRunStore(IMachineRunStore inner, WorkflowRunHttpCalls httpCalls, WorkflowRunDeviceWait wait)
+internal sealed class WorkflowRunStore(IMachineRunStore inner, WorkflowRunHttpCalls httpCalls, WorkflowRunDeviceWait wait, WorkflowRunMemory memory)
     : IMachineRunStore
 {
     public async Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default)
     {
         var result = await httpCalls.CommitAsync(inner, commit, cancellationToken).ConfigureAwait(false);
+        memory.Committed(commit, result);
         await wait.CommittedAsync(commit.Target, result).ConfigureAwait(false);
         return result;
     }
@@ -15,6 +16,7 @@ internal sealed class WorkflowRunStore(IMachineRunStore inner, WorkflowRunHttpCa
     public async Task<MachineRunSnapshot?> FindAsync(Guid executionId, CancellationToken cancellationToken = default)
     {
         var snapshot = await inner.FindAsync(executionId, cancellationToken).ConfigureAwait(false);
+        memory.Read(snapshot);
         wait.Read(snapshot?.Row);
         return snapshot;
     }

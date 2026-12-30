@@ -16,12 +16,13 @@ public sealed record WorkflowRunStart(
     [property: Id(7)] bool RecordLogEntries,
     [property: Id(8)] DateTimeOffset AdmittedAt,
     [property: Id(9)] IReadOnlyList<WorkflowRunPin> Pins,
-    [property: Id(10)] bool Debugged)
+    [property: Id(10)] bool Debugged,
+    [property: Id(11)] bool Awaited = false)
 {
-    public static WorkflowRunStart Of(MachineRunAdmission admission, bool debugged) => new(
+    public static WorkflowRunStart Of(MachineRunAdmission admission, bool debugged, bool awaited = false) => new(
         admission.ExecutionId, admission.Image, admission.HistoryCursorJson, admission.OwnerUserId, admission.AutomationId,
         admission.StartKind, admission.TraceMode, admission.RecordLogEntries, admission.AdmittedAt,
-        [.. admission.PinnedVersions.Select(pin => new WorkflowRunPin(pin.WorkflowId, pin.VersionId))], debugged);
+        [.. admission.PinnedVersions.Select(pin => new WorkflowRunPin(pin.WorkflowId, pin.VersionId))], debugged, awaited);
 
     public MachineRunAdmission AdmissionTo(Guid workflowId) => new(
         ExecutionId, workflowId, Image, HistoryCursorJson, OwnerUserId, AutomationId, StartKind, TraceMode, RecordLogEntries,

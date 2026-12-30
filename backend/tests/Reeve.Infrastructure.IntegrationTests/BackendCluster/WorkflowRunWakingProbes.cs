@@ -37,6 +37,8 @@ internal sealed class TracedKernels(IWorkflowRunKernels inner, KernelTrace trace
     {
         public Guid? WorkflowId => inner.WorkflowId;
 
+        public StoredRun? Latest => inner.Latest;
+
         public Task<MachineRunActivation> ActivateAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken) =>
             inner.ActivateAsync(granted, cancellationToken);
 

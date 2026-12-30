@@ -23,9 +23,10 @@ public sealed class WorkflowRunStartSerializationTests
             [new MachineRunPin(workflowId, Guid.NewGuid()), new MachineRunPin(Guid.NewGuid(), Guid.NewGuid())]);
 
         var received = serializer.Deserialize<WorkflowRunStart>(
-            serializer.SerializeToArray(WorkflowRunStart.Of(admission, debugged: true)));
+            serializer.SerializeToArray(WorkflowRunStart.Of(admission, debugged: true, awaited: true)));
 
         received.Debugged.Should().BeTrue();
+        received.Awaited.Should().BeTrue();
         received.AdmissionTo(workflowId).Should().BeEquivalentTo(admission);
     }
 }
