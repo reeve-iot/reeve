@@ -98,14 +98,15 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_start_that_is_stored_and_then_fails_to_promote_is_answered_as_queued()
+    public async Task A_start_that_has_to_wait_promotes_no_run_that_waits_already()
     {
-        var (workflowId, _, _) = await OneRunningOneQueuedAsync();
-        store.FailPromotion = true;
+        var (workflowId, first, second) = await OneRunningOneQueuedAsync();
+        await world.FinishAsync(first);
 
         var answer = await world.Workflow(workflowId).Start(await world.NewRunAsync(workflowId));
 
         answer.Should().BeOfType<WorkflowStartAnswer.Queued>();
+        (await world.RowAsync(second))!.State.Should().Be(MachineRunState.Queued);
     }
 
     [Fact]
@@ -113,6 +114,7 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
     {
         var (workflowId, _, second) = await OneRunningOneQueuedAsync();
         var placed = await WaitingForPlaceAsync(workflowId, second);
+        await world.AdmitAsync(workflowId);
         store.FailListing = true;
 
         var reconcile = () => world.Workflow(workflowId).Reconcile();
@@ -164,8 +166,6 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
 
         public bool FailListing { get; set; }
 
-        public bool FailPromotion { get; set; }
-
         public bool LoseStartAnswer { get; set; }
 
         public Task NextReadOf(Guid executionId)
@@ -174,18 +174,26 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
             return read.Task;
         }
 
+        public Task<MachineRunDecision> StartAsync(
+            MachineRunAdmission admission,
+            DateTimeOffset now,
+            Func<MachineRunSnapshot, MachineRunHistory> opening,
+            CancellationToken cancellationToken = default) =>
+            StartAsync(admission, now, opening, null, cancellationToken);
+
         public async Task<MachineRunDecision> StartAsync(
             MachineRunAdmission admission,
             DateTimeOffset now,
             Func<MachineRunSnapshot, MachineRunHistory> opening,
-            CancellationToken cancellationToken = default)
+            MachineWorkflowBook? book,
+            CancellationToken cancellationToken)
         {
             if (FailBeforeDecision)
             {
                 throw Lost();
             }
 
-            var decision = await inner.StartAsync(admission, now, opening, cancellationToken);
+            var decision = await inner.StartAsync(admission, now, opening, book, cancellationToken);
             return LoseStartAnswer
                 ? throw new MachineRunStoreException(MachineRunStoreRules.StartUnconfirmed, "The answer was lost.")
                 : decision;
@@ -208,7 +216,7 @@ public sealed class WorkflowGrainFaultTests : IAsyncLifetime
             DateTimeOffset now,
             Func<MachineRunSnapshot, MachineRunHistory> opening,
             CancellationToken cancellationToken = default) =>
-            FailBeforeDecision || FailPromotion
+            FailBeforeDecision
                 ? Task.FromException<MachineRunPromotion>(Lost())
                 : CommittedAsync(inner.PromoteAsync(workflowId, now, opening, cancellationToken));
 
