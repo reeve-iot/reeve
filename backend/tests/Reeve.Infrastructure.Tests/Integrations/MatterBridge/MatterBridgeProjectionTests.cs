@@ -5,6 +5,8 @@ using BasicTilePresentation = Reeve.Contracts.Devices.BasicTilePresentation;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
+using Reeve.MatterBridge.Protocol;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
@@ -124,9 +126,7 @@ public sealed class MatterBridgeProjectionTests
     [Fact]
     public void An_exported_name_override_replaces_the_friendly_name_the_ecosystem_sees()
     {
-        var device = MakeSummary("Światło Korytarz", DeviceType.Switch);
-
-        MatterBridgeProjection.ToExposeDevice(device, "Korytarz").FriendlyName.Should().Be("Korytarz");
+        Expose(DeviceType.Switch, new MatterDeviceExposure("Korytarz", null, null), "Światło Korytarz").FriendlyName.Should().Be("Korytarz");
     }
 
     [Theory]
@@ -135,9 +135,7 @@ public sealed class MatterBridgeProjectionTests
     [InlineData("   ")]
     public void No_override_leaves_the_reeve_friendly_name_alone(string? exportedName)
     {
-        var device = MakeSummary("Światło Korytarz", DeviceType.Switch);
-
-        MatterBridgeProjection.ToExposeDevice(device, exportedName).FriendlyName.Should().Be("Światło Korytarz");
+        Expose(DeviceType.Switch, new MatterDeviceExposure(exportedName, null, null), "Światło Korytarz").FriendlyName.Should().Be("Światło Korytarz");
     }
 
     [Theory]
@@ -153,9 +151,7 @@ public sealed class MatterBridgeProjectionTests
     [InlineData(DeviceType.Sensor, "light", null)]
     public void The_on_off_kind_override_reaches_the_bridge_only_for_a_switch_or_outlet(DeviceType type, string? stored, string? expected)
     {
-        var device = MakeSummary("Device", type);
-
-        MatterBridgeProjection.ToExposeDevice(device, null, stored).OnOffKind.Should().Be(expected);
+        Expose(type, new MatterDeviceExposure(null, stored, null)).OnOffKind.Should().Be(expected);
     }
 
     [Theory]
@@ -171,7 +167,7 @@ public sealed class MatterBridgeProjectionTests
     public void The_applied_auto_kind_decides_the_matter_type_unless_the_operator_overrode_it(
         DeviceType type, string? applied, string? stored, string? expected)
     {
-        MatterBridgeProjection.ToExposeDevice(MakeSummary("Device", type), null, stored, appliedAutoKind: applied).OnOffKind.Should().Be(expected);
+        Expose(type, new MatterDeviceExposure(null, stored, applied)).OnOffKind.Should().Be(expected);
     }
 
     [Theory]
@@ -211,20 +207,26 @@ public sealed class MatterBridgeProjectionTests
     [Fact]
     public void Area_labels_travel_with_their_area_tokens_and_none_means_no_field()
     {
-        var device = MakeSummary("Robot", DeviceType.Vacuum);
+        var exposure = new MatterDeviceExposure(null, null, null);
         var labels = new Dictionary<string, string> { ["Kuchnia"] = "Kitchen" };
 
-        MatterBridgeProjection.ToExposeDevice(device, areaLabels: labels).AreaLabels.Should().Equal(labels);
-        MatterBridgeProjection.ToExposeDevice(device, areaLabels: new Dictionary<string, string>()).AreaLabels.Should().BeNull();
-        MatterBridgeProjection.ToExposeDevice(device).AreaLabels.Should().BeNull();
+        Expose(DeviceType.Vacuum, exposure with { AreaLabels = labels }).AreaLabels.Should().Equal(labels);
+        Expose(DeviceType.Vacuum, exposure with { AreaLabels = new Dictionary<string, string>() }).AreaLabels.Should().BeNull();
+        Expose(DeviceType.Vacuum, exposure).AreaLabels.Should().BeNull();
     }
 
-    private static Reeve.Contracts.Devices.DeviceSummary MakeSummary(string friendlyName, DeviceType type) =>
-        PluginFacadeRecordMapper.ToRecord(new TypedDeviceSummaryResponse(
-            Guid.NewGuid(), "src-1", friendlyName, type.ToString(), "Online",
-            null, null, null, null, null, null, null, "Fresh", true,
-            new EffectiveDeviceAccessResponse(Guid.Empty, true, true, "default", null),
-            []));
+    [Fact]
+    public void An_unmapped_property_without_a_display_name_is_shown_under_its_key()
+    {
+        var exposed = MatterBridgeProjection.ToExposeDevice(
+            Guid.NewGuid(), "Lamp", DeviceType.Light, new MatterDeviceExposure(null, null, null),
+            new MatterBridgeDeviceContent("Online", null, null, [new CanonicalUnmappedProperty("linkquality", UnmappedPropertyValueType.Number, "120")]));
+
+        exposed.UnmappedProperties.Should().ContainSingle().Which.DisplayName.Should().Be("linkquality");
+    }
+
+    private static MatterBridgeExposeDevice Expose(DeviceType type, MatterDeviceExposure exposure, string friendlyName = "Device") =>
+        MatterBridgeProjection.ToExposeDevice(Guid.NewGuid(), friendlyName, type, exposure, new MatterBridgeDeviceContent("Online", null, null));
 
     private static Reeve.Contracts.Devices.DeviceCommandResult MakeResponse(string status, string? failureReason) =>
         PluginFacadeRecordMapper.ToRecord(new DeviceCommandResponse(

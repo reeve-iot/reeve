@@ -70,6 +70,8 @@ internal sealed partial class ConfigTables
         Of<Scene>(ConfigGroup.Matter, e => e.Name, e => e.IsEnabled),
         Of<DeviceAreaLabel>(ConfigGroup.Matter, e => e.AreaId, e => e.Label),
         Of<DeviceSource>(ConfigGroup.Matter, e => e.LogicalDeviceId),
+        Of<LogicalDevice>(ConfigGroup.Matter, e => e.RoomId),
+        Of<Room>(ConfigGroup.Matter, e => e.Name),
         Of<DeviceCurrentState>(ConfigGroup.Matter, e => e.CapabilityDescriptorJson),
 
         Of<EgressAllowlistEntry>(ConfigGroup.Egress, e => e.Kind, e => e.Pattern, e => e.Enabled),
