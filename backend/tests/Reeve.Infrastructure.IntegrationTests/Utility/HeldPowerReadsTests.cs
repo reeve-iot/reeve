@@ -196,7 +196,7 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
     private ConsumptionCalculationService Consumption() => new(db, clock);
 
     private TariffEvaluationService Tariff() =>
-        new(Consumption(), new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, NullLogger<TariffEvaluationService>.Instance);
+        new(Consumption(), new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, clock, NullLogger<TariffEvaluationService>.Instance);
 
     private UtilityAggregationService Aggregation() =>
         new(db, Consumption(), Tariff(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);

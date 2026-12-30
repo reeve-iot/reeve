@@ -135,7 +135,7 @@ public sealed class CounterUseAgreementTests
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Consumption Charge", TariffComponentType.PerUsage, "EnergyUsage", null, 0.15, "USD/kWh"));
         f.Db.TariffPlans.Add(plan);
         await f.Db.SaveChangesAsync();
-        var tariffs = new TariffEvaluationService(f.Consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default,
+        var tariffs = new TariffEvaluationService(f.Consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TariffEvaluationService>.Instance);
         var aggregation = new UtilityAggregationService(f.Db, f.Consumption, tariffs, new PermissiveFilter(f.Db), HomeConfigs.Default);
 
@@ -215,7 +215,7 @@ public sealed class CounterUseAgreementTests
         plan.AddVariable(rate);
         f.Db.TariffPlans.Add(plan);
         await f.Db.SaveChangesAsync();
-        var tariffs = new TariffEvaluationService(f.Consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default,
+        var tariffs = new TariffEvaluationService(f.Consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TariffEvaluationService>.Instance);
         var aggregation = new UtilityAggregationService(f.Db, f.Consumption, tariffs, new PermissiveFilter(f.Db), HomeConfigs.Default);
 
