@@ -133,6 +133,9 @@ Changed:
 
 Fixed:
 
+- **A gateway token is not rotated during an update on any route.** The admin route
+  `POST api/admin/workloads/instances/{instanceId}/tokens/rotate` answers 409 with the id of the update, as rotating
+  from the workload page does.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,

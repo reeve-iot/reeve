@@ -30,9 +30,10 @@ public sealed class WorkloadTokenServiceTests
     private readonly IWorkloadInstanceRepository instances = Substitute.For<IWorkloadInstanceRepository>();
     private readonly IWorkloadProviderRegistry providers = Substitute.For<IWorkloadProviderRegistry>();
     private readonly IWorkloadReconcileNudge nudge = Substitute.For<IWorkloadReconcileNudge>();
+    private readonly IActiveWorkloadIntentProvider activeIntents = Substitute.For<IActiveWorkloadIntentProvider>();
 
     private WorkloadTokenService CreateService(IDeploymentCapabilities? capabilities = null) =>
-        new(dbContext, systemClock, auditWriter, sessionTerminator, instances, providers, nudge, Substitute.For<ILogger<WorkloadTokenService>>(), capabilities ?? DeploymentCapabilities.All);
+        new(dbContext, systemClock, auditWriter, sessionTerminator, instances, providers, nudge, activeIntents, Substitute.For<ILogger<WorkloadTokenService>>(), capabilities ?? DeploymentCapabilities.All);
 
     [Fact]
     public async Task MintAsync_returns_rwt_prefixed_token_with_256_bit_body()
@@ -169,7 +170,7 @@ public sealed class WorkloadTokenServiceTests
         var instanceId = Guid.NewGuid();
         var original = await service.MintAsync(instanceId);
 
-        var rotated = await service.RotateAsync(instanceId);
+        var rotated = Minted(await service.RotateAsync(instanceId));
 
         (await service.ResolveAsync(original.RawToken)).Should().BeNull();
         var resolvedNew = await service.ResolveAsync(rotated.RawToken);
@@ -406,7 +407,7 @@ public sealed class WorkloadTokenServiceTests
         nudge.NudgeInstanceAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new InvalidOperationException("broker unreachable")));
 
-        var result = await service.RotateAsync(instance.Id);
+        var result = Minted(await service.RotateAsync(instance.Id));
 
         result.Token.IsActive.Should().BeTrue();
         instance.AppliedSpecHash.Should().BeNull();
@@ -421,7 +422,7 @@ public sealed class WorkloadTokenServiceTests
             Task.FromException(new WorkloadConcurrencyConflictException("a reconcile pass wrote first") { EntityId = instance.Id }),
             Task.CompletedTask);
 
-        var result = await service.RotateAsync(instance.Id);
+        var result = Minted(await service.RotateAsync(instance.Id));
 
         result.Token.IsActive.Should().BeTrue();
         instance.AppliedSpecHash.Should().BeNull();
@@ -604,7 +605,7 @@ public sealed class WorkloadTokenServiceTests
                 return ValueTask.FromResult(true);
             });
 
-        var rotated = await service.RotateAsync(instanceId, cancellationToken: cts.Token);
+        var rotated = Minted(await service.RotateAsync(instanceId, cancellationToken: cts.Token));
 
         rotated.RawToken.Should().StartWith("rwt_");
         (await service.ResolveAsync(rotated.RawToken)).Should().NotBeNull();
@@ -682,9 +683,47 @@ public sealed class WorkloadTokenServiceTests
         await service.MintAsync(instanceId);
         auditWriter.ClearReceivedCalls();
 
-        var rotated = await service.RotateAsync(instanceId, actorUserId: Guid.NewGuid());
+        var rotated = Minted(await service.RotateAsync(instanceId, actorUserId: Guid.NewGuid()));
 
         AssertNoSecretInAudit(rotated.RawToken);
+    }
+
+    [Fact]
+    public async Task RotateAsync_is_refused_during_an_update_and_changes_nothing()
+    {
+        var service = CreateService();
+        var instance = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "acme.zwave", "controller", systemClock.UtcNow);
+        instances.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
+        var original = await service.MintAsync(instance.Id);
+        var intentId = Guid.NewGuid();
+        activeIntents.GetActiveIntentIdAsync(instance.GroupInstanceId, Arg.Any<CancellationToken>()).Returns(intentId);
+        auditWriter.ClearReceivedCalls();
+
+        var result = await service.RotateAsync(instance.Id);
+
+        result.Should().Be(new WorkloadTokenRotationResult.UpdateInProgress(intentId));
+        (await dbContext.WorkloadTokens.AsNoTracking().ToListAsync())
+            .Should().ContainSingle().Which.Should().Match<WorkloadToken>(t => t.Id == original.Token.Id && t.RevokedAtUtc == null);
+        await auditWriter.DidNotReceive().WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>());
+        await instances.DidNotReceive().ReloadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await instances.DidNotReceive().UpdateAsync(Arg.Any<WorkloadInstance>(), Arg.Any<CancellationToken>());
+        await sessionTerminator.DidNotReceive().TerminateAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RotateAsync_is_refused_for_an_update_that_started_while_it_waited_for_the_lock()
+    {
+        var instance = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "acme.zwave", "controller", systemClock.UtcNow);
+        instances.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
+        var intentId = Guid.NewGuid();
+        var service = new UpdateStartsBeforeTheLockWorkloadTokenService(
+            dbContext, systemClock, auditWriter, sessionTerminator, instances, providers, nudge, activeIntents,
+            () => activeIntents.GetActiveIntentIdAsync(instance.GroupInstanceId, Arg.Any<CancellationToken>()).Returns(intentId));
+
+        var result = await service.RotateAsync(instance.Id);
+
+        result.Should().Be(new WorkloadTokenRotationResult.UpdateInProgress(intentId));
+        (await dbContext.WorkloadTokens.AsNoTracking().AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -737,7 +776,7 @@ public sealed class WorkloadTokenServiceTests
         var instanceId = Guid.NewGuid();
         var original = await service.MintAsync(instanceId);
 
-        var rotated = await service.RotateAsync(instanceId);
+        var rotated = Minted(await service.RotateAsync(instanceId));
 
         (await service.ResolveAsync(original.RawToken)).Should().BeNull();
         (await service.ResolveAsync(rotated.RawToken)).Should().NotBeNull();
@@ -801,7 +840,7 @@ public sealed class WorkloadTokenServiceTests
         var service = CreateService(DeploymentCapabilities.All);
         var instanceId = Guid.NewGuid();
 
-        var rotated = await service.RotateAsync(instanceId);
+        var rotated = Minted(await service.RotateAsync(instanceId));
         var revoked = await service.RevokeAllForInstanceAsync(instanceId);
 
         rotated.RawToken.Should().StartWith("rwt_");
@@ -833,6 +872,35 @@ public sealed class WorkloadTokenServiceTests
         revoked.Any.Should().BeTrue();
     }
 
+    private sealed class UpdateStartsBeforeTheLockWorkloadTokenService(
+        ReeveDbContext dbContext,
+        IWorkloadClock systemClock,
+        IAuditWriter auditWriter,
+        IWorkloadSessionTerminator sessionTerminator,
+        IWorkloadInstanceRepository instanceRepository,
+        IWorkloadProviderRegistry providerRegistry,
+        IWorkloadReconcileNudge reconcileNudge,
+        IActiveWorkloadIntentProvider activeIntents,
+        Action startUpdate)
+        : WorkloadTokenService(
+            dbContext,
+            systemClock,
+            auditWriter,
+            sessionTerminator,
+            instanceRepository,
+            providerRegistry,
+            reconcileNudge,
+            activeIntents,
+            Substitute.For<ILogger<WorkloadTokenService>>(),
+            DeploymentCapabilities.All)
+    {
+        protected override ValueTask AcquireRotateSerializationLockAsync(Guid instanceId, CancellationToken cancellationToken)
+        {
+            startUpdate();
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class LockRecordingWorkloadTokenService(
         ReeveDbContext dbContext,
         IWorkloadClock systemClock,
@@ -847,6 +915,7 @@ public sealed class WorkloadTokenServiceTests
             Substitute.For<IWorkloadInstanceRepository>(),
             Substitute.For<IWorkloadProviderRegistry>(),
             Substitute.For<IWorkloadReconcileNudge>(),
+            Substitute.For<IActiveWorkloadIntentProvider>(),
             logger,
             DeploymentCapabilities.All)
     {
@@ -858,6 +927,9 @@ public sealed class WorkloadTokenServiceTests
             return ValueTask.CompletedTask;
         }
     }
+
+    private static WorkloadTokenMintResult Minted(WorkloadTokenRotationResult result) =>
+        result.Should().BeOfType<WorkloadTokenRotationResult.Rotated>().Subject.Mint;
 
     private void AssertNoSecretInAudit(string rawToken)
     {

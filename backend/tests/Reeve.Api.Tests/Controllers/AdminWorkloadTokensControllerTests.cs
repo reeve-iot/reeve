@@ -9,6 +9,7 @@ using NSubstitute;
 using Reeve.Api.Controllers;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
+using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Domain.Permissions;
 using Xunit;
 
@@ -55,12 +56,29 @@ public sealed class AdminWorkloadTokensControllerTests
     }
 
     [Fact]
+    public async Task Rotate_answers_409_with_the_update_id_the_service_reports()
+    {
+        var service = Substitute.For<IWorkloadTokenService>();
+        var intentId = Guid.NewGuid();
+        service.RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadTokenRotationResult.UpdateInProgress(intentId));
+        var controller = CreateController(service);
+
+        var result = await controller.Rotate(InstanceId, CancellationToken.None);
+
+        var body = result.Result.Should().BeOfType<ConflictObjectResult>().Subject
+            .Value.Should().BeOfType<WorkloadCommandConflictResponse>().Subject;
+        body.WorkloadInstanceId.Should().Be(InstanceId);
+        body.ActiveIntentId.Should().Be(intentId);
+    }
+
+    [Fact]
     public async Task Rotate_returns_200_with_the_new_raw_token_and_delegates()
     {
         var service = Substitute.For<IWorkloadTokenService>();
         var info = new WorkloadTokenInfo(Guid.NewGuid(), InstanceId, "rwt_cd34", DateTimeOffset.UtcNow, null, null, true);
         service.RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new WorkloadTokenMintResult("rwt_THE_NEW_RAW_TOKEN_VALUE_SHOWN_ONCE_1234567", info));
+            .Returns(new WorkloadTokenRotationResult.Rotated(new WorkloadTokenMintResult("rwt_THE_NEW_RAW_TOKEN_VALUE_SHOWN_ONCE_1234567", info)));
         var controller = CreateController(service);
 
         var result = await controller.Rotate(InstanceId, CancellationToken.None);
@@ -110,7 +128,7 @@ public sealed class AdminWorkloadTokensControllerTests
         var service = Substitute.For<IWorkloadTokenService>();
         var info = new WorkloadTokenInfo(Guid.NewGuid(), InstanceId, "rwt_cd34", DateTimeOffset.UtcNow, null, null, true);
         service.RotateAsync(InstanceId, Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new WorkloadTokenMintResult("rwt_new", info));
+            .Returns(new WorkloadTokenRotationResult.Rotated(new WorkloadTokenMintResult("rwt_new", info)));
         var controller = CreateController(service);
 
         await controller.Rotate(InstanceId, CancellationToken.None);

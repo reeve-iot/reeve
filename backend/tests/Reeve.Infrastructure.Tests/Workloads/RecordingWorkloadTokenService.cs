@@ -67,7 +67,7 @@ internal class RecordingWorkloadTokenService : IWorkloadTokenService
     }
 
 
-    public Task<WorkloadTokenMintResult> RotateAsync(
+    public Task<WorkloadTokenRotationResult> RotateAsync(
         Guid instanceId, Guid? actorUserId = null, DateTimeOffset? expiresAtUtc = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("the credential port must not rotate");
 

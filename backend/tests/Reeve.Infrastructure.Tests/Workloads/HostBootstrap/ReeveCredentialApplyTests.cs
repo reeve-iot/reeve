@@ -178,6 +178,7 @@ public sealed class ReeveCredentialApplyTests
             services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
             services.AddSingleton(Substitute.For<IAuditWriter>());
             services.AddSingleton(Substitute.For<IWorkloadSessionTerminator>());
+            services.AddSingleton(Substitute.For<IActiveWorkloadIntentProvider>());
             services.AddScoped<IWorkloadTokenService, WorkloadTokenService>();
             services.AddSingleton<Reeve.Infrastructure.Cameras.MediaPlane.IMediaPlaneCredentials>(new Reeve.Infrastructure.Tests.Cameras.MediaPlane.FixedMediaPlaneCredentials());
             services.AddScoped<IWorkloadCredentialPort, WorkloadCredentialPort>();

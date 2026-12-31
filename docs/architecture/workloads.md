@@ -598,7 +598,8 @@ whose release row is missing, is tried again on the next pass and shows as the u
 ### Edits during an update, and write conflicts
 
 Parameter edits, token rotation and workload commands are rejected while an update is in flight on that
-instance. A parameter edit that loses a write race on the instance row is retried up to three times while
+instance. Every route that rotates a token answers `409` with the id of that update and leaves the tokens and the
+workload as they were. A parameter edit that loses a write race on the instance row is retried up to three times while
 the resolved parameters and network pin are still the ones the edit was judged against.
 
 | Outcome | Answer |

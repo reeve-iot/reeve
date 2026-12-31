@@ -38,7 +38,6 @@ public sealed class WorkloadsController(
     Reeve.Infrastructure.Workloads.Consent.IWorkloadParameterEditGate parameterEditGate,
     IWorkloadReferenceRolloutService referenceRolloutService,
     IWorkloadProviderSwitchService providerSwitchService,
-    IActiveWorkloadIntentProvider intentProvider,
     IWorkloadTokenService tokenService,
     IWorkloadArtifactService artifactService,
     IWorkloadSessionDiagnosticsReader sessionDiagnosticsReader,
@@ -63,7 +62,6 @@ public sealed class WorkloadsController(
     private readonly Reeve.Infrastructure.Workloads.Consent.IWorkloadParameterEditGate parameterEditGate = parameterEditGate;
     private readonly IWorkloadReferenceRolloutService referenceRolloutService = referenceRolloutService;
     private readonly IWorkloadProviderSwitchService providerSwitchService = providerSwitchService;
-    private readonly IActiveWorkloadIntentProvider intentProvider = intentProvider;
     private readonly IWorkloadTokenService tokenService = tokenService;
     private readonly IWorkloadArtifactService artifactService = artifactService;
     private readonly IWorkloadSessionDiagnosticsReader sessionDiagnosticsReader = sessionDiagnosticsReader;
@@ -633,20 +631,9 @@ public sealed class WorkloadsController(
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkloadInstanceNotFoundMessage));
         }
 
-        var activeIntentId = await intentProvider.GetActiveIntentIdAsync(instance.GroupInstanceId, cancellationToken);
-        if (activeIntentId is { } intentId)
-        {
-            return Conflict(new WorkloadCommandConflictResponse
-            {
-                WorkloadInstanceId = id,
-                ActiveIntentId = intentId,
-                Message = "An update intent is active on this workload instance — token rotation is rejected until it completes.",
-            });
-        }
-
         var actorUserId = TryGetCurrentUserId(out var uid) ? uid : (Guid?)null;
         var result = await tokenService.RotateAsync(id, actorUserId, expiresAtUtc: null, cancellationToken: cancellationToken);
-        return Ok(new WorkloadTokenRotateResponse(result.RawToken, result.Token));
+        return WorkloadTokenRotationResponses.From(id, result);
     }
 
     /// <summary>Switches the instance from its managed provider to MANUAL — disowning the running workload WITHOUT
