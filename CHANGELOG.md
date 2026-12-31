@@ -133,6 +133,8 @@ Changed:
 
 Fixed:
 
+- **The event log records that a repair closed an issue.** A finished repair resolved the issue without a
+  `repairs.issue.cleared` entry; the entry now names the person who ran the repair.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,

@@ -274,7 +274,8 @@ public sealed partial class RepairFlowOrchestrator(
             var issue = await services.GetRequiredService<IAlertLookup>().FindAsync(session.IssueId, cancellationToken);
             if (issue is not null)
             {
-                await services.GetRequiredService<IAlertRegistry>().ClearAsync(issue.Fingerprint, clock.UtcNow, cancellationToken: cancellationToken);
+                await new PluginIssueRegistry(session.PluginInstanceId, scopeFactory, clock, logger)
+                    .ClearRepairedIssueAsync(issue, session.UserId, cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
