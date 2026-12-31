@@ -23,7 +23,7 @@ internal static class HomeElectricityUse
         UtilityDeviceAccessFilter accessFilter,
         Guid userId,
         IReadOnlyCollection<UtilityMeter> viewableMeters,
-        Func<UtilityMeter, Task<UsageResult>> measure,
+        MeterReadings readings,
         CancellationToken ct)
     {
         var nodes = await HomeElectricity.LoadMetersAsync(dbContext, ct);
@@ -48,11 +48,25 @@ internal static class HomeElectricityUse
         var tree = HomeElectricity.TreeOf(nodes, visible);
 
         var giving = new HashSet<Guid>();
-        foreach (var meter in meters.Values)
+
+        async Task MeasureAsync(UtilityMeter meter)
         {
-            if ((await measure(meter)).Measured)
+            if ((await readings.MeasureAsync(meter)).Measured)
             {
                 giving.Add(meter.Id);
+            }
+        }
+
+        var behind = new Queue<HomeElectricity.Meter>(tree.Supplies);
+        while (behind.TryDequeue(out var node))
+        {
+            await MeasureAsync(meters[node.Id]);
+            if (!giving.Contains(node.Id))
+            {
+                foreach (var child in tree.Behind[node.Id])
+                {
+                    behind.Enqueue(child);
+                }
             }
         }
 
@@ -66,21 +80,22 @@ internal static class HomeElectricityUse
             var unlisted = meters.Values.Select(m => m.SourceDeviceId)
                 .Except(shown.Select(d => d.Id))
                 .Select(id => new HomeElectricity.Device(id, string.Empty, []));
+            var counters = new List<UtilityMeter>();
             foreach (var device in shown.Concat(unlisted).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Id))
             {
                 var own = meters.Values
                     .Where(m => m.SourceDeviceId == device.Id)
                     .OrderBy(m => m.CreatedAtUtc).ThenBy(m => m.Id)
                     .ToList();
-                var counters = HomeElectricity.Narrowed(device.Properties, supplyReads.GetValueOrDefault(device.Id));
-                if (counters.Count == 0)
+                var properties = HomeElectricity.Narrowed(device.Properties, supplyReads.GetValueOrDefault(device.Id));
+                if (properties.Count == 0)
                 {
                     var energy = own.Where(m => m.MeasurementKind != Domain.Entities.MeasurementKind.InstantaneousPower).ToList();
                     counted.AddRange((energy.Count > 0 ? energy : own).DistinctBy(m => m.SourceProperty));
                     continue;
                 }
 
-                foreach (var property in counters.Order(StringComparer.Ordinal))
+                foreach (var property in properties.Order(StringComparer.Ordinal))
                 {
                     var meter = own.FirstOrDefault(m => m.SourceProperty == property);
                     if (meter is not null)
@@ -90,12 +105,21 @@ internal static class HomeElectricityUse
                     }
 
                     var added = UtilityMeter.ForDeviceCounter(device.Id, device.Name, property, rooms[device.Id]);
-                    if ((await measure(added)).Measured)
-                    {
-                        giving.Add(added.Id);
-                        counted.Add(added);
-                    }
+                    counters.Add(added);
+                    counted.Add(added);
                 }
+            }
+
+            await readings.MeasureCountersAsync(counters);
+            foreach (var meter in counted)
+            {
+                await MeasureAsync(meter);
+            }
+
+            if (counted.Any(m => giving.Contains(m.Id)))
+            {
+                var silentCounters = counters.Where(m => !giving.Contains(m.Id)).Select(m => m.Id).ToHashSet();
+                counted.RemoveAll(m => silentCounters.Contains(m.Id));
             }
         }
 

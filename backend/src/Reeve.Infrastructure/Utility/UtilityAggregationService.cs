@@ -41,34 +41,17 @@ internal sealed class UtilityAggregationService(
             throw new TariffPlanNotFoundException(request.TariffPlanId.Value);
         }
 
-        var meterSamples = new Dictionary<Guid, IReadOnlyList<SamplePoint>>();
-        var meterUsage = new Dictionary<Guid, UsageResult>();
         var bucketed = !string.IsNullOrEmpty(request.Granularity);
-
-        async Task<UsageResult> MeasureAsync(UtilityMeter meter)
-        {
-            if (meterUsage.TryGetValue(meter.Id, out var known))
-            {
-                return known;
-            }
-
-            if (bucketed || tariffPlan?.UtilityType == meter.UtilityType)
-            {
-                var samples = await consumptionService.GetSamplesAsync(meter, request.FromUtc, request.ToUtc, ct);
-                meterSamples[meter.Id] = samples;
-                return meterUsage[meter.Id] = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
-            }
-
-            return meterUsage[meter.Id] = await consumptionService.CalculateAsync(meter, request.FromUtc, request.ToUtc, ct);
-        }
+        var readings = new MeterReadings(dbContext, consumptionService, request.FromUtc, request.ToUtc,
+            meter => bucketed || tariffPlan?.UtilityType == meter.UtilityType, ct);
 
         foreach (var meter in meters)
         {
-            await MeasureAsync(meter);
+            await readings.MeasureAsync(meter);
         }
 
         var home = FollowsHomeRule(request)
-            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, MeasureAsync, ct)
+            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, ct)
             : null;
         var everyDevice = home?.Basis == HomeElectricityBasis.AllDevices;
         var population = everyDevice
@@ -76,6 +59,8 @@ internal sealed class UtilityAggregationService(
             : meters;
         var all = home is null ? meters : [.. meters.Union(home.Counted)];
 
+        var meterUsage = readings.Usage;
+        var meterSamples = readings.Samples;
         var parents = await CountedMeters.LoadParentsAsync(dbContext, ct);
         var scopes = new ScopeEvaluator(tariffService, tariffPlan, request, meterUsage, meterSamples, parents, home, ct);
 
@@ -115,15 +100,10 @@ internal sealed class UtilityAggregationService(
         var request = new UtilityAggregationRequest(
             [Reeve.Contracts.UtilityType.Electricity], null, null, null, null, fromUtc, toUtc, string.Empty, UtilityGroupBy.UtilityType, false);
         var meters = await LoadMetersAsync(userId, request, ct);
-        var measured = new Dictionary<Guid, UsageResult>();
+        var readings = new MeterReadings(dbContext, consumptionService, fromUtc, toUtc, _ => false, ct);
 
-        async Task<UsageResult> MeasureAsync(UtilityMeter meter) =>
-            measured.TryGetValue(meter.Id, out var known)
-                ? known
-                : measured[meter.Id] = await consumptionService.CalculateAsync(meter, fromUtc, toUtc, ct);
-
-        var home = await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, MeasureAsync, ct);
-        var used = home.Counted.Select(m => measured[m.Id]).Where(usage => usage.Measured).ToList();
+        var home = await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, ct);
+        var used = home.Counted.Select(m => readings.Usage[m.Id]).Where(usage => usage.Measured).ToList();
 
         return new HomeUseResponse(
             used.Count == 0 ? null : used.Sum(usage => usage.NormalizedValue),
@@ -141,8 +121,8 @@ internal sealed class UtilityAggregationService(
     private async Task<List<UtilityTimeSeriesPoint>> GetTimeSeriesAsync(
         ScopeResult whole,
         List<UtilityMeter> selected,
-        Dictionary<Guid, UsageResult> meterUsage,
-        Dictionary<Guid, IReadOnlyList<SamplePoint>> meterSamples,
+        IReadOnlyDictionary<Guid, UsageResult> meterUsage,
+        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>> meterSamples,
         TariffPlan? tariffPlan,
         UtilityAggregationRequest request,
         CancellationToken ct)
@@ -210,7 +190,7 @@ internal sealed class UtilityAggregationService(
         UtilityMeter meter,
         (DateTimeOffset From, DateTimeOffset To) bucket,
         Dictionary<Guid, Dictionary<DateTimeOffset, double>> counterBuckets,
-        Dictionary<Guid, IReadOnlyList<SamplePoint>> meterSamples)
+        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>> meterSamples)
     {
         if (counterBuckets.TryGetValue(meter.Id, out var byBucket))
         {
@@ -510,7 +490,7 @@ internal sealed class UtilityAggregationService(
 
     private static UtilityScopeInfo BuildScopeInfo(
         List<UtilityMeter> allMeters,
-        Dictionary<Guid, UsageResult> meterUsage,
+        IReadOnlyDictionary<Guid, UsageResult> meterUsage,
         IReadOnlyDictionary<Guid, Guid?> parents)
     {
         if (allMeters.Count == 0)
@@ -553,7 +533,7 @@ internal sealed class UtilityAggregationService(
     private static UtilityScopeInfo BuildHomeScopeInfo(
         List<UtilityMeter> population,
         HomeElectricityUse.Home home,
-        Dictionary<Guid, UsageResult> meterUsage,
+        IReadOnlyDictionary<Guid, UsageResult> meterUsage,
         IReadOnlyDictionary<Guid, Guid?> parents)
     {
         var types = population.Select(m => m.UtilityType).Distinct().Count();
@@ -587,7 +567,7 @@ internal sealed class UtilityAggregationService(
     private static double UsageBehind(
         Guid meterId,
         ILookup<Guid, UtilityMeter> behind,
-        Dictionary<Guid, UsageResult> meterUsage) =>
+        IReadOnlyDictionary<Guid, UsageResult> meterUsage) =>
         behind[meterId].Sum(child => meterUsage[child.Id].Measured
             ? meterUsage[child.Id].NormalizedValue
             : UsageBehind(child.Id, behind, meterUsage));
@@ -623,7 +603,8 @@ internal sealed class UtilityAggregationService(
             var counted = ruled
                 ? [.. CountedMeters.WithoutMetersBehindSelected([.. scope.Where(m => m.UtilityType != Domain.Entities.UtilityType.Electricity)], parents),
                     .. scope.Where(m => homeCounted.Contains(m.Id))]
-                : CountedMeters.WithoutMetersBehindSelected(scope, parents);
+                : CountedMeters.WithoutMetersBehindSelected(
+                    scope, parents, home is null ? null : [.. scope.Where(m => meterUsage[m.Id].Measured)]);
             var priced = scope.Where(m => m.UtilityType == plan?.UtilityType).ToList();
             TariffEvaluationResult? cost = null;
             if (priced.Count > 0)

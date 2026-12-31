@@ -75,24 +75,11 @@ internal sealed class UtilityPreviewService(
         var allowedDeviceIds = await accessFilter.FilterAccessibleDeviceIdsAsync(
             userId, loadedMeters.Select(m => m.SourceDeviceId), ct);
         var selectedMeters = loadedMeters.Where(m => allowedDeviceIds.Contains(m.SourceDeviceId)).ToList();
-        var meterSamples = new Dictionary<Guid, IReadOnlyList<SamplePoint>>();
-        var meterUsage = new Dictionary<Guid, UsageResult>();
-
-        async Task<UsageResult> MeasureAsync(UtilityMeter meter)
-        {
-            if (meterUsage.TryGetValue(meter.Id, out var known))
-            {
-                return known;
-            }
-
-            var samples = await consumptionService.GetSamplesAsync(meter, request.FromUtc, request.ToUtc, ct);
-            meterSamples[meter.Id] = samples;
-            return meterUsage[meter.Id] = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
-        }
+        var readings = new MeterReadings(dbContext, consumptionService, request.FromUtc, request.ToUtc, _ => true, ct);
 
         var home = plan.UtilityType == Domain.Entities.UtilityType.Electricity
                    && request is { MeterId: null, DeviceId: null, LocationId: null }
-            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, selectedMeters, MeasureAsync, ct)
+            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, selectedMeters, readings, ct)
             : null;
         IReadOnlyList<UtilityMeter> countedMeters = home?.Counted
             ?? (request.MeterId.HasValue
@@ -106,7 +93,7 @@ internal sealed class UtilityPreviewService(
 
         foreach (var meter in countedMeters)
         {
-            var usageResult = await MeasureAsync(meter);
+            var usageResult = await readings.MeasureAsync(meter);
             totalUsage += usageResult.NormalizedValue;
             warnings.AddRange(UsageQualityFlagDescriptions.DescribeAll(usageResult.Flags));
             if (unit == null)
@@ -131,7 +118,7 @@ internal sealed class UtilityPreviewService(
 
         var result = await tariffEvaluationService.EvaluateAsync(
             plan, request.FromUtc, request.ToUtc, [.. selectedMeters.Union(countedMeters)],
-            preFetchedSamples: meterSamples, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
+            preFetchedSamples: readings.Samples, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
         warnings.AddRange(result.QualityWarnings);
 
         if (!double.IsFinite(totalUsage))

@@ -166,6 +166,8 @@ internal sealed class ConsumptionCalculationService(
 {
     private const int MaxSamplesInMemory = 10000;
 
+    private static readonly TimeSpan LongestRawBatch = TimeSpan.FromDays(7);
+
     private readonly CounterReadingFeed counterFeed = new(db);
 
     private readonly DeviceTelemetryHourlyQueries hourlyQueries = new(db);
@@ -189,6 +191,32 @@ internal sealed class ConsumptionCalculationService(
         return meter.MeasurementKind == MeasurementKind.InstantaneousPower
             ? await PowerSamplesAsync(meter, fromUtc, toUtc, ct)
             : await WindowSamplesAsync(meter, fromUtc, toUtc, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>> GetCounterSamplesAsync(
+        IReadOnlyCollection<UtilityMeter> counters,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        CancellationToken ct)
+    {
+        var series = counters.Select(meter => (meter.SourceDeviceId, meter.SourceProperty)).ToArray();
+        List<CounterReading> readings = [];
+        if (toUtc - fromUtc > LongestRawBatch)
+        {
+            readings = await counterFeed.ReadThroughHoursAsync(series, fromUtc, toUtc, ct);
+        }
+        else
+        {
+            await foreach (var reading in counterFeed.ReadAsync(series, fromUtc, toUtc, ct))
+                readings.Add(reading);
+        }
+
+        var bySeries = readings.ToLookup(
+            reading => (reading.LogicalDeviceId, reading.MetricName),
+            reading => new SamplePoint(reading.Bucket, reading.Value));
+        return counters.ToDictionary(
+            meter => meter.Id,
+            IReadOnlyList<SamplePoint> (meter) => [.. bySeries[(meter.SourceDeviceId, meter.SourceProperty)]]);
     }
 
     private async Task<List<SamplePoint>> WindowSamplesAsync(

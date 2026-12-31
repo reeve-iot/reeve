@@ -14,9 +14,10 @@ internal static class CountedMeters
 
     public static List<UtilityMeter> WithoutMetersBehindSelected(
         IReadOnlyCollection<UtilityMeter> selected,
-        IReadOnlyDictionary<Guid, Guid?> parents)
+        IReadOnlyDictionary<Guid, Guid?> parents,
+        IReadOnlyCollection<UtilityMeter>? hiding = null)
     {
-        var selectedTypes = selected.ToDictionary(m => m.Id, m => m.UtilityType);
+        var selectedTypes = (hiding ?? selected).ToDictionary(m => m.Id, m => m.UtilityType);
         return selected.Where(m => !HasSelectedAncestorOfItsType(m, selectedTypes, parents)).ToList();
     }
 
