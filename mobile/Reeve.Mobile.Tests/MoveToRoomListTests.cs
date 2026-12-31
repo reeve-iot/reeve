@@ -161,6 +161,51 @@ public sealed class MoveToRoomListTests
     }
 
     [Fact]
+    public async Task The_open_sheet_shows_and_opens_the_new_room_when_the_read_fails()
+    {
+        var api = Api();
+        api.DeviceHandler = (_, _) => Task.FromResult(InKitchen() with { RoomId = Living, RoomName = "Living room" });
+        var navigator = new FakeNavigator();
+        using var sheet = new DeviceDetailViewModel(api, new FakeOfflineCacheStore(), navigator, new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        await sheet.LoadAsync(Lamp);
+        api.DeviceHandler = (_, _) => Task.FromException<TypedDeviceDetailResponse>(new HttpRequestException("offline"));
+
+        await MoveToKitchenAsync(sheet, api);
+
+        sheet.Header!.RoomValue.Should().Be("Kitchen");
+        sheet.Header.RestOfRoomText.Should().Be("Rest of Kitchen");
+        await sheet.OpenRoomCommand.ExecuteAsync(null);
+        navigator.LastRoomId.Should().Be(Kitchen);
+    }
+
+    [Fact]
+    public async Task A_read_of_the_sheet_sent_before_the_move_does_not_bring_the_old_room_back()
+    {
+        var api = Api();
+        var old = InKitchen() with { RoomId = Living, RoomName = "Living room" };
+        api.DeviceHandler = (_, _) => Task.FromResult(old);
+        using var sheet = new DeviceDetailViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        await sheet.LoadAsync(Lamp);
+        var late = new TaskCompletionSource<TypedDeviceDetailResponse>();
+        api.DeviceHandler = (_, _) => late.Task;
+        var load = sheet.LoadAsync(Lamp);
+        api.DeviceHandler = (_, _) => Task.FromResult(InKitchen());
+
+        await MoveToKitchenAsync(sheet, api);
+        late.SetResult(old);
+        await load;
+
+        sheet.Header!.RoomValue.Should().Be("Kitchen");
+    }
+
+    private static async Task MoveToKitchenAsync(DeviceDetailViewModel sheet, FakeReeveApiClient api)
+    {
+        var picker = sheet.RoomPickerFor(sheet.Device!, TestLists.For(api, new FakeDeviceUpdatesClient()));
+        await picker.LoadRoomsAsync();
+        await picker.MoveToCommand.ExecuteAsync(picker.Rooms.Single(room => room.Id == Kitchen));
+    }
+
+    [Fact]
     public async Task Home_recounts_its_rooms_after_a_move()
     {
         var api = Api();

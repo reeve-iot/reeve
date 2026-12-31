@@ -48,6 +48,8 @@ public partial class MoveToRoomViewModel : ObservableObject
     public partial string? ErrorMessage { get; set; }
     public Action? Closed { get; set; }
 
+    public Action<Guid?, string?>? Moved { get; set; }
+
     public void Initialize(Guid deviceId, Guid? currentRoomId)
     {
         this.deviceId = deviceId;
@@ -94,6 +96,7 @@ public partial class MoveToRoomViewModel : ObservableObject
                 .ConfigureAwait(false);
 
             ApplySelection(response.RoomId);
+            Moved?.Invoke(response.RoomId, Rooms.FirstOrDefault(room => room.Id is not null && room.Id == response.RoomId)?.Name);
             _ = ReadMovedDeviceAsync(response.DeviceId);
             Closed?.Invoke();
         }

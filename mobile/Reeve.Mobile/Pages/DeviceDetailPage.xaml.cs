@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using Reeve.Mobile.Controls;
-using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Devices;
 using Reeve.Mobile.Core.ViewModels;
 using Reeve.Mobile.Infrastructure;
@@ -14,8 +13,6 @@ public partial class DeviceDetailPage : ContentPage
 
     private readonly DeviceDetailViewModel viewModel;
 
-    private readonly IReeveApiClient apiClient;
-
     private readonly DeviceList deviceList;
 
     private string? deviceId;
@@ -23,10 +20,9 @@ public partial class DeviceDetailPage : ContentPage
     private IDisposable? immersive;
     private Window? hostWindow;
 
-    public DeviceDetailPage(IReeveApiClient apiClient, DeviceList deviceList)
+    public DeviceDetailPage(DeviceList deviceList)
     {
         InitializeComponent();
-        this.apiClient = apiClient;
         this.deviceList = deviceList;
         scope = ServiceProviderAccessor.Services.CreateScope();
         BindingContext = viewModel = scope.ServiceProvider.GetRequiredService<DeviceDetailViewModel>();
@@ -147,8 +143,7 @@ public partial class DeviceDetailPage : ContentPage
             return;
         }
 
-        var moveViewModel = new MoveToRoomViewModel(apiClient, deviceList);
-        moveViewModel.Initialize(viewModel.Device.Id, viewModel.Device.RoomId);
+        var moveViewModel = viewModel.RoomPickerFor(viewModel.Device, deviceList);
         moveViewModel.Closed = () => host.CloseSheet();
         _ = moveViewModel.LoadRoomsAsync();
         host.ShowSheet(new MoveToRoomSheet(moveViewModel));
