@@ -22,5 +22,6 @@ internal interface IPooledFunnel
         JsonTypeInfo<TResponse> responseInfo,
         TimeSpan deadline,
         string owner,
+        PoolCallClass callClass,
         CancellationToken cancellationToken);
 }

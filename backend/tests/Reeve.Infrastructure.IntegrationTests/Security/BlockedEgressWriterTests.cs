@@ -85,17 +85,64 @@ public sealed class BlockedEgressWriterTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Refusals_of_two_workflow_runs_keep_a_row_each(bool inOneWindow)
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task Refusals_of_many_workflow_runs_in_an_hour_fill_one_row_that_shows_the_latest_run(int refusalsPerWindow)
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        var hour = new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero);
+        var clock = new TestClock(hour);
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 }, clock);
+        Guid[] runs = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+
+        foreach (var window in runs.Chunk(refusalsPerWindow))
+        {
+            clock.UtcNow = clock.UtcNow.AddSeconds(2);
+            foreach (var run in window)
+            {
+                recorder.Record(Signal() with { WorkflowExecutionId = run });
+            }
+
+            await writer.FlushOnceAsync(CancellationToken.None);
+        }
+
+        var row = await db.BlockedEgressEvents.AsNoTracking().SingleAsync();
+        (row.OccurrenceCount, row.WorkflowExecutionId).Should().Be((runs.Length, runs[^1]));
+    }
+
+    [Fact]
+    public async Task A_run_refused_in_a_new_hour_starts_a_new_row_and_leaves_the_earlier_one()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var hour = new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero);
+        var clock = new TestClock(hour);
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 }, clock);
         Guid[] runs = [Guid.NewGuid(), Guid.NewGuid()];
 
         foreach (var run in runs)
         {
             recorder.Record(Signal() with { WorkflowExecutionId = run });
+            await writer.FlushOnceAsync(CancellationToken.None);
+            clock.UtcNow = clock.UtcNow.AddHours(1);
+        }
+
+        var rows = await db.BlockedEgressEvents.AsNoTracking().OrderBy(row => row.FirstSeenUtc).ToListAsync();
+        rows.Select(row => (row.OccurrenceCount, row.WorkflowExecutionId)).Should().Equal((1, runs[0]), (1, runs[1]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Refusals_of_two_users_keep_a_row_each(bool inOneWindow)
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        Guid[] users = [Guid.NewGuid(), Guid.NewGuid()];
+
+        foreach (var user in users)
+        {
+            recorder.Record(Signal() with { ActorUserId = user });
             if (!inOneWindow)
             {
                 await writer.FlushOnceAsync(CancellationToken.None);
@@ -104,7 +151,7 @@ public sealed class BlockedEgressWriterTests
 
         await writer.FlushOnceAsync(CancellationToken.None);
 
-        (await db.BlockedEgressEvents.AsNoTracking().Select(row => row.WorkflowExecutionId!.Value).ToListAsync()).Should().BeEquivalentTo(runs);
+        (await db.BlockedEgressEvents.AsNoTracking().Select(row => row.ActorUserId!.Value).ToListAsync()).Should().BeEquivalentTo(users);
     }
 
     [Theory]
