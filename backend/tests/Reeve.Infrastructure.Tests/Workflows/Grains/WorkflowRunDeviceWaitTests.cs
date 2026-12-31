@@ -71,7 +71,7 @@ public sealed class WorkflowRunDeviceWaitTests
         var committed = new MachineRunCommitResult.Committed(Row(MachineRunState.Parked, 4), false);
         inner.CommitAsync(Arg.Any<MachineRunCommit>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<MachineRunCommitResult>(committed));
-        var store = new WorkflowRunStore(inner, new WorkflowRunHttpCalls(executionId), wait);
+        var store = new WorkflowRunStore(inner, new WorkflowRunHttpCalls(executionId), wait, new WorkflowRunMemory());
 
         var result = await store.CommitAsync(new MachineRunCommit(executionId, 1, [], Parked(), null, At));
 

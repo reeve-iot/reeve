@@ -27,7 +27,7 @@ internal sealed partial class WorkflowStarts(
         var grain = cluster.Grains.GetGrain<IWorkflowGrain>(command.WorkflowId);
         RefuseTooDeep(command);
         var (run, mode) = await AdmitAsync(command, cancellationToken);
-        var start = WorkflowRunStart.Of(run.Admission, debugged: command.DebugSessionId is not null);
+        var start = WorkflowRunStart.Of(run.Admission, debugged: command.DebugSessionId is not null, command.Awaited);
         return new WorkflowStartedProgram(await AnswerAsync(grain, command.WorkflowId, start, mode), run.Program);
     }
 

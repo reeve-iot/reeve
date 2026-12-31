@@ -23,6 +23,8 @@ internal interface IWorkflowRunKernel : IAsyncDisposable
 {
     Guid? WorkflowId { get; }
 
+    StoredRun? Latest { get; }
+
     Task<MachineRunActivation> ActivateAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken);
 
     Task<MachineRunStep> StepAsync(CancellationToken hostStop);
@@ -102,20 +104,23 @@ internal sealed class WorkflowRunKernels : IWorkflowRunKernels
         var leaves = new WorkflowRunLeafHost(runner, scopes, scripting, execution, hold, httpCalls);
         MachineRunKernel? kernel = null;
         var wait = new WorkflowRunDeviceWait(executionId, propertyWaits, delivery => kernel!.Deliver(delivery));
+        var memory = new WorkflowRunMemory();
         kernel = new MachineRunKernel(
             executionId,
             new MachineRunKernelServices(
-                new WorkflowRunStore(store, httpCalls, wait), runner, leaves, schedule, eligibility, programs, observer,
+                new WorkflowRunStore(store, httpCalls, wait, memory), runner, leaves, schedule, eligibility, programs, observer,
                 new MachineKernelOptions { RetryInterval = retryInterval, BlockUnavailableGiveUp = giveUp }));
-        return new WorkflowRunKernel(kernel, observer, leaves, execution, debugging, wait);
+        return new WorkflowRunKernel(kernel, observer, leaves, execution, debugging, wait, memory);
     }
 }
 
 internal sealed class WorkflowRunKernel(
     MachineRunKernel kernel, WorkflowRunObserver observer, WorkflowRunLeafHost leaves, WorkflowRunExecutionCount execution,
-    MachineDebugOptions debugging, WorkflowRunDeviceWait wait) : IWorkflowRunKernel
+    MachineDebugOptions debugging, WorkflowRunDeviceWait wait, WorkflowRunMemory memory) : IWorkflowRunKernel
 {
     public Guid? WorkflowId => observer.WorkflowId;
+
+    public StoredRun? Latest => memory.Latest;
 
     public Task<MachineRunActivation> ActivateAsync(MachineRunSnapshot? granted, CancellationToken cancellationToken)
     {
@@ -124,6 +129,7 @@ internal sealed class WorkflowRunKernel(
             return kernel.ActivateAsync(cancellationToken);
         }
 
+        memory.Read(granted);
         wait.Read(granted.Row);
         return kernel.ActivateAsync(granted, cancellationToken);
     }

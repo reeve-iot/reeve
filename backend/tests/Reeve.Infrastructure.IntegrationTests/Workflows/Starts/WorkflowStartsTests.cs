@@ -280,7 +280,7 @@ public sealed class WorkflowStartsTests : IAsyncDisposable
         return id;
     }
 
-    private static bool DrivesARun(string statement) =>
+    internal static bool DrivesARun(string statement) =>
         statement.Contains("machine_run", StringComparison.Ordinal)
         || statement.Contains("workflow_execution_log", StringComparison.Ordinal)
         || statement.Contains("execution_node_log", StringComparison.Ordinal);

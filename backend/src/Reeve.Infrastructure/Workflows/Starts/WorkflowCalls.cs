@@ -20,7 +20,7 @@ internal sealed partial class WorkflowCalls(
         WorkflowStartedProgram started;
         try
         {
-            started = await starts.StartWithProgramAsync(call.Command, cancellationToken);
+            started = await starts.StartWithProgramAsync(call.Command with { Awaited = true }, cancellationToken);
         }
         catch (WorkflowStartUnansweredException unanswered)
             when (cancellationToken.IsCancellationRequested && unanswered.Kind == WorkflowStartUnansweredKind.Undecided)
@@ -105,12 +105,11 @@ internal sealed partial class WorkflowCalls(
         try
         {
             var run = cluster.Grains.GetGrain<IWorkflowRunGrain>(executionId);
-            do
+            settling = await AskAsync(run, runOnItsWay: true, cancellationToken);
+            while (settling == WorkflowRunSettling.Moved)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                settling = await run.Settled(cancellationToken);
+                settling = await AskAsync(run, runOnItsWay: false, cancellationToken);
             }
-            while (settling == WorkflowRunSettling.Moved);
         }
         catch (Exception fault) when (!cancellationToken.IsCancellationRequested)
         {
@@ -127,9 +126,35 @@ internal sealed partial class WorkflowCalls(
         };
     }
 
+    private static async Task<WorkflowRunSettling> AskAsync(
+        IWorkflowRunGrain run, bool runOnItsWay, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        WorkflowRunAwaitedMark.Set(runOnItsWay);
+        return await run.Settled(cancellationToken);
+    }
+
+    private async Task<WorkflowRunEnding?> EndingAsync(Guid workflowId, Guid executionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await cluster.Grains.GetGrain<IWorkflowRunGrain>(executionId).Ended().WaitAsync(cancellationToken);
+        }
+        catch (Exception fault) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogEndingNotHeld(logger, fault, workflowId, executionId);
+            return null;
+        }
+    }
+
     private async Task<WorkflowCallResult> FinishedOutcomeAsync(
         Guid workflowId, Guid executionId, MachineProgram program, CancellationToken cancellationToken)
     {
+        if (await EndingAsync(workflowId, executionId, cancellationToken) is { } ending)
+        {
+            return OutcomeOf(program, executionId, ending.Image);
+        }
+
         MachineRunSnapshot? snapshot;
         try
         {
@@ -171,8 +196,13 @@ internal sealed partial class WorkflowCalls(
             return new WorkflowCallResult.Cancelled(executionId);
         }
 
+        return OutcomeOf(program, executionId, snapshot.Image);
+    }
+
+    private WorkflowCallResult OutcomeOf(MachineProgram program, Guid executionId, byte[] image)
+    {
         var action = MachineCore.Decide(
-            program, runner.PolicyFor(program), RunImageSerializer.Deserialize(snapshot.Image), time.GetUtcNow());
+            program, runner.PolicyFor(program), RunImageSerializer.Deserialize(image), time.GetUtcNow());
         return action is Finished finished
             ? finished.Outcome switch
             {
@@ -202,6 +232,9 @@ internal sealed partial class WorkflowCalls(
             LogCancelNotSent(logger, fault, call.Command.WorkflowId, executionId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workflow {WorkflowId}: run {ExecutionId} finished, and its grain did not say how. The outcome is read from the stored run.")]
+    private static partial void LogEndingNotHeld(ILogger logger, Exception exception, Guid workflowId, Guid executionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Workflow {WorkflowId}: the caller of run {ExecutionId} went away and the run could not be told to cancel. Cancel it from its history.")]
     private static partial void LogCancelNotSent(ILogger logger, Exception exception, Guid workflowId, Guid executionId);

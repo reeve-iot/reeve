@@ -16,6 +16,8 @@ internal sealed record WorkflowStartCommand(Guid WorkflowId)
 
     public Guid? DebugSessionId { get; init; }
 
+    public bool Awaited { get; init; }
+
     public WorkflowStartKind Kind => (ParentExecutionId, Fire) switch
     {
         ({ }, _) => WorkflowStartKind.SubWorkflow,

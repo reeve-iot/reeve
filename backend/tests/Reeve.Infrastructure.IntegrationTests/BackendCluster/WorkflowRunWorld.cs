@@ -77,6 +77,10 @@ internal sealed record WorkflowRunWorldSettings
     public IReadOnlyList<IWorkflowBlockFactory> ExtraBlocks { get; init; } = [];
 
     public Action<IServiceCollection>? Services { get; init; }
+
+    public IOutgoingGrainCallFilter? OutgoingCalls { get; init; }
+
+    public Action<WorkflowRunGrainOptions>? RunGrain { get; init; }
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -102,6 +106,9 @@ internal sealed class WaitArrivals : IIncomingGrainCallFilter
 {
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource> arrived = new();
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource> released = new();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> told = new();
+
+    public Task RunToldAsync(Guid executionId) => Signal(told, executionId).Task.WaitAsync(WorkflowRunWorld.Generous);
 
     public Task OfAsync(Guid executionId) => Of(executionId).Task.WaitAsync(WorkflowRunWorld.Generous);
 
@@ -121,9 +128,14 @@ internal sealed class WaitArrivals : IIncomingGrainCallFilter
         }
 
         await invoked;
-        if (context.InterfaceMethod.Name == nameof(IWorkflowGrain.Released))
+        switch (context.InterfaceMethod.Name)
         {
-            Released((Guid)context.Request.GetArgument(0)!).TrySetResult();
+            case nameof(IWorkflowGrain.Released):
+                Released((Guid)context.Request.GetArgument(0)!).TrySetResult();
+                break;
+            case nameof(IWorkflowRunGrain.Run):
+                Signal(told, context.TargetId.GetGuidKey()).TrySetResult();
+                break;
         }
     }
 
@@ -402,6 +414,13 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return Cluster.Silos.Single(silo => silo.Address.Equals(host));
     }
 
+    public async Task<bool> IsActiveAsync(Guid id)
+    {
+        var grain = Grain(Cluster.Silos[0], id).GetGrainId();
+        var statistics = await Cluster.Silos[0].Grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics();
+        return statistics.Any(active => active.GrainId == grain);
+    }
+
     public async Task<string?> StepInputsAsync(Guid id, string nodeId)
     {
         await using var provider = DatabaseProvider();
@@ -576,6 +595,22 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         return row;
     }
 
+    public Task UntilAnyAsync(MachineRunState state) => Spin.UntilAsync(
+        async () =>
+        {
+            foreach (var id in await RunIdsAsync(WorkflowId))
+            {
+                if ((await RowAsync(id)).State == state)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        },
+        Generous,
+        $"no run is {state}");
+
     public Task<MachineRunRow> FinishedAsync(Guid id) => UntilAsync(id, row => row.State == MachineRunState.Finished, "the run did not finish");
 
     public Task<MachineRunRow> ParkedAsync(Guid id) => UntilAsync(id, row => row.State == MachineRunState.Parked, "the run did not park");
@@ -648,11 +683,17 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 options.RetryInterval = settings.RetryInterval;
                 options.ReminderPeriod = settings.RetryInterval;
                 options.LeafStopGrace = settings.LeafStopGrace;
+                settings.RunGrain?.Invoke(options);
             });
             silo.Services.Configure<WorkflowGrainOptions>(options => options.BackstopPeriod = settings.RetryInterval);
             silo.Services.AddSingleton(Places);
             silo.AddIncomingGrainCallFilter(Arrivals);
             silo.AddIncomingGrainCallFilter(Debugger);
+            if (settings.OutgoingCalls is { } outgoing)
+            {
+                silo.AddOutgoingGrainCallFilter(outgoing);
+            }
+
             silo.Services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(provider =>
             {
                 Stops.Add(provider.GetRequiredService<WorkflowRunStop>());

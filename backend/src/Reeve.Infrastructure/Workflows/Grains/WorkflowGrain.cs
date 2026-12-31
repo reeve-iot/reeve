@@ -24,11 +24,16 @@ internal sealed partial class WorkflowGrain(
 
     private static readonly TimeSpan DebugMarkLifetime = TimeSpan.FromHours(24);
 
+    private static readonly TimeSpan LongestWait = TimeSpan.FromHours(24);
+
     [SingleNodeState("Lives in the workflow's one activation. It only tells a caller that waits why its run was refused; without it the answer is Missing.")]
     private readonly RememberedRefusals refusals = new(clock.Time);
 
     [SingleNodeState("Lives in the workflow's one activation. It only marks the run of a debug session when it is told to run; a lost activation sends it unmarked and it runs without its debugger.")]
     private readonly ExpiringEntries<Guid, bool> debugged = new(clock.Time);
+
+    [SingleNodeState("Lives in the workflow's one activation. It only tells the run that a caller waits for its outcome; a lost activation sends it unmarked and the caller reads the run's row.")]
+    private readonly ExpiringEntries<Guid, bool> awaited = new(clock.Time);
 
     [SingleNodeState("Lives in the workflow's one activation. It only remembers the store's last answer, which the store verifies at every start; a lost activation reads it again.")]
     private MachineWorkflowKernel? kernel;
@@ -41,6 +46,11 @@ internal sealed partial class WorkflowGrain(
         if (start.Debugged)
         {
             debugged.Set(start.ExecutionId, true, DebugMarkLifetime);
+        }
+
+        if (start.Awaited)
+        {
+            awaited.Set(start.ExecutionId, true, LongestWait);
         }
 
         MachineWorkflowActions actions;
@@ -56,7 +66,7 @@ internal sealed partial class WorkflowGrain(
         }
         catch (Exception fault)
         {
-            debugged.Remove(start.ExecutionId);
+            DropMarks(start.ExecutionId);
             LogNotStored(logger, fault, workflowId, start.ExecutionId);
             return new WorkflowStartAnswer.NotStored();
         }
@@ -94,6 +104,7 @@ internal sealed partial class WorkflowGrain(
         switch (cancellation)
         {
             case MachineWorkflowCancel.Cancelled:
+                DropMarks(executionId);
                 placements.Answer(executionId, new WorkflowStartAnswer.Cancelled());
                 return WorkflowCancelAnswer.Cancelled;
             case MachineWorkflowCancel.ForwardToRun:
@@ -181,6 +192,18 @@ internal sealed partial class WorkflowGrain(
             : new WorkflowStartAnswer.Queued();
     }
 
+    private void Refuse(Guid executionId, string outcome, string reason)
+    {
+        refusals.Remember(executionId, new WorkflowStartAnswer.Refused(outcome, reason));
+        DropMarks(executionId);
+    }
+
+    private void DropMarks(Guid executionId)
+    {
+        debugged.Remove(executionId);
+        awaited.Remove(executionId);
+    }
+
     private void Remember(IReadOnlyList<MachineWorkflowAudit> audits)
     {
         foreach (var audit in audits)
@@ -188,14 +211,10 @@ internal sealed partial class WorkflowGrain(
             switch (audit)
             {
                 case MachineWorkflowAudit.Refused refused:
-                    refusals.Remember(
-                        refused.Row.ExecutionId,
-                        new WorkflowStartAnswer.Refused(WorkflowRefusals.OutcomeOf(refused.Refusal), refused.Reason));
+                    Refuse(refused.Row.ExecutionId, WorkflowRefusals.OutcomeOf(refused.Refusal), refused.Reason);
                     break;
                 case MachineWorkflowAudit.StoodAside aside:
-                    refusals.Remember(
-                        aside.Row.ExecutionId,
-                        new WorkflowStartAnswer.Refused(WorkflowAdmissionOutcomes.Skipped, aside.Reason));
+                    Refuse(aside.Row.ExecutionId, WorkflowAdmissionOutcomes.Skipped, aside.Reason);
                     break;
                 case MachineWorkflowAudit.Queued or MachineWorkflowAudit.RestartPending or MachineWorkflowAudit.Granted:
                     break;
@@ -227,6 +246,7 @@ internal sealed partial class WorkflowGrain(
         try
         {
             MarkDebugged(executionId);
+            MarkAwaited(executionId);
             WorkflowRunGrantMark.Set(grants, granted);
             await GrainFactory.GetGrain<IWorkflowRunGrain>(executionId).Run();
         }
@@ -245,6 +265,18 @@ internal sealed partial class WorkflowGrain(
         }
 
         WorkflowDebugMark.Remove();
+    }
+
+    private void MarkAwaited(Guid executionId)
+    {
+        if (awaited.TryGet(executionId, out _))
+        {
+            awaited.Remove(executionId);
+            WorkflowRunAwaitedMark.Set(runOnItsWay: true);
+            return;
+        }
+
+        WorkflowRunAwaitedMark.Remove();
     }
 
     private async Task SendCancelUntilTakenAsync(Guid executionId)
