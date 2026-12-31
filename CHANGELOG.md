@@ -164,6 +164,10 @@ Fixed:
 - **One application whose consent cannot be checked no longer stops the server from starting.** The others are still
   checked, that application stays as it was and an error in the log names it. Applications are now also checked after
   an update of theirs, so one stopped just as its update started is stopped once the update ends.
+- **A device that has gone silent is unreachable in Matter apps.** A sensor, or a detector with its own freshness
+  window, that had not reported for a day still looked fine in Apple Home, Google Home and the others. This includes a
+  healthy sensor that reports only on change, such as a door contact, when it was quiet that long. Deploy the bridge of
+  this release for it.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,

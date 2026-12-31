@@ -40,8 +40,8 @@ function memberKeyBelongsToDevice(memberIndexKey: string, strippedGuid: string):
   return memberIndexKey === strippedGuid || memberIndexKey.startsWith(`${strippedGuid}:`);
 }
 
-export function availabilityToReachable(availability: string | undefined): boolean {
-  if (availability === undefined) {
+export function availabilityToReachable(availability: string | undefined, silent?: boolean): boolean {
+  if (availability === undefined || silent === true) {
     return false;
   }
   const v = availability.toLowerCase();
@@ -213,7 +213,7 @@ export class EndpointFactory {
     }
     this.#withoutEndpoints.delete(device.logicalDeviceId);
 
-    const reachable = availabilityToReachable(device.availability);
+    const reachable = availabilityToReachable(device.availability, device.silent);
     const built: BuiltEndpoint[] = [];
     for (const plan of plans) {
       const seed =
@@ -371,8 +371,8 @@ export class EndpointFactory {
     };
   }
 
-  async setReachable(reeveDeviceId: string, availability: string | undefined): Promise<void> {
-    const reachable = availabilityToReachable(availability);
+  async setReachable(reeveDeviceId: string, availability: string | undefined, silent?: boolean): Promise<void> {
+    const reachable = availabilityToReachable(availability, silent);
     const guid = stripDashes(reeveDeviceId);
     for (const [key, entry] of this.#byMember) {
       if (!memberKeyBelongsToDevice(key, guid)) {

@@ -215,6 +215,18 @@ public sealed class MatterBridgeProjectionTests
         Expose(DeviceType.Vacuum, exposure).AreaLabels.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_silence_of_a_device_travels_with_it(bool silent)
+    {
+        var exposed = MatterBridgeProjection.ToExposeDevice(
+            Guid.NewGuid(), "Sensor", DeviceType.Sensor, new MatterDeviceExposure(null, null, null),
+            new MatterBridgeDeviceContent("Online", null, null, Silent: silent));
+
+        exposed.Silent.Should().Be(silent);
+    }
+
     [Fact]
     public void An_unmapped_property_without_a_display_name_is_shown_under_its_key()
     {
