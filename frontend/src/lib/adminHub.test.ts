@@ -72,6 +72,15 @@ describe('adminHub — shared connection', () => {
     expect(workloads).not.toHaveBeenCalled()
   })
 
+  it('listens for every method the server sends, so none is unknown to a page that does not use it', async () => {
+    subscribe(['AlertsChanged'], () => {})
+    await flushAsync()
+
+    const registered = getLastConn().on.mock.calls.map((call) => call[0])
+
+    expect(registered).toEqual(['WorkloadStatusChanged', 'AlertsChanged', 'HelperValueChanged'])
+  })
+
   it('tells subscribers when the connection comes up so they can re-read what they missed', async () => {
     const onConnected = vi.fn()
     subscribe(['AlertsChanged'], () => {}, onConnected)

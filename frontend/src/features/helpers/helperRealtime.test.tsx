@@ -1,10 +1,11 @@
 import React from 'react'
 import { act, renderHook, screen, waitFor } from '@testing-library/react'
-import { QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { HubConnectionBuilder } from '@microsoft/signalr'
+import { QueryClientProvider, useQueries, useQuery } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Helper } from '../../contracts/helperContracts'
 import { apiClient } from '../../lib/api'
-import { queryClient } from '../../lib/queryClient'
+import { queryClient, tearDownSessionState } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { buildUser } from '../../test/fixtures'
 import { render } from '../../test/render'
@@ -55,6 +56,27 @@ const push = (payload: unknown) => {
 const signIn = (permissions: string[]) =>
   useAuthStore.setState({ status: 'authenticated', user: buildUser(permissions) })
 
+const settle = () => act(async () => { await Promise.resolve() })
+
+const reconnect = () => act(() => (connection()!.onreconnected.mock.calls[0][0] as () => void)())
+
+function holdFirstStart() {
+  let open: () => void = () => {}
+  const started = new Promise<void>((resolve) => { open = resolve })
+  const build = HubConnectionBuilder.prototype.build
+  vi.spyOn(HubConnectionBuilder.prototype, 'build').mockImplementationOnce(function (this: HubConnectionBuilder) {
+    const built = build.call(this)
+    built.start = () => started
+    return built
+  })
+  return () => act(async () => { open(); await started })
+}
+
+const useDetail = (read: () => Promise<Helper>) => {
+  useHelperRealtime()
+  return useQuery({ queryKey: queryKeys.helper(HELPER_ID), queryFn: read, ...helperQueryOptions })
+}
+
 const detail = () => queryClient.getQueryData<Helper>(queryKeys.helper(HELPER_ID))!
 
 describe('helper realtime', () => {
@@ -103,13 +125,8 @@ describe('helper realtime', () => {
   it('does not let an answer read before the change bring the old value back', async () => {
     let answer: (value: Helper) => void = () => {}
     const read = () => new Promise<Helper>((resolve) => { answer = resolve })
-    const { result, unmount } = renderHook(
-      () => {
-        useHelperRealtime()
-        return useQuery({ queryKey: queryKeys.helper(HELPER_ID), queryFn: read, ...helperQueryOptions })
-      },
-      { wrapper },
-    )
+    const { result, unmount } = renderHook(() => useDetail(read), { wrapper })
+    await settle()
 
     push(pushed(11, 'true'))
     act(() => answer(helper))
@@ -120,22 +137,68 @@ describe('helper realtime', () => {
 
   it('reads the shown helpers again after a reconnect', async () => {
     const read = vi.fn().mockResolvedValue(helper)
+    const { result, unmount } = renderHook(() => useDetail(read), { wrapper })
+    await waitFor(() => expect(result.current.isFetching).toBe(false))
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
+    read.mockResolvedValue({ ...helper, valueJson: 'true', version: 20 })
+
+    reconnect()
+
+    await waitFor(() => expect(result.current.data?.valueJson).toBe('true'))
+    expect(read).toHaveBeenCalledTimes(2)
+    unmount()
+  })
+
+  it('does not read again what was answered before the first connection came up', async () => {
+    const connect = holdFirstStart()
+    const read = vi.fn().mockResolvedValue(helper)
+    const ids = Array.from({ length: 20 }, (_, index) => `helper-${index}`)
     const { result, unmount } = renderHook(
       () => {
         useHelperRealtime()
-        return useQuery({ queryKey: queryKeys.helper(HELPER_ID), queryFn: read, ...helperQueryOptions })
+        return useQueries({
+          queries: ids.map((id) => ({ queryKey: queryKeys.helper(id), queryFn: read, ...helperQueryOptions })),
+        })
       },
       { wrapper },
     )
-    await waitFor(() => expect(result.current.isFetching).toBe(false))
-    await act(async () => { await Promise.resolve() })
-    read.mockClear()
-    read.mockResolvedValue({ ...helper, valueJson: 'true', version: 20 })
+    await waitFor(() => expect(result.current.every((query) => query.isSuccess)).toBe(true))
 
-    act(() => (connection()!.onreconnected.mock.calls[0][0] as () => void)())
+    await connect()
 
-    await waitFor(() => expect(result.current.data?.valueJson).toBe('true'))
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledTimes(20)
+    unmount()
+  })
+
+  it('takes the lower version a read answers after a reconnect and compares later messages with it', async () => {
+    const read = vi.fn().mockResolvedValue(helper)
+    const { result, unmount } = renderHook(() => useDetail(read), { wrapper })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    push(pushed(100, 'true'))
+    read.mockResolvedValue({ ...helper, valueJson: 'false', version: 50 })
+
+    reconnect()
+
+    await waitFor(() => expect(result.current.data).toMatchObject({ valueJson: 'false', version: 50 }))
+    push(pushed(51, 'true'))
+    await waitFor(() => expect(result.current.data).toMatchObject({ valueJson: 'true', version: 51 }))
+    unmount()
+  })
+
+  it('forgets the pushed values when the session is torn down', async () => {
+    const { unmount } = renderHook(() => useHelperRealtime(), { wrapper })
+    await settle()
+    push(pushed(11, 'true'))
+
+    act(() => tearDownSessionState())
+    const next = await queryClient.fetchQuery({
+      queryKey: queryKeys.helper(HELPER_ID),
+      queryFn: () => Promise.resolve(helper),
+      ...helperQueryOptions,
+    })
+
+    expect(next).toMatchObject({ valueJson: 'false', version: 10 })
     unmount()
   })
 
