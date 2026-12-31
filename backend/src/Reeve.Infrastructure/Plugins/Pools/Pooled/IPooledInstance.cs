@@ -36,7 +36,15 @@ internal interface IPooledInstance : IReevePlugin
         TimeSpan deadline,
         CancellationToken cancellationToken);
 
-    Task<TResponse> CallThisIncarnationAsync<TRequest, TResponse>(
+    Task<TResponse> CallWorkloadFrameAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan deadline,
+        CancellationToken cancellationToken);
+
+    Task<TResponse> CallWorkloadFrameOfThisIncarnationAsync<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,

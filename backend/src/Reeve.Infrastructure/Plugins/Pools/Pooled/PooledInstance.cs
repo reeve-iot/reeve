@@ -105,7 +105,17 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
         MappedAsync(Funnel.CallAsync(
             target, request, requestInfo, responseInfo, deadline, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, cancellationToken));
 
-    public Task<TResponse> CallThisIncarnationAsync<TRequest, TResponse>(
+    public Task<TResponse> CallWorkloadFrameAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan deadline,
+        CancellationToken cancellationToken) =>
+        MappedAsync(Funnel.CallAsync(
+            target, request, requestInfo, responseInfo, deadline, PoolOwners.Instance(InstanceId), PoolCallClass.WorkloadFrame, cancellationToken));
+
+    public Task<TResponse> CallWorkloadFrameOfThisIncarnationAsync<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
@@ -113,7 +123,7 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
         TimeSpan deadline,
         CancellationToken cancellationToken) =>
         MappedAsync(Funnel.CallThisIncarnationAsync(
-            target, request, requestInfo, responseInfo, deadline, PoolOwners.Instance(InstanceId), cancellationToken));
+            target, request, requestInfo, responseInfo, deadline, PoolOwners.Instance(InstanceId), PoolCallClass.WorkloadFrame, cancellationToken));
 
     protected async Task<TResponse> MappedAsync<TResponse>(Task<TResponse> call)
     {

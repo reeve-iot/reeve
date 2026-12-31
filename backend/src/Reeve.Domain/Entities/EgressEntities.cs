@@ -134,12 +134,13 @@ public sealed class BlockedEgressEvent
 
     public int OccurrenceCount { get; private set; }
 
-    public void RecordOccurrence(DateTimeOffset lastSeenUtc, int occurrences = 1)
+    public void RecordOccurrence(DateTimeOffset lastSeenUtc, Guid? workflowExecutionId, int occurrences = 1)
     {
         OccurrenceCount += occurrences;
-        if (lastSeenUtc > LastSeenUtc)
+        if (lastSeenUtc >= LastSeenUtc)
         {
             LastSeenUtc = lastSeenUtc;
+            WorkflowExecutionId = workflowExecutionId;
         }
     }
 

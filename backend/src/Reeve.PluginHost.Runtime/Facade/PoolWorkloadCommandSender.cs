@@ -31,7 +31,8 @@ internal sealed class PoolWorkloadCommandSender(Guid instanceId, HostCalls calls
             PoolPluginJson.Default.WorkloadsSendAwaitRequest,
             PoolPluginJson.Default.WorkloadAwaitResponse,
             ct,
-            timeout + PoolHostServices.TimedCallMargin).ConfigureAwait(false);
+            timeout + PoolHostServices.TimedCallMargin,
+            PoolWork.WorkloadAnswers).ConfigureAwait(false);
         return new WorkloadCommandAwaitResult(answer.Outcome, ReadResponse(answer.Response));
     }
 

@@ -75,12 +75,7 @@ internal sealed class CameraStreamResult(
                 return;
             }
 
-            response.StatusCode = (int)upstream.StatusCode;
-            response.ContentType = SafeContentType(upstream.ContentType, kind);
-            response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(kind);
-            response.Headers.XContentTypeOptions = "nosniff";
-
-            complete = await CopyAsync(upstream.Body, response.Body, cancellationToken).ConfigureAwait(false) > 0;
+            complete = await CopyPictureAsync(response, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -119,20 +114,30 @@ internal sealed class CameraStreamResult(
         }
     }
 
-    private static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
+    private async Task<bool> CopyPictureAsync(HttpResponse response, CancellationToken cancellationToken)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
         try
         {
-            var copied = 0L;
-            int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            var read = await upstream.Body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (read == 0)
             {
-                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                copied += read;
+                await WriteOurOwnFailureAsync(response, HttpStatusCode.ServiceUnavailable, cancellationToken).ConfigureAwait(false);
+                return false;
             }
 
-            return copied;
+            response.StatusCode = (int)upstream.StatusCode;
+            response.ContentType = SafeContentType(upstream.ContentType, kind);
+            response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(kind);
+            response.Headers.XContentTypeOptions = "nosniff";
+
+            do
+            {
+                await response.Body.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            }
+            while ((read = await upstream.Body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0);
+
+            return true;
         }
         finally
         {
