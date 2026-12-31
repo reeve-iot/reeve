@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import {
+  blueprintInstallationsFixture,
   buildUser,
   installedBlueprintsFixture,
 } from '../../../test/fixtures'
@@ -83,6 +84,7 @@ describe('InstalledBlueprintsPage', () => {
       installedByUserId: 'b3000000-0000-4000-8000-000000000001',
       priorVersionCount: 0,
       leftCatalogue: true,
+      installedYankedVersions: [],
     }
     const getInstalled = vi
       .spyOn(apiClient.blueprints, 'getInstalledBlueprints')
@@ -112,6 +114,28 @@ describe('InstalledBlueprintsPage', () => {
     )
     await waitFor(() => expect(getInstalled).toHaveBeenCalledTimes(2))
     expect(await screen.findByText(/no blueprints installed/i)).toBeInTheDocument()
+  })
+
+  it('labels every installed version that is withdrawn, not only the newest one', async () => {
+    const row: InstalledBlueprint = {
+      ...installedBlueprintsFixture[0]!,
+      installedVersion: '2.0.0',
+      installedYankedVersions: ['1.0.0'],
+    }
+    vi.spyOn(apiClient.blueprints, 'getInstalledBlueprints').mockResolvedValue([row])
+    vi.spyOn(apiClient.blueprints, 'listInstallations').mockResolvedValue(
+      ['2.0.0', '1.0.0'].map((installedVersion) => ({
+        ...blueprintInstallationsFixture[0]!,
+        repositoryId: row.repositoryId,
+        blueprintId: row.blueprintSlug,
+        installedVersion,
+      })),
+    )
+
+    await renderApp({ path: '/app/blueprints/installed', user: userWithBlueprintsPermission })
+
+    expect((await screen.findByText('Yanked')).closest('.MuiChip-root')?.previousElementSibling).toHaveTextContent('1.0.0')
+    expect(screen.getAllByText('Yanked')).toHaveLength(1)
   })
 
   it('navigates back to marketplace on Back button click', async () => {

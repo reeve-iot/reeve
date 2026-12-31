@@ -84,10 +84,24 @@ public sealed class BlueprintWithdrawalTests : IDisposable
         (await Records().CheckForUpdatesAsync(userId, CancellationToken.None)).Should().ContainSingle()
             .Which.LatestVersion.Should().Be("2.0.0");
         (await Marketplace().GetInstalledBlueprintsAsync(userId)).Should().ContainSingle()
-            .Which.InstalledYanked.Should().BeTrue();
+            .Which.InstalledYankedVersions.Should().Equal("1.0.0");
         (await Marketplace().GetInstalledVersionsAsync(userId, repository.Id, Slug))
             .Select(v => (v.Version, v.Yanked))
             .Should().BeEquivalentTo([("2.0.0", false), ("1.0.0", true)]);
+    }
+
+    [Fact]
+    public async Task A_withdrawn_version_of_an_older_installation_is_still_listed()
+    {
+        var repository = await SeedRepositoryAsync(IndexedUrl, index.Id);
+        await InstallAsync(repository, "1.0.0");
+        await InstallAsync(repository, "2.0.0", DateTimeOffset.UnixEpoch.AddDays(1));
+        await ListInIndexAsync("gitlab", IndexedUrl, "1.0.0");
+
+        var row = (await Marketplace().GetInstalledBlueprintsAsync(userId)).Should().ContainSingle().Subject;
+
+        row.InstalledVersion.Should().Be("2.0.0");
+        row.InstalledYankedVersions.Should().Equal("1.0.0");
     }
 
     [Fact]
@@ -157,10 +171,10 @@ public sealed class BlueprintWithdrawalTests : IDisposable
         return repository;
     }
 
-    private async Task InstallAsync(BlueprintRepository repository, string version)
+    private async Task InstallAsync(BlueprintRepository repository, string version, DateTimeOffset? installedAtUtc = null)
     {
         db.BlueprintInstallations.Add(new BlueprintInstallation(
-            Guid.NewGuid(), Guid.NewGuid(), repository.Id, Slug, version, null, DateTimeOffset.UnixEpoch, userId));
+            Guid.NewGuid(), Guid.NewGuid(), repository.Id, Slug, version, null, installedAtUtc ?? DateTimeOffset.UnixEpoch, userId));
         await db.SaveChangesAsync();
     }
 

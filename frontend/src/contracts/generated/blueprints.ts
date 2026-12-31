@@ -219,7 +219,7 @@ export const installedBlueprintSchema = z.object({
   installedByUserId: guidSchema,
   priorVersionCount: z.number().int(),
   leftCatalogue: z.boolean(),
-  installedYanked: z.boolean(),
+  installedYankedVersions: z.array(z.string()),
 })
 export type InstalledBlueprint = z.infer<typeof installedBlueprintSchema>
 

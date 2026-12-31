@@ -343,7 +343,7 @@ internal sealed class BlueprintMarketplaceService(
                 InstalledByUserId: userId,
                 PriorVersionCount: Math.Max(0, (history?.Count ?? 0) - 1),
                 LeftCatalogue: cacheEntry is null,
-                InstalledYanked: listing.IsWithdrawn(installation.InstalledVersion)));
+                InstalledYankedVersions: group.Select(i => i.InstalledVersion).Distinct().Where(listing.IsWithdrawn).ToList()));
         }
 
         return result.OrderBy(r => r.BlueprintName).ToArray();

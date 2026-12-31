@@ -267,4 +267,4 @@ public sealed record InstalledBlueprintDto(
     Guid InstalledByUserId,
     int PriorVersionCount,
     bool LeftCatalogue,
-    bool InstalledYanked = false);
+    IReadOnlyList<string> InstalledYankedVersions);

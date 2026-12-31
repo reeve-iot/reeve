@@ -160,7 +160,7 @@ export function InstalledBlueprintsPage() {
                       {versionsOf(row).map((version) => (
                         <Fragment key={version}>
                           <Chip label={version} size="small" variant="outlined" />
-                          {row.installedYanked && version === row.installedVersion && (
+                          {row.installedYankedVersions.includes(version) && (
                             <Chip label="Yanked" size="small" color="warning" />
                           )}
                         </Fragment>
