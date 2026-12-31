@@ -33,8 +33,9 @@ public record TypedDeviceSummaryResponse(
     /// <summary>Whose position this device reports (phone/car/wearable/tracker); null for ordinary devices.</summary>
     public DeviceLocationSubject? LocationSubject { get; init; }
 
-    /// <summary>True only for a sensor or presence reporter whose last report is older than a long window (24 h by
-    /// default), so its last value is not current. Independent of <see cref="Availability"/>; omitted when false.</summary>
+    /// <summary>True only for a sensor or presence reporter, or a smoke, carbon monoxide or gas detector with its own
+    /// window, whose last report is older than a long window (24 h by default), so its last value is not current.
+    /// Independent of <see cref="Availability"/>; omitted when false.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Silent { get; init; }
     public DateTimeOffset? RetiredAtUtc { get; init; }
