@@ -193,7 +193,8 @@ export function StateChangeTriggerForm({
 
   const onHelper = config.source === 'helper'
   const helpersQuery = useQuery({
-    queryKey: queryKeys.helpers(null),    ...helperQueryOptions,
+    queryKey: queryKeys.helpers(null),
+    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
     enabled: onHelper,
   })

@@ -43,7 +43,8 @@ export function HelpersPage() {
   useHelperRealtime()
 
   const helpersQuery = useQuery({
-    queryKey: queryKeys.helpers(null),    ...helperQueryOptions,
+    queryKey: queryKeys.helpers(null),
+    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
   })
 

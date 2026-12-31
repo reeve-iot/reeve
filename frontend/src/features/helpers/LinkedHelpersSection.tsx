@@ -37,7 +37,8 @@ export function LinkedHelpersSection({ deviceId, deviceName }: Props) {
   useHelperRealtime()
 
   const helpersQuery = useQuery({
-    queryKey: queryKeys.helpers(deviceId),    ...helperQueryOptions,
+    queryKey: queryKeys.helpers(deviceId),
+    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(deviceId, signal),
   })
 
