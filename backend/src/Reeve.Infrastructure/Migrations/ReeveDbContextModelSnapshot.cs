@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230225620_KeepLastReportApartFromDeviceState";
+    public override string LastMigrationId => "20261231161024_AddAutomationHolds";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -276,6 +276,35 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("CreatedByUserId");
 
                 b.ToTable("automation_folders", "automation");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.AutomationHold", b =>
+            {
+                b.Property<Guid>("AutomationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("automation_id");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("reason");
+
+                b.Property<string>("Detail")
+                    .HasMaxLength(1024)
+                    .HasColumnType("character varying(1024)")
+                    .HasColumnName("detail");
+
+                b.Property<string>("InputsBaselineJson")
+                    .HasColumnType("text")
+                    .HasColumnName("inputs_baseline_json");
+
+                b.Property<DateTimeOffset>("PlacedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("placed_at");
+
+                b.HasKey("AutomationId", "Reason");
+
+                b.ToTable("automation_holds", "automation");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.AutomationTrigger", b =>
@@ -5755,6 +5784,15 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Reeve.Domain.Entities.AutomationHold", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.Automation", null)
+                    .WithMany("Holds")
+                    .HasForeignKey("AutomationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Reeve.Domain.Entities.AutomationTrigger", b =>
             {
                 b.HasOne("Reeve.Domain.Entities.Automation", "Automation")
@@ -6524,6 +6562,8 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Reeve.Domain.Entities.Automation", b =>
             {
+                b.Navigation("Holds");
+
                 b.Navigation("Triggers");
             });
 

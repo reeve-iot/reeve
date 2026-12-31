@@ -181,6 +181,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<AutomationTrigger> AutomationTriggers => Set<AutomationTrigger>();
 
+    public DbSet<AutomationHold> AutomationHolds => Set<AutomationHold>();
+
     public DbSet<TriggerMark> TriggerMarks => Set<TriggerMark>();
 
     public DbSet<AutomationFolder> AutomationFolders => Set<AutomationFolder>();
@@ -1579,6 +1581,21 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .WithMany()
                 .HasForeignKey(entity => entity.CreatedByUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AutomationHold>(builder =>
+        {
+            builder.ToTable("automation_holds", AutomationSchema);
+            builder.HasKey(entity => new { entity.AutomationId, entity.Reason });
+            builder.Property(entity => entity.AutomationId).HasColumnName("automation_id");
+            builder.Property(entity => entity.Reason).HasColumnName("reason").HasMaxLength(64);
+            builder.Property(entity => entity.Detail).HasColumnName("detail").HasMaxLength(1024);
+            builder.Property(entity => entity.PlacedAtUtc).HasColumnName("placed_at").IsRequired();
+            builder.Property(entity => entity.InputsBaselineJson).HasColumnName("inputs_baseline_json");
+            builder.HasOne<Automation>()
+                .WithMany(entity => entity.Holds)
+                .HasForeignKey(entity => entity.AutomationId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AutomationTrigger>(builder =>

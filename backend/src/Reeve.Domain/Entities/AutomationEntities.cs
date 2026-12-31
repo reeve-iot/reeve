@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace Reeve.Domain.Entities;
 
 public sealed class WorkflowEnabledState
@@ -95,9 +97,56 @@ public static class AutomationDisabledReasons
         !string.IsNullOrWhiteSpace(detail) ? detail.Trim().TrimEnd('.') : Describe(reason);
 }
 
+public sealed class AutomationHold
+{
+    private const int DetailLength = 1024;
+
+    private AutomationHold()
+    {
+    }
+
+    public AutomationHold(Guid automationId, string reason, string? detail, DateTimeOffset placedAtUtc, string? inputsBaselineJson = null)
+    {
+        AutomationId = automationId == Guid.Empty ? throw new ArgumentException("Automation id is required.", nameof(automationId)) : automationId;
+        Reason = string.IsNullOrWhiteSpace(reason) ? throw new ArgumentException("Reason is required.", nameof(reason)) : reason;
+        Detail = BoundDetail(detail);
+        PlacedAtUtc = placedAtUtc;
+        InputsBaselineJson = inputsBaselineJson;
+    }
+
+    public Guid AutomationId { get; private set; }
+
+    public string Reason { get; private set; } = null!;
+
+    public string? Detail { get; private set; }
+
+    public DateTimeOffset PlacedAtUtc { get; private set; }
+
+    public string? InputsBaselineJson { get; private set; }
+
+    public static string? BoundDetail(string? detail)
+    {
+        if (string.IsNullOrWhiteSpace(detail) || detail.Length <= DetailLength) return string.IsNullOrWhiteSpace(detail) ? null : detail;
+        var cut = DetailLength - 1;
+        if (char.IsHighSurrogate(detail[cut - 1])) cut--;
+        return detail[..cut] + "…";
+    }
+}
+
+public static class AutomationRun
+{
+    public static readonly Expression<Func<Automation, bool>> Rule = automation => automation.IsEnabled && !automation.Holds.Any();
+
+    private static readonly Func<Automation, bool> Compiled = Rule.Compile();
+
+    public static bool RunsNow(Automation automationWithHolds) => Compiled(automationWithHolds);
+}
+
 public sealed class Automation
 {
     private readonly List<AutomationTrigger> triggers = [];
+
+    private readonly List<AutomationHold> holds = [];
 
     private Automation()
     {
@@ -162,6 +211,8 @@ public sealed class Automation
 
     public IReadOnlyCollection<AutomationTrigger> Triggers => triggers;
 
+    public IReadOnlyCollection<AutomationHold> Holds => holds;
+
     public void Update(string name, string? description, Guid workflowId, string? inputParametersJson, DateTimeOffset updatedAtUtc, Guid? folderId = null,
         AutomationTriggerMatchMode? triggerMatchMode = null)
     {
@@ -219,7 +270,7 @@ public sealed class Automation
         if (wasEnabled)
         {
             DisabledReason = AutomationDisabledReasons.DeviceModel;
-            DisabledDetail = BoundDetail(detail);
+            DisabledDetail = AutomationHold.BoundDetail(detail);
             ModelResumeEligible = true;
         }
 
@@ -230,7 +281,7 @@ public sealed class Automation
     {
         if (DisabledReason == AutomationDisabledReasons.DeviceModel)
         {
-            DisabledDetail = BoundDetail(detail);
+            DisabledDetail = AutomationHold.BoundDetail(detail);
         }
     }
 
@@ -243,7 +294,7 @@ public sealed class Automation
         EnabledBeforeModelDisable = null;
         ModelResumeEligible = false;
         DisabledReason = AutomationDisabledReasons.DeviceRemoved;
-        DisabledDetail = BoundDetail(detail);
+        DisabledDetail = AutomationHold.BoundDetail(detail);
         UpdatedAtUtc = now;
         return true;
     }
@@ -265,7 +316,7 @@ public sealed class Automation
         ModelDisabledAtUtc = null;
         EnabledBeforeModelDisable = null;
         DisabledReason = AutomationDisabledReasons.WorkflowInputsChanged;
-        DisabledDetail = BoundDetail(detail);
+        DisabledDetail = AutomationHold.BoundDetail(detail);
         ModelResumeEligible = false;
         UpdatedAtUtc = now;
     }
@@ -291,14 +342,6 @@ public sealed class Automation
         EnabledBeforeModelDisable = null;
         ModelResumeEligible = false;
         UpdatedAtUtc = now;
-    }
-
-    private static string? BoundDetail(string? detail)
-    {
-        if (string.IsNullOrWhiteSpace(detail) || detail.Length <= 1024) return string.IsNullOrWhiteSpace(detail) ? null : detail;
-        var cut = 1023;
-        if (char.IsHighSurrogate(detail[cut - 1])) cut--;
-        return detail[..cut] + "…";
     }
 
     public void ClearResumeMarker()
