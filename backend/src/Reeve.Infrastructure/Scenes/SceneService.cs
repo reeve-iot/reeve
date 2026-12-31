@@ -40,6 +40,7 @@ public sealed partial class SceneService(
     private const string SceneAuditEntity = "Scene";
     private const string SceneObjectKind = "scene";
     private const int MaxParallelDevices = 8;
+    private const string SceneNameTakenMessage = "A scene with that name already exists.";
 
     private const string UnknownOrUncontrolledDevice = "One or more scene actions reference a device that does not exist or that you may not control.";
 
@@ -147,7 +148,7 @@ public sealed partial class SceneService(
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
         {
-            throw new DuplicateResourceException("A scene with that name already exists.");
+            throw new DuplicateResourceException(SceneNameTakenMessage);
         }
 
         await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "scene.created", SceneAuditEntity, scene.Id, new { scene.Name }), cancellationToken);
@@ -203,7 +204,15 @@ public sealed partial class SceneService(
             scene.AddDeviceAction(deviceAction);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505", ConstraintName: "IX_scenes_Name" })
+        {
+            throw new DuplicateResourceException(SceneNameTakenMessage, ex);
+        }
+
         await modelRevalidator.RevalidateObjectAsync(SceneObjectKind, scene.Id, devicesBeforeWrite, cancellationToken);
 
         await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "scene.updated", SceneAuditEntity, scene.Id, new { scene.Name }), cancellationToken);

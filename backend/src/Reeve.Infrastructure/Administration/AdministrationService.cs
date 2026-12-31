@@ -47,6 +47,7 @@ public sealed class AdministrationService(
 {
     private const string TimeWindowFormat = "HH:mm";
     private const string UsersAuditCategory = "users";
+    private const string RoleNameTakenMessage = "A role with the same name already exists.";
 
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext workflowDb = workflowDb;
@@ -249,7 +250,7 @@ public sealed class AdministrationService(
         var normalizedName = request.Name.Trim().ToUpperInvariant();
         if (await dbContext.Roles.AnyAsync(entity => entity.NormalizedName == normalizedName, cancellationToken))
         {
-            throw new ArgumentException("A role with the same name already exists.", nameof(request));
+            throw new ArgumentException(RoleNameTakenMessage, nameof(request));
         }
 
         var permissions = await LoadPermissionsAsync(request.PermissionCodes, cancellationToken);
@@ -305,7 +306,14 @@ public sealed class AdministrationService(
         }
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.roles.updated", "roles", $"Role '{role.Name}' updated.", new { role.Id, PermissionCodes = permissions.Select(entity => entity.Code).ToArray() }));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is Npgsql.PostgresException { SqlState: "23505", ConstraintName: "IX_roles_NormalizedName" })
+        {
+            throw new DuplicateResourceException(RoleNameTakenMessage, exception);
+        }
 
         var permissionsChanged = toRemove.Length > 0
             || permissions.Any(entity => !existingPermissionIds.Contains(entity.Id));

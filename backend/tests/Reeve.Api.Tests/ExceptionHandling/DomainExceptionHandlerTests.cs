@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Reeve.Api.ExceptionHandling;
@@ -686,6 +687,87 @@ public sealed class DomainExceptionHandlerTests
         var problem = await HandleAsync(new PostgresException("relation does not exist", "ERROR", "ERROR", PostgresErrorCodes.UndefinedTable));
 
         problem.Status.Should().Be(StatusCodes.Status500InternalServerError);
+    }
+
+    public static TheoryData<string, bool> ConstraintViolations() => new()
+    {
+        { PostgresErrorCodes.UniqueViolation, false },
+        { PostgresErrorCodes.UniqueViolation, true },
+        { PostgresErrorCodes.ForeignKeyViolation, false },
+        { PostgresErrorCodes.ForeignKeyViolation, true },
+        { PostgresErrorCodes.RestrictViolation, true },
+    };
+
+    [Theory]
+    [MemberData(nameof(ConstraintViolations))]
+    public async Task A_constraint_violation_answers_409_without_naming_the_constraint(string sqlState, bool savedByEf)
+    {
+        const string constraint = "IX_qz_secret_constraint";
+        Exception violation = new PostgresException(
+            $"violates constraint \"{constraint}\"", "ERROR", "ERROR", sqlState, constraintName: constraint);
+        if (savedByEf)
+        {
+            violation = new DbUpdateException("An error occurred while saving the entity changes.", violation);
+        }
+
+        var (context, body) = await HandleRawAsync(violation);
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        body.GetRawText().Should().NotContain(constraint);
+    }
+
+    [Fact]
+    public async Task A_unique_violation_and_a_foreign_key_violation_explain_themselves_differently()
+    {
+        var (_, unique) = await HandleRawAsync(new PostgresException("duplicate", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation));
+        var (_, foreignKey) = await HandleRawAsync(new PostgresException("referenced", "ERROR", "ERROR", PostgresErrorCodes.ForeignKeyViolation));
+
+        unique.GetProperty("detail").GetString().Should().Contain("already taken");
+        foreignKey.GetProperty("detail").GetString().Should().Contain("does not exist").And.Contain("still in use");
+    }
+
+    [Fact]
+    public async Task A_refusal_that_carries_a_unique_violation_keeps_its_own_status_and_sentence()
+    {
+        var inner = new PostgresException("duplicate", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation);
+
+        var (context, body) = await HandleRawAsync(new ArgumentException("A widget with that name already exists.", inner));
+
+        context.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        body.GetProperty("detail").GetString().Should().Be("A widget with that name already exists.");
+    }
+
+    [Fact]
+    public async Task A_constraint_violation_is_logged_as_a_warning_naming_the_constraint()
+    {
+        var logger = new WarningCollectingLogger();
+        var handler = new DomainExceptionHandler(logger);
+        var httpContext = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
+
+        await handler.TryHandleAsync(
+            httpContext,
+            new PostgresException("duplicate key", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, constraintName: "IX_qz_logged"),
+            CancellationToken.None);
+
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("IX_qz_logged");
+    }
+
+    private sealed class WarningCollectingLogger : ILogger<DomainExceptionHandler>
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
     }
 
     private static async Task<(HttpContext Context, JsonElement Body)> HandleRawAsync(Exception exception)

@@ -66,6 +66,12 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
     private const string DatabaseRetryAfterSeconds = "5";
 
+    private const string UniqueViolationDetail =
+        "A value that must be unique is already taken. Reload and try again with another one.";
+
+    private const string ForeignKeyViolationDetail =
+        "The change conflicts with related data: something it refers to does not exist, or something it would remove is still in use. Reload and try again.";
+
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
@@ -77,6 +83,12 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         if (isDatabaseOutage)
         {
             (statusCode, title) = (StatusCodes.Status503ServiceUnavailable, ServiceUnavailableTitle);
+        }
+
+        var violation = statusCode == StatusCodes.Status500InternalServerError ? FindConstraintViolation(exception) : null;
+        if (violation is not null)
+        {
+            (statusCode, title) = (StatusCodes.Status409Conflict, ConflictTitle);
         }
 
         var isBclUnauthorized = exception is UnauthorizedAccessException && !IsDomainOriginated(exception);
@@ -93,6 +105,11 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
         {
             logger.LogWarning(exception, "The database does not answer; {Method} {Path} answered 503.",
                 LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.ToString()));
+        }
+        else if (violation is not null)
+        {
+            logger.LogWarning(exception, "{Method} {Path} broke the database constraint {Constraint} and answered 409.",
+                LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.ToString()), violation.ConstraintName);
         }
         else
         {
@@ -116,6 +133,11 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             httpContext.Response.Headers.RetryAfter = DatabaseRetryAfterSeconds;
         }
 
+        if (violation is not null)
+        {
+            problem.Detail = violation.SqlState == PostgresErrorCodes.UniqueViolation ? UniqueViolationDetail : ForeignKeyViolationDetail;
+        }
+
         AddCompilationMembers(problem, httpContext, exception);
 
         AddRetryAfter(httpContext, exception);
@@ -126,6 +148,14 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
         return true;
     }
+
+    private static PostgresException? FindConstraintViolation(Exception exception) =>
+        DatabaseContention.FindProviderException<PostgresException>(exception) is
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation,
+        } violation
+            ? violation
+            : null;
 
     private static void AddRetryAfter(HttpContext httpContext, Exception exception)
     {

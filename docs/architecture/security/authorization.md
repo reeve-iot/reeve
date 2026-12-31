@@ -159,8 +159,9 @@ unauthorised.
   a device exists.
 - Raw PostgreSQL and EF text, server paths and parameter names are never returned. PostgreSQL class-22 data
   exceptions caused by client input answer 400 on write paths (an allow-list of input-shaped codes on reads);
-  an optimistic-concurrency race answers 409 and is matched first, because it is a subtype; a unique
-  violation answers 409 without the constraint name; a deadlock stays a 500.
+  an optimistic-concurrency race answers 409 and is matched first, because it is a subtype; a unique or
+  foreign key violation answers 409 without the constraint name, which the server logs at Warning; a deadlock stays
+  a 500.
 - Error text that reaches a phone during device onboarding is generic, because provider exceptions can
   carry provider internals. A workflow cancel or author-time gate denial is equally generic.
 - A workflow compile refusal's detail is the workflow library's and Reeve's own words, never a fault's.

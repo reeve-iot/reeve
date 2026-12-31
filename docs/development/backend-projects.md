@@ -72,7 +72,8 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 - A record the host adds for the SPA goes in Api.Contracts, never in the SDK's Contracts package.
 - Api's `Controllers/` is grouped by feature, not versioned by folder. Device routes live under `api/devices/*`.
   A shared `ReeveControllerBase` carries the common pieces, and unmatched or bodiless error responses are
-  normalised to `application/problem+json` with a trace id.
+  normalised to `application/problem+json` with a trace id. A problem response a controller builds gets the request
+  path and the trace id from one result filter (`ProblemDetailsRequestContextFilter`).
 - A service of `Reeve.Infrastructure` is registered in the file of its area,
   `DependencyInjection/Areas/<Area>Registration.cs`, each a part of the same partial class. `AddInfrastructure` holds
   only the ordered list of calls into the areas, and that order decides which registration wins and in which order the
