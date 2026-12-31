@@ -12,6 +12,32 @@ public static class DashboardDefinitionDeviceReferenceReader
 
     public static IReadOnlyList<DashboardDeviceReference> Read(string? definitionJson) => ReadAll(definitionJson).Devices;
 
+    public static IReadOnlySet<Guid> ReadScenes(string? definitionJson)
+    {
+        var scenes = new HashSet<Guid>();
+        if (string.IsNullOrWhiteSpace(definitionJson)) return scenes;
+
+        try
+        {
+            using var document = JsonDocument.Parse(definitionJson);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && TryGetProperty(document.RootElement, "rootContainer", out var root))
+            {
+                Walk(root, "root", (widget, _) =>
+                {
+                    if (StringProperty(widget, "type") == "scene" && Guid.TryParse(StringProperty(widget, "sceneId"), out var sceneId))
+                        scenes.Add(sceneId);
+                });
+            }
+        }
+        catch (JsonException)
+        {
+            return scenes;
+        }
+
+        return scenes;
+    }
+
     public static (IReadOnlyList<DashboardDeviceReference> Devices, IReadOnlyList<DashboardHelperReference> Helpers) ReadAll(string? definitionJson)
     {
         if (string.IsNullOrWhiteSpace(definitionJson)) return ([], []);
@@ -24,7 +50,7 @@ public static class DashboardDefinitionDeviceReferenceReader
             if (document.RootElement.ValueKind == JsonValueKind.Object
                 && TryGetProperty(document.RootElement, "rootContainer", out var root))
             {
-                ReadContainer(root, "root", references, helpers);
+                Walk(root, "root", (widget, path) => ReadWidget(widget, path, references, helpers));
             }
             return (references, helpers);
         }
@@ -34,21 +60,20 @@ public static class DashboardDefinitionDeviceReferenceReader
         }
     }
 
-    private static void ReadContainer(JsonElement container, string parentPath, List<DashboardDeviceReference> references,
-        List<DashboardHelperReference> helpers)
+    private static void Walk(JsonElement container, string parentPath, Action<JsonElement, string> visit)
     {
         if (container.ValueKind != JsonValueKind.Object) return;
         var path = ChildPath(parentPath, StringProperty(container, "id"));
 
         if (TryGetProperty(container, "widgets", out var widgets) && widgets.ValueKind == JsonValueKind.Array)
         {
-            foreach (var widget in widgets.EnumerateArray()) ReadWidget(widget, path, references, helpers);
+            foreach (var widget in widgets.EnumerateArray()) visit(widget, path);
         }
 
         if (TryGetProperty(container, "children", out var children) && children.ValueKind == JsonValueKind.Array)
         {
             var index = 0;
-            foreach (var child in children.EnumerateArray()) ReadContainer(child, $"{path}/child[{index++}]", references, helpers);
+            foreach (var child in children.EnumerateArray()) Walk(child, $"{path}/child[{index++}]", visit);
         }
     }
 

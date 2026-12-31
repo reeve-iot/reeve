@@ -27,6 +27,7 @@ internal sealed class AutomationsArea : ContractArea
             .Response<TriggerTypeResponse>()
             .Response<UpdateWorkflowResponse>()
             .Response<CreateWorkflowResponse>()
+            .Response<DependentResponse>()
             .Response<WorkflowVersionSummaryResponse>()
             .Response<WorkflowVersionResponse>()
             .Response<WorkflowDiffResponse>()
@@ -41,6 +42,8 @@ internal sealed class AutomationsArea : ContractArea
             .Member<PortAnalysis>(nameof(PortAnalysis.State)).Constants(typeof(PortAnalysisStates))
             .Member<PortAnalysis>(nameof(PortAnalysis.Expression)).Default(null, LeftOutWhenNull)
             .Member<PortAnalysis>(nameof(PortAnalysis.Projection)).Default(null, LeftOutWhenNull);
+        area.Member<MissingReferenceResponse>(nameof(MissingReferenceResponse.CalledWorkflowId)).Default(null, MayBeAbsent)
+            .Member<MissingReferenceResponse>(nameof(MissingReferenceResponse.CalledWorkflowName)).Default(null, MayBeAbsent);
         area.Member<WorkflowSummaryResponse>(nameof(WorkflowSummaryResponse.ImportWarningsJson)).Optional(MayBeAbsent)
             .Member<WorkflowSummaryResponse>(nameof(WorkflowSummaryResponse.HasUnpublishedChanges)).Default(false, MayBeAbsent)
             .Member<WorkflowSummaryResponse>(nameof(WorkflowSummaryResponse.CurrentVersionNumber)).Optional(MayBeAbsent)

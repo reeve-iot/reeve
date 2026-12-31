@@ -81,6 +81,18 @@ describe('AutomationForm — references to removed devices', () => {
     expect(picker).not.toHaveTextContent(REMOVED_DEVICE)
   })
 
+  it('names the called workflow a reference is missing in and links to it', async () => {
+    renderForm([
+      { location: 'workflow:node:a1', kind: 'scene', targetId: REMOVED_HELPER, calledWorkflowId: workflowsFixture[1].id, calledWorkflowName: 'Leaving' },
+    ])
+
+    const list = await screen.findByTestId('automation-missing-references')
+
+    expect(list).toHaveTextContent('Block “a1” of the called workflow “Leaving”: removed scene')
+    expect(within(list).getByRole('link', { name: 'Edit Leaving' })).toHaveAttribute('href', expect.stringContaining(workflowsFixture[1].id))
+    expect(within(list).queryByRole('link', { name: 'edit the workflow' })).not.toBeInTheDocument()
+  })
+
   it('shows nothing when every reference resolves', async () => {
     renderForm([])
 

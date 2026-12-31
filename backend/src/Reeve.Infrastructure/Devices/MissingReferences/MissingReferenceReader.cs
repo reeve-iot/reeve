@@ -14,8 +14,11 @@ namespace Reeve.Infrastructure.Devices.MissingReferences;
 
 public enum MissingReferenceKind { Device, Helper, Scene, Workflow, Geofence }
 
-public sealed record MissingReference(Guid ObjectId, string Location, MissingReferenceKind Kind, Guid TargetId)
+public sealed record MissingReference(Guid ObjectId, string Location, MissingReferenceKind Kind, Guid TargetId,
+    Guid? CalledWorkflowId = null, string? CalledWorkflowName = null)
 {
+    public (Guid? CalledWorkflowId, string Location) Place => (CalledWorkflowId, Location);
+
     public MissingReferenceResponse ToResponse() =>
         new(Location, Kind switch
         {
@@ -24,7 +27,11 @@ public sealed record MissingReference(Guid ObjectId, string Location, MissingRef
             MissingReferenceKind.Scene => "scene",
             MissingReferenceKind.Workflow => "workflow",
             _ => "geofence",
-        }, TargetId);
+        }, TargetId)
+        {
+            CalledWorkflowId = CalledWorkflowId,
+            CalledWorkflowName = CalledWorkflowName,
+        };
 }
 
 internal static class MissingReferenceReader
@@ -43,29 +50,88 @@ internal static class MissingReferenceReader
         IReadOnlyCollection<Automation> automations, CancellationToken cancellationToken)
     {
         if (automations.Count == 0) return Array.Empty<MissingReference>().ToLookup(reference => reference.ObjectId);
-        var workflowIds = automations.Select(automation => automation.WorkflowId).Distinct().ToArray();
-        var current = await workflowDb.Workflows.AsNoTracking()
-            .Where(workflow => workflowIds.Contains(workflow.Id) && workflow.CurrentVersionId != null)
-            .Select(workflow => new { workflow.Id, VersionId = workflow.CurrentVersionId!.Value })
-            .ToDictionaryAsync(item => item.Id, item => item.VersionId, cancellationToken);
-        var scans = await VersionScansAsync(workflowDb, current, cancellationToken);
+        var candidates = await CandidatesAsync(workflowDb, automations, cancellationToken);
+        var missingWorkflows = await MissingAsync(workflowDb.Workflows.Select(workflow => workflow.Id), TargetsOf(candidates, MissingReferenceKind.Workflow), cancellationToken);
+        return await FilterMissingAsync(db, candidates, missingWorkflows, cancellationToken);
+    }
+
+    public static async Task<IReadOnlySet<Guid>> AutomationsNamingAsync(WorkflowDbContext workflowDb,
+        IReadOnlyCollection<Automation> automations, MissingReferenceKind kind, Guid targetId, CancellationToken cancellationToken) =>
+        (await CandidatesAsync(workflowDb, automations, cancellationToken))
+        .Where(reference => reference.Kind == kind && reference.TargetId == targetId)
+        .Select(reference => reference.ObjectId)
+        .ToHashSet();
+
+    public static async Task<IReadOnlyList<(Guid Id, string Name)>> WorkflowsNamingAsync(WorkflowDbContext workflowDb, Guid ownerId,
+        MissingReferenceKind kind, Guid targetId, CancellationToken cancellationToken)
+    {
+        var owned = await workflowDb.Workflows.AsNoTracking()
+            .Where(workflow => workflow.CreatedByUserId == ownerId && workflow.CurrentVersionId != null)
+            .Select(workflow => workflow.Id)
+            .ToListAsync(cancellationToken);
+        var reached = await ReachAsync(workflowDb, owned, cancellationToken);
+        return reached.Values
+            .Where(chain => !(kind == MissingReferenceKind.Workflow && chain[0].Id == targetId)
+                && chain.Any(workflow => workflow.Scan.Blocks.Any(block => block.Kind == kind && block.TargetId == targetId)))
+            .Select(chain => (chain[0].Id, chain[0].Name))
+            .ToList();
+    }
+
+    private static async Task<List<MissingReference>> CandidatesAsync(WorkflowDbContext workflowDb,
+        IReadOnlyCollection<Automation> automations, CancellationToken cancellationToken)
+    {
+        var reached = await ReachAsync(workflowDb, automations.Select(automation => automation.WorkflowId).Distinct().ToArray(), cancellationToken);
 
         var candidates = new List<MissingReference>();
         foreach (var automation in automations)
         {
             foreach (var trigger in automation.Triggers) candidates.AddRange(TriggerCandidates(automation.Id, trigger));
 
-            var scan = current.TryGetValue(automation.WorkflowId, out var versionId) ? scans.GetValueOrDefault(versionId) : null;
+            var chain = reached.GetValueOrDefault(automation.WorkflowId);
+            var scan = chain?[0].Scan;
             foreach (var (parameter, deviceId) in AutomationInputReferenceReader.BoundDeviceParameters(automation.InputParametersJson, scan?.InputParametersJson))
                 candidates.Add(new(automation.Id, $"input:{parameter}", MissingReferenceKind.Device, deviceId));
             foreach (var (parameter, sceneId) in AutomationInputReferenceReader.BoundSceneParameters(automation.InputParametersJson, scan?.InputParametersJson))
                 candidates.Add(new(automation.Id, $"input:{parameter}", MissingReferenceKind.Scene, sceneId));
-            if (scan is null) continue;
-            candidates.AddRange(scan.Blocks.Select(block => new MissingReference(automation.Id, $"workflow:{block.Reference}", block.Kind, block.TargetId)));
+            if (chain is null) continue;
+            candidates.AddRange(chain[0].Scan.Blocks.Select(block => new MissingReference(automation.Id, $"workflow:{block.Reference}", block.Kind, block.TargetId)));
+            candidates.AddRange(chain.Skip(1).SelectMany(called => called.Scan.Blocks
+                .Where(block => block.Kind != MissingReferenceKind.Device)
+                .Select(block => new MissingReference(automation.Id, $"workflow:{block.Reference}", block.Kind, block.TargetId, called.Id, called.Name))));
         }
 
-        var missingWorkflows = await MissingAsync(workflowDb.Workflows.Select(workflow => workflow.Id), TargetsOf(candidates, MissingReferenceKind.Workflow), cancellationToken);
-        return await FilterMissingAsync(db, candidates, missingWorkflows, cancellationToken);
+        return candidates;
+    }
+
+    private static async Task<Dictionary<Guid, IReadOnlyList<PublishedWorkflow>>> ReachAsync(WorkflowDbContext workflowDb,
+        IReadOnlyCollection<Guid> rootIds, CancellationToken cancellationToken)
+    {
+        var roots = await PublishedAsync(workflowDb, rootIds, cancellationToken);
+        if (!roots.Values.Any(root => root.Scan.Blocks.Any(block => block.Kind == MissingReferenceKind.Workflow)))
+            return roots.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<PublishedWorkflow>)[pair.Value]);
+
+        var closures = await WorkflowClosureLookup.LoadAsync(workflowDb, cancellationToken);
+        var closureOf = roots.Keys.ToDictionary(id => id, closures.Of);
+        var called = await PublishedAsync(workflowDb, closureOf.Values.SelectMany(ids => ids).Where(id => !roots.ContainsKey(id)).Distinct().ToArray(),
+            cancellationToken);
+        return roots.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<PublishedWorkflow>)closureOf[pair.Key]
+            .Select(id => roots.GetValueOrDefault(id) ?? called.GetValueOrDefault(id))
+            .OfType<PublishedWorkflow>()
+            .Where(workflow => workflow.OwnerId == pair.Value.OwnerId)
+            .ToList());
+    }
+
+    private static async Task<Dictionary<Guid, PublishedWorkflow>> PublishedAsync(WorkflowDbContext workflowDb,
+        IReadOnlyCollection<Guid> workflowIds, CancellationToken cancellationToken)
+    {
+        if (workflowIds.Count == 0) return [];
+        var rows = await workflowDb.Workflows.AsNoTracking()
+            .Where(workflow => workflowIds.Contains(workflow.Id) && workflow.CurrentVersionId != null)
+            .Select(workflow => new { workflow.Id, workflow.Name, workflow.CreatedByUserId, VersionId = workflow.CurrentVersionId!.Value })
+            .ToListAsync(cancellationToken);
+        var scans = await VersionScansAsync(workflowDb, rows.ToDictionary(row => row.Id, row => row.VersionId), cancellationToken);
+        return rows.Where(row => scans.ContainsKey(row.VersionId))
+            .ToDictionary(row => row.Id, row => new PublishedWorkflow(row.Id, row.Name, row.CreatedByUserId, scans[row.VersionId]));
     }
 
     public static async Task<IReadOnlyList<MissingReference>> ForTriggerAsync(ReeveDbContext db, AutomationTrigger trigger,
@@ -83,6 +149,8 @@ internal static class MissingReferenceReader
     }
 
     private sealed record VersionScan(string? InputParametersJson, IReadOnlyList<(string Reference, MissingReferenceKind Kind, Guid TargetId)> Blocks);
+
+    private sealed record PublishedWorkflow(Guid Id, string Name, Guid OwnerId, VersionScan Scan);
 
     private static readonly ConcurrentDictionary<Guid, VersionScan> Scans = new();
     private const int ScanCacheLimit = 4096;

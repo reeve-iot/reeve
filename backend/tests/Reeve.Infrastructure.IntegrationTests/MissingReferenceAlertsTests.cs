@@ -161,6 +161,104 @@ public sealed class MissingReferenceAlertsTests
         (await ActiveAsync(db)).Should().BeEmpty();
     }
 
+    private static string Calls(Guid workflowId) =>
+        $$$"""{"nodes":[{"id":"call","blockTypeId":"SubWorkflow","position":{"x":0,"y":0},"configuration":{"WorkflowId":"{{{workflowId}}}"}}],"edges":[]}""";
+
+    private static string Activates(Guid sceneId) =>
+        $$$"""{"nodes":[{"id":"scene","blockTypeId":"ActivateScene","position":{"x":0,"y":0},"configuration":{"Scene":"{{{sceneId}}}"}}],"edges":[]}""";
+
+    private static async Task<IReadOnlyList<MissingReference>> ReadAsync(ReeveDbContext db, Guid automationId)
+    {
+        await using var workflows = db.WorkflowStore();
+        var automations = await db.Automations.AsNoTracking().Include(row => row.Triggers).ToListAsync();
+        return (await MissingReferenceReader.ForAutomationsAsync(db, workflows, automations, CancellationToken.None))[automationId].ToList();
+    }
+
+    private static async Task<Automation> SeedAutomationAsync(ReeveDbContext db, Guid userId, Guid workflowId)
+    {
+        var automation = new Automation(Guid.NewGuid(), "Arrival", null, workflowId, null, true, false, userId, Now, null);
+        db.Automations.Add(automation);
+        await db.SaveChangesAsync();
+        return automation;
+    }
+
+    private static async Task<Guid> SeedCalledAsync(ReeveDbContext db, Guid userId, string name, string definition, Guid? id = null)
+    {
+        var workflow = SeededWorkflow.New(id ?? Guid.NewGuid(), name, null, definition, null, null, true, userId, Now, null);
+        await db.SeedWorkflowAsync(workflow);
+        return workflow.Id;
+    }
+
+    [Fact]
+    public async Task A_scene_removed_from_a_workflow_called_two_levels_down_raises_the_automation_alert_and_clears_after_the_repair()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var sceneId = Guid.NewGuid();
+        var deepest = await SeedCalledAsync(db, userId, "Lights out", Activates(sceneId));
+        var middle = await SeedCalledAsync(db, userId, "Leaving", Calls(deepest));
+        var root = await SeedCalledAsync(db, userId, "Door", Calls(middle));
+        var automation = await SeedAutomationAsync(db, userId, root);
+
+        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+
+        var alert = (await ActiveAsync(db)).Should().ContainSingle().Subject;
+        alert.Kind.Should().Be("automation.references_missing");
+        alert.ParametersJson.Should().Contain(automation.Id.ToString("D"));
+        alert.Message.Should().Contain("'Arrival'").And.Contain("'Lights out'").And.NotContain("'Leaving'");
+        var missing = (await ReadAsync(db, automation.Id)).Should().ContainSingle().Subject.ToResponse();
+        missing.Kind.Should().Be("scene");
+        missing.TargetId.Should().Be(sceneId);
+        missing.CalledWorkflowId.Should().Be(deepest);
+        missing.CalledWorkflowName.Should().Be("Lights out");
+
+        db.Scenes.Add(new Scene(sceneId, "Night", null, null, null, true, userId, Now));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+
+        (await ActiveAsync(db)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Workflows_that_call_each_other_are_read_once_each()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var first = Guid.NewGuid();
+        var second = await SeedCalledAsync(db, userId, "Second", $$$"""
+        {"nodes":[
+          {"id":"scene","blockTypeId":"ActivateScene","position":{"x":0,"y":0},"configuration":{"Scene":"{{{Guid.NewGuid()}}}"}},
+          {"id":"call","blockTypeId":"SubWorkflow","position":{"x":0,"y":0},"configuration":{"WorkflowId":"{{{first}}}"}}],"edges":[]}
+        """);
+        await SeedCalledAsync(db, userId, "First", Calls(second), first);
+        var automation = await SeedAutomationAsync(db, userId, first);
+
+        var missing = await ReadAsync(db, automation.Id);
+
+        missing.Should().ContainSingle().Which.CalledWorkflowId.Should().Be(second);
+    }
+
+    [Fact]
+    public async Task A_removed_device_in_a_called_workflow_is_not_listed()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var called = await SeedCalledAsync(db, userId, "Called", $$$"""
+        {"nodes":[{"id":"set","blockTypeId":"SetProperty","position":{"x":0,"y":0},
+          "configuration":{"Target":{"deviceId":"{{{Guid.NewGuid()}}}","property":"light.isOn"},"Value":true}}],"edges":[]}
+        """);
+        var automation = await SeedAutomationAsync(db, userId, await SeedCalledAsync(db, userId, "Root", Calls(called)));
+
+        var direct = await SeedAutomationAsync(db, userId, called);
+
+        (await ReadAsync(db, automation.Id)).Should().BeEmpty();
+        (await ReadAsync(db, direct.Id)).Should().ContainSingle().Which.Kind.Should().Be(MissingReferenceKind.Device);
+    }
+
     [Fact]
     public async Task A_failed_alert_write_leaves_the_others_written_and_fails_the_pass()
     {

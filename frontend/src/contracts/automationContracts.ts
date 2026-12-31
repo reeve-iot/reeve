@@ -22,6 +22,8 @@ import {
   workflowSummaryResponseSchema as workflowSummaryResponseWireSchema,
 } from './generated/automations'
 
+export { dependentResponseSchema } from './generated/automations'
+
 export type WorkflowHostMetadata = Record<string, string> | null
 
 export const WORKFLOW_FOLDER_KEY = 'folderId'

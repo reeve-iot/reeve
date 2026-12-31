@@ -51,6 +51,8 @@ export const missingReferenceResponseSchema = z.object({
   location: z.string(),
   kind: z.string(),
   targetId: guidSchema,
+  calledWorkflowId: guidSchema.nullable().default(null),
+  calledWorkflowName: z.string().nullable().default(null),
 })
 export type MissingReferenceResponse = z.infer<typeof missingReferenceResponseSchema>
 
@@ -417,6 +419,13 @@ export const createWorkflowResponseSchema = z.object({
   publishDeferred: z.boolean(),
 })
 export type CreateWorkflowResponse = z.infer<typeof createWorkflowResponseSchema>
+
+export const dependentResponseSchema = z.object({
+  kind: z.string(),
+  id: guidSchema,
+  name: z.string(),
+})
+export type DependentResponse = z.infer<typeof dependentResponseSchema>
 
 export const draftAnalysisRequestSchema = z.object({
   workflowId: guidSchema.nullable().optional(),

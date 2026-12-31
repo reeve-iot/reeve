@@ -455,10 +455,15 @@ references stay missing until you re-point them.
 - A scene reports `missingDeviceActionCount` and shows each such action as "Removed device" with a remove button.
   Activation skips it as `DeviceNotFound`.
 - An automation reports `missingReferenceCount` on the list and `missingReferences` on the detail, covering triggers,
-  bound inputs and the blocks of the published version that name a device, helper, scene or workflow. Each entry says
-  which kind of thing was removed. Targets reached through sub-workflows, wires, expressions, raw-property blocks or
-  custom widgets, and a scene or helper handed to a called workflow as an argument, are not listed ahead of time, and a
-  run that reaches one fails the node.
+  bound inputs and the blocks of the published version that name a device, helper, scene or workflow. It also covers the
+  helper, scene and workflow named by the published version of every workflow that one calls, at any depth, and such an
+  entry names the called workflow. Each entry says which kind of thing was removed. A removed device inside a called
+  workflow, a target reached through a wire, an expression, a raw-property block or a custom widget, and a scene or
+  helper handed to a called workflow as an argument, are not listed ahead of time, and a run that reaches one fails the
+  node.
+- The dialog that deletes a scene, a workflow or a geofence lists what stops working: the asking user's automations
+  and published workflows that name it, directly or through a called workflow, and for a scene the shared dashboards and
+  their own dashboards with a tile for it. Objects of other users are not listed. The list does not block the deletion.
 - A dashboard shows a banner and a warning strip on each widget that names a removed target, with **Remove widget**
   while editing.
 - System status raises one warning per automation, scene and shared dashboard with a missing reference:

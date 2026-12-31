@@ -24,6 +24,7 @@ function describePlace(
   triggerIds: readonly string[],
   inputLabels: Readonly<Record<string, string>>,
   blockName: (nodeId: string) => string,
+  calledWorkflow: string | null,
 ): string {
   const separator = location.indexOf(':')
   const place = separator < 0 ? location : location.slice(0, separator)
@@ -37,6 +38,10 @@ function describePlace(
       return `Input “${inputLabels[key] ?? key}”`
     case 'workflow': {
       const node = workflowNodeId(key)
+      if (calledWorkflow !== null) {
+        const block = node === null ? 'A block' : `Block “${blockName(node)}”`
+        return `${block} of the called workflow “${calledWorkflow}”`
+      }
       return node === null ? 'A block of the workflow' : `Workflow block “${blockName(node)}”`
     }
     default:
@@ -52,18 +57,36 @@ interface MissingReferenceListProps {
 }
 
 export function MissingReferenceList({ references, triggerIds, inputLabels = {}, workflowId }: MissingReferenceListProps) {
-  const inWorkflow = references.some((reference) => reference.location.startsWith('workflow:'))
-  const blocksOf = useStoredBlocks(inWorkflow ? [workflowId] : [])
-  const blockName = (nodeId: string) => agreedBlockName(blocksOf(workflowId), nodeId) ?? nodeId
+  const inWorkflow = references.some((reference) => reference.location.startsWith('workflow:') && !reference.calledWorkflowId)
+  const calledIds = references.flatMap((reference) => reference.calledWorkflowId ?? [])
+  const blocksOf = useStoredBlocks(inWorkflow ? [workflowId, ...calledIds] : calledIds)
   return (
     <Alert severity="warning" data-testid="automation-missing-references">
       <AlertTitle>Refers to {describeRemovedTargets(references)}</AlertTitle>
       <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-        {references.map((reference) => (
-          <li key={`${reference.location}|${reference.kind}|${reference.targetId}`}>
-            {describePlace(reference.location, triggerIds, inputLabels, blockName)}: removed {targetKind(reference.kind)}
-          </li>
-        ))}
+        {references.map((reference) => {
+          const owner = reference.calledWorkflowId ?? workflowId
+          const blockName = (nodeId: string) => agreedBlockName(blocksOf(owner), nodeId) ?? nodeId
+          const calledWorkflow = reference.calledWorkflowId ? reference.calledWorkflowName ?? reference.calledWorkflowId : null
+          return (
+            <li key={`${reference.calledWorkflowId ?? ''}|${reference.location}|${reference.kind}|${reference.targetId}`}>
+              {describePlace(reference.location, triggerIds, inputLabels, blockName, calledWorkflow)}: removed {targetKind(reference.kind)}
+              {reference.calledWorkflowId ? (
+                <>
+                  {' '}
+                  <Link
+                    component={RouterLink}
+                    to={findingEditorRoute({ objectType: 'workflow', objectId: reference.calledWorkflowId })}
+                    underline="always"
+                    aria-label={`Edit ${reference.calledWorkflowName ?? 'the called workflow'}`}
+                  >
+                    Edit
+                  </Link>
+                </>
+              ) : null}
+            </li>
+          )
+        })}
       </Box>
       A trigger among them never fires, and a run that needs one fails. Point the trigger or input at something that exists
       {inWorkflow ? (

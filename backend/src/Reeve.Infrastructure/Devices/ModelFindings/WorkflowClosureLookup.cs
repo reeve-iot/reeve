@@ -36,6 +36,11 @@ internal sealed class WorkflowClosureLookup
         if (db.Database.CurrentTransaction is { } transaction)
             await workflowDb.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken).ConfigureAwait(false);
 
+        return await LoadAsync(workflowDb, cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task<WorkflowClosureLookup> LoadAsync(WorkflowDbContext workflowDb, CancellationToken cancellationToken)
+    {
         var rows = await (from workflow in workflowDb.Workflows
                 join version in workflowDb.WorkflowVersions on workflow.CurrentVersionId equals version.Id
                 where EF.Functions.ILike(PostgresJsonFunctions.ToText(version.DefinitionJson), SubWorkflowPattern)

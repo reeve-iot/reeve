@@ -24,7 +24,9 @@ public sealed class MissingReferenceAlerts(
     public const string DashboardKind = "dashboard.references_missing";
     private static readonly string[] Kinds = [AutomationKind, SceneKind, DashboardKind];
 
-    private sealed record Desired(AlertFingerprint Fingerprint, string Message, int Count, string Name);
+    private const int NamedCalledWorkflows = 3;
+
+    private sealed record Desired(AlertFingerprint Fingerprint, string Message, int Count, string Name, string Called);
 
     public async Task ReconcileAsync(CancellationToken cancellationToken)
     {
@@ -36,12 +38,12 @@ public sealed class MissingReferenceAlerts(
 
         foreach (var alert in desired.Values)
         {
-            if (open.TryGetValue(alert.Fingerprint.Hash, out var existing) && Read(existing.MetadataJson) == (alert.Count, alert.Name)) continue;
+            if (open.TryGetValue(alert.Fingerprint.Hash, out var existing) && Read(existing.MetadataJson) == (alert.Count, alert.Name, alert.Called)) continue;
             try
             {
                 var kind = AlertKindCatalog.All[alert.Fingerprint.Kind];
                 await alerts.RaiseAsync(new AlertRaiseRequest(alert.Fingerprint, kind.Severity!.Value,
-                    new AlertPayload(alert.Message, null, null, kind.DocumentationPath, JsonSerializer.Serialize(new { n = alert.Count, name = alert.Name })), now),
+                    new AlertPayload(alert.Message, null, null, kind.DocumentationPath, JsonSerializer.Serialize(new { n = alert.Count, name = alert.Name, called = alert.Called })), now),
                     cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -70,13 +72,14 @@ public sealed class MissingReferenceAlerts(
     private async Task<Dictionary<string, Desired>> DeriveAsync(CancellationToken cancellationToken)
     {
         var desired = new Dictionary<string, Desired>(StringComparer.Ordinal);
-        void Add(string code, string parameter, Guid id, string name, int count)
+        void Add(string code, string parameter, Guid id, string name, int count, string called = "")
         {
             var kind = AlertKindCatalog.All[code];
             var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { [parameter] = id.ToString("D") });
             var message = AlertMessages.Fill(kind.MessageTemplate,
                 new Dictionary<string, string> { ["name"] = name, ["n"] = count.ToString(CultureInfo.InvariantCulture) });
-            desired[fingerprint.Hash] = new Desired(fingerprint, message, count, name);
+            desired[fingerprint.Hash] = new Desired(fingerprint, called.Length == 0 ? message : $"{message} Called workflows with such a place: {called}.",
+                count, name, called);
         }
 
         var brokenScenes = await db.Scenes.AsNoTracking()
@@ -91,7 +94,8 @@ public sealed class MissingReferenceAlerts(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var automationMisses = await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, automations, cancellationToken).ConfigureAwait(false);
         foreach (var automation in automations.Where(automation => automationMisses.Contains(automation.Id)))
-            Add(AutomationKind, "automationId", automation.Id, automation.Name, automationMisses[automation.Id].Select(item => item.Location).Distinct().Count());
+            Add(AutomationKind, "automationId", automation.Id, automation.Name, automationMisses[automation.Id].Select(item => item.Place).Distinct().Count(),
+                CalledNames(automationMisses[automation.Id]));
 
         var dashboards = await db.SharedDashboards.AsNoTracking().Select(dashboard => new { dashboard.Id, dashboard.Name, dashboard.DefinitionJson })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -103,17 +107,31 @@ public sealed class MissingReferenceAlerts(
         return desired;
     }
 
-    private static (int?, string?) Read(string? metadataJson)
+    private static string CalledNames(IEnumerable<MissingReference> misses)
     {
-        if (string.IsNullOrWhiteSpace(metadataJson)) return (null, null);
+        var names = misses.Where(miss => miss.CalledWorkflowName is not null)
+            .DistinctBy(miss => miss.CalledWorkflowId)
+            .Select(miss => $"'{miss.CalledWorkflowName}'")
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var listed = string.Join(", ", names.Take(NamedCalledWorkflows));
+        return names.Count > NamedCalledWorkflows
+            ? $"{listed} and {(names.Count - NamedCalledWorkflows).ToString(CultureInfo.InvariantCulture)} more"
+            : listed;
+    }
+
+    private static (int?, string?, string) Read(string? metadataJson)
+    {
+        if (string.IsNullOrWhiteSpace(metadataJson)) return (null, null, "");
         try
         {
             using var document = JsonDocument.Parse(metadataJson);
-            if (document.RootElement.ValueKind != JsonValueKind.Object) return (null, null);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return (null, null, "");
             int? count = document.RootElement.TryGetProperty("n", out var n) && n.TryGetInt32(out var value) ? value : null;
             var name = document.RootElement.TryGetProperty("name", out var element) && element.ValueKind == JsonValueKind.String ? element.GetString() : null;
-            return (count, name);
+            var called = document.RootElement.TryGetProperty("called", out var list) && list.ValueKind == JsonValueKind.String ? list.GetString() : null;
+            return (count, name, called ?? "");
         }
-        catch (JsonException) { return (null, null); }
+        catch (JsonException) { return (null, null, ""); }
     }
 }

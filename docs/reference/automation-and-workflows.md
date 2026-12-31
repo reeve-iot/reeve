@@ -1097,11 +1097,19 @@ still a row and is never missing. It raises `device.replaced` instead. The scan 
 | Automation triggers (the trigger's device, a `StateChange` trigger's `helperId`, and a geofence trigger's `geofenceId`) | `trigger:<id>` |
 | Bound inputs that take a device, a device capability or a scene | `input:<parameter>` |
 | Blocks of the bound workflow's current version: literal device targets, and the literal `HelperId` of `SetHelperValue` or `IncrementHelper`, `Scene` of `ActivateScene` and `WorkflowId` of `SubWorkflow` | `workflow:<node reference>` |
+| The same blocks, device targets excepted, of the current version of every workflow that one calls, at any depth | `workflow:<node reference>`, with `calledWorkflowId` and `calledWorkflowName` |
 | Dashboard widgets: device, camera, chart and statistics-table references, and the `helperId` of the three helper widgets | `widget:<path>` |
 
-A literal id counts wherever it is stored, in the block or on its incoming connection. The scan does not look at the
-blocks inside a called workflow or at a scene or helper handed to it as an argument, and does not follow wired or
-expression targets, `Raw*Property` vendor blocks or custom-widget bindings.
+A literal id counts wherever it is stored, in the block or on its incoming connection. A workflow that calls itself
+through others is read once. The alert of an automation names up to three called workflows with a missing reference.
+The scan does not look at a device inside a called workflow or at a scene or helper handed to it as an argument, and
+does not follow wired or expression targets, `Raw*Property` vendor blocks or custom-widget bindings.
+
+Before a scene, workflow or geofence is deleted, its dialog lists what stops working
+(`GET /api/scenes/{id}/dependents`, `/api/workflows/{id}/dependents`, `/api/geofences/{id}/dependents`): your automations
+and published workflows that name it, directly or through a called workflow, and for a scene the shared dashboards and
+your own dashboards with a tile for it. Automations and workflows are listed only with the right to manage automations,
+and those of other users are not listed. The list does not block the deletion.
 
 The automation summary reports `BrokenTriggerCount` (triggers), `MissingReferenceCount` (distinct places),
 `MissingInputCount` and `MissingBlockCount` (the inputs and workflow blocks among them). Every dashboard response

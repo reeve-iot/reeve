@@ -46,6 +46,7 @@ import { ExecutionDetailsByWorkflow } from './executions/ExecutionDetails'
 import { ActiveRunsPanel } from './executions/ActiveRunsPanel'
 import { ImportWorkflowDialog } from './ImportWorkflowDialog'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { Dependents } from '../../components/Dependents'
 import { folderIdOfMetadata, folderMetadataOf, type WorkflowSummaryResponse } from '../../contracts/automationContracts'
 import type { CascadeValidationResult } from '../../contracts/generated/automations'
 import { PageHeader } from '../../components/PageHeader'
@@ -595,7 +596,9 @@ export function WorkflowsPage() {
           setDeleteConfirmWorkflow(null)
         }}
         onCancel={() => setDeleteConfirmWorkflow(null)}
-      />
+      >
+        {deleteConfirmWorkflow ? <Dependents object="workflow" id={deleteConfirmWorkflow.id} /> : null}
+      </ConfirmDialog>
     </Stack>
   )
 }

@@ -22,6 +22,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { SceneCard } from './SceneCard'
 import { SceneForm } from './SceneForm'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { Dependents } from '../../components/Dependents'
 import type { UpdateSceneRequest } from '../../contracts/generated/automations'
 import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
 import { useHasAnyPermission } from '../auth/authStore'
@@ -237,7 +238,9 @@ export function ScenesPage() {
           setDeleteConfirmId(null)
         }}
         onCancel={() => setDeleteConfirmId(null)}
-      />
+      >
+        {deleteConfirmId ? <Dependents object="scene" id={deleteConfirmId} /> : null}
+      </ConfirmDialog>
 
       <Snackbar
         open={snackbar.open}

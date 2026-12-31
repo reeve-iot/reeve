@@ -121,7 +121,7 @@ internal sealed partial class ConfigTables
             ConfigGroup.Upkeep, e => e.PublicKeyMlDsa65, e => e.SignedByIdentifier, e => e.Note, e => e.TrustedAtUtc,
             e => e.RevokedAtUtc),
 
-        Of<Workflow>(ConfigGroup.References, e => e.CurrentVersionId, e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson),
+        Of<Workflow>(ConfigGroup.References, e => e.Name, e => e.CurrentVersionId, e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson),
         Of<Scene>(ConfigGroup.References, e => e.Name),
         Of<SceneDeviceAction>(ConfigGroup.References, e => e.SceneId, e => e.LogicalDeviceId),
         Of<SharedDashboard>(ConfigGroup.References, e => e.Name, e => e.DefinitionJson),
