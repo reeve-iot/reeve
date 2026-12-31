@@ -77,9 +77,20 @@ public sealed class DeviceUpdatesClientStreamTests
         client.UnbrokenStream.Should().BeNull();
 
         await client.SetAppVisibleAsync(true);
-        client.UnbrokenStream.Should().NotBeNull();
+        var lost = client.UnbrokenStream;
+        lost.Should().NotBeNull();
+        var reconnect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Enqueue(new FakeDeviceHubConnection { StartBlocker = reconnect.Task });
+        var resynchronised = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.Resynchronised += () => resynchronised.TrySetResult();
         factory.Created[0].Lose();
         client.UnbrokenStream.Should().BeNull();
+        await factory.CreatedAsync(2).WaitAsync(TimeSpan.FromSeconds(10));
+        client.UnbrokenStream.Should().BeNull();
+
+        reconnect.SetResult();
+        await resynchronised.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        client.UnbrokenStream.Should().NotBeNull().And.NotBeSameAs(lost);
         await client.StopAsync();
     }
 
