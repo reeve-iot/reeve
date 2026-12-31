@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Authentication;
 
 namespace Reeve.Api.Controllers;
 
@@ -134,7 +135,6 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     }
 
     [HttpGet("main-devices")]
-    [Authorize(Policy = PermissionCodes.DevicesView)]
     [ProducesResponseType<MainMeterDevicesResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<MainMeterDevicesResponse>> GetMainMeterDevices(CancellationToken cancellationToken)
     {
@@ -143,7 +143,8 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
-        return Ok(await utilityMeterService.GetMainMeterDevicesAsync(userId, cancellationToken));
+        var answer = await utilityMeterService.GetMainMeterDevicesAsync(userId, cancellationToken);
+        return Ok(User.HasClaim(AuthenticationConstants.PermissionsClaim, PermissionCodes.DevicesView) ? answer : answer with { Mains = [] });
     }
 
     [HttpGet("available-properties")]

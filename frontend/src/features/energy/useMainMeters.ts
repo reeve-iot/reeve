@@ -4,7 +4,6 @@ import { useEffect, useRef } from 'react'
 import type { HomeElectricityCount } from '../../contracts/generated/dashboards'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { useHasAnyPermission } from '../auth/authStore'
 import type { MainMeters } from './energyOverviewModel'
 
 const REFETCH_INTERVAL_MS = 60_000
@@ -20,11 +19,9 @@ export interface MainMetersAnswer {
 }
 
 export function useMainMeters(unavailableDeviceIds: ReadonlySet<string>): MainMetersAnswer {
-  const canViewDevices = useHasAnyPermission('devices.view')
   const query = useQuery({
     queryKey: queryKeys.utility.mainMeterDevices,
     queryFn: ({ signal }) => apiClient.utility.meters.mainDevices(signal),
-    enabled: canViewDevices,
     retry: false,
     refetchInterval: REFETCH_INTERVAL_MS,
   })
@@ -45,7 +42,7 @@ export function useMainMeters(unavailableDeviceIds: ReadonlySet<string>): MainMe
     mains: data?.mains ?? NONE,
     draw: data?.draw ?? null,
     use: data?.use ?? null,
-    isPending: canViewDevices && query.isPending,
+    isPending: query.isPending,
     isError: query.isLoadingError,
   }
 }

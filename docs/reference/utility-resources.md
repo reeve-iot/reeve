@@ -37,7 +37,8 @@ devices of the meters directly behind it, and the sum of every device is used on
 reports (see [requirements](requirements.md#energy-and-utilities)). A meter with no children is not a main meter, so
 put the plug meters behind the mains meter. On the main meter's device only the property the meter reads is counted
 when the device carries it. `GET api/utility/meters/main-devices` names those devices, the property each main meter
-reads, the devices behind it and the readings to add up, with `devices.view` only and within the caller's device access. A save that would put a meter behind itself or behind one of its own
+reads, the devices behind it and the readings to add up, within the caller's device access; the main meters' part is filled
+only with `devices.view`. A save that would put a meter behind itself or behind one of its own
 sub-meters is refused with 400.
 
 | Rule | Detail |
@@ -196,7 +197,7 @@ windows.
 
 | Resource | Endpoints |
 |---|---|
-| Meters | `GET/POST api/utility/meters`, `GET/PUT/DELETE api/utility/meters/{id}`, `GET api/utility/meters/available-properties`, `GET api/utility/meters/main-devices` (with `devices.view`) |
+| Meters | `GET/POST api/utility/meters`, `GET/PUT/DELETE api/utility/meters/{id}`, `GET api/utility/meters/available-properties`, `GET api/utility/meters/main-devices` |
 | Tariff plans | `GET/POST api/utility/tariffs`, `GET/PUT/DELETE api/utility/tariffs/{id}`, `POST api/utility/tariffs/{id}/duplicate` |
 | Variables and rules | `GET api/utility/tariffs/{id}/variables`, `PUT api/utility/tariffs/{id}/variables` (create), `PUT/DELETE …/variables/{varId}`, `POST …/variables/{varId}/rules`, `PUT/DELETE …/variables/{varId}/rules/{ruleId}` |
 | Formula and components | `GET/PUT api/utility/tariffs/{id}/formula`, `POST api/utility/tariffs/validate-formula`, `GET/POST api/utility/tariffs/{id}/components`, `PUT/DELETE …/components/{compId}` |
