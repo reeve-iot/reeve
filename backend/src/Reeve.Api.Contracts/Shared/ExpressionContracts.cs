@@ -17,6 +17,6 @@ public sealed record ExpressionContextSchemaNode(
     /// <summary>What to show and to search by, when <see cref="Name"/> is not it.</summary>
     public string? Label { get; init; }
 
-    /// <summary>The path segment an editor writes instead of <see cref="Name"/>: an id, which survives a rename.</summary>
+    /// <summary>The id of the device or helper. An editor writes it instead of <see cref="Name"/> for a device; a helper's <see cref="Name"/> is already the segment to write.</summary>
     public string? Reference { get; init; }
 }
