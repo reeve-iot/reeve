@@ -512,7 +512,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
             if (gated.Applied is { } applied)
             {
-                QueueDefinition(discovery.Services, effectiveRegistration.LogicalDeviceId, applied);
                 await PublishCapabilityDescriptorAsync(dbContext, discovery.Services.GetRequiredService<ILiveDeviceStates>(), discovery.RealtimeNotifier, effectiveRegistration, applied.Descriptor, discovery.Now, cancellationToken);
             }
 
@@ -545,6 +544,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             : discovery.RedescribeJobId is { } jobId
             ? await gate.ApplyRedescribeAsync(registration.DeviceSourceId, descriptor, jobId, cancellationToken).ConfigureAwait(false)
             : await gate.ApplyAsync(registration.DeviceSourceId, discovery.Origin, descriptor, cancellationToken).ConfigureAwait(false);
+        QueueDefinition(discovery.Services, applied.Rehome?.TargetDeviceId ?? registration.LogicalDeviceId, applied);
         if (applied.Collapse is { } collapsed)
         {
             discovery.Services.GetRequiredService<TelemetryLastValues>().Forget(collapsed.RemovedSources.Select(removed => removed.SourceId));
@@ -706,6 +706,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 return;
             }
             var effectiveResolution = logicalResolution;
+            QueueDefinition(scope.ServiceProvider, applied.Rehome?.TargetDeviceId ?? logicalResolution.LogicalDeviceId, applied);
             if (applied.Rehome is { } rehome)
             {
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
@@ -713,7 +714,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 switchedDeviceIds.UnionWith([rehome.OldDeviceId, rehome.TargetDeviceId]);
                 await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, rehome.OldPreviousAvailability, rehome.TargetPreviousAvailability, DeferLogicalDevicePush, cancellationToken);
             }
-            QueueDefinition(scope.ServiceProvider, effectiveResolution.LogicalDeviceId, applied);
             await PublishCapabilityDescriptorAsync(dbContext, scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>(), realtimeNotifier, effectiveResolution, applied.Descriptor, now, cancellationToken);
         }
         finally
