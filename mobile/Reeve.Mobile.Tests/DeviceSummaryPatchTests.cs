@@ -212,6 +212,31 @@ public sealed class DeviceSummaryPatchTests
     }
 
     [Fact]
+    public async Task A_definition_of_a_device_that_is_not_listed_changes_neither_list()
+    {
+        var api = new FakeReeveApiClient();
+        var updates = new FakeDeviceUpdatesClient();
+        var outlet = TwoGangOutlet(channelsAreCritical: false, capturedAtUtc: Captured);
+        api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([outlet]);
+        api.RoomsHandler = _ => Task.FromResult<IReadOnlyCollection<RoomResponse>>([]);
+        var favourites = new FakeFavouritesService { Current = [outlet.Id] };
+        using var dashboard = new HomeDashboardViewModel(
+            api, new FakeOfflineCacheStore(), updates, favourites, new FakeNavigator(),
+            new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(),
+            new ViewModeService(api),
+            new FakeApiConfigurationStore(),
+            () => Pushed);
+        using var devices = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
+        await dashboard.InitializeAsync();
+        await devices.InitializeAsync();
+
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(Guid.NewGuid(), outlet.DeviceType, null, []));
+
+        dashboard.Favourites.Should().ContainSingle().Which.Tile.GangCount.Should().Be(2);
+        devices.AllDevices.Should().ContainSingle().Which.AvailabilityDescriptor.Should().BeSameAs(outlet.AvailabilityDescriptor);
+    }
+
+    [Fact]
     public void A_state_push_with_no_canonical_state_keeps_the_cached_one_and_the_device_stays_available()
     {
         var cached = TwoGangOutlet(channelsAreCritical: false, capturedAtUtc: Captured);

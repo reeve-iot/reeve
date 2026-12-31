@@ -1688,6 +1688,53 @@ public sealed class DeviceDetailViewModelTests
     }
 
     [Fact]
+    public async Task A_definition_of_another_device_leaves_the_shown_one_alone()
+    {
+        var deviceId = Guid.NewGuid();
+        var updates = new FakeDeviceUpdatesClient();
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(CreateColourLightDetail(id)),
+            HistoryHandler = (id, _, _) => Task.FromResult(TestData.CreateHistory(id)),
+        };
+        using var sut = new DeviceDetailViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        await sut.LoadAsync(deviceId);
+        var shown = sut.Device;
+
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(Guid.NewGuid(), "Outlet", null, []));
+
+        sut.Device.Should().BeSameAs(shown);
+        sut.ControlRows.OfType<ColorControlRow>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_reread_after_a_command_that_left_before_a_definition_does_not_undo_it()
+    {
+        var deviceId = Guid.NewGuid();
+        var updates = new FakeDeviceUpdatesClient();
+        var reread = new TaskCompletionSource<TypedDeviceDetailResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => ++reads == 1 ? Task.FromResult(CreateColourLightDetail(id)) : reread.Task,
+            HistoryHandler = (id, _, _) => Task.FromResult(TestData.CreateHistory(id)),
+            SendCanonicalCommandHandler = (id, command, _) =>
+                Task.FromResult(new DeviceCommandResponse(Guid.NewGuid(), id, command.Values[0].Key, "Accepted", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)),
+        };
+        using var sut = new DeviceDetailViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        await sut.LoadAsync(deviceId);
+
+        var sending = sut.SetLevelContinuousCommand.ExecuteAsync(0.9);
+        reads.Should().Be(2);
+        updates.RaiseDeviceDefinitionChanged(LightDefinition(deviceId,
+            new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, Controllable: true, "Power", IsCritical: true)));
+        reread.SetResult(CreateColourLightDetail(deviceId));
+        await sending;
+
+        sut.Device!.AvailabilityDescriptor!.Capabilities.Should().ContainSingle().Which.IsCritical.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_live_state_push_keeps_an_in_flight_colour_edit()
     {
         var deviceId = Guid.NewGuid();
