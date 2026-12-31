@@ -22,6 +22,8 @@ Added:
 
 Changed:
 
+- **The baby monitor checks access and the camera from memory.** A listening phone and a watched room no longer query
+  the database, and a database outage no longer skips the access check.
 - **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
   which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
   A scene and a command cost the database less. A backend that is killed loses up to the last second of the command log.

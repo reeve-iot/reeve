@@ -6,9 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Authorization;
 using Reeve.Application.BabyMonitor;
-using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BabyMonitor;
@@ -24,7 +22,7 @@ public sealed class BabyMonitorQueryCountTests : IBabyMonitorMessageSender, IBab
     private static readonly DateTimeOffset Now = new(2026, 12, 30, 22, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task A_minute_of_listening_counts_its_queries()
+    public async Task A_minute_of_listening_asks_the_database_nothing()
     {
         var name = $"baby_monitor_count_{Guid.NewGuid():N}";
         await using var seed = await TestDbContextFactory.CreateAsync(name);
@@ -41,16 +39,18 @@ public sealed class BabyMonitorQueryCountTests : IBabyMonitorMessageSender, IBab
             .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(name)).UseTimescaleDb().AddInterceptors(counter).Options);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var access = new BabyMonitorUseAccess(db, TestAccessContexts.CreateOverStateLoadedNow(db, Substitute.For<IAuthorizationService>(), Substitute.For<ICurrentUserAccessor>()), clock);
-        var reader = new CountingReader(new BabyMonitorCameraReader(ScopeFactoryForTests.Handing(db)), counter);
+        var views = await BabyMonitorViews.LoadAsync(db);
+        var access = new BabyMonitorUseAccess(views.Households, views.AccessContexts(), clock);
+        var reader = new CountingReader(views.CameraReader(db, clock), counter);
         var time = new FakeTimeProvider(Now);
-        var snapshot = new BabyMonitorProfileSnapshot(
-            profile.Id, "Nursery", camera, new Dictionary<Guid, string> { [member] = "Alex" }, BabyMonitorRules.From(profile) with { CameraDeviceId = camera });
         var rooms = new BabyMonitorRooms(
-            new FakeConfigView<BabyMonitorHousehold>(new BabyMonitorHousehold([snapshot])), reader, Substitute.For<ICameraMotionReader>(),
-            Substitute.For<IBabyMonitorPictureProbe>(), this, Options.Create(new BabyMonitorOptions { Enabled = true }), time, Now, NullLogger<BabyMonitorRoom>.Instance);
+            views.Households, reader, Substitute.For<ICameraMotionReader>(), Substitute.For<IBabyMonitorPictureProbe>(), this,
+            Options.Create(new BabyMonitorOptions { Enabled = true }), time, Now, NullLogger<BabyMonitorRoom>.Instance);
         var room = rooms.Open(profile.Id, null, this);
         var session = room.StartSession(member, "phone").SessionId;
+        await reader.ReadAsync(camera, CancellationToken.None);
+        reader.Queries.Should().BePositive();
+        reader.Reset();
         var accessQueries = 0;
 
         for (var second = 0; second < 60; second++)
@@ -58,7 +58,7 @@ public sealed class BabyMonitorQueryCountTests : IBabyMonitorMessageSender, IBab
             if (second % 30 == 0)
             {
                 var before = counter.Total;
-                (await access.CheckAsync(member, profile.Id, CancellationToken.None)).Verdict.Should().Be(BabyMonitorUseVerdict.Allowed);
+                (await access.CheckAsync(member, profile.Id, CancellationToken.None)).Should().Be(BabyMonitorUseVerdict.Allowed);
                 accessQueries += counter.Total - before;
                 room.Heartbeat(session, member).Should().NotBeNull();
             }
@@ -69,8 +69,8 @@ public sealed class BabyMonitorQueryCountTests : IBabyMonitorMessageSender, IBab
         }
 
         reader.Reads.Should().Be(12);
-        accessQueries.Should().Be(6);
-        reader.Queries.Should().Be(24);
+        accessQueries.Should().Be(0);
+        reader.Queries.Should().Be(0);
     }
 
     Task IBabyMonitorMessageSender.SendAsync(Guid userId, BabyMonitorMessage message, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -84,6 +84,8 @@ public sealed class BabyMonitorQueryCountTests : IBabyMonitorMessageSender, IBab
         public int Reads { get; private set; }
 
         public int Queries { get; private set; }
+
+        public void Reset() => (Reads, Queries) = (0, 0);
 
         public async Task<BabyMonitorCameraReading> ReadAsync(Guid cameraId, CancellationToken ct)
         {

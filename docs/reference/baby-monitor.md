@@ -162,8 +162,8 @@ Changes to a camera's `Hidden` override, roles or time windows reach a running s
 | access-revoked | 403 | `baby-monitor-access-revoked` | The profile is gone, the caller is no longer an active member, or cannot view the camera now. The session is deleted | One notification, stop |
 | unavailable | 503 | `baby-monitor-unavailable` | The profile's monitor failed or did not answer within 2 s | Counts towards the 60 s link loss |
 
-If the access check itself errors or takes longer than two seconds (a database outage), the heartbeat renews the lease
-and logs a warning. Only a definite "no access" revokes.
+The access check reads the state in memory, so a database outage does not affect it. A replica that has not loaded that
+state yet renews the lease and logs a warning. Only a definite "no access" revokes.
 
 ### State
 

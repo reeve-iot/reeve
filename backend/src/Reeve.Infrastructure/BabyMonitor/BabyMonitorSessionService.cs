@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.BabyMonitor;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
@@ -18,8 +19,6 @@ public sealed class BabyMonitorSessionService(ReeveDbContext db, IAuthorizationS
     IBackendCluster cluster, IOptions<BabyMonitorOptions> options,
     ILogger<BabyMonitorSessionService> logger) : IBabyMonitorSessionService
 {
-    private static readonly TimeSpan HeartbeatAccessCheckBudget = TimeSpan.FromSeconds(2);
-
     public async Task<IReadOnlyCollection<BabyMonitorMyProfileResponse>> ListMineAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         EnsureEnabled();
@@ -92,7 +91,7 @@ public sealed class BabyMonitorSessionService(ReeveDbContext db, IAuthorizationS
     public async Task RequestTestAlertAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken = default)
     {
         EnsureEnabled();
-        if ((await useAccess.CheckAsync(userId, profileId, cancellationToken)).Verdict != BabyMonitorUseVerdict.Allowed)
+        if (await useAccess.CheckAsync(userId, profileId, cancellationToken) != BabyMonitorUseVerdict.Allowed)
         {
             throw await RefuseAsync(userId, profileId, sessionId, cancellationToken);
         }
@@ -125,13 +124,11 @@ public sealed class BabyMonitorSessionService(ReeveDbContext db, IAuthorizationS
 
     private async Task<BabyMonitorUseVerdict?> TryCheckUseAsync(Guid userId, Guid profileId, Guid sessionId, CancellationToken cancellationToken)
     {
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(HeartbeatAccessCheckBudget);
         try
         {
-            return (await useAccess.CheckAsync(userId, profileId, budget.Token).WaitAsync(budget.Token)).Verdict;
+            return await useAccess.CheckAsync(userId, profileId, cancellationToken);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (ConfigurationNotLoadedException exception)
         {
             logger.LogWarning(exception, "Baby monitor could not check access for session {SessionId} on profile {ProfileId}; its lease is renewed anyway.", sessionId, profileId);
             return null;
@@ -146,7 +143,7 @@ public sealed class BabyMonitorSessionService(ReeveDbContext db, IAuthorizationS
     private async Task EnsureUsableAsync(Guid userId, Guid profileId, CancellationToken cancellationToken)
     {
         EnsureEnabled();
-        if ((await useAccess.CheckAsync(userId, profileId, cancellationToken)).Verdict != BabyMonitorUseVerdict.Allowed)
+        if (await useAccess.CheckAsync(userId, profileId, cancellationToken) != BabyMonitorUseVerdict.Allowed)
         {
             throw new BabyMonitorProfileNotFoundException(profileId);
         }
