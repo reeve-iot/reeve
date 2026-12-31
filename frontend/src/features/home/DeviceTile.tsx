@@ -801,11 +801,13 @@ function hazardRank(key: string): number {
   return rank < 0 ? HAZARD_ORDER.length : rank
 }
 
-function raisedAlarmStates(entries: CapabilityModelEntry[]): StatePart[] {
+function alarmStateParts(entries: CapabilityModelEntry[]): (StatePart & { raised: boolean })[] {
   return entries.flatMap((entry) => {
     if (!isAlarmStateKey(entry.key) || entry.value?.kind !== CapabilityKind.Enum) return []
     const token = entry.value.text
-    return token != null && isRaisedAlarmState(token) ? [{ key: entry.key, text: formatCanonicalToken(token) }] : []
+    return token == null || token === ''
+      ? []
+      : [{ key: entry.key, text: formatCanonicalToken(token), raised: isRaisedAlarmState(token) }]
   })
 }
 
@@ -823,7 +825,12 @@ function describeAlarm(
   const detected = stateToggleParts(entries)
     .filter((part) => part.on && !['isOn', 'isOpen'].includes(capabilityName(part.key)))
     .sort((a, b) => hazardRank(a.key) - hazardRank(b.key))
-  return [...detected, ...raisedAlarmStates(entries)]
+  const states = alarmStateParts(entries)
+  return [...detected, ...(detected.length > 0 ? states : states.filter((state) => state.raised))]
+}
+
+function withoutFalseToggles(entries: CapabilityModelEntry[]): CapabilityModelEntry[] {
+  return entries.filter((entry) => entry.kind !== CapabilityKind.Toggle || currentToggle(entry) !== false)
 }
 
 function describePrimaryToggleWord(
@@ -988,7 +995,8 @@ function describeState(
   }
 
   if (parts.length < 2) {
-    const reading = speakFirst(entries, headline.readingKeys, primary, spokenFor, headline.primaryReadingKey)
+    const readable = alarm.length > 0 ? withoutFalseToggles(entries) : entries
+    const reading = speakFirst(readable, headline.readingKeys, primary, spokenFor, headline.primaryReadingKey)
     if (reading !== null) parts.push(reading)
   }
 

@@ -3894,7 +3894,7 @@ describe('DeviceTile alarms of smoke, carbon monoxide and gas detectors', () => 
 
   const cases = [
     { name: 'carbon monoxide without an alarm state', smoke: false, co: true, alarm: null, line: 'CO' },
-    { name: 'carbon monoxide with a normal alarm state', smoke: false, co: true, alarm: 'normal', line: 'CO' },
+    { name: 'carbon monoxide with a normal alarm state', smoke: false, co: true, alarm: 'normal', line: 'CO · Normal' },
     { name: 'a critical alarm state with no detection', smoke: false, co: false, alarm: 'critical', line: 'Critical' },
     { name: 'smoke and carbon monoxide', smoke: true, co: true, alarm: null, line: 'Smoke · CO' },
     { name: 'all clear', smoke: false, co: false, alarm: null, line: 'Clear' },
@@ -3912,21 +3912,32 @@ describe('DeviceTile alarms of smoke, carbon monoxide and gas detectors', () => 
     expect(screen.getByTestId('basic-device-state').textContent).toMatch(new RegExp(`^${line} · Battery 90`))
   })
 
-  it('names the sensor detection that is true, not the first that is false', () => {
-    renderTile(
-      buildDevice({
+  function tamperedSensor(chosen: boolean): TypedDeviceSummary {
+    return buildDevice({
+      deviceType: 'Sensor',
+      basicTilePreferences: chosen
+        ? { quickAction: 'auto', stateLine: ['sensor.motionDetected'], visibility: 'auto' }
+        : null,
+      availabilityDescriptor: {
         deviceType: 'Sensor',
-        availabilityDescriptor: {
-          deviceType: 'Sensor',
-          capabilities: [
-            toggleCap('sensor.motionDetected', 'Motion', false),
-            toggleCap('sensor.tamperDetected', 'Tamper', false),
-          ],
-        },
-        canonicalState: { 'sensor.motionDetected': toggleState(false), 'sensor.tamperDetected': toggleState(true) },
-      }),
-    )
+        capabilities: [
+          toggleCap('sensor.motionDetected', 'Motion', false),
+          toggleCap('sensor.tamperDetected', 'Tamper', false),
+        ],
+      },
+      canonicalState: { 'sensor.motionDetected': toggleState(false), 'sensor.tamperDetected': toggleState(true) },
+    })
+  }
+
+  it('names the sensor detection that is true, without the one that is false', () => {
+    renderTile(tamperedSensor(false))
 
     expect(screen.getByTestId('basic-device-state').textContent).toBe('Tamper')
+  })
+
+  it('keeps a false detection the household chose', () => {
+    renderTile(tamperedSensor(true))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe('Tamper · Clear')
   })
 })
