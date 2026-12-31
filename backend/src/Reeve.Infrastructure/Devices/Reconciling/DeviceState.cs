@@ -48,7 +48,8 @@ public sealed class DeviceState
             row.FailoverPolicy,
             row.CriticalCapabilityKeysJson,
             row.FreshnessTtlSecondsOverride,
-            [.. row.Sources.Select(source => new SourceRecord(source.Id, source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType))]);
+            [.. row.Sources.Select(source => new SourceRecord(source.Id, source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType))],
+            row.RoomName);
         return previous is not null && previous.TryGetRecord(row.Id, out var known) && known.HasContentOf(loaded) ? known : loaded;
     }
 }
@@ -61,7 +62,8 @@ internal sealed record DeviceRecord(
     FailoverPolicy FailoverPolicy,
     string? CriticalCapabilityKeysJson,
     int? FreshnessTtlSecondsOverride,
-    ImmutableArray<SourceRecord> Sources)
+    ImmutableArray<SourceRecord> Sources,
+    string? RoomName = null)
 {
     internal bool HasContentOf(DeviceRecord other) =>
         this with { Sources = other.Sources } == other && Sources.AsSpan().SequenceEqual(other.Sources.AsSpan());
@@ -77,6 +79,7 @@ internal sealed record DeviceRow(
     List<SourceRow> Sources,
     FailoverPolicy FailoverPolicy = default,
     string? CriticalCapabilityKeysJson = null,
-    int? FreshnessTtlSecondsOverride = null);
+    int? FreshnessTtlSecondsOverride = null,
+    string? RoomName = null);
 
 internal sealed record SourceRow(Guid Id, Guid PluginInstanceId, string ExternalId, int Priority, string DeviceType);

@@ -9,6 +9,9 @@ checked against.
 
 Added:
 
+- **An alert when a smoke, carbon monoxide or gas sensor is unreachable.** After 10 minutes without a working source it
+  names the sensor and its room, and it resolves when the sensor answers again. It is not raised for a plugin you
+  disabled.
 - **Blocks can be named.** A name you give a block in the workflow editor stands for its type on the canvas, in
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,

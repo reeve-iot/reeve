@@ -6,8 +6,10 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.HealthAlerts;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.HealthAlerts;
@@ -33,6 +35,11 @@ public sealed class HealthAlertsGrainTests : IHealthAlertCheck
                 new FakeConfigView<OpenAlertState>(), Substitute.For<IPoolAlertFacts>(), Substitute.For<ISystemClock>(),
                 NullLogger<ReplicaStatusAlertReconciler>.Instance));
             services.AddBackendSiloService<ReplicaStatusAlertReconciler>();
+            var clock = Substitute.For<ISystemClock>();
+            services.AddSingleton(new SafetySensorAlerts(
+                new FakeConfigView<DeviceState>(), new FakeConfigView<OpenAlertState>(), new FakeConfigView<PluginConfig>(),
+                IngestViewCaching.Standalone(clock), clock));
+            services.AddBackendSiloService<SafetySensorAlerts>();
             services.AddSingleton<HealthAlertPass>();
             services.AddBackendSiloService<HealthAlertPass>();
             services.AddSingleton(new HealthAlertCheckRegistration(typeof(HealthAlertsGrainTests)));

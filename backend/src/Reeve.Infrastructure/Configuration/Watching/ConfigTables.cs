@@ -37,7 +37,8 @@ internal sealed partial class ConfigTables
 
         Of<LogicalDevice>(
             ConfigGroup.Devices, e => e.FriendlyName, e => e.DeviceType, e => e.RetiredAtUtc, e => e.FailoverPolicy,
-            e => e.CriticalCapabilityKeysJson, e => e.FreshnessTtlSecondsOverride),
+            e => e.CriticalCapabilityKeysJson, e => e.FreshnessTtlSecondsOverride, e => e.RoomId),
+        Of<Room>(ConfigGroup.Devices, e => e.Name),
         Of<DeviceSource>(
             ConfigGroup.Devices, e => e.LogicalDeviceId, e => e.PluginInstanceId, e => e.ExternalId, e => e.Priority, e => e.DeviceType),
 
