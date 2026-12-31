@@ -250,6 +250,8 @@ Fixed:
 - **An automation also says when something is missing in a workflow that its workflow calls.** A removed scene, helper
   or called workflow there showed up only when a run failed. The alert stays on the automation and names the called
   workflow. A removed device in a called workflow is still not reported ahead of time.
+- **A blueprint rollback can be approved when the server asks for it.** If the blueprint had left the catalogue or its
+  details did not load, the dialog only showed the refusal. It now offers the script approval.
 
 Upgrading from 1.7.4:
 
