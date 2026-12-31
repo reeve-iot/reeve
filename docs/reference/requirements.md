@@ -464,6 +464,7 @@ references stay missing until you re-point them.
 - The dialog that deletes a scene, a workflow or a geofence lists what stops working: the asking user's automations
   and published workflows that name it, directly or through a called workflow, and for a scene the shared dashboards and
   their own dashboards with a tile for it. Objects of other users are not listed. The list does not block the deletion.
+  A workflow that an automation runs directly cannot be deleted.
 - A dashboard shows a banner and a warning strip on each widget that names a removed target, with **Remove widget**
   while editing.
 - System status raises one warning per automation, scene and shared dashboard with a missing reference:
