@@ -53,7 +53,11 @@ export default function UtilityMetersPage() {
 
   const requestedMeter = meters.find((meter) => meter.id === searchParams.get(OPEN_EDITOR_PARAM))
   const dialogMeter = editingMeter ?? requestedMeter ?? null
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const showSaveError = (failure: Error) => setSaveError(failure.message)
+
   const closeDialog = () => {
+    setSaveError(null)
     setIsDialogOpen(false)
     setEditingMeter(null)
     if (searchParams.has(OPEN_EDITOR_PARAM)) setSearchParams({}, { replace: true })
@@ -65,6 +69,7 @@ export default function UtilityMetersPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
       closeDialog()
     },
+    onError: showSaveError,
   })
 
   const updateMutation = useMutation({
@@ -74,6 +79,7 @@ export default function UtilityMetersPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
       closeDialog()
     },
+    onError: showSaveError,
   })
 
   const deleteMutation = useMutation({
@@ -98,6 +104,7 @@ export default function UtilityMetersPage() {
   }
 
   const handleSave = (data: CreateUtilityMeterRequest) => {
+    setSaveError(null)
     if (dialogMeter) {
       updateMutation.mutate({ id: dialogMeter.id, data })
     } else {
@@ -175,6 +182,9 @@ export default function UtilityMetersPage() {
                     ) : (
                       <Chip label="Inactive" size="small" variant="outlined" />
                     )}
+                    {meter.measuresWholeSupply && (
+                      <Chip label="Whole supply" size="small" color="primary" variant="outlined" sx={{ ml: 1 }} />
+                    )}
                     {!meter.sourceDeviceAvailable && (
                       <Tooltip title={SOURCE_UNAVAILABLE_HINT}>
                         <Chip
@@ -247,6 +257,7 @@ export default function UtilityMetersPage() {
         open={isDialogOpen || requestedMeter !== undefined}
         onClose={closeDialog}
         onSave={handleSave}
+        saveError={saveError}
         initialData={dialogMeter}
       />
 

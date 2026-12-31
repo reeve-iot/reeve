@@ -50,6 +50,7 @@ interface UtilityMeterDialogProps {
   onClose: () => void
   onSave: (data: CreateUtilityMeterRequest) => void
   initialData?: UtilityMeterResponse | null
+  saveError?: string | null
 }
 
 function isMeasurementKind(value: string | null): value is MeasurementKind {
@@ -66,6 +67,7 @@ const EMPTY_FORM: CreateUtilityMeterRequest = {
   locationId: null,
   parentMeterId: null,
   includeInCalculations: true,
+  measuresWholeSupply: false,
   description: '',
 }
 
@@ -81,16 +83,16 @@ function formValuesFor(meter: UtilityMeterResponse | null | undefined): CreateUt
         locationId: meter.locationId,
         parentMeterId: meter.parentMeterId,
         includeInCalculations: meter.includeInCalculations,
+        measuresWholeSupply: meter.measuresWholeSupply,
         description: meter.description,
       }
     : EMPTY_FORM
 }
 
-export function UtilityMeterDialog({ open, onClose, onSave, initialData }: UtilityMeterDialogProps) {
+export function UtilityMeterDialog({ open, onClose, onSave, initialData, saveError }: UtilityMeterDialogProps) {
   const {
     control,
     handleSubmit,
-    reset,
     setValue,
     formState: { errors },
   } = useForm<CreateUtilityMeterRequest>({
@@ -124,6 +126,7 @@ export function UtilityMeterDialog({ open, onClose, onSave, initialData }: Utili
   const sourceProperty = useWatch({ control, name: 'sourceProperty' })
   const currentUnit = useWatch({ control, name: 'unit' })
   const measurementKind = useWatch({ control, name: 'measurementKind' })
+  const measuresWholeSupply = useWatch({ control, name: 'measuresWholeSupply' })
 
   const [locationTouched, setLocationTouched] = useState(Boolean(initialData))
   const previousUtilityType = useRef(utilityType)
@@ -206,14 +209,9 @@ export function UtilityMeterDialog({ open, onClose, onSave, initialData }: Utili
     [locationTouched, setValue],
   )
 
-  const handleSave = (data: CreateUtilityMeterRequest) => {
-    onSave(data)
-    reset()
-  }
-
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-      <form onSubmit={handleSubmit(handleSave)}>
+      <form onSubmit={handleSubmit(onSave)}>
         <DialogTitle>{initialData ? 'Edit utility meter' : 'Add utility meter'}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
           {lookupsError && (
@@ -454,6 +452,32 @@ export function UtilityMeterDialog({ open, onClose, onSave, initialData }: Utili
             )}
           />
 
+          {(utilityType === 'Electricity' || measuresWholeSupply) && (
+            <Controller
+              name="measuresWholeSupply"
+              control={control}
+              render={({ field }) => (
+                <Box>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        name={field.name}
+                        onBlur={field.onBlur}
+                        onChange={field.onChange}
+                        checked={field.value ?? false}
+                        slotProps={{ input: { 'aria-describedby': 'utility-meter-whole-supply-help' } }}
+                      />
+                    }
+                    label="Measures the whole supply"
+                  />
+                  <FormHelperText id="utility-meter-whole-supply-help">
+                    Turn on for the meter that measures everything, such as the one on your mains.
+                  </FormHelperText>
+                </Box>
+              )}
+            />
+          )}
+
           <Controller
             name="description"
             control={control}
@@ -470,6 +494,8 @@ export function UtilityMeterDialog({ open, onClose, onSave, initialData }: Utili
               />
             )}
           />
+
+          {saveError && <Alert severity="error">{saveError}</Alert>}
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>Cancel</Button>

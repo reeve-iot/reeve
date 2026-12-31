@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
+import { ApiError } from '../../lib/apiErrors'
 import { findingEditorRoute } from '../alerts/findingLinks'
 import { renderApp, warmUpRoute } from '../../test/render'
 
@@ -141,6 +142,83 @@ describe('UtilityMetersPage', () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith('meter-1', expect.anything()))
     await waitFor(() => expect(router.state.location.search).toBe(''))
     await waitFor(() => expect(screen.queryByText('Edit utility meter')).not.toBeInTheDocument())
+  })
+
+  it('marks in the list the meters that measure the whole supply, and only those', async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue([
+      { ...mockMeters[0], id: 'meter-2', name: 'Garage', measuresWholeSupply: true },
+      ...mockMeters,
+    ])
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    const garage = (await screen.findByText('Garage')).closest('tr') as HTMLElement
+    const main = screen.getByText('Main Electricity').closest('tr') as HTMLElement
+    expect(within(garage).getByText('Whole supply')).toBeInTheDocument()
+    expect(within(main).queryByText('Whole supply')).not.toBeInTheDocument()
+  })
+
+  async function openEditor(utilityType: string, measuresWholeSupply: boolean) {
+    const deviceId = '11111111-1111-4111-8111-111111111111'
+    const meter = { ...mockMeters[0], utilityType, sourceDeviceId: deviceId, parentMeterId: null, measuresWholeSupply }
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue([meter])
+    vi.spyOn(apiClient.utility.meters, 'getAvailableProperties').mockResolvedValue([{
+      deviceId, deviceFriendlyName: 'Plug', propertyName: 'energy', displayName: 'Energy', unit: 'kWh', roomId: null, roomName: null,
+      matchingUtilityTypes: [utilityType], suggestedMeasurementKind: null,
+    }])
+    vi.spyOn(apiClient.rooms, 'list').mockResolvedValue([])
+    await renderApp({ path: findingEditorRoute({ objectType: 'utility-meter', objectId: 'meter-1' }) })
+    await screen.findByDisplayValue('Main Electricity')
+    return meter
+  }
+
+  const WHOLE_SUPPLY = 'Measures the whole supply'
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])('saves the mark changed from %s to %s', async (before, after) => {
+    const user = setupUser()
+    const meter = await openEditor('Electricity', before)
+    const update = vi.spyOn(apiClient.utility.meters, 'update').mockResolvedValue(meter)
+    const checkbox = screen.getByRole('checkbox', { name: WHOLE_SUPPLY })
+    expect((checkbox as HTMLInputElement).checked).toBe(before)
+
+    await user.click(checkbox)
+    await user.click(screen.getByRole('button', { name: /^save$/i }))
+
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith('meter-1', expect.objectContaining({ measuresWholeSupply: after })),
+    )
+  })
+
+  it('shows the refusal of the server in the form and keeps what was entered', async () => {
+    const user = setupUser()
+    const refusal =
+      'A meter behind another meter cannot measure the whole supply. Set its parent meter to None, or clear "Measures the whole supply".'
+    await openEditor('Electricity', false)
+    vi.spyOn(apiClient.utility.meters, 'update').mockRejectedValue(new ApiError(refusal, 400))
+
+    await user.click(screen.getByRole('checkbox', { name: WHOLE_SUPPLY }))
+    await user.click(screen.getByRole('button', { name: /^save$/i }))
+
+    const dialog = screen.getByRole('dialog')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(refusal)
+    expect(within(dialog).getByRole('checkbox', { name: WHOLE_SUPPLY })).toBeChecked()
+
+    await user.click(within(dialog).getByRole('button', { name: /cancel/i }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByLabelText(/edit meter/i))
+    expect(within(await screen.findByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Gas', false, false],
+    ['Gas', true, true],
+  ])('offers the mark on a %s meter marked %s: %s', async (utilityType, marked, offered) => {
+    await openEditor(utilityType, marked)
+
+    expect(screen.queryByRole('checkbox', { name: WHOLE_SUPPLY }) !== null).toBe(offered)
   })
 
   it('opens nothing for a finding link to a meter that is gone', async () => {
