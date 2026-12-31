@@ -157,9 +157,9 @@ public sealed class DeviceModelAlertsTests
     {
         var automationId = Guid.NewGuid();
 
-        await sut.AutomationsDisabledAsync([new DisabledAutomation(automationId, "Porch")], AutomationDisabledReasons.DeviceModel, null, CancellationToken.None);
+        await sut.AutomationHoldsChangedAsync([Stopped(AutomationDisabledReasons.DeviceModel, automationId, "Porch")], null, CancellationToken.None);
 
-        await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.Payload.Message == "Automation 'Porch' was disabled: a device it uses changed."
+        await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.Payload.Message == "Automation 'Porch' is on hold: a device it uses changed."
             && request.Fingerprint.Kind == "automation.disabled"), Arg.Any<int>(), Arg.Any<CancellationToken>());
         await audit.Received(1).WriteAsync(Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "automation.disabled" && entry.EntityId == automationId),
             Arg.Any<CancellationToken>());
@@ -170,20 +170,20 @@ public sealed class DeviceModelAlertsTests
     {
         var cause = "Channel 3 (Kitchen light) of device 'Hallway' is no longer declared.";
 
-        await sut.AutomationsDisabledAsync([new DisabledAutomation(Guid.NewGuid(), "Porch", cause)], AutomationDisabledReasons.DeviceModel, null, CancellationToken.None);
+        await sut.AutomationHoldsChangedAsync([Stopped(AutomationDisabledReasons.DeviceModel, Guid.NewGuid(), "Porch", cause)], null, CancellationToken.None);
 
         await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request =>
-            request.Payload.Message == "Automation 'Porch' was disabled: Channel 3 (Kitchen light) of device 'Hallway' is no longer declared."), Arg.Any<int>(), Arg.Any<CancellationToken>());
+            request.Payload.Message == "Automation 'Porch' is on hold: Channel 3 (Kitchen light) of device 'Hallway' is no longer declared."), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task A_disabled_automation_named_like_a_placeholder_keeps_its_name_in_the_alert()
     {
-        await sut.AutomationsDisabledAsync([new DisabledAutomation(Guid.NewGuid(), "{reason} lights")], AutomationDisabledReasons.DeviceModel, null,
+        await sut.AutomationHoldsChangedAsync([Stopped(AutomationDisabledReasons.DeviceModel, Guid.NewGuid(), "{reason} lights")], null,
             CancellationToken.None);
 
         await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request =>
-            request.Payload.Message == "Automation '{reason} lights' was disabled: a device it uses changed."), Arg.Any<int>(), Arg.Any<CancellationToken>());
+            request.Payload.Message == "Automation '{reason} lights' is on hold: a device it uses changed."), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -203,8 +203,7 @@ public sealed class DeviceModelAlertsTests
         Reeve.Application.Auditing.AuditEntry? written = null;
         await audit.WriteAsync(Arg.Do<Reeve.Application.Auditing.AuditEntry>(entry => written = entry), Arg.Any<CancellationToken>());
 
-        await sut.AutomationsDisabledAsync([new DisabledAutomation(Guid.NewGuid(), "Porch", "Device 'Hallway' was replaced by a device of another type.")],
-            AutomationDisabledReasons.DeviceModel, null, CancellationToken.None);
+        await sut.AutomationHoldsChangedAsync([Stopped(AutomationDisabledReasons.DeviceModel, Guid.NewGuid(), "Porch", "Device 'Hallway' was replaced by a device of another type.")], null, CancellationToken.None);
 
         using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(written!.Metadata));
         json.RootElement.GetProperty("Detail").GetString().Should().Be("Device 'Hallway' was replaced by a device of another type.");
@@ -216,9 +215,9 @@ public sealed class DeviceModelAlertsTests
     [InlineData("a stored value from some later version", "something it depends on changed")]
     public async Task A_disabled_automation_alert_reads_as_a_sentence_and_never_shows_the_stored_reason(string reason, string sentence)
     {
-        await sut.AutomationsDisabledAsync([new DisabledAutomation(Guid.NewGuid(), "Porch")], reason, null, CancellationToken.None);
+        await sut.AutomationHoldsChangedAsync([Stopped(reason, Guid.NewGuid(), "Porch")], null, CancellationToken.None);
 
-        await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.Payload.Message == $"Automation 'Porch' was disabled: {sentence}."),
+        await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.Payload.Message == $"Automation 'Porch' is on hold: {sentence}."),
             Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
@@ -228,7 +227,7 @@ public sealed class DeviceModelAlertsTests
         Reeve.Application.Auditing.AuditEntry? written = null;
         await audit.WriteAsync(Arg.Do<Reeve.Application.Auditing.AuditEntry>(entry => written = entry), Arg.Any<CancellationToken>());
 
-        await sut.AutomationsDisabledAsync([new DisabledAutomation(Guid.NewGuid(), "Porch")], AutomationDisabledReasons.WorkflowInputsChanged, null, CancellationToken.None);
+        await sut.AutomationHoldsChangedAsync([Stopped(AutomationDisabledReasons.WorkflowInputsChanged, Guid.NewGuid(), "Porch")], null, CancellationToken.None);
 
         System.Text.Json.JsonSerializer.Serialize(written!.Metadata).Should().Be("{\"Reason\":\"workflow inputs changed\"}");
     }
@@ -263,12 +262,12 @@ public sealed class DeviceModelAlertsTests
         var automationId = Guid.NewGuid();
         store.ReadAlertReconciliationDeviceIdsAsync(Arg.Any<CancellationToken>()).Returns([]);
         store.ReadStaleDisabledAutomationAlertIdsAsync(Arg.Any<CancellationToken>()).Returns([automationId]);
-        await alerts.AutomationsDisabledAsync([new DisabledAutomation(automationId, "Porch")], AutomationDisabledReasons.DeviceRemoved, null, CancellationToken.None);
+        await alerts.AutomationHoldsChangedAsync([Stopped(AutomationDisabledReasons.DeviceRemoved, automationId, "Porch")], null, CancellationToken.None);
 
         var reEnable = path switch
         {
             "enabled by hand" => alerts.AutomationDisabledClearedAsync(automationId, CancellationToken.None),
-            "resumed by the host" => alerts.AutomationsResumedAsync([new ResumedAutomation(automationId, "Porch", Now)], CancellationToken.None),
+            "resumed by the host" => alerts.AutomationHoldsChangedAsync([Resumed(automationId, "Porch", Now)], null, CancellationToken.None),
             _ => alerts.ReconcileAsync(CancellationToken.None),
         };
         await reEnable;
@@ -289,11 +288,11 @@ public sealed class DeviceModelAlertsTests
         registry.RaiseAsync(default!, default, default).ReturnsForAnyArgs(call => { order.Add("raise:" + call.Arg<AlertRaiseRequest>().Fingerprint.Kind); return Task.CompletedTask; });
         registry.ClearAsync(default!, default, default).ReturnsForAnyArgs(call => { order.Add("clear:" + call.ArgAt<string>(0)); return Task.FromResult(true); });
 
-        await sut.AutomationsResumedAsync([new ResumedAutomation(automationId, "Porch", Now.AddMinutes(-1))], CancellationToken.None);
+        await sut.AutomationHoldsChangedAsync([Resumed(automationId, "Porch", Now.AddMinutes(-1))], null, CancellationToken.None);
 
         await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.Fingerprint.Kind == "automation.resumed"
             && request.Severity == IssueSeverity.Info
-            && request.Payload.Message == "Automation 'Porch' was re-enabled: the devices it uses declare its targets again."), Arg.Any<int>(), Arg.Any<CancellationToken>());
+            && request.Payload.Message == "Automation 'Porch' runs again: what stopped it is gone."), Arg.Any<int>(), Arg.Any<CancellationToken>());
         order.Should().Equal("raise:automation.resumed", "clear:" + ResumedHash(automationId), "clear:" + AutomationHash(automationId));
         await registry.Received(1).ClearAsync(AutomationHash(automationId), Now, Now.AddMinutes(-1), Arg.Any<CancellationToken>());
     }
@@ -305,7 +304,7 @@ public sealed class DeviceModelAlertsTests
         var second = Guid.NewGuid();
         registry.RaiseAsync(default!, default, default).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("alert store down")));
 
-        var act = () => sut.AutomationsResumedAsync([new ResumedAutomation(first, "Porch", Now), new ResumedAutomation(second, "Hall", Now)], CancellationToken.None);
+        var act = () => sut.AutomationHoldsChangedAsync([Resumed(first, "Porch", Now), Resumed(second, "Hall", Now)], null, CancellationToken.None);
 
         await act.Should().NotThrowAsync();
         await registry.Received(1).ClearAsync(AutomationHash(first), Now, Now, Arg.Any<CancellationToken>());
@@ -449,5 +448,33 @@ public sealed class DeviceModelAlertsTests
         var act = () => sut.DeviceExposureChangedAsync(Exposure(false, new ExposureAnnotationEntry("switch.channels", 1, null, ExposureChange.Removed)), CancellationToken.None);
 
         await act.Should().NotThrowAsync();
+    }
+
+    private static HoldChange Stopped(string reason, Guid id, string name, string? detail = null) =>
+        new HoldChange.Stopped(id, name, Now, [new AutomationHoldFact(reason, detail)]);
+
+    private static HoldChange Resumed(Guid id, string name, DateTimeOffset at) =>
+        new HoldChange.Resumed(id, name, at, [AutomationDisabledReasons.DeviceModel]);
+
+    [Fact]
+    public async Task A_change_of_the_holds_on_a_stopped_automation_only_rewords_an_open_alert_and_writes_no_audit_row()
+    {
+        var registry = Substitute.For<IAlertRegistry>();
+        var audit = Substitute.For<IAuditWriter>();
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(Now);
+        var sut = new DeviceModelAlerts(Substitute.For<IDeviceModelFindingStore>(), registry, audit, clock,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceModelAlerts>.Instance);
+
+        await sut.AutomationHoldsChangedAsync(
+            [new HoldChange.Reworded(Guid.NewGuid(), "Porch", Now,
+                [new AutomationHoldFact(AutomationDisabledReasons.DeviceRemoved, "Device 'Hall lamp' was removed."),
+                 new AutomationHoldFact(AutomationDisabledReasons.DeviceModel, null)])],
+            null, CancellationToken.None);
+
+        await registry.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(request => request.OnlyWhileOpen
+            && request.Payload.Message == "Automation 'Porch' is on hold: Device 'Hall lamp' was removed; a device it uses changed."),
+            Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
     }
 }

@@ -58,7 +58,7 @@ public sealed class AutomationServiceTests
         clock.UtcNow.Returns(_clock.UtcNow);
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new AutomationTriggerReferenceSource(db)], clock,
             Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
-        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, ModelScanKind.JobTableRow, CancellationToken.None);
+        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
         (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeFalse();
         var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, alerts: Substitute.For<IDeviceModelAlerts>(),
@@ -71,7 +71,7 @@ public sealed class AutomationServiceTests
             CapabilityDescriptorSerialization.Options), _clock.UtcNow);
         await db.SaveChangesAsync();
 
-        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, ModelScanKind.JobTableRow, CancellationToken.None);
+        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
 
         (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeTrue();
     }

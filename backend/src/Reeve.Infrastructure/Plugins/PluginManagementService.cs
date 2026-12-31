@@ -956,11 +956,6 @@ public sealed partial class PluginManagementService(
 
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
 
-        if (progress.RemovedAnyDevice)
-        {
-            await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, afterTeardown);
-        }
-
         await deviceAlerts.SyncDevicesAsync(progress.RemovedDeviceIds, afterTeardown);
         await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
         await auditWriter.WriteAsync(

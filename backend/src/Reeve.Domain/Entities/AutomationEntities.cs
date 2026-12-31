@@ -250,7 +250,7 @@ public sealed class Automation
         UpdatedAtUtc = updatedAtUtc;
     }
 
-    public void NoteTriggerEdited(DateTimeOffset now)
+    public void NoteRunChange(DateTimeOffset now)
     {
         UpdatedAtUtc = now;
     }

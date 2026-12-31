@@ -26,27 +26,27 @@ public sealed class DeviceModelRevalidatorReapplyTests
     }
 
     [Fact]
-    public async Task The_automations_it_switches_off_are_reported()
+    public async Task The_automations_it_stops_are_reported()
     {
         var workflowId = Guid.NewGuid();
-        DisabledAutomation[] disabled = [new(Guid.NewGuid(), "Porch")];
-        store.ReapplyBlockingAsync(workflowId, Now, Arg.Any<CancellationToken>()).Returns(disabled);
+        HoldChange[] changes = [new HoldChange.Stopped(Guid.NewGuid(), "Porch", Now, [new AutomationHoldFact(AutomationDisabledReasons.DeviceModel, null)])];
+        store.ReapplyBlockingAsync(workflowId, Now, Arg.Any<CancellationToken>()).Returns(changes);
 
         await Revalidator().ReapplyBlockingAsync(workflowId, CancellationToken.None);
 
-        await alerts.Received(1).AutomationsDisabledAsync(
-            Arg.Is<IEnumerable<DisabledAutomation>>(list => list.SequenceEqual(disabled)), AutomationDisabledReasons.DeviceModel, null, Arg.Any<CancellationToken>());
+        await alerts.Received(1).AutomationHoldsChangedAsync(
+            Arg.Is<IReadOnlyCollection<HoldChange>>(list => list.SequenceEqual(changes)), null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task A_failed_reapply_is_swallowed_and_reports_nothing()
     {
         store.ReapplyBlockingAsync(Arg.Any<Guid>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns<IReadOnlyList<DisabledAutomation>>(_ => throw new InvalidOperationException("database down"));
+            .Returns<IReadOnlyList<HoldChange>>(_ => throw new InvalidOperationException("database down"));
 
         var act = () => Revalidator().ReapplyBlockingAsync(Guid.NewGuid(), CancellationToken.None);
 
         await act.Should().NotThrowAsync();
-        await alerts.DidNotReceiveWithAnyArgs().AutomationsDisabledAsync(default!, default!, default, default);
+        await alerts.DidNotReceiveWithAnyArgs().AutomationHoldsChangedAsync(default!, default, default);
     }
 }

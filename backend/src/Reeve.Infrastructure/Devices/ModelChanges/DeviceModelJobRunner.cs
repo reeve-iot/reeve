@@ -62,7 +62,6 @@ public sealed partial class DeviceModelJobRunner(IServiceScopeFactory scopes, IL
                     job.ModelEventId is null && !settle ? RevalidationMode.Passthrough : RevalidationMode.Structural,
                     job.ModelEventId,
                     settle ? null : job.ChangedKeys?.ToHashSet(),
-                    ModelScanKind.JobTableRow,
                     stop).ConfigureAwait(false);
                 return job.ModelEventId;
         }

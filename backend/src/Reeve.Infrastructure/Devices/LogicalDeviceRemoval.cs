@@ -60,7 +60,6 @@ internal static class LogicalDeviceRemoval
             throw new LogicalDeviceRemoveRejectedException(device.Id, MeterSourceRefusal.Explain("The device", "it", meters));
         await RemoveAsync(dbContext, device, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
-        await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
     }
 
     public static async Task<long> DeleteHistoryAsync(

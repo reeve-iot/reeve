@@ -65,14 +65,15 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         }
         if (alerted.Count == 0) return [];
         var ids = alerted.ToArray();
-        var stillDisabled = await db.Automations.AsNoTracking().Where(item => ids.Contains(item.Id) && item.DisabledReason != null)
+        var stillDisabled = await db.Automations.AsNoTracking()
+            .Where(item => ids.Contains(item.Id) && (item.DisabledReason != null || (item.IsEnabled && item.Holds.Any())))
             .Select(item => item.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
         return ids.Except(stillDisabled).Order().ToArray();
     }
 
     public async Task<DeviceModelReconcileResult> ReconcileDeviceAsync(Guid deviceId,
         Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
-        Guid? modelEventId, DateTimeOffset now, CancellationToken cancellationToken, ModelScanKind scan = ModelScanKind.Other)
+        Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken)
     {
         var tracked = db.ChangeTracker.Entries().ToDictionary(entry => entry.Entity,
             entry => (entry.State, Current: entry.CurrentValues.Clone(), Original: entry.OriginalValues.Clone(),
@@ -82,7 +83,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
             ReferenceEqualityComparer.Instance);
         try
         {
-            return await ReconcileDeviceCoreAsync(deviceId, evaluate, modelEventId, now, scan, cancellationToken);
+            return await ReconcileDeviceCoreAsync(deviceId, evaluate, modelEventId, now, settling, cancellationToken);
         }
         catch
         {
@@ -122,7 +123,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
 
     private async Task<DeviceModelReconcileResult> ReconcileDeviceCoreAsync(Guid deviceId,
         Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
-        Guid? modelEventId, DateTimeOffset now, ModelScanKind scan, CancellationToken cancellationToken)
+        Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await DeviceModelAdvisoryLocks.AcquireAsync(db, [deviceId], cancellationToken);
@@ -132,7 +133,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         var active = await db.DeviceModelFindings.Where(finding => finding.DeviceId == deviceId && finding.ClearedAtUtc == null)
             .ToListAsync(cancellationToken);
         if (device is null)
-            return await ClearFindingsOfRemovedDeviceAsync(active, now, transaction, cancellationToken);
+            return await ClearFindingsOfRemovedDeviceAsync(active, now, settling, transaction, cancellationToken);
         var scanInput = await BuildScanInputAsync(device, active, modelEventId, cancellationToken);
         var evaluation = await evaluate(scanInput, cancellationToken);
         var desired = evaluation.Findings;
@@ -143,29 +144,28 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         var affected = active.Select(finding => (finding.ObjectType, finding.ObjectId))
             .Concat(desired.Select(item => (item.Reference.ObjectType, item.Reference.ObjectId))).Distinct().ToArray();
         var closures = await WorkflowClosureLookup.LoadAsync(db, cancellationToken);
-        var blockingBefore = scan == ModelScanKind.JobTableRow ? await CountBlockingOnDeviceAsync(deviceId, affected, closures, cancellationToken) : null;
         ClearResolvedFindings(active, desired, evaluation, now);
 
         foreach (var item in desired)
             ApplyDesiredFinding(item, active, evaluation, deviceId, modelEventId, now);
 
         await db.SaveChangesAsync(cancellationToken);
-        var outcome = await SynchronizeAutomationsWithOpenErrorsAsync(affected, now, scan, blockingBefore, closures, cancellationToken);
+        var changes = await SettleAffectedAsync(affected, settling, now, closures, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new DeviceModelReconcileResult(affected, outcome.Disabled, outcome.Resumed);
+        return new DeviceModelReconcileResult(affected, changes);
     }
 
     private async Task<DeviceModelReconcileResult> ClearFindingsOfRemovedDeviceAsync(List<DeviceModelFinding> active, DateTimeOffset now,
-        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction, CancellationToken cancellationToken)
+        HoldSettling settling, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction, CancellationToken cancellationToken)
     {
         await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(db,
             active.Where(finding => finding.ObjectType == WorkflowObjectType).Select(finding => finding.ObjectId), cancellationToken);
         foreach (var finding in active) finding.Clear(now);
         await db.SaveChangesAsync(cancellationToken);
-        var removed = await SynchronizeAutomationsWithOpenErrorsAsync(active.Select(finding => (finding.ObjectType, finding.ObjectId)).Distinct().ToArray(), now,
-            ModelScanKind.Other, null, await WorkflowClosureLookup.LoadAsync(db, cancellationToken), cancellationToken);
+        var affected = active.Select(finding => (finding.ObjectType, finding.ObjectId)).Distinct().ToArray();
+        var changes = await SettleAffectedAsync(affected, settling, now, await WorkflowClosureLookup.LoadAsync(db, cancellationToken), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new DeviceModelReconcileResult(active.Select(finding => (finding.ObjectType, finding.ObjectId)).Distinct().ToArray(), removed.Disabled, removed.Resumed);
+        return new DeviceModelReconcileResult(affected, changes);
     }
 
     private async Task<DeviceModelScanInput> BuildScanInputAsync(LogicalDevice device, List<DeviceModelFinding> active,
@@ -259,8 +259,10 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
             && finding.ObjectId == objectId && finding.ClearedAtUtc == null).Select(finding => finding.DeviceId)
             .Distinct().ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<DisabledAutomation>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken) =>
-        await AutomationModelBlock.ApplyForWorkflowsAsync(db, [workflowId], now, cancellationToken);
+    public async Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        await AutomationHoldSettlement.SettleLockingClosureAsync(db,
+            await AutomationModelBlock.AutomationIdsOfWorkflowsAsync(db, [workflowId], null, cancellationToken),
+            HoldSettling.PlaceAndLift, now, cancellationToken);
 
     private async Task<List<Guid>> AutomationIdsOfAsync(IReadOnlyCollection<(string ObjectType, Guid ObjectId)> affected,
         WorkflowClosureLookup closures, CancellationToken cancellationToken)
@@ -273,11 +275,8 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         return viaWorkflows.Union(direct).ToList();
     }
 
-    private async Task<IReadOnlyDictionary<Guid, int>> CountBlockingOnDeviceAsync(Guid deviceId, IReadOnlyCollection<(string ObjectType, Guid ObjectId)> affected,
-        WorkflowClosureLookup closures, CancellationToken cancellationToken) =>
-        await AutomationModelBlock.CountOnDeviceAsync(db, deviceId, await AutomationIdsOfAsync(affected, closures, cancellationToken), closures, cancellationToken);
-
-    private async Task<ModelBlockOutcome> SynchronizeAutomationsWithOpenErrorsAsync(IReadOnlyCollection<(string ObjectType, Guid ObjectId)> affected,
-        DateTimeOffset now, ModelScanKind scan, IReadOnlyDictionary<Guid, int>? blockingBefore, WorkflowClosureLookup closures, CancellationToken cancellationToken) =>
-        await AutomationModelBlock.ApplyScanAsync(db, await AutomationIdsOfAsync(affected, closures, cancellationToken), now, scan, blockingBefore, closures, cancellationToken);
+    private async Task<IReadOnlyList<HoldChange>> SettleAffectedAsync(IReadOnlyCollection<(string ObjectType, Guid ObjectId)> affected,
+        HoldSettling settling, DateTimeOffset now, WorkflowClosureLookup closures, CancellationToken cancellationToken) =>
+        await AutomationHoldSettlement.SettleAsync(db, await AutomationIdsOfAsync(affected, closures, cancellationToken), settling, now,
+            cancellationToken, closures);
 }

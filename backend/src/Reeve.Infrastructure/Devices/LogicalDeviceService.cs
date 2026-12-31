@@ -344,7 +344,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         LogMergeOutcome(sourceLogicalDeviceId, targetId, repointed);
         if (attachRecorded) modelJobSignal.Pulse();
         await AnnounceMergedAsync(target, previousActiveSourceId);
-        await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
 
         await NotifyChangedAsync(await GetDtoByIdAsync(targetId, cancellationToken), cancellationToken);
         await NotifyRemovedAsync(sourceLogicalDeviceId, cancellationToken);

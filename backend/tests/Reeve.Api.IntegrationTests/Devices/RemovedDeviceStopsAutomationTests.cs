@@ -189,7 +189,7 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
         else state.UpdateCapabilityDescriptor(descriptor, now);
         await db.SaveChangesAsync();
         await scope.ServiceProvider.GetRequiredService<IDeviceModelRevalidator>().RevalidateDeviceAsync(
-            deviceId, RevalidationMode.Structural, null, null, ModelScanKind.JobTableRow, CancellationToken.None);
+            deviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
     }
 
     private async Task<bool> RunsAsync()

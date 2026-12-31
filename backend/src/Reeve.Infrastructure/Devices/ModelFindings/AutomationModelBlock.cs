@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
@@ -24,24 +23,15 @@ public static class AutomationModelBlock
 
     public static Task<IReadOnlyDictionary<Guid, int>> CountAsync(ReeveDbContext db,
         IReadOnlyCollection<Guid> automationIds, CancellationToken cancellationToken) =>
-        CountErrorsAsync(db, automationIds, null, null, cancellationToken);
+        CountErrorsAsync(db, automationIds, null, cancellationToken);
 
-    public static Task<IReadOnlyDictionary<Guid, int>> CountOnDeviceAsync(ReeveDbContext db, Guid deviceId,
-        IReadOnlyCollection<Guid> automationIds, CancellationToken cancellationToken) =>
-        CountErrorsAsync(db, automationIds, deviceId, null, cancellationToken);
-
-    internal static Task<IReadOnlyDictionary<Guid, int>> CountOnDeviceAsync(ReeveDbContext db, Guid deviceId,
-        IReadOnlyCollection<Guid> automationIds, WorkflowClosureLookup closures, CancellationToken cancellationToken) =>
-        CountErrorsAsync(db, automationIds, deviceId, closures, cancellationToken);
-
-    private static async Task<IReadOnlyDictionary<Guid, int>> CountErrorsAsync(ReeveDbContext db,
-        IReadOnlyCollection<Guid> automationIds, Guid? deviceId, WorkflowClosureLookup? loaded, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyDictionary<Guid, int>> CountErrorsAsync(ReeveDbContext db,
+        IReadOnlyCollection<Guid> automationIds, WorkflowClosureLookup? loaded, CancellationToken cancellationToken)
     {
         if (automationIds.Count == 0) return new Dictionary<Guid, int>();
         var (closureOf, workflowIds) = await ClosuresOfAsync(db, automationIds, loaded, cancellationToken).ConfigureAwait(false);
         var open = await db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ClearedAtUtc == null
                 && finding.Severity == FindingSeverity.Error
-                && (deviceId == null || finding.DeviceId == deviceId)
                 && ((finding.ObjectType == AutomationObjectType && automationIds.Contains(finding.ObjectId))
                     || (finding.ObjectType == WorkflowObjectType && workflowIds.Contains(finding.ObjectId))))
             .GroupBy(finding => new { finding.ObjectType, finding.ObjectId })
@@ -70,7 +60,7 @@ public static class AutomationModelBlock
         return (closureOf, closureOf.Values.SelectMany(closure => closure).Distinct().ToArray());
     }
 
-    private static async Task<Dictionary<Guid, string>> CausesAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
+    internal static async Task<Dictionary<Guid, string>> CausesAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
         WorkflowClosureLookup? loaded, CancellationToken cancellationToken)
     {
         var causes = new Dictionary<Guid, string>();
@@ -117,79 +107,6 @@ public static class AutomationModelBlock
                 .ConfigureAwait(false);
     }
 
-    public static async Task<IReadOnlyList<DisabledAutomation>> ApplyAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
-        DateTimeOffset now, CancellationToken cancellationToken) =>
-        (await ApplyScanAsync(db, automationIds, now, ModelScanKind.Other, null, cancellationToken).ConfigureAwait(false)).Disabled;
-
-    public static Task<ModelBlockOutcome> ApplyScanAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
-        DateTimeOffset now, ModelScanKind scan, IReadOnlyDictionary<Guid, int>? blockingBefore, CancellationToken cancellationToken) =>
-        ApplyScanAsync(db, automationIds, now, scan, blockingBefore, null, cancellationToken);
-
-    internal static async Task<ModelBlockOutcome> ApplyScanAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds,
-        DateTimeOffset now, ModelScanKind scan, IReadOnlyDictionary<Guid, int>? blockingBefore, WorkflowClosureLookup? closures,
-        CancellationToken cancellationToken)
-    {
-        var disabled = new List<DisabledAutomation>();
-        var resumed = new List<ResumedAutomation>();
-        if (automationIds.Count == 0) return new ModelBlockOutcome(disabled, resumed);
-        await using (var write = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken).ConfigureAwait(false))
-        {
-            closures ??= await WorkflowClosureLookup.LoadAsync(db, cancellationToken).ConfigureAwait(false);
-            var blocked = await CountErrorsAsync(db, automationIds, null, closures, cancellationToken).ConfigureAwait(false);
-            var causes = await CausesAsync(db, blocked.Keys.ToArray(), closures, cancellationToken).ConfigureAwait(false);
-            foreach (var automation in await db.Automations.Where(item => automationIds.Contains(item.Id)).ToListAsync(cancellationToken).ConfigureAwait(false))
-            {
-                if (blocked.ContainsKey(automation.Id))
-                {
-                    var cause = causes.GetValueOrDefault(automation.Id);
-                    if (automation.DisableForDeviceModel(now, cause)) disabled.Add(new DisabledAutomation(automation.Id, automation.Name, cause));
-                    else automation.RefreshModelDisableDetail(cause);
-                    continue;
-                }
-
-                if (AutomaticResume.ShouldResume(automation.ModelResumeEligible, scan, blockingBefore?.GetValueOrDefault(automation.Id) ?? 0, 0))
-                {
-                    automation.ResumeAfterModelDisable(now);
-                    db.AuditEntries.Add(ResumedAudit(automation, now));
-                    resumed.Add(new ResumedAutomation(automation.Id, automation.Name, now));
-                }
-                else automation.ClearModelDisable();
-            }
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        return new ModelBlockOutcome(disabled, resumed);
-    }
-
-    internal static async Task<IReadOnlyList<DisabledAutomation>> ApplyLockingClosureAsync(ReeveDbContext db,
-        IReadOnlyCollection<Guid> automationIds, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        if (automationIds.Count == 0) return [];
-        var roots = await db.Automations.AsNoTracking().Where(automation => automationIds.Contains(automation.Id))
-            .Select(automation => automation.WorkflowId).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
-        await using var write = await AutomationRowWrite.BeginAsync(db, automationIds, cancellationToken,
-            () => DeviceModelAdvisoryLocks.AcquireClosureOfAsync(db, roots, cancellationToken)).ConfigureAwait(false);
-        var disabled = (await ApplyScanAsync(db, automationIds, now, ModelScanKind.Other, null, cancellationToken).ConfigureAwait(false)).Disabled;
-        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return disabled;
-    }
-
-    internal static async Task<IReadOnlyList<DisabledAutomation>> ApplyForWorkflowsAsync(ReeveDbContext db,
-        IReadOnlyCollection<Guid> workflowIds, DateTimeOffset now, CancellationToken cancellationToken) =>
-        await ApplyLockingClosureAsync(db,
-            await AutomationIdsOfWorkflowsAsync(db, workflowIds, null, cancellationToken).ConfigureAwait(false), now, cancellationToken).ConfigureAwait(false);
-
-    private static AuditEntry ResumedAudit(Automation automation, DateTimeOffset now) => new(Guid.NewGuid(), null, "automation.resumed", "Automation",
-        $"automation.resumed on Automation ({automation.Id})", JsonSerializer.Serialize(new { Reason = AutomationDisabledReasons.DeviceModel }), now);
-
-    public static async Task ReleaseUnblockedAsync(ReeveDbContext db, CancellationToken cancellationToken)
-    {
-        var ids = await db.Automations.AsNoTracking().Where(automation => automation.ModelDisabledAtUtc != null)
-            .Select(automation => automation.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
-        await ApplyAsync(db, ids, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
-    }
-
     public static void ClearResumeMarker(ReeveDbContext db, Automation automation)
     {
         var entry = db.Entry(automation);
@@ -206,5 +123,3 @@ public static class AutomationModelBlock
             await entry.ReloadAsync(cancellationToken).ConfigureAwait(false);
     }
 }
-
-public sealed record ModelBlockOutcome(IReadOnlyList<DisabledAutomation> Disabled, IReadOnlyList<ResumedAutomation> Resumed);

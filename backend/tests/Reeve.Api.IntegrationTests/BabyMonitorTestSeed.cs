@@ -115,7 +115,7 @@ internal static class BabyMonitorTestSeed
         db.LogicalDevices.Add(result.Target);
         await db.SaveChangesAsync();
         await scope.ServiceProvider.GetRequiredService<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>()
-            .RevalidateDeviceAsync(cameraId, Reeve.Application.Devices.ModelFindings.RevalidationMode.Structural, null, null, Reeve.Application.Devices.ModelFindings.ModelScanKind.JobTableRow, CancellationToken.None);
+            .RevalidateDeviceAsync(cameraId, Reeve.Application.Devices.ModelFindings.RevalidationMode.Structural, null, null, CancellationToken.None);
     }
 
     public static async Task HideAsync(this ReeveApiFactory factory, Guid userId, Guid deviceId)

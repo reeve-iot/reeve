@@ -773,10 +773,12 @@ public sealed class WorkflowServiceTests
         await service.UpdateWorkflowAsync(userId, workflow.Id,
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
 
-        await alerts.Received(1).AutomationsDisabledAsync(
-            Arg.Is<IEnumerable<Reeve.Application.Devices.ModelFindings.DisabledAutomation>>(items => items.Single().Id == brokenId && items.Single().Name == "Hall heat"
-                && items.Single().Detail!.Contains("Target level")),
-            AutomationDisabledReasons.WorkflowInputsChanged, workflow.Id, Arg.Any<CancellationToken>());
+        await alerts.Received(1).AutomationHoldsChangedAsync(
+            Arg.Is<IReadOnlyCollection<Reeve.Application.Devices.ModelFindings.HoldChange>>(items =>
+                items.Single().AutomationId == brokenId && items.Single().Name == "Hall heat"
+                && ((Reeve.Application.Devices.ModelFindings.HoldChange.Stopped)items.Single()).Holds.Single().Reason == AutomationDisabledReasons.WorkflowInputsChanged
+                && ((Reeve.Application.Devices.ModelFindings.HoldChange.Stopped)items.Single()).Holds.Single().Detail!.Contains("Target level")),
+            workflow.Id, Arg.Any<CancellationToken>());
         (await db.Automations.AsNoTracking().SingleAsync(a => a.Id == brokenId)).DisabledDetail.Should().Contain("Target level");
     }
 

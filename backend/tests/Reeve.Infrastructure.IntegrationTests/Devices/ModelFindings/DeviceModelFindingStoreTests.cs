@@ -38,7 +38,7 @@ public sealed class DeviceModelFindingStoreTests
         var store = new EfDeviceModelFindingStore(db);
         var old = new DeviceModelFindingProposal(reference, "device.channel.renumbered", FindingSeverity.Error, "Channel moved.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
-            new HashSet<DeviceModelReferenceKey> { referenceKey }, [old], ScanScope.References)), null, Now.AddMinutes(2), CancellationToken.None);
+            new HashSet<DeviceModelReferenceKey> { referenceKey }, [old], ScanScope.References)), null, Now.AddMinutes(2), HoldSettling.PlaceAndLift, CancellationToken.None);
 
         DeviceRetirement? retirement = null;
         await store.ReconcileDeviceAsync(device.Id, (input, _) =>
@@ -46,7 +46,7 @@ public sealed class DeviceModelFindingStoreTests
             retirement = input.Retired;
             var finding = new DeviceModelFindingProposal(reference, "device.replaced", FindingSeverity.Error, "Replaced by Switch.");
             return Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { referenceKey }, [finding], ScanScope.Complete));
-        }, null, Now.AddMinutes(3), CancellationToken.None);
+        }, null, Now.AddMinutes(3), HoldSettling.PlaceAndLift, CancellationToken.None);
 
         retirement.Should().NotBeNull();
         retirement!.ReplacementExists.Should().BeTrue();
@@ -61,7 +61,7 @@ public sealed class DeviceModelFindingStoreTests
         {
             input.Retired.Should().BeNull();
             return Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.Complete));
-        }, null, Now.AddMinutes(5), CancellationToken.None);
+        }, null, Now.AddMinutes(5), HoldSettling.PlaceAndLift, CancellationToken.None);
         returned.Target.Should().BeSameAs(device);
         device.IsRetired.Should().BeFalse();
         (await db.DeviceModelFindings.CountAsync(finding => finding.DeviceId == device.Id && finding.ClearedAtUtc == null)).Should().Be(0);
@@ -89,7 +89,7 @@ public sealed class DeviceModelFindingStoreTests
         var store = new EfDeviceModelFindingStore(db);
         var finding = new DeviceModelFindingProposal(reference, "device.replaced", FindingSeverity.Error, "Replaced by Switch.");
         await store.ReconcileDeviceAsync(rehome.From.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
-            new HashSet<DeviceModelReferenceKey>(), [finding], ScanScope.Complete)), null, Now.AddMinutes(2), CancellationToken.None);
+            new HashSet<DeviceModelReferenceKey>(), [finding], ScanScope.Complete)), null, Now.AddMinutes(2), HoldSettling.PlaceAndLift, CancellationToken.None);
 
         var summary = await store.ReadDeviceAlertSummaryAsync(rehome.From.Id, CancellationToken.None);
 
@@ -177,7 +177,7 @@ public sealed class DeviceModelFindingStoreTests
             observedMap = input.Renumbered;
             return Task.FromResult(new DeviceModelFindingEvaluation(
                 new HashSet<DeviceModelReferenceKey> { referenceKey }, [proposal], ScanScope.References));
-        }, eventId, Now, CancellationToken.None);
+        }, eventId, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
 
         observedMap.Should().NotBeNull();
         observedMap!.Should().BeEmpty();
@@ -225,7 +225,7 @@ public sealed class DeviceModelFindingStoreTests
         var evaluatedReference = new DeviceModelReferenceKey(reference.ObjectType, reference.ObjectId, reference.Reference);
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { evaluatedReference }, [proposal], ScanScope.References)),
-            null, Now, CancellationToken.None);
+            null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
         automation.IsEnabled.Should().BeFalse();
         automation.EnabledBeforeModelDisable.Should().BeFalse();
         automation.ModelDisabledAtUtc.Should().Be(Now);
@@ -261,13 +261,13 @@ public sealed class DeviceModelFindingStoreTests
             observedMap = input.Renumbered.ToDictionary(item => item.Key, item => item.Value);
             var proposal = new DeviceModelFindingProposal(reference, "device.channel.renumbered", FindingSeverity.Error, "Moved to 5.");
             return Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { referenceKey }, [proposal], ScanScope.References));
-        }, eventId, Now, CancellationToken.None);
+        }, eventId, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
         observedMap.Should().ContainKey(new ChannelRenumberKey("switch.channels", 2));
         observedMap[new ChannelRenumberKey("switch.channels", 2)].Should().Be(5);
 
         var missingProposal = new DeviceModelFindingProposal(reference, "device.channel.missing", FindingSeverity.Error, "Missing.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
-            new HashSet<DeviceModelReferenceKey> { referenceKey }, [missingProposal], ScanScope.References)), null, Now.AddMinutes(1), CancellationToken.None);
+            new HashSet<DeviceModelReferenceKey> { referenceKey }, [missingProposal], ScanScope.References)), null, Now.AddMinutes(1), HoldSettling.PlaceAndLift, CancellationToken.None);
 
         var open = await db.DeviceModelFindings.SingleAsync(item => item.DeviceId == device.Id && item.ClearedAtUtc == null);
         open.Code.Should().Be("device.channel.renumbered");
@@ -289,11 +289,11 @@ public sealed class DeviceModelFindingStoreTests
         var store = new EfDeviceModelFindingStore(db);
         var moved = new DeviceModelFindingProposal(reference, "device.channel.renumbered", FindingSeverity.Error, "Moved to 5.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
-            new HashSet<DeviceModelReferenceKey> { key }, [moved], ScanScope.References)), null, Now, CancellationToken.None);
+            new HashSet<DeviceModelReferenceKey> { key }, [moved], ScanScope.References)), null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
 
         var broken = new DeviceModelFindingProposal(reference, "device.capability.missing", FindingSeverity.Error, "Capability missing.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(
-            new HashSet<DeviceModelReferenceKey> { key }, [broken], ScanScope.References)), null, Now.AddMinutes(1), CancellationToken.None);
+            new HashSet<DeviceModelReferenceKey> { key }, [broken], ScanScope.References)), null, Now.AddMinutes(1), HoldSettling.PlaceAndLift, CancellationToken.None);
 
         var finding = await db.DeviceModelFindings.SingleAsync(item => item.ClearedAtUtc == null);
         finding.Code.Should().Be("device.capability.missing");
@@ -330,11 +330,11 @@ public sealed class DeviceModelFindingStoreTests
         var store = new EfDeviceModelFindingStore(db);
         var renumbered = new DeviceModelFindingProposal(reference, "device.channel.renumbered", FindingSeverity.Warning, "Moved to 5.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { key }, [renumbered], ScanScope.References)),
-            firstEventId, Now, CancellationToken.None);
+            firstEventId, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
 
         var missing = new DeviceModelFindingProposal(reference, "device.channel.missing", FindingSeverity.Error, "Channel unavailable.");
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { key }, [missing], ScanScope.References)),
-            Guid.NewGuid(), Now.AddMinutes(1), CancellationToken.None);
+            Guid.NewGuid(), Now.AddMinutes(1), HoldSettling.PlaceAndLift, CancellationToken.None);
 
         var finding = await db.DeviceModelFindings.SingleAsync(item => item.ClearedAtUtc == null);
         finding.Code.Should().Be("device.channel.renumbered");

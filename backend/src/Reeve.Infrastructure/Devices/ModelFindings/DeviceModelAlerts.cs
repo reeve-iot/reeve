@@ -60,61 +60,94 @@ public sealed class DeviceModelAlerts(
         return failures;
     }
 
-    public async Task AutomationsDisabledAsync(IEnumerable<DisabledAutomation> automations, string reason, Guid? workflowId,
+    public async Task AutomationHoldsChangedAsync(IReadOnlyCollection<HoldChange> changes, Guid? workflowId,
         CancellationToken cancellationToken)
     {
-        var kind = AlertKindCatalog.All[AutomationKind];
-        foreach (var automation in automations)
+        foreach (var change in changes)
         {
-            try
+            switch (change)
             {
-                var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["automationId"] = automation.Id.ToString("D") });
-                var message = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
-                {
-                    ["name"] = automation.Name,
-                    ["reason"] = AutomationDisabledReasons.Explain(reason, automation.Detail),
-                });
-                await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Error,
-                    new AlertPayload(message, null, null, kind.DocumentationPath, null), clock.UtcNow),
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-                object details = (workflowId, automation.Detail) switch
-                {
-                    ({ } workflow, { } detail) => new { Reason = reason, WorkflowId = workflow, Detail = detail },
-                    ({ } workflow, null) => new { Reason = reason, WorkflowId = workflow },
-                    (null, { } detail) => new { Reason = reason, Detail = detail },
-                    _ => new { Reason = reason },
-                };
-                await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(null, "automation.disabled", "Automation", automation.Id, details),
-                    cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(exception, "The disabled-automation alert for {AutomationId} was not recorded.", automation.Id);
+                case HoldChange.Stopped stopped:
+                    await StoppedAsync(stopped, workflowId, cancellationToken).ConfigureAwait(false);
+                    break;
+                case HoldChange.Reworded reworded:
+                    await RewordedAsync(reworded, cancellationToken).ConfigureAwait(false);
+                    break;
+                case HoldChange.Resumed resumed:
+                    await ResumedAsync(resumed, cancellationToken).ConfigureAwait(false);
+                    break;
             }
         }
     }
 
-    public async Task AutomationsResumedAsync(IEnumerable<ResumedAutomation> automations, CancellationToken cancellationToken)
+    private async Task StoppedAsync(HoldChange.Stopped change, Guid? workflowId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RaiseDisabledAsync(change.AutomationId, change.Name, change.Holds, false, cancellationToken).ConfigureAwait(false);
+            var reason = string.Join(", ", change.Holds.Select(hold => hold.Reason));
+            var detail = string.Join("; ", change.Holds.Select(hold => hold.Detail).OfType<string>());
+            object details = (workflowId, detail) switch
+            {
+                ({ } workflow, not "") => new { Reason = reason, WorkflowId = workflow, Detail = detail },
+                ({ } workflow, _) => new { Reason = reason, WorkflowId = workflow },
+                (null, not "") => new { Reason = reason, Detail = detail },
+                _ => new { Reason = reason },
+            };
+            await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(null, "automation.disabled", "Automation", change.AutomationId, details),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The disabled-automation alert for {AutomationId} was not recorded.", change.AutomationId);
+        }
+    }
+
+    private async Task RewordedAsync(HoldChange.Reworded change, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RaiseDisabledAsync(change.AutomationId, change.Name, change.Holds, true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The disabled-automation alert for {AutomationId} was not updated.", change.AutomationId);
+        }
+    }
+
+    private Task RaiseDisabledAsync(Guid automationId, string name, IReadOnlyList<AutomationHoldFact> holds, bool onlyWhileOpen,
+        CancellationToken cancellationToken)
+    {
+        var kind = AlertKindCatalog.All[AutomationKind];
+        var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["automationId"] = automationId.ToString("D") });
+        var message = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
+        {
+            ["name"] = name,
+            ["reason"] = string.Join("; ", holds.Select(hold => AutomationDisabledReasons.Explain(hold.Reason, hold.Detail))),
+        });
+        return alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Error,
+            new AlertPayload(message, null, null, kind.DocumentationPath, null), clock.UtcNow, OnlyWhileOpen: onlyWhileOpen),
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task ResumedAsync(HoldChange.Resumed change, CancellationToken cancellationToken)
     {
         var kind = AlertKindCatalog.All[ResumedKind];
-        foreach (var automation in automations)
+        try
         {
-            try
-            {
-                var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["automationId"] = automation.Id.ToString("D") });
-                var message = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string> { ["name"] = automation.Name });
-                await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Info,
-                    new AlertPayload(message, null, null, kind.DocumentationPath, null), clock.UtcNow),
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-                await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(exception, "The resumed-automation event for {AutomationId} was not recorded.", automation.Id);
-            }
-
-            await AutomationDisabledClearedAsync(automation.Id, cancellationToken, automation.ResumedAtUtc).ConfigureAwait(false);
+            var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["automationId"] = change.AutomationId.ToString("D") });
+            var message = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string> { ["name"] = change.Name });
+            await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Info,
+                new AlertPayload(message, null, null, kind.DocumentationPath, null), clock.UtcNow),
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            await alerts.ClearAsync(fingerprint.Hash, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The resumed-automation event for {AutomationId} was not recorded.", change.AutomationId);
+        }
+
+        await AutomationDisabledClearedAsync(change.AutomationId, cancellationToken, change.AtUtc).ConfigureAwait(false);
     }
 
     public async Task DeviceRehomedAsync(DeviceRehomeAnnouncement rehome, CancellationToken cancellationToken)

@@ -8,9 +8,7 @@ public interface IDeviceModelAlerts
 
     Task<int> ReconcileAsync(CancellationToken cancellationToken);
 
-    Task AutomationsDisabledAsync(IEnumerable<DisabledAutomation> automations, string reason, Guid? workflowId, CancellationToken cancellationToken);
-
-    Task AutomationsResumedAsync(IEnumerable<ResumedAutomation> automations, CancellationToken cancellationToken);
+    Task AutomationHoldsChangedAsync(IReadOnlyCollection<HoldChange> changes, Guid? workflowId, CancellationToken cancellationToken);
 
     Task DeviceRehomedAsync(DeviceRehomeAnnouncement rehome, CancellationToken cancellationToken);
 

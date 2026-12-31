@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Configuration;
@@ -1316,7 +1317,7 @@ public sealed partial class DemoContentBuilder(
             await dbContext.SaveChangesAsync(cancellationToken);
             if (relational)
             {
-                await AutomationModelBlock.ApplyAsync(dbContext, createdAutomationIds, now, cancellationToken);
+                await AutomationHoldSettlement.SettleAsync(dbContext, createdAutomationIds, HoldSettling.PlaceOnly, now, cancellationToken);
                 if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             }
         }
@@ -1329,7 +1330,6 @@ public sealed partial class DemoContentBuilder(
     {
         if (owned.Count == 0) return;
         var misses = await MissingReferenceReader.ForAutomationsAsync(dbContext, workflowDb, owned.Values.ToList(), cancellationToken);
-        var rebuilt = new List<Guid>();
         foreach (var item in seed.PendingAutomations)
         {
             if (!owned.TryGetValue(item.Id, out var automation) || automation.WorkflowId != item.WorkflowId) continue;
@@ -1341,7 +1341,6 @@ public sealed partial class DemoContentBuilder(
             try
             {
                 await automations.UpdateAutomationAsync(automation.CreatedByUserId, automation.Id, request, cancellationToken);
-                rebuilt.Add(automation.Id);
             }
             catch (Exception exception) when (exception is ArgumentException or WorkflowNotFoundException or AutomationInputBindingRefusedException
                                                   or InvalidTriggerTypeException or AutomationFolderNotFoundException or AutomationNotFoundException)
@@ -1349,17 +1348,7 @@ public sealed partial class DemoContentBuilder(
                 logger.LogWarning("Demo automation '{Name}' still refers to a removed device and was not rebuilt: {Reason}", automation.Name, exception.Message);
             }
         }
-
-        var resumed = await RemovedDeviceAutomations.ResumeAsync(dbContext, workflowDb, rebuilt, systemClock.UtcNow, cancellationToken);
-        if (resumed.Count > 0 && logger.IsEnabled(LogLevel.Information))
-        {
-            var resumedNames = string.Join(", ", resumed.Select(item => item.Name));
-            LogAutomationsResumed(logger, resumed.Count, resumedNames);
-        }
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Resumed {Count} demo automation(s) stopped for a removed device: {Names}")]
-    private static partial void LogAutomationsResumed(ILogger logger, int count, string names);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Skipping demo automation '{Name}' — a referenced device did not sync.")]
     private static partial void LogAutomationSkipped(ILogger logger, string name);

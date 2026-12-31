@@ -4,6 +4,7 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Maintenance;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
@@ -14,12 +15,12 @@ public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintena
 
     private static readonly (string Name, Func<IServiceProvider, CancellationToken, Task> Run)[] FollowUps =
     [
+        ("automation holds", (services, stop) =>
+            services.GetRequiredService<AutomationHoldSweep>().RunAsync(stop)),
         ("device alerts", (services, stop) =>
             services.GetRequiredService<IDeviceModelAlerts>().ReconcileAsync(stop)),
         ("stuck-collapse alerts", (services, stop) =>
             services.GetRequiredService<ICollapseStuckAlerts>().ReconcileAsync(stop)),
-        ("automations that use removed devices", (services, stop) =>
-            services.GetRequiredService<RemovedDeviceAutomations>().StopAsync(stop)),
         ("removed-device reference alerts", (services, stop) =>
             services.GetRequiredService<MissingReferenceAlerts>().ReconcileAsync(stop)),
         ("sun-trigger location alert", (services, stop) =>

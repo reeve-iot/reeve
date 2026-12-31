@@ -134,7 +134,7 @@ public sealed class AutomationService(
 
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(automation.Id, cancellationToken).ConfigureAwait(false);
         db.Automations.Add(automation);
-        var disabledNow = new List<DisabledAutomation>();
+        var holdChanges = new List<HoldChange>();
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false))
         {
             await DeviceModelAdvisoryLocks.AcquireClosureOfAsync(db, [automation.WorkflowId], cancellationToken).ConfigureAwait(false);
@@ -144,16 +144,15 @@ public sealed class AutomationService(
                 (request.Triggers ?? []).Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson, (Guid?)null)),
                 cancellationToken).ConfigureAwait(false);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            disabledNow.AddRange(await AutomationModelBlock.ApplyAsync(db, [automation.Id], now, cancellationToken).ConfigureAwait(false));
+            holdChanges.AddRange(await AutomationHoldSettlement.SettleAsync(db, [automation.Id], HoldSettling.PlaceOnly, now, cancellationToken)
+                .ConfigureAwait(false));
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         await audit.CreatedAsync(userId, automation, addedTriggers, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
-        disabledNow.AddRange(await AutomationModelBlock.ApplyLockingClosureAsync(db, [automation.Id], now, cancellationToken).ConfigureAwait(false));
-
-        await alerts.AutomationsDisabledAsync(disabledNow, AutomationDisabledReasons.DeviceModel, null, cancellationToken).ConfigureAwait(false);
+        await SettleSavedAsync(automation.Id, holdChanges, cancellationToken).ConfigureAwait(false);
 
         return await GetAutomationAsync(userId, automation.Id, cancellationToken).ConfigureAwait(false);
     }
@@ -182,7 +181,7 @@ public sealed class AutomationService(
 
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(automation.Id, cancellationToken).ConfigureAwait(false);
         var now = clock.UtcNow;
-        var disabledNow = new List<DisabledAutomation>();
+        var holdChanges = new List<HoldChange>();
         var triggerChanges = new List<TriggerChange>();
         await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken,
                          async () =>
@@ -192,9 +191,14 @@ public sealed class AutomationService(
                                  await AutomationFolderLock.TakeForMoveInAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false);
                          }).ConfigureAwait(false))
         {
+            var boundBefore = (automation.WorkflowId, automation.InputParametersJson);
             automation.Update(request.Name, request.Description, request.WorkflowId, request.InputParametersJson, now, request.FolderId,
                 requestedMatchMode);
-            AutomationModelBlock.ClearResumeMarker(db, automation);
+            if (boundBefore != (automation.WorkflowId, automation.InputParametersJson))
+                await db.AutomationHolds
+                    .Where(hold => hold.AutomationId == automationId && hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(hold => hold.InputsBaselineJson, (string?)null), cancellationToken)
+                    .ConfigureAwait(false);
 
             if (request.Triggers is not null)
             {
@@ -202,16 +206,15 @@ public sealed class AutomationService(
             }
 
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            disabledNow.AddRange(await AutomationModelBlock.ApplyAsync(db, [automationId], now, cancellationToken).ConfigureAwait(false));
+            holdChanges.AddRange(await AutomationHoldSettlement.SettleAsync(db, [automationId], HoldSettling.PlaceOnly, now, cancellationToken)
+                .ConfigureAwait(false));
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         await audit.UpdatedAsync(userId, automation, triggerChanges, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
-        disabledNow.AddRange(await AutomationModelBlock.ApplyLockingClosureAsync(db, [automation.Id], now, cancellationToken).ConfigureAwait(false));
-
-        await alerts.AutomationsDisabledAsync(disabledNow, AutomationDisabledReasons.DeviceModel, null, cancellationToken).ConfigureAwait(false);
+        await SettleSavedAsync(automation.Id, holdChanges, cancellationToken).ConfigureAwait(false);
 
         return await GetAutomationAsync(userId, automation.Id, cancellationToken).ConfigureAwait(false);
     }
@@ -259,6 +262,13 @@ public sealed class AutomationService(
 
         var findingCount = await BlockingErrorCountAsync(automationId, cancellationToken).ConfigureAwait(false);
         return await MapAsync(automation, findingCount, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task SettleSavedAsync(Guid automationId, List<HoldChange> earlier, CancellationToken cancellationToken)
+    {
+        earlier.AddRange(await AutomationHoldSettlement
+            .SettleLockingClosureAsync(db, [automationId], HoldSettling.PlaceAndLift, clock.UtcNow, cancellationToken).ConfigureAwait(false));
+        await alerts.AutomationHoldsChangedAsync(earlier, null, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyCollection<Guid>> ReadReferencedDevicesAsync(Guid automationId, CancellationToken cancellationToken) =>
@@ -313,13 +323,13 @@ public sealed class AutomationService(
             await ClaimWebhookIdsAsync(userId, [(request.TriggerTypeId, request.ConfigurationJson, null)], cancellationToken)
                 .ConfigureAwait(false);
             db.AutomationTriggers.Add(trigger);
-            AutomationModelBlock.ClearResumeMarker(db, automation);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerAdded, automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await SettleSavedAsync(automationId, [], cancellationToken).ConfigureAwait(false);
 
         return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
     }
@@ -354,14 +364,14 @@ public sealed class AutomationService(
                 .ConfigureAwait(false);
             trigger.Update(request.TriggerTypeId, triggerConfigProtector.ProtectEdited(
                 trigger.Id, request.TriggerTypeId, configurationJson, trigger.ConfigurationJson));
-            trigger.Automation.NoteTriggerEdited(clock.UtcNow);
-            AutomationModelBlock.ClearResumeMarker(db, trigger.Automation);
+            trigger.Automation.NoteRunChange(clock.UtcNow);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerUpdated, automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await SettleSavedAsync(automationId, [], cancellationToken).ConfigureAwait(false);
 
         return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
     }
@@ -377,13 +387,13 @@ public sealed class AutomationService(
         await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
         {
             db.AutomationTriggers.Remove(trigger);
-            AutomationModelBlock.ClearResumeMarker(db, trigger.Automation);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         await audit.TriggerAsync(userId, AutomationAuditTrail.TriggerRemoved, automationId, trigger.Id, trigger.TriggerTypeId, cancellationToken).ConfigureAwait(false);
 
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await SettleSavedAsync(automationId, [], cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyCollection<WorkflowExecutionResponse>> GetExecutionsAsync(Guid userId, Guid automationId, bool? hasErrors = null, string? status = null, CancellationToken cancellationToken = default)

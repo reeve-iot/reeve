@@ -453,8 +453,9 @@ public sealed class WorkflowService(
         if (disabled.Count == 0)
             return null;
 
-        await alerts.AutomationsDisabledAsync(disabled.Select(item => new DisabledAutomation(item.AutomationId, item.AutomationName, item.Reason)),
-            Reeve.Domain.Entities.AutomationDisabledReasons.WorkflowInputsChanged, workflowId, cancellationToken).ConfigureAwait(false);
+        await alerts.AutomationHoldsChangedAsync(disabled.Select(item => (HoldChange)new HoldChange.Stopped(item.AutomationId, item.AutomationName, now,
+                [new AutomationHoldFact(Reeve.Domain.Entities.AutomationDisabledReasons.WorkflowInputsChanged, item.Reason)])).ToArray(),
+            workflowId, cancellationToken).ConfigureAwait(false);
         return new CascadeValidationResult(true, disabled);
     }
 
