@@ -9,7 +9,7 @@ internal sealed class BindingHomes : IBindingHomes
     private readonly ConcurrentDictionary<HomeKey, CancellationTokenSource> losses = new();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> refusals = new();
     private readonly Dictionary<Guid, Lent> lent = [];
-    private readonly object lentGate = new();
+    private readonly Lock lentGate = new();
 
     public int TrackedHomes => losses.Count;
 

@@ -379,8 +379,7 @@ public sealed class StepUpFallbackMethodTests
                 backupCodeService,
                 webAuthnService,
                 DeploymentCapabilities.All,
-                LoginAttemptGates.InMemory(clock),
-                NullLogger<TotpService>.Instance);
+                LoginAttemptGates.InMemory(clock));
 
             if (abandonedTotpEnrollment)
             {
@@ -446,7 +445,6 @@ public sealed class StepUpFallbackMethodTests
                 new JwtTokenService(jwtOptions),
                 clock,
                 new Reeve.Tests.Shared.OidcConfigFromStore(settingsStore),
-                jwtOptions,
                 Options.Create(new OidcOptions
                 {
                     StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",

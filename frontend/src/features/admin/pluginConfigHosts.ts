@@ -204,7 +204,7 @@ function withoutTrailingDots(name: string): string {
 function hostValueParts(value: string): HostParts | null {
   if (value.startsWith('[')) {
     const bracketed = splitBracketedHost(value)
-    return bracketed !== null && bracketed.name.includes(':') ? bracketed : null
+    return bracketed?.name.includes(':') ? bracketed : null
   }
   let name = value
   let portText: string | null = null

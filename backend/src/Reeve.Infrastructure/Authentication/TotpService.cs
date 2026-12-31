@@ -25,8 +25,7 @@ public sealed class TotpService(
     IBackupCodeService backupCodeService,
     IWebAuthnService webAuthnService,
     IDeploymentCapabilities capabilities,
-    LoginAttemptGate attemptGate,
-    ILogger<TotpService> logger) : ITotpService
+    LoginAttemptGate attemptGate) : ITotpService
 {
     private const string VerifyFailureAuditAction = "auth.2fa.verify.failure";
     private const int TotpSecretBytes = 20;
@@ -41,7 +40,6 @@ public sealed class TotpService(
     private readonly IWebAuthnService webAuthnService = webAuthnService;
     private readonly IDeploymentCapabilities capabilities = capabilities;
     private readonly LoginAttemptGate attemptGate = attemptGate;
-    private readonly ILogger<TotpService> logger = logger;
 
     public async Task<TotpEnrollmentResponse> BeginEnrollmentAsync(Guid userId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {

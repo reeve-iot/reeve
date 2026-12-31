@@ -152,7 +152,7 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
             return null;
         }
 
-        var grant = instances.GetOrAdd(binding, _ => new PoolEgressGrant(binding.SubjectId, gate, [], [], logger));
+        var grant = instances.GetOrAdd(binding, key => new PoolEgressGrant(key.SubjectId, gate, [], [], logger));
         if (binding.Ended.IsCancellationRequested)
         {
             Close(binding);

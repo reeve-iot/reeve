@@ -421,6 +421,67 @@ describe('Deploying a plugin pool', () => {
     expect(within(dialog).getByTestId('pool-deploy')).toBeEnabled()
   })
 
+  it('offers the settings once a retry reads what a pool needs', async () => {
+    const user = setupUser()
+    server.use(
+      http.post(
+        '/api/applications/types/plugin-pool/preview',
+        () => refusal(504, 'timeout', 'The preview timed out.'),
+        { once: true },
+      ),
+    )
+    render(<PluginPoolsPage />)
+    const dialog = await openDeployDialog(user)
+    expect(await within(dialog).findByText('The preview timed out.')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Review deployment' })).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Retry' }))
+
+    expect(await within(dialog).findByLabelText(/^User ID/)).toHaveValue(1654)
+    expect(within(dialog).queryByText('The preview timed out.')).not.toBeInTheDocument()
+  })
+
+  it('shows why the settings could not be reviewed and keeps them open', async () => {
+    const user = setupUser()
+    render(<PluginPoolsPage />)
+    const dialog = await openDeployDialog(user)
+    await within(dialog).findByLabelText(/^User ID/)
+    await fillIdentity(user, dialog, 'shed', 'Shed pool')
+    server.use(
+      http.post('/api/applications/types/plugin-pool/preview', () =>
+        refusal(400, 'invalid_parameters', 'The user ID is not allowed.')),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: 'Review deployment' }))
+
+    expect(await within(dialog).findByText('The user ID is not allowed.')).toBeInTheDocument()
+    expect(within(dialog).queryByTestId('pool-deploy-review')).not.toBeInTheDocument()
+  })
+
+  it('says it is deploying and lets nobody deploy twice or go back meanwhile', async () => {
+    const user = setupUser()
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    server.use(
+      http.post('/api/plugins/pools', async () => {
+        await held
+        return HttpResponse.json(SHED_POOL, { status: 201 })
+      }),
+    )
+    render(<PluginPoolsPage />)
+    const dialog = await openDeployDialog(user)
+    await within(dialog).findByLabelText(/^User ID/)
+    await fillIdentity(user, dialog, 'shed', 'Shed pool')
+    await user.click(within(dialog).getByRole('button', { name: 'Review deployment' }))
+
+    await user.click(await within(dialog).findByTestId('pool-deploy'))
+
+    await waitFor(() => expect(within(dialog).getByTestId('pool-deploy')).toHaveTextContent('Deploying…'))
+    expect(within(dialog).getByTestId('pool-deploy')).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Back' })).toBeDisabled()
+    release()
+  })
+
   it('does not deploy without the workloads.approve permission', async () => {
     const user = setupUser()
     signIn(['integrations.manage'])

@@ -27,6 +27,8 @@ internal sealed class WorkflowDebugSession(Guid id, Guid workflowId, Guid ownerU
     private bool orphaned;
     private bool killRequested;
 
+    private DateTimeOffset CreatedAt { get; } = createdAt;
+
     public Guid WorkflowId => workflowId;
 
     public Guid OwnerUserId => ownerUserId;
@@ -51,7 +53,7 @@ internal sealed class WorkflowDebugSession(Guid id, Guid workflowId, Guid ownerU
         JsonSerializer.Serialize(breakpoints),
         pause?.NodeId,
         State.ToString(),
-        createdAt,
+        CreatedAt,
         lastActivity);
 
     public IReadOnlyList<WorkflowDebugEffect> Open(string[] nodeIds, DateTimeOffset now)

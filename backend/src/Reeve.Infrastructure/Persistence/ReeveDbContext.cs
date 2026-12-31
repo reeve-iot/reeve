@@ -28,6 +28,8 @@ namespace Reeve.Infrastructure.Persistence;
 
 public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 {
+    private const string MessageColumn = "message";
+    private const string UpdatedAtUtcColumn = "updated_at_utc";
     private const string BlueprintsSchema = "blueprints";
     private const string UtilitySchema = "utility";
     private const string TelemetrySchema = "telemetry";
@@ -321,7 +323,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.Property(x => x.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
             b.Property(x => x.Severity).HasColumnName(SeverityColumn).HasConversion<int>();
             b.Property(x => x.Lifecycle).HasColumnName("lifecycle").HasConversion<string>().HasMaxLength(16);
-            b.Property(x => x.Message).HasColumnName("message").HasMaxLength(2000).IsRequired();
+            b.Property(x => x.Message).HasColumnName(MessageColumn).HasMaxLength(2000).IsRequired();
             b.Property(x => x.FixHint).HasColumnName("fix_hint").HasMaxLength(4000);
             b.Property(x => x.RepairFlowId).HasColumnName("repair_flow_id").HasMaxLength(128);
             b.Property(x => x.DocsUrl).HasColumnName("docs_url").HasMaxLength(2000);
@@ -358,7 +360,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
             b.Property(x => x.UserId).HasColumnName("user_id");
             b.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
-            b.Property(x => x.Message).HasColumnName("message").HasMaxLength(4000).IsRequired();
+            b.Property(x => x.Message).HasColumnName(MessageColumn).HasMaxLength(4000).IsRequired();
             b.Property(x => x.Level).HasColumnName("level").HasMaxLength(16).IsRequired();
             b.Property(x => x.CameraMediaJson).HasColumnName("camera_media").HasColumnType(JsonbColumnType);
             b.Property(x => x.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).HasDefaultValueSql("now()");
@@ -382,7 +384,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.Property(x => x.UserNotificationId).HasColumnName("user_notification_id");
             b.Property(x => x.SinkInstanceId).HasColumnName("sink_instance_id");
             b.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
-            b.Property(x => x.Message).HasColumnName("message").HasMaxLength(4000).IsRequired();
+            b.Property(x => x.Message).HasColumnName(MessageColumn).HasMaxLength(4000).IsRequired();
             b.Property(x => x.Level).HasColumnName("level").HasMaxLength(16).IsRequired();
             b.Property(x => x.State).HasColumnName("state").HasMaxLength(16).IsRequired();
             b.Property(x => x.Attempts).HasColumnName("attempts");
@@ -462,7 +464,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(finding => finding.ObjectId).HasColumnName("object_id");
             builder.Property(finding => finding.Reference).HasColumnName("reference").HasMaxLength(256).IsRequired();
             builder.Property(finding => finding.Code).HasColumnName("code").HasMaxLength(96).IsRequired();
-            builder.Property(finding => finding.Message).HasColumnName("message").HasMaxLength(512).IsRequired();
+            builder.Property(finding => finding.Message).HasColumnName(MessageColumn).HasMaxLength(512).IsRequired();
             builder.Property(finding => finding.Severity).HasColumnName(SeverityColumn).HasConversion<string>().HasMaxLength(16).IsRequired();
             builder.Property(finding => finding.ModelEventId).HasColumnName("model_event_id");
             builder.Property(finding => finding.CreatedAtUtc).HasColumnName("created_at").IsRequired();
@@ -1388,7 +1390,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasMaxLength(2000)
                 .IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc)
-                .HasColumnName("updated_at_utc")
+                .HasColumnName(UpdatedAtUtcColumn)
                 .IsRequired();
             builder.HasOne<PluginInstance>()
                 .WithOne()
@@ -1437,7 +1439,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.LogicalDeviceId).HasColumnName(LogicalDeviceIdColumn);
             builder.Property(entity => entity.PluginInstanceId).HasColumnName(PluginInstanceIdColumn);
             builder.Property(entity => entity.MetadataJson).HasColumnName("metadata_json").HasColumnType(JsonbColumnType);
-            builder.Property(entity => entity.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            builder.Property(entity => entity.UpdatedAtUtc).HasColumnName(UpdatedAtUtcColumn).IsRequired();
             builder.HasOne(entity => entity.LogicalDevice)
                 .WithOne()
                 .HasForeignKey<DeviceCloudExposure>(entity => entity.LogicalDeviceId)
@@ -1486,7 +1488,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Note).HasColumnName("note").HasMaxLength(1000);
             builder.Property(entity => entity.CreatedByUserId).HasColumnName("created_by_user_id");
             builder.Property(entity => entity.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).IsRequired();
-            builder.Property(entity => entity.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            builder.Property(entity => entity.UpdatedAtUtc).HasColumnName(UpdatedAtUtcColumn).IsRequired();
             builder.HasIndex(entity => new { entity.Kind, entity.Pattern })
                 .IsUnique()
                 .HasDatabaseName("ix_egress_allowlist_entry_kind_pattern");
@@ -2888,7 +2890,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.IsEnabled).HasColumnName("is_enabled").IsRequired();
             builder.Property(entity => entity.DeployedByUserId).HasColumnName("deployed_by_user_id");
             builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
-            builder.Property(entity => entity.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            builder.Property(entity => entity.UpdatedAtUtc).HasColumnName(UpdatedAtUtcColumn).IsRequired();
 
             var converter = new ValueConverter<Reeve.Domain.Workloads.ConsentedDeploymentProfile, string>(
                 model => Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.SerializeProfile(model),

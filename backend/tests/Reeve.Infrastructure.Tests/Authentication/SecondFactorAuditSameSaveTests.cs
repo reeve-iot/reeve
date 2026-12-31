@@ -292,8 +292,7 @@ public sealed class SecondFactorAuditSameSaveTests
             CreateBackupCodeService(),
             Substitute.For<IWebAuthnService>(),
             Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
-            LoginAttemptGates.InMemory(clock),
-            NullLogger<TotpService>.Instance);
+            LoginAttemptGates.InMemory(clock));
 
     private WebAuthnService CreateWebAuthnService()
     {

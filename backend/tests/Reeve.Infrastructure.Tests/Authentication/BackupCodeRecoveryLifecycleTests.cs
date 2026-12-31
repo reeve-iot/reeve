@@ -86,8 +86,7 @@ public sealed class BackupCodeRecoveryLifecycleTests
             backupCodes,
             webAuthn,
             DeploymentCapabilities.All,
-            LoginAttemptGates.InMemory(clock),
-            NullLogger<TotpService>.Instance);
+            LoginAttemptGates.InMemory(clock));
 
         return new Harness
         {
