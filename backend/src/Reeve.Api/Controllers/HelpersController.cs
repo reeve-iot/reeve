@@ -205,7 +205,11 @@ public sealed class HelpersController(
             newType = parsedType;
         }
 
-        if (await RefuseHiddenDeviceReadsAsync(request.ExpressionBody, cancellationToken) is { } refused)
+        var sentBody = request.ResultType is null
+            && await IsStoredExpressionAsync(id, request.ExpressionBody, cancellationToken)
+                ? null
+                : request.ExpressionBody;
+        if (await RefuseHiddenDeviceReadsAsync(sentBody, cancellationToken) is { } refused)
             return refused;
 
         try
@@ -215,7 +219,7 @@ public sealed class HelpersController(
                 new HelperUpdateInput(
                     request.DisplayName,
                     request.ConfigJson ?? "{}",
-                    ExpressionBody: request.ExpressionBody,
+                    ExpressionBody: sentBody,
                     EvaluationDebounceMs: request.EvaluationDebounceMs,
                     ResultType: request.ResultType,
                     Type: newType,
@@ -356,20 +360,31 @@ public sealed class HelpersController(
         };
     }
 
+    private async Task<bool> IsStoredExpressionAsync(Guid id, string? sent, CancellationToken cancellationToken) =>
+        sent is not null && (await helperService.GetAsync(id, cancellationToken))?.ExpressionBody == sent.Trim();
+
     /// <summary>
     /// An expression reads live device state, and a helper's value is visible to every helpers holder, so an expression
-    /// may only name devices its author can see. Holding helpers.manage widens which helpers a user manages, never which
-    /// devices they may read: a per-device hide holds here as it does on the device API.
+    /// may only read devices its author can see. Holding helpers.manage widens which helpers a user manages, never which
+    /// devices they may read: a per-device hide holds here as it does on the device API. An id that leads nowhere is
+    /// refused like a hidden one, so the answer does not say which ids exist.
     /// </summary>
     private async Task<ActionResult?> RefuseHiddenDeviceReadsAsync(string? expressionBody, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(expressionBody))
             return null;
 
-        var referenced = await helperService.ReferencedDeviceIdsAsync(expressionBody, cancellationToken);
-        if (referenced.Count == 0)
-            return null;
+        return await helperService.ReadsOfExpressionAsync(expressionBody, cancellationToken) switch
+        {
+            HelperExpressionReads.UnknownId => RefusedRead(),
+            HelperExpressionReads.Devices { Ids.Count: 0 } => null,
+            HelperExpressionReads.Devices devices => await RefuseUnlessViewableAsync(devices.Ids, cancellationToken),
+            var reads => throw new InvalidOperationException($"Unknown expression reads {reads.GetType().Name}."),
+        };
+    }
 
+    private async Task<ActionResult?> RefuseUnlessViewableAsync(IReadOnlyCollection<Guid> referenced, CancellationToken cancellationToken)
+    {
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
 
@@ -378,10 +393,11 @@ public sealed class HelpersController(
         var now = systemClock.UtcNow;
         var hidden = referenced.Any(id =>
             !DeviceAccessContextProvider.ResolveAccess(context, id, now).CanView || !withinPatScope.Contains(id));
-        return hidden
-            ? BadRequest(new HelperErrorResponse(HelperInvalidValueKey, "The expression names a device that does not exist."))
-            : null;
+        return hidden ? RefusedRead() : null;
     }
+
+    private BadRequestObjectResult RefusedRead() =>
+        BadRequest(new HelperErrorResponse(HelperInvalidValueKey, "The expression reads a device or helper that does not exist."));
 
     private async Task<DeviceReach> ReachOfAsync(Guid? attachedDeviceId, CancellationToken cancellationToken) =>
         attachedDeviceId is { } deviceId

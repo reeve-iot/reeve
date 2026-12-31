@@ -9,6 +9,10 @@ checked against.
 
 Added:
 
+- **A helper expression can read a device or a helper by its id.** Such a reference survives a rename and a second device
+  of the same name, follows a merge, and reaches a device whose name cannot be written
+  ([names and ids](docs/reference/helpers.md#names-and-ids)). Stored expressions with names work as before and are not
+  rewritten.
 - **Blocks can be named.** A name you give a block in the workflow editor stands for its type on the canvas, in
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,

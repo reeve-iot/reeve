@@ -186,6 +186,32 @@ public sealed class HelperReferenceAlertsTests
         (await ReconciledAsync(db)).Should().BeEmpty("a deleted helper has nothing left to report");
     }
 
+    [Fact]
+    public async Task A_reference_by_id_outlives_a_rename_and_names_what_it_lost()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var userId = SeedUser(db);
+        var kitchen = AddDevice(db, "Kitchen");
+        var armed = AddHelper(db, userId, "armed", kitchen.Id);
+        AddExpression(db, userId, "warm", $"${{device.{kitchen.Id:N}.light.isOn}} && ${{helper.{armed.Id:N}}}");
+        (await ReconciledAsync(db)).Should().BeEmpty();
+
+        (await DeviceAsync(db, kitchen.Id)).Rename("Pantry", Now.AddMinutes(1));
+        (await ReconciledAsync(db)).Should().BeEmpty();
+
+        await db.LogicalDevices.Where(device => device.Id == kitchen.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(device => device.RetiredAtUtc, Now.AddMinutes(2)));
+        (await ReconciledAsync(db)).Should().ContainSingle().Which.Message
+            .Should().Contain("the device 'Pantry', read by its id, no longer exists")
+            .And.Contain("the helper 'armed', read by its id, belongs to a device that no longer exists")
+            .And.NotContain(kitchen.Id.ToString("N"));
+
+        await db.Helpers.Where(helper => helper.Id == armed.Id).ExecuteDeleteAsync();
+        await db.LogicalDevices.Where(device => device.Id == kitchen.Id).ExecuteDeleteAsync();
+        (await ReconciledAsync(db)).Should().ContainSingle().Which.Message
+            .Should().Contain("a device read by its id no longer exists").And.Contain("a helper read by its id no longer exists");
+    }
+
     private static LogicalDeviceService Merger(ReeveDbContext db, Guid userId)
     {
         var currentUser = Substitute.For<ICurrentUserAccessor>();

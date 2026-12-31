@@ -155,7 +155,7 @@ The merge points the merged-away device's references at the target before removi
 
 Collisions are not merged. When the target already has an action for the same capability in a scene, its action stays and the other is deleted. A helper whose name the target already uses is deleted with the merged-away device, and references to it then show as missing. Both are logged at `Information`. Merging is refused (`409`) while both devices feed a utility meter from the same property, because totals would count the series twice. The refusal names both meters and stays even when one meter is excluded from calculations.
 
-Not carried over: grants, time windows, cloud exposure, presence binding and a baby-monitor camera set on the merged-away device. The target's own settings stand. Expressions and helper paths that address the merged-away device by name (`${device.<name>...}`) stop resolving until edited.
+Not carried over: grants, time windows, cloud exposure, presence binding and a baby-monitor camera set on the merged-away device. The target's own settings stand. Helper expressions that hold the merged-away device's id take the target's ([names and ids](helpers.md#names-and-ids)). Expressions and helper paths that address it by name (`${device.<name>...}`) stop resolving until edited.
 
 Detaching a source keeps the original logical device id on the remainder. The detached source becomes a new logical device that inherits the per-user access overrides and time windows.
 
@@ -233,7 +233,7 @@ A pan, tilt or zoom command, a frame-changing command (privacy, flip, rotation, 
 
 A logical device's type never changes in place. When a source reports a different type, the host moves it to a new logical device of that type. The new device inherits the name, room and Matter exposure. A merged device keeps its other sources. A logical device of type `Unknown` simply takes the first reported type.
 
-If that was the device's only source, the old device is retired, not deleted. A retired device keeps its findings, its exposure is cleared, and its attached helpers move to the new device. References to it get the error finding `device.replaced`, and commands to it are refused. Telemetry history, channel labels and critical keys do not move. The warning alert `device.rehomed` names the replacement. A retired device is purged after `DeviceModel:EventRetention`, once no automation trigger, scene action, baby-monitor profile, current workflow version or utility meter refers to it. If a source of the same type later returns, the most recently retired matching device is its return target.
+If that was the device's only source, the old device is retired, not deleted. A retired device keeps its findings, its exposure is cleared, its attached helpers move to the new device, and helper expressions that hold its id take the new one. References to it get the error finding `device.replaced`, and commands to it are refused. Telemetry history, channel labels and critical keys do not move. The warning alert `device.rehomed` names the replacement. A retired device is purged after `DeviceModel:EventRetention`, once no automation trigger, scene action, baby-monitor profile, current workflow version or utility meter refers to it. If a source of the same type later returns, the most recently retired matching device is its return target.
 
 ### Other contracts
 
@@ -306,7 +306,7 @@ A report that renumbers and also collapses sources or changes the device type sk
 A discovery or redescribe report can declare that a source replaces older ones, for example when a vendor starts reporting several devices as one multi-channel device (`Replacements` or `ReplacesSourceIds`). In one transaction Reeve maps the replaced channels onto the new descriptor's channels, then moves what referred to them:
 
 - scene actions, automation triggers (device, key, button index) and bound inputs, channel labels and dashboard device widgets, plus workflow drafts and `Property<T>` literals;
-- attached helpers, cloud exposure, access overrides and time windows, room and critical keys, for a device the mapping carries something for. A helper whose name the new device already has stays on the retired device and is deleted with it.
+- attached helpers, helper expressions that hold a replaced device's id, cloud exposure, access overrides and time windows, room and critical keys, for a device the mapping carries something for. A helper whose name the new device already has stays on the retired device and is deleted with it.
 
 A whole-device replacement carries its `*.isOn` toggle and channel labels onto the channel. A mapping the new descriptor cannot hold is dropped and logged, but its source is still replaced. Each replaced source records a `source-removed` event, a device left with no source is retired, and the new device records one `collapse` event. History stays on the retired devices.
 

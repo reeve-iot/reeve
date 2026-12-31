@@ -26,6 +26,17 @@ public sealed record HelperUpdateInput(
 
 public sealed record HelperValueChange(Guid Id, string ValueJson, DateTimeOffset UpdatedAtUtc);
 
+public abstract record HelperExpressionReads
+{
+    private HelperExpressionReads()
+    {
+    }
+
+    public sealed record Devices(IReadOnlyCollection<Guid> Ids) : HelperExpressionReads;
+
+    public sealed record UnknownId : HelperExpressionReads;
+}
+
 public interface IHelperService
 {
     Task<HelperDto> CreateAsync(HelperCreateInput input, CancellationToken cancellationToken);
@@ -44,9 +55,5 @@ public interface IHelperService
 
     Task<HelperValueChange> IncrementAsync(Guid id, long delta, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// The live logical devices an expression reads, by the friendly names in its <c>device.</c>, <c>deviceRaw.</c> and
-    /// <c>helper.&lt;device&gt;.</c> paths. An expression that does not parse reads nothing.
-    /// </summary>
-    Task<IReadOnlyCollection<Guid>> ReferencedDeviceIdsAsync(string expressionBody, CancellationToken cancellationToken);
+    Task<HelperExpressionReads> ReadsOfExpressionAsync(string expressionBody, CancellationToken cancellationToken);
 }

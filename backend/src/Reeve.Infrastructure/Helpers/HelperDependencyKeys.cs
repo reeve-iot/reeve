@@ -1,3 +1,5 @@
+using ReeveWorkflow.Core.Expressions;
+
 namespace Reeve.Infrastructure.Helpers;
 
 internal abstract record HelperReference
@@ -7,6 +9,13 @@ internal abstract record HelperReference
     internal sealed record Standalone(string Name) : HelperReference;
 
     internal sealed record Attached(string DeviceName, string Name) : HelperReference;
+
+    internal static HelperReference? Of(HelperPath path) => path.Segments.Count switch
+    {
+        1 => new Standalone(path.Segments[0]),
+        2 => new Attached(path.Segments[0], path.Segments[1]),
+        _ => null,
+    };
 
     internal static HelperReference? Of(string key)
     {

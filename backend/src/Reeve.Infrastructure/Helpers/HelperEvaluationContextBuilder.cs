@@ -89,20 +89,25 @@ public sealed class HelperEvaluationContextBuilder(
         }
 
         var state = devices.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Devices));
+        var ids = names.Select(HelperIdSegment.Of).OfType<Guid>().ToHashSet();
+        var lookup = new HelperNameLookup(
+            state.Devices.Values
+                .Where(record => record.RetiredAtUtc is null && (names.Contains(record.FriendlyName) || ids.Contains(record.Id)))
+                .Select(record => (record.Id, record.FriendlyName)),
+            []);
         var named = new List<(string Name, DeviceIngestView View)>();
-        foreach (var group in state.Devices.Values
-            .Where(record => record.RetiredAtUtc is null && names.Contains(record.FriendlyName))
-            .GroupBy(record => record.FriendlyName, StringComparer.Ordinal)
-            .Where(group => group.Count() == 1))
+        foreach (var name in names)
         {
-            if (await ingestViews.GetAsync(group.Single().Id, cancellationToken) is { } view)
+            if (lookup.Find(new HelperReference.Device(name)) is HelperTarget.Found found
+                && await ingestViews.GetAsync(found.Id, cancellationToken) is { } view)
             {
-                named.Add((group.Key, view));
+                named.Add((name, view));
             }
         }
 
         var held = await liveStates.ReadAsync(
-            [.. named.Select(device => new AskedDevice(device.View.Id, [.. device.View.Sources.Select(source => source.Id)]))],
+            [.. named.Select(device => device.View).DistinctBy(view => view.Id)
+                .Select(view => new AskedDevice(view.Id, [.. view.Sources.Select(source => source.Id)]))],
             cancellationToken);
         foreach (var (name, view) in named)
         {
