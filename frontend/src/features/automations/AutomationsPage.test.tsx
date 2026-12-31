@@ -445,8 +445,7 @@ describe('AutomationsPage', () => {
       if (state.says.length === 0) expect(within(card).queryByRole('list', { name: 'Holds' })).not.toBeInTheDocument()
 
       await userEvent.click(screen.getByTestId('automation-edit-button'))
-      const form = await screen.findByTestId('automation-form')
-      const formSwitch = await within(form).findByRole('switch', { name: 'Switched on' })
+      const formSwitch = await screen.findByRole('switch', { name: 'Switched on' })
       if (state.isSwitchedOn) expect(formSwitch).toBeChecked()
       else expect(formSwitch).not.toBeChecked()
       if (state.says.length === 0) expect(screen.queryByTestId('automation-model-findings')).not.toBeInTheDocument()
