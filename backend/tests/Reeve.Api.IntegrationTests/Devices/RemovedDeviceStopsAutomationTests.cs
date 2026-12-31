@@ -93,12 +93,24 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
 
         await Waits.UntilAsync(() => HeldForTheRemovedDeviceAsync(), "the automation is held for the removed device");
 
-        var repaired = await client.PutAsJsonAsync($"api/workflows/{workflowId}", new UpdateWorkflowRequest("Hall light", null,
-            """{"nodes":[{"id":"in","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""",
-            null, null, AutoPublish: true));
-        repaired.StatusCode.Should().Be(HttpStatusCode.OK, await repaired.Content.ReadAsStringAsync());
+        await RepairAsync();
 
         await Waits.UntilAsync(() => RunsAsync(), "the repaired automation runs");
+    }
+
+    [Fact]
+    public async Task A_switched_off_automation_stays_off_after_its_removed_device_reference_is_repaired()
+    {
+        await SucceedAsync(client.PutAsJsonAsync($"api/automations/{automationId}/enabled", new SetEnabledRequest(false)));
+        await LoseTheSwitchAsync();
+        await RemoveAsync(Removal.DeletedByAPerson);
+        await Waits.UntilAsync(() => HeldForTheRemovedDeviceAsync(), "the automation is held for the removed device");
+
+        await RepairAsync();
+
+        await Waits.UntilAsync(async () => !await HeldAsync(), "the repair lifts the holds");
+        (await RunsAsync()).Should().BeFalse();
+        (await AutomationAsync()).IsEnabled.Should().BeFalse();
     }
 
     [Fact]
@@ -119,6 +131,18 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
 
         ReeveApiFactory.ReadDeviceName(factory.Services, deviceId).Should().Be("Hall lamp");
         (await RunsAsync()).Should().BeTrue();
+    }
+
+    private Task RepairAsync() =>
+        SucceedAsync(client.PutAsJsonAsync($"api/workflows/{workflowId}", new UpdateWorkflowRequest("Hall light", null,
+            """{"nodes":[{"id":"in","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""",
+            null, null, AutoPublish: true)));
+
+    private async Task<bool> HeldAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().AutomationHolds
+            .AnyAsync(hold => hold.AutomationId == automationId);
     }
 
     private async Task RemoveAsync(Removal removal)

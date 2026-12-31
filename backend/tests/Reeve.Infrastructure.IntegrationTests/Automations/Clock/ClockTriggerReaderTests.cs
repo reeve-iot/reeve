@@ -40,6 +40,7 @@ public sealed class ClockTriggerReaderTests : IAsyncLifetime
         await ClockSeed.CronAsync(db, "0 7 * * *", isAutomationEnabled: false);
         await ClockSeed.HoldAsync(db, (await ClockSeed.CronAsync(db, "0 7 * * *")).AutomationId);
         await ClockSeed.HoldAsync(db, (await ClockSeed.CronAsync(db, "0 7 * * *", isAutomationEnabled: false)).AutomationId);
+        await ClockSeed.HoldAsync(db, (await ClockSeed.SunsetAsync(db)).AutomationId);
 
         var read = await ReadAsync();
 

@@ -717,10 +717,12 @@ public sealed class WorkflowServiceTests
         cascade!.DisabledAutomations.Should().HaveCount(2);
     }
 
-    [Fact]
-    public async Task Publishing_the_repair_of_a_workflow_starts_the_automation_that_lost_a_function()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Publishing_the_repair_of_a_workflow_starts_a_switched_on_automation_that_lost_a_function(bool switchedOn)
     {
-        var db = TestDbContextFactory.Create(nameof(Publishing_the_repair_of_a_workflow_starts_the_automation_that_lost_a_function));
+        var db = TestDbContextFactory.Create($"publishing_the_repair_{switchedOn}");
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var device = await Devices.ModelFindings.ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
@@ -735,22 +737,26 @@ public sealed class WorkflowServiceTests
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "Door", null, broken, null, null, true, userId, _now, null);
         await db.SeedWorkflowAsync(workflow);
         var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", null);
+        (await db.Automations.SingleAsync(row => row.Id == automationId)).SetEnabled(switchedOn, _now);
+        await db.SaveChangesAsync();
         var alerts = new DeviceModelAlerts(new EfDeviceModelFindingStore(db), new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()),
             Substitute.For<IAuditWriter>(), _clock, NullLogger<DeviceModelAlerts>.Instance);
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
             Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
         await WorkflowPublishModelRescanner.RescanAsync(db, revalidator, workflow.Id, [], CancellationToken.None);
         (await RunsAsync(db, automationId)).Should().BeFalse();
-        (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeTrue();
+        (await db.AlertRows.AsNoTracking().CountAsync(row => row.Kind == "automation.disabled" && row.Active))
+            .Should().Be(switchedOn ? 1 : 0);
         var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator, alerts,
             new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All);
 
         await service.UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
 
-        (await RunsAsync(db, automationId)).Should().BeTrue();
-        (await db.AuditEntries.CountAsync(entry => entry.EventType == "automation.resumed")).Should().Be(1);
-        (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeFalse();
+        (await RunsAsync(db, automationId)).Should().Be(switchedOn);
+        (await db.AutomationHolds.AnyAsync(hold => hold.AutomationId == automationId)).Should().BeFalse();
+        (await db.AuditEntries.CountAsync(entry => entry.EventType == "automation.resumed")).Should().Be(switchedOn ? 1 : 0);
+        (await db.AlertRows.AsNoTracking().AnyAsync(row => row.Kind == "automation.disabled" && row.Active)).Should().BeFalse();
     }
 
     [Fact]

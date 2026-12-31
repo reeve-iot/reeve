@@ -44,15 +44,18 @@ public sealed class AutomationServiceTests
         return (workflow, automation);
     }
 
-    [Fact]
-    public async Task An_automation_renamed_while_stopped_starts_once_a_device_scan_finds_the_cause_gone()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_switched_on_automation_renamed_while_stopped_starts_once_a_device_scan_finds_the_cause_gone(bool switchedOn)
     {
-        var db = TestDbContextFactory.Create(nameof(An_automation_renamed_while_stopped_starts_once_a_device_scan_finds_the_cause_gone));
+        var db = TestDbContextFactory.Create($"renamed_while_stopped_{switchedOn}");
         var userId = Guid.NewGuid();
         var (workflow, automation) = await SeedAutomationAsync(db, userId);
         var device = await Devices.ModelFindings.ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
         db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "StateChange",
             $$"""{"deviceId":"{{device}}","canonicalCapabilityKey":"light.brightness"}""", true, _clock.UtcNow));
+        automation.SetEnabled(switchedOn, _clock.UtcNow);
         await db.SaveChangesAsync();
         var clock = Substitute.For<Reeve.Application.Abstractions.ISystemClock>();
         clock.UtcNow.Returns(_clock.UtcNow);
@@ -73,7 +76,8 @@ public sealed class AutomationServiceTests
 
         await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
 
-        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeTrue();
+        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().Be(switchedOn);
+        (await db.AutomationHolds.AnyAsync(hold => hold.AutomationId == automation.Id)).Should().BeFalse();
     }
 
     [Fact]
