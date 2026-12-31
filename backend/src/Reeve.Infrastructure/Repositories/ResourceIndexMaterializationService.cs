@@ -149,20 +149,8 @@ internal sealed class ResourceIndexMaterializationService(
     {
         foreach (var entry in entries.Where(e => e.ResourceType == "widget"))
         {
-            if (!TryMapWidget(entry, indexHost, out var url, out var provider, out var displayName, out var mapWarn))
+            if (!TryAdmitWidget(entry, indexHost, desiredWidgetUrls, unmappedYankedWidgetIds, warnings, out var url, out var provider, out var displayName))
             {
-                if (entry.Yanked) unmappedYankedWidgetIds.Add(entry.ResourceId);
-                if (mapWarn != null && !(entry.Yanked && string.IsNullOrWhiteSpace(entry.Source))) warnings.Add(mapWarn);
-                continue;
-            }
-            if (!IsWidgetHostAllowed(url, provider, out var hostWarn))
-            {
-                warnings.Add(hostWarn!);
-                continue;
-            }
-            if (!desiredWidgetUrls.Add(url))
-            {
-                warnings.Add($"widget '{entry.ResourceId}': duplicate url '{url}' already materialized this pass; skipping the duplicate entry.");
                 continue;
             }
             var widgetCredential = provider == WidgetRepositoryProvider.Release
@@ -170,6 +158,35 @@ internal sealed class ResourceIndexMaterializationService(
                 : index.CredentialId;
             await UpsertWidgetAsync(index, url, provider, displayName, widgetCredential, widgetRepoIds, cancellationToken);
         }
+    }
+
+    private bool TryAdmitWidget(
+        ResourceIndexEntry entry,
+        string? indexHost,
+        HashSet<string> desiredWidgetUrls,
+        HashSet<string> unmappedYankedWidgetIds,
+        List<string> warnings,
+        out string url,
+        out WidgetRepositoryProvider provider,
+        out string displayName)
+    {
+        if (!TryMapWidget(entry, indexHost, out url, out provider, out displayName, out var mapWarn))
+        {
+            if (entry.Yanked) unmappedYankedWidgetIds.Add(entry.ResourceId);
+            if (mapWarn != null && !(entry.Yanked && string.IsNullOrWhiteSpace(entry.Source))) warnings.Add(mapWarn);
+            return false;
+        }
+        if (!IsWidgetHostAllowed(url, provider, out var hostWarn))
+        {
+            warnings.Add(hostWarn!);
+            return false;
+        }
+        if (!desiredWidgetUrls.Add(url))
+        {
+            warnings.Add($"widget '{entry.ResourceId}': duplicate url '{url}' already materialized this pass; skipping the duplicate entry.");
+            return false;
+        }
+        return true;
     }
 
     private static void AddUnsupportedResourceTypeWarnings(List<ResourceIndexEntry> entries, List<string> warnings)

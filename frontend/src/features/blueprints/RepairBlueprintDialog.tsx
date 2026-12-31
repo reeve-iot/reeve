@@ -123,7 +123,7 @@ export function RepairBlueprintDialog({
   const repair = () => {
     const details = detailsQuery.data
     const movesToYanked = Boolean(details?.yanked && installationQuery.data?.installedVersion !== details.version)
-    confirmIfYanked(movesToYanked, details?.version ?? '', () => repairMutation.mutate())
+    confirmIfYanked({ yanked: movesToYanked, version: details?.version ?? '' }, () => repairMutation.mutate())
   }
   const loading = installationQuery.isLoading || detailsQuery.isLoading || errorsQuery.isLoading
 

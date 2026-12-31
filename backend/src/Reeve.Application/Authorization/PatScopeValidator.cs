@@ -49,6 +49,7 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
     private static void WarnAboutAuthoring(PatScope candidate, List<string> warnings)
     {
         if (candidate.Devices.Mode != PatDeviceFilterMode.All
+            && !HoldsMoreCodesThanExist(candidate.Permissions)
             && (candidate.Permissions.IsWildcard
                 || candidate.Permissions.Codes.Any(code => AuthoringPermissions.Contains(code))))
         {
@@ -58,20 +59,30 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
         }
     }
 
+    private static bool HoldsMoreCodesThanExist(PatPermissionFilter permissions) =>
+        !permissions.IsWildcard && permissions.Codes.Count > PermissionCodes.All.Count;
+
     private static void ValidatePermissions(
         PatScope candidate,
         IReadOnlyCollection<string> userPermissions,
         List<PatScopeValidationError> errors,
         List<string> warnings)
     {
+        if (HoldsMoreCodesThanExist(candidate.Permissions))
+        {
+            errors.Add(new PatScopeValidationError(
+                "scopes.permissions",
+                $"A token scope lists at most {PermissionCodes.All.Count} permission codes, one of each that exists."));
+            return;
+        }
+
         if (!candidate.Permissions.IsWildcard)
         {
             var userSet = new HashSet<string>(userPermissions, StringComparer.OrdinalIgnoreCase);
             var knownCodes = new HashSet<string>(PermissionCodes.All, StringComparer.OrdinalIgnoreCase);
 
-            for (var i = 0; i < candidate.Permissions.Codes.Count; i++)
+            foreach (var (i, code) in candidate.Permissions.Codes.Index())
             {
-                var code = candidate.Permissions.Codes[i];
                 if (string.IsNullOrWhiteSpace(code))
                 {
                     errors.Add(new PatScopeValidationError(

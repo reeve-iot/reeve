@@ -127,7 +127,7 @@ public sealed class BabyMonitorListeningAcrossReplicasTests : IAsyncLifetime, IB
         await service.Invoking(it => it.HeartbeatAsync(member, profileId, session)).Should().ThrowAsync<BabyMonitorSessionUnknownException>();
     }
 
-    public Task SendAsync(Guid userId, BabyMonitorMessage message, CancellationToken cancellationToken) => Task.CompletedTask;
+    Task IBabyMonitorMessageSender.SendAsync(Guid userId, BabyMonitorMessage message, CancellationToken cancellationToken) => Task.CompletedTask;
 
     private async Task<Guid> StartListeningAsync(BabyMonitorSessionService service)
     {
