@@ -83,6 +83,7 @@ describe('BasicAutomationsPage', () => {
     const toggle = await screen.findByRole('switch', { name: 'Turn off Morning routine' })
     expect(toggle).toBeChecked()
     expect(toggle).toHaveAccessibleDescription(/On hold because a device it uses was removed\..*Kitchen lamp/)
+    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)).not.toHaveAccessibleName()
     await user.click(toggle)
     await waitFor(() => expect(setEnabled).toHaveBeenCalledWith(MORNING_ID, { isEnabled: false }))
   })

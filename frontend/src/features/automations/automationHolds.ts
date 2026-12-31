@@ -1,9 +1,9 @@
-import type { AutomationHoldReasons } from '../../contracts/generated/automations'
+import { automationHoldReasonsSchema, type AutomationHoldReasons, type AutomationHoldResponse } from '../../contracts/generated/automations'
 
 const HOLDS: Record<AutomationHoldReasons, { cause: string; repair: string }> = {
   'device model': {
     cause: 'a device it uses changed',
-    repair: 'Fix what names the missing feature, in the automation or its workflow, or wait for the device to offer it again.',
+    repair: 'Open the automation and its workflow and choose something the device offers now, or wait until the device offers the old feature again.',
   },
   'workflow inputs changed': {
     cause: "its workflow's inputs changed",
@@ -15,10 +15,20 @@ const HOLDS: Record<AutomationHoldReasons, { cause: string; repair: string }> = 
   },
 }
 
-export function describeHold(reason: AutomationHoldReasons): string {
-  return `On hold because ${HOLDS[reason].cause}.`
+const UNKNOWN_HOLD = {
+  cause: 'something it depends on changed',
+  repair: 'Open the automation and check what it uses.',
 }
 
-export function describeRepair(reason: AutomationHoldReasons): string {
-  return HOLDS[reason].repair
+function holdText(reason: AutomationHoldResponse['reason']) {
+  const known = automationHoldReasonsSchema.safeParse(reason)
+  return known.success ? HOLDS[known.data] : UNKNOWN_HOLD
+}
+
+export function describeHold(reason: AutomationHoldResponse['reason']): string {
+  return `On hold because ${holdText(reason).cause}.`
+}
+
+export function describeRepair(reason: AutomationHoldResponse['reason']): string {
+  return holdText(reason).repair
 }

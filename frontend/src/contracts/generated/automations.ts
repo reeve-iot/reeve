@@ -20,7 +20,7 @@ export const automationHoldReasonsSchema = z.enum(['device model', 'workflow inp
 export type AutomationHoldReasons = z.infer<typeof automationHoldReasonsSchema>
 
 export const automationHoldResponseSchema = z.object({
-  reason: automationHoldReasonsSchema,
+  reason: z.custom<AutomationHoldReasons | (string & {})>((value) => typeof value === 'string'),
   detail: z.string().nullable(),
   placedAtUtc: z.iso.datetime({ offset: true }),
 })

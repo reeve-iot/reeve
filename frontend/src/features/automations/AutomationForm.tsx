@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useForm, useFieldArray, useFormState, useWatch } from 'react-hook-form'
 import type { Control, UseFormRegister, UseFormSetValue } from 'react-hook-form'
@@ -502,6 +502,7 @@ export function AutomationForm({
   }
 
   const held = (existingAutomation?.holds.length ?? 0) > 0
+  const switchCaptionId = useId()
   const findingTotal = (existingAutomation?.modelFindingCount ?? 0) + (existingAutomation?.modelWarningCount ?? 0)
   const missingReferences = existingAutomation?.missingReferences ?? []
   const removedInputDeviceIds = new Set(missingReferences
@@ -532,16 +533,22 @@ export function AutomationForm({
             </Stack>
           )}
           {existingAutomation && onEnabledToggle && (
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={existingAutomation.isSwitchedOn}
-                  onChange={(e) => onEnabledToggle(e.target.checked)}
-                  disabled={isEnabledPending}
-                />
-              }
-              label="Switched on"
-            />
+            <Box>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={existingAutomation.isSwitchedOn}
+                    onChange={(e) => onEnabledToggle(e.target.checked)}
+                    disabled={isEnabledPending}
+                    slotProps={{ input: { 'aria-describedby': switchCaptionId } }}
+                  />
+                }
+                label="Switched on"
+              />
+              <Typography id={switchCaptionId} variant="caption" color="textSecondary" sx={{ display: 'block' }}>
+                Takes effect at once, also if you cancel the form.
+              </Typography>
+            </Box>
           )}
           <Stack direction="row" spacing={2}>
             <TextField

@@ -19,6 +19,14 @@ describe('AutomationHoldNotice', () => {
     expect(screen.getByRole('status')).toHaveTextContent('It starts by itself once nothing holds it.')
   })
 
+  it('says what to do about a reason this build does not know', () => {
+    render(<AutomationHoldNotice isSwitchedOn holds={[{ reason: 'a later reason', detail: null, placedAtUtc: '2026-05-01T00:00:00Z' }]} />)
+
+    const item = screen.getByRole('listitem')
+    expect(item).toHaveTextContent('On hold because something it depends on changed.')
+    expect(item).toHaveTextContent('Open the automation and check what it uses.')
+  })
+
   it('does not promise a start to an automation that is switched off', () => {
     render(<AutomationHoldNotice isSwitchedOn={false} holds={[hold('device model')]} />)
 

@@ -442,7 +442,8 @@ describe('AutomationsPage', () => {
         expect(within(card).getByText(text)).toBeInTheDocument()
         expect(toggle).toHaveAccessibleDescription(expect.stringContaining(text))
       }
-      if (state.says.length === 0) expect(within(card).queryByRole('list', { name: 'Holds' })).not.toBeInTheDocument()
+      if (state.says.length === 0) expect(within(card).queryByText(/On hold because/)).not.toBeInTheDocument()
+      else expect(document.getElementById(toggle.getAttribute('aria-describedby')!)).not.toHaveAccessibleName()
 
       await userEvent.click(screen.getByTestId('automation-edit-button'))
       const formSwitch = await screen.findByRole('switch', { name: 'Switched on' })
@@ -453,6 +454,18 @@ describe('AutomationsPage', () => {
         const section = await screen.findByTestId('automation-model-findings')
         for (const text of state.says) expect(within(section).getByText(text)).toBeInTheDocument()
       }
+    })
+
+    it('still shows the list when a hold has a reason this build does not know', async () => {
+      const hold = { reason: 'a reason from a later release', detail: 'Porch', placedAtUtc: '2026-04-09T10:00:00Z' }
+      server.use(http.get('/api/automations', () => HttpResponse.json([{ ...automationsFixture[0], isEnabled: false, isSwitchedOn: true, holds: [hold] }])))
+      vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])
+
+      await renderApp({ path: '/app/automations' })
+
+      expect(await screen.findByText('On hold because something it depends on changed.')).toBeInTheDocument()
+      expect(screen.getByText('Porch')).toBeInTheDocument()
+      expect(screen.getByText('Test Automation')).toBeInTheDocument()
     })
 
     it('switches a held automation off and on again, keeping the hold on screen', async () => {
@@ -577,7 +590,9 @@ describe('AutomationsPage', () => {
       const setEnabled = vi.spyOn(apiClient.automations, 'setEnabled').mockResolvedValue({} as never)
       await openEditForm({ holds: [modelHold] })
 
-      await userEvent.click(await screen.findByRole('switch', { name: 'Switched on' }))
+      const formSwitch = await screen.findByRole('switch', { name: 'Switched on' })
+      expect(formSwitch).toHaveAccessibleDescription('Takes effect at once, also if you cancel the form.')
+      await userEvent.click(formSwitch)
 
       expect(setEnabled).toHaveBeenCalledWith(testIds.testAutomation, { isEnabled: false })
     })

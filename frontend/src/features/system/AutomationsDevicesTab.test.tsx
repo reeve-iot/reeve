@@ -90,7 +90,7 @@ describe('Automations & devices tab', () => {
     expect(await screen.findByText("Automation 'Porch light' is on hold: a device it uses changed.")).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Fix' })).toHaveAttribute('href', `/app/automations/${AUTOMATION_ID}`)
     expect(await screen.findByText('On hold because a device it uses changed.')).toBeInTheDocument()
-    expect(screen.getByText(/wait for the device to offer it again/)).toBeInTheDocument()
+    expect(screen.getByText(/wait until the device offers the old feature again/)).toBeInTheDocument()
     expect(screen.getByText('It starts by itself once nothing holds it.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
   })
@@ -151,7 +151,7 @@ describe('Automations & devices tab', () => {
     await open()
 
     expect(await screen.findByText(/The automation could not be loaded/)).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'Holds' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/On hold because/)).not.toBeInTheDocument()
   })
 
   it('shows an error, not a missing object list, when the device findings cannot be read', async () => {

@@ -5,7 +5,7 @@ import { describeHold, describeRepair } from './automationHolds'
 export function AutomationHoldList({ holds, id, withRepair = false }: { holds: AutomationHoldResponse[]; id?: string; withRepair?: boolean }) {
   if (holds.length === 0) return null
   return (
-    <Stack component="ul" id={id} spacing={0.5} aria-label="Holds" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+    <Stack component="ul" id={id} spacing={0.5} sx={{ listStyle: 'none', m: 0, p: 0 }}>
       {holds.map((hold) => (
         <Stack component="li" key={hold.reason} sx={{ overflowWrap: 'anywhere' }}>
           <Typography variant="body2">{describeHold(hold.reason)}</Typography>
