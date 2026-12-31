@@ -123,7 +123,6 @@ public sealed class AutomationService(
             throw new WorkflowNotFoundException(request.WorkflowId);
 
         await ValidateFolderAsync(userId, request.FolderId, cancellationToken).ConfigureAwait(false);
-        await EnsureDeviceBindingsHoldAsync(request.WorkflowId, request.InputParametersJson, cancellationToken).ConfigureAwait(false);
 
         var matchMode = ParseMatchMode(request.TriggerMatchMode, nameof(request.TriggerMatchMode))
             ?? AutomationTriggerMatchMode.Any;
@@ -161,6 +160,8 @@ public sealed class AutomationService(
             await DeviceModelAdvisoryLocks.AcquireClosureOfAsync(db, [automation.WorkflowId], cancellationToken).ConfigureAwait(false);
             if (request.FolderId is { } folderId)
                 await AutomationFolderLock.TakeForMoveInAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false);
+            automation.RewriteInputsForHost(
+                await AdmitInputsAsync(automation.WorkflowId, request.InputParametersJson, cancellationToken).ConfigureAwait(false), now);
             await ClaimWebhookIdsAsync(userId,
                 (request.Triggers ?? []).Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson, (Guid?)null)),
                 cancellationToken).ConfigureAwait(false);
@@ -190,7 +191,6 @@ public sealed class AutomationService(
             throw new WorkflowNotFoundException(request.WorkflowId);
 
         await ValidateFolderAsync(userId, request.FolderId, cancellationToken).ConfigureAwait(false);
-        await EnsureDeviceBindingsHoldAsync(request.WorkflowId, request.InputParametersJson, cancellationToken).ConfigureAwait(false);
 
         var requestedMatchMode = ParseMatchMode(request.TriggerMatchMode, nameof(request.TriggerMatchMode));
         EnsureTriggerSetIsSatisfiable(
@@ -212,8 +212,8 @@ public sealed class AutomationService(
                                  await AutomationFolderLock.TakeForMoveInAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false);
                          }).ConfigureAwait(false))
         {
-            automation.Update(request.Name, request.Description, request.WorkflowId, request.InputParametersJson, now, request.FolderId,
-                requestedMatchMode);
+            var inputs = await AdmitInputsAsync(request.WorkflowId, request.InputParametersJson, cancellationToken).ConfigureAwait(false);
+            automation.Update(request.Name, request.Description, request.WorkflowId, inputs, now, request.FolderId, requestedMatchMode);
             await db.AutomationHolds
                 .Where(hold => hold.AutomationId == automationId && hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(hold => hold.InputsBaselineJson, (string?)null), cancellationToken)
@@ -992,20 +992,20 @@ public sealed class AutomationService(
         }
     }
 
-    private async Task EnsureDeviceBindingsHoldAsync(Guid workflowId, string? inputParametersJson, CancellationToken cancellationToken)
+    private async Task<string?> AdmitInputsAsync(Guid workflowId, string? inputParametersJson, CancellationToken cancellationToken)
     {
-        var refusals = await PropertyBindingCheck.JudgeAsync(
-                await CurrentWorkflowInputsAsync(workflowId, cancellationToken).ConfigureAwait(false),
-                inputParametersJson, new PropertyTargetDeviceTypes(db), cancellationToken)
+        var published = await PublishedWorkflowInputsAsync(workflowId, cancellationToken).ConfigureAwait(false);
+        var refusals = await PropertyBindingCheck.JudgeAsync(published, inputParametersJson, new PropertyTargetDeviceTypes(db), cancellationToken)
             .ConfigureAwait(false);
         if (refusals.Count > 0)
             throw new AutomationInputBindingRefusedException(refusals[0].Parameter, refusals[0].Refusal.Code, refusals[0].Refusal.Message);
+        return DeclaredWorkflowInputs.Keep(published, inputParametersJson);
     }
 
 #pragma warning disable CS8602 // The navigation is null-checked in the projection, which EF translates as written.
-    private Task<string?> CurrentWorkflowInputsAsync(Guid workflowId, CancellationToken cancellationToken) =>
+    private Task<string?> PublishedWorkflowInputsAsync(Guid workflowId, CancellationToken cancellationToken) =>
         workflowDb.Workflows.AsNoTracking().Where(w => w.Id == workflowId)
-            .Select(w => w.CurrentVersion != null ? w.CurrentVersion.InputParametersJson : null)
+            .Select(w => w.CurrentVersion != null ? w.CurrentVersion.InputParametersJson ?? "[]" : null)
             .FirstOrDefaultAsync(cancellationToken);
 #pragma warning restore CS8602
 

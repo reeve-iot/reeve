@@ -106,6 +106,32 @@ public sealed class AutomationServiceTests
         result.Should().ContainSingle(a => a.Id == automation.Id && a.TriggerCount == 1);
     }
 
+    [Theory]
+    [InlineData(true, "{\"Room\":\"hall\"}")]
+    [InlineData(false, "{\"Room\":\"hall\",\"Level\":4}")]
+    public async Task CreateAutomationAsync_drops_undeclared_inputs_only_when_the_workflow_has_a_published_version(bool published, string stored)
+    {
+        var (service, db) = CreateService($"create_undeclared_inputs_{published}");
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}",
+            "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"String\",\"isRequired\":true}]", null, true, userId, _clock.UtcNow, null);
+        if (published)
+        {
+            await db.SeedWorkflowAsync(workflow);
+        }
+        else
+        {
+            db.WorkflowStore().Workflows.Add(workflow);
+            await db.WorkflowStore().SaveChangesAsync();
+        }
+
+        var created = await service.CreateAutomationAsync(userId,
+            new CreateAutomationRequest("Auto", null, workflow.Id, "{\"Room\":\"hall\",\"Level\":4}", []));
+
+        created.InputParametersJson.Should().Be(stored);
+    }
+
     [Fact]
     public async Task UpdateAutomationAsync_updates_name_and_description()
     {

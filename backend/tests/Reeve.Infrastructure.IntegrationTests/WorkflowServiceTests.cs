@@ -966,19 +966,24 @@ public sealed class WorkflowServiceTests
 
     private const string IntRoomParameter = "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"Int\",\"isRequired\":true}]";
 
+    private const string PlaceParameter = "[{\"name\":\"Place\",\"displayName\":\"Place\",\"type\":\"String\",\"isRequired\":true}]";
+
     [Theory]
-    [InlineData("removed", RoomAndOptionalNoteParameters, "{\"Room\":\"hall\",\"Note\":\"warm\"}", RoomParameter)]
-    [InlineData("only-removed", RoomParameter, Hall, "[]")]
-    [InlineData("retyped-that-fits", NumberRoomParameter, "{\"Room\":21}", IntRoomParameter)]
-    public async Task An_unchanged_save_starts_an_automation_whose_values_the_publish_left_usable(string change, string declared,
-        string inputs, string published)
+    [InlineData("removed", RoomAndOptionalNoteParameters, "{\"Room\":\"hall\",\"Note\":\"warm\"}", RoomParameter,
+        "{\"Room\":\"hall\",\"Note\":\"warm\"}", "{\"Room\":\"hall\"}")]
+    [InlineData("only-removed", RoomParameter, Hall, "[]", Hall, "{}")]
+    [InlineData("renamed", RoomParameter, Hall, PlaceParameter, "{\"Room\":\"hall\",\"Place\":\"attic\"}", "{\"Place\":\"attic\"}")]
+    [InlineData("retyped-that-fits", NumberRoomParameter, "{\"Room\": 21}", IntRoomParameter, "{\"Room\": 21}", "{\"Room\": 21}")]
+    public async Task A_save_lifts_the_inputs_hold_and_stores_only_the_inputs_the_workflow_declares(string change, string declared,
+        string inputs, string published, string sent, string stored)
     {
         var stage = await HeldForInputsAsync(
-            nameof(An_unchanged_save_starts_an_automation_whose_values_the_publish_left_usable) + change, declared, inputs, published);
+            nameof(A_save_lifts_the_inputs_hold_and_stores_only_the_inputs_the_workflow_declares) + change, declared, inputs, published);
 
         var saved = await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
-            new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, inputs));
+            new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, sent));
 
+        saved.InputParametersJson.Should().Be(stored);
         saved.Holds.Should().BeEmpty();
         (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeTrue();
         (await ResumedAsync(stage)).Should().Be(1);

@@ -1189,7 +1189,7 @@ alert. Scheduled times that passed during the hold are not made up.
 The inputs hold remembers the inputs the workflow declared before the publish and is judged against them, so publishing
 the old inputs back lifts it. Saving the automation drops that memory, also when nothing in it changed; then only a
 required input without a value holds it, until a later publish changes something under the saved values, which is
-remembered again.
+remembered again. A save also drops the values for inputs that the published workflow does not have.
 
 In the API, `isSwitchedOn` is the switch, `holds` lists the holds (`reason`, `detail`, `placedAtUtc`) and `isEnabled`
 says whether the automation runs now. `PUT /api/automations/{id}/enabled` sets the switch only.
