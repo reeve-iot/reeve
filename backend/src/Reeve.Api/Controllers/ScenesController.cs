@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Application.Dependents;
 using Reeve.Api.Http;
 using Reeve.Application;
 using Reeve.Application.Scenes;
@@ -122,6 +123,28 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
         {
             await sceneService.DeleteSceneAsync(userId, id, cancellationToken);
             return NoContent();
+        }
+        catch (SceneNotFoundException)
+        {
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, SceneNotFoundMessage));
+        }
+    }
+
+    [HttpGet("{id:guid}/dependents")]
+    [Authorize(Policy = PermissionCodes.ScenesManage)]
+    [ProducesResponseType<IReadOnlyList<DependentResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<DependentResponse>>> GetSceneDependents(Guid id,
+        [FromServices] IDependentsReader dependents, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+        {
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
+        }
+
+        try
+        {
+            return Ok(await dependents.OfSceneAsync(userId, id, cancellationToken));
         }
         catch (SceneNotFoundException)
         {

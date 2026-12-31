@@ -532,10 +532,16 @@ or workflow by a literal id, and dashboard widgets. Scene actions keep their dev
 
 Every object with a missing reference shows it in its list and detail, and the
 [device follow-ups](../reference/automation-and-workflows.md#device-follow-ups) reconcile one Condition alert per
-automation, scene and shared dashboard. The blocks inside a called workflow, wired or expression targets, raw vendor
-blocks and custom-widget bindings are not scanned and surface when a run fails. Device ids are never reused, so
+automation, scene and shared dashboard. For an automation the reader also follows the calls of the bound workflow
+through the same closure as model findings, and reads the helper, scene and workflow ids of each called workflow of the
+same owner. Devices inside a called workflow, wired or expression targets, raw vendor blocks and custom-widget bindings
+are not scanned and surface when a run fails. Device ids are never reused, so
 re-pairing or a merge leaves the old references missing until re-pointed. Activation skips a removed device's action
 with `DeviceNotFound`.
+
+The delete dialogs of scenes, workflows and geofences ask `GET {object}/{id}/dependents`, which filters the same
+reader's references by the object instead of by a missing row. It names only what the asking user owns, and for a scene
+the dashboards they can see. It refuses nothing.
 
 ## Scenes
 

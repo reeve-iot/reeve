@@ -228,7 +228,7 @@ names, then "and N more". A workflow that calls a named one does not start eithe
 
 `automation.references_missing`, `scene.references_missing` and `dashboard.references_missing` are Warning conditions. There is one per automation, scene or shared dashboard that refers to something that was removed: a device or a helper, and for an automation also a scene, a workflow it calls or a geofence. A personal dashboard raises none, because its owner sees a banner. See [removed devices](../operations/troubleshooting.md#removed-devices).
 
-- The [device follow-ups](automation-and-workflows.md#device-follow-ups) derive them from state, so every delete path converges on them. They raise an alert that is absent or whose count or object name changed, and clear one whose object no longer has a missing reference or no longer exists.
+- The [device follow-ups](automation-and-workflows.md#device-follow-ups) derive them from state, so every delete path converges on them. They raise an alert that is absent or whose count, object name or, for an automation, names of called workflows changed, and clear one whose object no longer has a missing reference or no longer exists.
 - They are shown to holders of `automations.manage`, `scenes.manage` and `dashboards.manage` respectively.
 - Automation alerts follow the automation owner rule. Scene alerts follow the scene's own read rule (hidden overrides and time windows), so a hidden scene's name never reaches System status.
 

@@ -19,6 +19,8 @@ Added:
   data](docs/operations/backup-and-restore.md#workload-volumes-survived-the-database-did-not).
 - **The Matter bridge can be deployed again with its pairings.** When the volume of a removed bridge is still kept, its
   deployment asks whether to [restore it](docs/operations/matter-bridge.md#deploying-the-bridge-again-with-its-pairings).
+- **Deleting a scene, a workflow or a geofence shows what stops working.** The dialog lists your automations and
+  workflows that use it, also through a workflow they call, and for a scene the dashboards with a tile for it.
 
 Changed:
 
@@ -241,6 +243,9 @@ Fixed:
   Bridge, Overview**, in **Settings** on the **Deployment** card
   ([how](docs/operations/matter-bridge.md#step-4-commission-each-ecosystem)). Changing it means pairing every ecosystem
   again, so do it before pairing the others. Reload a browser tab opened before the upgrade to use the page.
+- **An automation also says when something is missing in a workflow that its workflow calls.** A removed scene, helper
+  or called workflow there showed up only when a run failed. The alert stays on the automation and names the called
+  workflow. A removed device in a called workflow is still not reported ahead of time.
 
 Upgrading from 1.7.4:
 
