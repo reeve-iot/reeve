@@ -857,6 +857,80 @@ public sealed class WorkflowServiceTests
         (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeFalse();
     }
 
+    private const string NumberRoomParameter = "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"Number\",\"isRequired\":true}]";
+
+    private const string NumberRoomAndNoteParameters =
+        "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"Number\",\"isRequired\":true},"
+        + "{\"name\":\"Note\",\"displayName\":\"Note\",\"type\":\"String\",\"isRequired\":false}]";
+
+    [Fact]
+    public async Task A_publish_that_retypes_a_value_edited_during_the_hold_keeps_the_hold_until_it_fits()
+    {
+        var stage = await HeldForInputsAsync(nameof(A_publish_that_retypes_a_value_edited_during_the_hold_keeps_the_hold_until_it_fits));
+        await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, "{\"Room\":\"attic\"}"));
+
+        await stage.Workflows.UpdateWorkflowAsync(stage.UserId, stage.WorkflowId,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, NumberRoomParameter, null, AutoPublish: true));
+        await stage.Workflows.UpdateWorkflowAsync(stage.UserId, stage.WorkflowId,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV2, NumberRoomAndNoteParameters, null, AutoPublish: true));
+
+        (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeFalse();
+        (await InputsHoldAsync(stage)).Detail.Should().Contain("changed type");
+        (await ResumedAsync(stage)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_publisher_that_gives_up_after_the_commit_still_places_the_inputs_hold(bool publishesADraft)
+    {
+        var db = TestDbContextFactory.Create(nameof(A_publisher_that_gives_up_after_the_commit_still_places_the_inputs_hold) + publishesADraft);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", Hall);
+        using var caller = new CancellationTokenSource();
+        var real = WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock);
+        var editor = Substitute.For<ReeveWorkflow.Editor.IWorkflowEditor>();
+        editor.UpdateAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ReeveWorkflow.Editor.UpdateWorkflowRequest>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var saved = await real.UpdateAsync(userId, workflow.Id, call.Arg<ReeveWorkflow.Editor.UpdateWorkflowRequest>(), call.Arg<CancellationToken>());
+                if (!publishesADraft) await caller.CancelAsync();
+                return saved;
+            });
+        editor.PublishAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var published = await real.PublishAsync(userId, workflow.Id, call.Arg<CancellationToken>());
+                await caller.CancelAsync();
+                return published;
+            });
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
+            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        var service = new WorkflowService(db, db.WorkflowStore(), editor,
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator,
+            Substitute.For<IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null),
+            DeploymentCapabilities.All);
+        var request = new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: !publishesADraft);
+
+        if (publishesADraft)
+        {
+            await service.UpdateWorkflowAsync(userId, workflow.Id, request);
+            await service.PublishWorkflowAsync(userId, workflow.Id, caller.Token);
+        }
+        else
+        {
+            var thrown = await Record.ExceptionAsync(() => service.UpdateWorkflowAsync(userId, workflow.Id, request, caller.Token));
+            (thrown is null or OperationCanceledException).Should().BeTrue();
+        }
+
+        caller.IsCancellationRequested.Should().BeTrue();
+        (await RunsAsync(db, automationId)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task Publishing_the_old_inputs_back_starts_the_held_automation()
     {

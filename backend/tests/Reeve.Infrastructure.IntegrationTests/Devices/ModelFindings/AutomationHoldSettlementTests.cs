@@ -77,7 +77,7 @@ public sealed class AutomationHoldSettlementTests
     }
 
     [Fact]
-    public async Task A_save_that_swaps_one_cause_for_another_never_starts_the_automation_in_between()
+    public async Task The_save_itself_does_not_start_an_automation_when_it_swaps_one_cause_for_another()
     {
         var stage = await SeedAsync();
         await RemoveTriggerDeviceAsync(stage);
@@ -125,6 +125,25 @@ public sealed class AutomationHoldSettlementTests
 
         (await RunsAsync(stage)).Should().BeTrue();
         (await ResumedAuditRowsAsync(stage)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_caller_that_gives_up_after_the_commit_still_gets_the_hold_lifted()
+    {
+        var stage = await SeedAsync();
+        await RemoveTriggerDeviceAsync(stage);
+        await SweepAsync(stage);
+        using var caller = new CancellationTokenSource();
+        var auditWriter = Substitute.For<IAuditWriter>();
+        auditWriter.When(writer => writer.WriteAsync(Arg.Any<Reeve.Application.Auditing.AuditEntry>(), Arg.Any<CancellationToken>()))
+            .Do(_ => caller.Cancel());
+        await using var db = Open(stage);
+
+        await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), auditWriter)
+            .DeleteTriggerAsync(stage.UserId, stage.AutomationId, stage.TriggerId, caller.Token);
+
+        caller.IsCancellationRequested.Should().BeTrue();
+        (await RunsAsync(stage)).Should().BeTrue();
     }
 
     [Fact]
@@ -272,10 +291,11 @@ public sealed class AutomationHoldSettlementTests
         await ServiceOver(db, Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>())
             .SetEnabledAsync(stage.UserId, stage.AutomationId, false);
 
-    private static AutomationService ServiceOver(ReeveDbContext db, IDeviceModelRevalidator revalidator, IDeviceModelAlerts alerts) =>
+    private static AutomationService ServiceOver(ReeveDbContext db, IDeviceModelRevalidator revalidator, IDeviceModelAlerts alerts,
+        IAuditWriter? auditWriter = null) =>
         new(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), TestTriggerConfigProtector.Instance,
             new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, alerts: alerts,
-            auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
+            auditWriter: auditWriter ?? Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<ReeveWorkflow.Core.Hosting.IMachineRunStore>());
 
     private static async Task<bool> RunsAsync(Stage stage)
     {
