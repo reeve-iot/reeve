@@ -3,7 +3,7 @@ import Checkbox from '@mui/material/Checkbox'
 import FormControlLabel from '@mui/material/FormControlLabel'
 
 interface Props {
-  action: 'update' | 'repair'
+  action: 'update' | 'repair' | 'rollback'
   checked: boolean
   onChange: (checked: boolean) => void
 }

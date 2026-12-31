@@ -230,6 +230,7 @@ import {
   bindingErrorSchema,
   blueprintMarketplaceDetailSchema,
   blueprintMarketplaceListSchema,
+  type BlueprintRollbackRequest,
   blueprintUninstallResponseSchema,
   blueprintVersionSchema,
   type InstallBlueprintWithInputsRequest,
@@ -3418,12 +3419,12 @@ export const apiClient = {
         },
         blueprintUninstallResponseSchema,
       ),
-    rollbackMarketplaceBlueprint: (repoId: string, slug: string, version: string, approveScripts?: boolean) =>
+    rollbackMarketplaceBlueprint: (repoId: string, slug: string, req: BlueprintRollbackRequest, approveScripts?: boolean, discardDraft?: boolean) =>
       apiRequest(
         {
           method: 'POST',
-          url: `/api/blueprints/marketplace/${repoId}/${encodeURIComponent(slug)}/rollback${approveScripts ? '?approveScripts=true' : ''}`,
-          data: { version },
+          url: `/api/blueprints/marketplace/${repoId}/${encodeURIComponent(slug)}/rollback${blueprintRerenderQuery(approveScripts, discardDraft)}`,
+          data: req,
         },
         blueprintRollbackResponseSchema,
       ),

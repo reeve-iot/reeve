@@ -13,6 +13,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Api.IntegrationTests.Blueprints;
 
@@ -123,6 +124,81 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
     }
 
     [Fact]
+    public async Task Rollback_without_an_installation_id_answers_409_when_the_blueprint_is_installed_twice()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var (repoId, _) = await SeedRepoWithCacheEntries(("twice-bp", "1.0.0", "Twice Blueprint"));
+        foreach (var name in new[] { "First room", "Second room" })
+        {
+            var installed = await client.PostAsJsonAsync(
+                $"/api/blueprints/{repoId}/twice-bp/install-with-inputs",
+                new InstallBlueprintWithInputsRequest("1.0.0", null, name, null));
+            installed.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/blueprints/marketplace/{repoId}/twice-bp/rollback",
+            new BlueprintRollbackRequest("1.0.0"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("installationId");
+    }
+
+    [Fact]
+    public async Task Rollback_answers_409_describing_the_missing_input_and_succeeds_once_it_is_sent()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var (repoId, _) = await SeedRepoWithCacheEntries(("needs-bp", "1.0.0", "Needs Blueprint"));
+        var installed = await client.PostAsJsonAsync(
+            $"/api/blueprints/{repoId}/needs-bp/install-with-inputs",
+            new InstallBlueprintWithInputsRequest("1.0.0", null, null, null));
+        installed.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var content = JsonSerializer.Serialize(new
+        {
+            schemaVersion = "1",
+            exportedAtUtc = "2026-05-01T00:00:00+00:00",
+            name = "Needs Blueprint",
+            description = (string?)null,
+            definitionJson = SeededWorkflow.OneBlock,
+            inputs = new object[]
+            {
+                new { name = "pause", label = "Pause", required = false, selector = new { type = "number" } },
+                new { name = "delay", label = "Delay", required = true, selector = new { type = "number" } },
+            },
+        });
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var stored = new BlueprintInstall(
+                Guid.NewGuid(), repoId, "needs-bp", "0.5.0", factory.Clock.UtcNow, TestAuthHandler.UserId);
+            db.BlueprintInstalls.Add(stored);
+            await db.SaveChangesAsync();
+            await scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>().ForCore("blueprint-marketplace")
+                .PutBytesAsync(
+                    stored.ObjectStorageKey,
+                    JsonSerializer.SerializeToUtf8Bytes(new { ContentSnapshotJson = content, InputBindingsJson = "{}" }),
+                    options: null);
+        }
+
+        var url = $"/api/blueprints/marketplace/{repoId}/needs-bp/rollback";
+        var refused = await client.PostAsJsonAsync(url, new BlueprintRollbackRequest("0.5.0"));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errorCode").GetString().Should().Be("rollback_inputs_required");
+        using var inputs = JsonDocument.Parse(problem.RootElement.GetProperty("inputsSchemaJson").GetString()!);
+        inputs.RootElement.EnumerateArray().Select(i => i.GetProperty("name").GetString())
+            .Should().Equal("delay");
+
+        var accepted = await client.PostAsJsonAsync(url, new BlueprintRollbackRequest(
+            "0.5.0", InputBindings: new Dictionary<string, object?> { ["delay"] = 5 }));
+
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await accepted.Content.ReadFromJsonAsync<BlueprintRollbackResponse>())!.ToVersion.Should().Be("0.5.0");
+    }
+
+    [Fact]
     public async Task Rollback_Returns_400_When_ContentSnapshot_Missing_Or_Corrupt()
     {
         await factory.SeedHouseholdMemberAsync();
@@ -133,6 +209,13 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             db.BlueprintInstalls.Add(new BlueprintInstall(
                 Guid.NewGuid(), repoId, "gone-bp", "1.0.0",
+                factory.Clock.UtcNow, TestAuthHandler.UserId));
+            var workflow = new Workflow(
+                Guid.NewGuid(), "Gone Blueprint", null, TestAuthHandler.UserId, factory.Clock.UtcNow, null, null, null);
+            db.WorkflowStore().Workflows.Add(workflow);
+            await db.WorkflowStore().SaveChangesAsync();
+            db.BlueprintInstallations.Add(new BlueprintInstallation(
+                Guid.NewGuid(), workflow.Id, repoId, "gone-bp", "1.0.0", null,
                 factory.Clock.UtcNow, TestAuthHandler.UserId));
             await db.SaveChangesAsync();
         }
@@ -289,7 +372,7 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
     }
 
     [Fact]
-    public async Task EndToEnd_Install_Then_Rollback_CreatesNewWorkflowAndAudits()
+    public async Task EndToEnd_Install_Then_Rollback_Audits()
     {
         await factory.SeedHouseholdMemberAsync();
         var (repoId, _) = await SeedRepoWithCacheEntries(("e2e-bp", "1.0.0", "E2E Blueprint"));

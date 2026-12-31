@@ -167,4 +167,33 @@ describe('BlueprintDetailDialog', () => {
     await waitFor(() => expect(within(details).queryByText(/runs custom script nodes/i)).not.toBeInTheDocument())
     expect(within(details).queryByRole('checkbox', { name: /approve their execution/i })).not.toBeInTheDocument()
   })
+
+  it('offers the update for an older installation when the newest one is up to date', async () => {
+    const newest = { ...blueprintInstallationsFixture[1]!, installedVersion: '2.1.0' }
+    const older = { ...blueprintInstallationsFixture[1]!, id: 'b2000000-0000-4000-8000-000000000009', installedVersion: '2.0.0' }
+    vi.spyOn(apiClient.blueprints, 'listBlueprints').mockResolvedValue([blueprintsFixture[1]!])
+    vi.spyOn(apiClient.blueprints, 'getRepositories').mockResolvedValue([])
+    vi.spyOn(apiClient.blueprints, 'listInstallations').mockResolvedValue([newest, older])
+    vi.spyOn(apiClient.blueprints, 'getBlueprintDetails').mockResolvedValue({
+      ...blueprintsFixture[1]!,
+      installedVersion: '2.1.0',
+      updateAvailable: false,
+      minPlatformVersion: undefined,
+      contentJson: undefined,
+      hasCSharpScriptNodes: false,
+      scriptNodeIds: [],
+    })
+    const update = vi.spyOn(apiClient.blueprints, 'updateInstallation')
+      .mockResolvedValue({ requiresNewBindings: false, missingInputNames: [], updatedInstallation: null })
+
+    const user = setupUser()
+    await renderApp({ path: '/app/blueprints' })
+    await user.click((await screen.findAllByRole('button', { name: /details/i }, { timeout: 10000 }))[0]!)
+    const details = await screen.findByRole('dialog')
+
+    expect(await within(details).findByText(/installed: 2\.0\.0/i)).toBeInTheDocument()
+    await user.click(within(details).getByRole('button', { name: /^update$/i }))
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith(older.id, undefined, undefined))
+  })
 })

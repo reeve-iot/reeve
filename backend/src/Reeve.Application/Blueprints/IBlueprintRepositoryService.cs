@@ -21,5 +21,6 @@ public interface IBlueprintRepositoryService
     Task<UpdateBlueprintResult> UpdateInstallationAsync(Guid userId, Guid homeId, Guid installationId, bool approveScripts = false, bool discardDraft = false, CancellationToken cancellationToken = default);
     Task<IReadOnlyCollection<BindingValidationError>> GetBindingErrorsAsync(Guid userId, Guid homeId, Guid installationId, CancellationToken cancellationToken = default);
     Task<BlueprintInstallationDto> RepairInstallationAsync(Guid userId, Guid homeId, Guid installationId, RepairInstallationRequest request, bool approveScripts = false, bool discardDraft = false, CancellationToken cancellationToken = default);
+    Task<BlueprintRollbackResponse> RollbackInstallationAsync(Guid userId, Guid homeId, Guid repoId, string blueprintId, BlueprintRollbackRequest request, bool approveScripts = false, bool discardDraft = false, CancellationToken cancellationToken = default);
     Task ValidateAllInstallationsAsync(Guid userId, Guid homeId, CancellationToken cancellationToken = default);
 }

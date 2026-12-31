@@ -137,6 +137,11 @@ Fixed:
   the alert of one that could not, which kept working with old settings, for `Access` with old rights. The alert now
   names the replicas, can take 30 seconds longer to appear, and closes once every replica has answered and none has the
   trouble.
+- **Rolling a blueprint back now changes the installed workflow.** It used to add a second workflow and leave the
+  installation and its running workflow on the newer version. A rollback now rewrites the workflow of one installation,
+  overwriting changes made to it by hand, and asks for input values that the chosen version needs. If you rolled a blueprint back before, check your workflows for that second
+  copy and which version the installed one runs: nothing is repaired automatically. An API client that rolls back a
+  blueprint installed more than once must send `installationId`.
 - **The event log records that a repair closed an issue.** A finished repair resolved the issue without a
   `repairs.issue.cleared` entry; the entry now names the person who ran the repair.
 - **A plugin update no longer says it failed while its containers are still being updated.** An error after the update

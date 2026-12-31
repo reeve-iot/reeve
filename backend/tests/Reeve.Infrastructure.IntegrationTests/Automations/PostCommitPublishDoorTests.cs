@@ -6,9 +6,10 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Contracts;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.IntegrationTests.Blueprints;
-using Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.ObjectStorage;
@@ -26,14 +27,19 @@ public sealed class PostCommitPublishDoorTests
     {
         WorkflowBundleService,
         BlueprintRepositoryService,
-        BlueprintMarketplaceService,
         DemoContentBuilder,
+    }
+
+    public enum Rerender
+    {
+        Update,
+        Repair,
+        Rollback,
     }
 
     public enum Throwing
     {
         Nothing,
-        BlobWrite,
         AuditWrite,
     }
 
@@ -55,9 +61,6 @@ public sealed class PostCommitPublishDoorTests
     [InlineData(Door.WorkflowBundleService, Throwing.Nothing)]
     [InlineData(Door.BlueprintRepositoryService, Throwing.Nothing)]
     [InlineData(Door.BlueprintRepositoryService, Throwing.AuditWrite)]
-    [InlineData(Door.BlueprintMarketplaceService, Throwing.Nothing)]
-    [InlineData(Door.BlueprintMarketplaceService, Throwing.BlobWrite)]
-    [InlineData(Door.BlueprintMarketplaceService, Throwing.AuditWrite)]
     [InlineData(Door.DemoContentBuilder, Throwing.Nothing)]
     public async Task A_request_cancelled_at_the_commit_leaves_every_workflow_published_and_the_answer_says_so(
         Door door, Throwing throwing)
@@ -70,7 +73,6 @@ public sealed class PostCommitPublishDoorTests
         {
             Door.WorkflowBundleService => await BundleImportAsync(databaseName, commit),
             Door.BlueprintRepositoryService => await BlueprintInstallAsync(databaseName, commit, throwing),
-            Door.BlueprintMarketplaceService => await MarketplaceRollbackAsync(databaseName, commit, throwing),
             Door.DemoContentBuilder => await DemoSeedAsync(databaseName, commit),
             _ => throw new ArgumentOutOfRangeException(nameof(door)),
         });
@@ -90,6 +92,84 @@ public sealed class PostCommitPublishDoorTests
         var workflows = await reader.WorkflowStore().Workflows.AsNoTracking().ToListAsync();
         workflows.Should().NotBeEmpty().And.OnlyContain(w => w.CurrentVersionId != null,
             "what the transaction committed is published whatever became of the request");
+    }
+
+    [Theory]
+    [InlineData(Rerender.Update)]
+    [InlineData(Rerender.Repair)]
+    [InlineData(Rerender.Rollback)]
+    public async Task A_rerender_cancelled_at_the_commit_answers_and_leaves_the_new_version_published_and_audited(
+        Rerender rerender)
+    {
+        var databaseName = $"post_commit_rerender_{rerender}".ToLowerInvariant();
+        var commit = new CancelAtCommit();
+        using var db = TestDbContextFactory.Create(databaseName, interceptors: [commit]);
+        var provider = Storage(databaseName);
+        var audit = Audit(false);
+        var repo = await BlueprintRepositoryServiceUpdateRepairTests.SeedRepositoryAsync(db);
+        var entry = await BlueprintRepositoryServiceUpdateRepairTests.SeedCacheEntryAsync(db, provider, repo.Id, "post-commit",
+            "1.0.0", BlueprintRepositoryServiceUpdateRepairTests.BlueprintContentWithThreshold("v1-node", "1.0.0"));
+        var service = BlueprintRepositoryServiceUpdateRepairTests.BuildService(db, provider, audit);
+        var user = BlueprintRepositoryServiceUpdateRepairTests.OwnerUserId;
+        var installed = await service.InstallBlueprintAsync(user, Guid.Empty, repo.Id, "post-commit",
+            new InstallBlueprintWithInputsRequest(
+                "1.0.0", new Dictionary<string, object?> { ["threshold"] = 10L }, NewName: null, FolderId: null),
+            approveScripts: false);
+        db.ClearBoth();
+        var installationId = await db.BlueprintInstallations.Select(i => i.Id).SingleAsync();
+        await BlueprintRepositoryServiceUpdateRepairTests.UpdateCacheEntryAsync(db, provider, entry, "2.0.0",
+            BlueprintRepositoryServiceUpdateRepairTests.BlueprintContentWithThreshold("v2-node", "2.0.0"));
+        if (rerender == Rerender.Rollback)
+        {
+            var stored = new BlueprintInstall(
+                Guid.NewGuid(), repo.Id, "post-commit", "1.0.0", DateTimeOffset.UnixEpoch, user);
+            db.BlueprintInstalls.Add(stored);
+            await db.SaveChangesAsync();
+            await provider.ForCore("blueprint-marketplace").PutBytesAsync(
+                stored.ObjectStorageKey,
+                JsonSerializer.SerializeToUtf8Bytes(new MarketplaceInstallSnapshot(
+                    BlueprintRepositoryServiceUpdateRepairTests.BlueprintContentWithThreshold("v1-node", "1.0.0"), "{}")),
+                options: null);
+            await service.UpdateInstallationAsync(user, Guid.Empty, installationId);
+            db.ClearBoth();
+        }
+
+        var before = (await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync()).CurrentVersionId;
+        db.ClearBoth();
+
+        commit.Arm();
+        var (expected, action) = rerender switch
+        {
+            Rerender.Update => ("2.0.0", "blueprint.installation.updated"),
+            Rerender.Repair => ("2.0.0", "blueprint.installation.repaired"),
+            _ => ("1.0.0", "blueprint.rolled_back"),
+        };
+        var failure = await Record.ExceptionAsync(async () =>
+        {
+            switch (rerender)
+            {
+                case Rerender.Update:
+                    await service.UpdateInstallationAsync(user, Guid.Empty, installationId, cancellationToken: commit.Request);
+                    break;
+                case Rerender.Repair:
+                    await service.RepairInstallationAsync(user, Guid.Empty, installationId,
+                        new RepairInstallationRequest(new Dictionary<string, object?> { ["threshold"] = 20L }),
+                        cancellationToken: commit.Request);
+                    break;
+                default:
+                    var answer = await service.RollbackInstallationAsync(user, Guid.Empty, repo.Id, "post-commit",
+                        new BlueprintRollbackRequest("1.0.0", installationId), cancellationToken: commit.Request);
+                    answer.Outcome.Should().Be(WorkflowSaveOutcome.Published);
+                    break;
+            }
+        });
+
+        commit.Cancelled.Should().BeTrue("the request is cancelled the moment the transaction commits");
+        failure.Should().BeNull("nothing after the commit reads the request's token");
+        await using var reader = await TestDbContextFactory.CreateAsync(databaseName, ensureFresh: false);
+        (await reader.BlueprintInstallations.AsNoTracking().SingleAsync()).InstalledVersion.Should().Be(expected);
+        (await reader.WorkflowStore().Workflows.AsNoTracking().SingleAsync()).CurrentVersionId.Should().NotBe(before!.Value);
+        await audit.Received().WriteAsync(Arg.Is<AuditEntry>(e => e.Action == action), Arg.Any<CancellationToken>());
     }
 
     private static async Task<IReadOnlyList<WorkflowSaveOutcome>> BundleImportAsync(string databaseName, CancelAtCommit commit)
@@ -117,7 +197,7 @@ public sealed class PostCommitPublishDoorTests
         string databaseName, CancelAtCommit commit, Throwing throwing)
     {
         using var db = TestDbContextFactory.Create(databaseName, interceptors: [commit]);
-        var provider = Storage(databaseName, commit, faults: false);
+        var provider = Storage(databaseName);
         var repo = await BlueprintRepositoryServiceUpdateRepairTests.SeedRepositoryAsync(db);
         await BlueprintRepositoryServiceUpdateRepairTests.SeedCacheEntryAsync(db, provider, repo.Id, "post-commit", "1.0.0",
             BlueprintRepositoryServiceUpdateRepairTests.BlueprintContentWithThreshold("math", "1.0.0"));
@@ -131,26 +211,6 @@ public sealed class PostCommitPublishDoorTests
                 "1.0.0", new Dictionary<string, object?> { ["threshold"] = 10L }, NewName: null, FolderId: null),
             approveScripts: false, commit.Request);
         return [installed.Outcome];
-    }
-
-    private static async Task<IReadOnlyList<WorkflowSaveOutcome>> MarketplaceRollbackAsync(
-        string databaseName, CancelAtCommit commit, Throwing throwing)
-    {
-        using var db = TestDbContextFactory.Create(databaseName, interceptors: [commit]);
-        var provider = Storage(databaseName, commit, throwing == Throwing.BlobWrite);
-        var repoId = await BlueprintRollbackCommitBoundaryTests.SeedRepositoryAsync(db);
-        BlueprintRollbackCommitBoundaryTests.SeedPriorInstallWithSnapshot(db, provider, repoId, JsonSerializer.Serialize(new
-        {
-            schemaVersion = "1", exportedAtUtc = "2026-05-01T00:00:00+00:00", name = "Rolled Back",
-            definitionJson = SeededWorkflow.WellFormed(Publishes),
-        }));
-        db.ClearBoth();
-        var service = BlueprintRollbackCommitBoundaryTests.BuildService(db, provider, Audit(throwing == Throwing.AuditWrite));
-
-        commit.Arm();
-        var rolledBack = await service.RollbackAsync(BlueprintRollbackCommitBoundaryTests.OwnerUserId, Guid.NewGuid(), repoId,
-            BlueprintRollbackCommitBoundaryTests.Slug, "1.0.0", cancellationToken: commit.Request);
-        return [rolledBack.Outcome];
     }
 
     private static async Task<IReadOnlyList<WorkflowSaveOutcome>> DemoSeedAsync(string databaseName, CancelAtCommit commit)
@@ -177,13 +237,8 @@ public sealed class PostCommitPublishDoorTests
         return audit;
     }
 
-    private static IObjectStorageProvider Storage(string databaseName, CancelAtCommit commit, bool faults)
-    {
-        var storageDb = TestDbContextFactory.Create(databaseName, ensureFresh: false);
-        IObjectStorageBackend backend = new DatabaseObjectStorageBackend(
-            storageDb, new ObjectStorageEncryptor(TestDbContextFactory.DataProtectionProvider), BackendCapReader.CreateForTests());
-        return TestObjectStorageProviderHelpers.CreateProvider(new FaultingBackend(backend, () => faults && commit.Armed));
-    }
+    private static IObjectStorageProvider Storage(string databaseName) =>
+        BlueprintRepositoryServiceUpdateRepairTests.BuildProvider(TestDbContextFactory.Create(databaseName, ensureFresh: false));
 
     private sealed class CancelAtCommit : DbTransactionInterceptor
     {
@@ -211,27 +266,5 @@ public sealed class PostCommitPublishDoorTests
             if (Armed)
                 request.Cancel();
         }
-    }
-
-    private sealed class FaultingBackend(IObjectStorageBackend inner, Func<bool> faults) : IObjectStorageBackend
-    {
-        public string Name => inner.Name;
-
-        public long MaxObjectSizeBytes => inner.MaxObjectSizeBytes;
-
-        public Task<ObjectMetadata?> GetMetadataAsync(string ns, string key, CancellationToken ct) =>
-            inner.GetMetadataAsync(ns, key, ct);
-
-        public Task<Stream?> OpenReadAsync(string ns, string key, CancellationToken ct) => inner.OpenReadAsync(ns, key, ct);
-
-        public Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct) =>
-            faults()
-                ? Task.FromException(new IOException("injected object-storage write failure"))
-                : inner.WriteAsync(ns, key, data, size, sensitive, ct);
-
-        public Task<bool> DeleteAsync(string ns, string key, CancellationToken ct) => inner.DeleteAsync(ns, key, ct);
-
-        public IAsyncEnumerable<(string Namespace, string Key, long Size, bool Sensitive)> EnumerateAsync(
-            string? ns = null, CancellationToken ct = default) => inner.EnumerateAsync(ns, ct);
     }
 }
