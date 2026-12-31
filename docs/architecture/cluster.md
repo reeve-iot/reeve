@@ -1015,8 +1015,11 @@ request. Work that fails is repeated after 1, 5 and 15 seconds and then every 60
 state replaces it.
 
 **When a load fails.** A load ends after 15 seconds. The replica keeps the last state it has and tries again every 5
-seconds. After two failed loads in a row it raises the alert `configuration.not_loaded` with the name of the group
-([alerts](../reference/alerts.md)), and the next good load clears it. A replica that has never loaded a group still starts
+seconds. After two failed loads in a row its [status report](#replica-status-and-alerting) lists the group, until the
+next good load. The alert reconciler holds one `configuration.not_loaded` alert per group for as long as any replica
+lists it, so a replica that loads the group does not close the alert of one that cannot
+([alerts](../reference/alerts.md#replica-status-reports)). The reconciler does nothing while the replica it runs on has
+never loaded the `Alerts` or the `Deployments` group. A replica that has never loaded a group still starts
 and serves. What needs that group is answered with 503 until the first load succeeds, a guarded outgoing request is
 refused, and background work waits.
 
@@ -1215,7 +1218,8 @@ cluster, asks all of them in parallel for their report and returns one entry per
   alerts each ask when they need the answer.
 
 A report holds the plugin faults and plugin health, the instances waiting for a secret, the secret providers, the unresolved
-references, the errors of the managed configuration, the faulted pool clients and, on a replica that
+references, the errors of the managed configuration, the faulted pool clients, the configuration groups that fail to load
+and, on a replica that
 serves the camera plane's ingest, its ingest address. A replica reads that address to leave a camera path on the replica that
 registered it ([replicas share one path](camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 

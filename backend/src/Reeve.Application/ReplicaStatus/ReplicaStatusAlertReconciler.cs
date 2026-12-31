@@ -7,6 +7,7 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Serialization;
 using Reeve.Domain.Alerts;
+using Reeve.Domain.Entities;
 
 namespace Reeve.Application.ReplicaStatus;
 
@@ -29,6 +30,8 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private const string ReferencesUnresolved = "secrets.references_unresolved";
     private const string ConfigurationInvalid = "configuration.invalid";
     private const string ConfigurationPending = "configuration.pending";
+    private const string ConfigurationNotLoaded = "configuration.not_loaded";
+    private const string GroupParameter = "group";
     private const string ReplicaParameter = "replica";
     private const string ReasonParameter = "reason";
     private const string FeatureParameter = "feature";
@@ -37,11 +40,11 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private const int SingleReasonLength = 1000;
     private const int MessageLength = 1900;
 
-    private static readonly string[] Kinds = [LoadFault, PoolNotConnected, PoolDegraded, ProviderUnhealthy, ReferencesUnresolved, ConfigurationInvalid, ConfigurationPending];
+    private static readonly string[] Kinds = [LoadFault, PoolNotConnected, PoolDegraded, ProviderUnhealthy, ReferencesUnresolved, ConfigurationInvalid, ConfigurationPending, ConfigurationNotLoaded];
 
     private IReadOnlyDictionary<string, PoolReplicaWatch> watches = new Dictionary<string, PoolReplicaWatch>(StringComparer.Ordinal);
 
-    private sealed record Desired(AlertKindDefinition Kind, AlertFingerprint Fingerprint, string Message, string MetadataJson, string? DocsUrl);
+    private sealed record Desired(AlertKindDefinition Kind, AlertFingerprint Fingerprint, IssueSeverity Severity, string Message, string MetadataJson, string? DocsUrl);
 
     private sealed record Evidence(
         IReadOnlyList<ReplicaStatusReport> Reports, IReadOnlyList<string> Silent,
@@ -74,6 +77,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
             ConfigurationInvalid => Reports.All(report => report.ManagedConfigurationErrors is not null),
             ConfigurationPending => alert.Parameters.ContainsKey(ReplicaParameter)
                 && Reports.All(report => report.ManagedConfigurationAwaitingRestart is not null),
+            ConfigurationNotLoaded => Reports.All(report => report.FailingConfigurationGroups is not null),
             _ => false,
         };
     }
@@ -102,7 +106,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
 
             try
             {
-                await alerts.RaiseAsync(new AlertRaiseRequest(alert.Fingerprint, alert.Kind.Severity!.Value,
+                await alerts.RaiseAsync(new AlertRaiseRequest(alert.Fingerprint, alert.Severity,
                     new AlertPayload(alert.Message, null, null, alert.DocsUrl ?? alert.Kind.DocumentationPath, alert.MetadataJson), now),
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 raised++;
@@ -174,16 +178,17 @@ public sealed partial class ReplicaStatusAlertReconciler(
         AddUnresolvedReferences(desired, evidence, open, now);
         AddInvalidConfiguration(desired, reports);
         AddPendingConfiguration(desired, reports);
+        AddGroupsNotLoaded(desired, reports);
 
         return desired;
     }
 
-    private static void Add<T>(Dictionary<string, Desired> desired, string kindCode, Dictionary<string, string?> parameters, Func<AlertKindDefinition, string> message, T metadata, JsonTypeInfo<T> metadataType, string? docsUrl = null)
+    private static void Add<T>(Dictionary<string, Desired> desired, string kindCode, Dictionary<string, string?> parameters, Func<AlertKindDefinition, string> message, T metadata, JsonTypeInfo<T> metadataType, string? docsUrl = null, IssueSeverity? severity = null)
     {
         var kind = AlertKindCatalog.All[kindCode];
         var fingerprint = AlertFingerprint.Create(kind, parameters);
         var text = message(kind);
-        desired[fingerprint.Hash] = new Desired(kind, fingerprint, text.Length > MessageLength ? text[..MessageLength] : text,
+        desired[fingerprint.Hash] = new Desired(kind, fingerprint, severity ?? kind.Severity!.Value, text.Length > MessageLength ? text[..MessageLength] : text,
             JsonSerializer.Serialize(metadata, metadataType), docsUrl);
     }
 
@@ -326,6 +331,23 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     }),
                     new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata, ManagedConfigurationDocs);
             }
+        }
+    }
+
+    private static void AddGroupsNotLoaded(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
+    {
+        foreach (var group in reports.SelectMany(report => (report.FailingConfigurationGroups ?? []).Select(name => (report.ReplicaId, Name: name)))
+                     .GroupBy(item => item.Name, StringComparer.Ordinal))
+        {
+            var replicas = group.Select(item => item.ReplicaId).ToArray();
+            Add(desired, ConfigurationNotLoaded, new() { [GroupParameter] = group.Key },
+                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
+                {
+                    [GroupParameter] = group.Key,
+                    ["replicas"] = string.Join(", ", replicas),
+                }),
+                new ReplicasAlertMetadata(replicas), ApplicationJsonContext.Default.ReplicasAlertMetadata,
+                severity: group.Key is nameof(ConfigGroup.Access) or nameof(ConfigGroup.Plugins) ? IssueSeverity.Critical : IssueSeverity.Warning);
         }
     }
 

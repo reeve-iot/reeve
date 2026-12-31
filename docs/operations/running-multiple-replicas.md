@@ -207,7 +207,7 @@ A write does not wait for the other replicas, so one of them can answer from its
 
 Restart the replicas after a change made directly in the database, past Reeve, and after a database failover that lost committed writes. The replicas are not told about either.
 
-A replica that cannot load a group keeps the last state it has, tries again every 5 seconds and raises the alert `configuration.not_loaded` with the name of the group after two failures ([alerts](../reference/alerts.md)). A replica that has never loaded a group starts all the same, and answers 503 to requests that need it until the first load succeeds. A replica that is cut off from the database keeps the last rights and settings it loaded for as long as the cut lasts, and it stays in the load balancer. Stop such a replica when the removal of a right must take effect at once.
+A replica that cannot load a group keeps the last state it has, and tries again every 5 seconds. After two failures in a row the alert `configuration.not_loaded` names the group and every replica in that state, within 30 seconds; it stays open until all active replicas have answered and none of them has the trouble ([alerts](../reference/alerts.md#replica-status-reports)). The replica that raises it must have loaded the alerts and deployments settings at least once; if it never did, read the replica logs. A replica that has never loaded a group starts all the same, and answers 503 to requests that need it until the first load succeeds. A replica that is cut off from the database keeps the last rights and settings it loaded for as long as the cut lasts, and it stays in the load balancer. Stop such a replica when the removal of a right must take effect at once.
 
 ### Timings
 
@@ -269,7 +269,7 @@ An instance that another operation (a permission-grant reload, a configuration r
 
 **Status reports.** System status asks every active replica of the backend cluster for its report when the page is read, and waits at most 4 s. The answering replica's own report is read in memory. A replica that does not answer stays on the Cluster tab as "Did not answer". A replica that stopped leaves the list at once, and one that crashed leaves it about 30 seconds later, when the other replicas declare it dead. Nothing is stored, so there is no history and nothing to remove. A container that does not start is shown by the container platform, not by Reeve.
 
-The [health pass](../reference/alerts.md#the-health-pass) asks the same question every 30 s and raises the plugin-fault, secret-provider and unresolved-reference alerts while a report shows the condition. An alert clears only while every active replica has answered and none reports the condition. A replica that has left the list holds no alert open. A replica that has just restarted reports what it does not know yet as unknown, which keeps the alert as it is. The details are in [alerts](../reference/alerts.md#replica-status-reports).
+The [health pass](../reference/alerts.md#the-health-pass) asks the same question every 30 s and raises the plugin-fault, secret-provider, unresolved-reference and configuration-not-loaded alerts while a report shows the condition. An alert clears only while every active replica has answered and none reports the condition. A replica that has left the list holds no alert open. A replica that has just restarted reports what it does not know yet as unknown, which keeps the alert as it is. The details are in [alerts](../reference/alerts.md#replica-status-reports).
 
 ## Automations when a replica dies
 

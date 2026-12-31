@@ -30,7 +30,7 @@ Severities are Info, Warning, Error and Critical.
 | `background.step_failing` | cluster | Warning | condition | `home.manage` | A piece of background work has failed for more than an hour without a success. The message gives its last error; the box Background work on the Cluster tab shows every piece of work with its last success. The alert clears after the next successful run. |
 | `configuration.invalid` | cluster | Error | condition | `home.manage` | A replica refused a managed configuration change. See [managed configuration](../operations/managed-configuration.md). |
 | `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [declared workload settings](../operations/managed-configuration.md#declared-workload-settings). |
-| `configuration.not_loaded` | cluster | Critical for `Access` and `Plugins`, else Warning | condition | `home.manage` | A replica failed twice in a row to load the named group of the configuration it keeps in memory. It works with the last state it loaded and tries again every 5 seconds. Read the error in that replica's log. The alert clears with the next good load. |
+| `configuration.not_loaded` | cluster | Critical for `Access` and `Plugins`, else Warning | condition | `home.manage` | At least one replica failed twice in a row to load the named group of the configuration it keeps in memory; the message names every such replica. A replica in that state works with the last state it loaded and tries again every 5 seconds. Read the error in its log. The alert is derived from the [replica status reports](#replica-status-reports) and clears once every active replica has answered and none of them has the trouble. |
 | `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
 | `workflow.script_plugin_missing` | plugins | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
@@ -271,13 +271,14 @@ The status page and these alerts ask every active replica of the backend cluster
 - the plugin instances that faulted on that replica (id, type, message), and the ones waiting for a secret
 - each secret provider's health, and the number of unresolved secret references with the time of its scan
 - the managed configuration it refused or holds for its next restart
+- the groups of the configuration it failed to load at least twice in a row
 
 It carries no secret value and no configuration, and reasons are cut to 300 characters. A plugin waiting for a secret is listed as waiting only, never also as faulted.
 
-Five kinds are derived from these reports and from the lists of the pools' running replicas, not raised where the
-problem happens: `plugin.load_fault`, `plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy`
-and `secrets.references_unresolved`. There is one alert per plugin instance, per pool and per provider, and one for
-unresolved references, with the count of the latest scan. The message names every replica that reports the condition and
+Six kinds are derived from these reports and from the lists of the pools' running replicas, not raised where the
+problem happens: `plugin.load_fault`, `plugin.pool_not_connected`, `plugin.pool_degraded`, `secrets.provider_unhealthy`,
+`secrets.references_unresolved` and `configuration.not_loaded`. There is one alert per plugin instance, per pool, per
+provider and per group of the configuration, and one for unresolved references, with the count of the latest scan. The message names every replica that reports the condition and
 joins distinct reasons. `plugin.pool_degraded` is the exception: it is judged from the list of the pool's running
 replicas, and its text names the pool and the counts.
 
@@ -288,6 +289,8 @@ For each condition a report can show, a replica is in one of three states: known
 - Plugin faults are known once the replica's boot pass has checked its enabled plugin instances and the replica has read the state of their pools.
 - A pool that is not connected is known with the plugin faults.
 - Secret providers are known once every registered provider has been health-checked once.
+- The groups that fail to load are known in every report. An answer without the list, as a build that does not report it
+  gives, is unknown.
 - The unresolved reference count is unknown until a scan has completed. Startup and refresh scans cover every stored reference (plugin instances and workloads) and the deployment settings. A failed startup scan is retried every 30 seconds.
 - A fault stays in the report while its retry runs and leaves it when an attempt ends without one, so a retry never looks like a recovery.
 
@@ -295,7 +298,7 @@ For each condition a report can show, a replica is in one of three states: known
 
 An alert is raised on known-present evidence from any live report. It is cleared only on positive evidence of absence, never on missing data.
 
-- A fault, provider or pool alert clears when no live report lists it and every live report knows that condition. A
+- A fault, provider, pool or `configuration.not_loaded` alert clears when no live report lists it and every live report knows that condition. A
   pool alert clears at the first pass of the check after the pool is back (it connects), which runs every 30 seconds.
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
 - A `plugin.pool_degraded` alert depends on no report: it clears at the first pass in which every replica of the pool is active or the pool is no longer judged.
@@ -304,7 +307,9 @@ An alert is raised on known-present evidence from any live report. It is cleared
 
 ### The reconcile pass
 
-Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows, unless it is already open with the same message and metadata, and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
+Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows, unless it is already open with the same message and metadata, and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read, or while the replica it runs on has never loaded the `Alerts` or the
+`Deployments` group of the configuration: while that lasts, `configuration.not_loaded` is neither raised nor cleared,
+also for these two groups themselves. The logs of that replica name the load error. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
 
 ### Configuration alerts
 
