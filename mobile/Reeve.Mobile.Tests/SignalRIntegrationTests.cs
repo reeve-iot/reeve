@@ -19,7 +19,7 @@ public sealed class SignalRIntegrationTests
             DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([device])
         };
         var updatesClient = new FakeDeviceUpdatesClient();
-        var sut = new HomeViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updatesClient, new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, updatesClient), new FakeOfflineCacheStore(), new FakeNavigator(), updatesClient, new ViewModeService(apiClient));
         await sut.InitializeAsync();
 
         var canonicalState = new Dictionary<string, CanonicalCapabilityStateValue?>

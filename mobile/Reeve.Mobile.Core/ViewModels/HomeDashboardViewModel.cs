@@ -51,6 +51,7 @@ public sealed record FavouriteRow(DeviceTileState Tile)
 public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposable, IHostTabActivation
 {
     private readonly IReeveApiClient apiClient;
+    private readonly DeviceList deviceList;
     private readonly IOfflineCacheStore offlineCacheStore;
     private readonly IDeviceUpdatesClient updatesClient;
     private readonly IFavouritesService favouritesService;
@@ -74,7 +75,6 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private bool babyMonitorResolved;
     private bool? reportedOffer;
 
-    private List<TypedDeviceSummaryResponse> allDevices = [];
     private ViewMode mode = ViewMode.Basic;
     private IReadOnlyList<RoomResponse> allRooms = [];
     private IReadOnlyCollection<MainMeterDevice> mainMeters = [];
@@ -82,9 +82,13 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private DateTimeOffset capturedAtUtc;
     private DateTimeOffset lastUpdateAtUtc;
     private bool initialized;
+    private bool shown;
+    private bool awaitingList;
+    private long shownAnswer;
 
     public HomeDashboardViewModel(
         IReeveApiClient apiClient,
+        DeviceList deviceList,
         IOfflineCacheStore offlineCacheStore,
         IDeviceUpdatesClient updatesClient,
         IFavouritesService favouritesService,
@@ -102,6 +106,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         IMainThreadDispatcher? mainThread = null)
     {
         this.apiClient = apiClient;
+        this.deviceList = deviceList;
         this.offlineCacheStore = offlineCacheStore;
         this.updatesClient = updatesClient;
         this.favouritesService = favouritesService;
@@ -117,11 +122,9 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         this.babyMonitorApi = babyMonitorApi;
         this.babyMonitor = babyMonitor;
         this.babyMonitorShortcut = babyMonitorShortcut;
-        toggleRunner = new TileToggleRunner(apiClient, id => allDevices.Find(d => d.Id == id), PatchDevice, ShowToggleNotice);
+        toggleRunner = new TileToggleRunner(apiClient, deviceList, ShowToggleNotice);
 
-        updatesClient.DeviceStateChanged += OnDeviceStateChanged;
-        updatesClient.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
-        updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
+        deviceList.Changed += OnDeviceListChanged;
         updatesClient.ListRefreshDue += OnListRefreshDue;
         updatesClient.InterruptedChanged += UpdateConnectionLine;
         this.babyMonitor.Changed += OnBabyMonitorSessionsChanged;
@@ -134,9 +137,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     public void Dispose()
     {
         babyMonitor.Changed -= OnBabyMonitorSessionsChanged;
-        updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
-        updatesClient.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
-        updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
+        deviceList.Changed -= OnDeviceListChanged;
         updatesClient.ListRefreshDue -= OnListRefreshDue;
         updatesClient.InterruptedChanged -= UpdateConnectionLine;
         if (favouritesChanged is not null)
@@ -164,9 +165,11 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     {
         if (initialized)
         {
-            _ = RefreshAsync(CancellationToken.None);
+            _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
         }
     }
+
+    private IReadOnlyList<TypedDeviceSummaryResponse> Devices => deviceList.Current.Summaries;
 
     [ObservableProperty]
     public partial string Greeting { get; set; } = string.Empty;
@@ -229,7 +232,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
         initialized = true;
         await updatesClient.StartAsync(cancellationToken);
-        await RefreshAsync(cancellationToken);
+        await LoadAsync(deviceList.GetAsync, cancellationToken);
     }
 
     public async Task OnReappearingAsync(CancellationToken cancellationToken = default)
@@ -241,7 +244,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private async Task ReloadFavouritesAsync(CancellationToken cancellationToken)
     {
-        if (!initialized || allDevices.Count == 0)
+        if (!initialized || deviceList.Current.Devices.IsEmpty)
         {
             return;
         }
@@ -256,7 +259,11 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     [RelayCommand]
     private Task TryAgainAsync() => RefreshAsync(CancellationToken.None);
 
-    public async Task RefreshAsync(CancellationToken cancellationToken)
+    public Task RefreshAsync(CancellationToken cancellationToken) => LoadAsync(deviceList.RefreshAsync, cancellationToken);
+
+    private async Task LoadAsync(
+        Func<CancellationToken, Task<DeviceListSnapshot.Answered>> readDevices,
+        CancellationToken cancellationToken)
     {
         if (IsRefreshing)
         {
@@ -264,6 +271,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
 
         IsRefreshing = true;
+        awaitingList = true;
         RefreshHeading();
         var babyMonitorTask = RefreshBabyMonitorEntryAsync(cancellationToken);
 
@@ -271,7 +279,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         {
             await LoadWebAppUrlAsync(cancellationToken);
 
-            var devicesTask = Guarded(() => apiClient.GetDevicesAsync(cancellationToken));
+            var devicesTask = Guarded(() => readDevices(cancellationToken));
             var roomsTask = Guarded(() => apiClient.GetRoomsAsync(cancellationToken));
             var favouritesTask = Guarded(() => favouritesService.GetAsync(cancellationToken));
             var mainMetersTask = Guarded(() => apiClient.GetMainMeterDevicesAsync(cancellationToken));
@@ -279,11 +287,10 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
                 ? Guarded(() => apiClient.GetScenesAsync(cancellationToken))
                 : Task.FromResult<IReadOnlyCollection<SceneSummaryResponse>>([]);
 
-            IReadOnlyCollection<TypedDeviceSummaryResponse> devices;
             IReadOnlyCollection<RoomResponse> rooms;
             try
             {
-                devices = await devicesTask;
+                await devicesTask;
 
                 try
                 {
@@ -310,23 +317,21 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             mode = await viewModeService.RefreshIfOlderThanAsync(ViewModeMaxAge, cancellationToken);
 
             allRooms = rooms as IReadOnlyList<RoomResponse> ?? rooms.ToList();
-            allDevices = devices.ToList();
             favouriteIds = favourites;
-            capturedAtUtc = clock();
-            lastUpdateAtUtc = capturedAtUtc;
-            IsOffline = false;
-            AsOfTime = FormatHhmm(ToLocal(capturedAtUtc));
-            UpdateConnectionLine();
-
-            RenderAll();
+            awaitingList = false;
+            ShowAnswer();
 
             await RenderScenesAsync(scenesTask);
 
-            await offlineCacheStore.SaveDashboardAsync(
-                new DashboardSnapshot(rooms, devices, capturedAtUtc), cancellationToken);
+            if (deviceList.Current is DeviceListSnapshot.Answered current)
+            {
+                await offlineCacheStore.SaveDashboardAsync(
+                    new DashboardSnapshot(rooms, current.Summaries, capturedAtUtc), cancellationToken);
+            }
         }
         finally
         {
+            awaitingList = false;
             try
             {
                 await ObserveAsync(babyMonitorTask);
@@ -424,12 +429,30 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
     }
 
+    private void ShowAnswer()
+    {
+        shownAnswer = deviceList.Current is DeviceListSnapshot.Answered answered ? answered.AnswerNumber : 0;
+        capturedAtUtc = clock();
+        lastUpdateAtUtc = capturedAtUtc;
+        IsOffline = false;
+        AsOfTime = FormatHhmm(ToLocal(capturedAtUtc));
+        UpdateConnectionLine();
+        RenderAll();
+    }
+
     private async Task FallBackToCacheAsync(CancellationToken cancellationToken)
     {
         var cached = await offlineCacheStore.LoadDashboardAsync(cancellationToken);
-        if (cached is null)
+        awaitingList = false;
+        if (cached is not null)
         {
-            allDevices = [];
+            deviceList.OfferSaved(cached.Devices);
+            allRooms = cached.Rooms as IReadOnlyList<RoomResponse> ?? cached.Rooms.ToList();
+        }
+
+        var held = deviceList.Current;
+        if (cached is null && held is DeviceListSnapshot.Empty)
+        {
             allRooms = [];
             favouriteIds = [];
             IsOffline = true;
@@ -438,11 +461,17 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             return;
         }
 
-        allRooms = cached.Rooms as IReadOnlyList<RoomResponse> ?? cached.Rooms.ToList();
-        allDevices = cached.Devices.ToList();
-        capturedAtUtc = cached.CapturedAtUtc;
+        if (held is DeviceListSnapshot.Answered answered)
+        {
+            capturedAtUtc = lastUpdateAtUtc == default ? answered.FetchedAt : lastUpdateAtUtc;
+        }
+        else if (cached is not null)
+        {
+            capturedAtUtc = cached.CapturedAtUtc;
+        }
+
         IsOffline = true;
-        AsOfTime = FormatHhmm(ToLocal(cached.CapturedAtUtc));
+        AsOfTime = capturedAtUtc == default ? string.Empty : FormatHhmm(ToLocal(capturedAtUtc));
         RenderAll();
     }
 
@@ -459,14 +488,15 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private bool IsShown(TypedDeviceSummaryResponse device) => DeviceVisibility.IsShown(device, mode);
 
-    private HouseholdCounts ProjectCounts() => HouseholdCounts.From(allDevices, allRooms, IsShown, mainMeters);
+    private HouseholdCounts ProjectCounts() => HouseholdCounts.From(Devices, allRooms, IsShown, mainMeters);
 
     private void RenderAll()
     {
+        shown = true;
         RefreshHeading();
         ApplyCounts(ProjectCounts());
         HasRooms = Rooms.Count > 0;
-        UnsortedHead = $"Everything, unsorted · {allDevices.Count(IsShown)}";
+        UnsortedHead = $"Everything, unsorted · {Devices.Count(IsShown)}";
 
         RenderFavourites();
         RenderUnsorted();
@@ -488,7 +518,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private void RenderFavourites()
     {
         var tiles = favouriteIds
-            .Select(id => allDevices.FirstOrDefault(d => d.Id == id))
+            .Select(id => deviceList.Current.Find(id)?.Summary)
             .Where(d => d is not null && IsShown(d))
             .Select(d => ToFavouriteRow(d!))
             .Take(4)
@@ -509,7 +539,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             return;
         }
 
-        var tiles = allDevices
+        var tiles = Devices
             .Where(IsShown)
             .Select(d => DeviceTileState.From(d, clock()))
             .ToList();
@@ -665,51 +695,37 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private void ShowAllScenes() =>
         AllScenesRequested?.Invoke(new SceneListSheetViewModel(allScenes, RunSceneAsync));
 
-    private void OnDeviceStateChanged(DeviceStateChangedEvent e)
+    private void OnDeviceListChanged(DeviceListChange change)
     {
-        lastUpdateAtUtc = clock();
-        var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
-        if (device is null)
+        switch (change)
         {
-            return;
-        }
+            case DeviceListChange.DevicePatched patched:
+                if (patched.FromServer)
+                {
+                    lastUpdateAtUtc = clock();
+                }
 
-        PatchDevice(DeviceSummaryPatch.Apply(device, e));
+                ShowPatched(patched.DeviceId);
+                break;
+            case DeviceListChange.Replaced:
+                if (shown && !awaitingList
+                    && deviceList.Current is DeviceListSnapshot.Answered answered && answered.AnswerNumber != shownAnswer)
+                {
+                    ShowAnswer();
+                }
+
+                break;
+            case DeviceListChange.Forgotten:
+                break;
+        }
     }
 
-    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent e)
+    private void ShowPatched(Guid deviceId)
     {
-        lastUpdateAtUtc = clock();
-        var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
-        if (device is null)
+        if (!shown || deviceList.Current.Find(deviceId)?.Summary is not { } updated)
         {
             return;
         }
-
-        PatchDevice(DeviceSummaryPatch.Apply(device, e));
-    }
-
-    private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e)
-    {
-        lastUpdateAtUtc = clock();
-        var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
-        if (device is null)
-        {
-            return;
-        }
-
-        PatchDevice(DeviceSummaryPatch.Apply(device, e));
-    }
-
-    private void PatchDevice(TypedDeviceSummaryResponse updated)
-    {
-        var index = allDevices.FindIndex(d => d.Id == updated.Id);
-        if (index < 0)
-        {
-            return;
-        }
-
-        allDevices[index] = updated;
 
         ReplaceFavouriteInPlace(updated);
         if (!HasRooms)

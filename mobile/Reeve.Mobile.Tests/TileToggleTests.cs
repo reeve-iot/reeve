@@ -118,7 +118,7 @@ public sealed class TileToggleTests
         FakeDeviceUpdatesClient? updates = null)
     {
         api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([device]);
-        var sut = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), updates ?? new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()));
+        var sut = new HomeViewModel(api, TestLists.For(api, updates ?? new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), updates ?? new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()));
         await sut.InitializeAsync();
         return sut;
     }

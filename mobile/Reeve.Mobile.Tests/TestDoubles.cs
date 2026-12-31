@@ -1702,6 +1702,12 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
     }
 }
 
+internal static class TestLists
+{
+    public static DeviceList For(IReeveApiClient apiClient, IDeviceUpdatesClient updatesClient) =>
+        new(apiClient, new FakeSessionService(), updatesClient, new FakeMainThreadDispatcher(), TimeProvider.System);
+}
+
 internal static class TestData
 {
     public static CurrentUserResponse DefaultUser => new(

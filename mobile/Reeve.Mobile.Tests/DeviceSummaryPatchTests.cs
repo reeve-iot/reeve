@@ -123,7 +123,7 @@ public sealed class DeviceSummaryPatchTests
         api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([outlet]);
 
         var vm = new HomeDashboardViewModel(
-            api,
+            api, TestLists.For(api, updates),
             new FakeOfflineCacheStore(),
             updates,
             favourites,
@@ -155,7 +155,7 @@ public sealed class DeviceSummaryPatchTests
         var outlet = TwoGangOutlet(channelsAreCritical: true, capturedAtUtc: Captured);
         api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([outlet]);
 
-        var vm = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
+        var vm = new HomeViewModel(api, TestLists.For(api, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
         await vm.InitializeAsync();
 
         vm.AllDevices.Should().ContainSingle();
@@ -179,7 +179,7 @@ public sealed class DeviceSummaryPatchTests
         var updates = new FakeDeviceUpdatesClient();
         var outlet = TwoGangOutlet(channelsAreCritical: false, capturedAtUtc: Captured);
         api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([outlet]);
-        using var vm = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
+        using var vm = new HomeViewModel(api, TestLists.For(api, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
         await vm.InitializeAsync();
         TileToggle.Build(vm.AllDevices.Single()).Should().NotBeNull();
 
@@ -199,7 +199,7 @@ public sealed class DeviceSummaryPatchTests
         api.RoomsHandler = _ => Task.FromResult<IReadOnlyCollection<RoomResponse>>([]);
         var favourites = new FakeFavouritesService { Current = [outlet.Id] };
         using var vm = new HomeDashboardViewModel(
-            api, new FakeOfflineCacheStore(), updates, favourites, new FakeNavigator(),
+            api, TestLists.For(api, updates), new FakeOfflineCacheStore(), updates, favourites, new FakeNavigator(),
             new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(),
             new ViewModeService(api),
             new FakeApiConfigurationStore(),
@@ -221,12 +221,12 @@ public sealed class DeviceSummaryPatchTests
         api.RoomsHandler = _ => Task.FromResult<IReadOnlyCollection<RoomResponse>>([]);
         var favourites = new FakeFavouritesService { Current = [outlet.Id] };
         using var dashboard = new HomeDashboardViewModel(
-            api, new FakeOfflineCacheStore(), updates, favourites, new FakeNavigator(),
+            api, TestLists.For(api, updates), new FakeOfflineCacheStore(), updates, favourites, new FakeNavigator(),
             new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(),
             new ViewModeService(api),
             new FakeApiConfigurationStore(),
             () => Pushed);
-        using var devices = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
+        using var devices = new HomeViewModel(api, TestLists.For(api, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
         await dashboard.InitializeAsync();
         await devices.InitializeAsync();
 

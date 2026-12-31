@@ -17,27 +17,24 @@ public sealed class TileToggleRunner
     }
 
     private readonly IReeveApiClient apiClient;
-    private readonly Func<Guid, TypedDeviceSummaryResponse?> find;
-    private readonly Action<TypedDeviceSummaryResponse> apply;
+    private readonly DeviceList deviceList;
     private readonly Action<string> report;
     private readonly Dictionary<Guid, List<Tap>> inFlight = [];
     private readonly Dictionary<Guid, int> tickets = [];
 
     public TileToggleRunner(
         IReeveApiClient apiClient,
-        Func<Guid, TypedDeviceSummaryResponse?> find,
-        Action<TypedDeviceSummaryResponse> apply,
+        DeviceList deviceList,
         Action<string> report)
     {
         this.apiClient = apiClient;
-        this.find = find;
-        this.apply = apply;
+        this.deviceList = deviceList;
         this.report = report;
     }
 
     public async Task RunAsync(Guid deviceId)
     {
-        var device = find(deviceId);
+        var device = Find(deviceId);
         if (device is null || DeviceReachability.IsUnreachable(device) || TileToggle.Build(device) is not { } command)
         {
             return;
@@ -53,7 +50,7 @@ public sealed class TileToggleRunner
         }
 
         taps.Add(tap);
-        apply(echoed);
+        deviceList.Show(deviceId, echoed.CanonicalState);
 
         var kept = false;
         var notice = string.Empty;
@@ -79,9 +76,11 @@ public sealed class TileToggleRunner
 
         if (tickets[deviceId] == ticket)
         {
-            await RereadAsync(deviceId, ticket);
+            await RereadAsync(deviceId);
         }
     }
+
+    private TypedDeviceSummaryResponse? Find(Guid deviceId) => deviceList.Current.Find(deviceId)?.Summary;
 
     private void Settle(Guid deviceId, List<Tap> taps, Tap tap, bool kept)
     {
@@ -96,23 +95,17 @@ public sealed class TileToggleRunner
         {
             taps[index].Before = tap.Before;
         }
-        else if (find(deviceId) is { } current && ReferenceEquals(current.CanonicalState, tap.Echo))
+        else if (Find(deviceId) is { } current && ReferenceEquals(current.CanonicalState, tap.Echo))
         {
-            apply(current with { CanonicalState = tap.Before });
+            deviceList.Show(deviceId, tap.Before);
         }
     }
 
-    private async Task RereadAsync(Guid deviceId, int ticket)
+    private async Task RereadAsync(Guid deviceId)
     {
         try
         {
-            var before = find(deviceId);
-            var read = await apiClient.GetDeviceAsync(deviceId);
-            if (before is not null && tickets[deviceId] == ticket
-                && find(deviceId) is { } current && ReferenceEquals(current, before))
-            {
-                apply(DeviceSummaryPatch.Apply(current, read));
-            }
+            await deviceList.ReadDeviceAsync(deviceId);
         }
         catch (Exception)
         {
