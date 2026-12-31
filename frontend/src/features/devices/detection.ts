@@ -22,6 +22,10 @@ export function isCriticalAlarmState(token: string | null | undefined): boolean 
   return token === 'critical'
 }
 
-export function isRaisedAlarmState(token: string | null | undefined): boolean {
-  return token != null && token !== '' && token !== 'normal'
+export type Verdict = Detection | 'warning'
+
+export function verdictOf(detection: Detection, alarmState: string | null): Verdict {
+  if (isCriticalAlarmState(alarmState)) return 'detected'
+  const quiet = detection === 'clear' || detection === 'undeclared'
+  return quiet && isAbnormalAlarmState(alarmState) ? 'warning' : detection
 }

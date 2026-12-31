@@ -16,7 +16,7 @@ import {
 import { cssPercentLength, formatNumber } from '../../../lib/formatNumber'
 import { toneTint } from '../../ui/tone'
 import { isDeviceUnavailable } from '../basic/basicAvailability'
-import { detectionOf, isRaisedAlarmState } from '../detection'
+import { detectionOf, verdictOf } from '../detection'
 import { CompactDetectionVerdict, DetectionChip, DetectionVerdictPanel } from './DetectionVerdict'
 
 interface GasDetectorDeviceControlProps {
@@ -63,7 +63,7 @@ function readGasView(device: TypedGasDetectorDevice) {
 
   return {
     gasDetection,
-    detection: isRaisedAlarmState(alarmState) ? ('detected' as const) : gasDetection,
+    detection: verdictOf(gasDetection, alarmState),
     showConcentration: concentrationEntry !== undefined,
     gasConcentration: numberValue(concentrationEntry),
     concentrationUnit: formatCanonicalUnit(concentrationEntry?.unit) || 'ppm',

@@ -21,7 +21,7 @@ import {
 import { cssPercentLength, formatNumber } from '../../../lib/formatNumber'
 import { toneTint } from '../../ui/tone'
 import { isDeviceUnavailable } from '../basic/basicAvailability'
-import { detectionOf, isRaisedAlarmState, type Detection } from '../detection'
+import { detectionOf, verdictOf, type Detection } from '../detection'
 import { CompactDetectionVerdict, DetectionChip, DetectionVerdictPanel } from './DetectionVerdict'
 
 interface SmokeCoDetectorDisplayProps {
@@ -82,7 +82,7 @@ function readSmokeCoView(device: TypedSmokeCoDetectorDevice, canControl: boolean
     hasCo,
     smokeDetection: detectionOf([smoke], unavailable),
     coDetection: detectionOf([co], unavailable),
-    detection: isRaisedAlarmState(alarmState) ? 'detected' : detectionOf(declaredReadings, unavailable),
+    detection: verdictOf(detectionOf(declaredReadings, unavailable), alarmState),
     showTestMode,
     testMode: toggleValue(testModeEntry),
     showPpm: ppmEntry !== undefined,

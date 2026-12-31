@@ -128,6 +128,7 @@ describe('computeRoomStatus', () => {
   it.each([
     { alarm: 'critical', raised: true },
     { alarm: 'normal', raised: false },
+    { alarm: 'warning', raised: false },
   ])('takes a $alarm detector alarm state into the safety alarm', ({ alarm, raised }) => {
     const detector = dev({
       deviceType: 'SmokeCoDetector',

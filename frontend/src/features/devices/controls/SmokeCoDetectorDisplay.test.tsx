@@ -305,6 +305,19 @@ describe('SmokeCoDetectorDisplay without a trustworthy reading', () => {
 })
 
 describe('SmokeCoDetectorDisplay (raised alarm state)', () => {
+  it.each([false, true])('shows a warning without a detection as a warning, not an alarm (compact: %s)', (compact) => {
+    const device = detector([smokeCap, coCap, alarmStateCap], {
+      'smokecodetector.smokeDetected': { kind: CapabilityKind.Toggle, toggle: false },
+      'smokecodetector.coDetected': { kind: CapabilityKind.Toggle, toggle: false },
+      'smokecodetector.alarmState': { kind: CapabilityKind.Enum, text: 'warning' },
+    })
+    render(<SmokeCoDetectorDisplay device={device} compact={compact} />, { wrapper: createWrapper() })
+
+    expect(screen.queryByText('ALARM')).not.toBeInTheDocument()
+    expect(screen.queryByText('Safe')).not.toBeInTheDocument()
+    expect(screen.getByText('Warning', { selector: compact ? 'span' : 'h4' })).toBeInTheDocument()
+  })
+
   it.each([false, true])('does not call a critical alarm safe (compact: %s)', (compact) => {
     const device = detector([smokeCap, coCap, alarmStateCap], {
       'smokecodetector.smokeDetected': { kind: CapabilityKind.Toggle, toggle: false },
