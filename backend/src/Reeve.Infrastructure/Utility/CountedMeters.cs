@@ -20,22 +20,30 @@ internal static class CountedMeters
         return selected.Where(m => !HasSelectedAncestorOfItsType(m, selectedTypes, parents)).ToList();
     }
 
+    public static ILookup<Guid, UtilityMeter> BehindNearestSelected(
+        IReadOnlyCollection<UtilityMeter> selected,
+        IReadOnlyDictionary<Guid, Guid?> parents)
+    {
+        var selectedIds = selected.Select(m => m.Id).ToHashSet();
+        return selected
+            .Select(meter => (Meter: meter, Ancestor: Ancestors(meter, parents).FirstOrDefault(selectedIds.Contains)))
+            .Where(behind => behind.Ancestor != Guid.Empty)
+            .ToLookup(behind => behind.Ancestor, behind => behind.Meter);
+    }
+
     private static bool HasSelectedAncestorOfItsType(
         UtilityMeter meter,
         Dictionary<Guid, UtilityType> selectedTypes,
-        IReadOnlyDictionary<Guid, Guid?> parents)
+        IReadOnlyDictionary<Guid, Guid?> parents) =>
+        Ancestors(meter, parents).Any(id => selectedTypes.TryGetValue(id, out var type) && type == meter.UtilityType);
+
+    private static IEnumerable<Guid> Ancestors(UtilityMeter meter, IReadOnlyDictionary<Guid, Guid?> parents)
     {
         var ancestor = meter.ParentMeterId;
         for (var step = 0; ancestor is { } id && id != meter.Id && step <= parents.Count; step++)
         {
-            if (selectedTypes.TryGetValue(id, out var type) && type == meter.UtilityType)
-            {
-                return true;
-            }
-
+            yield return id;
             ancestor = parents.GetValueOrDefault(id);
         }
-
-        return false;
     }
 }

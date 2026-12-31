@@ -928,4 +928,71 @@ public sealed class UtilityAggregationServiceTests : IDisposable
         result.Scope.CoveragePercentage.Should().BeNull("no meter is submetered, so coverage is not a fact about this home");
         result.Scope.ScopeKind.Should().Be(UtilityScopeKind.SelectedDevices);
     }
+
+    [Theory]
+    [InlineData(true, true, 2, 6)]
+    [InlineData(false, true, 2, 2)]
+    [InlineData(true, false, 2, 2)]
+    public async Task GetAggregationAsync_ThreeLevels_CoversTheMetersDirectlyBehindTheMainOne(
+        bool middleReads, bool middleIncluded, double plugUsage, double covered)
+    {
+        var main = MakeMeter(Guid.NewGuid(), "Main");
+        var middle = new DomainEntities.UtilityMeter(Guid.NewGuid(), "Middle", DomainEntities.UtilityType.Electricity, Guid.NewGuid(), "energy", "kWh",
+            DomainEntities.MeasurementKind.CumulativeCounter, null, main.Id, middleIncluded, null, DateTimeOffset.UtcNow);
+        var plug = MakeMeter(Guid.NewGuid(), "Plug", parentId: middle.Id);
+        var from = DateTimeOffset.UtcNow.AddDays(-7);
+        var to = DateTimeOffset.UtcNow;
+        await StubUsagesAsync(from, to, (main, Read(10)), (middle, middleReads ? Read(6) : Silent), (plug, Read(plugUsage)));
+
+        var result = await _service.GetAggregationAsync(Guid.NewGuid(), MakeRequest(from, to));
+
+        result.Scope.SumOfChildrenUsage.Should().Be(covered);
+        result.Scope.UnassignedUsage.Should().Be(10 - covered);
+        result.Scope.CoveragePercentage.Should().BeApproximately(covered * 10, 0.0001);
+    }
+
+    [Fact]
+    public async Task GetAggregationAsync_TwoSilentLevels_CoversTheFirstMetersBehindThemThatRead()
+    {
+        var main = MakeMeter(Guid.NewGuid(), "Main");
+        var upper = MakeMeter(Guid.NewGuid(), "Upper", parentId: main.Id);
+        var lower = MakeMeter(Guid.NewGuid(), "Lower", parentId: upper.Id);
+        var plug = MakeMeter(Guid.NewGuid(), "Plug", parentId: lower.Id);
+        var from = DateTimeOffset.UtcNow.AddDays(-7);
+        var to = DateTimeOffset.UtcNow;
+        await StubUsagesAsync(from, to, (main, Read(10)), (upper, Silent), (lower, Silent), (plug, Read(3)));
+
+        var result = await _service.GetAggregationAsync(Guid.NewGuid(), MakeRequest(from, to));
+
+        result.Scope.SumOfChildrenUsage.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task GetAggregationAsync_SubMeterThatMeasuredNothing_IsNotReplacedByTheMetersBehindIt()
+    {
+        var main = MakeMeter(Guid.NewGuid(), "Main");
+        var middle = MakeMeter(Guid.NewGuid(), "Middle", parentId: main.Id);
+        var plug = MakeMeter(Guid.NewGuid(), "Plug", parentId: middle.Id);
+        var from = DateTimeOffset.UtcNow.AddDays(-7);
+        var to = DateTimeOffset.UtcNow;
+        await StubUsagesAsync(from, to, (main, Read(10)), (middle, Read(0)), (plug, Read(2)));
+
+        var result = await _service.GetAggregationAsync(Guid.NewGuid(), MakeRequest(from, to));
+
+        result.Scope.SumOfChildrenUsage.Should().Be(0);
+    }
+
+    private static UsageResult Read(double kilowattHours) => new(kilowattHours, kilowattHours, "kWh", [UsageQualityFlag.Ok]);
+
+    private static UsageResult Silent => new(0, 0, "kWh", [UsageQualityFlag.MissingSamples]) { Measured = false };
+
+    private async Task StubUsagesAsync(DateTimeOffset from, DateTimeOffset to, params (DomainEntities.UtilityMeter Meter, UsageResult Usage)[] meters)
+    {
+        _dbContext.UtilityMeters.AddRange(meters.Select(m => m.Meter));
+        await _dbContext.SaveChangesAsync();
+        foreach (var (meter, usage) in meters)
+        {
+            _consumptionService.CalculateAsync(meter, from, to, Arg.Any<CancellationToken>()).Returns(usage);
+        }
+    }
 }

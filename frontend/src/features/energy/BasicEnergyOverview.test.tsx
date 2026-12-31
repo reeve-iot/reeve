@@ -813,6 +813,35 @@ describe('BasicEnergyOverview', () => {
     vi.useRealTimers()
   })
 
+  it('counts a charger session once when the device also reports its energy counter', async () => {
+    const charger = powerDevice('Charger', 5)
+    const session = energyProperty(charger, 'evcharger.sessionEnergy')
+    const lifetime = energyProperty(charger, 'evcharger.energy')
+    stubApi({
+      devices: () => Promise.resolve([charger]),
+      properties: () => Promise.resolve([session, lifetime]),
+      rows: [buildRow({ property: session, use: 4000 }), buildRow({ property: lifetime, use: 4000 })],
+    })
+
+    renderOverview()
+
+    expect(await usedTodayText('4 kWh')).toBeInTheDocument()
+  })
+
+  it('counts the session energy of a charger that reports no energy counter', async () => {
+    const charger = powerDevice('Charger', 5)
+    const session = energyProperty(charger, 'evcharger.sessionEnergy')
+    stubApi({
+      devices: () => Promise.resolve([charger]),
+      properties: () => Promise.resolve([session]),
+      rows: [buildRow({ property: session, use: 4000 })],
+    })
+
+    renderOverview()
+
+    expect(await usedTodayText('4 kWh')).toBeInTheDocument()
+  })
+
   it('sums exactly the catalog-derived watt_hour series', async () => {
     expect(WATT_HOUR_KEYS.length).toBeGreaterThan(0)
 

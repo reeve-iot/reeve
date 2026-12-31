@@ -43,7 +43,10 @@ public sealed record UsageResult(
     double RawValue,
     double NormalizedValue,
     string NormalizedUnit,
-    IReadOnlyList<UsageQualityFlag> Flags);
+    IReadOnlyList<UsageQualityFlag> Flags)
+{
+    public bool Measured { get; init; } = true;
+}
 
 public interface IConsumptionCalculationService
 {

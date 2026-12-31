@@ -59,8 +59,8 @@ internal sealed class UtilityAggregationService(
             }
         }
 
-        var scopes = new ScopeEvaluator(
-            tariffService, tariffPlan, request, meterUsage, meterSamples, await CountedMeters.LoadParentsAsync(dbContext, ct), ct);
+        var parents = await CountedMeters.LoadParentsAsync(dbContext, ct);
+        var scopes = new ScopeEvaluator(tariffService, tariffPlan, request, meterUsage, meterSamples, parents, ct);
 
         double planFixedCost = 0;
         if (tariffPlan != null && request.IncludeFixedCosts)
@@ -76,7 +76,7 @@ internal sealed class UtilityAggregationService(
         var whole = await scopes.EvaluateAsync(meters);
         var rows = await GroupRowsAsync(request, meters, scopes, whole.Usage, planFixedCost, tariffPlan?.UtilityType);
 
-        var scopeInfo = BuildScopeInfo(meters, meterUsage);
+        var scopeInfo = BuildScopeInfo(meters, meterUsage, parents);
 
         var timeSeries = await GetTimeSeriesAsync(whole, meters, meterUsage, meterSamples, tariffPlan, request, ct);
 
@@ -455,7 +455,10 @@ internal sealed class UtilityAggregationService(
         };
     }
 
-    private static UtilityScopeInfo BuildScopeInfo(List<UtilityMeter> allMeters, Dictionary<Guid, UsageResult> meterUsage)
+    private static UtilityScopeInfo BuildScopeInfo(
+        List<UtilityMeter> allMeters,
+        Dictionary<Guid, UsageResult> meterUsage,
+        IReadOnlyDictionary<Guid, Guid?> parents)
     {
         if (allMeters.Count == 0)
         {
@@ -483,10 +486,8 @@ internal sealed class UtilityAggregationService(
         var mainMeter = roots[0];
         var mainUsage = meterUsage[mainMeter.Id].NormalizedValue;
 
-        var childrenIds = GetAllDescendantIds(mainMeter.Id, allMeters);
-        var childrenUsage = allMeters
-            .Where(m => childrenIds.Contains(m.Id))
-            .Sum(m => meterUsage[m.Id].NormalizedValue);
+        var behind = CountedMeters.BehindNearestSelected(allMeters, parents);
+        var childrenUsage = UsageBehind(mainMeter.Id, behind, meterUsage);
 
         return new UtilityScopeInfo(
             UtilityScopeKind.WholeHome,
@@ -496,27 +497,13 @@ internal sealed class UtilityAggregationService(
             mainUsage > 0 ? Math.Min(100, (childrenUsage / mainUsage) * 100) : null);
     }
 
-    private static HashSet<Guid> GetAllDescendantIds(Guid parentId, List<UtilityMeter> allMeters)
-    {
-        var descendants = new HashSet<Guid>();
-        var toProcess = new Stack<Guid>();
-        toProcess.Push(parentId);
-
-        while (toProcess.Count > 0)
-        {
-            var currentId = toProcess.Pop();
-            var children = allMeters.Where(m => m.ParentMeterId == currentId).ToList();
-            foreach (var child in children)
-            {
-                if (descendants.Add(child.Id))
-                {
-                    toProcess.Push(child.Id);
-                }
-            }
-        }
-
-        return descendants;
-    }
+    private static double UsageBehind(
+        Guid meterId,
+        ILookup<Guid, UtilityMeter> behind,
+        Dictionary<Guid, UsageResult> meterUsage) =>
+        behind[meterId].Sum(child => meterUsage[child.Id].Measured
+            ? meterUsage[child.Id].NormalizedValue
+            : UsageBehind(child.Id, behind, meterUsage));
 
     private sealed record ScopeResult(List<UtilityMeter> Counted, double Usage, TariffEvaluationResult? Cost, string Unit, List<string> Warnings)
     {

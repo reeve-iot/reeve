@@ -10,6 +10,7 @@ import type {
   StatisticsRowResult,
 } from '../../contracts/generated/dashboards'
 import { normalizeMetricToken } from '../devices/components/residentHistorySeries'
+import { EvChargerCapabilityKeys } from '../devices/controls/evChargerState'
 import { dayInZone, startOfDayInZone } from '../utility/householdDays'
 
 export type MainMeters = readonly MainMeterDevice[]
@@ -76,7 +77,17 @@ export function selectEnergySeries(
   const energy = properties.filter((property) => isEnergySeriesMetric(property.metricName))
   const deviceOf = (property: NumericDevicePropertyResponse) => property.deviceId
   const metricOf = (property: NumericDevicePropertyResponse) => property.metricName
-  return countedUnderMains(readByMain(energy, deviceOf, metricOf, mains), deviceOf, mains)
+  return countedUnderMains(chargedOnce(readByMain(energy, deviceOf, metricOf, mains)), deviceOf, mains)
+}
+
+function chargedOnce(energy: readonly NumericDevicePropertyResponse[]): NumericDevicePropertyResponse[] {
+  const lifetimeCounted = new Set(
+    energy.filter((property) => property.metricName === EvChargerCapabilityKeys.energy).map((property) => property.deviceId),
+  )
+  return energy.filter(
+    (property) =>
+      property.metricName !== EvChargerCapabilityKeys.sessionEnergy || !lifetimeCounted.has(property.deviceId),
+  )
 }
 
 export function deviceCurrentDrawWatts(device: TypedDeviceSummary, readKey?: string): number | null {
