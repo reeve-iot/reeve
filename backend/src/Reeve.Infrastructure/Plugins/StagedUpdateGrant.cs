@@ -98,7 +98,7 @@ internal static partial class StagedUpdateGrant
         try
         {
             if (grant.PendingUpdateRestorePoint() is { } point
-                && await updates.RolloutOutcomeAsync(grant.PluginTypeId, point.ToVersion, point.TakenAtUtc, CancellationToken.None) is not null)
+                && await updates.RolloutStartedAsync(grant.PluginTypeId, point.ToVersion, point.TakenAtUtc, CancellationToken.None))
             {
                 LogGrantSettlementWaitsForRollout(logger, grant.PluginTypeId, toVersion);
                 return;

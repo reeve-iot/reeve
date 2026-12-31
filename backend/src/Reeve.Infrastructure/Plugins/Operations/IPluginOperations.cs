@@ -8,7 +8,7 @@ public interface IPluginOperations
 
     Task EnterPoolAsync(Guid operationId, CancellationToken cancellationToken);
 
-    Task AwaitContainersAsync(Guid operationId, Guid workloadUpdateIntentId, CancellationToken cancellationToken);
+    Task AwaitContainersAsync(Guid operationId, Guid? workloadUpdateIntentId, CancellationToken cancellationToken);
 
     Task DoneAsync(Guid operationId, CancellationToken cancellationToken);
 

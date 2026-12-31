@@ -9,6 +9,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
@@ -355,6 +359,138 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         await consent.DidNotReceiveWithAnyArgs().WidenProfileAsync(default, default!, default!, default, default);
     }
 
+    [Fact]
+    public async Task An_error_after_the_containers_started_leaves_the_operation_to_the_upkeep()
+    {
+        const string database = nameof(An_error_after_the_containers_started_leaves_the_operation_to_the_upkeep);
+        await using var db = TestDbContextFactory.Create(database);
+        TestPoolRows.AddDefault(db);
+        Seed(db);
+        var activeUpdates = Substitute.For<IActivePluginUpdates>();
+        RolloutIs(activeUpdates, PluginUpdateOutcomeState.InProgress);
+        var audit = Substitute.For<IAuditWriter>();
+        audit.WriteAsync(
+                Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.update.workload_intent_started"),
+                Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("The audit store does not answer."));
+
+        var install = () => StartedUpdateAsync(db, activeUpdates: activeUpdates, auditWriter: audit);
+
+        await install.Should().ThrowAsync<InvalidOperationException>();
+        var open = await db.PluginOperations.AsNoTracking().SingleAsync();
+        open.Phase.Should().Be(PluginOperationPhase.UpdatingContainers);
+        open.FinishedUtc.Should().BeNull();
+
+        RolloutIs(activeUpdates, PluginUpdateOutcomeState.Completed);
+        await LookAsUpkeepAsync(database, activeUpdates);
+
+        (await db.PluginOperations.AsNoTracking().SingleAsync()).Phase.Should().Be(PluginOperationPhase.Done);
+    }
+
+    [Fact]
+    public async Task A_wait_for_the_containers_that_cannot_be_written_still_answers_with_the_update()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_wait_for_the_containers_that_cannot_be_written_still_answers_with_the_update));
+        TestPoolRows.AddDefault(db);
+        Seed(db);
+
+        var response = await StartedUpdateAsync(db, operations: UnwritableWait(db, new InvalidOperationException("The store does not answer.")));
+
+        response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
+        (await db.PluginOperations.AsNoTracking().SingleAsync()).FinishedUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_operation_the_upkeep_ended_first_does_not_fail_the_install()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_operation_the_upkeep_ended_first_does_not_fail_the_install));
+        TestPoolRows.AddDefault(db);
+        Seed(db);
+        var operations = UnwritableWait(db, new Reeve.Infrastructure.Plugins.Operations.PluginOperationEndedException());
+
+        var response = await StartedUpdateAsync(db, operations: operations);
+
+        response.WorkloadUpdateIntentId.Should().Be(clickedIntentId);
+        await operations.DidNotReceiveWithAnyArgs().FailAsync(default, default!, default!, default);
+    }
+
+    private static Reeve.Infrastructure.Plugins.Operations.IPluginOperations UnwritableWait(ReeveDbContext db, Exception fault)
+    {
+        var stored = new Reeve.Tests.Shared.StoredPluginOperations(db);
+        var operations = Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>();
+        operations.BeginAsync(default!, default).ReturnsForAnyArgs(call =>
+            stored.BeginAsync(call.Arg<Reeve.Infrastructure.Plugins.Operations.PluginOperationStart>(), call.Arg<CancellationToken>()));
+        operations.EnterPoolAsync(default, default).ReturnsForAnyArgs(call =>
+            stored.EnterPoolAsync(call.Arg<Guid>(), call.Arg<CancellationToken>()));
+        operations.AwaitContainersAsync(default, default, default).ReturnsForAnyArgs(Task.FromException(fault));
+        return operations;
+    }
+
+    private Task<InstallPluginFromRepositoryResponse> StartedUpdateAsync(
+        ReeveDbContext db,
+        Reeve.Infrastructure.Plugins.Operations.IPluginOperations? operations = null,
+        IActivePluginUpdates? activeUpdates = null,
+        IAuditWriter? auditWriter = null)
+    {
+        var rows = Substitute.For<IWorkloadInstanceRepository>();
+        rows.ListByPluginInstanceAsync(clickedInstanceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
+                [WorkloadInstance.Create(Guid.NewGuid(), clickedInstanceId, PluginTypeId, "agent", At)]));
+        foreach (var id in new[] { siblingInstanceId, instanceWithoutWorkloadsId })
+        {
+            rows.ListByPluginInstanceAsync(id, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([]));
+        }
+
+        var requirements = Substitute.For<IWorkloadRequirementsService>();
+        requirements.ForUpdateAsync(Arg.Any<Guid>(), CandidateVersion,
+                Arg.Any<IReadOnlyDictionary<string, string?>?>(), Arg.Any<IReadOnlyCollection<string>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(RequirementsFound()));
+        var initiator = Substitute.For<IWorkloadUpdateInitiator>();
+        initiator.InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadUpdateInitiationResult { Outcome = WorkloadUpdateInitiationOutcome.Started, IntentId = clickedIntentId });
+        var consent = Substitute.For<IDeploymentConsentStore>();
+        consent.WidenProfileAsync(repositoryId, PluginTypeId, Arg.Any<IReadOnlyDictionary<string, WorkloadPrivilegeRequirements>>(),
+                Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        var puller = Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
+        puller.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
+
+        return Service(db, initiator, consent, rows: rows, requirements: requirements, ociClient: puller,
+            operations: operations, activeUpdates: activeUpdates, auditWriter: auditWriter).InstallAsync(
+            actorId, repositoryId,
+            new InstallPluginFromRepositoryRequest(CandidateVersion, "Cohort Agent",
+                AcknowledgedAnomalies: ["unsigned_install"], InstanceId: clickedInstanceId),
+            cancellationToken: CancellationToken.None);
+    }
+
+    private static void RolloutIs(IActivePluginUpdates updates, PluginUpdateOutcomeState state) =>
+        updates.RolloutOutcomeAsync(PluginTypeId, CandidateVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(new PluginUpdateOutcome(state, "1.0.0", CandidateVersion, null));
+
+    private static async Task LookAsUpkeepAsync(string database, IActivePluginUpdates updates)
+    {
+        await using var store = TestDbContextFactory.Create(database, ensureFresh: false);
+        await using var services = new ServiceCollection()
+            .AddScoped(_ => TestDbContextFactory.Create(database, ensureFresh: false))
+            .AddSingleton(updates)
+            .AddScoped(scope => new PluginUpkeepGrants(
+                scope.GetRequiredService<ReeveDbContext>(), updates, new GrantDeploymentConsentStore(scope.GetRequiredService<ReeveDbContext>()),
+                Substitute.For<IWorkloadConsentEnforcer>(), Substitute.For<IAuditWriter>(), Substitute.For<IClusterBus>(),
+                TimeProvider.System, NullLogger<PluginUpkeepGrants>.Instance))
+            .BuildServiceProvider();
+        var upkeep = new PluginUpkeepOperations(
+            services.GetRequiredService<IServiceScopeFactory>(),
+            new StoredPluginOperations(store),
+            new FakeBackendReplicas("replica-2"),
+            new SettableConfigView<UpkeepState>(UpkeepStates.Of(operationsOpen: true)),
+            NullLogger<PluginUpkeepOperations>.Instance);
+
+        await upkeep.SettleAsync(CancellationToken.None);
+    }
+
     private void Seed(ReeveDbContext db, string? manifestJson = null)
     {
         db.PluginRepositories.Add(Repository());
@@ -375,7 +511,10 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator? attachmentEvaluator = null,
         Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService? attachmentEnumeration = null,
         bool approver = false,
-        System.Net.Http.IHttpClientFactory? httpFactory = null)
+        System.Net.Http.IHttpClientFactory? httpFactory = null,
+        Reeve.Infrastructure.Plugins.Operations.IPluginOperations? operations = null,
+        IActivePluginUpdates? activeUpdates = null,
+        IAuditWriter? auditWriter = null)
     {
         var pluginOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["registry.example"] }));
@@ -387,7 +526,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                 ? [PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove]
                 : [PermissionCodes.IntegrationsManage]));
         return new PluginRepositoryService(
-            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(), consent, authz, Substitute.For<IAuditWriter>(),
+            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(), consent, authz, auditWriter ?? Substitute.For<IAuditWriter>(),
             Substitute.For<IPluginInstanceManager>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
             Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
@@ -405,10 +544,10 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
             attachmentEnumeration ?? Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
             new Reeve.Plugins.Testing.TestPluginArtifactStore(), new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
-            Substitute.For<IActivePluginUpdates>(), null, requirements, null, null,
+            activeUpdates ?? Substitute.For<IActivePluginUpdates>(), null, requirements, null, null,
             NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
-            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            operations: operations ?? new Reeve.Tests.Shared.StoredPluginOperations(db),
             poolCheck: Reeve.Tests.Shared.TestPoolChecks.Accepting,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),

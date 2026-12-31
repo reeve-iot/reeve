@@ -110,7 +110,7 @@ seconds while it is open, so every browser and every replica shows the same stat
 | `Installing` | "Installing 1.3.0", or "Uninstalling" |
 | `CheckingInPool` | "The pool checks the build" |
 | `UpdatingContainers` | "Updating the containers", with the link *View the update* |
-| `Failed` | "Installing 1.3.0 failed: …" or "Uninstalling failed: …", with the reason. It stays until the next operation of the type |
+| `Failed` | "Installing 1.3.0 failed: …" or "Uninstalling failed: …", with the reason. It stays until the next operation of the type. The version before it stays installed, except after `update_last_step_failed` |
 | `Done` | Nothing; the new version is shown |
 
 While an operation is open, the install, update, version and uninstall buttons of the type are disabled with the title
@@ -119,8 +119,8 @@ While an operation is open, the install, update, version and uninstall buttons o
 ### An interrupted operation
 
 An operation belongs to the replica that began it. When that replica stops or crashes before the operation ends, the
-[plugin upkeep](#the-plugin-upkeep) closes it as failed with the code `interrupted`: "The server restarted during this
-operation. Nothing is half installed. Start it again." That happens within about a minute and a half after the cluster
+[plugin upkeep](#the-plugin-upkeep) closes it as failed with the code `interrupted`: "This operation was interrupted before it
+ended. Nothing is half installed. Start it again." That happens within about a minute and a half after the cluster
 drops the replica, or within about half a minute after the replica runs again, whichever is sooner. Nothing is resumed,
 because the version is written in one commit: either it is installed or the previous one still is. An update that had
 reached its containers is not interrupted: another replica goes on with it.
@@ -143,6 +143,12 @@ An update that does not get that far puts the previous version back, and the ope
 | `update_rolled_back` | The new containers did not become healthy. The version before the update runs again |
 | `update_rollback_failed` | The new containers failed and the previous ones could not be put back. Open the update's page and repair the deployment |
 | `update_abandoned` | An operator abandoned the update |
+
+When the new version is installed and only the last step of the update failed, the operation fails with the code
+`update_last_step_failed`: the new version runs. Open the update's page and check the deployment.
+
+An error after the containers' update has started does not end the operation. The request answers with the error, and the
+[plugin upkeep](#the-plugin-upkeep) ends the operation with the result of the update.
 
 When more than one instance of the type has containers, one update covers all of them. The selected instance is first
 and receives the submitted parameters; the others keep their stored parameters. The instances are updated and checked
@@ -268,8 +274,9 @@ by the skew.
 
 An update that changes containers is counted as an attempt when it is staged, and as applied only when its version
 commits. The sweep saves the attempt on the subscription (`AutoUpdateAttemptVersion`, `AutoUpdateAttempts`,
-`AutoUpdateAttemptStartedUtc`) before the install call, and a later pass reads how every update of the type's instances
-to that version ended, whoever started it. An approve begins the same attempt with a fresh budget. The instances settle
+`AutoUpdateAttemptStartedUtc`) after the install call returned with a running update, or after it failed and the update
+had started all the same. The start time is the one from before the call. A later pass reads how every update of the
+type's instances to that version ended, whoever started it. An approve begins the same attempt with a fresh budget. The instances settle
 together: a running one keeps the attempt open; then a failed rollback outweighs an operator's abandon, which outweighs
 a rollback; and the update took only when every instance committed.
 
@@ -333,7 +340,7 @@ shows the same code and text. A refused install changes nothing: the version bef
 | `required_permissions_missing` | 422 | The grant withholds permissions the plugin requires; the answer lists them (`missingRequiredCodes`) | Grant them |
 | `install_failed` | 500, or the status of the error itself | An error that has no code of its own, such as a download the provider answered with an error. Only the operation carries this code | Read the text and the backend's log |
 | `uninstall_failed` | 500, or the status of the error itself | An uninstall ended with an error that has no code of its own. Only the operation carries this code | Read the text, then uninstall again |
-| `interrupted` | none | [The replica that ran the operation went away](#an-interrupted-operation). Only the operation carries it | Start it again |
+| `interrupted` | none | [The replica that ran the operation went away](#an-interrupted-operation), or no update of the containers it waited for was found. Only the operation carries it | Start it again |
 
 Only for `approve` and `reject`:
 
@@ -448,10 +455,11 @@ An open operation ends in one of these ways:
 - **Its replica is gone or restarted.** The replica that began it is not among the active ones, or runs since a later
   time than the operation, at two looks in a row. A staged grant goes back and the operation fails with the code
   `interrupted`. The type can be installed again at once. An operation of a replica that still runs is left to that
-  replica.
-- **It waits for its containers.** When the containers' update ended, the operation is done, or it fails with the
-  update's own detail and the code `update_rolled_back`, `update_rollback_failed` or `update_abandoned`. When no update
-  of the containers exists, it ends as `interrupted`.
+  replica, unless the update of its containers has started.
+- **Its containers' update started.** While the update runs, the operation stays open. When it ended, the operation is
+  done, or it fails with the update's own detail and the code `update_rolled_back`, `update_rollback_failed` or
+  `update_abandoned`. A failed rollback with the new version installed fails it as `update_last_step_failed`. An operation
+  that waits for its containers while no update of them exists ends as `interrupted`.
 
 The signature check opens each installed build and records the new verdict on its installation. A build that cannot be
 opened keeps its verdict, is named in the log and is checked again after 15 minutes; a changed list of keys is checked

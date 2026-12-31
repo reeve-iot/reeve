@@ -63,7 +63,7 @@ public sealed class PluginOperation
 
     public void EnterPool(DateTimeOffset now) => Enter(PluginOperationPhase.CheckingInPool, now);
 
-    public void AwaitContainers(Guid workloadUpdateIntentId, DateTimeOffset now)
+    public void AwaitContainers(Guid? workloadUpdateIntentId, DateTimeOffset now)
     {
         Enter(PluginOperationPhase.UpdatingContainers, now);
         WorkloadUpdateIntentId = workloadUpdateIntentId;
