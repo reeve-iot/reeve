@@ -243,8 +243,7 @@ internal sealed partial class PluginRepositorySynchronizer(
         var digest = sha256.Trim();
         if (digest.StartsWith(PluginArtifactDownloader.Sha256Prefix, StringComparison.OrdinalIgnoreCase)) digest = digest[PluginArtifactDownloader.Sha256Prefix.Length..];
         if (string.Equals(existing.Sha256, digest, StringComparison.OrdinalIgnoreCase)
-            && System.Text.Json.Nodes.JsonNode.DeepEquals(
-                System.Text.Json.Nodes.JsonNode.Parse(existing.ManifestJson), System.Text.Json.Nodes.JsonNode.Parse(manifestJson)))
+            && existing.HasManifestDocument(manifestJson))
             return false;
 
         var version = existing.Version;

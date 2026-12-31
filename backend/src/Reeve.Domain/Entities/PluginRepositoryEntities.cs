@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Reeve.Domain.Entities;
 
 public enum PluginRepositoryProvider
@@ -217,12 +219,16 @@ public sealed class PluginRepositoryRelease
 
     public void Update(string manifestJson, string assetDownloadUrl, string sha256, DateTimeOffset releasedAtUtc, bool isYanked)
     {
-        ManifestJson = NormalizeRequired(manifestJson, nameof(manifestJson));
+        var offered = NormalizeRequired(manifestJson, nameof(manifestJson));
+        if (!HasManifestDocument(offered)) ManifestJson = offered;
         AssetDownloadUrl = NormalizeRequired(assetDownloadUrl, nameof(assetDownloadUrl));
         Sha256 = NormalizeSha256(sha256);
         ReleasedAtUtc = releasedAtUtc;
         IsYanked = isYanked;
     }
+
+    public bool HasManifestDocument(string manifestJson) =>
+        JsonElement.DeepEquals(JsonElement.Parse(ManifestJson), JsonElement.Parse(manifestJson));
 
     private static string NormalizeRequired(string value, string paramName)
     {
