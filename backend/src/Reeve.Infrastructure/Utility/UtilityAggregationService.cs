@@ -55,7 +55,7 @@ internal sealed class UtilityAggregationService(
         }
 
         var home = FollowsHomeRule(request)
-            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, ct)
+            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, narrowedByToken: false, ct)
             : null;
         var everyDevice = home?.Basis == HomeElectricityBasis.AllDevices;
         var population = everyDevice
@@ -106,7 +106,7 @@ internal sealed class UtilityAggregationService(
         var meters = await LoadMetersAsync(userId, request, ct);
         var readings = ReadingsOf(fromUtc, toUtc, _ => false, ct);
 
-        var home = await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, ct);
+        var home = await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, narrowedByToken: true, ct);
         var used = home.Counted.Select(m => readings.Usage[m.Id]).Where(usage => usage.Measured).ToList();
 
         return new HomeUseResponse(

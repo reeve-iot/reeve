@@ -24,6 +24,7 @@ internal static class HomeElectricityUse
         Guid userId,
         IReadOnlyCollection<UtilityMeter> viewableMeters,
         MeterReadings readings,
+        bool narrowedByToken,
         CancellationToken ct)
     {
         var nodes = await HomeElectricity.LoadMetersAsync(dbContext, ct);
@@ -39,11 +40,19 @@ internal static class HomeElectricityUse
             .ToListAsync(ct);
         var visible = await accessFilter.FilterAccessibleDeviceIdsAsync(
             userId, devices.Select(d => d.Id).Union(nodes.Select(node => node.SourceDeviceId)), ct);
+        var nameable = await accessFilter.FilterWithinTokenScopeAsync(visible, ct);
+        if (narrowedByToken)
+        {
+            visible.IntersectWith(nameable);
+        }
+
         var shown = devices.Where(d => visible.Contains(d.Id))
             .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys))
             .ToList();
+        var named = shown.Where(d => nameable.Contains(d.Id)).ToList();
         var meters = viewableMeters
-            .Where(m => m.UtilityType == Domain.Entities.UtilityType.Electricity && m.IncludeInCalculations)
+            .Where(m => m.UtilityType == Domain.Entities.UtilityType.Electricity && m.IncludeInCalculations
+                && visible.Contains(m.SourceDeviceId))
             .ToDictionary(m => m.Id);
         var tree = HomeElectricity.TreeOf(nodes, visible);
 
@@ -104,7 +113,8 @@ internal static class HomeElectricityUse
                         continue;
                     }
 
-                    var added = UtilityMeter.ForDeviceCounter(device.Id, device.Name, property, rooms[device.Id]);
+                    var name = nameable.Contains(device.Id) ? device.Name : $"Device {device.Id}";
+                    var added = UtilityMeter.ForDeviceCounter(device.Id, name, property, rooms[device.Id]);
                     counters.Add(added);
                     counted.Add(added);
                 }
@@ -131,8 +141,8 @@ internal static class HomeElectricityUse
             supply.Basis,
             counted,
             [.. meters.Values.Where(m => m.MeasuresWholeSupply)],
-            HomeElectricity.Named(shown, measuredDevices),
-            HomeElectricity.Named(shown, supply.Silent.Select(node => node.SourceDeviceId).ToHashSet()),
-            tree.Supplies.Count == 0 ? HomeElectricity.Named(shown, candidates) : []);
+            HomeElectricity.Named(named, measuredDevices),
+            HomeElectricity.Named(named, supply.Silent.Select(node => node.SourceDeviceId).ToHashSet()),
+            tree.Supplies.Count == 0 ? HomeElectricity.Named(named, candidates) : []);
     }
 }

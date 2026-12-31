@@ -165,8 +165,6 @@ Changed:
 
 Fixed:
 
-- **A token limited to some devices no longer reads other devices' figures in the Utilities widget and the tariff
-  preview.**
 - **A withdrawn widget or blueprint version is no longer offered as an update.** When a resource index marks a version
   as yanked, Reeve asks for confirmation before it installs that version, and labels an installation that runs it. A
   widget or blueprint of the same name from another repository is not affected.

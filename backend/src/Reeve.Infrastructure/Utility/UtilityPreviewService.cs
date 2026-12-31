@@ -84,7 +84,7 @@ internal sealed class UtilityPreviewService(
 
         var home = plan.UtilityType == Domain.Entities.UtilityType.Electricity
                    && request is { MeterId: null, DeviceId: null, LocationId: null }
-            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, selectedMeters, readings, ct)
+            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, selectedMeters, readings, narrowedByToken: false, ct)
             : null;
         IReadOnlyList<UtilityMeter> countedMeters = home?.Counted
             ?? (request.MeterId.HasValue

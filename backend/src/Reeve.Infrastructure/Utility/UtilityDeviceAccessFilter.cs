@@ -15,12 +15,15 @@ internal class UtilityDeviceAccessFilter(DeviceAccessContextProvider accessConte
 
         var ctx = await accessContexts.GetAsync(userId, ct);
         var allowed = new HashSet<Guid>();
-        foreach (var id in await accessContexts.FilterWithinPatScopeAsync(ids, ct))
+        foreach (var id in ids)
         {
             if (ResolveCanView(ctx, id)) allowed.Add(id);
         }
         return allowed;
     }
+
+    public Task<IReadOnlySet<Guid>> FilterWithinTokenScopeAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken ct) =>
+        accessContexts.FilterWithinPatScopeAsync(deviceIds, ct);
 
     private static bool ResolveCanView(UserAccessContext context, Guid deviceId)
     {

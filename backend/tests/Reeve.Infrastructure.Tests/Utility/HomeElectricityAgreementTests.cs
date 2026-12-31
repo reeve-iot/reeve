@@ -333,26 +333,58 @@ public sealed class HomeElectricityAgreementTests : IDisposable
     }
 
     [Fact]
-    public async Task ADeviceFilteredToken_IsNeitherToldOfNorGivenWhatItDoesNotCover()
+    public async Task ADeviceFilteredToken_NarrowsTheHomeSummaryButNotTheTotalsOfTheWidgetAndThePreview()
     {
-        await ArrangeAsync("M* W>M", "MWF", string.Empty, string.Empty);
+        await ArrangeAsync("M* W>M", "MW", string.Empty, string.Empty);
+        var filter = TokenCovering('W');
+
+        var use = await Aggregation(filter: filter).GetHomeUseAsync(_userId, From, To);
+        var widget = await Aggregation(filter: filter).GetAggregationAsync(_userId, Request());
+        var preview = await Preview(filter).HistoricalPreviewAsync(_userId, await PreviewRequestAsync());
+
+        use.KilowattHours.Should().Be(2);
+        use.SilentMains.Should().BeEmpty();
+        Letters(use.Counted).Should().Be("W");
+        widget.Rows.Should().ContainSingle().Which.Usage.Should().Be(10);
+        preview.TotalUsage.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task ADeviceFilteredToken_IsNotToldTheNameOfASilentMarkedDevice()
+    {
+        await ArrangeAsync("M* W>M", "MW", "M", string.Empty);
+        var filter = TokenCovering('W');
+
+        var widget = await Aggregation(filter: filter).GetAggregationAsync(_userId, Request());
+        var preview = await Preview(filter).HistoricalPreviewAsync(_userId, await PreviewRequestAsync());
+
+        widget.Scope.Basis.Should().Be(HomeElectricityBasis.SubMeters);
+        widget.Scope.SilentMeters.Should().BeEmpty();
+        preview.SilentMeters.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ADeviceFilteredToken_IsNotToldTheNameOfAnUnmeteredDeviceInTheApproximateSum()
+    {
+        await ArrangeAsync("W", "WF", string.Empty, string.Empty);
+
+        var widget = await Aggregation(filter: TokenCovering('W'))
+            .GetAggregationAsync(_userId, Request() with { GroupBy = UtilityGroupBy.Meter });
+
+        widget.Rows.Sum(row => row.Usage).Should().Be(5);
+        widget.Rows.Select(row => row.DisplayName).Should().BeEquivalentTo(["W", $"Device {_devices['F']}"]);
+    }
+
+    private UtilityDeviceAccessFilter TokenCovering(char letter)
+    {
         var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("pat"));
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.Principal.Returns(principal);
         var authorization = Substitute.For<IAuthorizationService>();
         authorization.FilterDevicesWithinPatScopeAsync(principal, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult<IReadOnlySet<Guid>>(
-                call.Arg<IReadOnlyCollection<Guid>>().Where(id => id == _devices['W']).ToHashSet()));
-        var filter = new UtilityDeviceAccessFilter(TestAccessContexts.Create(_dbContext, authorization, accessor));
-
-        var use = await Aggregation(filter: filter).GetHomeUseAsync(_userId, From, To);
-        var widget = await Aggregation(filter: filter).GetAggregationAsync(_userId, Request());
-
-        use.KilowattHours.Should().Be(2);
-        use.SilentMains.Should().BeEmpty();
-        Letters(use.Counted).Should().Be("W");
-        widget.Rows.Should().ContainSingle().Which.Usage.Should().Be(2);
-        widget.Scope.SilentMeters.Should().BeEmpty();
+                call.Arg<IReadOnlyCollection<Guid>>().Where(id => id == _devices[letter]).ToHashSet()));
+        return new UtilityDeviceAccessFilter(TestAccessContexts.Create(_dbContext, authorization, accessor));
     }
 
     private static string Letters(IEnumerable<NamedDevice> devices) => string.Concat(devices.Select(device => device.DeviceName).Order());
@@ -414,8 +446,8 @@ public sealed class HomeElectricityAgreementTests : IDisposable
         Dictionary<string, double>? values = null, UtilityDeviceAccessFilter? filter = null) =>
         new(_dbContext, _readings ?? new Readings(_used, _silent, _still, values), _tariffs, filter ?? Filter(), HomeConfigs.Default);
 
-    private UtilityPreviewService Preview() =>
-        new(_dbContext, _tariffs, new Readings(_used, _silent, _still, null), new FormulaEngine(), Filter());
+    private UtilityPreviewService Preview(UtilityDeviceAccessFilter? filter = null) =>
+        new(_dbContext, _tariffs, new Readings(_used, _silent, _still, null), new FormulaEngine(), filter ?? Filter());
 
     private UtilityDeviceAccessFilter Filter() =>
         new(TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()));
