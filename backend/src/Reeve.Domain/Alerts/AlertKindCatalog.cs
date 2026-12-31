@@ -100,7 +100,7 @@ public static class AlertKindCatalog
                 retiredMessage: "'{device}' was replaced by '{replacement}'; {n} objects still refer to it."),
             Kind("device.safety_sensor_unreachable", "Safety sensor unreachable", [DeviceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition,
                 "'{device}'{room} is unreachable, so it cannot warn you about {danger}.",
-                "/app/devices/{deviceId}", "docs/reference/alerts.md", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
+                "/app/devices/{deviceId}", "docs/operations/troubleshooting.md#devices", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
             Kind("device.kept_for_meters", "Removed device kept for utility meters", [DeviceIdParameter], IssueSeverity.Warning, AlertLifecycle.Condition,
                 "'{device}' was removed by its plugin and is kept, unavailable, because utility meters read from it: {meters}.",
                 "/app/devices/{deviceId}", RemovedDevicesDocs, PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
