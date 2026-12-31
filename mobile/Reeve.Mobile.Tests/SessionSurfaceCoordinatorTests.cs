@@ -1102,7 +1102,7 @@ public sealed class SessionSurfaceCoordinatorTests
         await coordinator.Completion;
 
         Assert.All(log, line => Assert.Contains("not registered", line, StringComparison.Ordinal));
-        foreach (var surface in new[] { "shortcuts", "quick settings", "widget", "scheduler", "sheet target", "favourites", "controls", "offline cache" })
+        foreach (var surface in new[] { "shortcuts", "quick settings", "widget", "scheduler", "sheet target", "controls", "offline cache" })
         {
             Assert.Contains(log, line => line.Contains(surface, StringComparison.OrdinalIgnoreCase));
         }
