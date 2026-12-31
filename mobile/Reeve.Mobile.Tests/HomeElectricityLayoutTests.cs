@@ -48,4 +48,22 @@ public sealed class HomeElectricityLayoutTests
 
         stats.Single(stat => stat.Kind == HomeStatKind.Power).Value.Should().Be(CanonicalValueFormatter.Number(watts, "watt"), home);
     }
+
+    [Theory]
+    [InlineData("a forgotten parent meter", "MWGF", "MWGF", HomeElectricityBasis.AllDevices, 20, "Power now, approximate")]
+    [InlineData("only the washing machine metered", "WFG", "WFG", HomeElectricityBasis.AllDevices, 10, "Power now, approximate")]
+    [InlineData("a marked whole-home meter and free sockets", "MWF", "M", HomeElectricityBasis.MainMeters, 10, "Power now")]
+    [InlineData("a marked house and a marked garage", "MWGF", "MG", HomeElectricityBasis.MainMeters, 15, "Power now")]
+    [InlineData("a silent marked meter", "MWF", "W", HomeElectricityBasis.SubMeters, 2, "Power now, incomplete")]
+    public void Power_now_saysWhatTheServerCounted(string home, string present, string readings, string basis, double watts, string label)
+    {
+        var devices = present.Select(name => Device(name, unreachable: false)).ToList();
+        var draw = new HomeElectricityCount(
+            basis, [.. readings.Select(name => new CountedReading(Id(name), name.ToString(), "sensor.power"))], [], []);
+
+        var power = HomeSummary.From(devices, draw).Single(stat => stat.Kind == HomeStatKind.Power);
+
+        power.Value.Should().Be(CanonicalValueFormatter.Number(watts, "watt"), home);
+        power.Label.Should().Be(label, home);
+    }
 }
