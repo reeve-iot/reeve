@@ -8,6 +8,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.PluginAbstractions;
@@ -123,6 +124,7 @@ public sealed class PhysicalDevicesApiTests : IDisposable
         (await client.PostAsJsonAsync($"api/devices/{deviceId}/canonical-commands", request))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
+        await factory.Services.GetRequiredService<CommandLogWriter>().FlushAsync(CancellationToken.None);
         using var scope = factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var logs = await dbContext.DeviceCommandLogs

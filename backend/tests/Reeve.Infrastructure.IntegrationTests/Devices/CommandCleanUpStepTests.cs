@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Devices;
 public sealed class CommandCleanUpStepTests
 {
     [Fact]
-    public async Task Cleanup_times_out_only_old_pending_commands_and_deletes_only_rows_past_retention()
+    public async Task Cleanup_deletes_only_rows_past_retention_and_leaves_the_rest_as_they_are()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var now = DateTimeOffset.UtcNow;
@@ -35,8 +35,8 @@ public sealed class CommandCleanUpStepTests
         outcome.Should().BeOfType<StepOutcome.Done>();
         var remaining = await db.DeviceCommandLogs.AsNoTracking().ToDictionaryAsync(log => log.Id);
         remaining.Should().HaveCount(4);
-        remaining[oldPending.Id].Status.Should().Be(CommandExecutionStatus.TimedOut);
-        remaining[oldPending.Id].CompletedAtUtc.Should().NotBeNull();
+        remaining[oldPending.Id].Status.Should().Be(CommandExecutionStatus.Pending);
+        remaining[oldPending.Id].CompletedAtUtc.Should().BeNull();
         remaining[recentPending.Id].Status.Should().Be(CommandExecutionStatus.Pending);
         remaining[oldCompleted.Id].Status.Should().Be(CommandExecutionStatus.Failed);
         remaining.Should().ContainKey(retained.Id);

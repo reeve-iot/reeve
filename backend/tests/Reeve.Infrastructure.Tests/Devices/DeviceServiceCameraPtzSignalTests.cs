@@ -222,7 +222,7 @@ public sealed class DeviceServiceCameraPtzSignalTests
             manager,
             Substitute.For<IDeviceRealtimeNotifier>(),
             new DomainMetrics(new NoOpMeterFactory()),
-            Substitute.For<IAuditWriter>(),
+            RecordingCommandLogStore.Discarding(),
             authorizationService: deviceAuthz,
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),

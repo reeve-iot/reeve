@@ -89,6 +89,12 @@ public static class AuthorizationPolicyEvaluator
         return HasPermission(codes, PermissionCodes.LocationsView) || HasPermission(codes, PermissionCodes.HomeManage);
     }
 
+    public static bool SeesCommandSenders(IEnumerable<string> permissionCodes)
+    {
+        var codes = permissionCodes as ICollection<string> ?? permissionCodes.ToArray();
+        return HasPermission(codes, PermissionCodes.AuditView) || HasPermission(codes, PermissionCodes.UsersManage);
+    }
+
     public static bool SeesHomeLocation(IEnumerable<string> permissionCodes) => SeesMembersPresence(permissionCodes);
 
     public static bool HasSceneVisibility(IEnumerable<string> permissionCodes)

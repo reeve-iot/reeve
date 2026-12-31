@@ -359,24 +359,20 @@ public sealed partial class SceneService(
         scene.MarkActivated(now);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId == Guid.Empty ? null : userId, "scene.activate", SceneAuditEntity, scene.Id, new { scene.Name }), cancellationToken);
-
         var effectiveUserId = userId == Guid.Empty ? scene.CreatedByUserId : userId;
 
         var actionsByDevice = scene.OrderedDeviceActions.GroupBy(a => a.LogicalDeviceId).ToList();
         var deviceIds = actionsByDevice.Select(g => g.Key).ToList();
 
-        var deviceTypeByDevice = await db.LogicalDevices
+        var devices = await db.LogicalDevices
             .AsNoTracking()
+            .Include(d => d.Sources)
+                .ThenInclude(source => source.CurrentState)
             .Where(d => deviceIds.Contains(d.Id))
-            .Select(d => new { d.Id, d.DeviceType })
-            .ToDictionaryAsync(
-                d => d.Id,
-                d => Enum.TryParse<CanonicalDeviceType>(d.DeviceType, ignoreCase: true, out var t) ? t : CanonicalDeviceType.Unknown,
-                cancellationToken);
+            .ToDictionaryAsync(d => d.Id, cancellationToken);
 
         var plans = actionsByDevice
-            .Select(group => BuildDevicePlan(scene.Id, group.Key, group, deviceTypeByDevice))
+            .Select(group => BuildDevicePlan(scene.Id, group.Key, group, devices.GetValueOrDefault(group.Key)))
             .ToList();
 
         var bypass = scene.BypassExecutorPermissions;
@@ -405,7 +401,7 @@ public sealed partial class SceneService(
         Guid sceneId,
         Guid deviceId,
         IEnumerable<SceneDeviceAction> actions,
-        IReadOnlyDictionary<Guid, CanonicalDeviceType> deviceTypeByDevice)
+        LogicalDevice? device)
     {
         var values = new List<(SceneDeviceAction Action, DeviceCommandValue Value)>();
         var parseSkips = new List<SkippedSceneAction>();
@@ -426,8 +422,10 @@ public sealed partial class SceneService(
             }
         }
 
-        var deviceType = deviceTypeByDevice.TryGetValue(deviceId, out var resolved) ? resolved : CanonicalDeviceType.Unknown;
-        return new DevicePlan(deviceId, deviceType, values, parseSkips);
+        var deviceType = Enum.TryParse<CanonicalDeviceType>(device?.DeviceType, ignoreCase: true, out var parsed)
+            ? parsed
+            : CanonicalDeviceType.Unknown;
+        return new DevicePlan(deviceId, device, deviceType, values, parseSkips);
     }
 
     private async Task<DeviceBranchOutcome> DispatchDeviceAsync(
@@ -443,9 +441,10 @@ public sealed partial class SceneService(
 
         try
         {
+            var device = plan.Device ?? throw new DeviceNotFoundException(deviceId);
             var refused = await services.GetRequiredService<ICommandAssignmentPreflight>().FindRefusedAssignmentsAsync(
                 bypass ? null : effectiveUserId,
-                deviceId,
+                device,
                 new CanonicalDeviceCommandRequest(plan.DeviceType, actionsWithValues.Select(a => a.Value).ToList()),
                 cancellationToken);
             foreach (var refusal in refused)
@@ -548,6 +547,7 @@ public sealed partial class SceneService(
 
     private sealed record DevicePlan(
         Guid DeviceId,
+        LogicalDevice? Device,
         CanonicalDeviceType DeviceType,
         IReadOnlyList<(SceneDeviceAction Action, DeviceCommandValue Value)> Values,
         IReadOnlyList<SkippedSceneAction> ParseSkips);

@@ -18,6 +18,7 @@ function command(overrides: Partial<DeviceCommandLogResponse>): DeviceCommandLog
     failureReason: null,
     createdAtUtc: '2026-10-27T09:00:00Z',
     completedAtUtc: null,
+    requestedBy: null,
     ...overrides,
   }
 }
@@ -57,6 +58,18 @@ describe('RecentCommandsList', () => {
 
     expect(screen.getByText('Failed')).toBeInTheDocument()
     expect(screen.getByText(/· Device unreachable/)).toBeInTheDocument()
+  })
+
+  it('says on the time line who sent the command, before the failure reason', () => {
+    render(<RecentCommandsList commands={[command({ status: 'Failed', failureReason: 'Device unreachable', requestedBy: 'Alice' })]} />)
+
+    expect(screen.getByText(/· by Alice · Device unreachable/)).toBeInTheDocument()
+  })
+
+  it('names nobody when the reader is not told who sent the command', () => {
+    render(<RecentCommandsList commands={[command({ requestedBy: null })]} />)
+
+    expect(screen.queryByText(/· by/)).not.toBeInTheDocument()
   })
 
   it('keeps the payload away from a user who cannot manage devices', () => {

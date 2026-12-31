@@ -84,7 +84,7 @@ public sealed class DeviceServiceCommandTargetCodeTests
         var authorizationService = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         var service = new DeviceService(db, clock, manager, Substitute.For<IDeviceRealtimeNotifier>(), TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(), authorizationService: authorizationService, currentUserAccessor: accessor,
+            TestCommandLogs.For(db), authorizationService: authorizationService, currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(db, authorizationService, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());

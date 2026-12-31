@@ -322,8 +322,8 @@ shows up as write load and table bloat: reindex and vacuum after shortening it. 
 and paginate by keyset on the composite ordering pair. Erasing one subject's entries is a
 [database operation](../operations/backup-and-restore.md#erasing-one-subject).
 
-The step `command-clean-up` (pending command timeouts and the old command-log purge) runs every hour, once in the
-home.
+The step `command-clean-up` deletes [command logs](#the-command-log) older than 90 days. It runs every hour, once in
+the home.
 
 The step `workload-token-retention` deletes workload tokens that were revoked or expired more than 90 days ago, once
 a day; a token that still works is kept however old it is.
@@ -332,8 +332,29 @@ The workloads library deletes finished updates with their steps once a day when 
 [`Workloads:UpdateHistory:RetentionDays`](../operations/workloads-configuration.md#reconciler-and-repair-thresholds) (90
 days). The newest update of each workload stays.
 
-A command log leaves the change tracker when its command ends, and `LogicalDevice` holds no collection of them. A
-workflow sends every command between two waits through one context, and each save walks everything that context tracks.
+## The command log
+
+A command that reaches its dispatch gets one row in `core.device_command_logs`, written once, when the command has
+ended: `Accepted`, `Failed` or `TimedOut`. A command refused before that, by validation or by an access check, gets
+none. A row that reads `Pending` in the database is shown as `TimedOut` with an unknown outcome. The row is never
+tracked by the context of the request, and `LogicalDevice` holds no collection of them: a workflow sends every command
+between two waits through one context, and each save walks everything that context tracks.
+
+`CommandLogWriter`, one per replica, holds the rows in memory and stores all that wait in one statement a second after
+the first of them arrived. An idle home runs no timer.
+
+- The statement takes `FOR KEY SHARE` locks on the devices and sources of the rows first. The row of a device deleted
+  at that moment is dropped and the others are stored, a row whose source is gone keeps no source, and rows stored
+  twice are stored once.
+- A write that fails keeps the rows and is tried again a second later. A row that PostgreSQL rejects is dropped with a
+  warning that names it and its device, and the others are stored.
+- At most 10,000 rows wait. A further one is refused, counted and reported in a warning.
+- A stop stores what waits and logs how many rows it could not store. A replica that is killed loses up to the last
+  second of the command log, or everything since the database stopped answering.
+
+[The device grain](cluster.md#the-device-grain) is told of a command before its caller and the clients are, and holds
+the newest 20 finished commands for 10 seconds. A device page joins them with the stored rows, so a command shows on
+any replica before it is stored.
 
 ## Deletion and cascade semantics
 

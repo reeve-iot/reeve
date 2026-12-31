@@ -71,6 +71,8 @@ public sealed class AcceptedActionsOutliveTheCallerTests : IDisposable
         var scene = new Scene(Guid.NewGuid(), "Evening", null, null, null, true, userId, Now, bypassExecutorPermissions: false);
         foreach (var deviceId in deviceIds)
         {
+            db.LogicalDevices.Add(new LogicalDevice(deviceId, "Light", "Lamp", null,
+                new DeviceSource(Guid.NewGuid(), deviceId.ToString("N"), "Light", null, Now), Now));
             scene.AddDeviceAction(new SceneDeviceAction(Guid.NewGuid(), scene.Id, deviceId, "light.isOn", """{"kind":0,"boolValue":true}""", Now));
         }
 
@@ -87,7 +89,7 @@ public sealed class AcceptedActionsOutliveTheCallerTests : IDisposable
             return Accepted(call.ArgAt<Guid>(1));
         });
         var preflight = Substitute.For<ICommandAssignmentPreflight>();
-        preflight.FindRefusedAssignmentsAsync(default, default, default!, default).ReturnsForAnyArgs(Array.Empty<RefusedCommandAssignment>());
+        preflight.FindRefusedAssignmentsAsync(default, default!, default!, default).ReturnsForAnyArgs(Array.Empty<RefusedCommandAssignment>());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         await using var services = new ServiceCollection().AddSingleton(devices).AddSingleton(preflight).BuildServiceProvider();

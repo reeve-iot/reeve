@@ -145,7 +145,7 @@ System status, tab Cluster, box "Background work" shows each step with its last 
 | `storage-switch` | Switch the file store | When you press Switch | Runs an open switch of the object storage. |
 | `discovery-scan` | Scan the network for devices | `Discovery:IntervalSeconds` (5 minutes), and on "Scan now" | New devices appear among the discovered devices. The network of the replica that runs the step is scanned, and every running plugin that finds devices is asked, in whichever pool it runs. |
 | `secret-references` | Check the secrets for changes | `SecretReferences:RefreshIntervalSeconds` (15 minutes), and on "Refresh secret references" | A plugin restarts once when a secret it uses has changed. |
-| `command-clean-up` | Close and delete old device commands | 1 hour | A device command without an outcome that is older than 5 minutes reads as timed out. Commands older than 90 days are deleted. |
+| `command-clean-up` | Delete old device commands | 1 hour | Commands older than 90 days are deleted. |
 | `onboarding-sessions` | Close expired device setups | 1 minute | A device setup that nobody finished ends as expired or failed. |
 | `onboarding-purge` | Delete old device setups | 1 day | Finished device setups past their retention are deleted. |
 | `device-follow-ups` | Follow up on changed devices | When something it judges changes, and 1 minute after a failure | Alerts about devices, automations, scenes, dashboards and workflows are raised and cleared, and automations that use a removed device stop. |
@@ -281,6 +281,9 @@ No trigger belongs to a replica, so nothing has to be moved or registered again.
 | Schedules and sun triggers | The clock starts on another replica within a minute after its replica stopped or was declared dead by Orleans; after a power cut that is about 75 seconds in all. It runs what was due in between once, if it is at most 10 minutes old. An older occurrence is not run and raises `automation.schedule_missed` ([schedules](../reference/automation-and-workflows.md#schedules-and-missed-occurrences)). |
 | Geofences | The phone sends its next report to another replica. The zone a phone was in is stored, so a crossing that was not stored yet is seen then. |
 | Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
+
+A replica that dies also takes up to the last second of [device history](../architecture/data.md#telemetry-ingest) and of the
+[command log](../architecture/data.md#the-command-log) with it, or everything since the database stopped answering.
 
 A replica that dies also takes up to the last 250 ms of helper values with it, those set by hand included, or
 everything since the database stopped answering. No report brings them back, and a run that set one goes on. A call to a

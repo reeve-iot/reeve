@@ -23,9 +23,14 @@ internal sealed partial class DeviceGrain(
 
     private static readonly TimeSpan CommandsHeldFor = TimeSpan.FromSeconds(2);
 
+    private static readonly TimeSpan FinishedCommandsHeldFor = TimeSpan.FromSeconds(10);
+
+    private const int FinishedCommandsHeld = 20;
+
     private readonly Dictionary<Guid, Source> sources = [];
     private readonly Dictionary<Guid, WaitingRun> waiting = [];
     private readonly List<(AcceptedDeviceCommand Command, long ArrivedAt)> commands = [];
+    private readonly List<(FinishedDeviceCommand Command, long ArrivedAt)> finished = [];
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
@@ -64,6 +69,18 @@ internal sealed partial class DeviceGrain(
         return Task.CompletedTask;
     }
 
+    public Task FinishedAsync(FinishedDeviceCommand command)
+    {
+        ForgetExpiredCommands();
+        finished.Add((command, clock.Time.GetTimestamp()));
+        if (finished.Count > FinishedCommandsHeld)
+        {
+            finished.RemoveAt(0);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public async Task<DeviceReading> ReadAsync(Guid[] sourceIds)
     {
         if (sourceIds.Any(sourceId => !sources.ContainsKey(sourceId)))
@@ -75,7 +92,8 @@ internal sealed partial class DeviceGrain(
         return new DeviceReading(
             HeldStates(),
             [.. commands.Select(held => held.Command).OrderByDescending(command => command.IssuedAtUtc)],
-            [.. waiting.Values]);
+            [.. waiting.Values],
+            [.. finished.Select(held => held.Command)]);
     }
 
     public Task<HeldSourceState[]> AttachAsync(WaitingRun run)
@@ -148,8 +166,11 @@ internal sealed partial class DeviceGrain(
 
     private HeldSourceState[] HeldStates() => [.. sources.Values.Select(source => source.State).OfType<HeldSourceState>()];
 
-    private void ForgetExpiredCommands() =>
+    private void ForgetExpiredCommands()
+    {
         commands.RemoveAll(held => clock.Time.GetElapsedTime(held.ArrivedAt) >= CommandsHeldFor);
+        finished.RemoveAll(held => clock.Time.GetElapsedTime(held.ArrivedAt) >= FinishedCommandsHeldFor);
+    }
 
     private async Task LearnSourcesAsync(CancellationToken cancellationToken)
     {

@@ -248,6 +248,8 @@ public sealed class DeviceCommandLog
 {
     public const int MaxFailureReasonLength = 500;
 
+    public const string InterruptedReason = "The command was interrupted; its outcome is unknown.";
+
     private DeviceCommandLog()
     {
     }

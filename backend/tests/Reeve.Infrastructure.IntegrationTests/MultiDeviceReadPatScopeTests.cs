@@ -219,7 +219,7 @@ public sealed class MultiDeviceReadPatScopeTests
             Substitute.For<IPluginInstanceManager>(),
             Substitute.For<IDeviceRealtimeNotifier>(),
             TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(),
+            TestCommandLogs.For(dbContext),
             authorizationService: authz,
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(dbContext, authz, accessor),

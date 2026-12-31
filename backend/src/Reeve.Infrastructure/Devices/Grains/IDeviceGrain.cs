@@ -11,6 +11,9 @@ internal interface IDeviceGrain : IGrainWithGuidKey
     [Alias("Accepted"), ResponseTimeout("00:00:02")]
     Task AcceptedAsync(AcceptedDeviceCommand command);
 
+    [Alias("Finished"), ResponseTimeout("00:00:02")]
+    Task FinishedAsync(FinishedDeviceCommand command);
+
     [Alias("Read"), ResponseTimeout("00:00:02")]
     Task<DeviceReading> ReadAsync(Guid[] sourceIds);
 

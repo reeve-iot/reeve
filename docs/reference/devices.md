@@ -316,7 +316,7 @@ When a report both collapses sources and changes the reporting source's device t
 
 ### Command log maintenance
 
-The command cleanup job runs once an hour on one replica. It marks the pending commands that are older than five minutes at that time as timed out and deletes command history older than 90 days.
+Every command sent to a device is in its command log, shown as Recent commands (`recentCommands`) with its status and, for [those who may see it](../architecture/security/authorization.md#who-sees-who-sent-a-command), who sent it (`requestedBy`). Commands and scene activations write no audit entry. The log is [stored in batches](../architecture/data.md#the-command-log), and the command cleanup job deletes command history older than 90 days once an hour on one replica.
 
 ### Model events
 

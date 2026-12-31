@@ -171,6 +171,12 @@ internal sealed class SharedSiloDeviceStates(Func<string> connectionString) : IL
         await states.AcceptedAsync(logicalDeviceId, command);
     }
 
+    public async Task FinishedAsync(Guid logicalDeviceId, FinishedDeviceCommand command)
+    {
+        var states = await SharedDeviceSilo.UseAsync(this, connectionString(), [logicalDeviceId]);
+        await states.FinishedAsync(logicalDeviceId, command);
+    }
+
     public async Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run)
     {
         var states = await SharedDeviceSilo.UseAsync(this, connectionString(), [logicalDeviceId]);

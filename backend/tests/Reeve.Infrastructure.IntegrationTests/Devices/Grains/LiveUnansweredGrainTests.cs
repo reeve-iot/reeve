@@ -71,6 +71,7 @@ public sealed class LiveUnansweredGrainTests(LiveDeviceWorld world) : IClassFixt
 
         response.Status.Should().Be(CommandExecutionStatus.Accepted.ToString());
         sent.Should().ContainSingle();
+        await world.CommandLog.FlushAsync(CancellationToken.None);
         (await database.DeviceCommandLogs.AsNoTracking().SingleAsync(log => log.LogicalDeviceId == device.DeviceId))
             .Status.Should().Be(CommandExecutionStatus.Accepted);
     }

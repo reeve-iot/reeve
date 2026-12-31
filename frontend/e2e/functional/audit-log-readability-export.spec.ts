@@ -1,11 +1,9 @@
 import { expect, request as playwrightRequest, test } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { API_BASE_URL, RUN_ID } from '../support/env'
-import { json, newApiContext, newVirtualDevicesContext, waitFor } from '../support/api'
-import { createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from '../support/virtual-devices'
+import { createRole, json, newApiContext, waitFor } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
-import { expectVirtualDeviceState } from '../support/functional-fixtures'
 
 interface AuditEntry {
   id: string
@@ -33,44 +31,22 @@ test.describe('Suite 14: Audit Log Readability and CSV Export', () => {
     await api.dispose()
   })
 
-  test('renders readable audit rows and exports CSV with generated device command event', async ({ page, request: baseRequest }, testInfo) => {
+  test('renders readable audit rows and exports CSV with a generated role creation event', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
-    const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-audit`
 
     try {
-      const pluginId = await ensureVirtualDevicesPlugin(api, { awaitFreshSession: true })
-      await resetVirtualDevices(virtual)
-      const sourceId = `e2e-audit-light-${suffix}`
-      const friendlyName = `Audit Light ${suffix}`
-      await createVirtualLight(virtual, sourceId, friendlyName)
-      await resyncVirtualDevices(api, pluginId)
-      const device = await waitForDeviceBySourceId(api, sourceId)
-
-      await expect(
-        await api.post(`/api/devices/${device.id}/canonical-commands`, {
-          data: {
-            deviceType: 'Light',
-            values: [
-              { key: 'light.isOn', kind: 'Toggle', boolValue: true },
-              { key: 'light.brightness', kind: 'Number', numberValue: 72 },
-            ],
-          },
-        }),
-        'send device command',
-      ).toBeOK()
-
-      await expectVirtualDeviceState(virtual, sourceId, { on: true, brightness: 72 })
+      const role = await createRole(api, `Audit Role ${suffix}`, ['devices.view'])
 
       const generatedAudit = await waitFor(
-        'device command audit entry',
+        'role creation audit entry',
         async () => {
           const auditPage = await json<PaginatedAuditEntries>(
-            await api.get('/api/admin/audit?actionPrefix=device.command&page=1&pageSize=100'),
-            'get device command audit entries',
+            await api.get('/api/admin/audit?actionPrefix=admin.roles&page=1&pageSize=100'),
+            'get role audit entries',
           )
           return auditPage.entries.find(
-            (entry) => entry.eventType === 'device.command.send' && entry.description.includes(device.id),
+            (entry) => entry.eventType === 'admin.roles.created' && entry.description.includes(role.name),
           )
         },
         20_000,
@@ -86,7 +62,7 @@ test.describe('Suite 14: Audit Log Readability and CSV Export', () => {
       await expect(page.getByRole('columnheader', { name: 'Description' })).toBeVisible()
       await expect(page.getByRole('columnheader', { name: 'User', exact: true })).toBeVisible()
 
-      await page.getByLabel('Action').fill('device.command')
+      await page.getByLabel('Action').fill('admin.roles')
       await page.getByRole('button', { name: 'Apply' }).click()
 
       const auditRow = page.getByRole('row').filter({ hasText: generatedAudit.description }).first()
@@ -131,7 +107,6 @@ test.describe('Suite 14: Audit Log Readability and CSV Export', () => {
       expect(matchingCsvRow!.UserId).toBe(generatedAudit.userId ?? '')
       expect(matchingCsvRow!.Metadata).toBe(generatedAudit.metadataJson ?? '')
     } finally {
-      await virtual.dispose()
       await api.dispose()
     }
   })
@@ -204,7 +179,7 @@ function fetchAuditCsvWithCurl(cookieHeader: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const command = spawn(
       'curl',
-      ['--silent', '--show-error', '--cookie', cookieHeader, `${API_BASE_URL}/api/admin/audit/export.csv?actionPrefix=device.command`],
+      ['--silent', '--show-error', '--cookie', cookieHeader, `${API_BASE_URL}/api/admin/audit/export.csv?actionPrefix=admin.roles`],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     )
 

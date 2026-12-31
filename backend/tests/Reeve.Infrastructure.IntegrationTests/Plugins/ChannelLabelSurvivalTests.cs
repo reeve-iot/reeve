@@ -282,7 +282,7 @@ public sealed class ChannelLabelSurvivalTests
             manager,
             Substitute.For<IDeviceRealtimeNotifier>(),
             TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(),
+            TestCommandLogs.For(db),
             authorizationService: deviceAuthz,
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),

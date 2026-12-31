@@ -21,6 +21,8 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
 
     public List<Guid[]> Resets { get; } = [];
 
+    public List<(Guid LogicalDeviceId, FinishedDeviceCommand Command)> Finished { get; } = [];
+
     public List<(Guid LogicalDeviceId, WaitingRun Run)> Attached { get; } = [];
 
     public List<(Guid LogicalDeviceId, Guid ExecutionId, long WaitSequence)> Detached { get; } = [];
@@ -41,6 +43,10 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
     public Func<Guid, Task>? Answering { get; set; }
 
     public Exception? Failure { get; set; }
+
+    public Func<Task>? Finishing { get; set; }
+
+    public Action? Accepting { get; set; }
 
     public void Hold(Guid logicalDeviceId, params HeldSourceState[] states)
     {
@@ -72,7 +78,8 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
                 : await ReadStoredAsync(device, cancellationToken);
             var accepted = commands.GetValueOrDefault(device.LogicalDeviceId) ?? [];
             readings[device.LogicalDeviceId] = new DeviceReading(
-                Overlaid(device, states), [.. accepted.OrderByDescending(command => command.IssuedAtUtc)], []);
+                Overlaid(device, states), [.. accepted.OrderByDescending(command => command.IssuedAtUtc)], [],
+                [.. Finished.Where(finished => finished.LogicalDeviceId == device.LogicalDeviceId).Select(finished => finished.Command)]);
         }
 
         return readings;
@@ -117,7 +124,15 @@ internal sealed class FakeLiveDeviceStates(IServiceScopeFactory? stored = null) 
         ThrowIfTold();
         Accepted.Add((logicalDeviceId, command));
         commands[logicalDeviceId] = [.. commands.GetValueOrDefault(logicalDeviceId) ?? [], command];
+        Accepting?.Invoke();
         return Task.CompletedTask;
+    }
+
+    public Task FinishedAsync(Guid logicalDeviceId, FinishedDeviceCommand command)
+    {
+        ThrowIfTold();
+        Finished.Add((logicalDeviceId, command));
+        return Finishing?.Invoke() ?? Task.CompletedTask;
     }
 
     public Task<IReadOnlyList<HeldSourceState>> AttachAsync(Guid logicalDeviceId, WaitingRun run)

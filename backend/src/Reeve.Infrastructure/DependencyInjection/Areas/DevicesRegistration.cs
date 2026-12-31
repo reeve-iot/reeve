@@ -8,6 +8,7 @@ using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -158,6 +159,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IActiveSourceSwitches, ActiveSourceSwitches>();
         services.AddScoped<IDeviceHistoryStore, DeviceHistoryStore>();
         services.AddDeviceStateWriter();
+        services.AddCommandLogWriter();
         services.AddSingleton<GrainDeviceStates>();
         services.AddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<GrainDeviceStates>());
     }

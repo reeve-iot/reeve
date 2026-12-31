@@ -135,7 +135,7 @@ public sealed class DeviceServiceCanonicalCommandTests
         scoped.FilterDevicesWithinPatScopeAsync(Arg.Any<System.Security.Claims.ClaimsPrincipal>(), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(call => (IReadOnlySet<Guid>)new HashSet<Guid>());
         var service = new DeviceService(dbContext, clock, Substitute.For<IPluginInstanceManager>(), new FakeDeviceRealtimeNotifier(),
-            TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(), authorizationService: scoped, currentUserAccessor: accessor,
+            TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: scoped, currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(dbContext, realAuthz, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
@@ -177,6 +177,7 @@ public sealed class DeviceServiceCanonicalCommandTests
         var answer = await sdk.SendCanonicalCommandAsync(user.Id, deviceId, LockCommand());
 
         plugin.ReceivedCommands.Should().ContainSingle();
+        await dbContext.FlushCommandLogAsync();
         var log = await dbContext.DeviceCommandLogs.SingleAsync(entity => entity.LogicalDeviceId == deviceId);
         answer.CommandLogId.Should().Be(log.Id);
         answer.DeviceId.Should().Be(deviceId);
@@ -262,6 +263,7 @@ public sealed class DeviceServiceCanonicalCommandTests
         received.Command.Values[0].TokenValue.Should().Be("locked");
 
         response.Status.Should().Be(CommandExecutionStatus.Accepted.ToString());
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().ContainSingle(entity =>
             entity.LogicalDeviceId == deviceId
             && entity.Status == CommandExecutionStatus.Accepted
@@ -314,6 +316,7 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         await action.Should().ThrowAsync<InvalidDeviceCommandException>();
         plugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().BeEmpty();
     }
 
@@ -339,6 +342,7 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         await action.Should().ThrowAsync<InvalidDeviceCommandException>();
         plugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().BeEmpty();
     }
 
@@ -670,6 +674,7 @@ public sealed class DeviceServiceCanonicalCommandTests
             .Should().ThrowAsync<InvalidDeviceCommandException>();
 
         plugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().BeEmpty();
     }
 
@@ -720,6 +725,7 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         await action.Should().ThrowAsync<InvalidDeviceCommandException>();
         plugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().BeEmpty();
     }
 
@@ -948,6 +954,7 @@ public sealed class DeviceServiceCanonicalCommandTests
         pluginA.ReceivedCommands.Should().ContainSingle();
         pluginB.ReceivedCommands.Should().ContainSingle();
         responseB.CommandLogId.Should().NotBe(responseA.CommandLogId);
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.AsNoTracking().Count(e => e.DeviceSourceId == seeded.SourceAId).Should().Be(1);
         dbContext.DeviceCommandLogs.AsNoTracking().Count(e => e.DeviceSourceId == seeded.SourceBId).Should().Be(1);
     }
@@ -1096,7 +1103,7 @@ public sealed class DeviceServiceCanonicalCommandTests
         var accessor = Substitute.For<ICurrentUserAccessor>();
         return new(
             dbContext, clock, manager, new FakeDeviceRealtimeNotifier(),
-            TestDomainMetrics.Create(), Substitute.For<IAuditWriter>(),
+            TestDomainMetrics.Create(), TestCommandLogs.For(dbContext),
             authorizationService: authorizationService, currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
@@ -1172,6 +1179,7 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         await action.Should().ThrowAsync<TypedCommandsNotSupportedException>();
         plugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().ContainSingle(entity => entity.Status == CommandExecutionStatus.Failed);
     }
 
@@ -1247,6 +1255,7 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         await action.Should().ThrowAsync<InvalidDeviceCommandException>();
         plugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().BeEmpty();
     }
 
@@ -1273,6 +1282,7 @@ public sealed class DeviceServiceCanonicalCommandTests
             .Should().ThrowAsync<InvalidDeviceCommandException>();
 
         plugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().BeEmpty();
     }
 
@@ -1328,7 +1338,6 @@ public sealed class DeviceServiceCanonicalCommandTests
         FakeLiveDeviceStates? liveStates = null)
     {
         var notifier = new FakeDeviceRealtimeNotifier();
-        var auditWriter = Substitute.For<IAuditWriter>();
         var manager = Substitute.For<IPluginInstanceManager>();
         var plugin = new RecordingInputPlugin(supportsTypedCommands);
 
@@ -1359,7 +1368,7 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), auditWriter, authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: liveStates ?? new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: liveStates ?? new FakeLiveDeviceStates());
         return (service, plugin, user, deviceId, instanceId);
     }
 
@@ -1381,7 +1390,7 @@ public sealed class DeviceServiceCanonicalCommandTests
 
         public Task NotifyDeviceAvailabilityChangedAsync(DeviceAvailabilityChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task NotifyDeviceCommandStatusChangedAsync(DeviceCommandStatusChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyDeviceCommandStatusChangedAsync(DeviceCommandStatusChangedEvent payload, Guid? requestedByUserId, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task NotifyDeviceEventOccurredAsync(Reeve.Contracts.DeviceEventOccurredEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }

@@ -348,8 +348,8 @@ controller shows success even when none of the scene's actions reached a device 
 refused). The backend logs such an activation as a warning naming the skip reasons.
 
 An activation runs as the bridge identity, like every inbound command: the identity must be allowed to see the
-scene, the audit entry names it, and each action reaches only the devices the identity may control (unless the
-scene itself is marked to bypass executor permissions). A scene the identity cannot see is refused.
+scene, the command log of each device names it as the sender, and each action reaches only the devices the identity
+may control (unless the scene itself is marked to bypass executor permissions). A scene the identity cannot see is refused.
 
 ### Vacuums
 

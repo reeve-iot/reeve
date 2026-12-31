@@ -1143,7 +1143,7 @@ The Basic device drawer is 480 px wide (full width on a phone). It names the dev
 ### Device controls
 
 - A channel with a blank or generic name ("State", "Channel", "Gang", "State L2") is shown as "Channel N", N being its 1-based position. A name a person or driver chose, "Switch 2" included, is kept.
-- Recent activity lists what happened to a device from its state history. Commands Reeve sent, with their status, are under Diagnostics, Recent commands.
+- Recent activity lists what happened to a device from its state history. Commands Reeve sent, with their status and, for those who may see it, who sent them, are under Diagnostics, Recent commands.
 - Percentages read "75 %". Switch channels read "On" or "Off". An option select the device has not reported reads "Not set".
 - A light's drawer shows on/off, brightness, colour temperature and one colour picker, and folds the rest under "Settings · N". Light state reads "On · 80 %".
 - A climate control opens with one state line, for example "Heating to 21 °C · room 19 °C" or "Off · set to 26 °C · room 25.5 °C". Fan mode, swing and calibration sit under "Settings · N".

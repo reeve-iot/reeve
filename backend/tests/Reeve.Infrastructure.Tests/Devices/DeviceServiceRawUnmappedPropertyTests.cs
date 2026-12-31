@@ -93,7 +93,7 @@ public sealed class DeviceServiceRawUnmappedPropertyTests : IDisposable
             manager,
             Substitute.For<IDeviceRealtimeNotifier>(),
             new DomainMetrics(new NoOpMeterFactory()),
-            Substitute.For<IAuditWriter>(),
+            RecordingCommandLogStore.Discarding(),
             authorizationService: authorization,
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(db, authorization, accessor),

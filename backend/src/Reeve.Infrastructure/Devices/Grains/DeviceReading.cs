@@ -19,4 +19,5 @@ public sealed record HeldSourceState(
 public sealed record DeviceReading(
     [property: Id(0)] HeldSourceState[] Sources,
     [property: Id(1)] AcceptedDeviceCommand[] Commands,
-    [property: Id(2)] WaitingRun[] WaitingRuns);
+    [property: Id(2)] WaitingRun[] WaitingRuns,
+    [property: Id(3)] FinishedDeviceCommand[]? FinishedCommands = null);

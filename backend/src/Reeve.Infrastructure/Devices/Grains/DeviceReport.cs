@@ -1,4 +1,5 @@
 using Orleans;
+using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Devices.Grains;
 
@@ -23,3 +24,20 @@ public sealed record WaitingRun(
 public sealed record AcceptedDeviceCommand(
     [property: Id(0)] string PayloadJson,
     [property: Id(1)] DateTimeOffset IssuedAtUtc);
+
+[GenerateSerializer, Immutable, Alias("reeve.device.FinishedDeviceCommand")]
+public sealed record FinishedDeviceCommand(
+    [property: Id(0)] Guid Id,
+    [property: Id(1)] Guid? SourceId,
+    [property: Id(2)] Guid? RequestedByUserId,
+    [property: Id(3)] string CommandName,
+    [property: Id(4)] string? PayloadJson,
+    [property: Id(5)] CommandExecutionStatus Status,
+    [property: Id(6)] string? FailureReason,
+    [property: Id(7)] DateTimeOffset CreatedAtUtc,
+    [property: Id(8)] DateTimeOffset? CompletedAtUtc)
+{
+    public static FinishedDeviceCommand Of(DeviceCommandLog row) => new(
+        row.Id, row.DeviceSourceId, row.RequestedByUserId, row.CommandName, row.PayloadJson, row.Status, row.FailureReason,
+        row.CreatedAtUtc, row.CompletedAtUtc);
+}

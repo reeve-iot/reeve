@@ -517,6 +517,28 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
     expect(await screen.findByText('zigbee2mqtt.state')).toBeVisible()
   })
 
+  it('says who sent each recent command', async () => {
+    const detail = typedDeviceDetailsFixture[testIds.kitchenLight]
+    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({
+      ...detail,
+      recentCommands: [{
+        id: '12121212-1212-4212-8212-121212121212',
+        commandName: 'light.isOn',
+        status: 'Accepted',
+        payloadJson: null,
+        failureReason: null,
+        createdAtUtc: '2026-03-31T17:58:00Z',
+        completedAtUtc: null,
+        requestedBy: 'Alice',
+      }],
+    })
+
+    await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
+    await openDiagnosticsBlock(/^Recent commands/)
+
+    expect(screen.getByText(/· by Alice/)).toBeInTheDocument()
+  })
+
   it('feeds Recent activity from the state history it already reads, not from the command log', async () => {
     const id = testIds.logicalKitchenLight
     const historyRequests: string[] = []
@@ -532,6 +554,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
             failureReason: 'timeout',
             createdAtUtc: '2026-03-31T17:58:00Z',
             completedAtUtc: null,
+            requestedBy: null,
           })),
         }),
       ),
