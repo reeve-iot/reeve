@@ -24,7 +24,7 @@ public sealed record HelperUpdateInput(
     Domain.Entities.HelperType? Type = null,
     string? ValueJson = null);
 
-public sealed record HelperValueChange(Guid Id, string ValueJson, DateTimeOffset UpdatedAtUtc);
+public sealed record HelperValueChange(Guid Id, string ValueJson, DateTimeOffset UpdatedAtUtc, long Version = 0);
 
 public interface IHelperService
 {

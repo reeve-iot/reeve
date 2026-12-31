@@ -7,6 +7,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
+using Reeve.Application.Workloads;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
@@ -114,10 +115,10 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
     {
         var lamp = await SeedLampAsync();
         var presence = Substitute.For<IAdapterSessionPresence>();
-        presence.ReadManyAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyDictionary<Guid, AdapterSessionReading>>(
-                new Dictionary<Guid, AdapterSessionReading> { [lamp.Backup.PluginInstanceId] = AdapterSessionReading.Absent }));
-        var lost = new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance);
+        presence.ReadRememberedAsync(Arg.Any<DeploymentState>(), lamp.Backup.PluginInstanceId, Arg.Any<CancellationToken>())
+            .Returns(AdapterSessionReading.Absent);
+        var lost = new SessionLossReader(
+            presence, new SettableConfigView<DeploymentState>(DeploymentStates.Of()), NullLogger<SessionLossReader>.Instance);
         await using var provider = Services(Notifier(), lost);
         await TakeOfflineAsync(lamp.Main, DeviceRows.Start);
 

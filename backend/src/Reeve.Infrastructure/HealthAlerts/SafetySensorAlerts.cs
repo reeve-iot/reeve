@@ -49,6 +49,21 @@ internal sealed class SafetySensorAlerts(
             .ToDictionary(device => device.Id);
         var seen = await views.GetAsync(sensors.Keys.ToArray(), cancellationToken).ConfigureAwait(false);
 
+        var open = OpenByDevice(alertState);
+        await ForgetGoneSensorsAsync(alerts, sensors, open, cancellationToken).ConfigureAwait(false);
+
+        foreach (var device in sensors.Values)
+        {
+            if (seen.TryGetValue(device.Id, out var view))
+            {
+                await ReviewAsync(alerts, device, view.Availability, open.GetValueOrDefault(device.Id), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static Dictionary<Guid, OpenAlertRef> OpenByDevice(OpenAlertState alertState)
+    {
         var open = new Dictionary<Guid, OpenAlertRef>();
         foreach (var alert in alertState.Open([Code]))
         {
@@ -58,40 +73,48 @@ internal sealed class SafetySensorAlerts(
             }
         }
 
+        return open;
+    }
+
+    private async Task ForgetGoneSensorsAsync(
+        IAlertRegistry alerts,
+        Dictionary<Guid, DeviceRecord> sensors,
+        Dictionary<Guid, OpenAlertRef> open,
+        CancellationToken cancellationToken)
+    {
         foreach (var deviceId in unreachableSince.Keys.Where(id => !sensors.ContainsKey(id)))
         {
             unreachableSince.TryRemove(deviceId, out _);
         }
 
-        foreach (var (deviceId, alert) in open.Where(pair => !sensors.ContainsKey(pair.Key)))
+        foreach (var alert in open.Where(pair => !sensors.ContainsKey(pair.Key)).Select(pair => pair.Value))
         {
             await alerts.ClearAsync(alert.Fingerprint, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
         }
+    }
 
-        foreach (var device in sensors.Values)
+    private async Task ReviewAsync(
+        IAlertRegistry alerts,
+        DeviceRecord device,
+        DeviceAvailability availability,
+        OpenAlertRef? standing,
+        CancellationToken cancellationToken)
+    {
+        if (availability != DeviceAvailability.Offline)
         {
-            if (!seen.TryGetValue(device.Id, out var view))
+            unreachableSince.TryRemove(device.Id, out _);
+            if (standing is not null)
             {
-                continue;
+                await alerts.ClearAsync(standing.Fingerprint, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
             }
 
-            var standing = open.GetValueOrDefault(device.Id);
-            if (view.Availability != DeviceAvailability.Offline)
-            {
-                unreachableSince.TryRemove(device.Id, out _);
-                if (standing is not null)
-                {
-                    await alerts.ClearAsync(standing.Fingerprint, clock.UtcNow, cancellationToken: cancellationToken).ConfigureAwait(false);
-                }
+            return;
+        }
 
-                continue;
-            }
-
-            var since = unreachableSince.GetOrAdd(device.Id, clock.UtcNow);
-            if (standing is not null || clock.UtcNow - since >= Grace)
-            {
-                await RaiseAsync(alerts, device, standing, cancellationToken).ConfigureAwait(false);
-            }
+        var since = unreachableSince.GetOrAdd(device.Id, clock.UtcNow);
+        if (standing is not null || clock.UtcNow - since >= Grace)
+        {
+            await RaiseAsync(alerts, device, standing, cancellationToken).ConfigureAwait(false);
         }
     }
 

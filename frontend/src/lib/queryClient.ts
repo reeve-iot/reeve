@@ -6,6 +6,7 @@ import { useDashboardStore } from '../features/dashboard/store/dashboardStore'
 import { resetWorkflowEditorStore } from '../features/automations/workflow-editor/store/workflowEditorStore'
 import { clearHiddenPresenceDevices } from '../features/geofences/useHiddenPresenceDevices'
 import { isCriticalCommandDeclined } from '../features/devices/critical/criticalCommandDeclined'
+import { latestHelperChanges } from '../features/helpers/latestHelperChanges'
 
 export interface ResidentFacingErrorCopy {
   title?: string
@@ -88,6 +89,7 @@ export function tearDownSessionState(): void {
   useDashboardStore.getState().exitEditMode()
   resetWorkflowEditorStore()
   clearHiddenPresenceDevices()
+  latestHelperChanges.clear()
 }
 
 let sessionGeneration = 0

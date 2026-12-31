@@ -147,7 +147,7 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
                   action={
                     <Button
                       size="small"
-                      onClick={() => confirmIfYanked(detail.yanked, detail.version, () => updateMutation.mutate())}
+                      onClick={() => confirmIfYanked(detail, () => updateMutation.mutate())}
                       disabled={
                         updateMutation.isPending
                         || (showUpdateScriptApproval && !updateScriptApproved)

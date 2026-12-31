@@ -20,7 +20,7 @@ function joinNames(devices: readonly NamedDevice[], conjunction: 'and' | 'or'): 
     return `${unique.slice(0, SHOWN_NAMES).join(', ')} and ${unique.length - SHOWN_NAMES} more`
   }
   if (unique.length < 2) return unique.join('')
-  return `${unique.slice(0, -1).join(', ')} ${conjunction} ${unique[unique.length - 1]}`
+  return `${unique.slice(0, -1).join(', ')} ${conjunction} ${unique.at(-1)}`
 }
 
 function noReading(silent: readonly NamedDevice[]): string {

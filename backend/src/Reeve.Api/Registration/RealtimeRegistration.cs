@@ -31,6 +31,7 @@ internal static class RealtimeRegistration
         services.AddSingleton<IDeviceRealtimeNotifier, SignalRDeviceRealtimeNotifier>();
         services.AddScoped<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingDeltaNotifier, Reeve.Api.Realtime.DeviceModelFindingDeltaNotifier>();
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, SignalRLogicalDeviceRealtimeNotifier>();
+        services.AddSingleton<Reeve.Application.Helpers.IHelperRealtimeNotifier, SignalRHelperRealtimeNotifier>();
         services.AddSingleton<Reeve.Application.Alerts.IAlertChangeNotifier, Reeve.Api.Realtime.SignalRAlertChangeNotifier>();
         services.AddSingleton<Reeve.Workloads.Abstractions.IWorkloadStatusRealtimeNotifier, Reeve.Api.Realtime.SignalRWorkloadStatusRealtimeNotifier>();
     }

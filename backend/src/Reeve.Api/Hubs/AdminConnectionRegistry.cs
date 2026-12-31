@@ -4,9 +4,9 @@ using Reeve.Domain.Permissions;
 
 namespace Reeve.Api.Hubs;
 
-public sealed record AdminConnectionScope(IReadOnlySet<string>? Ceiling, bool AllowsSubjectGroup)
+public sealed record AdminConnectionScope(IReadOnlySet<string>? Ceiling, bool AllowsSubjectGroup, bool StandsInForOwner)
 {
-    public static AdminConnectionScope Session { get; } = new(null, true);
+    public static AdminConnectionScope Session { get; } = new(null, true, true);
 
     public IReadOnlySet<string> Clamp(IReadOnlySet<string> codes) =>
         Ceiling is null ? codes : codes.Where(Ceiling.Contains).ToHashSet(StringComparer.Ordinal);
@@ -29,11 +29,19 @@ public sealed class AdminConnectionRegistry(ILogger<AdminConnectionRegistry>? lo
 
     public int Count => entries.Count;
 
+    public static IReadOnlyCollection<string> RealtimePermissionCodes { get; } =
+        AlertAccess.RealtimePermissionCodes.Union(PermissionCodes.HelperReaders, StringComparer.Ordinal).ToArray();
+
     public static IReadOnlyList<string> GroupsFor(Guid userId, IReadOnlyCollection<string> codes, AdminConnectionScope? scope = null)
     {
         var groups = codes.Order(StringComparer.Ordinal).Select(AdminHubGroups.Permission).ToList();
         var effective = scope ?? AdminConnectionScope.Session;
         if (codes.Any(PermissionCodes.IntegrationViewers.Contains)) groups.Add(AdminHubGroups.IntegrationViewers);
+        if (codes.Any(PermissionCodes.HelperReaders.Contains))
+        {
+            groups.Add(AdminHubGroups.HelperReaders);
+            if (effective.StandsInForOwner) groups.Add(AdminHubGroups.HelperReader(userId));
+        }
         if (effective.MaySeeSubjectAlerts(codes, UserGroupViewPermissions)) groups.Add(AdminHubGroups.User(userId));
         if (effective.MaySeeSubjectAlerts(codes, SceneUserGroupViewPermissions)) groups.Add(AdminHubGroups.SceneUser(userId));
         return groups;

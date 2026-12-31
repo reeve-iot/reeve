@@ -74,7 +74,7 @@ export function InstalledWidgetsPage() {
         <Button
           size="small"
           variant="outlined"
-          onClick={() => confirmIfYanked(yankedUpdate, result.latestVersion, () => updateMutation.mutate(inst.installationId))}
+          onClick={() => confirmIfYanked({ yanked: yankedUpdate, version: result.latestVersion }, () => updateMutation.mutate(inst.installationId))}
           disabled={updateMutation.isPending}
         >
           Update

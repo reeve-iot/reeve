@@ -64,7 +64,10 @@ function stubPreferences() {
   const write = vi
     .spyOn(apiClient.users, 'updateMyPreferences')
     .mockReturnValue(pendingWrite.promise)
-  return { read, write, pendingWrite }
+  const unstar = vi
+    .spyOn(apiClient.users, 'removeMyFavourite')
+    .mockReturnValue(pendingWrite.promise)
+  return { read, write, unstar, pendingWrite }
 }
 
 const cachedPreferences = () =>
@@ -91,7 +94,7 @@ describe('a preferences write that outlives its session', () => {
 
   describe('the Basic favourite star (components/FavouriteStar.tsx)', () => {
     it('does not re-seed the cleared cache when the write settles after the session ended', async () => {
-      const { write, pendingWrite } = stubPreferences()
+      const { unstar, pendingWrite } = stubPreferences()
       const user = setupUser()
 
       render(
@@ -102,7 +105,7 @@ describe('a preferences write that outlives its session', () => {
       await waitFor(() => expect(star()).toBeEnabled())
 
       await user.click(star())
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(unstar).toHaveBeenCalledTimes(1))
       expect(cachedPreferences()?.customProperties).toMatchObject(OUTGOING_BAG)
 
       act(() => {
@@ -125,7 +128,7 @@ describe('a preferences write that outlives its session', () => {
     })
 
     it('still restores the snapshot when the write fails inside a LIVE session', async () => {
-      const { write, pendingWrite } = stubPreferences()
+      const { unstar, pendingWrite } = stubPreferences()
       const user = setupUser()
 
       render(
@@ -136,7 +139,7 @@ describe('a preferences write that outlives its session', () => {
       await waitFor(() => expect(star()).toBeEnabled())
 
       await user.click(star())
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(unstar).toHaveBeenCalledTimes(1))
       expect(cachedPreferences()?.favoriteDeviceIds).not.toContain(DEVICE_ID)
 
       await act(async () => {

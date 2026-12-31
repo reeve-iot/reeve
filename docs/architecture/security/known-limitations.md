@@ -369,8 +369,9 @@ own clients.
 
 A per-user time window restricts device control and device history. Analytics series and utility metering stay visible
 outside the window, because they record what already happened, and realtime device pushes reach the device's audience
-without applying windows. A user outside their window can still watch a device's state change on an open screen. To
-hide a device from somebody altogether, use the hidden override instead of a window.
+without applying windows. So do the pushed values of a helper attached to a device, although `GET /api/helpers` applies
+the windows. A user outside their window can still watch a device's state, and the value of its helpers, change on an
+open screen. To hide a device from somebody altogether, use the hidden override instead of a window.
 
 ### Attach a helper that summarises a restricted device
 

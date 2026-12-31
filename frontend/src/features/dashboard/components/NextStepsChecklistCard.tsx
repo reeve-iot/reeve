@@ -18,6 +18,7 @@ import Typography from '@mui/material/Typography'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { apiClient } from '../../../lib/api'
 import { FAVOURITES_MUTATION_KEY, FAVOURITES_MUTATION_SCOPE } from '../../../lib/favouritesMutation'
+import { adoptCustomProperty, updateCachedPreferences } from '../../../lib/preferencesCache'
 import { currentSessionGeneration, isSessionGenerationStale } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import { useAuthStore } from '../../auth/authStore'
@@ -67,32 +68,22 @@ export function NextStepsChecklistCard({ defaultCollapsed = false }: NextStepsCh
   const dismissMutation = useMutation({
     mutationKey: FAVOURITES_MUTATION_KEY,
     scope: FAVOURITES_MUTATION_SCOPE,
-    mutationFn: async () => {
-      const baseline = await queryClient.query({
-        queryKey: queryKeys.userPreferences.me,
-        queryFn: ({ signal }) => apiClient.users.getMyPreferences(signal),
-        staleTime: 'static',
-      })
-      return apiClient.users.updateMyPreferences({
-        favoriteDeviceIds: baseline.favoriteDeviceIds,
-        customProperties: { ...baseline.customProperties, [CHECKLIST_DISMISSED_KEY]: true },
-      })
-    },
+    mutationFn: () =>
+      apiClient.users.updateMyPreferences({ customProperties: { [CHECKLIST_DISMISSED_KEY]: true } }),
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: queryKeys.userPreferences.me })
       const previous = queryClient.getQueryData<typeof preferences>(queryKeys.userPreferences.me)
-      if (previous) {
-        queryClient.setQueryData(queryKeys.userPreferences.me, {
-          ...previous,
-          customProperties: { ...previous.customProperties, [CHECKLIST_DISMISSED_KEY]: true },
-        })
-      }
+      updateCachedPreferences(queryClient, (current) => ({
+        ...current,
+        customProperties: { ...current.customProperties, [CHECKLIST_DISMISSED_KEY]: true },
+      }))
       return { previous, sessionGeneration: currentSessionGeneration() }
     },
-    onSettled: (_data, error, _vars, context) => {
+    onSettled: (answer, _error, _vars, context) => {
       if (isSessionGenerationStale(context?.sessionGeneration)) return
-      if (error !== null && context?.previous) {
-        queryClient.setQueryData(queryKeys.userPreferences.me, context.previous)
+      const settled = answer ?? context?.previous
+      if (settled) {
+        adoptCustomProperty(queryClient, CHECKLIST_DISMISSED_KEY, settled)
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.userPreferences.me })
     },

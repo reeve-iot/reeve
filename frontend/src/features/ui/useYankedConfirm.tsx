@@ -9,8 +9,8 @@ interface PendingInstall {
 export function useYankedConfirm() {
   const [pending, setPending] = useState<PendingInstall | null>(null)
 
-  const confirmIfYanked = (yanked: boolean, version: string, run: () => void) => {
-    if (yanked) setPending({ version, run })
+  const confirmIfYanked = (release: { yanked: boolean; version: string }, run: () => void) => {
+    if (release.yanked) setPending({ version: release.version, run })
     else run()
   }
 
