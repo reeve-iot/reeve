@@ -615,20 +615,7 @@ public sealed partial class WorkloadApplicationService(
                 $"A switch to the workload provider '{pending.DeclaredTarget}' is pending; update the pools after it.");
         }
 
-        var reads = new List<(UpdateTarget Target, WorkloadRequirementsRead Read)>(update.Targets.Count);
-        foreach (var target in update.Targets)
-        {
-            var read = await ReadUpdateAsync(target, null, cancellationToken).ConfigureAwait(false);
-            if (!string.Equals(fingerprints[target.Application.Id], read.Fingerprint, StringComparison.Ordinal))
-            {
-                throw new ApplicationRefusedException(
-                    ApplicationRefusedException.RequirementsChanged,
-                    $"What the update of the pool {PoolLabel(target.Application, names)} requires changed since it was reviewed. Review it again.");
-            }
-
-            reads.Add((target, read));
-        }
-
+        var reads = await ReadReviewedAsync(update.Targets, fingerprints, names, cancellationToken).ConfigureAwait(false);
         if (reads.Any(entry => WidensIntoPrivilege(entry.Read.After, entry.Target.Application.ConsentedProfile)))
         {
             capabilities.Ensure(CapabilitySwitches.PrivilegedInstall, CapabilityCaller.Actor, "Updating the plugin pools to a privileged deployment is refused.");
@@ -679,51 +666,18 @@ public sealed partial class WorkloadApplicationService(
 
         var cohorts = updates as IWorkloadUpdateCohortInitiator
             ?? throw new InvalidOperationException("The workload update initiator cannot start an update cohort.");
-        WorkloadUpdateCohortInitiationResult initiation;
-        try
-        {
-            initiation = await cohorts.InitiateCohortAsync(
+        var initiation = await InitiateSettlingAsync(
+                cohorts,
                 new WorkloadUpdateCohortInitiationRequest
                 {
                     CandidateVersion = update.Type.Version,
                     Members = members,
                     ActorUserId = actorUserId,
                 },
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            foreach (var entry in written)
-            {
-                await SettleConsentAsync(entry.Target.Application.Id, entry.Profile, entry.Prior).ConfigureAwait(false);
-            }
-
-            throw;
-        }
-
-        if (initiation.Outcome != WorkloadUpdateInitiationOutcome.Started)
-        {
-            foreach (var entry in written)
-            {
-                await SettleConsentAsync(entry.Target.Application.Id, entry.Profile, entry.Prior).ConfigureAwait(false);
-            }
-        }
-
-        switch (initiation.Outcome)
-        {
-            case WorkloadUpdateInitiationOutcome.Started:
-                break;
-            case WorkloadUpdateInitiationOutcome.AlreadyInProgress:
-                throw PoolsUpdateIsRunning();
-            case WorkloadUpdateInitiationOutcome.PreconditionFailed:
-                throw new ApplicationRefusedException(
-                    ApplicationRefusedException.RequirementsChanged,
-                    initiation.RefusalMessage ?? "What the update of the plugin pools requires changed since it was reviewed. Review it again.");
-            default:
-                throw new ApplicationRefusedException(
-                    ApplicationRefusedException.Invalid,
-                    initiation.RefusalMessage ?? $"The plugin pools could not be updated ({initiation.Outcome}).");
-        }
+                written.Select(entry => new ConsentWrite(entry.Target.Application.Id, entry.Profile, entry.Prior)),
+                cancellationToken)
+            .ConfigureAwait(false);
+        EnsurePoolsStarted(initiation);
 
         foreach (var entry in written)
         {
@@ -743,6 +697,83 @@ public sealed partial class WorkloadApplicationService(
 
         LogPoolsUpdateStarted(logger, written.Count, update.FromVersion, update.Type.Version, initiation.CohortId);
         return initiation.CohortId;
+    }
+
+    private async Task<List<(UpdateTarget Target, WorkloadRequirementsRead Read)>> ReadReviewedAsync(
+        IReadOnlyList<UpdateTarget> targets,
+        IReadOnlyDictionary<Guid, string> fingerprints,
+        IReadOnlyDictionary<Guid, (string Id, string Name)> names,
+        CancellationToken cancellationToken)
+    {
+        var reads = new List<(UpdateTarget Target, WorkloadRequirementsRead Read)>(targets.Count);
+        foreach (var target in targets)
+        {
+            var read = await ReadUpdateAsync(target, null, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(fingerprints[target.Application.Id], read.Fingerprint, StringComparison.Ordinal))
+            {
+                throw new ApplicationRefusedException(
+                    ApplicationRefusedException.RequirementsChanged,
+                    $"What the update of the pool {PoolLabel(target.Application, names)} requires changed since it was reviewed. Review it again.");
+            }
+
+            reads.Add((target, read));
+        }
+
+        return reads;
+    }
+
+    private sealed record ConsentWrite(Guid ApplicationId, ConsentedDeploymentProfile Profile, ConsentedDeploymentProfile Prior);
+
+    private async Task<WorkloadUpdateCohortInitiationResult> InitiateSettlingAsync(
+        IWorkloadUpdateCohortInitiator cohorts,
+        WorkloadUpdateCohortInitiationRequest request,
+        IEnumerable<ConsentWrite> written,
+        CancellationToken cancellationToken)
+    {
+        WorkloadUpdateCohortInitiationResult initiation;
+        try
+        {
+            initiation = await cohorts.InitiateCohortAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            await SettleConsentsAsync(written).ConfigureAwait(false);
+            throw;
+        }
+
+        if (initiation.Outcome != WorkloadUpdateInitiationOutcome.Started)
+        {
+            await SettleConsentsAsync(written).ConfigureAwait(false);
+        }
+
+        return initiation;
+    }
+
+    private async Task SettleConsentsAsync(IEnumerable<ConsentWrite> written)
+    {
+        foreach (var write in written)
+        {
+            await SettleConsentAsync(write.ApplicationId, write.Profile, write.Prior).ConfigureAwait(false);
+        }
+    }
+
+    private static void EnsurePoolsStarted(WorkloadUpdateCohortInitiationResult initiation)
+    {
+        switch (initiation.Outcome)
+        {
+            case WorkloadUpdateInitiationOutcome.Started:
+                break;
+            case WorkloadUpdateInitiationOutcome.AlreadyInProgress:
+                throw PoolsUpdateIsRunning();
+            case WorkloadUpdateInitiationOutcome.PreconditionFailed:
+                throw new ApplicationRefusedException(
+                    ApplicationRefusedException.RequirementsChanged,
+                    initiation.RefusalMessage ?? "What the update of the plugin pools requires changed since it was reviewed. Review it again.");
+            default:
+                throw new ApplicationRefusedException(
+                    ApplicationRefusedException.Invalid,
+                    initiation.RefusalMessage ?? $"The plugin pools could not be updated ({initiation.Outcome}).");
+        }
     }
 
     private sealed record PoolsUpdate(ApplicationType Type, string FromVersion, IReadOnlyList<UpdateTarget> Targets);
