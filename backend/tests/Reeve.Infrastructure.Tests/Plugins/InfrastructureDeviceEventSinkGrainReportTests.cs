@@ -62,6 +62,23 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
     }
 
     [Fact]
+    public async Task Only_the_report_of_the_active_source_is_sent_as_one()
+    {
+        await using var rig = new Rig();
+        var main = rig.Add("a-main");
+        var backup = rig.Add("b-backup", main.DeviceId);
+        await rig.SeedRowAsync(main, backup);
+
+        await rig.BatchAsync(() => [rig.ReportAsync("a-main", "one"), rig.ReportAsync("b-backup", "two")]);
+        await rig.DrainAsync();
+
+        rig.LiveStates.ReportCalls.SelectMany(call => call.Reports)
+            .Where(report => report.SourceId == main.SourceId || report.SourceId == backup.SourceId)
+            .ToDictionary(report => report.SourceId, report => report.FromActiveSource)
+            .Should().BeEquivalentTo(new Dictionary<Guid, bool> { [main.SourceId] = true, [backup.SourceId] = false });
+    }
+
+    [Fact]
     public async Task The_last_state_an_ending_sink_stores_is_announced_too()
     {
         await using var rig = new Rig();

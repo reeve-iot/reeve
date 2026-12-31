@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -86,7 +87,8 @@ internal static class DeviceRows
         services.AddSingleton<ILiveDeviceStates>(provider =>
         {
             var states = new GrainDeviceStates(
-                provider.GetRequiredService<IBackendCluster>(), provider.GetRequiredService<DeviceStateWriter>());
+                provider.GetRequiredService<IBackendCluster>(), provider.GetRequiredService<DeviceStateWriter>(),
+                provider.GetRequiredService<BackendReplicas>(), provider.GetRequiredService<IHostApplicationLifetime>());
             return wrap?.Invoke(states) ?? states;
         });
         services.AddSingleton(provider =>

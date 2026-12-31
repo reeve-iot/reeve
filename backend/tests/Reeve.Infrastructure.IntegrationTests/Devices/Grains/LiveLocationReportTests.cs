@@ -104,7 +104,7 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
             world.Clock.UtcNow = DeviceRows.Start.AddSeconds(1);
             await using (var database = world.Database())
             {
-                var act = () => Service(database, userId, home, new GrainDeviceStates(cluster, world.Writer), feed)
+                var act = () => Service(database, userId, home, new GrainDeviceStates(cluster, world.Writer, world.Replicas, world.Lifetime), feed)
                     .UpdateLocationAsync(userId, null, request);
 
                 await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("no grain answers");
@@ -146,7 +146,7 @@ public sealed class LiveLocationReportTests(LiveDeviceWorld world) : IClassFixtu
         var request = Request(HomeLatitude, DeviceRows.Start);
         await using (var database = world.Database())
         {
-            var act = () => Service(database, userId, home, new GrainDeviceStates(cluster, world.Writer))
+            var act = () => Service(database, userId, home, new GrainDeviceStates(cluster, world.Writer, world.Replicas, world.Lifetime))
                 .UpdateLocationAsync(userId, null, request);
 
             await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("no grain answers");

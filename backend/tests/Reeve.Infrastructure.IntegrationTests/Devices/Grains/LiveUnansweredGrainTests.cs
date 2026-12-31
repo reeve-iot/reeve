@@ -82,7 +82,7 @@ public sealed class LiveUnansweredGrainTests(LiveDeviceWorld world) : IClassFixt
     {
         var cluster = Substitute.For<IBackendCluster>();
         cluster.Grains.Returns(_ => throw new InvalidOperationException(NoAnswer));
-        return new GrainDeviceStates(cluster, world.Writer);
+        return new GrainDeviceStates(cluster, world.Writer, world.Replicas, world.Lifetime);
     }
 
     private Task<SeededDevice> SeedAsync() =>

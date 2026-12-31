@@ -833,8 +833,8 @@ by hand is such a change.
 Change-only telemetry is judged against the values the receiving replica remembers. Every state the device grain accepts
 raises the version of its source, and ingest passes that version to `TelemetryLastValues.Observe`, which drops the values
 of the source when the version does not follow the last one seen. A path that raises the version without observing it
-costs one extra row, and so does a new activation of the grain; a path that stores telemetry without raising it would
-leave another replica skipping a changed value.
+costs one extra row, and so does a new activation of the grain that reads the database; a path that stores telemetry
+without raising it would leave another replica skipping a changed value.
 
 ## Host composition
 

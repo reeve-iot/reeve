@@ -1,4 +1,5 @@
 using Orleans;
+using Orleans.Runtime;
 using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Devices.Grains;
@@ -11,7 +12,9 @@ public sealed record DeviceReport(
     [property: Id(3)] DateTimeOffset CapturedAtUtc,
     [property: Id(4)] DateTimeOffset? ObservedAtUtc,
     [property: Id(5)] string[] Properties,
-    [property: Id(6)] DateTimeOffset? ReportedAtUtc = null);
+    [property: Id(6)] DateTimeOffset? ReportedAtUtc = null,
+    [property: Id(7)] bool FromActiveSource = false,
+    [property: Id(8)] SiloAddress? TakenBy = null);
 
 [GenerateSerializer, Immutable, Alias("reeve.device.WaitingRun")]
 public sealed record WaitingRun(

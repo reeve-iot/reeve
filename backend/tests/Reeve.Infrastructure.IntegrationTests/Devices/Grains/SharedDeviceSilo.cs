@@ -1,6 +1,7 @@
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices.Grains;
@@ -142,7 +143,9 @@ internal static class SharedDeviceSilo
     private static DeviceStateWriter Writer() => cluster!.Silos[0].Main.GetRequiredService<DeviceStateWriter>();
 
     private static GrainDeviceStates States() =>
-        new(cluster!.Silos[0].Main.GetRequiredService<IBackendCluster>(), Writer());
+        new(
+            cluster!.Silos[0].Main.GetRequiredService<IBackendCluster>(), Writer(), cluster.Silos[0].Replicas,
+            cluster.Silos[0].Main.GetRequiredService<IHostApplicationLifetime>());
 }
 
 internal sealed class SharedSiloDeviceStates(Func<string> connectionString) : ILiveDeviceStates

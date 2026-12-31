@@ -549,18 +549,19 @@ ships a migration, an empty one if it needs no other.
 typed state, the captured and the observed instant and the state version. It also holds the workflow runs that wait on a
 property of the device, the commands the device accepted in the last two seconds and the newest 20 commands that
 finished in the last ten seconds ([the command log](data.md#the-command-log)). It prefers the replica of its first
-caller (`[PreferLocalPlacement]`) and calls no other grain. It stays there (`[KeepAlive]`) until a reset or the stop of its
-replica, however seldom the device reports: a new activation raises the state version, and the next reading of every
-series would then be stored although it repeats the last one.
+caller (`[PreferLocalPlacement]`) and calls no other grain. It stays there (`[KeepAlive]`), however seldom the device
+reports, until a reset, the stop of its replica or [a move to the replica that takes the reports of the active
+source](#the-grain-follows-the-active-source): an activation that reads the database raises the state version, and the
+next reading of every series would then be stored although it repeats the last one.
 
 A call to the grain gives up after 2 s, so a replica that died does not hold a command answer, a change to a device or a
 source's lock for half a minute. A reset that takes longer still finishes on the grain; only the caller stops waiting.
 
-- **Activation** reads the sources of the device and their stored state in one query. Then it rebuilds the waiting runs
-  from the wait index of the run store: one lookup by the device id and, only when a run waits on the device, one by the
-  keys of the catalogue properties and of the declared channel members, with the owners of the runs found. A run whose
-  property is not declared any more is named in a warning and ends at its timeout. The grain reads no commands back, so
-  an activation starts without them.
+- **Activation**, unless [the grain has moved here](#the-grain-follows-the-active-source), reads the sources of the
+  device and their stored state in one query. Then it rebuilds the waiting runs from the wait index of the run store: one
+  lookup by the device id and, only when a run waits on the device, one by the keys of the catalogue properties and of
+  the declared channel members, with the owners of the runs found. A run whose property is not declared any more is named
+  in a warning and ends at its timeout. The grain reads no commands back, so such an activation starts without them.
 - **`Report`** takes several reports in order and answers each: accepted, with the new version, the typed state it
   replaced and the runs that wait on a property it carries; older than the held state; or not a source of this device. A
   report is older only when both instants are known and its own is the earlier one. For a source it does not know, the
@@ -568,18 +569,32 @@ source's lock for half a minute. A reset that takes longer still finishes on the
 - **`Read`** takes the sources the caller expects and answers the held state of each source, the accepted commands, the
   waiting runs and the finished commands.
   When one of the named sources is unknown to the grain, it reads the sources of the device once more, as `Report` does.
-- **The state version** goes up by one with each accepted report. An activation, and a source learned later, continue at
-  the stored version plus 2^20. A version therefore does not go back when a replica is lost with states it had not
-  stored, which matters to the [plugin pools](plugins.md) and the Matter bridge: they drop a state whose version is not
-  above the last they saw. The versions repeat only when two activations follow each other and no state of the device
-  was stored between them.
+- **The state version** goes up by one with each accepted report, and a move keeps it. An activation that reads the
+  database, and a source learned later, continue at the stored version plus 2^20. A version therefore does not go back
+  when a replica is lost with states it had not stored, which matters to the [plugin pools](plugins.md) and the Matter
+  bridge: they drop a state whose version is not above the last they saw. The versions repeat only when two such
+  activations follow each other and no state of the device was stored between them.
 - **`Attach` and `Detach`** name a run and its wait sequence. A later wait of the run replaces an earlier one, and a
   detach removes only the wait it names. `Attach` answers with the held state. [The run grain](#the-workflow-run-grain)
   calls both, described below.
 - **`Reset`** has the replica's writer store everything it holds and deactivates the grain, also when that write fails.
-- **The end of an activation**, by a reset or by the stop of its replica, waits until the writer has stored everything it
-  holds, so the next activation on another replica reads the last state. When that write fails, a warning names the device,
-  and the next activation answers the stored state until the device reports again.
+- **The end of an activation**, by a reset, a move or the stop of its replica, waits until the writer has stored
+  everything it holds, so another replica reads the last state. When that write fails, a warning names the device. An
+  activation that reads the database then answers the stored state until the device reports again; a move takes the held
+  state with it.
+
+#### The grain follows the active source
+
+A report of the device's active source names the replica that took it, unless that replica is stopping. When the grain
+accepts such a report on another replica, it answers it and then moves to that replica (`MigrateOnIdle`). A report of
+another source, a refused report and a location report, which a phone may send to any replica, move nothing. When the
+named replica is not active in the backend cluster, the grain stays, and the next report tries again.
+
+The move takes the activation's memory with it: every source with its version and state, the waiting runs, and the
+accepted and finished commands with their age, so that none lives longer for the move. Reports that wait on the grain go
+with it. The grain reads neither the database nor the run store on the new replica. A source whose last state the old
+replica could not store is stored in full with its next report, also when that report repeats the value. When the move
+itself fails, the activation ends, and the next call activates the grain from the database, as after a lost replica.
 
 #### Waiting runs
 
@@ -619,9 +634,9 @@ the row it loaded, and a condition or a helper sees no value.
 
 #### Who reports to the grain
 
-The event sink of a plugin instance and `LocationService`, which reports the presence of a phone. Nothing else writes
-the state columns of the current-state row or, but for the last-seen time, its row of last-report times. The device
-model gate writes the descriptor and the last-seen time, with one statement that also creates both rows, without a state
+The event sink of a plugin instance, which marks the reports of the active source, and `LocationService`, which reports
+the presence of a phone. Nothing else writes the state columns of the current-state row or, but for the last-seen time,
+its row of last-report times. The device model gate writes the descriptor and the last-seen time, with one statement that also creates both rows, without a state
 and with version 0.
 
 The sink takes a batch in three steps. It prepares every update, health included, sends one report per device to all
