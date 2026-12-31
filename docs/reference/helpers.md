@@ -195,9 +195,11 @@ started or saved.
 
 ### The expression editor
 
-*Insert value* in the helper dialog lists, by name, the properties and raw data of every device you can view, the
-standalone helpers, and the helpers of those devices. Devices with the same name show their room. Picking a value, or a
-suggestion while you type, writes the id. A suggestion is found by name.
+*Insert value* in the helper dialog is a search box. It lists, by name, the properties and raw data of every device you
+can view, the standalone helpers, and the helpers of those devices; a personal access token limited to some devices
+gets only those. Type part of a device name, a room or a property to narrow the list; it shows 100 entries at a time.
+Devices with the same name show their room. Picking a value, or a suggestion while you type, writes the id of a device
+or of a device's helper, and the name of a standalone helper, which cannot change. A suggestion is found by name.
 
 Under the field, each reference by id is shown with the current name, for example `Kitchen → sensor.temperature`. A
 device or helper that no longer exists and one that you cannot view read the same. The dialog also shows names in place
