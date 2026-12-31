@@ -13,7 +13,7 @@ Alerts are about Reeve itself. For a message about the house, such as "the washi
 | Plugins | Zigbee2MQTT does not start, or the plugin pool (the container your plugins run in) is not connected |
 | Automations | The hall light automation uses a sensor you removed, or a schedule was missed because Reeve was off |
 | Scenes and dashboards | "Good night" contains a lamp that no longer exists |
-| Devices | A device lost a function that an automation uses |
+| Devices | A smoke or gas detector has been unreachable for 10 minutes, or a device lost a function that an automation uses |
 | Connections | A plugin was refused a connection, or a certificate is not trusted |
 | Reeve's own work | A job in the background has been failing for more than an hour |
 

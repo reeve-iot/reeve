@@ -39,7 +39,7 @@ public sealed record FavouriteRow(DeviceTileState Tile)
 
     public TileTone Tone => Tile.Tone;
 
-    public string StatusLine => Tile.StatusLine;
+    public string StatusLine => Tile.CompactLine;
 
     public bool CanToggle => Tile.CanToggle;
 

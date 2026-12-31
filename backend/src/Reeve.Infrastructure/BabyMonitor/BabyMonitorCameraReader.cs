@@ -1,7 +1,8 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 
 namespace Reeve.Infrastructure.BabyMonitor;
 
@@ -17,25 +18,24 @@ public interface IBabyMonitorCameraReader
     Task<BabyMonitorCameraReading> ReadAsync(Guid cameraId, CancellationToken ct);
 }
 
-public sealed class BabyMonitorCameraReader(IServiceScopeFactory scopes) : IBabyMonitorCameraReader
+public sealed class BabyMonitorCameraReader(
+    IConfigView<DeviceState> devices, IConfigView<PluginConfig> plugins, DeviceIngestViewCache views) : IBabyMonitorCameraReader
 {
     public async Task<BabyMonitorCameraReading> ReadAsync(Guid cameraId, CancellationToken ct)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var device = await db.LogicalDevices.AsNoTracking().Include(d => d.Sources)
-            .SingleOrDefaultAsync(d => d.Id == cameraId && d.RetiredAtUtc == null, ct);
-        if (device is null)
+        var instances = plugins.Current.Instances;
+        if (!devices.Current.TryGetRecord(cameraId, out var device) || device.RetiredAtUtc is not null
+            || await views.GetAsync(cameraId, ct) is not { } view)
         {
             return BabyMonitorCameraReading.Gone;
         }
 
-        var active = device.Sources.SingleOrDefault(s => s.Id == device.ActiveSourceId);
-        var instanceIds = (active is null ? device.Sources : [active]).Select(s => s.PluginInstanceId).Distinct().ToArray();
-        var running = await db.PluginInstances.AsNoTracking().AnyAsync(p => instanceIds.Contains(p.Id) && p.IsEnabled, ct);
-        return new BabyMonitorCameraReading(
-            device.Availability == DeviceAvailability.Online,
-            !running,
-            active is null ? null : new BabyMonitorCameraRoute(active.PluginInstanceId, active.ExternalId));
+        var route = view.ActiveSource is { } active
+            ? new BabyMonitorCameraRoute(device.Sources.Single(source => source.Id == active.Id).PluginInstanceId, active.ExternalId)
+            : null;
+        var running = route is null
+            ? device.Sources.Any(source => instances.KeyState(source.PluginInstanceId).IsEnabled)
+            : instances.KeyState(route.PluginInstanceId).IsEnabled;
+        return new BabyMonitorCameraReading(view.Availability == DeviceAvailability.Online, !running, route);
     }
 }

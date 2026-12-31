@@ -172,7 +172,8 @@ plugin (Virtual Devices, Bluetooth, Matter) whose adapter session has been absen
 marked Offline. During those 90 seconds its devices stay Online and their REST reads say `stale` instead of `fresh`.
 
 Basic shows a sensor silent for 24 hours as Unavailable and counts it in no summary
-(`Automations:Freshness:SilentAfterSeconds`). The advanced pages mark it "Not reporting".
+(`Automations:Freshness:SilentAfterSeconds`). The advanced pages mark it "Not reporting". Basic does the same for a
+smoke, carbon monoxide or gas detector with its own window.
 
 ### Discovery
 

@@ -472,7 +472,8 @@ written as telemetry.
   logical pages use the same last-heard instant, so their badges cannot contradict each other. Offline wins. No observation
   reads "unknown". A device that is not Offline reads stale while its source's adapter session is definitely lost. "Silent"
   (`SilentAfterSeconds`, default one day) is a separate verdict for a sensor or a presence reporter, and for a smoke,
-  carbon monoxide or gas detector only when the device has its own window; the threshold is never the window. Clients read reachability from availability, not from this
+  carbon monoxide or gas detector only when the device has its own window; the threshold is never the window. The Matter
+  bridge shows a silent device as unreachable. Clients read reachability from availability, not from this
   label ([constraints](constraints.md#reachability-is-read-from-availability-not-from-the-freshness-label)).
 - **The automation freshness gate suppresses only the side effect.** State is always persisted. A state change whose
   source-reported age exceeds `StaleTtlSeconds` (default 120; 0 disables) is dropped at the trigger seam, and so is the

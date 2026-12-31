@@ -19,6 +19,7 @@ import {
   formatCanonicalUnit,
   isMappedCanonicalUnit,
 } from '../devices/controls/capabilityRendering'
+import { isAlarmStateKey } from '../devices/detection'
 import { formatLinkQualityPercent } from '../devices/controls/sensorCapabilityTreatments'
 import { apiClient } from '../../lib/api'
 import { DeviceTile } from './DeviceTile'
@@ -85,6 +86,10 @@ function buildSummary(
   } as unknown as TypedDeviceSummary
 }
 
+function reportedToken(capability: CanonicalCapabilityDescriptor): string | undefined {
+  return isAlarmStateKey(capability.key) ? 'critical' : capability.allowedTokens?.[0]
+}
+
 function canonicalValuesFor(
   capability: CanonicalCapabilityDescriptor,
 ): Record<string, CanonicalCapabilityStateValue> | null {
@@ -99,7 +104,7 @@ function canonicalValuesFor(
       return {
         [capability.key]: {
           kind: CapabilityKind.Enum,
-          text: capability.allowedTokens?.[0] ?? 'placeholder_token',
+          text: reportedToken(capability) ?? 'placeholder_token',
         },
       }
     case CapabilityKind.Text:
@@ -547,7 +552,7 @@ function expectFullDescriptorInvariants(
   if (stateEnums.length > 0) {
     const state = container.querySelector('[data-testid="basic-device-state"]')?.textContent ?? ''
     const expectedTokens = stateEnums.map((capability) => {
-      const reported = capability.allowedTokens?.[0] ?? ''
+      const reported = reportedToken(capability) ?? ''
       expect(reported, `${deviceType}:${capability.key} declares no tokens`).not.toBe('')
       return formatCanonicalToken(reported)
     })

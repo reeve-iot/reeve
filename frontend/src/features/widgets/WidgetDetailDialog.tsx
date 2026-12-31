@@ -14,6 +14,8 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
+import { useYankedConfirm } from '../ui/useYankedConfirm'
+import { YankedChips } from '../ui/YankedChips'
 
 interface WidgetDetailDialogProps {
   repoId: string
@@ -36,6 +38,7 @@ export function WidgetDetailDialog({ repoId, widgetId, onClose }: WidgetDetailDi
   })
 
   const widget = detailQuery.data
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -62,6 +65,12 @@ export function WidgetDetailDialog({ repoId, widgetId, onClose }: WidgetDetailDi
 
         {widget && (
           <Stack spacing={3}>
+            {(widget.yanked || widget.installedYanked) && (
+              <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                <YankedChips {...widget} />
+              </Box>
+            )}
+
             {widget.isTampered && (
               <Alert severity="error" icon={<WarningAmberIcon />}>
                 This widget content has been tampered with or verification failed. Installation is disabled.
@@ -128,12 +137,13 @@ export function WidgetDetailDialog({ repoId, widgetId, onClose }: WidgetDetailDi
           <Button
             variant="contained"
             disabled={widget.isTampered || installMutation.isPending || (widget.installedVersion === widget.version)}
-            onClick={() => installMutation.mutate()}
+            onClick={() => confirmIfYanked(widget.yanked, widget.version, () => installMutation.mutate())}
           >
             {installMutation.isPending ? 'Installing…' : widget.installedVersion ? 'Update' : 'Install'}
           </Button>
         )}
       </DialogActions>
+      {yankedConfirm}
     </Dialog>
   )
 }

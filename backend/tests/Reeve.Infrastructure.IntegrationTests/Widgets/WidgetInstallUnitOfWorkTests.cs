@@ -62,6 +62,32 @@ public sealed class WidgetInstallUnitOfWorkTests
     }
 
     [Fact]
+    public async Task An_install_whose_repository_is_removed_meanwhile_answers_not_found_and_leaves_no_files()
+    {
+        const string DatabaseName = "widget_install_racing_repository_removal";
+        using var db = await TestDbContextFactory.CreateAsync(DatabaseName);
+
+        var repoId = await SeedCatalogAsync(db);
+        var removed = false;
+        var racing = ProviderOver(db, (_, key) =>
+        {
+            if (removed || !key.Contains("/files/", StringComparison.Ordinal))
+                return;
+            removed = true;
+            using var other = TestDbContextFactory.CreateAsync(DatabaseName, ensureFresh: false).GetAwaiter().GetResult();
+            other.WidgetRepositories.Where(r => r.Id == repoId).ExecuteDelete();
+        });
+
+        var install = await Record.ExceptionAsync(
+            () => BuildService(db, racing).InstallWidgetAsync(OwnerUserId, repoId, WidgetId, CancellationToken.None));
+
+        removed.Should().BeTrue("the repository must have gone while the install was copying its files");
+        install.Should().BeOfType<WidgetNotFoundException>();
+        using var reader = await TestDbContextFactory.CreateAsync(DatabaseName, ensureFresh: false);
+        (await InstallationFileKeysAsync(reader)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_successful_install_records_the_row_and_its_copies()
     {
         const string DatabaseName = "widget_install_success_records_row_and_copies";

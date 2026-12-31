@@ -17,6 +17,7 @@ export interface MatterBridgeExposeDevice {
   roomName?: string;
   onOffKind?: OnOffKind;
   areaLabels?: Readonly<Record<string, string>>;
+  silent?: boolean;
 }
 
 export type OnOffKind = "light" | "plug" | "switch";
@@ -38,6 +39,7 @@ export interface MatterBridgeStateMessage {
   timestamp: string;
   sequenceNumber: number;
   availability?: string;
+  silent?: boolean;
 }
 
 export interface MatterBridgeCanonicalCommand {

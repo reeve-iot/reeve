@@ -133,7 +133,11 @@ const HEADLINES: Readonly<Record<DeviceCategoryKey, CategoryHeadline>> = {
     readings: ['waterheater.currentTemperature', 'waterheater.targetTemperature'],
   },
   [DeviceCategory.Vacuum]: { action: [], stateTokens: ['vacuum.activity'], readings: [] },
-  [DeviceCategory.MediaPlayer]: { action: [], stateTokens: ['mediaplayer.state'], readings: [] },
+  [DeviceCategory.MediaPlayer]: {
+    action: ['mediaplayer.isOn'],
+    stateTokens: ['mediaplayer.state'],
+    readings: [],
+  },
   [DeviceCategory.AlarmControlPanel]: {
     action: [],
     stateTokens: ['alarmcontrolpanel.state'],
@@ -194,6 +198,10 @@ const CHANNEL_GANG_KEY = /\.channels\[\d+\]\.isOn$/
 
 export function isChannelGang(key: string): boolean {
   return CHANNEL_GANG_KEY.test(key)
+}
+
+export function isStorableTileKey(key: string): boolean {
+  return !key.includes('].') || POWER_GANG_KEY.test(key)
 }
 
 export function capabilityName(key: string): string {

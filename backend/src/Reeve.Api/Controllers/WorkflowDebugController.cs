@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +24,7 @@ public sealed class WorkflowDebugController(IWorkflowDebugSessions debugSessions
 
     /// <summary>Create an Idle debug session for the given workflow. Returns the session with Status = Idle.</summary>
     [HttpPost("{workflowId:guid}/debug-sessions")]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<WorkflowDebugSessionView>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -43,6 +45,7 @@ public sealed class WorkflowDebugController(IWorkflowDebugSessions debugSessions
     /// <summary>Starts the session's run in the background and answers once admission has decided: 202, or the refusal
     /// with the session ended. The engine emits SignalR pause events as the run goes.</summary>
     [HttpPost("debug-sessions/{sessionId:guid}/execute")]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<WorkflowDebugSessionView>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]

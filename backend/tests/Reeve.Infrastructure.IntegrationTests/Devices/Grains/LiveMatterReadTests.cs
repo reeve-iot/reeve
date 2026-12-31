@@ -1,10 +1,17 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Authorization;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Authorization.Reconciling;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 
@@ -43,6 +50,53 @@ public sealed class LiveMatterReadTests(LiveDeviceWorld world) : IClassFixture<L
         content.CanonicalState.Should().BeNull();
         content.Descriptor!.Capabilities.Single(capability => capability.IsCritical).Key.Should().Be("light.isOn");
         content.UnmappedProperties.Should().ContainSingle().Which.Key.Should().Be("vendor_mode");
+    }
+
+    [Theory]
+    [InlineData("sensor", null)]
+    [InlineData("SmokeCoDetector", 3600)]
+    public async Task A_device_that_goes_silent_is_read_as_silent_from_memory_until_it_reports_again(string deviceType, int? window)
+    {
+        var device = await world.SeedAsync(TestLamps.Light(), TestLamps.Descriptor());
+        await using (var database = world.Database())
+        {
+            var logical = await database.LogicalDevices.FindAsync(device.DeviceId);
+            database.Entry(logical!).Property(entity => entity.DeviceType).CurrentValue = deviceType;
+            database.Entry(logical!).Property(entity => entity.FreshnessTtlSecondsOverride).CurrentValue = window;
+            await database.SaveChangesAsync();
+        }
+
+        await world.ReportAsync(device, TestLamps.Light());
+        var user = await world.SeedMemberAsync();
+        AccessState access;
+        await using (var database = world.Database())
+        {
+            access = AccessViews.Read(database);
+        }
+
+        var clock = new TestClock(LiveDeviceWorld.ReportedAt);
+        await using var services = world.Services(world.States, services => services.AddScoped(provider => new DeviceAccessContextProvider(
+            AccessViews.Of(access), Substitute.For<IAuthorizationService>(), Substitute.For<ICurrentUserAccessor>(),
+            HomeConfigs.Default, NullLogger<DeviceAccessContextProvider>.Instance)));
+        var reader = new MatterBridgeDeviceReader(
+            services.GetRequiredService<IServiceScopeFactory>(), world.IngestViews(services), world.States, clock,
+            Options.Create(new AutomationFreshnessOptions()));
+
+        async Task<bool> SilentAsync() =>
+            (await reader.ReadVisibleAsync(user, [device.DeviceId], CancellationToken.None))[device.DeviceId].Silent;
+
+        (await SilentAsync()).Should().BeFalse();
+        var statements = (world.Commands.Count, world.SiloCommands.Count);
+
+        clock.UtcNow += new AutomationFreshnessOptions().SilentAfter;
+        (await SilentAsync()).Should().BeFalse();
+        clock.UtcNow += TimeSpan.FromSeconds(1);
+        (await SilentAsync()).Should().BeTrue();
+
+        await world.Grain(device.DeviceId).ReportAsync(
+            [new DeviceReport(device.SourceId, null, LiveDeviceWorld.Json(TestLamps.Light()), clock.UtcNow, null, [], null)]);
+        (await SilentAsync()).Should().BeFalse();
+        (world.Commands.Count, world.SiloCommands.Count).Should().Be(statements);
     }
 
     [Fact]
@@ -91,7 +145,9 @@ public sealed class LiveMatterReadTests(LiveDeviceWorld world) : IClassFixture<L
     }
 
     private MatterBridgeDeviceReader Reader(IServiceProvider services) =>
-        new(services.GetRequiredService<IServiceScopeFactory>(), world.IngestViews(services), world.States, world.Clock);
+        new(
+            services.GetRequiredService<IServiceScopeFactory>(), world.IngestViews(services), world.States, world.Clock,
+            Options.Create(new AutomationFreshnessOptions()));
 
     private ServiceProvider Services() => world.Services(world.States, services => services.AddScoped(provider =>
     {
