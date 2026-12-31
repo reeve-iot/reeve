@@ -490,8 +490,9 @@ describe('AutomationsPage', () => {
       expect(await screen.findByText(modelSentence)).toBeInTheDocument()
 
       holds = []
-      const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: { mock: { calls: Array<[string, (payload: unknown) => void]> } } }
-      act(() => connection.on.mock.calls.find((call) => call[0] === 'AlertsChanged')![1]({ alertId: testIds.testAutomation }))
+      const connections = (globalThis as Record<string, unknown>).__signalRConns as Array<{ url: string; on: { mock: { calls: Array<[string, (payload: unknown) => void]> } } }>
+      const adminHub = connections.filter((connection) => connection.url.endsWith('/hubs/admin')).at(-1)!
+      act(() => adminHub.on.mock.calls.find((call) => call[0] === 'AlertsChanged')![1]({ alertId: testIds.testAutomation }))
 
       await waitFor(() => expect(screen.queryByText(modelSentence)).not.toBeInTheDocument())
       expect(screen.getByText('Enabled')).toBeInTheDocument()
