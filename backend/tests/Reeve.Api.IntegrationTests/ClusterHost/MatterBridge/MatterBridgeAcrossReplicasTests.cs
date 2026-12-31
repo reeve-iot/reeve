@@ -58,12 +58,32 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         await using var replica = await ReplicaHost.StartServingAsync(factory);
 
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
-            new UpdateMatterBridgeConfigRequest(false, "replica-instance", null, null, null, "Replica fabric", false)))
+            new UpdateMatterBridgeConfigRequest(false, "replica-instance", null, false)))
             .EnsureSuccessStatusCode();
 
         await factory.AwaitAppliedAsync(replica.Services);
-        Read(replica, state => (state.Options.InstanceId, state.Options.FabricLabel))
-            .Should().Be(("replica-instance", "Replica fabric"));
+        Read(replica, state => state.Options.InstanceId).Should().Be("replica-instance");
+    }
+
+    [Fact]
+    public async Task A_save_from_a_page_that_still_sends_ids_and_a_label_is_accepted()
+    {
+        await PrepareAsync();
+        await using var replica = await ReplicaHost.StartServingAsync(factory);
+
+        (await host.PutAsJsonAsync("api/integrations/matter-bridge", new
+        {
+            Enabled = false,
+            InstanceId = "older-page",
+            BridgeIdentityId = (Guid?)null,
+            VendorId = 0xFFF2,
+            ProductId = 0x8005,
+            FabricLabel = "Home",
+            ExposeCoordinators = false,
+        })).EnsureSuccessStatusCode();
+
+        await factory.AwaitAppliedAsync(replica.Services);
+        Read(replica, state => state.Options.InstanceId).Should().Be("older-page");
     }
 
     [Fact]
@@ -73,7 +93,7 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
         var plugin = await factory.CreatePluginInstanceAsync("test", "Test Plugin", isEnabled: false);
         var lamp = await factory.CreateLogicalDeviceAsync("Light", "Lamp", null, plugin, "ext-1");
         await using var peer = await ReplicaHost.StartServingAsync(factory);
-        await SaveOptionsAsync("peer-instance", "Peer fabric");
+        await SaveOptionsAsync("peer-instance");
         await ConnectedBridge.ConnectAsync(peer.Services);
         var link = await LinkOfAsync(peer.Services, held => held.Options.InstanceId == "peer-instance");
         link.ExposedVisibleDevicesForTest.Should().NotContainKey(lamp);
@@ -89,20 +109,19 @@ public sealed class MatterBridgeAcrossReplicasTests(ReeveApiFactory factory) : I
     {
         await PrepareAsync();
         await using var peer = await ReplicaHost.StartServingAsync(factory);
-        await SaveOptionsAsync("first-instance", "First fabric");
+        await SaveOptionsAsync("first-instance");
         await ConnectedBridge.ConnectAsync(peer.Services);
         var first = await LinkOfAsync(peer.Services, held => held.Options.InstanceId == "first-instance");
 
-        await SaveOptionsAsync("second-instance", "Second fabric");
+        await SaveOptionsAsync("second-instance");
 
         var second = await LinkOfAsync(peer.Services, held => held.Options.InstanceId == "second-instance");
         second.Should().NotBeSameAs(first);
-        second.Options.FabricLabel.Should().Be("Second fabric");
     }
 
-    private async Task SaveOptionsAsync(string instanceId, string fabricLabel) =>
+    private async Task SaveOptionsAsync(string instanceId) =>
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
-            new UpdateMatterBridgeConfigRequest(true, instanceId, TestAuthHandler.UserId, null, null, fabricLabel, false)))
+            new UpdateMatterBridgeConfigRequest(true, instanceId, TestAuthHandler.UserId, false)))
             .EnsureSuccessStatusCode();
 
     private static async Task<MatterBridgeIntegrationHost.RunningLink> LinkOfAsync(

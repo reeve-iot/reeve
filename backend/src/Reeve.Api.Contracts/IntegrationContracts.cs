@@ -113,9 +113,6 @@ public sealed record MatterBridgeConfigResponse(
     bool Enabled,
     string InstanceId,
     Guid? BridgeIdentityId,
-    int VendorId,
-    int ProductId,
-    string? FabricLabel,
     bool ExposeCoordinators);
 
 /// <summary>The last-seen commissioning snapshot. QR and manual code are present only while a window is open; null/false otherwise.</summary>
@@ -162,9 +159,6 @@ public sealed record UpdateMatterBridgeConfigRequest(
     bool Enabled,
     [StringLength(128)] [NoControlCharacters] string? InstanceId,
     Guid? BridgeIdentityId,
-    [Range(0, 0xFFFF)] int? VendorId,
-    [Range(0, 0xFFFF)] int? ProductId,
-    [StringLength(64)] [NoControlCharacters] string? FabricLabel,
     bool ExposeCoordinators);
 
 /// <summary>One household user that may be selected as the bridge identity.</summary>
