@@ -9,7 +9,7 @@ public static class ReeveControllersSetup
     public static IMvcBuilder AddReeveControllers(this IServiceCollection services)
     {
         services.ConfigureHttpJsonOptions(options => AcceptOlderExportFiles(options.SerializerOptions));
-        return services.AddControllers()
+        return services.AddControllers(options => options.Filters.Add<ProblemDetailsRequestContextFilter>())
             .AddJsonOptions(options =>
             {
                 options.JsonSerializerOptions.AllowDuplicateProperties = false;
