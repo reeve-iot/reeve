@@ -58,8 +58,10 @@ The card of a single sensor follows the same rule. It says **Unknown** instead o
 the sensor does not answer, and keeps showing a leak or gas that was detected. Once the page has read an offline sensor
 again, its card is empty or says that there are no readings.
 
-A smoke or gas detector whose battery died can still count as answering, because Reeve does not watch how long these
-have been quiet. Test them by hand as their maker advises.
+A smoke or gas detector whose battery died can still count as answering, because by default Reeve does not watch how
+long these have been quiet: some report only when they alarm. If yours reports at least once a day, give the device a
+freshness window on its page, and it counts as not answering after a day without a report. Test detectors by hand as
+their maker advises.
 
 ## Share a dashboard with the household
 

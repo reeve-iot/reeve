@@ -775,7 +775,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 CanonicalState: canonicalStateMap)
             {
                 DeviceSourceId = resolution.DeviceSourceId,
-                Silent = DeviceFreshnessLabel.IsSilent(logicalDevice.DeviceType, reportingLastSeen ?? now, now, freshness),
+                Silent = DeviceFreshnessLabel.IsSilent(logicalDevice.DeviceType, logicalDevice.FreshnessTtlSecondsOverride, reportingLastSeen ?? now, now, freshness),
                 SourceCanonicalState = reportingCanonicalStateMap,
                 SourceState = reportingSourceState,
             }),

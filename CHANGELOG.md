@@ -203,6 +203,8 @@ Fixed:
   presence, temperature and humidity ignore sensors that do not answer, and its Health tile no longer asks for attention
   because a healthy sensor has been quiet for half an hour. An open page now notices that a sensor went silent also while
   other devices keep reporting.
+- **A smoke, carbon monoxide or gas detector can be watched for silence.** Give the device a freshness window on its
+  page, and it shows as unavailable after a day without a report. Without a window it is never judged by silence.
 - **A helper follows a report that arrives late.** When a device reported a state more than two minutes old, for example
   after its plugin had lost the connection, the device showed the new value and the helpers computed from it kept the old
   one until the next report. They now follow at once. Such a change starts no automation, on the device or on the helper.

@@ -1506,7 +1506,7 @@ public sealed class DeviceService(
             pluginDisplayName)
         {
             LocationSubject = ResolveLocationSubject(device, subjectsByDevice),
-            Silent = Reeve.Infrastructure.Configuration.DeviceFreshnessLabel.IsSilent(device.DeviceType, lastSeen, now, freshness),
+            Silent = Reeve.Infrastructure.Configuration.DeviceFreshnessLabel.IsSilent(device.DeviceType, device.FreshnessTtlSecondsOverride, lastSeen, now, freshness),
             RetiredAtUtc = device.RetiredAtUtc,
             BasicTilePreferences = MapBasicTilePreferences(device.BasicTilePreferences),
             ExcludeFromAverageTemperature = device.ExcludeFromAverageTemperature,
