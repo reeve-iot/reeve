@@ -217,7 +217,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
 
         var response = await client.PostAsync($"api/workflows/{workflow.Id}/publish", null);
 
-        await ProblemAsync(response, HttpStatusCode.BadRequest, ["status", "detail"],
+        await ProblemAsync(response, HttpStatusCode.BadRequest,
             $"Workflow '{workflow.Id}' does not have a draft version to publish.");
     }
 
@@ -229,7 +229,7 @@ public sealed class WorkflowVersioningApiTests : IDisposable
 
         var response = await client.PostAsync($"api/workflows/{workflow.Id}/versions/1/rollback", null);
 
-        await ProblemAsync(response, HttpStatusCode.BadRequest, ["status", "detail"],
+        await ProblemAsync(response, HttpStatusCode.BadRequest,
             "Cannot rollback to version 1 because it is already the active version.");
     }
 
@@ -241,17 +241,20 @@ public sealed class WorkflowVersioningApiTests : IDisposable
 
         var response = await client.PostAsync($"api/workflows/{workflow.Id}/versions/99/rollback", null);
 
-        await ProblemAsync(response, HttpStatusCode.NotFound, ["status", "detail"], "Workflow version not found");
+        await ProblemAsync(response, HttpStatusCode.NotFound, "Workflow version not found");
     }
 
     private static async Task<JsonElement> ProblemAsync(
-        HttpResponseMessage response, HttpStatusCode status, string[] members, string detail)
+        HttpResponseMessage response, HttpStatusCode status, string detail)
     {
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(status, body);
         var root = JsonElement.Parse(body);
-        root.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(members, body);
+        root.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["status", "detail", "instance", "traceId"], body);
+        root.GetProperty("status").GetInt32().Should().Be((int)status);
         root.GetProperty("detail").GetString().Should().Be(detail);
+        root.GetProperty("instance").GetString().Should().Be(response.RequestMessage!.RequestUri!.AbsolutePath);
+        root.GetProperty("traceId").GetString().Should().NotBeNullOrEmpty();
         return root;
     }
 
