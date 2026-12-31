@@ -192,6 +192,30 @@ public sealed class DeviceSilenceWatchTests(LiveDeviceWorld world) : IClassFixtu
     }
 
     [Fact]
+    public async Task A_change_of_the_sources_sends_the_current_message_once()
+    {
+        await using var rig = new Rig(world);
+        var device = await rig.SeedAsync("sensor");
+        await rig.StartAsync();
+        await using (var database = world.Database())
+        {
+            var logical = await database.LogicalDevices.Include(found => found.Sources).SingleAsync(found => found.Id == device.DeviceId);
+            var source = new DeviceSource(device.PluginInstanceId, Guid.NewGuid().ToString("N"), "sensor", "1.0", DeviceRows.Start);
+            logical.AttachSource(source, DeviceRows.Start);
+            database.DeviceSources.Add(source);
+            await database.SaveChangesAsync();
+        }
+
+        await rig.ReloadAsync();
+        await rig.PassAtAsync(Stored + Second);
+        await rig.PassAtAsync(Stored + Second * 2);
+
+        var message = rig.Sent.Should().ContainSingle().Which;
+        message.Silent.Should().BeFalse();
+        message.DeviceSourceId.Should().Be(device.SourceId);
+    }
+
+    [Fact]
     public async Task A_quiet_second_source_that_takes_over_is_announced_when_its_day_has_passed()
     {
         await using var rig = new Rig(world);
@@ -326,7 +350,6 @@ public sealed class DeviceSilenceWatchTests(LiveDeviceWorld world) : IClassFixtu
             services = world.Services(states, more =>
             {
                 more.AddSingleton(notifier);
-                more.AddSingleton(TestSessionLoss.None());
             });
             var scopes = services.GetRequiredService<IServiceScopeFactory>();
             Views = new DeviceIngestViewCache(

@@ -182,11 +182,9 @@ internal sealed partial class DeviceSilenceWatch(
         DeviceIngestView view, HeldSourceState held, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var lost = await scope.ServiceProvider.GetRequiredService<SessionLossReader>()
-            .ReadLostAsync([view.ActiveSource!.PluginInstanceId], cancellationToken);
         var spoken = new SpokenState(
             held.SourceId, RawOf(held), ValuesOf(view, held), held.CapturedAtUtc, held.CapturedAtUtc, held.CapturedAtUtc);
-        await DeviceStateMessage.Of(view, spoken, now, freshness.Value, lost.Count > 0)
+        await DeviceStateMessage.Of(view, spoken, now, freshness.Value)
             .SendAsync(scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>(), cancellationToken);
     }
 
