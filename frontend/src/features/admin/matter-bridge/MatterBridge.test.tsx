@@ -189,6 +189,7 @@ describe('MatterBridgeOverviewPage', () => {
       expect(screen.getByLabelText('Vendor ID')).toHaveValue('0xFFF1')
 
       await act(() => vi.advanceTimersByTimeAsync(5_000))
+      await act(() => vi.advanceTimersByTimeAsync(1))
 
       expect(screen.getByLabelText('Vendor ID')).toHaveValue('0xFFF2')
       expect(screen.getByLabelText('Product ID')).toHaveValue('0x8005')
@@ -903,7 +904,9 @@ describe('the bridge pages for a user who only views integrations', () => {
   it('shows the configuration locked and without a save button', async () => {
     wrap(<MatterBridgeOverviewPage />)
 
-    expect(await screen.findByDisplayValue('Reeve')).toBeDisabled()
+    expect(await screen.findByLabelText('Instance ID')).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /enable matter bridge/i })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /expose coordinators/i })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument()
   })
 
