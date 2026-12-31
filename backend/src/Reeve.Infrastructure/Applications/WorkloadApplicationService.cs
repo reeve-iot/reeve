@@ -924,7 +924,7 @@ public sealed partial class WorkloadApplicationService(
                 cancellationToken).ConfigureAwait(false);
         }
 
-        await enforcer.EnforceAsync(application, cancellationToken).ConfigureAwait(false);
+        await enforcer.EnforceAsync(application.Id, cancellationToken).ConfigureAwait(false);
         return await ToDtoAsync(application, cancellationToken).ConfigureAwait(false);
     }
 

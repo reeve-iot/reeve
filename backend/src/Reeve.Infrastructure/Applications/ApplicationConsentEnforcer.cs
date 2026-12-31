@@ -15,9 +15,9 @@ public interface IApplicationConsentEnforcer
 {
     Task EnforceAllAsync(CancellationToken cancellationToken);
 
-    Task<bool> TryEnforceAsync(WorkloadApplication application, CancellationToken cancellationToken);
+    Task<bool> TryEnforceAsync(Guid applicationId, string displayName, CancellationToken cancellationToken);
 
-    Task EnforceAsync(WorkloadApplication application, CancellationToken cancellationToken);
+    Task EnforceAsync(Guid applicationId, CancellationToken cancellationToken);
 }
 
 public sealed partial class ApplicationConsentEnforcer(
@@ -37,53 +37,45 @@ public sealed partial class ApplicationConsentEnforcer(
     {
         var applications = await db.WorkloadApplications.AsNoTracking()
             .OrderBy(application => application.Id)
+            .Select(application => new { application.Id, application.DisplayName })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var application in applications)
         {
-            await TryEnforceAsync(application, cancellationToken).ConfigureAwait(false);
+            await TryEnforceAsync(application.Id, application.DisplayName, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    public async Task<bool> TryEnforceAsync(WorkloadApplication application, CancellationToken cancellationToken)
+    public async Task<bool> TryEnforceAsync(Guid applicationId, string displayName, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(application);
         try
         {
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IApplicationConsentEnforcer>()
-                .EnforceAsync(application, cancellationToken).ConfigureAwait(false);
+                .EnforceAsync(applicationId, cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            LogNotEvaluated(logger, application.DisplayName, application.Id, exception);
+            LogNotEvaluated(logger, displayName, applicationId, exception);
             return false;
         }
     }
 
-    public async Task EnforceAsync(WorkloadApplication application, CancellationToken cancellationToken)
+    public async Task EnforceAsync(Guid applicationId, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(application);
-        var rowIds = (await workloadInstances.ListByPluginInstanceAsync(application.Id, cancellationToken).ConfigureAwait(false))
+        var rowIds = (await workloadInstances.ListByPluginInstanceAsync(applicationId, cancellationToken).ConfigureAwait(false))
             .Select(row => row.Id)
             .ToArray();
-        var current = application;
-        var retrying = false;
         await WorkloadInstanceWriteRetry.ExecuteAsync(
             workloadInstances,
             rowIds,
             async () =>
             {
-                if (retrying)
+                var application = await db.WorkloadApplications.AsNoTracking()
+                    .SingleOrDefaultAsync(stored => stored.Id == applicationId, cancellationToken).ConfigureAwait(false);
+                if (application is not null)
                 {
-                    current = await db.WorkloadApplications.AsNoTracking()
-                        .SingleOrDefaultAsync(stored => stored.Id == application.Id, cancellationToken).ConfigureAwait(false);
-                }
-
-                retrying = true;
-                if (current is not null)
-                {
-                    await EnforceAttemptAsync(current, cancellationToken).ConfigureAwait(false);
+                    await EnforceAttemptAsync(application, cancellationToken).ConfigureAwait(false);
                 }
 
                 return true;

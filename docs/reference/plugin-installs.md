@@ -438,7 +438,7 @@ is something to do.
 | Work | Every | What it does |
 |---|---|---|
 | Plugin operations | 15 seconds | Ends the open operations that no replica ends anymore, and settles the restore points of staged updates |
-| Consents after updates | 15 seconds | Enforces the workload consent of a type once after each update that ended within the last hour |
+| Consents after updates | 15 seconds | Enforces the workload consent of a type or an application once after each update that ended within the last hour |
 | Installed signatures | 15 seconds | Checks the installed builds again when the trusted or revoked keys differ from those of the last check |
 | Held consents | Minute | Retries the workload consent of held plugin instances |
 | Plugin pools | Minute | Starts the pools' update when it widens nothing ([updating the pools](../operations/plugin-pools.md#updating-the-pools)) |

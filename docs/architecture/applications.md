@@ -143,9 +143,10 @@ when it is started or stopped and after an update of it ends:
 
 An application in the middle of an update is left alone. When an application cannot be judged because of an
 error, it keeps the state it had, an error in the log names it, and the other applications are judged as usual; the
-server starts. After an update the judgement is tried again until it succeeds, for at most an hour. The boot pass
-never adopts an application's group as a plugin module, and the orphan sweep counts an application as the owner of its
-workload rows.
+server starts. After an update the judgement is tried again until it succeeds, for at most an hour. After a failure at
+boot the application is not judged again until it is started or stopped, updated, or Reeve restarts, and one that was
+running runs on until then. The boot pass never adopts an application's group as a plugin module, and the orphan sweep
+counts an application as the owner of its workload rows.
 
 ## Manifests across versions
 

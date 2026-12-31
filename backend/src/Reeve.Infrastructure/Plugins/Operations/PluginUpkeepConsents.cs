@@ -50,7 +50,7 @@ internal sealed partial class PluginUpkeepConsents(
             .ToDictionaryAsync(instance => instance.Id, instance => instance.PluginTypeId, cancellationToken).ConfigureAwait(false);
         var applications = await db.WorkloadApplications.AsNoTracking()
             .Where(application => instanceIds.Contains(application.Id))
-            .ToDictionaryAsync(application => application.Id, cancellationToken).ConfigureAwait(false);
+            .ToDictionaryAsync(application => application.Id, application => application.DisplayName, cancellationToken).ConfigureAwait(false);
         var enforcer = services.GetRequiredService<IWorkloadConsentEnforcer>();
         var applicationEnforcer = services.GetRequiredService<IApplicationConsentEnforcer>();
         foreach (var updates in fresh.GroupBy(
@@ -74,8 +74,8 @@ internal sealed partial class PluginUpkeepConsents(
 
             foreach (var ofOneId in updates.GroupBy(update => update.PluginInstanceId))
             {
-                if (applications.TryGetValue(ofOneId.Key, out var application)
-                    && !await applicationEnforcer.TryEnforceAsync(application, cancellationToken).ConfigureAwait(false))
+                if (applications.TryGetValue(ofOneId.Key, out var displayName)
+                    && !await applicationEnforcer.TryEnforceAsync(ofOneId.Key, displayName, cancellationToken).ConfigureAwait(false))
                 {
                     continue;
                 }

@@ -114,13 +114,13 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
     {
         var ended = await ApplicationEndedAsync();
         upkeep.Set(UpkeepStates.Of(endedUpdates: [ended]));
-        applicationEnforcer.TryEnforceAsync(Arg.Any<WorkloadApplication>(), Arg.Any<CancellationToken>()).Returns(true);
+        applicationEnforcer.TryEnforceAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
 
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
 
         await applicationEnforcer.Received(1).TryEnforceAsync(
-            Arg.Is<WorkloadApplication>(application => application.Id == ended.PluginInstanceId), Arg.Any<CancellationToken>());
+            ended.PluginInstanceId, "Matter bridge", Arg.Any<CancellationToken>());
         await enforcer.DidNotReceiveWithAnyArgs().EnforceModuleAsync(default!, default);
     }
 
@@ -130,9 +130,9 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
         var failing = await ApplicationEndedAsync();
         var sound = await ApplicationEndedAsync();
         upkeep.Set(UpkeepStates.Of(endedUpdates: [failing, sound]));
-        applicationEnforcer.TryEnforceAsync(Arg.Any<WorkloadApplication>(), Arg.Any<CancellationToken>()).Returns(true);
+        applicationEnforcer.TryEnforceAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
         applicationEnforcer.TryEnforceAsync(
-                Arg.Is<WorkloadApplication>(application => application.Id == failing.PluginInstanceId), Arg.Any<CancellationToken>())
+                failing.PluginInstanceId, "Matter bridge", Arg.Any<CancellationToken>())
             .Returns(false, true);
 
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
@@ -140,19 +140,19 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
 
         await applicationEnforcer.Received(2).TryEnforceAsync(
-            Arg.Is<WorkloadApplication>(application => application.Id == failing.PluginInstanceId), Arg.Any<CancellationToken>());
+            failing.PluginInstanceId, "Matter bridge", Arg.Any<CancellationToken>());
         await applicationEnforcer.Received(1).TryEnforceAsync(
-            Arg.Is<WorkloadApplication>(application => application.Id == sound.PluginInstanceId), Arg.Any<CancellationToken>());
+            sound.PluginInstanceId, "Matter bridge", Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task An_ended_update_of_neither_a_plugin_nor_an_application_is_settled_without_an_evaluation()
+    public async Task An_ended_update_of_neither_a_plugin_nor_an_application_is_not_evaluated()
     {
         upkeep.Set(UpkeepStates.Of(endedUpdates: [new PluginUpdateEnded(Guid.NewGuid(), Now.AddMinutes(-1))]));
 
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
 
-        await applicationEnforcer.DidNotReceiveWithAnyArgs().TryEnforceAsync(default!, default);
+        await applicationEnforcer.DidNotReceiveWithAnyArgs().TryEnforceAsync(default, default!, default);
         await enforcer.DidNotReceiveWithAnyArgs().EnforceModuleAsync(default!, default);
     }
 

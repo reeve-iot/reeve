@@ -405,9 +405,8 @@ public sealed class WorkloadApplicationServiceTests
         var stopped = await Service(db).SetEnabledAsync(ActorId, deployed.Id, enabled: false, CancellationToken.None);
 
         stopped.Enabled.Should().BeFalse();
-        await enforcer.Received(1).EnforceAsync(
-            Arg.Is<Reeve.Domain.Applications.WorkloadApplication>(application => application.Id == deployed.Id && !application.IsEnabled),
-            Arg.Any<CancellationToken>());
+        (await db.WorkloadApplications.AsNoTracking().SingleAsync()).IsEnabled.Should().BeFalse();
+        await enforcer.Received(1).EnforceAsync(deployed.Id, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -896,7 +895,7 @@ public sealed class WorkloadApplicationServiceTests
         (await remove.Should().ThrowAsync<ApplicationRefusedException>()).Which.Code.Should().Be(ApplicationRefusedException.Busy);
         (await db.WorkloadApplications.AsNoTracking().SingleAsync()).IsEnabled.Should().BeTrue();
         await lifecycle.DidNotReceive().BeginUninstallAsync(Arg.Any<Guid>(), Arg.Any<WorkloadRetention>(), Arg.Any<CancellationToken>());
-        await enforcer.DidNotReceive().EnforceAsync(Arg.Any<WorkloadApplication>(), Arg.Any<CancellationToken>());
+        await enforcer.DidNotReceive().EnforceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

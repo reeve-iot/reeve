@@ -140,12 +140,71 @@ public sealed class ApplicationConsentEnforcerTests
     }
 
     [Fact]
+    public async Task An_application_stopped_after_the_list_was_read_is_not_resumed()
+    {
+        var name = nameof(An_application_stopped_after_the_list_was_read_is_not_resumed);
+        var first = Application(TypeId, required, new Guid("00000000-0000-0000-0000-000000000001"));
+        var stoppedMeanwhile = Application(TypeId, required, new Guid("00000000-0000-0000-0000-000000000002"));
+        RowsOf(first, deployed: true);
+        RowsOf(stoppedMeanwhile, deployed: true);
+        await SaveAsync(name, first, stoppedMeanwhile);
+        lifecycle.ResumeAsync(first.Id, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await using var peer = TestDbContextFactory.Create(name, ensureFresh: false, ensureCreated: false);
+            (await peer.WorkloadApplications.SingleAsync(stored => stored.Id == stoppedMeanwhile.Id)).SetEnabled(false, Now);
+            await peer.SaveChangesAsync();
+        });
+
+        await EnforceAllAsync(name);
+
+        await lifecycle.DidNotReceive().ResumeAsync(stoppedMeanwhile.Id, Arg.Any<CancellationToken>());
+        await lifecycle.Received(1).SuspendAsync(stoppedMeanwhile.Id, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_application_whose_record_cannot_be_read_is_named_in_an_error_and_the_others_are_still_judged()
+    {
+        var name = nameof(An_application_whose_record_cannot_be_read_is_named_in_an_error_and_the_others_are_still_judged);
+        var unreadable = Application(TypeId, required, new Guid("00000000-0000-0000-0000-000000000001"));
+        var sound = Application(TypeId, required, new Guid("00000000-0000-0000-0000-000000000002"));
+        RowsOf(unreadable, deployed: true);
+        RowsOf(sound, deployed: true);
+        await SaveAsync(name, unreadable, sound);
+        await using (var db = TestDbContextFactory.Create(name, ensureFresh: false, ensureCreated: false))
+        {
+            var record = """{"workloads":{"matter-bridge":{"kind":"NoSuchKind"}}}""";
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE core.workload_applications SET consented_profile_json = {record}::jsonb WHERE \"Id\" = {unreadable.Id}");
+        }
+
+        await EnforceAllAsync(name);
+
+        await lifecycle.Received(1).ResumeAsync(sound.Id, Arg.Any<CancellationToken>());
+        await lifecycle.DidNotReceive().ResumeAsync(unreadable.Id, Arg.Any<CancellationToken>());
+        await lifecycle.DidNotReceive().SuspendAsync(unreadable.Id, Arg.Any<CancellationToken>());
+        logger.Errors.Should().ContainSingle().Which.Should().Contain(unreadable.DisplayName).And.Contain(unreadable.Id.ToString());
+    }
+
+    [Fact]
+    public async Task An_application_that_is_gone_is_skipped()
+    {
+        var name = nameof(An_application_that_is_gone_is_skipped);
+        await SaveAsync(name);
+        await using var services = Services(name, () => lifecycle);
+        await using var scope = services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<IApplicationConsentEnforcer>()
+            .EnforceAsync(Guid.NewGuid(), CancellationToken.None);
+
+        lifecycle.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_lost_write_race_is_retried()
     {
         var name = nameof(A_lost_write_race_is_retried);
         var application = Application(TypeId, required);
         var rowId = RowsOf(application, deployed: true);
-        await SaveAsync(name, application);
         lifecycle.ResumeAsync(application.Id, Arg.Any<CancellationToken>()).Returns(
             _ => Task.FromException(new WorkloadConcurrencyConflictException("lost race") { EntityId = rowId }),
             _ => Task.CompletedTask);
@@ -162,7 +221,6 @@ public sealed class ApplicationConsentEnforcerTests
         var name = nameof(A_retry_after_a_lost_race_holds_an_application_stopped_meanwhile);
         var application = Application(TypeId, required);
         var rowId = RowsOf(application, deployed: true);
-        await SaveAsync(name, application);
         lifecycle.ResumeAsync(application.Id, Arg.Any<CancellationToken>()).Returns(async _ =>
         {
             await using var peer = TestDbContextFactory.Create(name, ensureFresh: false, ensureCreated: false);
@@ -237,12 +295,20 @@ public sealed class ApplicationConsentEnforcerTests
                 logger))
             .BuildServiceProvider();
 
-    private async Task EnforceAsync(string testName, WorkloadApplication application)
+    private async Task EnforceAllAsync(string testName)
     {
         await using var services = Services(testName, () => lifecycle);
         await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IApplicationConsentEnforcer>().EnforceAllAsync(CancellationToken.None);
+    }
+
+    private async Task EnforceAsync(string testName, WorkloadApplication application)
+    {
+        await SaveAsync(testName, application);
+        await using var services = Services(testName, () => lifecycle);
+        await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IApplicationConsentEnforcer>()
-            .EnforceAsync(application, CancellationToken.None);
+            .EnforceAsync(application.Id, CancellationToken.None);
     }
 
     private sealed class ErrorLogger : ILogger<ApplicationConsentEnforcer>
