@@ -13,6 +13,9 @@ using Reeve.Infrastructure.Maintenance;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using System.Text.Json;
+using Reeve.Application.Devices.ModelFindings;
+using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Api.IntegrationTests.Devices;
 
@@ -27,6 +30,7 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
     private Guid instanceId;
     private Guid deviceId;
     private Guid automationId;
+    private Guid workflowId;
 
     public enum Removal
     {
@@ -72,6 +76,30 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
         var stopped = await AutomationAsync();
         stopped.DisabledReason.Should().Be(AutomationDisabledReasons.DeviceRemoved);
         stopped.DisabledDetail.Should().Be("Device 'Hall lamp' was removed.");
+    }
+
+    [Theory]
+    [InlineData(Removal.DeletedByAPerson)]
+    [InlineData(Removal.LastSourceDeleted)]
+    [InlineData(Removal.PluginInstanceDeleted)]
+    [InlineData(Removal.ReportedGoneByItsPlugin)]
+    [InlineData(Removal.MergedIntoAnother)]
+    [InlineData(Removal.OwnerDeleted)]
+    public async Task A_removed_device_that_had_lost_a_function_holds_its_automation_until_the_reference_is_repaired(Removal removal)
+    {
+        await LoseTheSwitchAsync();
+        (await RunsAsync()).Should().BeFalse();
+
+        await RemoveAsync(removal);
+
+        await Waits.UntilAsync(() => HeldForTheRemovedDeviceAsync(), "the automation is held for the removed device");
+
+        var repaired = await client.PutAsJsonAsync($"api/workflows/{workflowId}", new UpdateWorkflowRequest("Hall light", null,
+            """{"nodes":[{"id":"in","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""",
+            null, null, AutoPublish: true));
+        repaired.StatusCode.Should().Be(HttpStatusCode.OK, await repaired.Content.ReadAsStringAsync());
+
+        await Waits.UntilAsync(() => RunsAsync(), "the repaired automation runs");
     }
 
     [Fact]
@@ -138,11 +166,45 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
             """;
         var workflow = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Hall light", null, definition, null, null));
         workflow.StatusCode.Should().Be(HttpStatusCode.Created, await workflow.Content.ReadAsStringAsync());
+        workflowId = (await workflow.Content.ReadCreatedWorkflowAsync()).Id;
         var automation = await client.PostAsJsonAsync("api/automations", new CreateAutomationRequest(
-            "Hall light", null, (await workflow.Content.ReadCreatedWorkflowAsync()).Id, null,
+            "Hall light", null, workflowId, null,
             [new CreateAutomationTriggerRequest("Cron", """{"cronExpression":"0 0 1 1 *"}""")]));
         automation.StatusCode.Should().Be(HttpStatusCode.Created, await automation.Content.ReadAsStringAsync());
         return (await automation.Content.ReadFromJsonAsync<AutomationResponse>())!.Id;
+    }
+
+    private async Task LoseTheSwitchAsync()
+    {
+        var sourceId = await SourceIdAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var descriptor = JsonSerializer.SerializeToDocument(
+            new CapabilityAvailabilityDescriptor(DeviceType.Light,
+                [new CapabilityAvailability("light.brightness", CapabilityKind.Number, true, "Brightness")]),
+            CapabilityDescriptorSerialization.Options);
+        var now = DateTimeOffset.UtcNow;
+        var state = await db.DeviceCurrentStates.SingleOrDefaultAsync(item => item.DeviceSourceId == sourceId);
+        if (state is null) db.DeviceCurrentStates.Add(new DeviceCurrentState(sourceId, null, now, now, capabilityDescriptorJson: descriptor));
+        else state.UpdateCapabilityDescriptor(descriptor, now);
+        await db.SaveChangesAsync();
+        await scope.ServiceProvider.GetRequiredService<IDeviceModelRevalidator>().RevalidateDeviceAsync(
+            deviceId, RevalidationMode.Structural, null, null, ModelScanKind.JobTableRow, CancellationToken.None);
+    }
+
+    private async Task<bool> RunsAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Automations
+            .Where(AutomationRun.Rule).AnyAsync(row => row.Id == automationId);
+    }
+
+    private async Task<bool> HeldForTheRemovedDeviceAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().AutomationHolds.AnyAsync(hold =>
+            hold.AutomationId == automationId && hold.Reason == AutomationDisabledReasons.DeviceRemoved
+            && hold.Detail == "Device 'Hall lamp' was removed.");
     }
 
     private async Task<Guid> GiveTheDeviceAnOwnerAsync()

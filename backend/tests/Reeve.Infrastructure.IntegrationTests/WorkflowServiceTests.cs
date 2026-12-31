@@ -22,6 +22,11 @@ using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.EntityFrameworkCore;
 using Reeve.Tests.Shared;
+using System.Text.Json;
+using Reeve.Application.Alerts;
+using Reeve.Application.Devices.ModelFindings;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -715,6 +720,42 @@ public sealed class WorkflowServiceTests
         await held.ReleaseAsync();
         var (_, cascade, _, _, _, _) = await publish;
         cascade!.DisabledAutomations.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Publishing_the_repair_of_a_workflow_starts_the_automation_that_lost_a_function()
+    {
+        var db = TestDbContextFactory.Create(nameof(Publishing_the_repair_of_a_workflow_starts_the_automation_that_lost_a_function));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var device = await Devices.ModelFindings.ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
+        var broken = JsonSerializer.Serialize(new
+        {
+            nodes = new[]
+            {
+                new { id = "read", blockTypeId = "GetDeviceNumberProperty", configuration = new { Device = device.ToString(), CanonicalCapabilityKey = "sensor.temperature" } },
+            },
+            edges = Array.Empty<object>(),
+        });
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Door", null, broken, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", null);
+        var alerts = new DeviceModelAlerts(new EfDeviceModelFindingStore(db), new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>()),
+            Substitute.For<IAuditWriter>(), _clock, NullLogger<DeviceModelAlerts>.Instance);
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
+            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
+        await WorkflowPublishModelRescanner.RescanAsync(db, revalidator, workflow.Id, [], CancellationToken.None);
+        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automationId)).Should().BeFalse();
+        (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeTrue();
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator, alerts,
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All);
+
+        await service.UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
+
+        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automationId)).Should().BeTrue();
+        (await db.AuditEntries.CountAsync(entry => entry.EventType == "automation.resumed")).Should().Be(1);
+        (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeFalse();
     }
 
     [Fact]

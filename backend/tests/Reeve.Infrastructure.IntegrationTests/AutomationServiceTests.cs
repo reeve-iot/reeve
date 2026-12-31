@@ -14,6 +14,9 @@ using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Hosting;
+using System.Text.Json;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -39,6 +42,38 @@ public sealed class AutomationServiceTests
         db.Automations.Add(automation);
         await db.SaveChangesAsync();
         return (workflow, automation);
+    }
+
+    [Fact]
+    public async Task An_automation_renamed_while_stopped_starts_once_a_device_scan_finds_the_cause_gone()
+    {
+        var db = TestDbContextFactory.Create(nameof(An_automation_renamed_while_stopped_starts_once_a_device_scan_finds_the_cause_gone));
+        var userId = Guid.NewGuid();
+        var (workflow, automation) = await SeedAutomationAsync(db, userId);
+        var device = await Devices.ModelFindings.ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
+        db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "StateChange",
+            $$"""{"deviceId":"{{device}}","canonicalCapabilityKey":"light.brightness"}""", true, _clock.UtcNow));
+        await db.SaveChangesAsync();
+        var clock = Substitute.For<Reeve.Application.Abstractions.ISystemClock>();
+        clock.UtcNow.Returns(_clock.UtcNow);
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new AutomationTriggerReferenceSource(db)], clock,
+            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, ModelScanKind.JobTableRow, CancellationToken.None);
+        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeFalse();
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
+            new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, alerts: Substitute.For<IDeviceModelAlerts>(),
+            auditWriter: Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: MachineRuns());
+        await service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflow.Id, null));
+        var state = await db.DeviceCurrentStates.SingleAsync();
+        state.UpdateCapabilityDescriptor(JsonSerializer.SerializeToDocument(
+            new CapabilityAvailabilityDescriptor(DeviceType.Light,
+                [new CapabilityAvailability("light.brightness", CapabilityKind.Number, true, "Brightness")]),
+            CapabilityDescriptorSerialization.Options), _clock.UtcNow);
+        await db.SaveChangesAsync();
+
+        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, ModelScanKind.JobTableRow, CancellationToken.None);
+
+        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeTrue();
     }
 
     [Fact]
