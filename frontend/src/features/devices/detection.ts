@@ -14,6 +14,14 @@ export function isAlarmStateKey(key: string): boolean {
   return ALARM_STATE_KEYS.has(key)
 }
 
+export function isAbnormalAlarmState(token: string | null | undefined): boolean {
+  return token != null && token !== '' && token !== 'normal'
+}
+
+export function isCriticalAlarmState(token: string | null | undefined): boolean {
+  return token === 'critical'
+}
+
 export function isRaisedAlarmState(token: string | null | undefined): boolean {
   return token != null && token !== '' && token !== 'normal'
 }

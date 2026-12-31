@@ -26,7 +26,7 @@ import { formatOpenEnumLabel } from '../../lib/enumLabel'
 import { UNAVAILABLE_LABEL, useBasicUnavailable } from '../devices/basic/basicAvailability'
 import { COMMAND_FAILURE_COPY } from '../devices/basic/commandFailureCopy'
 import { OFF_LABEL, ON_LABEL } from '../devices/basic/deviceStateWords'
-import { isAlarmStateKey, isRaisedAlarmState } from '../devices/detection'
+import { isAbnormalAlarmState, isAlarmStateKey } from '../devices/detection'
 import { DeviceCategory, getCategoryIcon, normalizeDeviceCategory, presentedCategory } from '../devices/deviceCategory'
 import { devicePushEpoch } from '../devices/devicePushEpoch'
 import {
@@ -795,19 +795,20 @@ function describeToggleStateWord(entries: CapabilityModelEntry[]): StatePart | n
 }
 
 const HAZARD_ORDER = ['smokeDetected', 'coDetected', 'gasDetected']
+const HAZARDS: ReadonlySet<string> = new Set([...HAZARD_ORDER, 'leakDetected'])
 
 function hazardRank(key: string): number {
   const rank = HAZARD_ORDER.indexOf(capabilityName(key))
   return rank < 0 ? HAZARD_ORDER.length : rank
 }
 
-function alarmStateParts(entries: CapabilityModelEntry[]): (StatePart & { raised: boolean })[] {
+function alarmStateParts(entries: CapabilityModelEntry[]): (StatePart & { abnormal: boolean })[] {
   return entries.flatMap((entry) => {
     if (!isAlarmStateKey(entry.key) || entry.value?.kind !== CapabilityKind.Enum) return []
     const token = entry.value.text
     return token == null || token === ''
       ? []
-      : [{ key: entry.key, text: formatCanonicalToken(token), raised: isRaisedAlarmState(token) }]
+      : [{ key: entry.key, text: formatCanonicalToken(token), abnormal: isAbnormalAlarmState(token) }]
   })
 }
 
@@ -826,7 +827,8 @@ function describeAlarm(
     .filter((part) => part.on && !['isOn', 'isOpen'].includes(capabilityName(part.key)))
     .sort((a, b) => hazardRank(a.key) - hazardRank(b.key))
   const states = alarmStateParts(entries)
-  return [...detected, ...(detected.length > 0 ? states : states.filter((state) => state.raised))]
+  if (detected.length === 0) return states.filter((state) => state.abnormal)
+  return [...detected, ...states.map((state) => (state.abnormal ? state : { key: state.key, text: '' }))]
 }
 
 function withoutFalseToggles(entries: CapabilityModelEntry[]): CapabilityModelEntry[] {
@@ -886,7 +888,7 @@ function describeChosenState(
   chosenKeys: readonly string[],
   primaryReadingKey: string | null,
 ): string {
-  const parts = lead.map((part) => part.text)
+  const parts = lead.map((part) => part.text).filter((text) => text !== '')
   const spokenFor = new Set<string>(lead.map((part) => part.key))
   for (const key of chosenKeys) {
     if (spokenFor.has(key)) continue
@@ -968,7 +970,9 @@ function describeState(
   const alarm = describeAlarm(entries, category)
   if (headline.chosenReadingKeys !== null) {
     const lead = alarm.length > 0 ? alarm : leadStateParts(word, token, cover)
-    return describeChosenState(entries, lead, headline.chosenReadingKeys, headline.primaryReadingKey)
+    const hazard = alarm.some((part) => HAZARDS.has(capabilityName(part.key)))
+    const choosable = hazard ? withoutFalseToggles(entries) : entries
+    return describeChosenState(choosable, lead, headline.chosenReadingKeys, headline.primaryReadingKey)
   }
 
   const special = alarm.length > 0 ? null : describeSpecialState(entries, category, climate, lastPress)
@@ -976,7 +980,7 @@ function describeState(
 
   for (const spoken of alarm.length > 0 ? alarm : [word, token]) {
     if (spoken !== null) {
-      parts.push(spoken.text)
+      if (spoken.text !== '') parts.push(spoken.text)
       spokenFor.add(spoken.key)
     }
   }

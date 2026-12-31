@@ -3894,7 +3894,9 @@ describe('DeviceTile alarms of smoke, carbon monoxide and gas detectors', () => 
 
   const cases = [
     { name: 'carbon monoxide without an alarm state', smoke: false, co: true, alarm: null, line: 'CO' },
-    { name: 'carbon monoxide with a normal alarm state', smoke: false, co: true, alarm: 'normal', line: 'CO · Normal' },
+    { name: 'carbon monoxide with a normal alarm state', smoke: false, co: true, alarm: 'normal', line: 'CO' },
+    { name: 'carbon monoxide with a warning alarm state', smoke: false, co: true, alarm: 'warning', line: 'CO · Warning' },
+    { name: 'a warning alarm state with no detection', smoke: false, co: false, alarm: 'warning', line: 'Warning' },
     { name: 'a critical alarm state with no detection', smoke: false, co: false, alarm: 'critical', line: 'Critical' },
     { name: 'smoke and carbon monoxide', smoke: true, co: true, alarm: null, line: 'Smoke · CO' },
     { name: 'all clear', smoke: false, co: false, alarm: null, line: 'Clear' },
@@ -3910,6 +3912,45 @@ describe('DeviceTile alarms of smoke, carbon monoxide and gas detectors', () => 
     renderTile(smokeCo(smoke, co, alarm, true))
 
     expect(screen.getByTestId('basic-device-state').textContent).toMatch(new RegExp(`^${line} · Battery 90`))
+  })
+
+  it.each([
+    { co: true, alarm: 'normal', line: 'CO' },
+    { co: true, alarm: 'critical', line: 'CO · Critical' },
+    { co: false, alarm: 'normal', line: 'Clear · Normal' },
+  ])('reads a chosen $alarm alarm state with carbon monoxide $co', ({ co, alarm, line }) => {
+    const device = smokeCo(false, co, alarm, false)
+
+    renderTile({
+      ...device,
+      basicTilePreferences: { quickAction: 'auto', stateLine: ['smokecodetector.alarmState'], visibility: 'auto' },
+    })
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe(line)
+  })
+
+  function sensorWith(toggles: Record<string, boolean>, chosen: string[]): TypedDeviceSummary {
+    return buildDevice({
+      deviceType: 'Sensor',
+      basicTilePreferences: { quickAction: 'auto', stateLine: chosen, visibility: 'auto' },
+      availabilityDescriptor: {
+        deviceType: 'Sensor',
+        capabilities: Object.keys(toggles).map((key) => toggleCap(key, key, false)),
+      },
+      canonicalState: Object.fromEntries(Object.entries(toggles).map(([key, value]) => [key, toggleState(value)])),
+    })
+  }
+
+  it.each(['sensor.tamperDetected', 'sensor.batteryLow'])('does not speak a chosen false %s beside a leak', (chosen) => {
+    renderTile(sensorWith({ 'sensor.leakDetected': true, [chosen]: false }, [chosen]))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe('Wet')
+  })
+
+  it('keeps a chosen false reading beside an open contact', () => {
+    renderTile(sensorWith({ 'sensor.contactOpen': true, 'sensor.motionDetected': false }, ['sensor.motionDetected']))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe('Open · Clear')
   })
 
   function tamperedSensor(chosen: boolean): TypedDeviceSummary {
