@@ -76,7 +76,7 @@ export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: P
   const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   function handleInstall() {
-    confirmIfYanked(detail.yanked, detail.version, () => {
+    confirmIfYanked(detail, () => {
       setSubmitError(null)
       installMutation.mutate()
     })

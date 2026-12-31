@@ -239,7 +239,7 @@ export function InstallBlueprintDialog({
         <Button onClick={onClose} disabled={installMutation.isPending}>Cancel</Button>
         <Button
           variant="contained"
-          onClick={() => confirmIfYanked(yanked, blueprintVersion, () => installMutation.mutate())}
+          onClick={() => confirmIfYanked({ yanked, version: blueprintVersion }, () => installMutation.mutate())}
           disabled={!canInstall || installMutation.isPending}
         >
           {installMutation.isPending ? 'Installing…' : 'Install'}

@@ -155,7 +155,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
       }),
     }
     const yanked = priorVersions.some((v) => v.version === selectedVersion && v.yanked)
-    confirmIfYanked(yanked, selectedVersion, () => rollbackMutation.mutate(target))
+    confirmIfYanked({ yanked, version: selectedVersion }, () => rollbackMutation.mutate(target))
   }
 
   return (
