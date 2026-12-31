@@ -4,7 +4,6 @@ using Reeve.Domain.Entities;
 using Reeve.Application.Devices;
 using Reeve.Application.Utility;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.Devices;
 

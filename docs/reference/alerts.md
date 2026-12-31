@@ -476,7 +476,7 @@ Alerts appear on the System status page and in the navigation bell.
 - An alert row offers Acknowledge, Snooze for 1 hour, 1 day or 7 days, and Silence forever when the viewer may act, with Unsnooze and Unsilence while the alert carries that suppression. A failed action is shown on the row. The docs link shows a plugin's `docsUrl` only when it is https.
 - An alert with a repair flow the viewer may act on opens the repair dialog.
 - The finding list for a device or an object (`GET api/devices/{id}/model-findings`) refetches on `deviceModelFindingsChanged`. Each entry reads `<owner name>: <message>` under a heading naming the severity and the owner's kind, and links to the editor of the device, automation, scene, workflow or baby-monitor profile it names. An owner that no longer exists has no name and no link. Both findings endpoints need `devices.view`.
-- A held automation shows the reason of its first hold.
+- A held automation lists every hold.
 
 ### System status page
 

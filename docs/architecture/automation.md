@@ -526,9 +526,10 @@ every reader that asks whether an automation runs uses it, and queries start fro
 `AutomationHoldSettlement` is the only writer of holds. It locks the automation rows, judges all reasons together and
 reads again under the lock, so two replicas or two mechanisms serialise and lifting one reason never starts an
 automation another one still stops. Placing is immediate. Lifting happens only in the closing step of an operation (the
-end of a save or publish, a device scan, the `automation holds` sweep), so a change that swaps one fault for another
-starts nothing in between. The sweep runs in the [device
-follow-ups](../reference/automation-and-workflows.md#device-follow-ups) and also repairs a settlement that failed. See
+end of a save or publish, a device scan, the `automation holds` sweep), so the operation itself starts nothing before it
+has judged the whole change. The sweep runs on its own, in the [device
+follow-ups](../reference/automation-and-workflows.md#device-follow-ups), and may lift a hold just before the operation
+finds a new fault; the automation is then held again. The sweep also repairs a settlement that failed. See
 [switch and holds](../reference/automation-and-workflows.md#switch-and-holds).
 
 Removing a device, helper, scene, called workflow or geofence deletes nothing that refers to it. A reference is missing
