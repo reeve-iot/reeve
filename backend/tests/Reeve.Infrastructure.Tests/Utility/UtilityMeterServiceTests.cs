@@ -614,7 +614,8 @@ public sealed class UtilityMeterServiceTests : IDisposable
             Reporting(house, "Online", "sensor.power", 900) with
             {
                 DeviceType = DeviceTypes.GasDetector,
-                LastSeenAtUtc = _clock.UtcNow.AddHours(-hoursUnheard),
+                CapturedAtUtc = _clock.UtcNow.AddHours(-hoursUnheard),
+                LastSeenAtUtc = _clock.UtcNow,
                 FreshnessTtlSecondsOverride = ownWindowSeconds,
             },
             Reporting(kettle, "Online", "outlet.power.power", 40),

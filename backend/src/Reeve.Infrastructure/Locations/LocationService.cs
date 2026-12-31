@@ -171,7 +171,7 @@ public sealed class LocationService(
         JsonElement? presenceState = presenceValue is null ? null : JsonSerializer.SerializeToElement(new { presence = presenceValue });
         var stateJson = presenceState?.GetRawText();
 
-        await ReportStateAsync(logicalDevice, activeSourceId, stateJson, held is not null, now);
+        await ReportStateAsync(logicalDevice, activeSourceId, stateJson, held, now);
 
         if (presenceValue is not null && previousPresence != presenceValue)
         {
@@ -187,7 +187,7 @@ public sealed class LocationService(
             if (!createdInThisReport)
             {
                 var message = DeviceStateMessage.Of(
-                    DeviceFacts.Of(logicalDevice), new SpokenState(activeSourceId, presenceState, null, now, now), now, freshness);
+                    DeviceFacts.Of(logicalDevice), new SpokenState(activeSourceId, presenceState, null, now, now, now), now, freshness);
                 notifications.Add(() => message.SendAsync(realtimeNotifier, CancellationToken.None));
             }
 
@@ -200,15 +200,11 @@ public sealed class LocationService(
     }
 
     private async Task ReportStateAsync(
-        LogicalDevice device, Guid activeSourceId, string? presenceJson, bool holdsState, DateTimeOffset now)
+        LogicalDevice device, Guid activeSourceId, string? presenceJson, HeldSourceState? held, DateTimeOffset now)
     {
-        if (presenceJson is null && holdsState)
-        {
-            device.CurrentState?.MarkSeen(now);
-            return;
-        }
-
-        var report = new DeviceReport(activeSourceId, presenceJson, null, now, null, presenceJson is null ? [] : [PresenceKey]);
+        var report = presenceJson is null && held is not null
+            ? new DeviceReport(activeSourceId, held.RawPayloadJson, held.TypedStateJson, now, null, [])
+            : new DeviceReport(activeSourceId, presenceJson, null, now, null, presenceJson is null ? [] : [PresenceKey]);
         var answers = await liveStates.ReportAsync(device.Id, [report], CancellationToken.None);
         if (answers is not [DeviceReportAnswer.Accepted])
         {

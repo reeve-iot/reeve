@@ -96,7 +96,7 @@ public sealed class DeviceStateMessageTests
 
     private static DeviceStateMessage Of(DeviceFacts device, Guid speaker, DateTimeOffset? lastSeen, bool sessionLost = false) =>
         DeviceStateMessage.Of(
-            device, new SpokenState(speaker, null, null, Now, lastSeen), Now, new AutomationFreshnessOptions(), sessionLost);
+            device, new SpokenState(speaker, null, null, Now, lastSeen, lastSeen), Now, new AutomationFreshnessOptions(), sessionLost);
 
     private DeviceFacts Device(
         string deviceType,

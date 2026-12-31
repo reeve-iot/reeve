@@ -77,11 +77,11 @@ internal sealed class MeterReadings(
                 device.Id,
                 device.DeviceType,
                 device.FreshnessTtlSecondsOverride,
-                LastSeenAtUtc = device.Sources.Max(source => (DateTimeOffset?)source.CurrentState!.LastSeenAtUtc),
+                LastReportAtUtc = device.Sources.Max(source => (DateTimeOffset?)source.CurrentState!.CapturedAtUtc),
             })
             .ToListAsync(ct))
             .Where(device => !HomeElectricity.IsGone(
-                false, device.DeviceType, device.FreshnessTtlSecondsOverride, device.LastSeenAtUtc, now, freshness))
+                false, device.DeviceType, device.FreshnessTtlSecondsOverride, device.LastReportAtUtc, now, freshness))
             .Select(device => device.Id)
             .ToHashSet();
 }

@@ -411,7 +411,7 @@ public sealed class DeviceServiceTests
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, deviceId, "ext-gas", "Gas", "GasDetector", null, DeviceAvailability.Online, clock.UtcNow);
         device.SetFreshnessTtlSecondsOverride(windowSeconds, clock.UtcNow);
         var activeSourceId = device.Sources.First(source => source.Id == device.ActiveSourceId).Id;
-        dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(activeSourceId, null, clock.UtcNow, clock.UtcNow));
+        dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(activeSourceId, null, clock.UtcNow, clock.UtcNow.AddHours(25)));
         await dbContext.SaveChangesAsync();
         clock.UtcNow = clock.UtcNow.AddHours(25);
 

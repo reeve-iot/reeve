@@ -152,7 +152,8 @@ public sealed partial class ActiveSourceSwitches(
             device.CurrentState?.RawPayloadJson?.RootElement.Clone(),
             canonicalState,
             device.UpdatedAtUtc,
-            device.CurrentState?.LastSeenAtUtc);
+            device.CurrentState?.LastSeenAtUtc,
+            device.CurrentState?.CapturedAtUtc);
         var sessionLost = device.PluginInstanceId is { } instanceId && lostInstances.Contains(instanceId);
         return DeviceStateMessage.Of(DeviceFacts.Of(device), spoken, clock.UtcNow, freshness.Value, sessionLost);
     }

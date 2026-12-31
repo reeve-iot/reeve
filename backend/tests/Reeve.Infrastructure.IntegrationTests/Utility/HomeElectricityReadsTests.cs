@@ -163,7 +163,7 @@ public sealed class HomeElectricityReadsTests
             if (availability == DeviceAvailability.Online)
             {
                 var seen = lastSeen ?? Day.AddHours(-1);
-                LogicalDeviceTestBuilder.AddDeviceState(db, device, JsonDocument.Parse("{}"), seen, seen);
+                LogicalDeviceTestBuilder.AddDeviceState(db, device, JsonDocument.Parse("{}"), seen, Day.AddDays(1));
             }
 
             return device.Id;
