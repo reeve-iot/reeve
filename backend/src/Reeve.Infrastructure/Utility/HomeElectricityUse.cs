@@ -108,7 +108,7 @@ internal static class HomeElectricityUse
 
     private static async Task<HashSet<Guid>> MeasureSuppliesAsync(
         HomeElectricity.Tree tree,
-        IReadOnlyDictionary<Guid, UtilityMeter> meters,
+        Dictionary<Guid, UtilityMeter> meters,
         MeterReadings readings)
     {
         var giving = new HashSet<Guid>();
@@ -128,10 +128,32 @@ internal static class HomeElectricityUse
         return giving;
     }
 
+    private static void CountByCounters(
+        Devices devices,
+        HomeElectricity.Device device,
+        List<UtilityMeter> own,
+        IEnumerable<string> properties,
+        List<UtilityMeter> counted,
+        List<UtilityMeter> counters)
+    {
+        foreach (var property in properties.Order(StringComparer.Ordinal))
+        {
+            var meter = own.FirstOrDefault(m => m.SourceProperty == property);
+            if (meter is null)
+            {
+                var name = devices.Nameable.Contains(device.Id) ? device.Name : $"Device {device.Id}";
+                meter = UtilityMeter.ForDeviceCounter(device.Id, name, property, devices.Rooms[device.Id]);
+                counters.Add(meter);
+            }
+
+            counted.Add(meter);
+        }
+    }
+
     private static async Task<List<UtilityMeter>> CountEveryDeviceAsync(
         HomeElectricity.Tree tree,
         Devices devices,
-        IReadOnlyDictionary<Guid, UtilityMeter> meters,
+        Dictionary<Guid, UtilityMeter> meters,
         MeterReadings readings,
         HashSet<Guid> giving)
     {
@@ -155,18 +177,7 @@ internal static class HomeElectricityUse
                 continue;
             }
 
-            foreach (var property in properties.Order(StringComparer.Ordinal))
-            {
-                var meter = own.FirstOrDefault(m => m.SourceProperty == property);
-                if (meter is null)
-                {
-                    var name = devices.Nameable.Contains(device.Id) ? device.Name : $"Device {device.Id}";
-                    meter = UtilityMeter.ForDeviceCounter(device.Id, name, property, devices.Rooms[device.Id]);
-                    counters.Add(meter);
-                }
-
-                counted.Add(meter);
-            }
+            CountByCounters(devices, device, own, properties, counted, counters);
         }
 
         await readings.MeasureCountersAsync(counters);
