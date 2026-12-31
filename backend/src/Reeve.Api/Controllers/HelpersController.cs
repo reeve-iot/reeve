@@ -83,7 +83,7 @@ public sealed class HelpersController(
     }
 
     /// <summary>List the helpers whose expressions name this device, which therefore stop updating when it is renamed.
-    /// Empty for a device the caller cannot view.</summary>
+    /// Empty for a device the caller cannot view, unless the caller may manage helpers.</summary>
     [HttpGet("reading-device/{deviceId:guid}")]
     [Authorize(Policy = ReeveAuthorizationPolicies.HelpersRead)]
     [ProducesResponseType<IReadOnlyCollection<HelperDto>>(StatusCodes.Status200OK)]
