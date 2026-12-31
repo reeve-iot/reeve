@@ -13,6 +13,7 @@ using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Persistence.SeedData;
 
 namespace Reeve.Infrastructure.IntegrationTests.BabyMonitor;
 
@@ -28,6 +29,7 @@ public sealed class BabyMonitorQueryCountTests : IBabyMonitorMessageSender, IBab
         await using var seed = await TestDbContextFactory.CreateAsync(name);
         var member = Guid.NewGuid();
         seed.SeedUser(member);
+        seed.UserRoles.Add(new UserRole(member, SeedIds.PowerUserRoleId, Now));
         var camera = LogicalDeviceTestBuilder.AddLogicalDevice(seed, Guid.NewGuid(), "cam", "Nursery camera", "Camera", null, DeviceAvailability.Online, Now).Id;
         var profile = new BabyMonitorProfile(Guid.NewGuid(), member, Now);
         profile.Configure(new BabyMonitorProfileSettings("Nursery", camera, ["crying"], BabyMonitorSoundSensitivity.Medium, null, false, 30, 5, null), Now);

@@ -61,9 +61,9 @@ public sealed class BabyMonitorListeningAcrossReplicasTests : IAsyncLifetime, IB
         {
             var now = DateTimeOffset.UtcNow;
             db.SeedHome(SeedIds.HomeId);
-            db.SeedUser(member);
-            db.UserRoles.Add(new UserRole(member, SeedIds.PowerUserRoleId, now));
             LogicalDeviceTestBuilder.AddLogicalDevice(db, camera, "cam", "Nursery camera", "Camera", null, DeviceAvailability.Online, now);
+            db.Users.Add(new User(member, "alex", "Alex", null, UserStatus.Active, false));
+            db.UserRoles.Add(new UserRole(member, SeedIds.PowerUserRoleId, now));
             var profile = new BabyMonitorProfile(Guid.NewGuid(), member, now);
             profile.Configure(new BabyMonitorProfileSettings("Nursery", camera, ["crying"], BabyMonitorSoundSensitivity.Medium, null, false, 30, 5, null), now);
             profile.SetMembers([member]);
@@ -71,6 +71,10 @@ public sealed class BabyMonitorListeningAcrossReplicasTests : IAsyncLifetime, IB
             db.BabyMonitorProfiles.Add(profile);
             return Task.CompletedTask;
         });
+        await Spin.UntilAsync(
+            () => cluster.Silos.All(silo => silo.Main.GetRequiredService<IConfigView<BabyMonitorHousehold>>().Current.Find(profileId) is not null),
+            Generous,
+            "a replica did not learn of the profile");
     }
 
     public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
