@@ -385,10 +385,17 @@ intersection, so a token scoped to device permissions holds no scene access even
 
 The device filter is orthogonal to permissions. The permission filter applies when the principal is built;
 the device filter additionally restricts a request that reads or commands a specific device, even when
-`devices.view` is in scope. It does not reach into a wrapper: a scene, an energy measurement and an automation may
-use a device that the user or the token has no access to, because what is granted is the wrapper and not the device.
-Activating a scene or running an automation therefore works with a filtered token whatever devices are inside. Device endpoints carry no gate of their own, so every single-device entry point
-asserts the scope; single-device reads refuse, and audit the rejection, while lists intersect the scope
+`devices.view` is in scope. It does not narrow everything a token may use:
+
+- A run of an automation is not narrowed by the filter. Its blocks read and command devices with the access of its
+  owner.
+- Activating a scene skips, with `DeviceAccessDenied`, a device outside the filter or one the activating user cannot
+  control, unless the scene bypasses its executor's permissions (off by default). Such a scene commands every device
+  in it.
+- Utility meter totals are not narrowed by the filter. They leave out a meter whose device is hidden from the user.
+  The home electricity summary applies the filter.
+
+Device endpoints carry no gate of their own, so every single-device entry point asserts the scope; single-device reads refuse, and audit the rejection, while lists intersect the scope
 before pagination and drop out-of-scope devices silently, so totals stay honest and logs do not flood. A
 silent list filter treats a null scope as allowed, unlike an explicit access assertion, and a malformed scope
 denies everything. "Groups" resolve to every device in the listed rooms; there is no device-group entity.

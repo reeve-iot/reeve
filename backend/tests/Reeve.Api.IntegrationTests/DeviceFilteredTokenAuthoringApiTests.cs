@@ -42,7 +42,8 @@ public sealed partial class DeviceFilteredTokenAuthoringApiTests : IDisposable
             .Contain(url => url.EndsWith("/bundle/import", StringComparison.Ordinal))
             .And.Contain(url => url.EndsWith("/debug-sessions", StringComparison.Ordinal))
             .And.Contain(url => url.EndsWith("/install-with-inputs", StringComparison.Ordinal))
-            .And.Contain(url => url.EndsWith("/preview-expression", StringComparison.Ordinal));
+            .And.Contain(url => url.EndsWith("/preview-expression", StringComparison.Ordinal))
+            .And.Contain(url => url.EndsWith("/demo-content", StringComparison.Ordinal));
 
         foreach (var call in calls)
         {
@@ -75,7 +76,7 @@ public sealed partial class DeviceFilteredTokenAuthoringApiTests : IDisposable
     }
 
     [Fact]
-    public async Task A_device_filtered_token_still_runs_reads_switches_off_and_removes()
+    public async Task A_device_filtered_token_still_runs_reads_operates_switches_off_and_removes()
     {
         var (filtered, _) = await TokensAsync();
         var created = await session.PostAsJsonAsync("/api/workflows",
@@ -85,10 +86,22 @@ public sealed partial class DeviceFilteredTokenAuthoringApiTests : IDisposable
                 new CreateAutomationRequest("Wrapper", null, workflowId, null, [])))
             .Content.ReadFromJsonAsync<AutomationResponse>();
 
+        var trigger = await (await session.PostAsJsonAsync($"/api/automations/{automation!.Id}/triggers",
+                new CreateAutomationTriggerRequest("Cron", """{"cronExpression":"0 0 1 1 *"}""")))
+            .Content.ReadFromJsonAsync<AutomationTriggerResponse>();
+        var flag = await CreateHelperAsync("Boolean", "filtered_flag", "false");
+        var counter = await CreateHelperAsync("Counter", "filtered_counter", "0");
+
+        (await filtered.PostAsJsonAsync($"/api/helpers/{flag}/value", new SetHelperValueRequest("true")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await filtered.PostAsJsonAsync($"/api/helpers/{counter}/increment", new IncrementHelperRequest(1)))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await filtered.DeleteAsync($"/api/automations/{automation.Id}/triggers/{trigger!.Id}"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await filtered.PostAsJsonAsync($"/api/workflows/{workflowId}/execute", new { }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await filtered.GetAsync("/api/helpers")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await filtered.PutAsJsonAsync($"/api/automations/{automation!.Id}/enabled", new SetEnabledRequest(false)))
+        (await filtered.PutAsJsonAsync($"/api/automations/{automation.Id}/enabled", new SetEnabledRequest(false)))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await filtered.PutAsJsonAsync($"/api/automations/{automation.Id}/debug", new SetDebugModeRequest(false)))
             .StatusCode.Should().Be(HttpStatusCode.OK);
@@ -110,6 +123,14 @@ public sealed partial class DeviceFilteredTokenAuthoringApiTests : IDisposable
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await filtered.GetAsync("/api/expressions/context-schema?scope=global"))
             .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private async Task<Guid> CreateHelperAsync(string type, string name, string valueJson)
+    {
+        var created = await session.PostAsJsonAsync("/api/helpers",
+            new CreateHelperRequest(type, name, name, valueJson, "{}", null));
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (await created.Content.ReadFromJsonAsync<HelperDto>())!.Id;
     }
 
     private async Task<(HttpClient Filtered, HttpClient Unfiltered)> TokensAsync()
