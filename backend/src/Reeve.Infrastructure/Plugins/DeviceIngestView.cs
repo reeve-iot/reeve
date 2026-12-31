@@ -6,26 +6,8 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins;
 
-internal sealed record DeviceIngestSource(
-    Guid Id,
-    string ExternalId,
-    SourceHealth Health,
-    int Priority,
-    CapabilityAvailabilityDescriptor? Descriptor,
-    bool OfflineByHost = false) : IFailoverCandidate;
-
-internal sealed class DeviceIngestView
+internal sealed class DeviceIngestView : DeviceFacts
 {
-    public required Guid Id { get; init; }
-
-    public required string DeviceType { get; init; }
-
-    public required int? FreshnessTtlSecondsOverride { get; init; }
-
-    public required IReadOnlyList<DeviceIngestSource> Sources { get; init; }
-
-    public required DeviceIngestSource? ActiveSource { get; init; }
-
     public required CapabilityAvailabilityDescriptor? OutboundActiveDescriptor { get; init; }
 
     public IReadOnlyCollection<DeviceChannelLabel> ChannelLabels { get; init; } = [];
@@ -34,26 +16,9 @@ internal sealed class DeviceIngestView
 
     public CheckedAnnouncements CheckedAnnouncements { get; } = new();
 
-    public Guid? ActiveSourceId => ActiveSource?.Id;
-
     public CapabilityAvailabilityDescriptor? ActiveDescriptor => ActiveSource?.Descriptor;
 
-    public DeviceAvailability Availability => ActiveSourceSelection.AvailabilityOf(ActiveSource?.Health);
-
     public string ActiveExternalId => ActiveSource?.ExternalId ?? "unknown";
-
-    public DeviceIngestSource? SourceOf(Guid sourceId)
-    {
-        foreach (var source in Sources)
-        {
-            if (source.Id == sourceId)
-            {
-                return source;
-            }
-        }
-
-        return null;
-    }
 
     public CapabilityAvailabilityDescriptor? DescriptorOf(Guid sourceId) => SourceOf(sourceId)?.Descriptor;
 
@@ -66,15 +31,15 @@ internal sealed class DeviceIngestView
         ReeveDbContext dbContext,
         Guid logicalDeviceId,
         CancellationToken cancellationToken) =>
-        (await LoadAsync(dbContext.LogicalDevices.Where(d => d.Id == logicalDeviceId), cancellationToken)).SingleOrDefault();
+        (await LoadViewsAsync(dbContext.LogicalDevices.Where(d => d.Id == logicalDeviceId), cancellationToken)).SingleOrDefault();
 
     public static Task<IReadOnlyList<DeviceIngestView>> LoadAsync(
         ReeveDbContext dbContext,
         IReadOnlyCollection<Guid> logicalDeviceIds,
         CancellationToken cancellationToken) =>
-        LoadAsync(dbContext.LogicalDevices.Where(d => logicalDeviceIds.Contains(d.Id)), cancellationToken);
+        LoadViewsAsync(dbContext.LogicalDevices.Where(d => logicalDeviceIds.Contains(d.Id)), cancellationToken);
 
-    private static async Task<IReadOnlyList<DeviceIngestView>> LoadAsync(
+    private static async Task<IReadOnlyList<DeviceIngestView>> LoadViewsAsync(
         IQueryable<LogicalDevice> devices,
         CancellationToken cancellationToken)
     {
@@ -84,20 +49,21 @@ internal sealed class DeviceIngestView
             {
                 d.Id,
                 d.DeviceType,
+                d.RetiredAtUtc,
                 d.FreshnessTtlSecondsOverride,
                 d.CriticalCapabilityKeysJson,
                 d.FailoverPolicy,
                 d.LastActiveSourceId,
                 Sources = d.Sources
-                    .Select(s => new
-                    {
+                    .Select(s => new DeviceSourceRow(
                         s.Id,
+                        s.PluginInstanceId,
                         s.ExternalId,
+                        s.DeviceType,
                         s.Health,
                         s.Priority,
                         s.OfflineByHost,
-                        DescriptorJson = s.CurrentState == null ? null : s.CurrentState.CapabilityDescriptorJson,
-                    })
+                        s.CurrentState == null ? null : s.CurrentState.CapabilityDescriptorJson))
                     .ToList(),
                 ChannelLabels = d.ChannelLabels.ToList(),
             })
@@ -106,29 +72,14 @@ internal sealed class DeviceIngestView
         var views = new List<DeviceIngestView>(rows.Count);
         foreach (var row in rows)
         {
-            var sources = new DeviceIngestSource[row.Sources.Count];
-            for (var i = 0; i < sources.Length; i++)
-            {
-                var source = row.Sources[i];
-                using (source.DescriptorJson)
-                {
-                    sources[i] = new DeviceIngestSource(
-                        source.Id,
-                        source.ExternalId,
-                        source.Health,
-                        source.Priority,
-                        DeviceProjection.DeserializeAvailabilityDescriptor(source.DescriptorJson),
-                        source.OfflineByHost);
-                }
-            }
-
-            var activeSourceId = ActiveSourceSelection.Select(sources, row.FailoverPolicy, row.LastActiveSourceId);
-            var activeSource = activeSourceId is null ? null : Array.Find(sources, s => s.Id == activeSourceId);
+            var sources = SourcesOf(row.Sources);
+            var activeSource = ActiveOf(sources, row.FailoverPolicy, row.LastActiveSourceId);
 
             views.Add(new DeviceIngestView
             {
                 Id = row.Id,
                 DeviceType = row.DeviceType,
+                RetiredAtUtc = row.RetiredAtUtc,
                 FreshnessTtlSecondsOverride = row.FreshnessTtlSecondsOverride,
                 Sources = sources,
                 ActiveSource = activeSource,

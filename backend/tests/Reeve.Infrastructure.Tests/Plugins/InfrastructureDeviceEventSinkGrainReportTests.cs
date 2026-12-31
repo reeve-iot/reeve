@@ -694,12 +694,13 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 .ToList();
             if (held.Count == 0) return null;
             var views = held
-                .Select(source => new DeviceIngestSource(source.SourceId, source.ExternalId, SourceHealth.Online, 0, null))
+                .Select(source => new DeviceSourceFacts(source.SourceId, Guid.NewGuid(), source.ExternalId, source.DeviceType, SourceHealth.Online, 0, null))
                 .ToList();
             return new DeviceIngestView
             {
                 Id = deviceId,
                 DeviceType = held[0].DeviceType,
+                RetiredAtUtc = null,
                 FreshnessTtlSecondsOverride = null,
                 Sources = [.. views],
                 ActiveSource = views[0],

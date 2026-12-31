@@ -626,6 +626,14 @@ descriptor handling of the plugin event sink, the motion repeater of a camera, t
 commands and a location report that leaves the presence as it is. A list of many devices reads PostgreSQL and lays over
 it the rows this replica's writer has not stored yet; it asks no grain, so a change another replica holds appears in it once that replica has stored it.
 
+Camera media access loads no row of the device. It takes the device type, the active source and its descriptor from the
+replica's [ingest view](constraints.md#every-commit-that-changes-a-device-ingest-view-reaches-the-cache) and asks the
+grain for the state of that source, on which it judges privacy. Until the view is dropped after a switch on another
+replica, the picture is asked of the source that was active before, so privacy switched on only at the new source is not
+seen. The "set property" block takes the device type from the same view. A command reads the device type, the health,
+priority and descriptor of its sources and the failover policy from PostgreSQL, so it goes to the source that is active
+when it is given.
+
 Code that needs the descriptor and not the values reads PostgreSQL: the device model gate, the exposure of a device
 without an active source, and the check of a state trigger's capability key when an automation is saved.
 

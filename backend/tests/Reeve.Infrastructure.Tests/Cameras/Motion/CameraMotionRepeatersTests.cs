@@ -6,6 +6,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -120,9 +121,10 @@ public sealed class CameraMotionRepeatersTests
                         {
                             Id = id,
                             DeviceType = type,
+                            RetiredAtUtc = null,
                             FreshnessTtlSecondsOverride = null,
                             Sources = Current == id
-                                ? [.. new[] { "cam", "cam-1", "cam-2", "cam-3" }.Select(name => new DeviceIngestSource(SourceRow(name), name, Health, 0, null))]
+                                ? [.. new[] { "cam", "cam-1", "cam-2", "cam-3" }.Select(name => new DeviceSourceFacts(SourceRow(name), Guid.NewGuid(), name, type, Health, 0, null))]
                                 : [],
                             ActiveSource = null,
                             OutboundActiveDescriptor = null,

@@ -576,6 +576,7 @@ public sealed partial class DemoContentBuilderTests
             Configure = (services, _) =>
             {
                 services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(db.Database.GetConnectionString()).UseTimescaleDb());
+                services.AddIngestViewCaching();
                 services.AddSingleton(harness.DeviceService);
                 services.AddSingleton(harness.PluginManager);
                 services.AddSingleton<IAuthorizationService>(harness.AuthorizationService);
