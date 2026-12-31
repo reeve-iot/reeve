@@ -107,6 +107,7 @@ public sealed partial class WorkloadApplicationService(
     ISystemClock clock,
     ILogger<WorkloadApplicationService> logger) : IWorkloadApplicationService
 {
+    private const string AuditEntityType = "WorkloadApplication";
     private static readonly IReadOnlyDictionary<string, string?> NoValues =
         new Dictionary<string, string?>(StringComparer.Ordinal);
 
@@ -314,7 +315,7 @@ public sealed partial class WorkloadApplicationService(
         }
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "application.deployed", "WorkloadApplication", id, new
+            new AuditEntry(actorUserId, "application.deployed", AuditEntityType, id, new
             {
                 application.TypeId,
                 Version = version,
@@ -499,7 +500,7 @@ public sealed partial class WorkloadApplicationService(
         }
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "application.update_started", "WorkloadApplication", id, new
+            new AuditEntry(actorUserId, "application.update_started", AuditEntityType, id, new
             {
                 target.Application.TypeId,
                 target.FromVersion,
@@ -727,7 +728,7 @@ public sealed partial class WorkloadApplicationService(
         foreach (var entry in written)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "application.update_started", "WorkloadApplication", entry.Target.Application.Id, new
+                new AuditEntry(actorUserId, "application.update_started", AuditEntityType, entry.Target.Application.Id, new
                 {
                     entry.Target.Application.TypeId,
                     update.FromVersion,
@@ -885,7 +886,7 @@ public sealed partial class WorkloadApplicationService(
             application.SetEnabled(enabled, clock.UtcNow);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, enabled ? "application.started" : "application.stopped", "WorkloadApplication", id, new
+                new AuditEntry(actorUserId, enabled ? "application.started" : "application.stopped", AuditEntityType, id, new
                 {
                     application.TypeId,
                 }),
@@ -969,7 +970,7 @@ public sealed partial class WorkloadApplicationService(
                 .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         }
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "application.removed", "WorkloadApplication", id, new
+            new AuditEntry(actorUserId, "application.removed", AuditEntityType, id, new
             {
                 application.TypeId,
                 purgeData,

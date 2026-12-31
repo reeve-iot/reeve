@@ -10,7 +10,7 @@ internal sealed class SerialQueue<T> : IDisposable
     public SerialQueue(Func<T, CancellationToken, Task> handle, Action<T, Exception> failed)
     {
         Ended = ended.Token;
-        ThreadPool.UnsafeQueueUserWorkItem(_ => _ = ReadAsync(handle, failed), null);
+        ThreadPool.UnsafeQueueUserWorkItem(state => _ = ReadAsync(handle, failed), null);
     }
 
     public CancellationToken Ended { get; }
