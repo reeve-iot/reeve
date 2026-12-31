@@ -46,6 +46,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     private long stateTicket;
     private long availabilityTicket;
     private long descriptorTicket;
+    private long roomTicket;
     private long commandLogTicket;
     private readonly Dictionary<Guid, long> commandStatusTickets = [];
 
@@ -369,6 +370,27 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     public SensorReadout ReadingOverview => SensorReadoutProjection.From(ReadingRows.OfType<ReadingControlRow>(), viewModeService.Current);
 
+    public MoveToRoomViewModel RoomPickerFor(TypedDeviceDetailResponse device, DeviceList deviceList)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+
+        var picker = new MoveToRoomViewModel(apiClient, deviceList);
+        picker.Initialize(device.Id, device.RoomId);
+        picker.Moved = (roomId, roomName) => DispatchToMainThread(() => ShowRoom(device.Id, roomId, roomName));
+        return picker;
+    }
+
+    private void ShowRoom(Guid deviceId, Guid? roomId, string? roomName)
+    {
+        if (deviceId != currentDeviceId || Device is not { } shown)
+        {
+            return;
+        }
+
+        roomTicket = ++lastTicket;
+        Device = shown with { RoomId = roomId, RoomName = roomName };
+    }
+
     private void OnDeviceStateChanged(DeviceStateChangedEvent e)
     {
         if (e.DeviceId != currentDeviceId || Device is null)
@@ -689,11 +711,19 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             descriptorTicket = ticket;
         }
 
+        if (roomTicket > ticket)
+        {
+            merged = KeepRoom(merged, current);
+        }
+
         return merged with { RecentCommands = MergeCommandLog(current.RecentCommands, read.RecentCommands, ticket) };
     }
 
     private static TypedDeviceDetailResponse KeepDefinition(TypedDeviceDetailResponse read, TypedDeviceDetailResponse current) =>
         read with { DeviceType = current.DeviceType, AvailabilityDescriptor = current.AvailabilityDescriptor };
+
+    private static TypedDeviceDetailResponse KeepRoom(TypedDeviceDetailResponse read, TypedDeviceDetailResponse current) =>
+        read with { RoomId = current.RoomId, RoomName = current.RoomName };
 
     private IReadOnlyCollection<DeviceCommandLogResponse> MergeCommandLog(
         IReadOnlyCollection<DeviceCommandLogResponse> current,
@@ -762,6 +792,11 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         else
         {
             descriptorTicket = ticket;
+        }
+
+        if (Device is { } held && held.Id == detail.Id && roomTicket > ticket)
+        {
+            detail = KeepRoom(detail, held);
         }
 
         Device = detail;

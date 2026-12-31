@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Reeve.Mobile.Core.Abstractions;
+using Reeve.Mobile.Core.Devices;
 using Reeve.Mobile.Core.ViewModels;
 
 namespace Reeve.Mobile.Pages;
@@ -10,16 +11,19 @@ public partial class OnboardingPage : ContentPage
 
     private readonly IReeveApiClient apiClient;
 
+    private readonly DeviceList deviceList;
+
     private MoveToRoomViewModel? roomPicker;
     private Guid? roomPickerDeviceId;
 
     private bool left;
 
-    public OnboardingPage(OnboardingViewModel viewModel, IReeveApiClient apiClient)
+    public OnboardingPage(OnboardingViewModel viewModel, IReeveApiClient apiClient, DeviceList deviceList)
     {
         InitializeComponent();
         this.viewModel = viewModel;
         this.apiClient = apiClient;
+        this.deviceList = deviceList;
         BindingContext = viewModel;
 
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -67,7 +71,7 @@ public partial class OnboardingPage : ContentPage
             return;
         }
 
-        var picker = new MoveToRoomViewModel(apiClient);
+        var picker = new MoveToRoomViewModel(apiClient, deviceList);
         picker.Initialize(deviceId, currentRoomId: null);
         picker.Closed = OnRoomChosen;
 

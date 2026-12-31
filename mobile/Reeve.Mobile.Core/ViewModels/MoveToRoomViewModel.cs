@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
+using Reeve.Mobile.Core.Devices;
 using Reeve.Mobile.Core.Services;
 
 namespace Reeve.Mobile.Core.ViewModels;
@@ -26,11 +27,13 @@ public partial class RoomOption : ObservableObject
 public partial class MoveToRoomViewModel : ObservableObject
 {
     private readonly IReeveApiClient apiClient;
+    private readonly DeviceList deviceList;
     private Guid deviceId;
 
-    public MoveToRoomViewModel(IReeveApiClient apiClient)
+    public MoveToRoomViewModel(IReeveApiClient apiClient, DeviceList deviceList)
     {
         this.apiClient = apiClient;
+        this.deviceList = deviceList;
     }
 
     public ObservableCollection<RoomOption> Rooms { get; } = [];
@@ -45,6 +48,8 @@ public partial class MoveToRoomViewModel : ObservableObject
     public partial string? ErrorMessage { get; set; }
     public Action? Closed { get; set; }
 
+    public Action<Guid?, string?>? Moved { get; set; }
+
     public void Initialize(Guid deviceId, Guid? currentRoomId)
     {
         this.deviceId = deviceId;
@@ -55,7 +60,7 @@ public partial class MoveToRoomViewModel : ObservableObject
     {
         try
         {
-            var rooms = await apiClient.GetRoomsAsync(cancellationToken).ConfigureAwait(false);
+            var rooms = await apiClient.GetRoomsAsync(cancellationToken);
 
             Rooms.Clear();
             Rooms.Add(new RoomOption(null, "No room") { IsSelected = SelectedRoomId is null });
@@ -87,10 +92,11 @@ public partial class MoveToRoomViewModel : ObservableObject
         try
         {
             var response = await apiClient
-                .UpdateDeviceAssignmentAsync(deviceId, new UpdateDeviceAssignmentRequest(target.Id))
-                .ConfigureAwait(false);
+                .UpdateDeviceAssignmentAsync(deviceId, new UpdateDeviceAssignmentRequest(target.Id));
 
             ApplySelection(response.RoomId);
+            Moved?.Invoke(response.RoomId, Rooms.FirstOrDefault(room => room.Id is not null && room.Id == response.RoomId)?.Name);
+            _ = ReadMovedDeviceAsync(response.DeviceId);
             Closed?.Invoke();
         }
         catch
@@ -103,6 +109,31 @@ public partial class MoveToRoomViewModel : ObservableObject
             IsBusy = false;
         }
     }
+
+    private async Task ReadMovedDeviceAsync(Guid movedDeviceId)
+    {
+        try
+        {
+            await deviceList.ReadDeviceAsync(movedDeviceId).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            for (var attempt = 0; attempt < 2 && IsMissingFromList(movedDeviceId); attempt++)
+            {
+                await deviceList.RefreshAsync().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private bool IsMissingFromList(Guid movedDeviceId) =>
+        deviceList.Current is DeviceListSnapshot.Answered answered && answered.Find(movedDeviceId) is null;
 
     private void ApplySelection(Guid? roomId)
     {

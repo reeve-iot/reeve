@@ -221,11 +221,11 @@ export function InstallBlueprintDialog({
               </>
             )}
 
+            {askedScriptNodes && <ScriptApprovalAskedNotice nodeIds={askedScriptNodes} />}
+
             {showScriptWarning && (
               <ScriptApprovalCheckbox checked={scriptApproved} onChange={setScriptApproved} />
             )}
-
-            {askedScriptNodes && <ScriptApprovalAskedNotice nodeIds={askedScriptNodes} />}
 
             {installMutation.isError && !scriptApprovalAsked(installMutation.error) && (
               <Alert severity="error">

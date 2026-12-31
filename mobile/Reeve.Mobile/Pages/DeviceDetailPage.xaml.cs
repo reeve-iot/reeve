@@ -1,33 +1,35 @@
 using System.ComponentModel;
 using Reeve.Mobile.Controls;
-using Reeve.Mobile.Core.Abstractions;
+using Reeve.Mobile.Core.Devices;
 using Reeve.Mobile.Core.ViewModels;
 using Reeve.Mobile.Infrastructure;
 
 namespace Reeve.Mobile.Pages;
 
 [QueryProperty(nameof(DeviceId), "deviceId")]
-public partial class DeviceDetailPage : ContentPage
+public partial class DeviceDetailPage : ContentPage, ISheetPage
 {
     private readonly IServiceScope scope;
 
     private readonly DeviceDetailViewModel viewModel;
 
-    private readonly IReeveApiClient apiClient;
+    private readonly DeviceList deviceList;
 
     private string? deviceId;
     private bool moveSubscribed;
     private IDisposable? immersive;
     private Window? hostWindow;
 
-    public DeviceDetailPage(IReeveApiClient apiClient)
+    public DeviceDetailPage(DeviceList deviceList)
     {
         InitializeComponent();
-        this.apiClient = apiClient;
+        this.deviceList = deviceList;
         scope = ServiceProviderAccessor.Services.CreateScope();
         BindingContext = viewModel = scope.ServiceProvider.GetRequiredService<DeviceDetailViewModel>();
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
+
+    SheetLayer ISheetPage.Sheets => SheetOverlay;
 
     public string? DeviceId
     {
@@ -92,6 +94,12 @@ public partial class DeviceDetailPage : ContentPage
 
     protected override bool OnBackButtonPressed()
     {
+        if (SheetOverlay.IsOpen)
+        {
+            SheetOverlay.Close();
+            return true;
+        }
+
         if (viewModel.IsCameraFullScreen)
         {
             viewModel.ExitCameraFullScreen();
@@ -143,8 +151,7 @@ public partial class DeviceDetailPage : ContentPage
             return;
         }
 
-        var moveViewModel = new MoveToRoomViewModel(apiClient);
-        moveViewModel.Initialize(viewModel.Device.Id, viewModel.Device.RoomId);
+        var moveViewModel = viewModel.RoomPickerFor(viewModel.Device, deviceList);
         moveViewModel.Closed = () => host.CloseSheet();
         _ = moveViewModel.LoadRoomsAsync();
         host.ShowSheet(new MoveToRoomSheet(moveViewModel));

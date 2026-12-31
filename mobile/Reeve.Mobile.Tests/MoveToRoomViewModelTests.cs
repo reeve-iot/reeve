@@ -24,7 +24,7 @@ public sealed class MoveToRoomViewModelTests
             }),
         };
 
-        var vm = new MoveToRoomViewModel(api);
+        var vm = new MoveToRoomViewModel(api, TestLists.For(api, new FakeDeviceUpdatesClient()));
         vm.Initialize(DeviceId, currentRoomId);
         return (vm, api);
     }

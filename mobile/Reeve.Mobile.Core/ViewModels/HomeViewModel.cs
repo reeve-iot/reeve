@@ -29,6 +29,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     private bool refreshOwed;
     private bool roomsForbidden;
     private long shownAnswer;
+    private Dictionary<Guid, (Guid? Id, string? Name)> shownRooms = [];
     private CancellationTokenSource? searchDebounce;
     private readonly TileToggleRunner toggleRunner;
 
@@ -186,6 +187,12 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
             return;
         }
 
+        if (shownRooms.TryGetValue(deviceId, out var room) && room != (updated.RoomId, updated.RoomName))
+        {
+            RebuildList();
+            return;
+        }
+
         var visibleIndex = IndexOfVisible(deviceId);
         var passesFilter = DeviceVisibility.IsShown(updated, listMode) && PassesFilter(updated);
         if (visibleIndex >= 0 && passesFilter)
@@ -202,7 +209,13 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     {
         shown = true;
         shownAnswer = deviceList.Current is DeviceListSnapshot.Answered answered ? answered.AnswerNumber : 0;
+        RebuildList();
+    }
+
+    private void RebuildList()
+    {
         var devices = AllDevices();
+        shownRooms = devices.ToDictionary(device => device.Id, device => (device.RoomId, device.RoomName));
         var roomOptions = roomsForbidden
             ? BuildRoomOptionsFromDevices(devices)
             : Rooms.Select(room => new SelectableOption(room.Id.ToString(), $"{room.Name} ({devices.Count(device => device.RoomId == room.Id)})"));

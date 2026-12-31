@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Reeve.Mobile.Core.Navigation;
 
 namespace Reeve.Mobile.Tests;
@@ -38,6 +39,48 @@ public sealed class HostOverlayResetTests
 
         Assert.Equal(0, stack.PopCount);
         Assert.Equal(1, sheet.CloseCount);
+    }
+
+    [Fact]
+    public async Task DismissAsync_WhenPopsCompleteOffTheUiThread_PopsAndClosesTheSheetOnIt()
+    {
+        var ui = new UiContext();
+        var stack = new DeferredModalStack(ui, depth: 2);
+
+        var dismiss = ui.RunAsync(() => HostOverlayReset.DismissAsync(stack, stack));
+        for (var pop = 0; pop < 2; pop++)
+        {
+            var pending = await stack.Pops.ReadAsync();
+            ThreadPool.QueueUserWorkItem(_ => pending.SetResult());
+        }
+
+        await dismiss;
+
+        Assert.Equal([("Pop", true), ("Pop", true), ("CloseSheet", true)], stack.Calls);
+    }
+
+    private sealed class DeferredModalStack(UiContext ui, int depth) : IModalStackNavigation, ISheetOverlayHost
+    {
+        private readonly Channel<TaskCompletionSource> pops = Channel.CreateUnbounded<TaskCompletionSource>();
+
+        public List<(string Call, bool OnUi)> Calls { get; } = [];
+
+        public ChannelReader<TaskCompletionSource> Pops => pops.Reader;
+
+        public int ModalStackCount { get; private set; } = depth;
+
+        public Task PopModalAsync()
+        {
+            Record("Pop");
+            ModalStackCount--;
+            var pop = new TaskCompletionSource();
+            pops.Writer.TryWrite(pop);
+            return pop.Task;
+        }
+
+        public void CloseSheet() => Record("CloseSheet");
+
+        private void Record(string call) => Calls.Add((call, ReferenceEquals(SynchronizationContext.Current, ui)));
     }
 
     private sealed class FakeSheet : ISheetOverlayHost

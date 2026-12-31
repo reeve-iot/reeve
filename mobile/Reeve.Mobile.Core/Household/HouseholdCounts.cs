@@ -61,6 +61,12 @@ public sealed record HouseholdCounts(
         if (rooms.Count > 0)
         {
             var byRoom = evaluated.ToLookup(e => e.Device.RoomId);
+            var listed = rooms.Select(r => (Guid?)r.Id).ToHashSet();
+            var unlisted = evaluated
+                .Where(e => e.Device.RoomId is not null && !listed.Contains(e.Device.RoomId) && !string.IsNullOrWhiteSpace(e.Device.RoomName))
+                .GroupBy(e => e.Device.RoomId!.Value)
+                .Select(g => MakeRoomCount(g.Key, g.First().Device.RoomName!, sortOrder: 0, g.ToList()))
+                .OrderBy(room => room.Name, StringComparer.Ordinal);
             return rooms
                 .OrderBy(r => r.SortOrder)
                 .ThenBy(r => r.Name, StringComparer.Ordinal)
@@ -69,6 +75,7 @@ public sealed record HouseholdCounts(
                     var members = byRoom[r.Id].ToList();
                     return MakeRoomCount(r.Id, r.Name, r.SortOrder, members);
                 })
+                .Concat(unlisted)
                 .ToList();
         }
 

@@ -18,10 +18,10 @@ import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import type { BlueprintInputDefinition, BlueprintInputValue } from '../../../contracts/blueprintContracts'
 import type { InstalledBlueprint } from '../../../contracts/generated/blueprints'
-import { ScriptApprovalCheckbox } from '../ScriptApprovalCheckbox'
+import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from '../ScriptApprovalCheckbox'
 import { DraftDiscardConfirm } from '../DraftDiscardConfirm'
 import { BlueprintInputForm } from '../BlueprintInputForm'
-import { areBindingsComplete, draftDiscardAsked, initialBindings, parseBindings, rollbackInputsAsked } from '../blueprintInputUtils'
+import { areBindingsComplete, draftDiscardAsked, initialBindings, parseBindings, rollbackInputsAsked, scriptApprovalAsked } from '../blueprintInputUtils'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
 import { Timestamp } from '../../../lib/Timestamp'
 
@@ -40,6 +40,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null)
   const [rollbackError, setRollbackError] = useState<string | null>(null)
   const [scriptApproved, setScriptApproved] = useState(false)
+  const [askedScriptNodes, setAskedScriptNodes] = useState<string[] | null>(null)
   const [askedInputs, setAskedInputs] = useState<BlueprintInputDefinition[]>([])
   const [inputValues, setInputValues] = useState<Record<string, BlueprintInputValue>>({})
   const decimalGuard = useDecimalGuard()
@@ -48,6 +49,11 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
     setAskedInputs([])
     setInputValues({})
     setRollbackError(null)
+  }
+
+  const resetScriptApproval = () => {
+    setAskedScriptNodes(null)
+    setScriptApproved(false)
   }
 
   const versionsQuery = useQuery({
@@ -63,7 +69,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
       apiClient.blueprints.getBlueprintDetails(installed.repositoryId, installed.blueprintSlug, signal),
     enabled: open,
   })
-  const showScriptApproval = detailsQuery.data?.trustLevel === 'Community'
+  const showScriptApproval = detailsQuery.data?.trustLevel === 'Community' || askedScriptNodes !== null
 
   const installationsQuery = useQuery({
     queryKey: queryKeys.blueprintInstallations,
@@ -111,6 +117,12 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
       onRolledBack(res.toVersion)
     },
     onError: (err: unknown) => {
+      const scriptNodes = scriptApprovalAsked(err)
+      if (scriptNodes) {
+        setAskedScriptNodes(scriptNodes)
+        setRollbackError(null)
+        return
+      }
       const asked = rollbackInputsAsked(err)
       if (asked && installation) {
         const names = new Set(asked.map((input) => input.name))
@@ -172,6 +184,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
                     key={i.id}
                     selected={pickedInstallationId === i.id}
                     onClick={() => {
+                      if (i.id !== pickedInstallationId) resetScriptApproval()
                       setPickedInstallationId(i.id)
                       setSelectedVersion(null)
                       resetAskedInputs()
@@ -222,6 +235,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
                     key={v.version}
                     selected={selectedVersion === v.version}
                     onClick={() => {
+                      if (v.version !== selectedVersion) resetScriptApproval()
                       setSelectedVersion(v.version)
                       resetAskedInputs()
                     }}
@@ -248,6 +262,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
               </DecimalGuardContext>
             </>
           )}
+          {askedScriptNodes && <ScriptApprovalAskedNotice nodeIds={askedScriptNodes} />}
           {showScriptApproval && (
             <ScriptApprovalCheckbox checked={scriptApproved} onChange={setScriptApproved} />
           )}

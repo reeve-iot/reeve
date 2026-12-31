@@ -323,6 +323,104 @@ describe('BlueprintRollbackDialog', () => {
     )
   })
 
+  const approvalAsked = () =>
+    new ApiError('approval needed', 403, 'script_approval_required', { scriptNodeIds: ['script-1'] })
+
+  it('offers the approval the server asks for when the details cannot be loaded', async () => {
+    vi.spyOn(apiClient.blueprints, 'getBlueprintDetails').mockRejectedValue(new ApiError('gone', 404))
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([priorVersion('2.0.0')])
+    const rollback = vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint')
+      .mockRejectedValueOnce(approvalAsked())
+      .mockResolvedValue(rollbackAnswer())
+    const user = setupUser()
+
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
+    await user.click(await screen.findByText('2.0.0'))
+    const button = screen.getByRole('button', { name: /rollback to 2\.0\.0/i })
+    await user.click(button)
+    const checkbox = await screen.findByRole('checkbox', { name: /approve their execution/i })
+    expect(screen.getByText(/script-1/)).toBeInTheDocument()
+    expect(screen.queryByText('approval needed')).not.toBeInTheDocument()
+    expect(button).toBeDisabled()
+    await user.click(checkbox)
+    await user.click(button)
+
+    await waitFor(() =>
+      expect(rollback).toHaveBeenLastCalledWith(
+        installedWithHistory.repositoryId,
+        installedWithHistory.blueprintSlug,
+        { version: '2.0.0', installationId: kitchen.id },
+        true,
+        undefined,
+      ),
+    )
+  })
+
+  it('keeps the approval while the server goes on to ask for values and a draft discard', async () => {
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([priorVersion('2.0.0')])
+    const delay = { name: 'delay', label: 'Delay', required: true, selector: { type: 'number' } }
+    const rollback = vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint')
+      .mockRejectedValueOnce(approvalAsked())
+      .mockRejectedValueOnce(new ApiError('needs values', 409, 'rollback_inputs_required', {
+        inputsSchemaJson: JSON.stringify([delay]),
+      }))
+      .mockRejectedValueOnce(new ApiError('draft', 409, 'draft_discard_required'))
+      .mockResolvedValue(rollbackAnswer())
+    const user = setupUser()
+
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
+    await user.click(await screen.findByText('2.0.0'))
+    const button = screen.getByRole('button', { name: /rollback to 2\.0\.0/i })
+    await user.click(button)
+    await user.click(await screen.findByRole('checkbox', { name: /approve their execution/i }))
+    await user.click(button)
+    await user.type(await screen.findByLabelText(/delay/i), '5')
+    await user.click(button)
+    await user.click(await screen.findByRole('checkbox', { name: /discard my draft changes/i }))
+    await user.click(button)
+
+    await waitFor(() => expect(rollback).toHaveBeenCalledTimes(4))
+    expect(rollback).toHaveBeenLastCalledWith(
+      installedWithHistory.repositoryId,
+      installedWithHistory.blueprintSlug,
+      { version: '2.0.0', installationId: kitchen.id, inputBindings: { delay: 5 } },
+      true,
+      true,
+    )
+  })
+
+  it('asks for the approval again after another version is picked', async () => {
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
+      priorVersion('2.0.0'),
+      priorVersion('1.9.0'),
+    ])
+    const rollback = vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint')
+      .mockRejectedValueOnce(approvalAsked())
+      .mockResolvedValue(rollbackAnswer())
+    const user = setupUser()
+
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
+    await user.click(await screen.findByText('2.0.0'))
+    await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
+    await user.click(await screen.findByRole('checkbox', { name: /approve their execution/i }))
+    await user.click(screen.getByText('1.9.0'))
+    expect(screen.queryByRole('checkbox', { name: /approve their execution/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /rollback to 1\.9\.0/i }))
+
+    await waitFor(() =>
+      expect(rollback).toHaveBeenLastCalledWith(
+        installedWithHistory.repositoryId,
+        installedWithHistory.blueprintSlug,
+        { version: '1.9.0', installationId: kitchen.id },
+        undefined,
+        undefined,
+      ),
+    )
+  })
+
   describe('script approval over the wire', () => {
     const base = `/api/blueprints/marketplace/${installedWithHistory.repositoryId}/${installedWithHistory.blueprintSlug}`
 

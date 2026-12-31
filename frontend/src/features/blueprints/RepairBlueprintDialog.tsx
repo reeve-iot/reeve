@@ -163,10 +163,10 @@ export function RepairBlueprintDialog({
                 errors={errorsByInput}
                 highlightInputs={highlight}
               />
+              {askedScriptNodes && <ScriptApprovalAskedNotice nodeIds={askedScriptNodes} />}
               {showScriptApproval && (
                 <ScriptApprovalCheckbox checked={scriptApproved} onChange={setScriptApproved} />
               )}
-              {askedScriptNodes && <ScriptApprovalAskedNotice nodeIds={askedScriptNodes} />}
               {draftDiscardPromptShown && (
                 <DraftDiscardConfirm action="repair" checked={draftDiscardConfirmed} onChange={setDraftDiscardConfirmed} />
               )}
