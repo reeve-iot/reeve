@@ -13,6 +13,9 @@ Added:
   of the same name, follows a merge, and reaches a device whose name cannot be written
   ([names and ids](docs/reference/helpers.md#names-and-ids)). Stored expressions with names work as before and are not
   rewritten.
+- **The helper editor picks values by name and writes their ids.** *Insert value* and the typing suggestions cover
+  devices that share a name, names that cannot be written, and helpers of devices; the current names are shown under the
+  field ([the expression editor](docs/reference/helpers.md#the-expression-editor)).
 - **Blocks can be named.** A name you give a block in the workflow editor stands for its type on the canvas, in
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
