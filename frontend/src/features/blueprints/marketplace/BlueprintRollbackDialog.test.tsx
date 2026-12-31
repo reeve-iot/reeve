@@ -236,7 +236,7 @@ describe('BlueprintRollbackDialog', () => {
     vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({
       id: deviceId,
       availabilityDescriptor: {
-        capabilities: [{ key: 'outlet.channels', kind: CapabilityKind.Channel, controllable: true, label: 'Channels' }],
+        capabilities: [{ key: 'outlet.isOn', kind: CapabilityKind.Toggle, controllable: true, label: 'Power' }],
       },
     } as unknown as Awaited<ReturnType<typeof apiClient.devices.getTypedDevice>>)
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([priorVersion('2.0.0')])
@@ -258,14 +258,14 @@ describe('BlueprintRollbackDialog', () => {
     await user.click(await screen.findByText('2.0.0'))
     await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
     await user.click(await screen.findByRole('combobox', { name: /socket capability/i }))
-    await user.click(await screen.findByRole('option', { name: 'Channels' }))
+    await user.click(await screen.findByRole('option', { name: 'Power' }))
     await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
 
     await waitFor(() => {
       expect(rollback).toHaveBeenLastCalledWith(
         installedWithHistory.repositoryId,
         installedWithHistory.blueprintSlug,
-        { version: '2.0.0', installationId: kitchen.id, inputBindings: { cap: 'outlet.channels' } },
+        { version: '2.0.0', installationId: kitchen.id, inputBindings: { cap: 'outlet.isOn' } },
         undefined,
         undefined,
       )
