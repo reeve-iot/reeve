@@ -7,9 +7,11 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
@@ -60,6 +62,30 @@ public sealed class DeviceCommandPatScopeTests
 
         await act.Should().ThrowAsync<DeviceAccessDeniedException>(
             "the raw-property write path must honour the PAT scope exactly like the canonical path");
+        plugin.ReceivedCommands.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_PAT_limited_to_another_device_cannot_command_a_source(bool fromValues)
+    {
+        using var dbContext = TestDbContextFactory.Create($"{nameof(A_PAT_limited_to_another_device_cannot_command_a_source)}_{fromValues}");
+        var (service, plugin, accessor, user, deviceId) = Arrange(dbContext);
+        var sourceId = dbContext.DeviceSources.Single().Id;
+        var principal = BuildPatPrincipal(user.Id, PermissionCodes.DevicesView, PermissionCodes.DevicesControl);
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(PatScopeClaims.ScopeJsonClaim, PatScopeJson.Serialize(new PatScope(
+            PatPermissionFilter.Wildcard,
+            new PatDeviceFilter { Mode = PatDeviceFilterMode.Devices, DeviceIds = [Guid.NewGuid()] }))));
+        accessor.Principal.Returns(principal);
+
+        Func<Task> act = fromValues
+            ? () => service.SendCanonicalCommandFromValuesToSourceAsync(user.Id, sourceId,
+                new Dictionary<string, JsonElement> { ["lock.lockState"] = JsonSerializer.SerializeToElement("unlocked") })
+            : () => service.SendCanonicalCommandToSourceAsync(user.Id, sourceId, new CanonicalDeviceCommandRequest(
+                DeviceType.Lock, new[] { DeviceCommandValue.Enum("lock.lockState", "unlocked") }));
+
+        await act.Should().ThrowAsync<DeviceAccessDeniedException>();
         plugin.ReceivedCommands.Should().BeEmpty();
     }
 
@@ -178,7 +204,8 @@ public sealed class DeviceCommandPatScopeTests
         manager.GetInputPlugin(instanceId).Returns(plugin);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
 
-        var authorizationService = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor);
+        var authorizationService = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock, currentUserAccessor: accessor,
+            patScopeFilter: new PatScopeFilter(dbContext, auditWriter));
 
         var service = new DeviceService(
             dbContext,

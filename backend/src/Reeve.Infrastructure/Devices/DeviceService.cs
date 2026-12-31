@@ -62,7 +62,7 @@ public sealed class DeviceService(
     private readonly IAuthorizationService authorizationService = authorizationService;
     private readonly ICurrentUserAccessor currentUserAccessor = currentUserAccessor;
     private readonly DeviceAccessContextProvider accessContexts = accessContexts;
-    private LogicalDevice? preflightedDevice;
+    private DeviceFacts? preflightedDevice;
     private readonly Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness =
         freshnessOptions?.Value ?? new Reeve.Infrastructure.Configuration.AutomationFreshnessOptions();
 
@@ -161,7 +161,7 @@ public sealed class DeviceService(
         }
 
         await EnsureDeviceWithinPatScopeAsync(deviceId, cancellationToken);
-        await EnsureNotRetiredAsync(device, accessContext, cancellationToken);
+        await EnsureNotRetiredAsync(DeviceFacts.Of(device), accessContext, cancellationToken);
 
         return await SetRawPropertiesCoreAsync(userId, device, targetSource: null, properties, cancellationToken);
     }
@@ -264,9 +264,9 @@ public sealed class DeviceService(
 
     private async Task<DeviceCommandResponse> DispatchAsync(
         DeviceCommandLog entry,
-        Func<DeviceSource> resolveSource,
+        Func<DeviceSourceFacts> resolveSource,
         bool typed,
-        Func<IInputPlugin, DeviceSource, Task> send,
+        Func<IInputPlugin, DeviceSourceFacts, Task> send,
         AcceptedDeviceCommand? accepted,
         CancellationToken cancellationToken)
     {
@@ -375,7 +375,7 @@ public sealed class DeviceService(
         return await DispatchValidatedCanonicalCommandAsync(actorUserId, device, targetSource: null, request, cancellationToken);
     }
 
-    private async Task<LogicalDevice> LoadDeviceForCommandAsync(Guid deviceId, CancellationToken cancellationToken)
+    private async Task<DeviceFacts> LoadDeviceForCommandAsync(Guid deviceId, CancellationToken cancellationToken)
     {
         if (preflightedDevice is { } preflighted && preflighted.Id == deviceId)
         {
@@ -383,17 +383,26 @@ public sealed class DeviceService(
             return preflighted;
         }
 
-        var device = await dbContext.LogicalDevices
-            .Include(entity => entity.Sources)
-            .ThenInclude(source => source.CurrentState)
-            .SingleOrDefaultAsync(entity => entity.Id == deviceId, cancellationToken);
+        var device = await DeviceFacts.LoadAsync(
+            dbContext.LogicalDevices.Where(entity => entity.Id == deviceId), cancellationToken);
         return device ?? throw new DeviceNotFoundException(deviceId);
     }
 
-    private async Task EnsureNotRetiredAsync(LogicalDevice device, UserAccessContext? accessContext, CancellationToken cancellationToken)
+    private async Task<DeviceFacts> LoadFactsOfSourceAsync(Guid deviceSourceId, CancellationToken cancellationToken)
     {
-        if (!device.IsRetired) return;
+        var device = await DeviceFacts.LoadAsync(
+            dbContext.LogicalDevices.Where(entity => entity.Sources.Any(s => s.Id == deviceSourceId)), cancellationToken);
+        return device ?? throw new DeviceNotFoundException(deviceSourceId);
+    }
+
+    private async Task EnsureNotRetiredAsync(DeviceFacts facts, UserAccessContext? accessContext, CancellationToken cancellationToken)
+    {
+        if (!facts.IsRetired) return;
         if (accessContext is null) throw new InvalidDeviceCommandException("This device is retired.");
+        var device = await dbContext.LogicalDevices
+            .AsNoTracking()
+            .SingleOrDefaultAsync(entity => entity.Id == facts.Id, cancellationToken)
+            ?? throw new DeviceNotFoundException(facts.Id);
         var replacements = await ReadReplacementsAsync([device], accessContext, systemClock.UtcNow, cancellationToken);
         var reason = replacements.TryGetVisible(device, out _, out var name) ? $"replaced by {name}"
             : replacements.IsRemoved(device) ? "the replacement was removed"
@@ -413,8 +422,8 @@ public sealed class DeviceService(
 
     public async Task<DeviceCommandResponse> SendCanonicalCommandToSourceAsync(Guid userId, Guid deviceSourceId, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
     {
-        var device = await LoadDeviceForSourceCommandAsync(deviceSourceId, cancellationToken);
-        var target = device.Sources.First(s => s.Id == deviceSourceId);
+        var device = await LoadFactsOfSourceAsync(deviceSourceId, cancellationToken);
+        var target = device.SourceOf(deviceSourceId)!;
 
         var accessContext = await BuildAccessContextAsync(userId, cancellationToken);
         var access = ResolveAccess(accessContext, device.Id, systemClock.UtcNow);
@@ -436,7 +445,7 @@ public sealed class DeviceService(
         }
 
         var accessContext = await BuildAccessContextAsync(userId, cancellationToken);
-        var device = await LoadDeviceForSourceCommandAsync(deviceSourceId, cancellationToken);
+        var device = await LoadFactsOfSourceAsync(deviceSourceId, cancellationToken);
 
         var access = ResolveAccess(accessContext, device.Id, systemClock.UtcNow);
         if (!access.CanControl)
@@ -446,7 +455,7 @@ public sealed class DeviceService(
 
         await EnsureDeviceWithinPatScopeAsync(device.Id, cancellationToken);
 
-        var target = device.Sources.First(s => s.Id == deviceSourceId);
+        var target = device.SourceOf(deviceSourceId)!;
         if (!Enum.TryParse<Reeve.Contracts.Devices.Canonical.DeviceType>(target.DeviceType, ignoreCase: true, out var deviceType)
             || !CanonicalCapabilityCatalog.All.TryGetValue(deviceType, out var catalog))
         {
@@ -461,7 +470,7 @@ public sealed class DeviceService(
             commandValues.Add(BuildInferredCommandValue(key, rawValue, catalogByKey));
         }
 
-        return await SendCanonicalCommandToSourceAsync(userId, deviceSourceId, new CanonicalDeviceCommandRequest(deviceType, commandValues), cancellationToken);
+        return await DispatchValidatedCanonicalCommandAsync(userId, device, target, new CanonicalDeviceCommandRequest(deviceType, commandValues), cancellationToken);
     }
 
     public async Task<DeviceCommandResponse> SetRawPropertiesOnSourceAsync(Guid userId, Guid deviceSourceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default)
@@ -484,12 +493,12 @@ public sealed class DeviceService(
     private sealed record CommandContext(
         Reeve.Contracts.Devices.Canonical.DeviceType DeviceType,
         IReadOnlyList<CanonicalCapabilityDescriptor> Catalog,
-        DeviceSource Source,
+        DeviceSourceFacts Source,
         CommandTargets Targets,
         CapabilityAvailabilityDescriptor? Descriptor);
 
     private static CommandContext ResolveCommandContext(
-        LogicalDevice device, DeviceSource? targetSource, Reeve.Contracts.Devices.Canonical.DeviceType requestedType)
+        DeviceFacts device, DeviceSourceFacts? targetSource, Reeve.Contracts.Devices.Canonical.DeviceType requestedType)
     {
         if (!Enum.TryParse<Reeve.Contracts.Devices.Canonical.DeviceType>(device.DeviceType, true, out var deviceType)
             || !CanonicalCapabilityCatalog.All.TryGetValue(deviceType, out var catalog))
@@ -503,18 +512,11 @@ public sealed class DeviceService(
                 $"Request DeviceType '{requestedType}' does not match the device's actual type '{deviceType}'.");
         }
 
-        var source = targetSource;
-        if (source is null)
-        {
-            var activeSourceId = device.ActiveSourceId
-                ?? throw new DeviceOfflineCommandException();
-            source = device.Sources.First(s => s.Id == activeSourceId);
-        }
-
-        var commandedDescriptor = DeviceProjection.DeserializeAvailabilityDescriptor(source.CurrentState?.CapabilityDescriptorJson);
+        var source = targetSource ?? device.ActiveSource ?? throw new DeviceOfflineCommandException();
+        var commandedDescriptor = source.Descriptor;
         var targets = new CommandTargets(commandedDescriptor, device.Sources
             .Where(other => other.Id != source.Id)
-            .Select(other => DeviceProjection.DeserializeAvailabilityDescriptor(other.CurrentState?.CapabilityDescriptorJson))
+            .Select(other => other.Descriptor)
             .ToArray());
         return new CommandContext(deviceType, catalog, source, targets, commandedDescriptor);
     }
@@ -523,7 +525,8 @@ public sealed class DeviceService(
         Guid? actorUserId, LogicalDevice device, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken = default)
     {
         var deviceId = device.Id;
-        preflightedDevice = device;
+        var facts = DeviceFacts.Of(device);
+        preflightedDevice = facts;
         if (actorUserId is { } userId)
         {
             var accessContext = await BuildAccessContextAsync(userId, cancellationToken);
@@ -543,7 +546,7 @@ public sealed class DeviceService(
         CommandContext context;
         try
         {
-            context = ResolveCommandContext(device, targetSource: null, request.DeviceType);
+            context = ResolveCommandContext(facts, targetSource: null, request.DeviceType);
         }
         catch (InvalidDeviceCommandException)
         {
@@ -575,7 +578,7 @@ public sealed class DeviceService(
         return refused;
     }
 
-    private async Task<DeviceCommandResponse> DispatchValidatedCanonicalCommandAsync(Guid userId, LogicalDevice device, DeviceSource? targetSource, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken)
+    private async Task<DeviceCommandResponse> DispatchValidatedCanonicalCommandAsync(Guid userId, DeviceFacts device, DeviceSourceFacts? targetSource, CanonicalDeviceCommandRequest request, CancellationToken cancellationToken)
     {
         var deviceId = device.Id;
 
@@ -1613,18 +1616,15 @@ public sealed class DeviceService(
             logEntry.CompletedAtUtc);
     }
 
-    private static DeviceSource ResolveRawSource(LogicalDevice device, DeviceSource? targetSource)
+    private static DeviceSourceFacts ResolveRawSource(LogicalDevice device, DeviceSource? targetSource)
     {
-        if (targetSource is not null)
-        {
-            return targetSource;
-        }
-
-        var activeSourceId = device.ActiveSourceId ?? throw new DeviceOfflineCommandException();
-        return device.Sources.First(s => s.Id == activeSourceId);
+        var facts = DeviceFacts.Of(device);
+        return targetSource is null
+            ? facts.ActiveSource ?? throw new DeviceOfflineCommandException()
+            : facts.SourceOf(targetSource.Id)!;
     }
 
-    private IInputPlugin RequireDispatchPlugin(DeviceSource source, bool typed, Guid deviceId)
+    private IInputPlugin RequireDispatchPlugin(DeviceSourceFacts source, bool typed, Guid deviceId)
     {
         var inputPlugin = pluginInstanceManager.GetInputPlugin(source.PluginInstanceId)
             ?? throw new InvalidDeviceCommandException("The plugin instance for this device is not running.");

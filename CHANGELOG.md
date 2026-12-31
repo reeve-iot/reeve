@@ -130,6 +130,9 @@ Changed:
   newest update of each workload stays.
   [`Workloads:UpdateHistory:RetentionDays`](docs/operations/workloads-configuration.md#reconciler-and-repair-thresholds)
   sets the number of days. The first cleanup after the upgrade deletes the existing ones, and it cannot be undone.
+- **Camera pictures and device commands read the database less.** A picture of a camera a replica already knows no
+  longer reads the device, a command reads a few columns instead of its stored states, and a "set property" block reads
+  the device once instead of twice.
 
 Fixed:
 

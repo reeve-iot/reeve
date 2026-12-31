@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -479,9 +480,10 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
     {
         Id = id,
         DeviceType = "Light",
+        RetiredAtUtc = null,
         FreshnessTtlSecondsOverride = null,
         Sources = sourceIds
-            .Select((source, index) => new DeviceIngestSource(source, $"ext-{index}", SourceHealth.Online, index, null))
+            .Select((source, index) => new DeviceSourceFacts(source, Guid.NewGuid(), $"ext-{index}", "Light", SourceHealth.Online, index, null))
             .ToArray(),
         ActiveSource = null,
         OutboundActiveDescriptor = null,
