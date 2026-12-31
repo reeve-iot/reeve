@@ -1,7 +1,5 @@
-using System.Data.Common;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -74,26 +72,23 @@ public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests
     }
 
     [Fact]
-    public async Task A_failed_batch_does_not_advance_the_last_stored_value()
+    public async Task Changes_that_could_not_be_stored_are_stored_with_the_next_write()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var (instanceId, deviceId) = SeedSensor(db, Sensor, At);
         await using var replica = new Replica(db, instanceId);
         await replica.ReportAsync(21.0, At.AddSeconds(1));
 
-        replica.RefuseTelemetry = true;
-        await replica.ReportAsync(21.5, At.AddSeconds(2));
+        await replica.ReportWithoutStoringAsync(21.5, At.AddSeconds(2));
         (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0]);
+        await replica.ReportAsync(21.5, At.AddSeconds(3));
+        await replica.ReportAsync(21.0, At.AddSeconds(4));
 
-        replica.RefuseTelemetry = false;
-        await replica.ReportAsync(21.0, At.AddSeconds(3));
-        await replica.ReportAsync(21.5, At.AddSeconds(4));
-
-        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0, 21.5]);
+        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0, 21.5, 21.0]);
     }
 
     [Fact]
-    public async Task A_failed_batch_does_not_hide_what_another_replica_stored_after_it()
+    public async Task A_failed_write_does_not_hide_what_another_replica_stored_after_it()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var (instanceId, deviceId) = SeedSensor(db, Sensor, At);
@@ -101,13 +96,11 @@ public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests
         await using var b = new Replica(db, instanceId);
         await a.ReportAsync(21.0, At.AddSeconds(1));
 
-        a.RefuseTelemetry = true;
-        await a.ReportAsync(21.5, At.AddSeconds(2));
-        a.RefuseTelemetry = false;
-        await b.ReportAsync(21.5, At.AddSeconds(3));
-        await a.ReportAsync(21.0, At.AddSeconds(4));
+        await a.ReportWithoutStoringAsync(21.5, At.AddSeconds(2));
+        await b.ReportAsync(22.0, At.AddSeconds(3));
+        await a.ReportAsync(21.5, At.AddSeconds(4));
 
-        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0, 21.5, 21.0]);
+        (await TemperaturesAsync(db, deviceId)).Should().Equal([21.0, 21.5, 22.0, 21.5]);
     }
 
     private static Task<List<double?>> TemperaturesAsync(ReeveDbContext db, Guid deviceId) =>
@@ -117,7 +110,7 @@ public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests
     private sealed class Replica : IAsyncDisposable
     {
         private readonly TestClock clock = new(At);
-        private readonly TelemetryRefusal refusal = new();
+        private readonly HistoryRefusal refusal = new();
         private readonly ServiceProvider services;
         private readonly InfrastructureDeviceEventSink sink;
 
@@ -129,19 +122,24 @@ public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests
             sink = CreateSink(services, instanceId, clock);
         }
 
-        public bool RefuseTelemetry { set => refusal.Active = value; }
-
         public Task ReportAsync(double temperature, DateTimeOffset at) => ReportTogetherAsync((temperature, at));
 
+        public Task ReportWithoutStoringAsync(double temperature, DateTimeOffset at) =>
+            refusal.WhileRefusedAsync(sink, () => TellAsync((temperature, at)));
+
         public async Task ReportTogetherAsync(params (double Temperature, DateTimeOffset At)[] reports)
+        {
+            await TellAsync(reports);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        private async Task TellAsync(params (double Temperature, DateTimeOffset At)[] reports)
         {
             foreach (var (temperature, at) in reports)
             {
                 clock.UtcNow = at;
                 await sink.DeviceStateChangedAsync(Sensor, FormattableString.Invariant($$"""{"temperature":{{temperature}}}"""), CancellationToken.None);
             }
-
-            await sink.WaitForSinkFlushAsync();
         }
 
         public async Task IngestAsync(string json)
@@ -155,16 +153,5 @@ public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests
             await sink.DisposeAsync();
             await services.DisposeAsync();
         }
-    }
-
-    private sealed class TelemetryRefusal : DbCommandInterceptor
-    {
-        public bool Active { get; set; }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-            Active && command.CommandText.Contains("INSERT INTO telemetry.device_telemetry", StringComparison.Ordinal)
-                ? throw new InvalidOperationException("The database refused the telemetry insert.")
-                : ValueTask.FromResult(result);
     }
 }

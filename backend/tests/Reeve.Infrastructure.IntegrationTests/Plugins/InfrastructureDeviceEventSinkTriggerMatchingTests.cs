@@ -1,7 +1,5 @@
-using System.Data.Common;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -30,12 +28,12 @@ public sealed class InfrastructureDeviceEventSinkTriggerMatchingTests
     private static readonly DateTimeOffset At = new(2026, 11, 7, 10, 0, 0, TimeSpan.Zero);
 
     private readonly List<AutomationFire> _fires = [];
-    private readonly FailingCommit _commits = new();
+    private readonly HistoryRefusal _refusal = new();
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_switched_channel_fires_once_even_when_the_first_commit_of_its_report_fails(bool firstCommitFails)
+    public async Task A_switched_channel_fires_once_even_when_its_history_cannot_be_stored_at_first(bool firstWriteFails)
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
@@ -67,19 +65,21 @@ public sealed class InfrastructureDeviceEventSinkTriggerMatchingTests
         await sink.WaitForSinkFlushAsync();
         _fires.Should().BeEmpty();
 
-        var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var passesLeft = firstCommitFails ? 2 : 1;
-        sink.ProcessedStateUpdateObserver = (_, _, _) =>
-        {
-            if (--passesLeft == 0) stored.TrySetResult();
-        };
-        _commits.FailNext = firstCommitFails;
         clock.UtcNow = At.AddSeconds(5);
-        await sink.DeviceStateChangedAsync(Source, Switch(isOn: true, clock.UtcNow), "{}", CancellationToken.None);
-        await stored.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Task SwitchOnAsync() => sink.DeviceStateChangedAsync(Source, Switch(isOn: true, clock.UtcNow), "{}", CancellationToken.None);
+        if (firstWriteFails)
+        {
+            await _refusal.WhileRefusedAsync(sink, SwitchOnAsync);
+            _fires.Should().ContainSingle("a trigger does not wait for the history");
+        }
+        else
+        {
+            await SwitchOnAsync();
+        }
+
         await sink.WaitForSinkFlushAsync();
 
-        _commits.Failed.Should().Be(firstCommitFails);
+        (await db.DeviceStateEvents.CountAsync(change => change.OccurredAtUtc == clock.UtcNow)).Should().BePositive();
         var fire = _fires.Should().ContainSingle().Subject;
         fire.FiringDeviceId.Should().Be(deviceId);
         fire.OccurredAtUtc.Should().Be(clock.UtcNow);
@@ -114,7 +114,7 @@ public sealed class InfrastructureDeviceEventSinkTriggerMatchingTests
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
             new DbContextOptionsBuilder<ReeveDbContext>()
-                .UseNpgsql(connectionString).WithIngestViewCaching(sp).AddInterceptors(_commits).WithApplicationServices().Options));
+                .UseNpgsql(connectionString).WithIngestViewCaching(sp).AddInterceptors(_refusal).WithApplicationServices().Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
@@ -123,23 +123,5 @@ public sealed class InfrastructureDeviceEventSinkTriggerMatchingTests
         services.AddSingleton(Substitute.For<Reeve.Application.Helpers.IHelperDeviceRenameHandler>());
         services.AddSingleton<TelemetryLastValues>();
         return services.BuildServiceProvider();
-    }
-
-    private sealed class FailingCommit : DbTransactionInterceptor
-    {
-        private volatile bool _failNext;
-
-        public bool FailNext { set => _failNext = value; }
-
-        public bool Failed { get; private set; }
-
-        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
-            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
-        {
-            if (!_failNext) return ValueTask.FromResult(result);
-            _failNext = false;
-            Failed = true;
-            throw new TimeoutException("The commit timed out.");
-        }
     }
 }
