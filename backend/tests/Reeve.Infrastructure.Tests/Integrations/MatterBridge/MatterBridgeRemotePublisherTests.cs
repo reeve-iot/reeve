@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,6 +9,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
@@ -25,6 +27,7 @@ public sealed class MatterBridgeRemotePublisherTests : IAsyncLifetime
     private readonly InfrastructureTypedDeviceStateFeed states = new(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
     private readonly InfrastructureDeviceEventFeed events = new(NullLogger<InfrastructureDeviceEventFeed>.Instance);
     private readonly FakeClusterBus bus = new();
+    private readonly FakeConfigView<MatterBridgeState> view = new();
     private readonly PressMetricsProbe metrics = new();
     private readonly ReplicaProcessIdentity replica;
     private readonly MatterBridgeRemotePublisher publisher;
@@ -34,7 +37,7 @@ public sealed class MatterBridgeRemotePublisherTests : IAsyncLifetime
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("reeve-backend-0");
         replica = new ReplicaProcessIdentity(identity);
-        publisher = new MatterBridgeRemotePublisher(states, events, sessions.Registry, sessions.Workloads, bus, replica, metrics.Metrics);
+        publisher = new MatterBridgeRemotePublisher(states, events, sessions.Registry, sessions.Workloads, view, bus, replica, metrics.Metrics);
     }
 
     public async ValueTask InitializeAsync() => await publisher.StartAsync(CancellationToken.None);
@@ -125,6 +128,51 @@ public sealed class MatterBridgeRemotePublisherTests : IAsyncLifetime
 
         bus.Published.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_state_and_a_press_of_a_device_that_is_not_exposed_are_not_published_and_no_location_is_asked_for()
+    {
+        Expose(Guid.NewGuid());
+
+        await ReportAsync(Guid.NewGuid(), Guid.NewGuid(), version: 1);
+        await events.PublishAsync(Press(button: 1), CancellationToken.None);
+
+        bus.Published.Should().BeEmpty();
+        metrics.Outcomes.Should().BeEmpty();
+        sessions.Locates.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_state_and_a_press_of_an_exposed_device_are_published()
+    {
+        var press = Press(button: 1);
+        Expose(press.LogicalDeviceId);
+
+        await ReportAsync(press.LogicalDeviceId, Guid.NewGuid(), version: 1);
+        await events.PublishAsync(press, CancellationToken.None);
+
+        bus.Published.Select(published => published.Channel).Should().Equal(
+            ClusterChannels.MatterBridgeLiveState, ClusterChannels.MatterBridgeButtonPress);
+    }
+
+    [Fact]
+    public async Task A_device_exposed_later_is_published_from_then_on()
+    {
+        var device = Guid.NewGuid();
+        var source = Guid.NewGuid();
+        Expose();
+        await ReportAsync(device, source, version: 1);
+
+        Expose(device);
+        await ReportAsync(device, source, version: 2);
+
+        bus.Published.Should().ContainSingle().Which.Payload.Should().BeOfType<MatterBridgeLiveState>().Which.StateVersion.Should().Be(2);
+    }
+
+    private void Expose(params Guid[] devices) => view.Publish(new MatterBridgeState(
+        new MatterBridgeOptions(Enabled: true, BridgeIdentityId: Guid.NewGuid()),
+        devices.ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null)),
+        FrozenDictionary<Guid, MatterSceneExposure>.Empty));
 
     private Task ReportAsync(Guid device, Guid source, long version) => states.PublishAsync(
         new TypedDeviceSnapshot(device, "source", "Light", true, new Dictionary<string, JsonElement>(), DateTimeOffset.UnixEpoch),

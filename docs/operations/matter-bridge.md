@@ -449,8 +449,8 @@ bridge is connected to.
 
 | Area | Effect behind round-robin |
 |---|---|
-| Matter bridge state | The link sends the exposed devices with their current state when it starts, when the bridge connects, when the connection to the cluster bus returns, and 25 s after the last send, which bounds a state frame lost on the last hop. The other replicas publish the state changes they see, and the link drops those of devices that are not exposed |
-| Matter button presses | A press seen by a replica the bridge is not connected to is published to the one it is connected to. It is lost while the bridge is connecting to another replica and when the two replicas cannot reach each other. `reeve_matter_bridge_button_presses_total{outcome}` counts the outcomes |
+| Matter bridge state | The link sends the exposed devices with their current state when it starts, when the bridge connects, when the connection to the cluster bus returns, and 25 s after the last send, which bounds a state frame lost on the last hop. The other replicas publish the state changes of exposed devices |
+| Matter button presses | A press of an exposed device seen by a replica the bridge is not connected to is published to the one it is connected to. It is lost while the bridge is connecting to another replica and when the two replicas cannot reach each other. `reeve_matter_bridge_button_presses_total{outcome}` counts the outcomes |
 
 ## Settings reference
 

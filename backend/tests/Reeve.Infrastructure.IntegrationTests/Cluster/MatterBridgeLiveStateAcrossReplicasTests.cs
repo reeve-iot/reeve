@@ -67,9 +67,24 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         (await world.FramesAsync(2)).Select(frame => frame.CanonicalState["scenecontroller.button"]!.Number).Should().Equal(4, 9);
     }
 
+    [Fact]
+    public async Task Nothing_of_a_device_that_is_not_exposed_is_published_by_the_other_replica()
+    {
+        await using var world = await NewWorldAsync("Light");
+        var unexposed = Guid.NewGuid();
+        var captured = DateTimeOffset.UtcNow;
+
+        await world.ReportElsewhereAsync(State(true), version: 1, captured, unexposed);
+        await world.OtherEvents.PublishAsync(PressOf(unexposed, 4, DateTimeOffset.UtcNow), CancellationToken.None);
+        await world.ReportElsewhereAsync(State(true), version: 1, captured);
+
+        (await world.PublishedDeviceAsync()).Should().Be(world.DeviceId);
+    }
+
     private sealed class World(
         Guid deviceId, MatterBridgeIntegrationHost.RunningLink link, InfrastructureDeviceEventFeed holderEvents,
-        InfrastructureDeviceEventFeed otherEvents, InfrastructureTypedDeviceStateFeed otherStates, Channel<MatterBridgeStateMessage> sent) : IAsyncDisposable
+        InfrastructureDeviceEventFeed otherEvents, InfrastructureTypedDeviceStateFeed otherStates, Channel<MatterBridgeStateMessage> sent,
+        Channel<Guid> published) : IAsyncDisposable
     {
         private readonly List<MatterBridgeStateMessage> frames = [];
 
@@ -78,9 +93,12 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         public InfrastructureDeviceEventFeed OtherEvents => otherEvents;
 
         public Task ReportElsewhereAsync(
-            IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state, long version, DateTimeOffset captured) =>
-            otherStates.PublishAsync(Snapshot(deviceId, captured), state,
-                new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(deviceId, version, []), CancellationToken.None);
+            IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state, long version, DateTimeOffset captured,
+            Guid? reported = null) =>
+            otherStates.PublishAsync(Snapshot(reported ?? deviceId, captured), state,
+                new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(reported ?? deviceId, version, []), CancellationToken.None);
+
+        public Task<Guid> PublishedDeviceAsync() => published.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
 
         public async Task<IReadOnlyList<MatterBridgeStateMessage>> FramesAsync(int count)
         {
@@ -118,11 +136,17 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
         sessions.LocateAsync(bridge, Arg.Any<CancellationToken>()).Returns(new AdapterSessionLocation.At("holder"));
         var otherStates = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         var otherEvents = NewEventFeed();
+        var published = Channel.CreateUnbounded<Guid>();
+        var observer = buses.Add();
+        observer.Subscribe<MatterBridgeLiveState>(
+            ClusterChannels.MatterBridgeLiveState, (message, _) => published.Writer.WriteAsync(message.LogicalDeviceId).AsTask());
+        observer.Subscribe<MatterBridgeButtonPress>(
+            ClusterChannels.MatterBridgeButtonPress, (message, _) => published.Writer.WriteAsync(message.LogicalDeviceId).AsTask());
         var publisher = new MatterBridgeRemotePublisher(
-            otherStates, otherEvents, sessions, workloads, buses.Add(),
+            otherStates, otherEvents, sessions, workloads, ViewOf(ExposureOf(deviceId)), buses.Add(),
             new ReplicaProcessIdentity(new StubReplicaIdentity("other")), TestDomainMetrics.Create());
         await publisher.StartAsync(CancellationToken.None);
-        return new World(deviceId, link, holderEvents, otherEvents, otherStates, sent);
+        return new World(deviceId, link, holderEvents, otherEvents, otherStates, sent, published);
     }
 
     private static DeviceEventSnapshot PressOf(Guid id, int button, DateTimeOffset? observedAt = null) => new(
@@ -142,10 +166,7 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
             .Returns(new Dictionary<Guid, MatterBridgeDeviceContent> { [deviceId] = new("Online", null, null) });
         var options = new MatterBridgeOptions(true, "integration", BridgeIdentity);
         var views = new MatterBridgeConfigViews(
-            ViewOf(new MatterBridgeState(
-                options,
-                new[] { deviceId }.ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null)),
-                FrozenDictionary<Guid, MatterSceneExposure>.Empty)),
+            ViewOf(ExposureOf(deviceId)),
             ViewOf(DeviceState.Load([new DeviceRow(deviceId, "lamp", deviceType, null, [])])),
             ViewOf(AccessState.Build(new AccessRows([], [], [], [], []))),
             ViewOf(new PluginConfig(1, null!, null!, null!, PluginGrantState.Build([], null), null!)));
@@ -156,6 +177,11 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests
             devices, views, TestDomainMetrics.Create(), _ => Task.CompletedTask,
             new RecordingSession(), NullLogger<MatterBridgeIntegrationHost.RunningLink>.Instance);
     }
+
+    private static MatterBridgeState ExposureOf(Guid deviceId) => new(
+        new MatterBridgeOptions(true, "integration", BridgeIdentity),
+        new[] { deviceId }.ToFrozenDictionary(id => id, _ => new MatterDeviceExposure(null, null, null)),
+        FrozenDictionary<Guid, MatterSceneExposure>.Empty);
 
     private static IConfigView<TState> ViewOf<TState>(TState state)
         where TState : class

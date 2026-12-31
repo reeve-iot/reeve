@@ -1,11 +1,13 @@
 using Microsoft.Extensions.Hosting;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Sessions;
@@ -18,6 +20,7 @@ public sealed class MatterBridgeRemotePublisher(
     InfrastructureDeviceEventFeed events,
     IWorkloadSessionRegistry sessions,
     IApplicationWorkloadLocator workloads,
+    IConfigView<MatterBridgeState> bridgeView,
     IClusterBus bus,
     ReplicaProcessIdentity replica,
     DomainMetrics metrics) : IHostedService
@@ -42,7 +45,7 @@ public sealed class MatterBridgeRemotePublisher(
         InfrastructureTypedDeviceStateFeed.CanonicalStateStamp stamp,
         CancellationToken ct)
     {
-        if (!await BridgeIsRemoteAsync(ct).ConfigureAwait(false)) return;
+        if (!MayBeExposed(snapshot.LogicalDeviceId) || !await BridgeIsRemoteAsync(ct).ConfigureAwait(false)) return;
         await bus.PublishAsync(
             ClusterChannels.MatterBridgeLiveState,
             new MatterBridgeLiveState(
@@ -54,6 +57,7 @@ public sealed class MatterBridgeRemotePublisher(
     {
         if (snapshot.EventType == DeviceEventTypeTokens.DialRotated
             || snapshot.Payload.ButtonIndex is not int button
+            || !MayBeExposed(snapshot.LogicalDeviceId)
             || !await BridgeIsRemoteAsync(ct).ConfigureAwait(false)) return;
         await bus.PublishAsync(
             ClusterChannels.MatterBridgeButtonPress,
@@ -62,6 +66,9 @@ public sealed class MatterBridgeRemotePublisher(
             ct).ConfigureAwait(false);
         metrics.RecordMatterBridgeButtonPress("forwarded");
     }
+
+    private bool MayBeExposed(Guid logicalDeviceId) =>
+        bridgeView.TryGet() is not { } bridge || bridge.ExposedDevices.ContainsKey(logicalDeviceId);
 
     private async ValueTask<bool> BridgeIsRemoteAsync(CancellationToken ct) =>
         workloads.Known(MatterBridgeWellKnownIds.ApplicationTypeId, MatterBridgeWellKnownIds.WorkloadId) is { } bridge

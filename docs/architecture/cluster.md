@@ -946,8 +946,8 @@ the adapter may have carried the command out. The workloads side is in [workload
 
 ### A button press for the Matter bridge is a bus message the link de-duplicates
 
-A button press seen by a replica the Matter bridge is not connected to is published on its own channel,
-`matter_bridge_button_press`. The link keeps the last 10 s of fire keys and admits a press once. A press is at-most-once
+A button press of an exposed device seen by a replica the Matter bridge is not connected to is published on its own
+channel, `matter_bridge_button_press`. The link keeps the last 10 s of fire keys and admits a press once. A press is at-most-once
 on this transport.
 
 ## Configuration writes

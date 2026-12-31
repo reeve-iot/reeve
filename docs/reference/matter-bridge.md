@@ -169,9 +169,11 @@ bridge, so there is one link, and no replica has to forward a frame to another.
   the first apply is in flight.
 - Commissioning state and the fabric list are persisted as a read-through cache, so a replica the bridge is
   not connected to can answer status reads.
-- A replica the bridge is not connected to publishes the state changes and button presses it sees on the cluster bus
-  channels `matter_bridge_live_state` and `matter_bridge_button_press`, and the link sends on what is exposed. Nothing is
-  published while the bridge is connected here, or nowhere.
+- A replica the bridge is not connected to publishes the state changes and button presses of exposed devices on the
+  cluster bus channels `matter_bridge_live_state` and `matter_bridge_button_press`, and the link sends them on. While the
+  replica has not read the bridge's settings it publishes those of every device. Nothing is published while the bridge
+  is connected here, or nowhere. A device exposed a moment ago is forwarded once the reporting replica has loaded that
+  change; a value reported in between reaches the bridge with the next report.
 - A lost state message is healed by the exposure snapshot, which carries the current state of every exposed device. The
   link sends it when it starts, when a bridge session opens, when the connection to the cluster bus returns and
   25 seconds after the last one. A lost button press is not repeated.
