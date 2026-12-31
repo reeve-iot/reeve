@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Alerts;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads.Consent;
 
@@ -43,10 +44,15 @@ internal sealed partial class PluginUpkeepConsents(
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var instanceIds = fresh.Select(update => update.PluginInstanceId).Distinct().ToList();
-        var typeOfInstance = await services.GetRequiredService<ReeveDbContext>().PluginInstances.AsNoTracking()
+        var db = services.GetRequiredService<ReeveDbContext>();
+        var typeOfInstance = await db.PluginInstances.AsNoTracking()
             .Where(instance => instanceIds.Contains(instance.Id))
             .ToDictionaryAsync(instance => instance.Id, instance => instance.PluginTypeId, cancellationToken).ConfigureAwait(false);
+        var applications = await db.WorkloadApplications.AsNoTracking()
+            .Where(application => instanceIds.Contains(application.Id))
+            .ToDictionaryAsync(application => application.Id, cancellationToken).ConfigureAwait(false);
         var enforcer = services.GetRequiredService<IWorkloadConsentEnforcer>();
+        var applicationEnforcer = services.GetRequiredService<IApplicationConsentEnforcer>();
         foreach (var updates in fresh.GroupBy(
                      update => typeOfInstance.GetValueOrDefault(update.PluginInstanceId), StringComparer.OrdinalIgnoreCase))
         {
@@ -61,9 +67,21 @@ internal sealed partial class PluginUpkeepConsents(
                     LogNotEnforced(logger, pluginTypeId, exception);
                     continue;
                 }
+
+                enforced.UnionWith(updates);
+                continue;
             }
 
-            enforced.UnionWith(updates);
+            foreach (var ofOneId in updates.GroupBy(update => update.PluginInstanceId))
+            {
+                if (applications.TryGetValue(ofOneId.Key, out var application)
+                    && !await applicationEnforcer.TryEnforceAsync(application, cancellationToken).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
+                enforced.UnionWith(ofOneId);
+            }
         }
     }
 

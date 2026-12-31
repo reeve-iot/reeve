@@ -84,6 +84,7 @@ public sealed class PluginUpkeepAcrossReplicasTests : IAsyncLifetime
             .AddSingleton(Substitute.For<IActivePluginUpdates>())
             .AddSingleton(Substitute.For<IDeploymentConsentStore>())
             .AddSingleton(Substitute.For<IWorkloadConsentEnforcer>())
+            .AddSingleton(Substitute.For<IApplicationConsentEnforcer>())
             .AddSingleton(Substitute.For<IAuditWriter>())
             .AddSingleton(Substitute.For<IClusterBus>())
             .AddSingleton(Substitute.For<IPluginBuilds>())

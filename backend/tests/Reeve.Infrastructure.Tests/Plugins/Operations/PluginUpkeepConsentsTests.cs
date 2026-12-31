@@ -5,12 +5,16 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
+using Reeve.Domain.Applications;
+using Reeve.Domain.Workloads;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Operations;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Tests.Shared;
+using Reeve.Workloads.Abstractions.Domain;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Operations;
 
@@ -22,6 +26,7 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
     private readonly SettableConfigView<OpenAlertState> openAlerts = new();
     private readonly FakeTimeProvider time = new(Now);
     private readonly IWorkloadConsentEnforcer enforcer = Substitute.For<IWorkloadConsentEnforcer>();
+    private readonly IApplicationConsentEnforcer applicationEnforcer = Substitute.For<IApplicationConsentEnforcer>();
     private readonly ServiceProvider services;
     private readonly PluginUpkeepConsents consents;
 
@@ -31,6 +36,7 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
         services = new ServiceCollection()
             .AddScoped(_ => new ReeveDbContext(options))
             .AddSingleton(enforcer)
+            .AddSingleton(applicationEnforcer)
             .BuildServiceProvider();
         consents = new PluginUpkeepConsents(
             services.GetRequiredService<IServiceScopeFactory>(), upkeep, openAlerts, time, NullLogger<PluginUpkeepConsents>.Instance);
@@ -101,6 +107,65 @@ public sealed class PluginUpkeepConsentsTests : IDisposable
         await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
 
         await enforcer.Received(2).EnforceModuleAsync("acme.agent", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_application_is_evaluated_once_after_its_update_ended()
+    {
+        var ended = await ApplicationEndedAsync();
+        upkeep.Set(UpkeepStates.Of(endedUpdates: [ended]));
+        applicationEnforcer.TryEnforceAsync(Arg.Any<WorkloadApplication>(), Arg.Any<CancellationToken>()).Returns(true);
+
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+
+        await applicationEnforcer.Received(1).TryEnforceAsync(
+            Arg.Is<WorkloadApplication>(application => application.Id == ended.PluginInstanceId), Arg.Any<CancellationToken>());
+        await enforcer.DidNotReceiveWithAnyArgs().EnforceModuleAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task An_application_that_could_not_be_evaluated_is_tried_again_and_does_not_stop_the_others()
+    {
+        var failing = await ApplicationEndedAsync();
+        var sound = await ApplicationEndedAsync();
+        upkeep.Set(UpkeepStates.Of(endedUpdates: [failing, sound]));
+        applicationEnforcer.TryEnforceAsync(Arg.Any<WorkloadApplication>(), Arg.Any<CancellationToken>()).Returns(true);
+        applicationEnforcer.TryEnforceAsync(
+                Arg.Is<WorkloadApplication>(application => application.Id == failing.PluginInstanceId), Arg.Any<CancellationToken>())
+            .Returns(false, true);
+
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+
+        await applicationEnforcer.Received(2).TryEnforceAsync(
+            Arg.Is<WorkloadApplication>(application => application.Id == failing.PluginInstanceId), Arg.Any<CancellationToken>());
+        await applicationEnforcer.Received(1).TryEnforceAsync(
+            Arg.Is<WorkloadApplication>(application => application.Id == sound.PluginInstanceId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_ended_update_of_neither_a_plugin_nor_an_application_is_settled_without_an_evaluation()
+    {
+        upkeep.Set(UpkeepStates.Of(endedUpdates: [new PluginUpdateEnded(Guid.NewGuid(), Now.AddMinutes(-1))]));
+
+        await consents.EnforceAfterEndedUpdatesAsync(TestContext.Current.CancellationToken);
+
+        await applicationEnforcer.DidNotReceiveWithAnyArgs().TryEnforceAsync(default!, default);
+        await enforcer.DidNotReceiveWithAnyArgs().EnforceModuleAsync(default!, default);
+    }
+
+    private async Task<PluginUpdateEnded> ApplicationEndedAsync()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var application = new WorkloadApplication(
+            Guid.NewGuid(), "matter-bridge", "Matter bridge",
+            new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>()), null, Now.AddDays(-1));
+        db.WorkloadApplications.Add(application);
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return new PluginUpdateEnded(application.Id, Now.AddMinutes(-1));
     }
 
     private async Task<PluginUpdateEnded> EndedAsync(string pluginTypeId, int minutesAgo)

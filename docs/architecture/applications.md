@@ -131,8 +131,8 @@ An update is refused, and starts nothing, when:
 
 ## Enforcement
 
-At boot, and whenever an application is started or stopped, Reeve judges every application on its own pass,
-after the plugins:
+At boot Reeve judges every application on its own pass, after the plugins. It judges one application again
+when it is started or stopped and after an update of it ends:
 
 - a stopped application is suspended;
 - an application whose type this build does not have is suspended; remove it, or run a build that has the type;
@@ -141,8 +141,11 @@ after the plugins:
 - otherwise it is resumed. When the requirements of none of its workloads could be read, nothing is resumed and a warning
   names the application; see the workloads' diagnostics and start it again.
 
-An application in the middle of an update is left alone. The boot pass never adopts an application's group as a
-plugin module, and the orphan sweep counts an application as the owner of its workload rows.
+An application in the middle of an update is left alone. When an application cannot be judged because of an
+error, it keeps the state it had, an error in the log names it, and the other applications are judged as usual; the
+server starts. After an update the judgement is tried again until it succeeds, for at most an hour. The boot pass
+never adopts an application's group as a plugin module, and the orphan sweep counts an application as the owner of its
+workload rows.
 
 ## Manifests across versions
 

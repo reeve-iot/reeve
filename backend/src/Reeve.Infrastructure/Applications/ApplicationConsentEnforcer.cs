@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Domain.Applications;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain;
@@ -13,6 +15,8 @@ public interface IApplicationConsentEnforcer
 {
     Task EnforceAllAsync(CancellationToken cancellationToken);
 
+    Task<bool> TryEnforceAsync(WorkloadApplication application, CancellationToken cancellationToken);
+
     Task EnforceAsync(WorkloadApplication application, CancellationToken cancellationToken);
 }
 
@@ -23,6 +27,7 @@ public sealed partial class ApplicationConsentEnforcer(
     IWorkloadLifecycleService lifecycle,
     IWorkloadInstanceRepository workloadInstances,
     IActiveWorkloadIntentProvider activeIntents,
+    IServiceScopeFactory scopes,
     ILogger<ApplicationConsentEnforcer> logger) : IApplicationConsentEnforcer
 {
     private static readonly IReadOnlyDictionary<string, string?> NoValues =
@@ -35,13 +40,59 @@ public sealed partial class ApplicationConsentEnforcer(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var application in applications)
         {
-            await EnforceAsync(application, cancellationToken).ConfigureAwait(false);
+            await TryEnforceAsync(application, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<bool> TryEnforceAsync(WorkloadApplication application, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(application);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IApplicationConsentEnforcer>()
+                .EnforceAsync(application, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogNotEvaluated(logger, application.DisplayName, application.Id, exception);
+            return false;
         }
     }
 
     public async Task EnforceAsync(WorkloadApplication application, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(application);
+        var rowIds = (await workloadInstances.ListByPluginInstanceAsync(application.Id, cancellationToken).ConfigureAwait(false))
+            .Select(row => row.Id)
+            .ToArray();
+        var current = application;
+        var retrying = false;
+        await WorkloadInstanceWriteRetry.ExecuteAsync(
+            workloadInstances,
+            rowIds,
+            async () =>
+            {
+                if (retrying)
+                {
+                    current = await db.WorkloadApplications.AsNoTracking()
+                        .SingleOrDefaultAsync(stored => stored.Id == application.Id, cancellationToken).ConfigureAwait(false);
+                }
+
+                retrying = true;
+                if (current is not null)
+                {
+                    await EnforceAttemptAsync(current, cancellationToken).ConfigureAwait(false);
+                }
+
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task EnforceAttemptAsync(WorkloadApplication application, CancellationToken cancellationToken)
+    {
         if (await activeIntents.GetActiveIntentIdAsync(application.Id, cancellationToken).ConfigureAwait(false) is not null)
         {
             return;
@@ -105,6 +156,9 @@ public sealed partial class ApplicationConsentEnforcer(
             LogNothingJudged(logger, application.Id, application.TypeId);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The consent of application '{ApplicationName}' ({ApplicationId}) could not be checked, so its workloads are left as they are. It is checked again when the application is started or stopped, after an update of it and when Reeve starts.")]
+    private static partial void LogNotEvaluated(ILogger logger, string applicationName, Guid applicationId, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Holding the workloads of stopped application {ApplicationId}.")]
     private static partial void LogHoldingStopped(ILogger logger, Guid applicationId);
