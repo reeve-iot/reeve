@@ -173,8 +173,8 @@ export const historicalSensorPreviewResponseSchema = z.object({
   unit: z.string().nullable(),
   estimatedCost: z.number(),
   dataQuality: historicalPreviewDataQualitySchema,
-  basis: homeElectricityBasisSchema.nullable(),
-  silentMeters: z.array(namedDeviceSchema).nullable(),
+  basis: homeElectricityBasisSchema.nullable().optional(),
+  silentMeters: z.array(namedDeviceSchema).nullable().optional(),
 })
 export type HistoricalSensorPreviewResponse = z.infer<typeof historicalSensorPreviewResponseSchema>
 
@@ -583,8 +583,8 @@ export const utilityScopeInfoSchema = z.object({
   sumOfChildrenUsage: z.number().nullable(),
   unassignedUsage: z.number().nullable(),
   coveragePercentage: z.number().nullable(),
-  basis: homeElectricityBasisSchema.nullable(),
-  silentMeters: z.array(namedDeviceSchema).nullable(),
+  basis: homeElectricityBasisSchema.nullable().optional(),
+  silentMeters: z.array(namedDeviceSchema).nullable().optional(),
 })
 export type UtilityScopeInfo = z.infer<typeof utilityScopeInfoSchema>
 

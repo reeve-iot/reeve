@@ -117,6 +117,10 @@ internal sealed class DashboardsArea : ContractArea
             .Member<HomeUseResponse>(nameof(HomeUseResponse.Basis)).Constants(typeof(HomeElectricityBasis))
             .Member<UtilityScopeInfo>(nameof(UtilityScopeInfo.Basis)).Constants(typeof(HomeElectricityBasis))
             .Member<HistoricalSensorPreviewResponse>(nameof(HistoricalSensorPreviewResponse.Basis)).Constants(typeof(HomeElectricityBasis))
+            .Member<UtilityScopeInfo>(nameof(UtilityScopeInfo.Basis)).Optional(MayBeAbsent)
+            .Member<UtilityScopeInfo>(nameof(UtilityScopeInfo.SilentMeters)).Optional(MayBeAbsent)
+            .Member<HistoricalSensorPreviewResponse>(nameof(HistoricalSensorPreviewResponse.Basis)).Optional(MayBeAbsent)
+            .Member<HistoricalSensorPreviewResponse>(nameof(HistoricalSensorPreviewResponse.SilentMeters)).Optional(MayBeAbsent)
             .Member<UtilityAggregationRow>(nameof(UtilityAggregationRow.Children)).Optional(WireFixtures)
             .Member<UtilityAggregationResponse>(nameof(UtilityAggregationResponse.EstimatedTotalCost)).Optional(MayBeAbsent);
     }
