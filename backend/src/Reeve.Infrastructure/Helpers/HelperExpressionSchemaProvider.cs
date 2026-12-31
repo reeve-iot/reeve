@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Reeve.Application.Automations;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Authorization;
@@ -14,13 +15,16 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
 
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authorizationService;
+    private readonly ICurrentUserAccessor currentUserAccessor;
 
     public HelperExpressionSchemaProvider(
         ReeveDbContext db,
-        IAuthorizationService authorizationService)
+        IAuthorizationService authorizationService,
+        ICurrentUserAccessor currentUserAccessor)
     {
         this.db = db;
         this.authorizationService = authorizationService;
+        this.currentUserAccessor = currentUserAccessor;
     }
 
     public async Task<IReadOnlyList<ExpressionContextSchemaNode>> GetHelperSchemaAsync(
@@ -68,10 +72,10 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
     private sealed record HelperRow(
         Guid Id, string Name, string DisplayName, HelperType Type, string? ResultType, Guid? DeviceId);
 
-    private sealed record OfferedDevice(Guid Id, string Written, string Label, HelperDeviceReading Reading)
+    private sealed record OfferedDevice(Guid Id, string Written, string Label, string? Room, HelperDeviceReading Reading)
     {
         internal ExpressionContextSchemaNode Node(string type, IReadOnlyList<ExpressionContextSchemaNode>? children) =>
-            new(Written, type, children) { Label = Label, Reference = Id.ToString("N") };
+            new(Written, type, children) { Label = Label, Reference = Id.ToString("N"), Description = Room };
     }
 
     private async Task<IReadOnlyList<OfferedDevice>> ReadDevicesAsync(
@@ -92,16 +96,28 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             .ThenInclude(s => s.CurrentState)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+        devices = await WithinTokenScopeAsync(devices, cancellationToken).ConfigureAwait(false);
 
         var labels = LabelsOf(devices);
         return
         [
             .. devices
                 .Select(device => new OfferedDevice(
-                    device.Id, WrittenName(lookup, device), labels[device.Id], HelperDeviceReading.Of(device)))
+                    device.Id, WrittenName(lookup, device), labels[device.Id], device.Room?.Name, HelperDeviceReading.Of(device)))
                 .OrderBy(device => device.Label, StringComparer.Ordinal)
                 .ThenBy(device => device.Id),
         ];
+    }
+
+    private async Task<List<LogicalDevice>> WithinTokenScopeAsync(List<LogicalDevice> devices, CancellationToken cancellationToken)
+    {
+        if (currentUserAccessor.Principal is not { } principal)
+            return devices;
+
+        var allowed = await authorizationService
+            .FilterDevicesWithinPatScopeAsync(principal, [.. devices.Select(d => d.Id)], cancellationToken)
+            .ConfigureAwait(false);
+        return [.. devices.Where(d => allowed.Contains(d.Id))];
     }
 
     private static string WrittenName(HelperNameLookup lookup, LogicalDevice device) =>
@@ -147,12 +163,15 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
         return nodes.Count == 0 ? null : nodes;
     }
 
+    private static string WithRoom(string displayName, string? room) =>
+        room is null ? displayName : $"{displayName} — {room}";
+
     private static IReadOnlyList<ExpressionContextSchemaNode>? BuildHelperNodes(
         IReadOnlyList<HelperRow> helpers,
         HelperNameLookup lookup,
         IReadOnlyList<OfferedDevice> devices)
     {
-        var deviceLabels = devices.ToDictionary(device => device.Id, device => device.Label);
+        var owners = devices.ToDictionary(device => device.Id);
         var nodes = new List<ExpressionContextSchemaNode>();
         foreach (var helper in helpers)
         {
@@ -160,18 +179,19 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
                 continue;
 
             var id = helper.Id.ToString("N");
-            var (written, label) = helper.DeviceId switch
+            var (written, label, description) = helper.DeviceId switch
             {
-                null => (lookup.Find(new HelperReference.Standalone(helper.Name)) is HelperTarget.Found found && found.Id == helper.Id
-                    ? helper.Name
-                    : id, helper.Name),
-                { } owner when deviceLabels.TryGetValue(owner, out var deviceLabel) => (id, $"{deviceLabel} → {helper.Name}"),
-                _ => (null, null),
+                null => lookup.Find(new HelperReference.Standalone(helper.Name)) is HelperTarget.Found found && found.Id == helper.Id
+                    ? (helper.Name, null, helper.DisplayName)
+                    : (id, helper.Name, helper.DisplayName),
+                { } ownerId when owners.TryGetValue(ownerId, out var owner) =>
+                    (id, $"{owner.Label} → {helper.Name}", WithRoom(helper.DisplayName, owner.Room)),
+                _ => ((string?)null, (string?)null, helper.DisplayName),
             };
             if (written is not null)
                 nodes.Add(new ExpressionContextSchemaNode(written, term, null)
                 {
-                    Description = helper.DisplayName,
+                    Description = description,
                     Label = label,
                     Reference = id,
                 });
