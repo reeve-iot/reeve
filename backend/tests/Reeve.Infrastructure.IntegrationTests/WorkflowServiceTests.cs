@@ -793,14 +793,15 @@ public sealed class WorkflowServiceTests
         + "{\"name\":\"Target\",\"displayName\":\"Target level\",\"type\":\"Number\",\"isRequired\":true},"
         + "{\"name\":\"Note\",\"displayName\":\"Note\",\"type\":\"String\",\"isRequired\":false}]";
 
-    private async Task<InputsStage> HeldForInputsAsync(string name)
+    private async Task<InputsStage> HeldForInputsAsync(string name, string declared = RoomParameter, string inputs = Hall,
+        string published = RoomAndTargetParameters)
     {
         var db = TestDbContextFactory.Create(name);
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
-        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, declared, null, true, userId, _now, null);
         await db.SeedWorkflowAsync(workflow);
-        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", Hall);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", inputs);
         var alerts = Substitute.For<IDeviceModelAlerts>();
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
             Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
@@ -811,7 +812,7 @@ public sealed class WorkflowServiceTests
             new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: alerts,
             auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
         await workflows.UpdateWorkflowAsync(userId, workflow.Id,
-            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, published, null, AutoPublish: true));
         (await RunsAsync(db, automationId)).Should().BeFalse();
         return new InputsStage(db, userId, workflow.Id, automationId, workflows, automations, alerts);
     }
@@ -824,14 +825,12 @@ public sealed class WorkflowServiceTests
         stage.Db.AuditEntries.CountAsync(entry => entry.EventType == "automation.resumed");
 
     [Fact]
-    public async Task A_rename_a_host_rewrite_and_a_later_publish_keep_the_inputs_hold_and_what_it_compares_with()
+    public async Task A_host_rewrite_and_a_later_publish_keep_what_the_inputs_hold_compares_with_and_a_rename_drops_it()
     {
-        var stage = await HeldForInputsAsync(nameof(A_rename_a_host_rewrite_and_a_later_publish_keep_the_inputs_hold_and_what_it_compares_with));
+        var stage = await HeldForInputsAsync(nameof(A_host_rewrite_and_a_later_publish_keep_what_the_inputs_hold_compares_with_and_a_rename_drops_it));
         var baseline = (await InputsHoldAsync(stage)).InputsBaselineJson;
         baseline.Should().Contain("Room").And.NotContain("Target");
 
-        await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
-            new UpdateAutomationRequest("Renamed", null, stage.WorkflowId, Hall));
         var tracked = await stage.Db.Automations.SingleAsync(a => a.Id == stage.AutomationId);
         tracked.RewriteInputsForHost(Hall, _now);
         await stage.Db.SaveChangesAsync();
@@ -839,6 +838,11 @@ public sealed class WorkflowServiceTests
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV2, RoomTargetAndNoteParameters, null, AutoPublish: true));
 
         (await InputsHoldAsync(stage)).InputsBaselineJson.Should().Be(baseline);
+
+        await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Renamed", null, stage.WorkflowId, Hall));
+
+        (await InputsHoldAsync(stage)).InputsBaselineJson.Should().BeNull();
         (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeFalse();
         (await ResumedAsync(stage)).Should().Be(0);
     }
@@ -954,6 +958,43 @@ public sealed class WorkflowServiceTests
         saved.IsEnabled.Should().BeTrue();
         saved.Holds.Should().BeEmpty();
         (await ResumedAsync(stage)).Should().Be(1);
+    }
+
+    private const string RoomAndOptionalNoteParameters =
+        "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"String\",\"isRequired\":true},"
+        + "{\"name\":\"Note\",\"displayName\":\"Note\",\"type\":\"String\",\"isRequired\":false}]";
+
+    private const string IntRoomParameter = "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"Int\",\"isRequired\":true}]";
+
+    [Theory]
+    [InlineData("removed", RoomAndOptionalNoteParameters, "{\"Room\":\"hall\",\"Note\":\"warm\"}", RoomParameter)]
+    [InlineData("only-removed", RoomParameter, Hall, "[]")]
+    [InlineData("retyped-that-fits", NumberRoomParameter, "{\"Room\":21}", IntRoomParameter)]
+    public async Task An_unchanged_save_starts_an_automation_whose_values_the_publish_left_usable(string change, string declared,
+        string inputs, string published)
+    {
+        var stage = await HeldForInputsAsync(
+            nameof(An_unchanged_save_starts_an_automation_whose_values_the_publish_left_usable) + change, declared, inputs, published);
+
+        var saved = await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, inputs));
+
+        saved.Holds.Should().BeEmpty();
+        (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeTrue();
+        (await ResumedAsync(stage)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_unchanged_save_keeps_the_hold_while_a_new_required_input_has_no_value()
+    {
+        var stage = await HeldForInputsAsync(nameof(An_unchanged_save_keeps_the_hold_while_a_new_required_input_has_no_value));
+
+        await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, Hall));
+
+        (await InputsHoldAsync(stage)).Detail.Should().Contain("Target level");
+        (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeFalse();
+        (await ResumedAsync(stage)).Should().Be(0);
     }
 
     [Fact]

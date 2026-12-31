@@ -1127,7 +1127,7 @@ dashboards and automations that miss a device or a helper, replacing the user's 
 | Symptom | Cause and fix |
 |---|---|
 | The automation runs, the log says success, nothing happened | It was saved as a **draft**, and the automation ran the older published version. Publish, and read the banner. |
-| An automation stopped after a workflow was saved | The publish changed a declared input its values no longer fit (see [publishing](#publishing-and-versioning)). Fix its inputs and save. A switched-on automation then starts by itself. |
+| An automation stopped after a workflow was saved | The publish changed a declared input its values no longer fit (see [publishing](#publishing-and-versioning)). Check its inputs, give every required one a value and save. A switched-on automation then starts by itself. |
 | A workflow input value silently becomes empty | An edge maps a source output that no longer exists. The dangling wire is skipped. Fix or delete the mapping. |
 | A workflow does not compile and reports `expression-unknown-namespace` on `${device.…}` or `${deviceRaw.…}` | Only a helper expression reads a device directly. Read state with a device-property block and reference that node's output (see [expressions](expressions.md#device-state-in-a-workflow)). |
 | Inside a branch, a reference to an earlier top-level node resolves to nothing | The sub-canvas is seeded only with the branching node's inputs. Carry the value in on the parent node: ticking its name in that node's **passthrough** list gives the parent the input port to wire it into. See [crossing the sub-canvas boundary](#crossing-the-sub-canvas-boundary). |
@@ -1163,7 +1163,7 @@ a helper or another event, a schedule, the sun or a webhook.
 |---|---|---|
 | `device model` | the device model has an open error finding on a trigger, on the workflow, or on any workflow it reaches through statically configured sub-workflow nodes. Warning findings place none | no such finding is left |
 | `device removed` | a device the automation needs no longer exists (see [Removed device hold](#removed-device-hold)) | the automation needs no removed device any more |
-| `workflow inputs changed` | a publish changed a declared input that the stored values no longer fit (see [publishing](#publishing-and-versioning)) | the stored values fit: the automation is saved with values that fit, or the workflow is published so that they fit again |
+| `workflow inputs changed` | a publish changed a declared input that the stored values no longer fit (see [publishing](#publishing-and-versioning)) | the automation is saved with a value for every required input, or the workflow is published so that the stored values fit again |
 
 An automation has at most one hold of each kind, each with a time and, where known, a detail that names the cause: for
 the device model the message of the oldest blocking finding (the device and the missing capability or channel), for a
@@ -1187,9 +1187,9 @@ system) with the lifted reasons, raises the Info event `automation.resumed` and 
 alert. Scheduled times that passed during the hold are not made up.
 
 The inputs hold remembers the inputs the workflow declared before the publish and is judged against them, so publishing
-the old inputs back lifts it. Saving the automation with other inputs or another workflow drops that memory; then
-required values that are missing keep the hold, and so does what a later publish changes under the saved values, which
-is remembered again.
+the old inputs back lifts it. Saving the automation drops that memory, also when nothing in it changed; then only a
+required input without a value holds it, until a later publish changes something under the saved values, which is
+remembered again.
 
 In the API, `isSwitchedOn` is the switch, `holds` lists the holds (`reason`, `detail`, `placedAtUtc`) and `isEnabled`
 says whether the automation runs now. `PUT /api/automations/{id}/enabled` sets the switch only.

@@ -212,14 +212,12 @@ public sealed class AutomationService(
                                  await AutomationFolderLock.TakeForMoveInAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false);
                          }).ConfigureAwait(false))
         {
-            var boundBefore = (automation.WorkflowId, automation.InputParametersJson);
             automation.Update(request.Name, request.Description, request.WorkflowId, request.InputParametersJson, now, request.FolderId,
                 requestedMatchMode);
-            if (boundBefore != (automation.WorkflowId, automation.InputParametersJson))
-                await db.AutomationHolds
-                    .Where(hold => hold.AutomationId == automationId && hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(hold => hold.InputsBaselineJson, (string?)null), cancellationToken)
-                    .ConfigureAwait(false);
+            await db.AutomationHolds
+                .Where(hold => hold.AutomationId == automationId && hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(hold => hold.InputsBaselineJson, (string?)null), cancellationToken)
+                .ConfigureAwait(false);
 
             if (request.Triggers is not null)
             {
