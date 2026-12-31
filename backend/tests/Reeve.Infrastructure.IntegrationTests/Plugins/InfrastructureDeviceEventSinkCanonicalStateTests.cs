@@ -812,9 +812,11 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
 
         List<(DeviceStateSnapshot Snapshot, DeviceStateWrite? Write)> afterSecondary;
         lock (writes) { afterSecondary = writes.Where(w => w.Snapshot.LogicalDeviceId == deviceId).ToList(); }
-        await notifier.Received().NotifyDeviceStateChangedAsync(
-            Arg.Is<DeviceStateChangedEvent>(e => e.DeviceId == deviceId && e.DeviceSourceId == secondary.Id && e.SourceState.HasValue),
+        await notifier.Received().NotifyDeviceSourceStateChangedAsync(
+            Arg.Is<DeviceSourceStateChangedEvent>(e => e.DeviceId == deviceId && e.DeviceSourceId == secondary.Id && e.State.HasValue),
             Arg.Any<CancellationToken>());
+        await notifier.DidNotReceive().NotifyDeviceStateChangedAsync(
+            Arg.Is<DeviceStateChangedEvent>(e => e.DeviceSourceId == secondary.Id), Arg.Any<CancellationToken>());
         afterSecondary.Should().BeEmpty("only the active source speaks for the device-level state");
 
         await sink.DeviceStateChangedAsync("light-primary",

@@ -216,6 +216,7 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         (await db.DeviceModelEvents.CountAsync(row => row.DeviceId == deviceId)).Should().Be(0);
         (await db.DeviceModelJobs.CountAsync(row => row.DeviceId == deviceId)).Should().Be(0);
         await notifier.DidNotReceive().NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
+        await notifier.DidNotReceive().NotifyDeviceSourceStateChangedAsync(Arg.Any<DeviceSourceStateChangedEvent>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -509,110 +510,121 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
     }
 
     [Fact]
-    public async Task State_push_from_a_non_active_source_carries_that_source_s_own_values()
+    public async Task A_report_of_a_backup_source_sends_that_source_and_nothing_about_the_device()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var clock = new TestClock(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero));
-        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var captured = new List<DeviceStateChangedEvent>();
-        notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(captured.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        var provider = CreateProvider(db, clock, notifier);
-        var definitions = DeviceDefinitions.Capture(notifier);
+        await using var world = await LampWorld.CreateAsync(db);
 
-        var instanceId = Guid.NewGuid();
-        db.SeedPluginInstance(instanceId);
-        var (deviceId, activeSourceId, standbySourceId) =
-            SeedTwoSourceDevice(db, instanceId, "Light", "light-active", "light-standby", clock.UtcNow);
+        await world.ReportActiveAsync();
+        world.Clock.UtcNow = world.Clock.UtcNow.AddMinutes(1);
+        world.Clear();
+        await world.ReportBackupAsync();
 
-        var activeDescriptor = CanonicalAvailability.For(DeviceType.Light)
-            .Toggle("light.isOn", controllable: true)
-            .Number("light.brightness", controllable: true, min: 0, max: 100)
-            .Number("light.colorTemperature", controllable: true, min: 2000, max: 6500)
-            .Build();
-        var standbyDescriptor = CanonicalAvailability.For(DeviceType.Light)
-            .Toggle("light.isOn", controllable: true)
-            .Build();
-
-        await using var sink = CreateSink(provider, instanceId, clock, notifier);
-        await sink.DeviceCapabilitiesChangedAsync("light-active", activeDescriptor, CancellationToken.None);
-        await sink.DeviceCapabilitiesChangedAsync("light-standby", standbyDescriptor, CancellationToken.None);
-        await sink.WaitForSinkFlushAsync();
-
-        var definition = definitions[^1];
-        definition.AvailabilityDescriptor!.Capabilities.Select(c => c.Key).Should().Contain("light.colorTemperature",
-            "the device's descriptor is the ACTIVE source's");
-        definition.Sources.Single(source => source.DeviceSourceId == standbySourceId).AvailabilityDescriptor!
-            .Capabilities.Select(c => c.Key).Should().BeEquivalentTo(["light.isOn"],
-                "the standby source declared on/off only");
-        await definition.ShouldEqualRestAsync(db, clock);
-
-        captured.Clear();
-        definitions.Clear();
-
-        await sink.DeviceStateChangedAsync(
-            "light-standby",
-            new Reeve.Contracts.Devices.Canonical.LightDevice(Guid.NewGuid(), "light-standby", "Standby Relay", Online: true, clock.UtcNow, IsOn: true),
-            """{"state":"ON"}""",
-            CancellationToken.None);
-        await sink.WaitForSinkFlushAsync();
-
-        var push = captured.Should().ContainSingle(e => e.DeviceId == deviceId).Subject;
-        push.DeviceSourceId.Should().Be(standbySourceId, "the frame was produced by the standby source");
-        activeSourceId.Should().NotBe(standbySourceId);
-
-        push.CanonicalState.Should().NotBeNull();
-        push.CanonicalState!.Keys.Should().Contain("light.colorTemperature",
-            "the positional CanonicalState is keyed off the ACTIVE source's descriptor");
-
-        definitions.Should().BeEmpty("a report changes no definition");
-        push.SourceCanonicalState.Should().NotBeNull();
-        push.SourceCanonicalState!.Keys.Should().BeEquivalentTo(
-            ["light.isOn"],
-            "the per-source canonical map is keyed off the REPORTING source's descriptor, not the active one");
-        push.SourceState.Should().NotBeNull();
-        push.SourceState!.Value.GetProperty("state").GetString().Should().Be("ON");
+        world.DeviceMessages.Should().BeEmpty("the device did not change, so nothing about it is sent");
+        var message = world.SourceMessages.Should().ContainSingle().Subject;
+        message.DeviceId.Should().Be(world.DeviceId);
+        message.DeviceSourceId.Should().Be(world.BackupSourceId);
+        message.CanonicalState.Should().ContainSingle();
+        message.CanonicalState!["light.isOn"]!.Toggle.Should().BeFalse();
+        message.State!.Value.GetProperty("state").GetString().Should().Be("OFF");
+        message.CapturedAtUtc.Should().Be(world.Clock.UtcNow);
+        message.LastSeenAtUtc.Should().Be(world.Clock.UtcNow);
+        message.Freshness.Should().Be("fresh");
     }
 
     [Fact]
-    public async Task Descriptor_re_declaration_carries_the_reporting_source_s_own_raw_state()
+    public async Task A_report_of_the_active_source_after_a_backup_report_sends_the_device()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var clock = new TestClock(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero));
-        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        var pushes = new List<(Guid? SourceId, string? State, string? SourceState)>();
-        notifier.NotifyDeviceStateChangedAsync(
-                Arg.Do<DeviceStateChangedEvent>(e => pushes.Add((e.DeviceSourceId, e.State?.GetRawText(), e.SourceState?.GetRawText()))),
-                Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        var provider = CreateProvider(db, clock, notifier);
+        await using var world = await LampWorld.CreateAsync(db);
 
-        var instanceId = Guid.NewGuid();
-        db.SeedPluginInstance(instanceId);
-        var (_, activeSourceId, standbySourceId) =
-            SeedTwoSourceDevice(db, instanceId, "Switch", "switch-active", "switch-standby", clock.UtcNow);
+        await world.ReportBackupAsync();
+        world.Clock.UtcNow = world.Clock.UtcNow.AddMinutes(1);
+        world.Clear();
+        await world.ReportActiveAsync();
 
-        await using var sink = CreateSink(provider, instanceId, clock, notifier);
+        world.SourceMessages.Should().BeEmpty();
+        var message = world.DeviceMessages.Should().ContainSingle().Subject;
+        message.DeviceSourceId.Should().Be(world.ActiveSourceId);
+        message.CanonicalState!["light.isOn"]!.Toggle.Should().BeTrue();
+        message.CanonicalState["light.brightness"]!.Number.Should().Be(80);
+        message.CanonicalState["light.colorTemperature"]!.Number.Should().Be(4000);
+        message.CapturedAtUtc.Should().Be(world.Clock.UtcNow);
+        message.LastSeenAtUtc.Should().Be(world.Clock.UtcNow);
+        message.Silent.Should().BeFalse();
+    }
 
-        await sink.DeviceStateChangedAsync("switch-active", """{"state":"ON"}""", CancellationToken.None);
-        await sink.DeviceStateChangedAsync("switch-standby", """{"state":"OFF"}""", CancellationToken.None);
-        await sink.WaitForSinkFlushAsync();
-        pushes.Clear();
+    [Fact]
+    public async Task A_backup_report_sends_no_device_values_while_the_active_source_has_none()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        await using var world = await LampWorld.CreateAsync(db);
+        world.Clear();
 
-        await sink.DeviceCapabilitiesChangedAsync(
-            "switch-standby",
-            CanonicalAvailability.For(DeviceType.Switch)
-            .Channels("switch.channels", controllable: true,
-                [new ChannelDeclaration(0, null, "Default")])
-            .Build(),
-            CancellationToken.None);
-        await sink.WaitForSinkFlushAsync();
+        await world.ReportBackupAsync();
 
-        var push = pushes.Should().ContainSingle(p => p.SourceId == standbySourceId).Subject;
-        activeSourceId.Should().NotBe(standbySourceId);
-        push.State.Should().Contain("ON", "the positional State is the ACTIVE source's stored payload — unchanged");
-        push.SourceState.Should().Contain("OFF",
-            "SourceState must be the REPORTING source's own row, not the active source's");
+        world.DeviceMessages.Should().BeEmpty();
+        world.SourceMessages.Should().ContainSingle().Which.DeviceSourceId.Should().Be(world.BackupSourceId);
+    }
+
+    [Fact]
+    public async Task A_re_declaration_of_a_backup_source_sends_that_source_with_the_time_of_its_report()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        await using var world = await LampWorld.CreateAsync(db);
+        await world.ReportActiveAsync();
+        await world.ReportBackupAsync();
+        var reportedAt = world.Clock.UtcNow;
+        world.Clock.UtcNow = reportedAt.AddMinutes(10);
+        world.Clear();
+
+        await world.DeclareBackupAsync();
+
+        world.DeviceMessages.Should().BeEmpty();
+        var message = world.SourceMessages.Should().ContainSingle().Subject;
+        message.DeviceSourceId.Should().Be(world.BackupSourceId);
+        message.State!.Value.GetProperty("state").GetString().Should().Be("OFF");
+        message.CanonicalState!["light.isOn"]!.Toggle.Should().BeFalse();
+        message.CapturedAtUtc.Should().Be(reportedAt);
+        message.LastSeenAtUtc.Should().Be(reportedAt);
+    }
+
+    [Fact]
+    public async Task A_re_declaration_of_the_active_source_sends_the_device()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        await using var world = await LampWorld.CreateAsync(db);
+        await world.ReportActiveAsync();
+        var activeReportedAt = world.Clock.UtcNow;
+        world.Clock.UtcNow = activeReportedAt.AddMinutes(1);
+        await world.ReportBackupAsync();
+        world.Clear();
+
+        await world.DeclareActiveAsync();
+
+        world.SourceMessages.Should().BeEmpty();
+        var message = world.DeviceMessages.Should().ContainSingle().Subject;
+        message.DeviceSourceId.Should().Be(world.ActiveSourceId);
+        message.CanonicalState!["light.isOn"]!.Toggle.Should().BeTrue();
+        message.CanonicalState["light.brightness"]!.Number.Should().Be(80);
+        message.State!.Value.GetProperty("state").GetString().Should().Be("ON");
+        message.LastSeenAtUtc.Should().Be(activeReportedAt);
+    }
+
+    [Fact]
+    public async Task A_re_declaration_of_an_offline_backup_reads_offline_while_the_device_is_online()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        await using var world = await LampWorld.CreateAsync(db);
+        await world.ReportActiveAsync();
+        await world.ReportBackupAsync();
+        await world.TakeBackupOfflineAsync();
+        world.Clear();
+
+        await world.DeclareBackupAsync();
+
+        world.DeviceMessages.Should().BeEmpty();
+        world.SourceMessages.Should().ContainSingle().Which.Freshness.Should().Be("offline");
     }
 
     [Fact]
@@ -833,6 +845,106 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
             .ContainSingle(e => e.DeviceId == deviceId && e.DeviceSourceId == primarySourceId).Subject;
         primaryPush.CanonicalState!.Keys.Should().Contain("light.colorTemperature",
             "the primary came back online before its own push was built, so it is the active source again");
+    }
+
+    private sealed class LampWorld : IAsyncDisposable
+    {
+        private readonly ServiceProvider provider;
+        private readonly InfrastructureDeviceEventSink sink;
+        private readonly List<DeviceStateChangedEvent> deviceMessages = [];
+        private readonly List<DeviceSourceStateChangedEvent> sourceMessages = [];
+
+        private LampWorld(ReeveDbContext db)
+        {
+            var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+            notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(deviceMessages.Add), Arg.Any<CancellationToken>())
+                .Returns(Task.CompletedTask);
+            notifier.NotifyDeviceSourceStateChangedAsync(Arg.Do<DeviceSourceStateChangedEvent>(sourceMessages.Add), Arg.Any<CancellationToken>())
+                .Returns(Task.CompletedTask);
+            var instanceId = Guid.NewGuid();
+            db.SeedPluginInstance(instanceId);
+            (DeviceId, ActiveSourceId, BackupSourceId) =
+                SeedTwoSourceDevice(db, instanceId, "Light", "lamp-active", "lamp-backup", Clock.UtcNow);
+            provider = CreateProvider(db, Clock, notifier);
+            sink = CreateSink(provider, instanceId, Clock, notifier);
+        }
+
+        public TestClock Clock { get; } = new(new DateTimeOffset(2026, 6, 3, 8, 0, 0, TimeSpan.Zero));
+
+        public Guid DeviceId { get; }
+
+        public Guid ActiveSourceId { get; }
+
+        public Guid BackupSourceId { get; }
+
+        public IReadOnlyList<DeviceStateChangedEvent> DeviceMessages => deviceMessages;
+
+        public IReadOnlyList<DeviceSourceStateChangedEvent> SourceMessages => sourceMessages;
+
+        public static async Task<LampWorld> CreateAsync(ReeveDbContext db)
+        {
+            var world = new LampWorld(db);
+            await world.DeclareActiveAsync();
+            await world.DeclareBackupAsync();
+            return world;
+        }
+
+        public void Clear()
+        {
+            deviceMessages.Clear();
+            sourceMessages.Clear();
+        }
+
+        public async Task DeclareActiveAsync()
+        {
+            await sink.DeviceCapabilitiesChangedAsync("lamp-active", CanonicalAvailability.For(DeviceType.Light)
+                .Toggle("light.isOn", controllable: true)
+                .Number("light.brightness", controllable: true, min: 0, max: 100)
+                .Number("light.colorTemperature", controllable: true, min: 2000, max: 6500)
+                .Build(), CancellationToken.None);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        public async Task DeclareBackupAsync()
+        {
+            await sink.DeviceCapabilitiesChangedAsync("lamp-backup", CanonicalAvailability.For(DeviceType.Light)
+                .Toggle("light.isOn", controllable: true)
+                .Build(), CancellationToken.None);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        public async Task ReportActiveAsync()
+        {
+            await sink.DeviceStateChangedAsync(
+                "lamp-active",
+                new Reeve.Contracts.Devices.Canonical.LightDevice(Guid.NewGuid(), "lamp-active", "Bulb", Online: true, Clock.UtcNow,
+                    IsOn: true, Brightness: 80, ColorTemperature: 4000),
+                """{"state":"ON"}""",
+                CancellationToken.None);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        public async Task ReportBackupAsync()
+        {
+            await sink.DeviceStateChangedAsync(
+                "lamp-backup",
+                new Reeve.Contracts.Devices.Canonical.LightDevice(Guid.NewGuid(), "lamp-backup", "Relay", Online: true, Clock.UtcNow, IsOn: false),
+                """{"state":"OFF"}""",
+                CancellationToken.None);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        public async Task TakeBackupOfflineAsync()
+        {
+            await sink.DeviceAvailabilityChangedAsync("lamp-backup", false, CancellationToken.None);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await sink.DisposeAsync();
+            await provider.DisposeAsync();
+        }
     }
 
     private static (Guid deviceId, Guid activeSourceId, Guid standbySourceId) SeedTwoSourceDevice(

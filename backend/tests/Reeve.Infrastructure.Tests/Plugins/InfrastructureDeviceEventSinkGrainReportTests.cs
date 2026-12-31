@@ -338,6 +338,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
 
         rig.Published.Should().BeEmpty();
         await rig.Notifier.DidNotReceive().NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
+        await rig.Notifier.DidNotReceive().NotifyDeviceSourceStateChangedAsync(Arg.Any<DeviceSourceStateChangedEvent>(), Arg.Any<CancellationToken>());
         var viewLoads = rig.ViewLoads(source.DeviceId);
         rig.LiveStates.Answering = null;
 
