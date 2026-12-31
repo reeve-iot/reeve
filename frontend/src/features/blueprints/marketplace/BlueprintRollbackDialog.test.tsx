@@ -118,39 +118,7 @@ describe('BlueprintRollbackDialog', () => {
     })
   })
 
-  it('says a rollback whose workflow did not publish is not running yet', async () => {
-    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
-    ])
-    vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockResolvedValue({
-      workflowId: 'wf-456',
-      workflowName: 'Temperature Alert',
-      fromVersion: '2.1.0',
-      toVersion: '2.0.0',
-      outcome: 'DraftDoesNotCompile',
-      versionId: 'cccccccc-0000-4000-8000-000000000001',
-      versionNumber: 3,
-      diagnostics: [{ ruleId: 'cycle', message: 'A cycle.', nodeId: 'n1', portName: null, canvasPath: [], blockSource: null }],
-      versionPublished: false,
-      publishDeferred: false,
-      droppedSecrets: [],
-    })
-    vi.spyOn(apiClient.blueprints, 'getInstalledBlueprints').mockResolvedValue([])
-    vi.spyOn(apiClient.blueprints, 'listMarketplace').mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 30 })
-    const onRolledBack = vi.fn()
-    const user = setupUser()
-
-    render(<BlueprintRollbackDialog {...defaultProps} onRolledBack={onRolledBack} />)
-    await user.click(await screen.findByText('2.0.0'))
-    await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
-
-    const answer = await screen.findByTestId('workflow-save-answer')
-    expect(answer).toHaveTextContent(/not running yet/)
-    expect(answer).toHaveTextContent('A cycle.')
-    expect(onRolledBack).not.toHaveBeenCalled()
-  })
-
-  const rollbackAnswer = (droppedSecrets: { canvasPath: string; nodeId: string; input: string; key: string; edgeId: string | null; reason: string }[] = []) => ({
+  const rollbackAnswer = () => ({
     workflowId: 'wf-456',
     workflowName: 'Temperature Alert',
     fromVersion: '2.1.0',
@@ -161,7 +129,7 @@ describe('BlueprintRollbackDialog', () => {
     diagnostics: [],
     versionPublished: true,
     publishDeferred: false,
-    droppedSecrets,
+    droppedSecrets: [],
   })
 
   it('warns that changes made by hand are overwritten', async () => {
@@ -306,24 +274,6 @@ describe('BlueprintRollbackDialog', () => {
         true,
       )
     })
-  })
-
-  it('closes at once on a published rollback that left no secret out', async () => {
-    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
-    ])
-    vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockResolvedValue(rollbackAnswer([]))
-    vi.spyOn(apiClient.blueprints, 'getInstalledBlueprints').mockResolvedValue([])
-    vi.spyOn(apiClient.blueprints, 'listMarketplace').mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 30 })
-    const onRolledBack = vi.fn()
-    const user = setupUser()
-
-    render(<BlueprintRollbackDialog {...defaultProps} onRolledBack={onRolledBack} />)
-    await user.click(await screen.findByText('2.0.0'))
-    await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
-
-    await waitFor(() => expect(onRolledBack).toHaveBeenCalledWith('2.0.0'))
-    expect(screen.queryByTestId('dropped-secrets')).not.toBeInTheDocument()
   })
 
   it('sends the approval flag when a community blueprint is rolled back with the box ticked', async () => {

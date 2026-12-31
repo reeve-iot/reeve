@@ -14,10 +14,8 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
-import type { BlueprintInputDefinition, BlueprintInputValue, BlueprintRollbackResponse } from '../../../contracts/blueprintContracts'
+import type { BlueprintInputDefinition, BlueprintInputValue } from '../../../contracts/blueprintContracts'
 import type { InstalledBlueprint } from '../../../contracts/generated/blueprints'
-import { WorkflowSaveAnswerSummary } from '../../automations/WorkflowSaveAnswerSummary'
-import { DroppedSecretsNotice } from '../../automations/DroppedSecretsNotice'
 import { ScriptApprovalCheckbox } from '../ScriptApprovalCheckbox'
 import { DraftDiscardConfirm } from '../DraftDiscardConfirm'
 import { BlueprintInputForm } from '../BlueprintInputForm'
@@ -40,7 +38,6 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null)
   const [rollbackError, setRollbackError] = useState<string | null>(null)
   const [scriptApproved, setScriptApproved] = useState(false)
-  const [unpublished, setUnpublished] = useState<BlueprintRollbackResponse | null>(null)
   const [askedInputs, setAskedInputs] = useState<BlueprintInputDefinition[]>([])
   const [inputValues, setInputValues] = useState<Record<string, BlueprintInputValue>>({})
   const decimalGuard = useDecimalGuard()
@@ -109,8 +106,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
         queryKey: queryKeys.blueprintDetails(installed.repositoryId, installed.blueprintSlug),
       })
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-      if ((res.outcome === 'Published' || res.outcome === 'Unchanged') && res.droppedSecrets.length === 0) onRolledBack(res.toVersion)
-      else setUnpublished(res)
+      onRolledBack(res.toVersion)
     },
     onError: (err: unknown) => {
       const asked = rollbackInputsAsked(err)
@@ -253,27 +249,9 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
             <DraftDiscardConfirm action="rollback" checked={draftDiscardConfirmed} onChange={setDraftDiscardConfirmed} />
           )}
           {rollbackError && <Alert severity="error">{rollbackError}</Alert>}
-          {unpublished && (unpublished.outcome === 'Published' || unpublished.outcome === 'Unchanged' ? (
-            <Alert severity="success">Rolled back to {unpublished.toVersion}.</Alert>
-          ) : (
-            <WorkflowSaveAnswerSummary
-              title={`Rolled back to ${unpublished.toVersion}, not running yet`}
-              outcome={unpublished.outcome}
-              versionNumber={unpublished.versionNumber}
-              diagnostics={unpublished.diagnostics}
-              workflowId={unpublished.workflowId}
-            />
-          ))}
-          {unpublished && <DroppedSecretsNotice drops={unpublished.droppedSecrets} workflowId={unpublished.workflowId} />}
         </Stack>
       </DialogContent>
       <DialogActions>
-        {unpublished ? (
-          <Button variant="contained" onClick={() => onRolledBack(unpublished.toVersion)}>
-            Done
-          </Button>
-        ) : (
-        <>
         <Button onClick={onClose} disabled={rollbackMutation.isPending}>
           Cancel
         </Button>
@@ -286,8 +264,6 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
         >
           Rollback to {selectedVersion ?? '...'}
         </Button>
-        </>
-        )}
       </DialogActions>
     </Dialog>
   )

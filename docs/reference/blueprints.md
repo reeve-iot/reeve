@@ -248,9 +248,9 @@ endpoint runs the same pass on demand, rate-limited per user.
 
 Update re-renders with the same bindings when the inputs schema is unchanged. A new required input returns `409`
 listing the missing names, and the dialog reopens pre-filled. A removed input has its stale binding dropped and audited.
-Repair does the same. Update and repair switch the workflow back on only when the binding error switched it off. The
-re-validation pass records on the installation whether it did, and a workflow the user had switched off before stays
-off.
+Repair does the same. Update, repair and rollback switch the workflow back on only when the binding error switched it
+off. The re-validation pass records on the installation whether it did, and a workflow the user had switched off before
+stays off.
 
 A rollback rewrites the workflow of one installation from the copy of the chosen version that the install history
 holds, with the input values stored on that installation. The workflow keeps its id and name, the installation moves to
