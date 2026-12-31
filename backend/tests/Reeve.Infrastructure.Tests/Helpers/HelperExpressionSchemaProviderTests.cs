@@ -138,6 +138,24 @@ public sealed class HelperExpressionSchemaProviderTests : IDisposable
         Flatten(roots.Single(r => r.Name == "deviceRaw")).Should().Equal("deviceRaw.Hall:Json?");
     }
 
+    [Theory]
+    [InlineData("Sensor-1")]
+    [InlineData("Lamp (detached)")]
+    [InlineData("Hall/Door")]
+    [InlineData("Plug 2.5")]
+    public async Task A_device_name_that_saving_refuses_is_not_offered(string name)
+    {
+        AddDevice(name, ("light.isOn", CapabilityKind.Toggle));
+        AddDevice("Living Room Lamp", ("light.isOn", CapabilityKind.Toggle));
+        await _db.SaveChangesAsync();
+
+        var roots = await new HelperExpressionSchemaProvider(_db, AllDevicesVisible.Create())
+            .GetHelperSchemaAsync(Guid.NewGuid(), CancellationToken.None);
+
+        Flatten(roots.Single(r => r.Name == "device")).Should().Equal("device.Living Room Lamp.light.isOn:Boolean");
+        Flatten(roots.Single(r => r.Name == "deviceRaw")).Should().Equal("deviceRaw.Living Room Lamp:Json?");
+    }
+
     private class AllDevicesVisible : DispatchProxy
     {
         public static IAuthorizationService Create() => Create<IAuthorizationService, AllDevicesVisible>();

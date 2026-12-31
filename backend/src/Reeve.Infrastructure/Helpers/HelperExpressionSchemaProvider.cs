@@ -73,7 +73,9 @@ public sealed class HelperExpressionSchemaProvider : IHelperExpressionSchemaProv
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return HelperDeviceReading.ByLiveName(devices);
+        return HelperDeviceReading.ByLiveName(devices)
+            .Where(reading => HelperDeviceNamespaces.CanBeNamed(reading.Key))
+            .ToDictionary(StringComparer.Ordinal);
     }
 
     private static IReadOnlyList<ExpressionContextSchemaNode> BuildDeviceNodes(IReadOnlyDictionary<string, HelperDeviceReading> readings) =>
