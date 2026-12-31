@@ -258,6 +258,21 @@ with `discardDraft=true` once the user confirms. Published edits stay in the ver
 version of a blueprint, so repair renders the latest and moves the installation to it. The dialog says so (from X to Y)
 when the two differ.
 
+## Withdrawn versions
+
+A `yanked` entry of the index that owns a blueprint repository withdraws the version of the blueprint it names, or
+every version when it names none. An entry that names a `repo` applies to the repository at that address; one without
+applies only to repositories the index created, which the index then keeps. A blueprint of the same id from another
+repository is not affected.
+
+- A withdrawn version is never offered as an update.
+- Installing it, or moving to it by hand with an update, a repair or a rollback, asks for confirmation in the browser.
+  The server does not refuse it.
+- An installed blueprint keeps working and is labelled Yanked.
+
+Reeve keeps only the newest version of a blueprint and records no mark on a version: once the index entry names another
+version, the earlier one is no longer labelled.
+
 ## API
 
 Repository administration requires the `blueprints.repositories.manage` permission. Everything else requires

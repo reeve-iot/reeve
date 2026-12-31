@@ -136,6 +136,9 @@ Changed:
 
 Fixed:
 
+- **A withdrawn widget or blueprint version is no longer offered as an update.** When a resource index marks a version
+  as yanked, Reeve asks for confirmation before it installs that version, and labels an installation that runs it. A
+  widget or blueprint of the same name from another repository is not affected.
 - **Installed widgets survive changes to their source.** Refreshing or removing a resource index no longer uninstalls
   widgets, and a widget repository with installed widgets can no longer be deleted.
 - **A gateway token is not rotated during an update on any route.** The admin route

@@ -220,6 +220,7 @@ internal sealed class WidgetRepositoryService(
             .GroupBy(i => (i.RepositoryId, i.WidgetId))
             .ToDictionary(g => g.Key, g => g.OrderByDescending(i => i.InstalledUtc).First());
 
+        var withdrawals = await IndexWithdrawals.LoadAsync(db, entries.Select(e => e.Repository.OwnerIndexId), cancellationToken);
         var result = new List<WidgetSummaryDto>();
         foreach (var entry in entries)
         {
@@ -235,7 +236,7 @@ internal sealed class WidgetRepositoryService(
                 continue;
 
             installationMap.TryGetValue((entry.RepositoryId, entry.WidgetId), out var installation);
-            var updateAvailable = installation != null && installation.InstalledVersion != entry.Version;
+            var listing = withdrawals.Of(entry.Repository);
 
             result.Add(new WidgetSummaryDto(
                 entry.WidgetId,
@@ -249,7 +250,9 @@ internal sealed class WidgetRepositoryService(
                 manifestEntry.Description,
                 entry.IsTampered,
                 installation?.InstalledVersion,
-                updateAvailable));
+                listing.OffersUpdate(installation?.InstalledVersion, entry.Version),
+                listing.IsWithdrawn(entry.Version),
+                listing.IsWithdrawn(installation?.InstalledVersion)));
         }
 
         return result;
@@ -313,7 +316,8 @@ internal sealed class WidgetRepositoryService(
             .OrderByDescending(i => i.InstalledUtc)
             .FirstOrDefaultAsync(cancellationToken);
 
-        var updateAvailable = installation != null && installation.InstalledVersion != entry.Version;
+        var listing = (await IndexWithdrawals.LoadAsync(db, [entry.Repository.OwnerIndexId], cancellationToken))
+            .Of(entry.Repository);
 
         return new WidgetDetailsDto(
             entry.WidgetId,
@@ -327,8 +331,10 @@ internal sealed class WidgetRepositoryService(
             manifestEntry.Description,
             entry.IsTampered,
             installation?.InstalledVersion,
-            updateAvailable,
-            contentJson ?? "{}");
+            listing.OffersUpdate(installation?.InstalledVersion, entry.Version),
+            contentJson ?? "{}",
+            listing.IsWithdrawn(entry.Version),
+            listing.IsWithdrawn(installation?.InstalledVersion));
     }
 
     public async Task<WidgetInstallationDto> InstallWidgetAsync(
@@ -625,6 +631,7 @@ internal sealed class WidgetRepositoryService(
             .Include(i => i.Repository)
             .ToListAsync(cancellationToken);
 
+        var withdrawals = await IndexWithdrawals.LoadAsync(db, installations.Select(i => i.Repository.OwnerIndexId), cancellationToken);
         var result = new List<WidgetUpdateAvailableDto>();
 
         foreach (var installation in installations)
@@ -637,7 +644,7 @@ internal sealed class WidgetRepositoryService(
             if (latestEntry == null || latestEntry.IsTampered)
                 continue;
 
-            if (latestEntry.Version != installation.InstalledVersion)
+            if (withdrawals.Of(installation.Repository).OffersUpdate(installation.InstalledVersion, latestEntry.Version))
             {
                 result.Add(new WidgetUpdateAvailableDto(
                     installation.WidgetId,

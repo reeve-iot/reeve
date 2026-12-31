@@ -145,6 +145,7 @@ export function InstalledBlueprintsPage() {
                   </TableCell>
                   <TableCell>
                     <Chip label={row.installedVersion} size="small" variant="outlined" />
+                    {row.installedYanked && <Chip label="Yanked" size="small" color="warning" sx={{ ml: 0.5 }} />}
                   </TableCell>
                   <TableCell>
                     <Typography variant="caption">

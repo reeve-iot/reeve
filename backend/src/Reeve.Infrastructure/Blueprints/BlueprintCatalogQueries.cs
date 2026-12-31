@@ -4,6 +4,7 @@ using Reeve.Application.Blueprints;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories;
 
 namespace Reeve.Infrastructure.Blueprints;
 
@@ -19,6 +20,7 @@ internal sealed class BlueprintCatalogQueries(
         var entries = await EnabledEntriesAsync(repoId, trust, cancellationToken);
         var installationMap = await LatestInstallationsAsync(currentUserId, cancellationToken);
 
+        var withdrawals = await IndexWithdrawals.LoadAsync(db, entries.Select(e => e.Repository.OwnerIndexId), cancellationToken);
         var result = new List<BlueprintSummaryDto>();
         foreach (var entry in entries)
         {
@@ -27,7 +29,7 @@ internal sealed class BlueprintCatalogQueries(
                 continue;
 
             installationMap.TryGetValue((entry.RepositoryId, entry.BlueprintId), out var installation);
-            var updateAvailable = installation != null && installation.InstalledVersion != entry.Version;
+            var listing = withdrawals.Of(entry.Repository, entry.BlueprintId);
 
             result.Add(new BlueprintSummaryDto(
                 entry.BlueprintId,
@@ -41,7 +43,9 @@ internal sealed class BlueprintCatalogQueries(
                 manifestEntry.Description,
                 entry.IsTampered,
                 installation?.InstalledVersion,
-                updateAvailable));
+                listing.OffersUpdate(installation?.InstalledVersion, entry.Version),
+                listing.IsWithdrawn(entry.Version),
+                listing.IsWithdrawn(installation?.InstalledVersion)));
         }
 
         return result;
@@ -68,7 +72,8 @@ internal sealed class BlueprintCatalogQueries(
             .OrderByDescending(i => i.InstalledUtc)
             .FirstOrDefaultAsync(cancellationToken);
 
-        var updateAvailable = installation != null && installation.InstalledVersion != entry.Version;
+        var listing = (await IndexWithdrawals.LoadAsync(db, [entry.Repository.OwnerIndexId], cancellationToken))
+            .Of(entry.Repository, entry.BlueprintId);
 
         var (hasCSharp, scriptNodeIds) = scriptGate.DetectScriptNodes(contentJson ?? "{}");
 
@@ -85,11 +90,13 @@ internal sealed class BlueprintCatalogQueries(
             manifestEntry.Description,
             entry.IsTampered,
             installation?.InstalledVersion,
-            updateAvailable,
+            listing.OffersUpdate(installation?.InstalledVersion, entry.Version),
             contentJson ?? "{}",
             hasCSharp,
             scriptNodeIds,
-            InputsSchemaJson(contentJson));
+            InputsSchemaJson(contentJson),
+            listing.IsWithdrawn(entry.Version),
+            listing.IsWithdrawn(installation?.InstalledVersion));
     }
 
     private async Task<List<BlueprintCacheEntry>> EnabledEntriesAsync(Guid? repoId, string? trust, CancellationToken cancellationToken)
