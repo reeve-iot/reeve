@@ -672,7 +672,7 @@ export function ResourceIndexesPage() {
         <DialogContent>
           <Typography>
             Are you sure you want to delete <strong>{deleteTarget?.name}</strong>? Its resources will no longer
-            be offered.
+            be offered. Installed widgets stay, and so do their repositories.
           </Typography>
         </DialogContent>
         <DialogActions>

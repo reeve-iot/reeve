@@ -124,6 +124,8 @@ An installed widget is never removed with its repository.
 - When a resource index stops listing a repository it created (the entry is removed, names another address, is invalid
   or names a host that is not allowed), or the index itself is removed, a repository with an installation stays as a
   repository of your own, and one without is removed.
+  An installation keeps getting updates only from the old address; to follow the new one, install from the new
+  repository, choose it on the dashboards and uninstall the old one.
 - A `yanked` entry may omit its source. The repository the index created for that widget stays with the index.
 - A repository an administrator added before an index listed it always stays. So does a kept repository the index
   lists again: from then on it counts as added by an administrator, and keeps its trust level.
