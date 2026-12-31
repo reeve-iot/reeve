@@ -38,6 +38,7 @@ public enum WorkloadParameterEditGateOutcome
     HostRefused = 6,
     ConcurrentWrite = 7,
     PermissionDenied = 8,
+    ConsentNotRecorded = 9,
 }
 
 public sealed record WorkloadParameterEditGateResult(
@@ -76,9 +77,16 @@ public sealed partial class WorkloadParameterEditGate(
     ISecretProviderRegistry secretProviders,
     WorkloadParameterSecretCodec workloadParameterSecretCodec,
     IOptionsMonitor<SecretReferenceOptions> secretReferenceOptions,
-    IDeploymentCapabilities capabilities) : IWorkloadParameterEditGate
+    IDeploymentCapabilities capabilities,
+    IWorkloadWriteTransaction writes,
+    IWorkloadReconcileNudge reconcileNudge) : IWorkloadParameterEditGate
 {
     internal const int WriteAttempts = 3;
+
+    internal const string ReconcileReason = "workload-parameter-edit";
+
+    internal const string ConsentNotRecordedError =
+        "The consent for this change could not be stored, so nothing was changed. Try again; the backend log names the cause.";
 
     public async Task<WorkloadParameterEditGateResult> UpdateParametersAsync(
         Guid workloadInstanceId,
@@ -144,37 +152,75 @@ public sealed partial class WorkloadParameterEditGate(
 
         var precondition = preparedStep.Value!;
 
-        var writeStep = await WriteWithRetryAsync(instance, judged, newValues, actorUserId, precondition, cancellationToken).ConfigureAwait(false);
+        var record = needsApproval && consent is not null
+            ? await PrepareConsentAsync(
+                    instance, consent, after, ConsentedAttachmentNames.Of(inputs.WorkloadManifest, after, posture.NewResolved), cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+        var pending = new PendingEdit(instance, judged, newValues, actorUserId, precondition, reaccept, record);
+        var result = await writes.RunAsync(
+                () => StoreAsync(pending, cancellationToken),
+                stored => stored.Outcome == WorkloadParameterEditGateOutcome.Success,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (result.Outcome != WorkloadParameterEditGateOutcome.Success)
+        {
+            return result;
+        }
+
+        await reconcileNudge.NudgeInstanceAsync(instance.Id, ReconcileReason, CancellationToken.None).ConfigureAwait(false);
+        await AuditSecretBindingChangesAsync(actorUserId, instance.GroupInstanceId, instance.WorkloadId,
+            bindingChanges, CancellationToken.None).ConfigureAwait(false);
+
+        return result;
+    }
+
+    private async Task<WorkloadParameterEditGateResult> StoreAsync(PendingEdit pending, CancellationToken cancellationToken)
+    {
+        var writeStep = await WriteWithRetryAsync(
+                pending.Instance, pending.Judged, pending.NewValues, pending.ActorUserId, pending.Precondition, cancellationToken)
+            .ConfigureAwait(false);
         if (writeStep.Refusal is { } writeRefusal)
         {
             return writeRefusal;
         }
 
-        var (written, writtenInstance) = writeStep.Value!;
-        instance = writtenInstance;
-
+        var (written, instance) = writeStep.Value!;
         if (written.Outcome != WorkloadParameterEditOutcome.Success)
         {
             return new(Map(written.Outcome), written.ActiveIntentId, written.Error);
         }
 
-        await AuditSecretBindingChangesAsync(actorUserId, instance.GroupInstanceId, instance.WorkloadId,
-            bindingChanges, cancellationToken).ConfigureAwait(false);
-
-        if (reaccept && precondition.AttachmentPins.Count == 0 && instance.ReadAttachmentPin().Value is not null)
+        if (pending.Reaccept && pending.Precondition.AttachmentPins.Count == 0 && instance.ReadAttachmentPin().Value is not null
+            && !await ClearPinAsync(instance, cancellationToken).ConfigureAwait(false))
         {
-            await ClearPinAsync(instance, cancellationToken).ConfigureAwait(false);
+            return new(WorkloadParameterEditGateOutcome.ConcurrentWrite);
         }
 
-        if (needsApproval && consent is not null)
+        if (pending.Consent is { } record && !await StoreConsentAsync(instance.Id, record, cancellationToken).ConfigureAwait(false))
         {
-            await RecordProfileAsync(
-                    instance, consent, after, ConsentedAttachmentNames.Of(inputs.WorkloadManifest, after, posture.NewResolved), cancellationToken)
-                .ConfigureAwait(false);
+            return new(WorkloadParameterEditGateOutcome.ConsentNotRecorded, Error: ConsentNotRecordedError);
         }
 
         return new(WorkloadParameterEditGateOutcome.Success);
     }
+
+    private sealed record PendingEdit(
+        WorkloadInstance Instance,
+        JudgedRow Judged,
+        IReadOnlyDictionary<string, string?> NewValues,
+        Guid? ActorUserId,
+        WorkloadWritePrecondition Precondition,
+        bool Reaccept,
+        ConsentRecord? Consent);
+
+    private abstract record ConsentRecord(ConsentedDeploymentProfile Profile);
+
+    private sealed record PluginConsentRecord(Guid SourceId, string PluginTypeId, ConsentedDeploymentProfile Profile)
+        : ConsentRecord(Profile);
+
+    private sealed record ApplicationConsentRecord(Guid ApplicationId, ConsentedDeploymentProfile Profile)
+        : ConsentRecord(Profile);
 
     private readonly record struct Step<T>(T? Value, WorkloadParameterEditGateResult? Refusal)
         where T : class
@@ -446,7 +492,7 @@ public sealed partial class WorkloadParameterEditGate(
         }
     }
 
-    private async Task ClearPinAsync(WorkloadInstance instance, CancellationToken cancellationToken)
+    private async Task<bool> ClearPinAsync(WorkloadInstance instance, CancellationToken cancellationToken)
     {
         var stalePin = instance.ReadAttachmentPin().Value;
         for (var attempt = 1; ; attempt++)
@@ -454,23 +500,23 @@ public sealed partial class WorkloadParameterEditGate(
             try
             {
                 await lifecycle.PinAttachmentAsync(instance.Id, null, cancellationToken).ConfigureAwait(false);
-                return;
+                return true;
             }
             catch (WorkloadConcurrencyConflictException conflict)
             {
                 if (attempt >= WriteAttempts)
                 {
-                    logger.LogError(
+                    logger.LogWarning(
                         conflict,
-                        "workloads.parameter_edit: instance={InstanceId} was written, but its stale attachment pin could not be cleared after {Attempts} attempts.",
+                        "workloads.parameter_edit: instance={InstanceId} could not clear its stale attachment pin after {Attempts} attempts; nothing written.",
                         instance.Id, attempt);
-                    return;
+                    return false;
                 }
 
                 if (await workloadInstances.ReloadAsync(instance.Id, cancellationToken).ConfigureAwait(false) is not { } fresh
                     || !SamePin(stalePin, fresh.ReadAttachmentPin().Value))
                 {
-                    return;
+                    return true;
                 }
             }
         }
@@ -536,7 +582,7 @@ public sealed partial class WorkloadParameterEditGate(
         return grant?.ConsentedProfile is { } profile ? new RecordedConsent(profile, grant) : null;
     }
 
-    private async Task RecordProfileAsync(
+    private async Task<ConsentRecord> PrepareConsentAsync(
         WorkloadInstance instance,
         RecordedConsent consent,
         WorkloadPrivilegeRequirements after,
@@ -553,62 +599,68 @@ public sealed partial class WorkloadParameterEditGate(
             names.Remove(instance.WorkloadId);
         }
 
+        var recorded = consent.Profile.Workloads;
+        var workloads = new Dictionary<string, WorkloadPrivilegeRequirements>(recorded, StringComparer.Ordinal)
+        {
+            [instance.WorkloadId] = after,
+        };
+        if (consent.Grant is not { } grant)
+        {
+            return new ApplicationConsentRecord(
+                instance.GroupInstanceId, consent.Profile with { Workloads = workloads, AttachmentNames = names });
+        }
+
+        var siblingIds = await db.PluginInstances.AsNoTracking()
+            .Where(other => other.PluginTypeId == instance.GroupId && other.Id != instance.GroupInstanceId)
+            .Select(other => other.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var recordable = await SiblingConsentJoin.RecordableAsync(
+                new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal) { [instance.WorkloadId] = after },
+                recorded, siblingIds, workloadInstances, requirements, logger, cancellationToken)
+            .ConfigureAwait(false);
+        workloads[instance.WorkloadId] = recordable[instance.WorkloadId];
+        return new PluginConsentRecord(
+            grant.RepositoryId, grant.PluginTypeId, consent.Profile with { Workloads = workloads, AttachmentNames = names });
+    }
+
+    private async Task<bool> StoreConsentAsync(Guid instanceId, ConsentRecord record, CancellationToken cancellationToken)
+    {
         try
         {
-            if (consent.Grant is not { } grant)
+            var applied = record switch
             {
-                await RecordApplicationProfileAsync(instance, consent.Profile, after, names, cancellationToken).ConfigureAwait(false);
-                return;
+                PluginConsentRecord plugin => await consentStore
+                    .SetProfileAsync(plugin.SourceId, plugin.PluginTypeId, plugin.Profile, clock.UtcNow, cancellationToken)
+                    .ConfigureAwait(false),
+                ApplicationConsentRecord application => await ApplyApplicationConsentAsync(application, cancellationToken)
+                    .ConfigureAwait(false),
+                _ => throw new InvalidOperationException($"Unknown consent record {record.GetType().Name}."),
+            };
+            if (!applied)
+            {
+                LogConsentOwnerGone(logger, instanceId);
+                return false;
             }
 
-            var recorded = consent.Profile.Workloads;
-            var siblingIds = await db.PluginInstances.AsNoTracking()
-                .Where(other => other.PluginTypeId == instance.GroupId && other.Id != instance.GroupInstanceId)
-                .Select(other => other.Id)
-                .ToListAsync(cancellationToken).ConfigureAwait(false);
-            var recordable = await SiblingConsentJoin.RecordableAsync(
-                    new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal) { [instance.WorkloadId] = after },
-                    recorded, siblingIds, workloadInstances, requirements, logger, cancellationToken)
-                .ConfigureAwait(false);
-            var workloads = new Dictionary<string, WorkloadPrivilegeRequirements>(recorded, StringComparer.Ordinal)
-            {
-                [instance.WorkloadId] = recordable[instance.WorkloadId],
-            };
-            await consentStore.SetProfileAsync(
-                    grant.RepositoryId, grant.PluginTypeId,
-                    consent.Profile with { Workloads = workloads, AttachmentNames = names }, clock.UtcNow, cancellationToken)
-                .ConfigureAwait(false);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.LogError(exception,
-                "workloads.parameter_edit: instance={InstanceId} was written, but its consent was not recorded; enforcement holds what consent does not cover.",
-                instance.Id);
+                "workloads.parameter_edit: instance={InstanceId} consent could not be stored; nothing written.",
+                instanceId);
+            return false;
         }
     }
 
-    private async Task RecordApplicationProfileAsync(
-        WorkloadInstance instance,
-        ConsentedDeploymentProfile recorded,
-        WorkloadPrivilegeRequirements after,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> names,
-        CancellationToken cancellationToken)
+    private async Task<bool> ApplyApplicationConsentAsync(ApplicationConsentRecord record, CancellationToken cancellationToken)
     {
         var application = await db.WorkloadApplications
-            .FirstOrDefaultAsync(candidate => candidate.Id == instance.GroupInstanceId, cancellationToken)
+            .FirstOrDefaultAsync(candidate => candidate.Id == record.ApplicationId, cancellationToken)
             .ConfigureAwait(false);
-        if (application is null)
-        {
-            return;
-        }
-
-        var workloads = new Dictionary<string, WorkloadPrivilegeRequirements>(recorded.Workloads, StringComparer.Ordinal)
-        {
-            [instance.WorkloadId] = after,
-        };
-        application.RecordConsent(recorded with { Workloads = workloads, AttachmentNames = names }, clock.UtcNow);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        application?.RecordConsent(record.Profile, clock.UtcNow);
+        return application is not null;
     }
 
     private async Task<NetworkGateOutcome> NetworkGateAsync(
@@ -741,4 +793,7 @@ public sealed partial class WorkloadParameterEditGate(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "workloads.parameter_edit: instance={InstanceId} was edited by someone else while this edit was judged; nothing written.")]
     private static partial void LogParameterEditRaced(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "workloads.parameter_edit: instance={InstanceId} the grant or application that holds its consent is gone; nothing written.")]
+    private static partial void LogConsentOwnerGone(ILogger logger, Guid instanceId);
 }

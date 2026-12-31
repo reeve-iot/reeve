@@ -82,7 +82,8 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
             db, rows, inputs, intents, requirements, edits, lifecycle, store,
             evaluator, enumeration, NetworkAttachmentRig.Builder(),
             network.DriftReader(),
-            audit, authorization, clock, NullLogger<WorkloadParameterEditGate>.Instance, secretProviders, secretCodec, secretReferenceOptions, capabilities);
+            audit, authorization, clock, NullLogger<WorkloadParameterEditGate>.Instance, secretProviders, secretCodec, secretReferenceOptions, capabilities,
+            new UntransactedWorkloadWrites(), Substitute.For<IWorkloadReconcileNudge>());
     }
 
     private Task<WorkloadParameterEditGateResult> EditAsync(
@@ -825,7 +826,7 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
 
         var result = await EditAsync(instance, values);
 
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success, "the parameters are already written");
+        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success);
         await lifecycle.Received(2).PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>());
         StoredProfile()!.NetworkMode.Should().Be(WorkloadNetworkMode.Cluster);
     }
@@ -871,7 +872,7 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pin_clear_that_never_lands_still_answers_success_and_records_the_consent()
+    public async Task A_pin_clear_that_never_lands_is_a_concurrent_write_and_records_no_consent()
     {
         var instance = SeedAttached();
         instance.PinAttachment(PriorPin(), At);
@@ -883,13 +884,13 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
 
         var result = await EditAsync(instance, values);
 
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success);
+        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.ConcurrentWrite);
         await lifecycle.Received(WorkloadParameterEditGate.WriteAttempts).PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>());
-        StoredProfile()!.NetworkMode.Should().Be(WorkloadNetworkMode.Cluster);
+        StoredProfile()!.NetworkMode.Should().Be(WorkloadNetworkMode.OperatorNetwork);
     }
 
     [Fact]
-    public async Task A_consent_record_that_fails_after_the_write_leaves_the_edit_standing()
+    public async Task A_consent_record_that_fails_is_reported_instead_of_success()
     {
         var instance = SeedDevice();
         SeedGrant(RequirementsOf(DeviceManifest(), DeviceParameters()));
@@ -899,7 +900,8 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
 
         var result = await EditAsync(instance, values, approve: true);
 
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success, "the parameters were written; enforcement holds the rest");
+        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.ConsentNotRecorded);
+        result.Error.Should().Be(WorkloadParameterEditGate.ConsentNotRecordedError);
         edits.Calls.Should().ContainSingle();
         StoredProfile()!.DevicePaths.Should().Equal("/dev/ttyUSB0");
     }

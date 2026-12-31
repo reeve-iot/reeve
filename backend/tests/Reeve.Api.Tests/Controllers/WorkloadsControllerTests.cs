@@ -1527,6 +1527,21 @@ public sealed class WorkloadsControllerTests
     }
 
     [Fact]
+    public async Task UpdateParameters_with_an_unrecorded_consent_answers_the_gates_reason()
+    {
+        var id = Guid.NewGuid();
+        parameterEdit.UpdateParametersAsync(id, Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<Guid?>(), Arg.Any<Func<Task<bool>>>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadParameterEditGateResult(
+                WorkloadParameterEditGateOutcome.ConsentNotRecorded, Error: "consent not stored (test)"));
+
+        var result = await CreateController().UpdateParameters(id, EditRequest(), CancellationToken.None);
+
+        var obj = result.Should().BeOfType<ObjectResult>().Subject;
+        obj.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+        obj.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be("consent not stored (test)");
+    }
+
+    [Fact]
     public async Task SwitchToManual_without_workloads_approve_is_403_and_never_reaches_the_service()
     {
         GrantApprove(false);
