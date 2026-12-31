@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Application.Dependents;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -165,6 +166,25 @@ public sealed class WorkflowsController(
         catch (ArgumentException exception)
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));
+        }
+    }
+
+    [HttpGet("{id:guid}/dependents")]
+    [ProducesResponseType<IReadOnlyList<DependentResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<DependentResponse>>> GetWorkflowDependents(Guid id,
+        [FromServices] IDependentsReader dependents, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+            return Unauthorized();
+
+        try
+        {
+            return Ok(await dependents.OfWorkflowAsync(userId, id, cancellationToken));
+        }
+        catch (WorkflowNotFoundException)
+        {
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
     }
 

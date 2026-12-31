@@ -24,12 +24,11 @@ import { MatterBridgeShell } from './shared'
 import { MatterBridgeDeploymentCard } from './MatterBridgeDeployment'
 import { preflightTone, toneToChipColor } from './format'
 
+const STATUS_REFRESH_MS = 5_000
+
 interface ConfigDraft {
   enabled: boolean
   instanceId: string
-  vendorId: string
-  productId: string
-  fabricLabel: string
   exposeCoordinators: boolean
 }
 
@@ -38,16 +37,24 @@ function draftFromStatus(status: MatterBridgeStatusResponse): ConfigDraft {
   return {
     enabled: c.enabled,
     instanceId: c.instanceId,
-    vendorId: String(c.vendorId),
-    productId: String(c.productId),
-    fabricLabel: c.fabricLabel ?? '',
     exposeCoordinators: c.exposeCoordinators,
   }
 }
 
-function parseIntOrNull(value: string): number | null {
-  const parsed = Number.parseInt(value, 10)
-  return Number.isFinite(parsed) ? parsed : null
+function formatMatterId(id: number): string {
+  return `0x${id.toString(16).toUpperCase().padStart(4, '0')}`
+}
+
+function ReportedMatterId({ label, value }: { label: string; value: number | undefined }) {
+  return (
+    <TextField
+      label={label}
+      size="small"
+      value={value === undefined ? 'Not reported yet' : formatMatterId(value)}
+      slotProps={{ input: { readOnly: true } }}
+      fullWidth
+    />
+  )
 }
 
 function SaveSettingsRow({ pairingOn, saving }: { pairingOn: boolean; saving: boolean }) {
@@ -73,6 +80,7 @@ export function MatterBridgeOverviewPage() {
   const statusQuery = useQuery({
     queryKey: queryKeys.matterBridge.status,
     queryFn: ({ signal }) => apiClient.matterBridge.getStatus(signal),
+    refetchInterval: STATUS_REFRESH_MS,
   })
 
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
@@ -239,7 +247,7 @@ export function MatterBridgeOverviewPage() {
             Bridge configuration
           </Typography>
           <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-            Enable the bridge and set its Matter identity. It connects to Reeve over the workload gateway automatically.
+            Enable the bridge and choose what it exposes. It connects to Reeve over the workload gateway automatically.
           </Typography>
 
           {pairingOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
@@ -255,9 +263,6 @@ export function MatterBridgeOverviewPage() {
                 saveMutation.mutate({
                   enabled: config.enabled,
                   instanceId: config.instanceId || null,
-                  vendorId: parseIntOrNull(config.vendorId),
-                  productId: parseIntOrNull(config.productId),
-                  fabricLabel: config.fabricLabel || null,
                   exposeCoordinators: config.exposeCoordinators,
                 })
               }}
@@ -275,7 +280,7 @@ export function MatterBridgeOverviewPage() {
                 />
 
                 <Grid container spacing={1.5}>
-                  <Grid size={{ xs: 12, sm: 6 }}>
+                  <Grid size={{ xs: 12 }}>
                     <TextField
                       label="Instance ID"
                       size="small"
@@ -286,38 +291,23 @@ export function MatterBridgeOverviewPage() {
                       fullWidth
                     />
                   </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      label="Fabric label"
-                      size="small"
-                      value={config.fabricLabel}
-                      disabled={fieldsLocked}
-                      onChange={(event) => update((current) => ({ ...current, fabricLabel: event.target.value }))}
-                      fullWidth
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      label="Vendor ID"
-                      size="small"
-                      value={config.vendorId}
-                      disabled={fieldsLocked}
-                      onChange={(event) => update((current) => ({ ...current, vendorId: event.target.value }))}
-                      helperText="Test default — use Google's free-console test VID for Google Home."
-                      fullWidth
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      label="Product ID"
-                      size="small"
-                      value={config.productId}
-                      disabled={fieldsLocked}
-                      onChange={(event) => update((current) => ({ ...current, productId: event.target.value }))}
-                      fullWidth
-                    />
-                  </Grid>
                 </Grid>
+
+                <Box data-testid="matter-reported-identity">
+                  <Grid container spacing={1.5}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
+                      <ReportedMatterId label="Vendor ID" value={status?.commissioning?.vendorId} />
+                    </Grid>
+                    <Grid size={{ xs: 12, sm: 6 }}>
+                      <ReportedMatterId label="Product ID" value={status?.commissioning?.productId} />
+                    </Grid>
+                  </Grid>
+                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 0.5 }}>
+                    As the bridge last reported them. To change them, edit Vendor ID and Product ID in the settings of
+                    the Deployment card above. Changing one means pairing every ecosystem again, so do it before
+                    pairing the others.
+                  </Typography>
+                </Box>
 
                 <FormControlLabel
                   control={

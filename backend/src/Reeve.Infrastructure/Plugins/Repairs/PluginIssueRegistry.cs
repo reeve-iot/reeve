@@ -268,7 +268,17 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
     public Task ClearIssueAsync(string code, CancellationToken cancellationToken = default) =>
         ClearIssueAsync(code, null, cancellationToken);
 
-    public async Task ClearIssueAsync(string code, string? subject, CancellationToken cancellationToken)
+    public Task ClearIssueAsync(string code, string? subject, CancellationToken cancellationToken) =>
+        ClearAsync(code, subject, null, cancellationToken);
+
+    internal Task ClearRepairedIssueAsync(AlertRecord issue, Guid userId, CancellationToken cancellationToken) =>
+        ClearAsync(
+            issue.Parameters.GetValueOrDefault("code") ?? PluginIssueAlerts.SecretUnreadableCode,
+            issue.Parameters.GetValueOrDefault("subject"),
+            userId,
+            cancellationToken);
+
+    private async Task ClearAsync(string code, string? subject, Guid? userId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         var trimmedCode = NormaliseCode(code);
@@ -296,12 +306,12 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
                 ["pluginInstanceId"] = pluginInstanceId,
                 ["code"] = trimmedCode,
                 ["severity"] = existing.Severity.ToString(),
-                ["initiatedBy"] = "system",
+                ["initiatedBy"] = userId?.ToString() ?? "system",
             };
             if (normalizedSubject is not null) auditPayload["subject"] = normalizedSubject;
             await auditWriter.WriteAsync(
                 new AuditEntry(
-                    null,
+                    userId,
                     "repairs.issue.cleared",
                     "PluginIssue",
                     existing.Id,

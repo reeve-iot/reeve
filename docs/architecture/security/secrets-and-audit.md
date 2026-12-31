@@ -141,15 +141,15 @@ and reveals through Reeve's `WorkflowSecretCodec`, which keeps these forms:
   that text; it never passes it through.
 - **A definition that crosses to another workflow carries no protected value.** Every export (single,
   bundle, script or plugin read) shows `***` for a protected value and a reference as written. An import, a
-  bundle import, a blueprint install and a marketplace rollback leave out a `***` and any protected value,
+  bundle import and a blueprint install leave out a `***` and any protected value,
   and a reference the importing user may not bind or a credential-named value the policy will not protect,
   and name each in `droppedSecrets` (workflow, node, input, header name, reason; never a value). The one
   refusal that remains is a header name that is no HTTP field name, which may itself be a pasted secret
   (`secret-input-key-invalid`, answered as a definition that does not compile).
 - **References follow the plugin-field rule** above. Reeve writes `secrets.bind` and `secrets.unbind` rows
   against the workflow, holding the reference and never a value, after a create, an update, an import, a
-  rollback or a blueprint update or repair has committed, and never for one that was refused. A blueprint
-  update or repair is an edit by the user who runs it over the version it replaces: a template that brings a
+  rollback or a blueprint rollback, update or repair has committed, and never for one that was refused. A blueprint
+  rollback, update or repair is an edit by the user who runs it over the version it replaces: a template that brings a
   `ref:` the workflow did not hold needs that user's `secrets.bind`, otherwise the update is refused
   (`secret-refused`) and nothing changes. A blueprint that carries a credential-named header in clear is
   protected again with fresh ciphertext on every update. A re-render discards an unpublished draft without

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -747,39 +748,23 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (logicalDevice == null) return;
         await liveStates.ShowLiveAsync(logicalDevice, cancellationToken);
 
-        var activeState = logicalDevice.CurrentState?.RawPayloadJson?.RootElement.Clone();
-        var logicalDescriptor = logicalDevice.ActiveSourceId == resolution.DeviceSourceId
-            ? descriptor
-            : DeviceProjection.DeserializeAvailabilityDescriptor(logicalDevice.CurrentState?.CapabilityDescriptorJson);
-        var canonicalState = CanonicalDeviceStateReader.Read(logicalDevice);
-        var canonicalStateMap = canonicalState is null ? null : CanonicalDeviceStateMap.Build(canonicalState, logicalDescriptor);
-
         var reportingSource = logicalDevice.Sources.FirstOrDefault(s => s.Id == resolution.DeviceSourceId);
-        var reportingCanonicalState = reportingSource is null ? null : CanonicalDeviceStateReader.Read(reportingSource);
-        var reportingSourceState = reportingSource?.CurrentState?.RawPayloadJson?.RootElement.Clone();
-        var reportingCanonicalStateMap = reportingCanonicalState is null
-            ? null
-            : CanonicalDeviceStateMap.Build(reportingCanonicalState, descriptor);
+        var held = reportingSource?.CurrentState;
+        var declaredByActive = logicalDevice.ActiveSourceId == resolution.DeviceSourceId;
+        if (!declaredByActive && held is null) return;
 
-        var reportingLastSeen = reportingSource?.CurrentState?.LastSeenAtUtc;
-
-        var stateBytes = (activeState?.GetRawText().Length ?? 0) + (reportingSourceState?.GetRawText().Length ?? 0);
-        _realtimePushes.Enqueue(PushStateChanged(realtimeNotifier,
-            new DeviceStateChangedEvent(
-                logicalDevice.Id,
-                activeState,
-                now,
-                reportingLastSeen ?? now,
-                ComputeFreshness(logicalDevice.Availability, now, logicalDevice.CurrentState?.LastSeenAtUtc, DeviceFreshnessLabel.ResolveTtl(logicalDevice.DeviceType, freshness, logicalDevice.FreshnessTtlSecondsOverride)),
-                logicalDevice.DeviceType,
-                CanonicalState: canonicalStateMap)
-            {
-                DeviceSourceId = resolution.DeviceSourceId,
-                Silent = DeviceFreshnessLabel.IsSilent(logicalDevice.DeviceType, reportingLastSeen ?? now, now, freshness),
-                SourceCanonicalState = reportingCanonicalStateMap,
-                SourceState = reportingSourceState,
-            }),
-            RealtimeStatePushBytes(stateBytes, canonicalStateMap, reportingCanonicalStateMap));
+        var reportedState = held?.RawPayloadJson?.RootElement.Clone();
+        var canonicalState = reportingSource is null ? null : CanonicalDeviceStateReader.Read(reportingSource);
+        var canonicalStateMap = canonicalState is null ? null : CanonicalDeviceStateMap.Build(canonicalState, descriptor);
+        var spoken = new SpokenState(
+            resolution.DeviceSourceId, reportedState, canonicalStateMap,
+            held is null || declaredByActive ? now : held.CapturedAtUtc, held?.LastSeenAtUtc);
+        var push = PushOf(
+            realtimeNotifier,
+            DeviceStateMessage.Of(DeviceFacts.Of(logicalDevice), spoken, now, freshness),
+            reportedState?.GetRawText().Length ?? 0,
+            declaredByActive ? 2 : 1);
+        _realtimePushes.Enqueue(push.Push, push.Bytes);
     }
 
     private async Task<bool> RejectOrAcceptReportAsync(string sourceId, CapabilityAvailabilityDescriptor? descriptor, CancellationToken cancellationToken)
@@ -996,19 +981,24 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         int overhead) =>
         new(new FeedKey(true, snapshot.SourceId), ct => feed.PublishAsync(snapshot, canonicalState, stamp, ct), snapshot.SourceId.Length * 2 + canonicalState.Count * 128 + 256 + overhead, 0);
 
-    private static Func<CancellationToken, Task> PushStateChanged(IDeviceRealtimeNotifier notifier, DeviceStateChangedEvent stateChanged) =>
-        ct => notifier.NotifyDeviceStateChangedAsync(stateChanged, ct);
-
     private void DeferLogicalDevicePush(Func<CancellationToken, Task> push) =>
         _realtimePushes.Enqueue(push, RealtimeLogicalDevicePushBytes + deviceIngest.QueueItemOverheadBytes);
 
-    private long RealtimeStatePushBytes(
-        long stateBytes,
-        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? canonicalState,
-        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? sourceCanonicalState) =>
-        stateBytes
-        + ((canonicalState?.Count ?? 0) + (sourceCanonicalState?.Count ?? 0)) * (long)RealtimeCanonicalValueBytes
-        + deviceIngest.QueueItemOverheadBytes;
+    private QueuedRealtimePush PushOf(
+        IDeviceRealtimeNotifier notifier, DeviceStateMessage message, long rawStateBytes, int rawStateCopies = 1)
+    {
+        var (canonicalState, sourceCanonicalState) = message switch
+        {
+            DeviceStateMessage.OfDevice(var changed) => (changed.CanonicalState, changed.SourceCanonicalState),
+            DeviceStateMessage.OfSource(var changed) => (changed.CanonicalState, null),
+            _ => throw new UnreachableException(),
+        };
+        return new QueuedRealtimePush(
+            cancellationToken => message.SendAsync(notifier, cancellationToken),
+            rawStateCopies * rawStateBytes
+            + ((canonicalState?.Count ?? 0) + (sourceCanonicalState?.Count ?? 0)) * (long)RealtimeCanonicalValueBytes
+            + deviceIngest.QueueItemOverheadBytes);
+    }
 
     private readonly record struct QueuedRealtimePush(Func<CancellationToken, Task> Push, long Bytes);
 
@@ -1315,27 +1305,15 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private void QueueStatePublishes(StateBatch batch, IngestedState applied, DeviceReportAnswer.Accepted accepted)
     {
         var update = applied.Update;
-        var device = applied.Device;
         var now = update.CapturedAtUtc;
         _channelWarnings.LogUndeclaredStateChannels(applied.Resolution.DeviceSourceId,
             update.CanonicalState, applied.ReportingDescriptor);
-        var stateChanged = new DeviceStateChangedEvent(
-            device.Id,
-            applied.Storable.StateElement,
-            now,
-            now,
-            ComputeStatePushFreshness(device.Availability, now, update.CanonicalState?.LastUpdateUtc, DeviceFreshnessLabel.ResolveTtl(device.DeviceType, freshness, device.FreshnessTtlSecondsOverride), telemetryIngest.SourceTimeWindow),
-            device.DeviceType,
-            CanonicalState: applied.CanonicalStateMap)
-        {
-            DeviceSourceId = applied.Resolution.DeviceSourceId,
-            Silent = false,
-            SourceCanonicalState = applied.ReportingCanonicalStateMap,
-            SourceState = applied.Storable.StateElement,
-        };
-        batch.Notifications.Add(new QueuedRealtimePush(
-            PushStateChanged(batch.RealtimeNotifier, stateChanged),
-            RealtimeStatePushBytes(Encoding.UTF8.GetByteCount(update.StateJson), applied.CanonicalStateMap, applied.ReportingCanonicalStateMap)));
+        var spoken = new SpokenState(
+            applied.Resolution.DeviceSourceId, applied.Storable.StateElement, applied.ReportingCanonicalStateMap, now, now);
+        batch.Notifications.Add(PushOf(
+            batch.RealtimeNotifier,
+            DeviceStateMessage.Of(applied.Device, spoken, now, freshness),
+            Encoding.UTF8.GetByteCount(update.StateJson)));
 
         if (applied.FromActiveSource)
         {
@@ -1505,13 +1483,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     {
         return string.IsNullOrWhiteSpace(sourceTopic) ? sourceId.Trim() : sourceTopic.Trim();
     }
-
-    internal static string ComputeFreshness(DeviceAvailability availability, DateTimeOffset now, DateTimeOffset? observedAtUtc, TimeSpan labelTtl)
-        => DeviceFreshnessLabel.Compute(availability, observedAtUtc, now, labelTtl);
-
-    internal static string ComputeStatePushFreshness(
-        DeviceAvailability availability, DateTimeOffset now, DateTimeOffset? sourceObservedAtUtc, TimeSpan labelTtl, TimeSpan sourceTimeWindow)
-        => ComputeFreshness(availability, now, TelemetrySampleIdentity.NotAheadOfCapture(sourceObservedAtUtc, now, sourceTimeWindow) ?? now, labelTtl);
 
     internal static string GetDeviceType(TypedDiscoveredDevice device)
     {

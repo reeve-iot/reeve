@@ -61,8 +61,7 @@ public sealed class BlueprintCacheObjectStorageTests
             MarketplacePageSize = 30,
             RecentUpdatesDays = 30,
         });
-        return new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), clock ?? Clock(), opts, provider,
-            Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
+        return new BlueprintMarketplaceService(db, null!, NoOpAudit(), clock ?? Clock(), opts, provider, new IndexesConfigFromRows(db));
     }
 
     private static Guid SeedRepo(ReeveDbContext db)

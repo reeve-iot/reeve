@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Application.Dependents;
 using Reeve.Application.Geofences;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
@@ -68,6 +69,26 @@ public sealed class GeofencesController(IGeofenceService geofenceService) : Reev
         catch (ArgumentException ex)
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));
+        }
+    }
+
+    [Authorize(Policy = PermissionCodes.GeofencesManage)]
+    [HttpGet("{id:guid}/dependents")]
+    public async Task<ActionResult<IReadOnlyList<DependentResponse>>> GetGeofenceDependents(Guid id,
+        [FromServices] IDependentsReader dependents, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+        {
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+        }
+
+        try
+        {
+            return Ok(await dependents.OfGeofenceAsync(userId, id, cancellationToken));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
         }
     }
 

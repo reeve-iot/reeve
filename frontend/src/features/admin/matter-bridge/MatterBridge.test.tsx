@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -74,9 +74,6 @@ const STATUS: MatterBridgeStatusResponse = {
     enabled: true,
     instanceId: 'reeve-bridge',
     bridgeIdentityId: '00000000-0000-0000-0000-0000000000aa',
-    vendorId: 0xfff1,
-    productId: 0x8000,
-    fabricLabel: 'Reeve',
     exposeCoordinators: false,
   },
   healthStatus: 'ConfiguredNotChecked',
@@ -163,6 +160,50 @@ describe('MatterBridgeOverviewPage', () => {
     expect(screen.getByTestId('preflight-link-owner')).toHaveTextContent('fail')
     expect(screen.getByLabelText('Instance ID')).toHaveValue('reeve-bridge')
     expect(screen.queryByLabelText('Broker password')).not.toBeInTheDocument()
+  })
+
+  it('shows the vendor and product ids the bridge reported, without a way to edit them', async () => {
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue({
+      ...STATUS,
+      commissioning: { ...STATUS.commissioning!, vendorId: 0xfff2, productId: 0xab },
+    })
+    wrap(<MatterBridgeOverviewPage />)
+
+    await waitFor(() => expect(screen.getByLabelText('Vendor ID')).toHaveValue('0xFFF2'))
+    expect(screen.getByLabelText('Vendor ID')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Product ID')).toHaveValue('0x00AB')
+    expect(screen.getByLabelText('Product ID')).toHaveAttribute('readonly')
+  })
+
+  it('shows the new ids once a later status answer carries them', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(apiClient.matterBridge, 'getStatus')
+        .mockResolvedValueOnce(STATUS)
+        .mockResolvedValue({
+          ...STATUS,
+          commissioning: { ...STATUS.commissioning!, vendorId: 0xfff2, productId: 0x8005 },
+        })
+      wrap(<MatterBridgeOverviewPage />)
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(screen.getByLabelText('Vendor ID')).toHaveValue('0xFFF1')
+
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+      await act(() => vi.advanceTimersByTimeAsync(1))
+
+      expect(screen.getByLabelText('Vendor ID')).toHaveValue('0xFFF2')
+      expect(screen.getByLabelText('Product ID')).toHaveValue('0x8005')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says the ids are not reported yet while the bridge has sent none', async () => {
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue({ ...STATUS, commissioning: null })
+    wrap(<MatterBridgeOverviewPage />)
+
+    await waitFor(() => expect(screen.getByLabelText('Vendor ID')).toHaveValue('Not reported yet'))
+    expect(screen.getByLabelText('Product ID')).toHaveValue('Not reported yet')
   })
 
   it('labels an enabled bridge nothing has checked as Configured (not checked)', async () => {
@@ -863,7 +904,9 @@ describe('the bridge pages for a user who only views integrations', () => {
   it('shows the configuration locked and without a save button', async () => {
     wrap(<MatterBridgeOverviewPage />)
 
-    expect(await screen.findByDisplayValue('Reeve')).toBeDisabled()
+    expect(await screen.findByLabelText('Instance ID')).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /enable matter bridge/i })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /expose coordinators/i })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument()
   })
 

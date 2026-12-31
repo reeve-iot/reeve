@@ -67,7 +67,7 @@ public sealed class PluginUpkeepOperationsTests : IDisposable
         var ended = operations.All.Should().ContainSingle().Subject;
         ended.Phase.Should().Be(PluginOperationPhase.Failed);
         ended.ReasonCode.Should().Be("interrupted");
-        ended.Reason.Should().Be("The server restarted during this operation. Nothing is half installed. Start it again.");
+        ended.Reason.Should().Be("This operation was interrupted before it ended. Nothing is half installed. Start it again.");
         (await GrantAsync()).GrantedHosts().Should().Equal("*");
         (await GrantAsync()).UpdateRestorePointJson.Should().BeNull();
         await BeginAsync(PluginOperationKind.Update);
@@ -92,7 +92,7 @@ public sealed class PluginUpkeepOperationsTests : IDisposable
 
         await LookTwiceAsync();
 
-        operations.All.Should().ContainSingle().Which.Reason.Should().Be("The server restarted during this operation. If the plugin is still listed, uninstall it again.");
+        operations.All.Should().ContainSingle().Which.Reason.Should().Be("This operation was interrupted before it ended. If the plugin is still listed, uninstall it again.");
     }
 
     [Fact]
@@ -254,6 +254,102 @@ public sealed class PluginUpkeepOperationsTests : IDisposable
         await store.DidNotReceiveWithAnyArgs().FailAsync(default, default!, default!, default);
     }
 
+    [Theory]
+    [InlineData(PluginUpdateOutcomeState.Completed, PluginOperationPhase.Done, null, "config:Field:host")]
+    [InlineData(PluginUpdateOutcomeState.RolledBack, PluginOperationPhase.Failed, "update_rolled_back", "*")]
+    public async Task An_operation_of_a_living_replica_ends_with_the_result_of_the_update_it_did_not_record(
+        PluginUpdateOutcomeState outcome, PluginOperationPhase phase, string? code, string host)
+    {
+        await StageGrantAsync();
+        await CheckInPoolAsync();
+        replicas.Active = [Upkeeper, Installer];
+        RolloutIs(outcome);
+
+        await Upkeep().SettleAsync(TestContext.Current.CancellationToken);
+
+        var ended = operations.All.Should().ContainSingle().Subject;
+        ended.Phase.Should().Be(phase);
+        ended.ReasonCode.Should().Be(code);
+        (await GrantAsync()).GrantedHosts().Should().Equal(host);
+        (await GrantAsync()).UpdateRestorePointJson.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_operation_of_a_living_replica_waits_while_its_unrecorded_update_runs()
+    {
+        await StageGrantAsync();
+        await CheckInPoolAsync();
+        replicas.Active = [Upkeeper, Installer];
+        RolloutIs(PluginUpdateOutcomeState.InProgress);
+
+        await LookTwiceAsync();
+
+        operations.All.Should().ContainSingle().Which.Phase.Should().Be(PluginOperationPhase.CheckingInPool);
+        (await GrantAsync()).UpdateRestorePointJson.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task An_operation_left_without_a_named_update_ends_as_interrupted_with_its_grant_back()
+    {
+        await StageGrantAsync();
+        var operation = await BeginAsync(PluginOperationKind.Update);
+        await operations.AwaitContainersAsync(operation.Id, null, TestContext.Current.CancellationToken);
+        replicas.Active = [Upkeeper, Installer];
+
+        await Upkeep().SettleAsync(TestContext.Current.CancellationToken);
+
+        operations.All.Should().ContainSingle().Which.ReasonCode.Should().Be("interrupted");
+        (await GrantAsync()).GrantedHosts().Should().Equal("*");
+    }
+
+    [Theory]
+    [InlineData("Two instances stayed unhealthy.", "The new version runs, but the last step of its update failed. Two instances stayed unhealthy.")]
+    [InlineData(null, "The new version runs, but the last step of its update failed.")]
+    public async Task A_failed_last_step_of_an_installed_version_says_that_the_new_version_runs(string? detail, string reason)
+    {
+        var repositoryId = Guid.NewGuid();
+        await InstalledAsync(repositoryId, ToVersion);
+        await AwaitContainersAsync(repositoryId);
+        RolloutIs(PluginUpdateOutcomeState.RollbackFailed, detail);
+
+        await Upkeep().SettleAsync(TestContext.Current.CancellationToken);
+
+        var ended = operations.All.Should().ContainSingle().Subject;
+        ended.Phase.Should().Be(PluginOperationPhase.Failed);
+        ended.ReasonCode.Should().Be("update_last_step_failed");
+        ended.Reason.Should().Be(reason);
+    }
+
+    [Theory]
+    [InlineData(FromVersion, true)]
+    [InlineData(ToVersion, false)]
+    public async Task A_failed_rollback_without_the_new_version_of_this_repository_is_not_a_failed_last_step(
+        string installedVersion, bool sameRepository)
+    {
+        var repositoryId = Guid.NewGuid();
+        await InstalledAsync(sameRepository ? repositoryId : Guid.NewGuid(), installedVersion);
+        await AwaitContainersAsync(repositoryId);
+        RolloutIs(PluginUpdateOutcomeState.RollbackFailed);
+
+        await Upkeep().SettleAsync(TestContext.Current.CancellationToken);
+
+        var ended = operations.All.Should().ContainSingle().Subject;
+        ended.ReasonCode.Should().Be(PluginAnomalyCodes.UpdateRollbackFailed);
+        ended.Reason.Should().Be("The update of the plugin's containers failed and the version before it could not be put back.");
+    }
+
+    [Fact]
+    public async Task An_operation_of_a_lost_replica_ends_with_the_result_of_its_update()
+    {
+        await CheckInPoolAsync();
+        replicas.Active = [Upkeeper];
+        RolloutIs(PluginUpdateOutcomeState.Completed);
+
+        await LookTwiceAsync();
+
+        operations.All.Should().ContainSingle().Which.Phase.Should().Be(PluginOperationPhase.Done);
+    }
+
     private PluginUpkeepOperations Upkeep(IPluginOperations? over = null, IConfigView<UpkeepState>? view = null) =>
         new(services.GetRequiredService<IServiceScopeFactory>(), over ?? operations, replicas,
             view ?? new ComputedConfigView<UpkeepState>(Stored), NullLogger<PluginUpkeepOperations>.Instance);
@@ -273,16 +369,29 @@ public sealed class PluginUpkeepOperationsTests : IDisposable
         await upkeep.SettleAsync(TestContext.Current.CancellationToken);
     }
 
-    private Task<PluginOperation> BeginAsync(PluginOperationKind kind) =>
+    private Task<PluginOperation> BeginAsync(PluginOperationKind kind, Guid? repositoryId = null) =>
         operations.BeginAsync(
             new PluginOperationStart(
-                kind, TypeId, Guid.NewGuid(), kind == PluginOperationKind.Install ? null : FromVersion,
+                kind, TypeId, repositoryId ?? Guid.NewGuid(), kind == PluginOperationKind.Install ? null : FromVersion,
                 kind == PluginOperationKind.Uninstall ? null : ToVersion, Guid.Empty),
             TestContext.Current.CancellationToken);
 
-    private async Task AwaitContainersAsync()
+    private async Task CheckInPoolAsync()
     {
         var operation = await BeginAsync(PluginOperationKind.Update);
+        await operations.EnterPoolAsync(operation.Id, TestContext.Current.CancellationToken);
+    }
+
+    private async Task InstalledAsync(Guid repositoryId, string version)
+    {
+        await using var db = new ReeveDbContext(options);
+        db.PluginInstallations.Add(new PluginInstallation(repositoryId, TypeId, version, Guid.Empty, DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task AwaitContainersAsync(Guid? repositoryId = null)
+    {
+        var operation = await BeginAsync(PluginOperationKind.Update, repositoryId);
         await operations.AwaitContainersAsync(operation.Id, Guid.NewGuid(), TestContext.Current.CancellationToken);
     }
 

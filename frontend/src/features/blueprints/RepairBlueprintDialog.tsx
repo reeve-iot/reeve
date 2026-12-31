@@ -13,9 +13,9 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
-import type { BlueprintInputDefinition, BlueprintInputValue } from '../../contracts/blueprintContracts'
+import type { BlueprintInputValue } from '../../contracts/blueprintContracts'
 import { BlueprintInputForm } from './BlueprintInputForm'
-import { areBindingsComplete, draftDiscardAsked, initialBindings, needsScriptApproval, scriptApprovalAsked } from './blueprintInputUtils'
+import { areBindingsComplete, draftDiscardAsked, initialBindings, needsScriptApproval, parseBindings, parseInputsSchema, scriptApprovalAsked } from './blueprintInputUtils'
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from './ScriptApprovalCheckbox'
 import { DraftDiscardConfirm } from './DraftDiscardConfirm'
@@ -26,27 +26,6 @@ interface Props {
   blueprintId: string
   onClose: () => void
   onRepaired: () => void
-}
-
-function parseSchema(json?: string | null): BlueprintInputDefinition[] {
-  if (!json) return []
-  try {
-    const parsed = JSON.parse(json) as unknown
-    return Array.isArray(parsed) ? (parsed as BlueprintInputDefinition[]) : []
-  } catch {
-    return []
-  }
-}
-
-function parseBindings(json: string): Record<string, BlueprintInputValue> {
-  try {
-    const parsed = JSON.parse(json) as unknown
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, BlueprintInputValue>
-    }
-  } catch {
-  }
-  return {}
 }
 
 export function RepairBlueprintDialog({
@@ -72,7 +51,7 @@ export function RepairBlueprintDialog({
   })
 
   const inputs = useMemo(
-    () => parseSchema(detailsQuery.data?.inputsSchemaJson),
+    () => parseInputsSchema(detailsQuery.data?.inputsSchemaJson),
     [detailsQuery.data?.inputsSchemaJson],
   )
 

@@ -85,13 +85,21 @@ sends nothing, and so does a replica that has not loaded the `access` state: the
 
 A device's values and its definition are separate messages.
 
-- `deviceStateChanged` carries values: the canonical and raw state of the device and of the reporting source
-  (`deviceSourceId`), the capture and last-report times, freshness and the device type. It carries no capability
-  descriptor, so a client keeps the one it has.
+- `deviceStateChanged` carries the values of the device, which are those of its active source: the canonical and raw
+  state, the capture and last-report times, freshness, silence and the device type. `deviceSourceId` names the active
+  source, and `sourceState` and `sourceCanonicalState` repeat its values. It carries no capability descriptor, so a
+  client keeps the one it has.
+- `deviceSourceStateChanged` carries the values of one source that is not the active one, named by `deviceSourceId`:
+  its canonical and raw state, its capture and last-report times and its freshness. It says nothing about the device.
 - `deviceDefinitionChanged` carries the definition: `deviceType`, the device's `availabilityDescriptor` (the active
   source's, with channel names and critical flags applied) and `sources`, one entry per source with its
   `deviceSourceId`, `deviceType` and own `availabilityDescriptor`. It equals what the REST reads answer, it is complete
   (a null descriptor means there is none) and it has no capture time.
+
+`deviceStateChanged` gives the values, the freshness and the silence that a read of the device gives at that moment.
+`deviceSourceStateChanged` gives the values and the freshness that a read of that source gives. The
+[device model](../architecture/device-model.md#availability-health-and-freshness) lists where a message and a read
+differ.
 
 The definition is sent after the change is stored: when capabilities are declared with a difference, the active source
 switches, sources are merged, or a channel name or a critical capability is edited. A declaration that changes nothing

@@ -23,7 +23,7 @@ public sealed class GenerationInstanceFactsTests
     private static PluginTypeEntry Entry => new(TypeId, Guid.Empty, "1.0.0", "sha", SignatureStatus.Verified);
 
     private PluginConfig PublishAll() => view.Publish(
-        PluginInstanceState.Build([(instance, TypeId, true, 3)], null),
+        PluginInstanceState.Build([(instance, TypeId, true, 3, TypeId)], null),
         new PluginPoolAssignmentState(new Dictionary<string, string> { [TypeId] = "pool-a" }.ToFrozenDictionary()),
         new PluginTypeState(new Dictionary<string, PluginTypeEntry> { [TypeId] = Entry }.ToFrozenDictionary()));
 

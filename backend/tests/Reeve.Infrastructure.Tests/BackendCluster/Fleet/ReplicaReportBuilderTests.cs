@@ -1,4 +1,9 @@
+using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Contracts.Serialization;
+using Reeve.Application.Generations;
+using Reeve.Infrastructure.Configuration.Live;
+using Reeve.Infrastructure.Tests.Configuration.Live;
 using NSubstitute;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Application.Secrets;
@@ -48,11 +53,76 @@ public sealed class ReplicaReportBuilderTests
         plugins.HealthAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<PluginInstanceHealthStatus>());
     }
 
+    private readonly List<IConfigSnapshot> snapshots = [];
+
     private Task<ReplicaStatusReport> ReportAsync() => new ReplicaReportBuilder(
             new FakeBackendReplicas("reeve-0"), process, plugins, startup, registry, providers, diagnostics, configurationErrors,
             new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, () => new Reeve.Tests.Shared.NoPoolClients()),
-            new Reeve.Tests.Shared.FixedPoolClientFaults(poolClientFaults), mediaPlane, time)
+            new Reeve.Tests.Shared.FixedPoolClientFaults(poolClientFaults), mediaPlane, snapshots, time)
         .BuildAsync(CancellationToken.None);
+
+    private ScriptedLoads Group(ConfigGroup group, out IConfigSnapshot snapshot)
+    {
+        var loads = new ScriptedLoads();
+        snapshot = loads.Snapshot(group, time);
+        snapshots.Add(snapshot);
+        return loads;
+    }
+
+    private static async Task LoadAsync(ScriptedLoads loads, IConfigSnapshot snapshot, bool succeeds)
+    {
+        var reload = snapshot.ReloadAsync(CancellationToken.None);
+        var load = await loads.NextAsync();
+        if (succeeds)
+        {
+            load.SetResult([1]);
+        }
+        else
+        {
+            load.SetException(new InvalidOperationException("no database"));
+        }
+
+        await reload.ContinueWith(_ => { }, TaskScheduler.Default).Guarded();
+    }
+
+    [Fact]
+    public async Task The_report_names_a_group_only_from_the_second_failed_load_in_a_row_until_a_good_one()
+    {
+        var access = Group(ConfigGroup.Access, out var accessSnapshot);
+        var helpers = Group(ConfigGroup.Helpers, out var helperSnapshot);
+        await LoadAsync(helpers, helperSnapshot, succeeds: true);
+
+        await LoadAsync(access, accessSnapshot, succeeds: false);
+        var once = await ReportAsync();
+        once.FailingConfigurationGroups.Should().NotBeNull().And.BeEmpty();
+        once.UndecidedConfigurationGroups.Should().Equal("Access");
+
+        await LoadAsync(access, accessSnapshot, succeeds: false);
+        await LoadAsync(helpers, helperSnapshot, succeeds: false);
+        var twice = await ReportAsync();
+        twice.FailingConfigurationGroups.Should().Equal("Access");
+        twice.UndecidedConfigurationGroups.Should().Equal("Helpers");
+
+        await LoadAsync(access, accessSnapshot, succeeds: true);
+        await LoadAsync(helpers, helperSnapshot, succeeds: true);
+        var recovered = await ReportAsync();
+        recovered.FailingConfigurationGroups.Should().NotBeNull().And.BeEmpty();
+        recovered.UndecidedConfigurationGroups.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_answer_without_the_failing_groups_reads_as_unknown_and_a_reader_skips_members_it_does_not_know()
+    {
+        var wire = JsonSerializer.SerializeToNode(await ReportAsync(), JsonSerializerOptionsDefaults.CanonicalWire)!.AsObject();
+        wire.Remove("failingConfigurationGroups").Should().BeTrue();
+        wire.Remove("undecidedConfigurationGroups").Should().BeTrue();
+        wire["aMemberOfAnotherBuild"] = 1;
+
+        var read = wire.Deserialize<ReplicaStatusReport>(JsonSerializerOptionsDefaults.CanonicalWire)!;
+
+        read.FailingConfigurationGroups.Should().BeNull();
+        read.ReplicaId.Should().Be("reeve-0");
+    }
 
     [Fact]
     public async Task The_report_carries_what_this_replica_sees_of_the_gateways_of_a_pool()

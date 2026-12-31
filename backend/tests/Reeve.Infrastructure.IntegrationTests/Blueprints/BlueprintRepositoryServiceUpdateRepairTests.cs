@@ -173,10 +173,8 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
     }
 
     private static BlueprintMarketplaceService MarketplaceOver(ReeveDbContext db, IObjectStorageProvider provider) => new(
-        db, null!, null!, Substitute.For<IAuditWriter>(), new TestClock(new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero)),
-        Options.Create(new BlueprintMarketplaceOptions()), provider,
-        Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), new IndexesConfigFromRows(db), DeploymentCapabilities.All,
-        new WorkflowBlockRegistry([], [], true));
+        db, null!, Substitute.For<IAuditWriter>(), new TestClock(new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero)),
+        Options.Create(new BlueprintMarketplaceOptions()), provider, new IndexesConfigFromRows(db));
 
     [Fact]
     public async Task A_repair_that_keeps_the_catalogue_version_adds_no_install_history_row()
@@ -1376,7 +1374,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
             Substitute.For<IBlockedEgressRecorder>(), BlueprintAuditScopeFactory.ServingWriter(audit), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), DeploymentCapabilities.All, blockRegistry, repositorySyncs: NSubstitute.Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
     }
 
-    private static WorkflowService BuildWorkflowService(
+    internal static WorkflowService BuildWorkflowService(
         ReeveDbContext db, ISystemClock clock, WorkflowBlockRegistry blockRegistry,
         ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null)
     {

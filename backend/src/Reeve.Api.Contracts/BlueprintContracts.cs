@@ -210,8 +210,13 @@ public sealed record BlueprintVersionDto(
     bool IsInstalled,
     bool IsSoftDeleted);
 
-/// <summary>Request body for a blueprint rollback.</summary>
-public sealed record BlueprintRollbackRequest([StringLength(256)] [NoControlCharacters] string Version);
+/// <summary>Request body for a blueprint rollback. <c>InstallationId</c> names the installation to roll back; it may be
+/// left out only while the caller has one installation of the blueprint. <c>InputBindings</c> are values merged over the
+/// stored ones of that installation, for inputs the chosen version needs.</summary>
+public sealed record BlueprintRollbackRequest(
+    [StringLength(256)] [NoControlCharacters] string Version,
+    Guid? InstallationId = null,
+    IReadOnlyDictionary<string, object?>? InputBindings = null);
 
 /// <summary>Response from rollback endpoint. The publish outcome reads as the install response's does.</summary>
 public sealed record BlueprintRollbackResponse(
@@ -227,7 +232,8 @@ public sealed record BlueprintRollbackResponse(
     public bool VersionPublished => Outcome == WorkflowSaveOutcome.Published;
     public bool PublishDeferred => Outcome == WorkflowSaveOutcome.PublishDeferred;
 
-    /// <summary>The secret entries the template carried that the install left out.</summary>
+    /// <summary>Always empty: a rollback is an edit of the workflow, which refuses a secret it cannot keep instead of
+    /// leaving it out.</summary>
     public IReadOnlyList<DroppedWorkflowSecretResponse> DroppedSecrets { get; init; } = [];
 }
 
