@@ -476,7 +476,7 @@ Alerts appear on the System status page and in the navigation bell.
 - An alert row offers Acknowledge, Snooze for 1 hour, 1 day or 7 days, and Silence forever when the viewer may act, with Unsnooze and Unsilence while the alert carries that suppression. A failed action is shown on the row. The docs link shows a plugin's `docsUrl` only when it is https.
 - An alert with a repair flow the viewer may act on opens the repair dialog.
 - The finding list for a device or an object (`GET api/devices/{id}/model-findings`) refetches on `deviceModelFindingsChanged`. Each entry reads `<owner name>: <message>` under a heading naming the severity and the owner's kind, and links to the editor of the device, automation, scene, workflow or baby-monitor profile it names. An owner that no longer exists has no name and no link. Both findings endpoints need `devices.view`.
-- A held automation shows the reason of its first hold.
+- A held automation lists every hold.
 
 ### System status page
 
@@ -494,7 +494,7 @@ The status detail names each workload by its plugin instance (`pluginInstanceId`
 
 A failed rollback (`workload.rollback_failed`) and the other workload diagnostics (`workload.diagnostic`) are listed under workloads. No box lists or counts an alert another box owns.
 
-The Automations box lists `automation.disabled` alerts with the recorded cause under the sentence. The Devices box lists `device.dependencies_broken` alerts with the device's Error findings linked to their editors and its Warnings as a count. It lists `device.exposure_changed`, `device.rehomed` and `device.kept_for_meters` as plain alert rows.
+The Automations box lists `automation.disabled` alerts with each hold under the sentence: its reason, its cause and what to repair. The Devices box lists `device.dependencies_broken` alerts with the device's Error findings linked to their editors and its Warnings as a count. It lists `device.exposure_changed`, `device.rehomed` and `device.kept_for_meters` as plain alert rows.
 
 ### Boxes and counting
 
@@ -521,7 +521,7 @@ The critical banner shows the open Critical alerts in the Advanced interface. In
 | Place | What it shows |
 |---|---|
 | Device view | The "Model findings" section lists every open finding on the device. For `devices.manage` it also shows the device's `device.dependencies_broken` alert above the findings. The section is drawn only when a finding or alert exists or the findings failed to load. |
-| Automations (advanced) | The card badge shows the open Error count (`modelFindingCount`) and Warning count (`modelWarningCount`). A held automation shows the reason of its first hold as a plain sentence ("Disabled because …"), whether its switch is on or off. The edit form shows the notice with the cause while the automation is held, and the finding list while it has any finding. |
+| Automations (advanced) | The card badge shows the open Error count (`modelFindingCount`) and Warning count (`modelWarningCount`). A held automation lists every hold as a plain sentence ("On hold because …") with its cause, whether its switch is on or off. The edit form adds what to repair while the automation is held, and the finding list while it has any finding. |
 | Scenes (advanced) | The card badge and the edit form show the same two counts. |
 | Workflow editor | The overlay groups the saved workflow's findings by the block their reference names. The block name is a button, so the canvas opens from the keyboard too. A block deleted since the last save is listed but not clickable. The block library shows no per-block marker. |
 

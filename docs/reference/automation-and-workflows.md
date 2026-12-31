@@ -1165,8 +1165,9 @@ automation switched on during a hold starts when the last hold is lifted.
 
 A hold is placed at once. It is lifted at the end of the operation that removes the cause: a save of the automation or
 a trigger, a publish, rollback or deletion of a workflow, a scan after a device change, or the
-[device follow-ups](#device-follow-ups). So a save that replaces one broken reference with another does not start the
-automation in between.
+[device follow-ups](#device-follow-ups). The operation itself lifts only at its end, after it has judged the whole
+change. The follow-ups run on their own, so when a save or publish swaps one fault for another they may lift the old
+hold just before the new fault is found: the automation then runs for that moment and is held again.
 
 A switched-on automation that stops running gets an `automation.disabled` audit row and alert (see
 [alerts](alerts.md#automationdisabled)).
@@ -1177,13 +1178,15 @@ system) with the lifted reasons, raises the Info event `automation.resumed` and 
 alert. Scheduled times that passed during the hold are not made up.
 
 The inputs hold remembers the inputs the workflow declared before the publish and is judged against them, so publishing
-the old inputs back lifts it. Saving the automation with other inputs or another workflow drops that memory; then only
-required values that are missing keep the hold.
+the old inputs back lifts it. Saving the automation with other inputs or another workflow drops that memory; then
+required values that are missing keep the hold, and so does what a later publish changes under the saved values, which
+is remembered again.
 
 In the API, `isSwitchedOn` is the switch, `holds` lists the holds (`reason`, `detail`, `placedAtUtc`) and `isEnabled`
 says whether the automation runs now. `PUT /api/automations/{id}/enabled` sets the switch only.
 `modelDisabled`, `disabledReason` and `disabledDetail` are derived from the holds, and `repairable` is always false.
-The web app shows a held automation as disabled, with the reason of its first hold.
+In the web app the switch on the list and in the edit form shows `isSwitchedOn` and can be changed during a hold. Each
+hold is listed beside it with its reason and detail, and a switched-on held automation is marked `On hold`.
 
 ## Automation and workflow folders
 
