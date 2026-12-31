@@ -15,7 +15,7 @@ internal class UtilityDeviceAccessFilter(DeviceAccessContextProvider accessConte
 
         var ctx = await accessContexts.GetAsync(userId, ct);
         var allowed = new HashSet<Guid>();
-        foreach (var id in ids)
+        foreach (var id in await accessContexts.FilterWithinPatScopeAsync(ids, ct))
         {
             if (ResolveCanView(ctx, id)) allowed.Add(id);
         }
