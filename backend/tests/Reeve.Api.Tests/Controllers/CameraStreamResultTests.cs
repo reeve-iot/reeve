@@ -155,6 +155,7 @@ public sealed class CameraStreamResultTests
     public async Task An_empty_picture_answers_that_the_camera_is_unavailable(HttpStatusCode upstream, bool video)
     {
         var (context, body) = Context();
+        context.HttpContext.Request.Path = "/api/camera-media/probe";
         var incomplete = 0;
 
         await new CameraStreamResult(
@@ -169,8 +170,10 @@ public sealed class CameraStreamResultTests
         response.Headers.ContentSecurityPolicy.Should().BeEmpty();
         response.Headers.XContentTypeOptions.Should().BeEmpty();
         response.Headers.CacheControl.ToString().Should().Contain("no-store");
-        JsonDocument.Parse(body.ToArray()).RootElement.GetProperty("detail").GetString()
-            .Should().Be("The camera is not available right now");
+        var problem = JsonDocument.Parse(body.ToArray()).RootElement;
+        problem.GetProperty("detail").GetString().Should().Be("The camera is not available right now");
+        problem.GetProperty("instance").GetString().Should().Be("/api/camera-media/probe");
+        problem.GetProperty("traceId").GetString().Should().Be(context.HttpContext.TraceIdentifier).And.NotBeNullOrEmpty();
         incomplete.Should().Be(1);
     }
 

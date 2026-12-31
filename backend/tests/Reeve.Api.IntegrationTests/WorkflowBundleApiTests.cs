@@ -380,6 +380,34 @@ public sealed class WorkflowBundleApiTests : IDisposable
         (await ImportedByNameAsync()).Should().BeEmpty("a bundle is one transaction, refused whole");
     }
 
+    [Fact]
+    public async Task ImportBundle_back_into_the_home_it_came_from_answers_409_for_the_taken_scene_name_and_writes_nothing()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        using var first = BundleUpload(("exported", ValidDefinition));
+        (await client.PostAsync("/api/workflows/bundle/import", first)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var workflowId = (await ImportedByNameAsync()).Values.Single().Id;
+        var created = await client.PostAsJsonAsync("/api/scenes", new CreateSceneRequest("Evening", null, null, null, true, []));
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var sceneId = (await created.Content.ReadFromJsonAsync<SceneResponse>())!.Id;
+        var bundle = await client.GetByteArrayAsync($"/api/workflows/bundle/export?ids={workflowId}&sceneIds={sceneId}");
+        using var content = new MultipartFormDataContent();
+        var file = new ByteArrayContent(bundle);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        content.Add(file, "file", "bundle.zip");
+
+        var response = await client.PostAsync("/api/workflows/bundle/import", content);
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, text);
+        using var body = JsonDocument.Parse(text);
+        body.RootElement.GetProperty("detail").GetString().Should().Be("A scene with that name already exists.");
+        (await ImportedByNameAsync()).Should().ContainSingle("a bundle is one transaction, refused whole");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        (await db.Scenes.CountAsync()).Should().Be(1);
+    }
+
     private async Task<Guid> CreateFolderAsync()
     {
         using var answer = await client.PostAsJsonAsync("api/automation-folders", new CreateAutomationFolderRequest("Imports", null, null));

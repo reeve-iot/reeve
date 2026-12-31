@@ -40,7 +40,7 @@ public sealed partial class SceneService(
     private const string SceneAuditEntity = "Scene";
     private const string SceneObjectKind = "scene";
     private const int MaxParallelDevices = 8;
-    private const string SceneNameTakenMessage = "A scene with that name already exists.";
+    internal const string SceneNameTakenMessage = "A scene with that name already exists.";
 
     private const string UnknownOrUncontrolledDevice = "One or more scene actions reference a device that does not exist or that you may not control.";
 

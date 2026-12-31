@@ -2,6 +2,8 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Reeve.Application;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Devices.ModelFindings;
@@ -10,6 +12,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Serialization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Scenes;
 
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Model;
@@ -331,7 +334,15 @@ public sealed partial class WorkflowBundleService(
                 }
             }
 
-            await db.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505", ConstraintName: "IX_scenes_Name" })
+            {
+                throw new DuplicateResourceException(SceneService.SceneNameTakenMessage, ex);
+            }
+
             await tx.CommitAsync(cancellationToken);
         }
 

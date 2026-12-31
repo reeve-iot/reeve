@@ -7,13 +7,10 @@ internal sealed class ProblemDetailsRequestContextFilter : IAlwaysRunResultFilte
 {
     public void OnResultExecuting(ResultExecutingContext context)
     {
-        if (context.Result is not ObjectResult { Value: ProblemDetails problem })
+        if (context.Result is ObjectResult { Value: ProblemDetails problem })
         {
-            return;
+            problem.WithRequestContext(context.HttpContext);
         }
-
-        problem.Instance ??= context.HttpContext.Request.Path;
-        problem.Extensions.TryAdd("traceId", context.HttpContext.TraceIdentifier);
     }
 
     public void OnResultExecuted(ResultExecutedContext context)

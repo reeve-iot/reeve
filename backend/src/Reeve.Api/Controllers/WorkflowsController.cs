@@ -428,6 +428,7 @@ public sealed class WorkflowsController(
     [ProducesResponseType<BundleBulkImportResult>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BundleBulkImportResult>> ImportBundle(IFormFile file, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))

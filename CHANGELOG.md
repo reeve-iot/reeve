@@ -133,8 +133,8 @@ Changed:
 
 Fixed:
 
-- **A taken name is no longer a server error.** Renaming a scene or a role to a name that is in use answers 409 and
-  says so. Other requests that collide with a unique value or with related data answer 409 instead of 500, and the
+- **A taken name is no longer a server error.** Renaming a scene or a role to a name that is in use, or importing a
+  bundle with a scene whose name is in use, answers 409 and says so. Other requests that collide with a unique value or with related data answer 409 instead of 500, and the
   server log names the database constraint.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
