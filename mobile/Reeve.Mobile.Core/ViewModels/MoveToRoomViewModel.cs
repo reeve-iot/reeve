@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
+using Reeve.Mobile.Core.Devices;
 using Reeve.Mobile.Core.Services;
 
 namespace Reeve.Mobile.Core.ViewModels;
@@ -26,11 +27,13 @@ public partial class RoomOption : ObservableObject
 public partial class MoveToRoomViewModel : ObservableObject
 {
     private readonly IReeveApiClient apiClient;
+    private readonly DeviceList deviceList;
     private Guid deviceId;
 
-    public MoveToRoomViewModel(IReeveApiClient apiClient)
+    public MoveToRoomViewModel(IReeveApiClient apiClient, DeviceList deviceList)
     {
         this.apiClient = apiClient;
+        this.deviceList = deviceList;
     }
 
     public ObservableCollection<RoomOption> Rooms { get; } = [];
@@ -91,6 +94,7 @@ public partial class MoveToRoomViewModel : ObservableObject
                 .ConfigureAwait(false);
 
             ApplySelection(response.RoomId);
+            _ = ReadMovedDeviceAsync(response.DeviceId);
             Closed?.Invoke();
         }
         catch
@@ -101,6 +105,17 @@ public partial class MoveToRoomViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    private async Task ReadMovedDeviceAsync(Guid movedDeviceId)
+    {
+        try
+        {
+            await deviceList.ReadDeviceAsync(movedDeviceId).ConfigureAwait(false);
+        }
+        catch
+        {
         }
     }
 

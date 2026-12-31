@@ -52,6 +52,8 @@ public static class DeviceSummaryPatch
         {
             DeviceType = read.DeviceType,
             Availability = read.Availability,
+            RoomId = read.RoomId,
+            RoomName = read.RoomName,
             CapturedAtUtc = read.CapturedAtUtc,
             LastSeenAtUtc = read.LastSeenAtUtc,
             Freshness = read.Freshness,

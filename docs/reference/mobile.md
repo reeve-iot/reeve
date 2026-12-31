@@ -55,6 +55,8 @@ Automation notifications arrive over this connection and become OS notifications
 
 A read and a push are ordered by when the phone saw them, never by their timestamps. A post-command read takes every field from the server, except one the phone took from a push or a later read after this read was sent. State, availability, the capability descriptor and each command's status are judged separately. A list answer replaces the list, and every change the phone took after the request left is applied on top. Opening the panel reads the server only when the held list is not current. A failed post-command read keeps the last known state. A sheet that has left the screen applies nothing until it is shown and loaded again.
 
+**Moves.** After **Move to room** the app reads the moved device, so the Home and Devices tabs, the widgets and the controls panel show the new room. If that read fails, the move still counts and they follow at the next read of the list.
+
 ### Background service
 
 One foreground service, `ReeveBackgroundService`, runs every background job. Core evaluates three jobs and gives the head the set in one call:
