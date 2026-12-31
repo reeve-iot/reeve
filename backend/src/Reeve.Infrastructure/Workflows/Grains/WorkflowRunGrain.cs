@@ -15,7 +15,6 @@ internal sealed partial class WorkflowRunGrain(
     IWorkflowRunKernels kernels,
     WorkflowRunStop stop,
     ISiloStatusOracle silos,
-    IMachineRunStore store,
     WorkflowRunCalls calls,
     DevicePropertyWaits propertyWaits,
     IOptions<WorkflowRunGrainOptions> options,
@@ -42,69 +41,29 @@ internal sealed partial class WorkflowRunGrain(
 
     private enum Closure
     {
+        Unopened,
         Final,
         Resend,
     }
 
     private Guid ExecutionId => this.GetPrimaryKey();
 
-    public override async Task OnActivateAsync(CancellationToken cancellationToken)
-    {
-        var marked = WorkflowDebugMark.Read();
-        WorkflowDebugMark.Remove();
-        var granted = WorkflowRunGrantMark.Take(grants);
-        scheduler = TaskScheduler.Current;
-        stepTimer = CreateTimer(StepAsync);
-        wakeTimer = CreateTimer(WakeTimerAsync);
-        var opened = kernels.Open(ExecutionId, new WorkflowRunSchedule(this, kernels.Clock, retryInterval, options.Value.ReminderPeriod), retryInterval);
-        MachineRunActivation activation;
-        try
-        {
-            activation = await opened.ActivateAsync(granted, cancellationToken);
-        }
-        catch
-        {
-            await opened.DisposeAsync();
-            throw;
-        }
-
-        run = opened;
-        LogFailures(activation.Failures);
-        ReportRelease(activation.ReleasedRevision, opened);
-        var refused = marked && activation is MachineRunActivation.Step or MachineRunActivation.Idle && !await AttachAsync(opened);
-        switch (activation)
-        {
-            case MachineRunActivation.Step:
-                StepUnlessIneligible();
-                break;
-            case MachineRunActivation.Idle:
-                break;
-            case MachineRunActivation.Missing or MachineRunActivation.Ended or MachineRunActivation.NotGranted:
-                await CloseAsync(Closure.Final);
-                break;
-            case MachineRunActivation.Lost:
-                await CloseAsync(Closure.Resend);
-                break;
-            default:
-                throw new InvalidOperationException($"The kernel answered an activation the run grain does not know: {activation.GetType().Name}.");
-        }
-
-        if (refused)
-        {
-            CancelOpen(opened);
-        }
-    }
-
     public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
     {
         if (run is not { } open)
         {
+            if (closure == Closure.Unopened)
+            {
+                await GiveUpUnopenedAsync();
+            }
+
             return;
         }
 
         debugger?.Close();
         var wasStepping = scheduled || ticking;
         run = null;
+        last = open.Latest;
         closure = Closure.Resend;
         try
         {
@@ -126,18 +85,28 @@ internal sealed partial class WorkflowRunGrain(
         }
     }
 
-    public Task Run()
+    public async Task Run()
     {
         var marked = WorkflowDebugMark.Read();
         WorkflowDebugMark.Remove();
+        awaited |= WorkflowRunAwaitedMark.Take() is not null;
+        if (run is null && closure == Closure.Unopened)
+        {
+            await OpenLateAsync(WorkflowRunGrantMark.Take(grants), marked);
+            return;
+        }
+
         WorkflowRunGrantMark.Remove();
         if (run is not { } open)
         {
             Refuse(grain => grain.Run());
-            return Task.CompletedTask;
+            return;
         }
 
-        return marked && !attachAsked ? AttachOrCancelAsync(open) : Task.CompletedTask;
+        if (marked && !attachAsked)
+        {
+            await AttachOrCancelAsync(open);
+        }
     }
 
     public Task Cancel()
@@ -314,6 +283,7 @@ internal sealed partial class WorkflowRunGrain(
         scheduled = false;
         if (run is not { } open)
         {
+            await TimeIsUpAsync();
             return;
         }
 
@@ -368,7 +338,7 @@ internal sealed partial class WorkflowRunGrain(
             case MachineRunStep.Idle idle:
                 missed.Clear();
                 DelayDeactivation(idle.KeepAlive || Debugged ? TimeSpan.MaxValue : TimeSpan.Zero);
-                await AnswerOnIdleAsync();
+                AnswerOnIdle();
                 break;
             case MachineRunStep.Held:
                 missed.Clear();
@@ -377,7 +347,7 @@ internal sealed partial class WorkflowRunGrain(
                 break;
             case MachineRunStep.Ended:
                 var ended = CloseAsync(Closure.Final);
-                DeactivateOnIdle();
+                Leave();
                 await ended;
                 break;
             case MachineRunStep.Lost lost:
@@ -424,10 +394,11 @@ internal sealed partial class WorkflowRunGrain(
     {
         var closing = run!;
         run = null;
+        last = closing.Latest;
         closure = reason;
         scheduled = false;
         debugger?.Close();
-        AnswerClosed(reason);
+        AnswerClosed();
         return closing.DisposeAsync();
     }
 
@@ -490,16 +461,20 @@ internal sealed partial class WorkflowRunGrain(
 
     private void Refuse(Func<IWorkflowRunGrain, Task> call)
     {
-        DeactivateOnIdle();
         switch (closure)
         {
+            case Closure.Unopened:
+                early.Add(call);
+                break;
             case Closure.Final:
+                Leave();
                 break;
             case Closure.Resend:
+                DeactivateOnIdle();
                 Send(call);
                 break;
             default:
-                throw new InvalidOperationException($"The run grain was closed in a way it does not know: {closure}.");
+                throw UnknownClosure(closure);
         }
     }
 

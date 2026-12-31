@@ -79,6 +79,13 @@ internal sealed class LeafBoard
 
     public IReadOnlyCollection<string> Resumed => resumed;
 
+    public static IReadOnlyCollection<BlockPortDefinition> Ports { get; } = [new("Text", "Text", PortValueType.String, IsRequired: false)];
+
+    public string? Text { get; set; }
+
+    public IReadOnlyDictionary<string, object?> Outputs =>
+        Text is { } text ? new Dictionary<string, object?> { ["Text"] = text } : new Dictionary<string, object?>();
+
     public void Resume(JsonElement outcome) => resumed.Enqueue(outcome.GetRawText());
 
     private readonly ConcurrentDictionary<string, bool> failing = new(StringComparer.Ordinal);
@@ -139,7 +146,7 @@ internal sealed class ProbeLeafBlock(string typeId, string silo, LeafBoard board
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
 
-    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => LeafBoard.Ports;
 
     public IWorkflowBlockPlugin Create() => this;
 
@@ -147,7 +154,7 @@ internal sealed class ProbeLeafBlock(string typeId, string silo, LeafBoard board
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         await board.ExecuteAsync(silo, context.NodeId!, cancellationToken);
-        return new Dictionary<string, object?>();
+        return board.Outputs;
     }
 }
 
@@ -165,7 +172,7 @@ internal sealed class HostProbeBlock(string silo, LeafBoard board) : IWorkflowBl
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
 
-    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => LeafBoard.Ports;
 
     public IWorkflowBlockPlugin Create() => this;
 
@@ -173,7 +180,7 @@ internal sealed class HostProbeBlock(string silo, LeafBoard board) : IWorkflowBl
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
         await board.ExecuteAsync(silo, context.NodeId!, cancellationToken);
-        return new Dictionary<string, object?>();
+        return board.Outputs;
     }
 }
 
@@ -437,6 +444,8 @@ internal sealed class HeldKernel(bool holdsStep) : IWorkflowRunKernel
     private readonly TaskCompletionSource<MachineRunDelivery> delivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Guid? WorkflowId => null;
+
+    public StoredRun? Latest => null;
 
     public Task Stepping => stepping.Task.WaitAsync(WorkflowRunWorld.Generous);
 

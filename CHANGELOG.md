@@ -76,9 +76,10 @@ Changed:
   you replace stays valid there for as long.
 - **A workflow starts and runs with fewer database statements and commits.** A run that does not wait writes no reminder
   of its own, a run is stored and given its place in one step, a run that was just started is not read back, and the
-  result of a block is stored together with the start of the next one. With more than one replica, another one can for a
-  moment still start a workflow that you just switched off, or the version before the one you just published, until it
-  has loaded the change. A start that could not be stored answers 503 with `workflow_start_not_stored` and may be
+  result of a block is stored together with the start of the next one. A start that waits for the outcome, by hand or from
+  a script, gets it from memory, unless the run holds more than 64 KiB when it ends. With more than one replica, another
+  one can for a moment still start a workflow that you just switched off, or the version before the one you just
+  published, until it has loaded the change. A start that could not be stored answers 503 with `workflow_start_not_stored` and may be
   repeated. A run that an earlier release stored without deciding its place is decided when this release starts.
 - **A trigger that fires no longer checks for removed devices.** An automation that uses a removed device is stopped
   when the device is removed and when something that refers to devices changes. A trigger that fires before that may start a run,

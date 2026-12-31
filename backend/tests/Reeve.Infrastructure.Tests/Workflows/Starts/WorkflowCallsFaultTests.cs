@@ -121,6 +121,38 @@ public sealed class WorkflowCallsFaultTests
     }
 
     [Fact]
+    public async Task A_replica_that_cannot_say_how_the_run_ended_leaves_the_caller_to_read_the_row()
+    {
+        await StartedAsync();
+        runGrain.Settled(Arg.Any<CancellationToken>()).Returns(WorkflowRunSettling.Finished);
+        runGrain.Ended().ThrowsAsync(new TimeoutException("an earlier build does not know the call"));
+        Stored(MachineRunState.Finished, MachineRunOutcome.Cancelled);
+
+        var result = await CallAsync();
+
+        result.Should().Be(new WorkflowCallResult.Cancelled(runId));
+    }
+
+    [Fact]
+    public async Task A_run_that_moved_is_asked_again_and_only_the_first_ask_waits_for_its_run_message()
+    {
+        await StartedAsync();
+        var asks = new List<bool?>();
+        runGrain.Settled(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            asks.Add(WorkflowRunAwaitedMark.Take());
+            return asks.Count < 3 ? WorkflowRunSettling.Moved : WorkflowRunSettling.Parked;
+        });
+
+        var result = await CallAsync();
+
+        result.Should().Be(new WorkflowCallResult.Parked(runId));
+        asks.Should().Equal(true, false, false);
+        await starts.Received(1).StartWithProgramAsync(
+            Arg.Is<WorkflowStartCommand>(command => command.Awaited), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task A_row_that_cannot_be_read_after_the_run_finished_says_the_outcome_is_lost()
     {
         await StartedAsync();
