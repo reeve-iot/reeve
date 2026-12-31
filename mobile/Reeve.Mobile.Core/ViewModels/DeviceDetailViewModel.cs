@@ -1936,28 +1936,35 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     }
 
     [RelayCommand]
-    private async Task AddFavouriteAsync()
-    {
-        if (favourites is null || currentDeviceId is not Guid deviceId)
-        {
-            return;
-        }
-
-        var result = await favourites.AddAsync(deviceId);
-        IsFavourite = result.Favourites.Contains(deviceId);
-    }
+    private Task AddFavouriteAsync() => ChangeFavouriteAsync(static (service, deviceId) => service.AddAsync(deviceId));
 
     [RelayCommand]
-    private async Task RemoveFavouriteAsync()
+    private Task RemoveFavouriteAsync() => ChangeFavouriteAsync(static (service, deviceId) => service.RemoveAsync(deviceId));
+
+    private async Task ChangeFavouriteAsync(Func<IFavouritesService, Guid, Task<FavouriteWriteResult>> change)
     {
         if (favourites is null || currentDeviceId is not Guid deviceId)
         {
             return;
         }
 
-        var result = await favourites.RemoveAsync(deviceId);
-        IsFavourite = result.Favourites.Contains(deviceId);
+        try
+        {
+            var result = await change(favourites, deviceId);
+            IsFavourite = result.Favourites.Contains(deviceId);
+        }
+        catch (Exception exception)
+        {
+            PostBackgroundNotice(DescribeFavouriteFailure(exception));
+        }
     }
+
+    private static string DescribeFavouriteFailure(Exception exception) => exception switch
+    {
+        ApiException refused => refused.Message,
+        HttpRequestException or OperationCanceledException => "The request did not get through. Try again.",
+        _ => "Could not change favourites.",
+    };
 
     [RelayCommand]
     private Task ToggleFavouriteAsync() => IsFavourite ? RemoveFavouriteAsync() : AddFavouriteAsync();

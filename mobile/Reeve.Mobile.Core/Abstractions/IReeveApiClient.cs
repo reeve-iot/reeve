@@ -43,7 +43,8 @@ public interface IReeveApiClient
     Task<IReadOnlyCollection<UserLocationResponse>> GetMyLatestDeviceLocationsAsync(CancellationToken cancellationToken = default);
 
     Task<UserPreferencesResponse> GetMyPreferencesAsync(CancellationToken cancellationToken = default);
-    Task<UserPreferencesResponse> UpdateMyPreferencesAsync(UpdateUserPreferencesRequest request, CancellationToken cancellationToken = default);
+    Task<UserPreferencesResponse> AddFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default);
+    Task<UserPreferencesResponse> RemoveFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyCollection<AdminUserResponse>> GetUsersAsync(CancellationToken cancellationToken = default);
     Task<AdminUserResponse> UpdateUserAsync(Guid userId, UpdateAdminUserRequest request, CancellationToken cancellationToken = default);

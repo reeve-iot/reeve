@@ -31,6 +31,8 @@ Changed:
   values are dropped from the stored run; the run, its version, how it ended and its history stay.
   [`Workflow:ExecutionHistory:ValueRetentionDays`](docs/operations/configuration.md#automation-run-history) sets the
   number of days. The first cleanup after the upgrade does this for older runs too, and it cannot be undone.
+- **Reading devices costs the database less.** The check whether a plugin with a container still has its connection no
+  longer queries the database at each device list or device page.
 - **The blocked-egress log keeps one row an hour for a refusal that repeats.** The row counts the repeats, so a plugin
   or an automation that keeps retrying a blocked connection no longer fills the log. For an automation the row names the
   latest run that was refused.
@@ -138,6 +140,18 @@ Changed:
 
 Fixed:
 
+- **A browser no longer deletes favourites added on another device.** Changing the view mode, dismissing the next
+  steps or clicking a star in a tab opened earlier replaced the stored favourites and settings with that tab's copy.
+  A star now adds or removes only its own device, and `PUT /api/users/me/preferences` merges custom properties by key
+  and leaves the favourites alone when the request has none ([user preferences](docs/architecture/data.md#user-preferences)).
+  The Android app adds and removes single devices too. It needs a server of this release or a later one to change
+  favourites, and says so on an older one ([mobile app](docs/reference/mobile.md#device-sheets)).
+- **A workload parameter edit is stored completely or not at all.** The parameters, the network attachment pin and the
+  consent are one transaction. Before, a consent that could not be stored still answered success, and Reeve later held
+  back the whole plugin or application. Now the edit is refused with an error and nothing changes.
+- **An open screen shows the new value of a helper.** The Helpers page, the linked helpers of a device and helper widgets
+  kept the old value until the page was read again. They now change as the value or its evaluation status changes, at
+  most once a second per helper, and read again after a reconnect.
 - **A live update and a read of a device agree on whether it is stale.** A device that reported a reading with an old
   timestamp of its own was pushed as stale and shown as fresh after a reload. Both now follow the time Reeve last heard
   it.

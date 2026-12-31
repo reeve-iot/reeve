@@ -245,7 +245,8 @@ describe('LogicalDevicesPage', () => {
 
   it('puts a favourite star on every card and toggles it with the LOGICAL device id', async () => {
     const user = setupUser()
-    const updateSpy = vi.spyOn(apiClient.users, 'updateMyPreferences')
+    const addSpy = vi.spyOn(apiClient.users, 'addMyFavourite')
+    const removeSpy = vi.spyOn(apiClient.users, 'removeMyFavourite')
 
     await renderApp({ path: '/app/logical-devices' })
 
@@ -262,8 +263,8 @@ describe('LogicalDevicesPage', () => {
 
     await user.click(kitchenStar)
 
-    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1))
-    expect(updateSpy).toHaveBeenCalledWith({ favoriteDeviceIds: [testIds.logicalKitchenLight] })
+    await waitFor(() => expect(addSpy).toHaveBeenCalledTimes(1))
+    expect(addSpy).toHaveBeenCalledWith(testIds.logicalKitchenLight)
 
     const remove = await screen.findByRole('button', {
       name: 'Remove from favourites: Kitchen Light',
@@ -271,8 +272,8 @@ describe('LogicalDevicesPage', () => {
 
     await waitFor(() => expect(remove).toBeEnabled())
     await user.click(remove)
-    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(2))
-    expect(updateSpy).toHaveBeenLastCalledWith({ favoriteDeviceIds: [] })
+    await waitFor(() => expect(removeSpy).toHaveBeenCalledTimes(1))
+    expect(removeSpy).toHaveBeenCalledWith(testIds.logicalKitchenLight)
     expect(
       await screen.findByRole('button', { name: 'Add to favourites: Kitchen Light' }),
     ).toBeInTheDocument()
@@ -285,7 +286,7 @@ describe('LogicalDevicesPage', () => {
       acknowledge = resolve
     })
     const updateSpy = vi
-      .spyOn(apiClient.users, 'updateMyPreferences')
+      .spyOn(apiClient.users, 'addMyFavourite')
       .mockImplementation((() => acknowledged) as never)
 
     await renderApp({ path: '/app/logical-devices' })
@@ -318,7 +319,7 @@ describe('LogicalDevicesPage', () => {
       (() => preferencesLoaded) as never,
     )
     const updateSpy = vi
-      .spyOn(apiClient.users, 'updateMyPreferences')
+      .spyOn(apiClient.users, 'addMyFavourite')
       .mockResolvedValue({ favoriteDeviceIds: [testIds.logicalKitchenLight], customProperties: {} })
 
     await renderApp({ path: '/app/logical-devices' })
@@ -345,7 +346,7 @@ describe('LogicalDevicesPage', () => {
       customProperties: {},
     })
     const updateSpy = vi
-      .spyOn(apiClient.users, 'updateMyPreferences')
+      .spyOn(apiClient.users, 'addMyFavourite')
       .mockRejectedValue(new ApiError('Forbidden', 403))
 
     const notifications: { level?: string; title?: string }[] = []
@@ -384,7 +385,7 @@ describe('LogicalDevicesPage', () => {
       favoriteDeviceIds: [],
       customProperties: {},
     })
-    const updateSpy = vi.spyOn(apiClient.users, 'updateMyPreferences').mockResolvedValue({
+    const updateSpy = vi.spyOn(apiClient.users, 'addMyFavourite').mockResolvedValue({
       favoriteDeviceIds: [testIds.logicalKitchenLight],
       customProperties: {},
     })
@@ -401,7 +402,7 @@ describe('LogicalDevicesPage', () => {
     const starWrites = queryClient
       .getMutationCache()
       .getAll()
-      .filter((mutation) => Array.isArray(mutation.state.variables))
+      .filter((mutation) => typeof mutation.state.variables === 'boolean')
 
     expect(starWrites).toHaveLength(1)
     expect(starWrites[0]?.options.onError).toBeUndefined()
@@ -470,7 +471,7 @@ describe('LogicalDevicesPage', () => {
       acknowledge = resolve
     })
     const updateSpy = vi
-      .spyOn(apiClient.users, 'updateMyPreferences')
+      .spyOn(apiClient.users, 'addMyFavourite')
       .mockImplementation((() => acknowledged) as never)
 
     await renderApp({ path: '/app/logical-devices' })

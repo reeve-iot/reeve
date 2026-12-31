@@ -573,6 +573,10 @@ public sealed class WorkloadsController(
                 StatusCodes.Status409Conflict,
                 "The workload was modified by another writer while the edit was applied; nothing was written. Try again.")),
 
+            Reeve.Infrastructure.Workloads.Consent.WorkloadParameterEditGateOutcome.ConsentNotRecorded => StatusCode(
+                StatusCodes.Status500InternalServerError,
+                CreateProblem(StatusCodes.Status500InternalServerError, result.Error!)),
+
             _ => StatusCode(StatusCodes.Status500InternalServerError,
                 CreateProblem(StatusCodes.Status500InternalServerError, "Unexpected parameter-edit outcome.")),
         };
