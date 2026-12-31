@@ -30,9 +30,9 @@ latest state when the second ends. A message that cannot be sent is logged and n
 The audience follows the [helper read rules](helpers.md#api-and-permissions). A holder of `dashboards.view` or
 `helpers.manage` joins `helper_readers`, which receives the messages of helpers attached to no device, and
 `helper_reader:{id}`. A helper attached to a device goes to `perm:helpers.manage` and to the `helper_reader:{id}` groups
-of the users who may see that device. A personal access token joins `helper_reader:{id}` only when it covers all devices
-and carries `devices.view` or `devices.control`, as reading an attached helper over REST requires; any other token gets no
-messages of attached helpers without `helpers.manage`. No message reads the database.
+of the users who may see that device. A personal access token joins `helper_reader:{id}` only when it stands in for its
+owner: no scope, or every permission over all devices. A narrower token gets no messages of attached helpers without
+`helpers.manage`. No message reads the database.
 
 The device hub has no per-device delivery and carries its owner's in-app notifications, so it admits a personal access token only
 when the token stands in for its owner: no scope, or every permission over all devices. Any narrower token is aborted at connect,

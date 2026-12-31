@@ -171,6 +171,33 @@ describe('helper realtime', () => {
     unmount()
   })
 
+  it('reads again on the first connection what failed or was cached before the subscription', async () => {
+    const connect = holdFirstStart()
+    const failed = vi.fn().mockRejectedValue(new Error('offline'))
+    const cached = vi.fn().mockResolvedValue(helper)
+    queryClient.setQueryData(queryKeys.helper('cached'), helper, { updatedAt: Date.now() - 1_000 })
+    const { result, unmount } = renderHook(
+      () => {
+        useHelperRealtime()
+        return useQueries({
+          queries: [
+            { queryKey: queryKeys.helper('failed'), queryFn: failed, retry: false, ...helperQueryOptions },
+            { queryKey: queryKeys.helper('cached'), queryFn: cached, ...helperQueryOptions },
+          ],
+        })
+      },
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current[0].isError).toBe(true))
+    expect(cached).not.toHaveBeenCalled()
+
+    await connect()
+
+    expect(failed).toHaveBeenCalledTimes(2)
+    expect(cached).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
   it('takes the lower version a read answers after a reconnect and compares later messages with it', async () => {
     const read = vi.fn().mockResolvedValue(helper)
     const { result, unmount } = renderHook(() => useDetail(read), { wrapper })

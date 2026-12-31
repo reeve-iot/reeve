@@ -48,10 +48,10 @@ public sealed class AdminUpdatesHub : Hub
         var user = Context.User;
         if (user is not null && Guid.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var userId))
         {
-            var held = AdminConnectionRegistry.RecheckedPermissionCodes
+            var held = AdminConnectionRegistry.RealtimePermissionCodes
                 .Where(code => user.HasClaim(AuthenticationConstants.PermissionsClaim, code))
                 .ToHashSet(StringComparer.Ordinal);
-            if (held.Overlaps(AdminConnectionRegistry.RealtimePermissionCodes))
+            if (held.Count > 0)
             {
                 var connectionId = Context.ConnectionId;
                 var scope = ScopeOf(user, held);
@@ -67,7 +67,8 @@ public sealed class AdminUpdatesHub : Hub
     private static AdminConnectionScope ScopeOf(System.Security.Claims.ClaimsPrincipal user, IReadOnlySet<string> held)
     {
         if (!Guid.TryParse(user.FindFirst(PatScopeClaims.TokenIdClaim)?.Value, out _)) return AdminConnectionScope.Session;
-        return new AdminConnectionScope(held, Reeve.Infrastructure.Authentication.TokenPrincipalScope.AllowsAllDevices(user));
+        return new AdminConnectionScope(held, Reeve.Infrastructure.Authentication.TokenPrincipalScope.AllowsAllDevices(user),
+            Reeve.Infrastructure.Authentication.TokenPrincipalScope.StandsInForOwner(user));
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)

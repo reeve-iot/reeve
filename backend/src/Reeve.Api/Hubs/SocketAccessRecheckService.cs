@@ -48,7 +48,7 @@ public sealed class SocketAccessRecheckService(
     private static HashSet<string>? HeldCodes(AccessState state, Guid userId) => state.StatusOf(userId) switch
     {
         null => null,
-        UserStatus.Active => AdminConnectionRegistry.RecheckedPermissionCodes
+        UserStatus.Active => AdminConnectionRegistry.RealtimePermissionCodes
             .Where(code => AuthorizationPolicyEvaluator.HasPermission(state.RoleCodesOf(userId), code))
             .ToHashSet(StringComparer.Ordinal),
         _ => [],
