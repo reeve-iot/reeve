@@ -29,7 +29,10 @@ public sealed record DeviceCommandLogResponse(
     string? PayloadJson,
     string? FailureReason,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? CompletedAtUtc);
+    DateTimeOffset? CompletedAtUtc)
+{
+    public string? RequestedBy { get; init; }
+}
 
 public sealed record DeviceTelemetrySampleResponse(
     Guid Id,

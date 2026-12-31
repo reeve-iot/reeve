@@ -350,6 +350,7 @@ function prependOrReplaceCommand(commands: DeviceCommandLogResponse[], event: De
     failureReason: event.failureReason,
     createdAtUtc: event.createdAtUtc,
     completedAtUtc: event.completedAtUtc,
+    requestedBy: event.requestedBy,
   }
 
   const existing = commands.some((command) => command.id === event.commandLogId)

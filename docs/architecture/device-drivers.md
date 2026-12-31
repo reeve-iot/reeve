@@ -119,7 +119,7 @@ What the host checks before a command reaches the driver, and how it answers.
   target (the logical device's capability rows, or the source's own list for a source-targeted write) or
   unmapped properties the target's state declares writable (the active source's, or the targeted source's);
   an undeclared or read-only key is refused. The caller's device control, time windows and token scope apply,
-  and the write is audited.
+  and the write is in the [command log](data.md#the-command-log).
 - Alias spellings of canonical tokens are rewritten to the canonical token before validation.
 
 ### A command outlives its caller
@@ -142,19 +142,17 @@ SDK's `IDeviceService` is accepted and ignored.
 | `403` / `404` | Access denied; an unknown or invisible device |
 | `422` | The plugin has not opted in to typed commands |
 | `502` | The plugin reported the command `Failed`; the problem carries `device.command.failed` and `commandLogId`, so a client tells it from a proxy's bare 502 and never reads it as success |
-| `504` | The adapter deadline passed (a timeout, or an `HttpClient` cancellation while the caller's token is still live). The command log is marked `TimedOut` first, as outcome unknown, so it never shows as pending. Or the 30-second limit of the request passed; then the command cleanup marks the log entry |
+| `504` | The adapter deadline passed (a timeout, or an `HttpClient` cancellation while the caller's token is still live). The command is logged `TimedOut`, as outcome unknown. Or the 30-second limit of the request passed; then it is logged `TimedOut` as interrupted |
 | `500` | Any other infrastructure fault propagates, so a real server problem is never masked |
 
-A serialization failure or deadlock (SQLSTATE 40001/40P01) raised while recording a dispatched command
-is a dispatch failure, not an infrastructure fault: the row is completed `Failed` with the error text.
-The classification goes through `DatabaseContention.IsSerializationFailureOrDeadlock`
-([constraints](constraints.md#a-lost-race-is-told-apart-from-contention-only-by-databasecontention)), so
-it is the same whether the provider wraps the fault in `InvalidOperationException` or raises
-`DbUpdateConcurrencyException`; every other `DbUpdateException`, cancellation, timeout and
-out-of-memory still propagates. When the deadlock hits the write that marks the command `Accepted`, the
-plugin has already sent it, so history can show `Failed` for a command the device carried out; the
-next state report shows the real state, and a client that repeats a non-idempotent command such as a
-toggle can run it twice.
+A serialization failure or deadlock (SQLSTATE 40001/40P01) raised during the dispatch is a dispatch failure,
+not an infrastructure fault: the command is logged `Failed` with the error text. The classification goes through
+`DatabaseContention.IsSerializationFailureOrDeadlock`
+([constraints](constraints.md#a-lost-race-is-told-apart-from-contention-only-by-databasecontention)), so it is the same
+whether the provider wraps the fault in `InvalidOperationException` or raises `DbUpdateConcurrencyException`. Every
+other `DbUpdateException`, cancellation, timeout and out-of-memory still propagates; apart from the adapter deadline
+above, such a command is logged `TimedOut` with "The command was interrupted; its outcome is unknown." The plugin may
+have sent it, and a client that repeats a non-idempotent command such as a toggle can run it twice.
 
 For a PTZ command the quiet window is written before the plugin call, so the camera cannot move before
 the window exists; a failed window write does not stop the move.

@@ -456,7 +456,7 @@ A workflow chain that triggers itself (A triggers B triggers A) is refused, and 
 - Each factory states its idempotence, because recovery runs an interrupted block again only when it is idempotent, and the default is `false`.
   Set-property commands an absolute value, never a flip. A raw vendor-property write is non-idempotent.
 - A Room or DeviceType filter that is present but unresolvable throws instead
-  of broadening the set. Raw vendor-property blocks are a labelled escape hatch: pass-through, no coercion, audited.
+  of broadening the set. Raw vendor-property blocks are a labelled escape hatch: pass-through, no coercion, written to the [command log](data.md#the-command-log).
 - Camera blocks apply the media route's own rules, so a workflow cannot address a camera its owner may not view.
 - The HTTP block is SSRF-guarded at connect time and reports a boundary refusal separately from a network failure
   ([egress](security/network-egress.md), [guarded clients](constraints.md#every-outbound-client-is-guarded)).
@@ -564,7 +564,7 @@ stay one batched command in saved order, and order across devices is not guarant
 skips. Any other fault fails the activation, but only after every other device got its command. An activation over the
 API goes on when its caller leaves and ends after 30 seconds at the latest with a 504
 ([A command outlives its caller](device-drivers.md#a-command-outlives-its-caller)). That limit, or the cancellation of
-an activating workflow step, can leave up to eight command-log rows `Pending` until the command cleanup marks them.
+an activating workflow step, logs the commands still under way, up to eight, as `TimedOut` with an unknown outcome.
 
 "Capture current state" takes controllable capabilities whose catalogue role resolves to `Control` (no role also does),
 and only resting tokens of command capabilities, since replaying "stop" halts a cover part-way. A `Setting` or

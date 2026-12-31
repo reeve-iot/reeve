@@ -6,6 +6,7 @@ using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Grains;
@@ -94,20 +95,23 @@ public sealed class PhysicalDeviceService(
             throw new DeviceNotFoundException(deviceSourceId);
         }
 
-        await liveStates.ShowLiveAsync(device, cancellationToken);
-
         var recentCommands = await dbContext.DeviceCommandLogs
             .AsNoTracking()
             .Where(entry => entry.LogicalDeviceId == device.Id && entry.DeviceSourceId == deviceSourceId)
             .OrderByDescending(entry => entry.CreatedAtUtc)
-            .Take(20)
+            .Take(CommandLogResponses.Shown)
             .ToListAsync(cancellationToken);
+        var reading = await liveStates.ShowLiveAsync(device, cancellationToken);
+        var shownCommands = CommandLogResponses.Of(
+            recentCommands,
+            (reading.FinishedCommands ?? []).Where(command => command.SourceId == deviceSourceId),
+            accessContext.Senders);
 
         var source = device.Sources.First(s => s.Id == deviceSourceId);
         var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
         var lostInstances = await sessionLoss.ReadLostAsync([source.PluginInstanceId], cancellationToken);
 
-        return MapDetail(device, source, recentCommands, access, now, freshness, pluginsById, lostInstances) with
+        return MapDetail(device, source, shownCommands, access, now, freshness, pluginsById, lostInstances) with
         {
             SupportsRedescribe = plugins.GetInputPlugin(source.PluginInstanceId) is { SupportsRedescribe: true },
         };
@@ -186,7 +190,7 @@ public sealed class PhysicalDeviceService(
     private static PhysicalDeviceDetailResponse MapDetail(
         LogicalDevice device,
         DeviceSource source,
-        IReadOnlyList<DeviceCommandLog> recentCommands,
+        IReadOnlyCollection<DeviceCommandLogResponse> recentCommands,
         EffectiveDeviceAccessResponse access,
         DateTimeOffset now,
         AutomationFreshnessOptions freshness,
@@ -234,16 +238,7 @@ public sealed class PhysicalDeviceService(
                     null))
                 .ToArray(),
             DeviceProjection.MapUnmappedProperties(canonical?.Device.UnmappedProperties),
-            recentCommands
-                .Select(entry => new DeviceCommandLogResponse(
-                    entry.Id,
-                    entry.CommandName,
-                    entry.Status.ToString(),
-                    entry.PayloadJson,
-                    entry.FailureReason,
-                    entry.CreatedAtUtc,
-                    entry.CompletedAtUtc))
-                .ToArray(),
+            recentCommands,
             descriptor,
             DeviceProjection.BuildCanonicalState(canonical, descriptor));
     }

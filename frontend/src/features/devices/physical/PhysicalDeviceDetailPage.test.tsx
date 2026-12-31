@@ -8,7 +8,7 @@ import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { formatTimestamp } from '../../../lib/formatDate'
 import { queryKeys } from '../../../lib/queryKeys'
-import { buildUser, testIds } from '../../../test/fixtures'
+import { buildUser, physicalDeviceDetailsFixture, testIds } from '../../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { DIAGNOSTICS_STORAGE_KEY } from '../components/diagnosticsBlocks'
@@ -282,6 +282,31 @@ describe('PhysicalDeviceDetailPage — Diagnostics', () => {
     expect(screen.getByRole('button', { name: 'Raw state · 2' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText(/"brightness": 12/)).not.toBeInTheDocument()
     expect(screen.queryByText('Device source ID')).not.toBeInTheDocument()
+  })
+
+  it('says who sent each recent command', async () => {
+    server.use(
+      http.get('/api/devices/sources/:sourceId', ({ params }) =>
+        HttpResponse.json({
+          ...physicalDeviceDetailsFixture[String(params.sourceId)],
+          recentCommands: [{
+            id: '12121212-1212-4212-8212-121212121212',
+            commandName: 'light.isOn',
+            status: 'Accepted',
+            payloadJson: null,
+            failureReason: null,
+            createdAtUtc: '2026-03-31T17:58:00Z',
+            completedAtUtc: null,
+            requestedBy: 'Alice',
+          }],
+        }),
+      ),
+    )
+
+    await renderApp({ path: STANDBY })
+    await openDiagnosticsBlock(/^Recent commands/)
+
+    expect(screen.getByText(/· by Alice/)).toBeInTheDocument()
   })
 
   it('remembers an opened block for the next visit, and no other', async () => {

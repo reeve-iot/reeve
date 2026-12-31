@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
@@ -18,6 +17,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
@@ -38,6 +38,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
     };
 
     private BackendTestCluster cluster = null!;
+    private CommandLogWriter? commandLog;
 
     internal static DateTimeOffset ReportedAt => DeviceRows.Start.AddMinutes(1);
 
@@ -56,6 +57,8 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
     internal IBackendCluster Backend => cluster.Silos[0].Main.GetRequiredService<IBackendCluster>();
 
     internal GrainDeviceStates States => new(Backend, Writer);
+
+    internal CommandLogWriter CommandLog => commandLog ??= TestCommandLogs.Over(() => Options([]).Options);
 
     public async ValueTask InitializeAsync()
     {
@@ -169,14 +172,26 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
     internal async Task<HeldSourceState> HeldAsync(Guid deviceId, Guid sourceId) =>
         (await Grain(deviceId).ReadAsync([sourceId])).Sources.Single(source => source.SourceId == sourceId);
 
-    internal async Task<Guid> SeedMemberAsync(Guid? role = null)
+    internal async Task<Guid> SeedMemberAsync(Guid? role = null, string name = "Member")
     {
         await using var database = Database();
         var id = Guid.NewGuid();
-        database.Users.Add(new User(id, $"user-{id:N}", "Member", null, UserStatus.Active, false));
+        database.Users.Add(new User(id, $"user-{id:N}", name, null, UserStatus.Active, false));
         database.UserRoles.Add(new UserRole(id, role ?? SeedIds.HouseholdMemberRoleId, DeviceRows.Start));
         await database.SaveChangesAsync();
         return id;
+    }
+
+    internal async Task<Guid> SeedAuditReaderAsync()
+    {
+        var userId = await SeedMemberAsync(name: "Auditor");
+        await using var database = Database();
+        var role = new Role(Guid.NewGuid(), $"audit-{userId:N}", "Reads the audit log", false);
+        database.Roles.Add(role);
+        database.RolePermissions.Add(new RolePermission(role.Id, SeedIds.PermissionAuditViewId));
+        database.UserRoles.Add(new UserRole(userId, role.Id, DeviceRows.Start));
+        await database.SaveChangesAsync();
+        return userId;
     }
 
     internal AuthorizationService Authorization(ReeveDbContext database) =>
@@ -192,7 +207,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
             plugins,
             Substitute.For<IDeviceRealtimeNotifier>(),
             TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(),
+            CommandLog,
             authorizationService: authorization,
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(database, authorization, accessor),

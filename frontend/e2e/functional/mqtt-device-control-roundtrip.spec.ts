@@ -12,12 +12,6 @@ interface DeviceSummary {
   friendlyName: string
 }
 
-interface AuditEntry {
-  eventType: string
-  description: string
-  metadataJson: string | null
-}
-
 test.describe('Suite 1: MQTT Device Control Roundtrip', () => {
   skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run MQTT control E2E tests.')
 
@@ -82,25 +76,27 @@ test.describe('Suite 1: MQTT Device Control Roundtrip', () => {
         predicate: payload => payload.trim() === 'ON',
       })
 
+      const toggleCommand = page.waitForResponse(
+        (resp) =>
+          /\/api\/devices\/sources\/[^/]+\/canonical-commands(\/by-value)?$/.test(resp.url()) &&
+          resp.request().method() === 'POST' &&
+          resp.ok(),
+        { timeout: 15_000 },
+      )
+
       await page.getByTestId('device-toggle-switch').first().click()
+      const { commandLogId } = (await (await toggleCommand).json()) as { commandLogId: string }
       const mqttCommandPayload = await mqttCommandPromise
       expect(mqttCommandPayload.trim()).toBe('ON')
 
-      const auditPage = await json<{ entries: AuditEntry[] }>(
-        await api.get('/api/admin/audit?actionPrefix=device.command'),
-        'get audit logs',
+      const me = await json<{ displayName: string }>(await api.get('/api/auth/me'), 'get the signed-in user')
+      const detail = await json<{ recentCommands: Array<{ id: string; status: string; requestedBy: string | null }> }>(
+        await api.get(`/api/devices/${device.id}`),
+        'get the device detail',
       )
-
-      expect(
-        auditPage.entries.some((entry) => {
-          if (entry.eventType !== 'device.command.send') {
-            return false
-          }
-
-          return entry.description.includes(device.id) || (entry.metadataJson?.includes(device.id) ?? false)
-        }),
-        `expected audit entry for device.command.send and device ${device.id}`,
-      ).toBe(true)
+      expect(detail.recentCommands, `command ${commandLogId} of device ${device.id}`).toContainEqual(
+        expect.objectContaining({ id: commandLogId, status: 'Accepted', requestedBy: me.displayName }),
+      )
 
       await publishMqttMessage(stateTopic, 'ON', true)
       await expect.poll(async () => {

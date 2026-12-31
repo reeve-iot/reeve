@@ -75,8 +75,10 @@ raised the event, while a group send is relayed to the other replicas.
 The notifier asks for the device's viewers in the `access` state the replica holds at that moment. The audience is
 built with the state, not cached on its own, so a change to a role, override or user status filters the next push of
 every replica that has loaded it. Each audience carries its viewers' group-name list, shared by every device with the same viewer set, so an
-event goes out in **one** `Clients.Groups(list)` call and is serialized once, not once per authorized user. A device
-no override names reaches the default audience, so a device created a moment ago is delivered. One nobody may see
+event goes out in **one** `Clients.Groups(list)` call and is serialized once, not once per authorized user. The command
+status event is the exception: its `requestedBy` depends on
+[who receives it](../architecture/security/authorization.md#who-sees-who-sent-a-command), so it goes out once with the
+name and once without. A device no override names reaches the default audience, so a device created a moment ago is delivered. One nobody may see
 sends nothing, and so does a replica that has not loaded the `access` state: the push is skipped, not queued.
 
 ## Client rules

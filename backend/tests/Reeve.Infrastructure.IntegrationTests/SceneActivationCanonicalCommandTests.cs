@@ -9,7 +9,9 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
+using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authorization.Reconciling;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
@@ -183,6 +185,7 @@ public sealed class SceneActivationCanonicalCommandTests
             .And.OnlyContain(s => s.DeviceId == slowDeviceId && s.Reason == SkippedSceneActionReason.DeviceTimeout);
         result.SkippedActions.Select(s => s.CapabilityKey).Should().BeEquivalentTo("light.isOn", "light.brightness");
         harness.Logger.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains(slowDeviceId.ToString()));
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().Contain(e => e.LogicalDeviceId == slowDeviceId && e.Status == CommandExecutionStatus.TimedOut);
         dbContext.DeviceCommandLogs.Should().NotContain(e => e.LogicalDeviceId == slowDeviceId && e.Status == CommandExecutionStatus.Accepted);
     }
@@ -253,6 +256,7 @@ public sealed class SceneActivationCanonicalCommandTests
 
         migratedPlugin.ReceivedCommands.Should().ContainSingle();
         rawPlugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().Contain(e => e.LogicalDeviceId == rawDeviceId && e.Status == CommandExecutionStatus.Failed);
     }
 
@@ -516,6 +520,7 @@ public sealed class SceneActivationCanonicalCommandTests
         result.DispatchedActionCount.Should().Be(0);
         result.SkippedActions.Should().HaveCount(2).And.OnlyContain(s => s.Code == DeviceModelFindingCodes.ChannelMissing);
         plugin.ReceivedCommands.Should().BeEmpty();
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.Should().BeEmpty();
     }
 
@@ -578,20 +583,30 @@ public sealed class SceneActivationCanonicalCommandTests
         lockBPlugin.ReceivedCommands.Should().ContainSingle();
         lightPlugin.ReceivedCommands.Single().Command.Values.Select(v => v.Key)
             .Should().Equal("light.colorTemperature", "light.isOn", "light.brightness");
+        await dbContext.FlushCommandLogAsync();
         dbContext.DeviceCommandLogs.AsNoTracking().Where(e => new[] { lightId, lockAId, lockBId }.Contains(e.LogicalDeviceId))
             .Select(e => e.Status).ToList().Should().HaveCount(3).And.OnlyContain(status => status == CommandExecutionStatus.Accepted);
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(8)]
-    public async Task ActivateScene_loads_each_device_once_for_the_check_and_the_command(int devices)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ActivateScene_runs_the_same_statements_for_eight_devices_as_for_one_and_audits_nothing(bool bypassExecutorPermissions)
+    {
+        var one = await ActivationStatementsAsync(1, bypassExecutorPermissions);
+        var eight = await ActivationStatementsAsync(8, bypassExecutorPermissions);
+
+        eight.Should().Be(one);
+    }
+
+    private static async Task<int> ActivationStatementsAsync(int devices, bool bypassExecutorPermissions)
     {
         await using var dbContext = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
-        var harness = new Harness(dbContext, clock);
+        var harness = new Harness(dbContext, clock, countsEveryStatement: true);
         var user = harness.CreateHouseholdMember();
-        var scene = new Scene(Guid.NewGuid(), "Lock Up", null, null, null, true, user.Id, clock.UtcNow, bypassExecutorPermissions: true);
+        var scene = new Scene(Guid.NewGuid(), "Lock Up", null, null, null, true, user.Id, clock.UtcNow, bypassExecutorPermissions);
+        var plugins = new List<RecordingScenePlugin>();
         for (var index = 0; index < devices; index++)
         {
             var deviceId = harness.AddDevice(
@@ -600,7 +615,8 @@ public sealed class SceneActivationCanonicalCommandTests
                 new CapabilityAvailabilityDescriptor(
                     DeviceType.Lock,
                     [new CapabilityAvailability("lock.lockState", CapabilityKind.Enum, Controllable: true, "Lock state", AllowedTokens: ["locked", "unlocked"])]),
-                out _);
+                out var plugin);
+            plugins.Add(plugin);
             scene.AddDeviceAction(new SceneDeviceAction(
                 Guid.NewGuid(), scene.Id, deviceId, "lock.lockState", """{"kind":1,"tokenValue":"locked"}""", clock.UtcNow));
         }
@@ -608,12 +624,16 @@ public sealed class SceneActivationCanonicalCommandTests
         dbContext.Scenes.Add(scene);
         await dbContext.SaveChangesAsync();
 
+        var before = harness.DeviceStatements.Total;
         var result = await harness.SceneService.ActivateSceneAsync(user.Id, scene.Id);
+        await dbContext.FlushCommandLogAsync();
 
         result.DispatchedActionCount.Should().Be(devices);
-        harness.DeviceStatements.Commands
-            .Count(command => command.StartsWith("SELECT", StringComparison.Ordinal) && command.Contains("logical_devices", StringComparison.Ordinal))
-            .Should().Be(devices);
+        plugins.Should().AllSatisfy(plugin => plugin.ReceivedCommands.Should().ContainSingle());
+        harness.Audit.ReceivedCalls().Should().BeEmpty();
+        (await dbContext.AuditEntries.AsNoTracking().CountAsync()).Should().Be(0);
+        (await dbContext.DeviceCommandLogs.AsNoTracking().CountAsync()).Should().Be(devices);
+        return harness.DeviceStatements.Total - before;
     }
 
     private static void AddToggle(Scene scene, Guid deviceId, string key, TestClock clock) =>
@@ -625,17 +645,26 @@ public sealed class SceneActivationCanonicalCommandTests
         private readonly TestClock clock;
         private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
 
-        public Harness(ReeveDbContext dbContext, TestClock clock)
+        public Harness(ReeveDbContext dbContext, TestClock clock, bool countsEveryStatement = false)
         {
             this.dbContext = dbContext;
             this.clock = clock;
+
+            var access = new Lazy<AccessState>(() => AccessViews.Read(dbContext));
+            var home = new Lazy<HomeConfig>(() => HomeConfigs.Read(dbContext));
+            if (countsEveryStatement)
+            {
+                TestCommandLogs.Use(dbContext, TestCommandLogs.Over(() => SiblingOptions(dbContext)));
+            }
 
             var services = new ServiceCollection();
             services.AddScoped(_ => CreateSiblingContext(dbContext));
             services.AddScoped(sp =>
             {
                 var scopedContext = sp.GetRequiredService<ReeveDbContext>();
-                var deviceAuthz = new AuthorizationService(scopedContext, AccessViews.Over(scopedContext), HomeConfigs.Over(scopedContext), clock);
+                var accessView = countsEveryStatement ? AccessViews.Of(access.Value) : AccessViews.Over(scopedContext);
+                var homeConfig = countsEveryStatement ? HomeConfigs.Of(home.Value) : HomeConfigs.Over(scopedContext);
+                var deviceAuthz = new AuthorizationService(scopedContext, accessView, homeConfig, clock);
                 var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
                 return new DeviceService(
                     scopedContext,
@@ -643,10 +672,11 @@ public sealed class SceneActivationCanonicalCommandTests
                     manager,
                     new NoOpNotifier(),
                     TestDomainMetrics.Create(),
-                    Substitute.For<IAuditWriter>(),
+                    TestCommandLogs.For(dbContext),
                     authorizationService: deviceAuthz,
                     currentUserAccessor: deviceAccessor,
-                    accessContexts: TestAccessContexts.Create(scopedContext, deviceAuthz, deviceAccessor),
+                    accessContexts: new DeviceAccessContextProvider(accessView, deviceAuthz, deviceAccessor, homeConfig,
+                        Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceAccessContextProvider>.Instance),
                     ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
                     logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
             });
@@ -655,19 +685,23 @@ public sealed class SceneActivationCanonicalCommandTests
             services.AddScoped<ICommandAssignmentPreflight>(sp => sp.GetRequiredService<DeviceService>());
             var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
-            SceneService = new SceneService(dbContext, clock, Substitute.For<IDeviceService>(), Substitute.For<IAuditWriter>(),
+            SceneService = new SceneService(countsEveryStatement ? CreateSiblingContext(dbContext) : dbContext, clock, Substitute.For<IDeviceService>(), Audit,
                 Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), logger: Logger,
                 scopeFactory: scopeFactory, modelFindingQuery: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelFindingQuery>());
         }
 
-        private ReeveDbContext CreateSiblingContext(ReeveDbContext source) =>
-            new(new DbContextOptionsBuilder<ReeveDbContext>()
+        private ReeveDbContext CreateSiblingContext(ReeveDbContext source) => new(SiblingOptions(source));
+
+        private DbContextOptions<ReeveDbContext> SiblingOptions(ReeveDbContext source) =>
+            new DbContextOptionsBuilder<ReeveDbContext>()
                 .UseNpgsql(source.Database.GetConnectionString())
                 .UseTimescaleDb()
                 .AddInterceptors(DeviceStatements)
-                .Options);
+                .Options;
 
         public CommandCounter DeviceStatements { get; } = new();
+
+        public IAuditWriter Audit { get; } = Substitute.For<IAuditWriter>();
 
         public SceneService SceneService { get; }
 
@@ -719,7 +753,7 @@ public sealed class SceneActivationCanonicalCommandTests
     {
         public Task NotifyDeviceStateChangedAsync(DeviceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyDeviceAvailabilityChangedAsync(DeviceAvailabilityChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task NotifyDeviceCommandStatusChangedAsync(DeviceCommandStatusChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyDeviceCommandStatusChangedAsync(DeviceCommandStatusChangedEvent payload, Guid? requestedByUserId, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyDeviceEventOccurredAsync(Reeve.Contracts.DeviceEventOccurredEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 

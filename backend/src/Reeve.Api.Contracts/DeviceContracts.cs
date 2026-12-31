@@ -52,4 +52,7 @@ public sealed record DeviceCommandStatusChangedEvent(
     string Status,
     string? FailureReason,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? CompletedAtUtc);
+    DateTimeOffset? CompletedAtUtc)
+{
+    public string? RequestedBy { get; init; }
+}

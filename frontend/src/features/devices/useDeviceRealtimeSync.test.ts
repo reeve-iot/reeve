@@ -1089,6 +1089,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
         failureReason: 'Adapter did not answer',
         createdAtUtc: '2026-08-17T10:00:00Z',
         completedAtUtc: '2026-08-17T10:00:05Z',
+        requestedBy: 'Alice',
       })
     })
 
@@ -1099,6 +1100,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       id: COMMAND_LOG_ID,
       status: 'Failed',
       failureReason: 'Adapter did not answer',
+      requestedBy: 'Alice',
     })
 
     expect(queryClient.getQueryState(queryKeys.physicalDevice(SOURCE_A))?.isInvalidated).toBe(true)

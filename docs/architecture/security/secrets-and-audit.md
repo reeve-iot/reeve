@@ -235,6 +235,11 @@ failed attempt for an unknown name records the name that was tried, never the pa
 entries are written only on an actual transition. The Audit Log page offers its filters from what the log
 contains (`GET /api/admin/audit/facets`) and shows the acting user's name.
 
+**Control of devices and scenes is not in it.** A command sent to a device and the activation of a scene write no
+audit row; creating, changing and deleting a scene do. The commands are in the
+[command log](../data.md#the-command-log), shown as Recent commands of the device and kept for 90 days, with
+[who sent them](authorization.md#who-sees-who-sent-a-command).
+
 **Sign-in data can be left out.** With [`Audit:LogSensitiveData`](../../operations/configuration.md#history-and-retention)
 `false`, an entry keeps its event type, scope and account and holds no source address, no user name typed at sign-in,
 no account identifier (subject) at an identity provider and no email address the identity provider sent, in its

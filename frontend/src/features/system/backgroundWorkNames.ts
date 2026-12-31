@@ -3,7 +3,7 @@ const NAMES: Record<string, string> = {
   'blocked-egress-retention': 'Delete old blocked requests',
   'blueprint-validation': 'Check the installed blueprints',
   catalogue: 'Sync the repositories',
-  'command-clean-up': 'Close and delete old device commands',
+  'command-clean-up': 'Delete old device commands',
   'device-follow-ups': 'Follow up on changed devices',
   'device-history-orphans': 'Delete the history of removed devices',
   'device-model-jobs': 'Apply changes of device models',

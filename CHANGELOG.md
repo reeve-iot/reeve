@@ -22,6 +22,9 @@ Added:
 
 Changed:
 
+- **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
+  which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
+  A scene and a command cost the database less. A backend that is killed loses up to the last second of the command log.
 - **The values a finished automation run worked with are removed after a day.** Its parameters, trigger data and working
   values are dropped from the stored run; the run, its version, how it ended and its history stay.
   [`Workflow:ExecutionHistory:ValueRetentionDays`](docs/operations/configuration.md#automation-run-history) sets the

@@ -36,12 +36,12 @@ public sealed class DeviceServiceCommandLogTrackingTests
     [InlineData(CommandPath.Raw, PluginAnswer.RefusesAsInvalid, typeof(InvalidDeviceCommandException), CommandExecutionStatus.Failed)]
     [InlineData(CommandPath.Raw, PluginAnswer.TimesOut, typeof(DeviceCommandTimeoutException), CommandExecutionStatus.TimedOut)]
     [InlineData(CommandPath.Raw, PluginAnswer.Fails, null, CommandExecutionStatus.Failed)]
-    [InlineData(CommandPath.Raw, PluginAnswer.IsCancelled, typeof(OperationCanceledException), CommandExecutionStatus.Pending)]
+    [InlineData(CommandPath.Raw, PluginAnswer.IsCancelled, typeof(OperationCanceledException), CommandExecutionStatus.TimedOut)]
     [InlineData(CommandPath.Canonical, PluginAnswer.Accepts, null, CommandExecutionStatus.Accepted)]
     [InlineData(CommandPath.Canonical, PluginAnswer.RefusesAsInvalid, typeof(InvalidDeviceCommandException), CommandExecutionStatus.Failed)]
     [InlineData(CommandPath.Canonical, PluginAnswer.TimesOut, typeof(DeviceCommandTimeoutException), CommandExecutionStatus.TimedOut)]
     [InlineData(CommandPath.Canonical, PluginAnswer.Fails, null, CommandExecutionStatus.Failed)]
-    [InlineData(CommandPath.Canonical, PluginAnswer.IsCancelled, typeof(OperationCanceledException), CommandExecutionStatus.Pending)]
+    [InlineData(CommandPath.Canonical, PluginAnswer.IsCancelled, typeof(OperationCanceledException), CommandExecutionStatus.TimedOut)]
     public async Task Commands_through_one_context_leave_no_command_log_in_it_and_keep_their_status_in_the_database(
         CommandPath path, PluginAnswer answer, Type? expectedException, CommandExecutionStatus expectedStatus)
     {
@@ -65,28 +65,6 @@ public sealed class DeviceServiceCommandLogTrackingTests
     }
 
     [Theory]
-    [InlineData(CommandPath.Raw)]
-    [InlineData(CommandPath.Canonical)]
-    public async Task A_command_whose_status_cannot_be_saved_does_not_fail_the_next_command_of_the_same_context(CommandPath path)
-    {
-        using var dbContext = TestDbContextFactory.Create($"command_log_tracking_removed_{path}");
-        var removeLog = true;
-        var home = Arrange(dbContext, supportsTypedCommands: true, async () =>
-        {
-            if (removeLog)
-            {
-                await dbContext.DeviceCommandLogs.ExecuteDeleteAsync();
-            }
-        });
-        await home.Invoking(item => SendAsync(item, path)).Should().ThrowAsync<DbUpdateConcurrencyException>();
-        removeLog = false;
-
-        var response = await SendAsync(home, path);
-
-        response.Status.Should().Be(nameof(CommandExecutionStatus.Accepted));
-    }
-
-    [Theory]
     [InlineData(CommandPath.Raw, true)]
     [InlineData(CommandPath.Raw, false)]
     [InlineData(CommandPath.Canonical, true)]
@@ -103,6 +81,7 @@ public sealed class DeviceServiceCommandLogTrackingTests
         var thrown = await Record.ExceptionAsync(() => SendAsync(home, path));
 
         (thrown?.GetType()).Should().Be(refusedAsInvalid ? typeof(InvalidDeviceCommandException) : null);
+        await dbContext.FlushCommandLogAsync();
         var stored = await dbContext.DeviceCommandLogs.AsNoTracking().SingleAsync();
         stored.Status.Should().Be(CommandExecutionStatus.Failed);
         stored.FailureReason.Should().Be(new string('a', DeviceCommandLog.MaxFailureReasonLength));
@@ -126,6 +105,7 @@ public sealed class DeviceServiceCommandLogTrackingTests
             .OfType<DeviceCommandLog>()
             .Should().BeEmpty();
 
+        await dbContext.FlushCommandLogAsync();
         var stored = await dbContext.DeviceCommandLogs.AsNoTracking().Select(log => log.Status).ToListAsync();
         stored.Should().Equal(Enumerable.Repeat(expectedStatus, CommandCount));
     }
@@ -176,7 +156,7 @@ public sealed class DeviceServiceCommandLogTrackingTests
         var authorization = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         var service = new DeviceService(dbContext, clock, manager, Substitute.For<IDeviceRealtimeNotifier>(), TestDomainMetrics.Create(),
-            Substitute.For<IAuditWriter>(), authorization, accessor, TestAccessContexts.Create(dbContext, authorization, accessor),
+            TestCommandLogs.For(dbContext), authorization, accessor, TestAccessContexts.Create(dbContext, authorization, accessor),
             Substitute.For<ICameraPtzQuietWindow>(), NullLogger<DeviceService>.Instance, TestSessionLoss.None(), new FakeLiveDeviceStates());
         return new Home(service, user.Id, deviceId);
     }
