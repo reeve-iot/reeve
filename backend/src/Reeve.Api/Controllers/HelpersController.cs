@@ -274,7 +274,7 @@ public sealed class HelpersController(
         try
         {
             var change = await helperService.SetValueAsync(id, request.ValueJson, cancellationToken);
-            return Ok(helper with { ValueJson = change.ValueJson, UpdatedAtUtc = change.UpdatedAtUtc });
+            return Ok(helper with { ValueJson = change.ValueJson, UpdatedAtUtc = change.UpdatedAtUtc, Version = change.Version });
         }
         catch (HelperNotFoundDomainException)
         {
@@ -308,7 +308,7 @@ public sealed class HelpersController(
         try
         {
             var change = await helperService.IncrementAsync(id, delta, cancellationToken);
-            return Ok(helper with { ValueJson = change.ValueJson, UpdatedAtUtc = change.UpdatedAtUtc });
+            return Ok(helper with { ValueJson = change.ValueJson, UpdatedAtUtc = change.UpdatedAtUtc, Version = change.Version });
         }
         catch (HelperNotFoundDomainException)
         {

@@ -518,6 +518,7 @@ export const helperSchema = z.object({
   lastEvaluationDetail: z.string().nullable().optional(),
   lastEvaluationStatusChangedAtUtc: z.iso.datetime({ offset: true }).nullable().optional(),
   resultType: z.string().nullable().optional(),
+  version: z.number().int().optional(),
 })
 export type Helper = z.infer<typeof helperSchema>
 
@@ -540,6 +541,17 @@ export const helperTypeChangeRefusedResponseSchema = z.object({
   blockers: z.array(helperTypeChangeBlockerSchema),
 })
 export type HelperTypeChangeRefusedResponse = z.infer<typeof helperTypeChangeRefusedResponseSchema>
+
+export const helperValueChangedEventSchema = z.object({
+  id: guidSchema,
+  valueJson: z.string(),
+  lastEvaluationStatus: z.string(),
+  lastEvaluationDetail: z.string().nullable(),
+  updatedAtUtc: z.iso.datetime({ offset: true }),
+  lastEvaluationStatusChangedAtUtc: z.iso.datetime({ offset: true }).nullable(),
+  version: z.number().int(),
+})
+export type HelperValueChangedEvent = z.infer<typeof helperValueChangedEventSchema>
 
 export const incrementHelperRequestSchema = z.object({
   delta: z.number().int(),

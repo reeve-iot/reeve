@@ -8,6 +8,8 @@ using Orleans.Runtime;
 using Orleans.Runtime.Placement;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
+using Reeve.Application.Helpers;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Helpers.Reconciling;
@@ -46,6 +48,7 @@ internal sealed partial class HelperGrain(
     private IConfigView<HelperState> view = null!;
     private InfrastructureDeviceStateFeed feed = null!;
     private ISystemClock systemClock = null!;
+    private IHelperRealtimeNotifier realtime = null!;
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
@@ -55,6 +58,7 @@ internal sealed partial class HelperGrain(
         view = services.GetRequiredService<IConfigView<HelperState>>();
         feed = services.GetRequiredService<InfrastructureDeviceStateFeed>();
         systemClock = services.GetRequiredService<ISystemClock>();
+        realtime = services.GetRequiredService<IHelperRealtimeNotifier>();
         var known = Known();
         var claimed = await services.GetRequiredService<ReeveDbContext>().Database
             .SqlQueryRaw<ClaimedRow>(ClaimSql, this.GetPrimaryKey(), Helper.ValueVersionLeap)
@@ -237,11 +241,19 @@ internal sealed partial class HelperGrain(
     private static bool HasTypeOf(State held, HelperRecord record) =>
         record.Type == held.Type && record.ResultType == held.ResultType;
 
-    private void Offer(State held) => writer.Offer(
-        new HelperValueRow(
-            this.GetPrimaryKey(), Current(held).Definition.Name, held.Type, held.ResultType, ++held.Version,
-            held.ValueJson, held.UpdatedAtUtc, held.Status, held.Detail, held.StatusChangedAtUtc),
-        changed: true);
+    private void Offer(State held)
+    {
+        var definition = Current(held).Definition;
+        var id = this.GetPrimaryKey();
+        var version = ++held.Version;
+        writer.Offer(
+            new HelperValueRow(
+                id, definition.Name, held.Type, held.ResultType, version, held.ValueJson, held.UpdatedAtUtc, held.Status,
+                held.Detail, held.StatusChangedAtUtc),
+            changed: true);
+        realtime.ValueChanged(definition.AttachedDeviceId, new HelperValueChangedEvent(
+            id, held.ValueJson, held.Status.ToString(), held.Detail, held.UpdatedAtUtc, held.StatusChangedAtUtc, version));
+    }
 
     private Task ApplyAsync(State held, HelperEvaluation evaluation)
     {

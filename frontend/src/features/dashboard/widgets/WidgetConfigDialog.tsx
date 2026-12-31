@@ -67,6 +67,7 @@ import { DecimalField } from '../../../components/DecimalField'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
 import { currencyFieldNote, useInheritedUtilityCurrency } from './utilityCurrency'
 import { usableTimeZone } from '../../home/startGreeting'
+import { helperQueryOptions } from '../../helpers/helperRealtime'
 
 interface WidgetConfigDialogProps {
   open: boolean
@@ -1083,7 +1084,7 @@ export function WidgetConfigDialog({ open, widget, onClose, onSave, removedDevic
   })
 
   const { data: helpers } = useQuery({
-    queryKey: queryKeys.helpers(null),
+    queryKey: queryKeys.helpers(null),    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
     enabled: draft?.type === 'helperBoolean' || draft?.type === 'helperNumber' || draft?.type === 'helperCounter',
   })

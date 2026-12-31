@@ -32,7 +32,19 @@ public sealed record HelperDto(
     string LastEvaluationStatus = "Unknown",
     string? LastEvaluationDetail = null,
     DateTimeOffset? LastEvaluationStatusChangedAtUtc = null,
-    string? ResultType = null);
+    string? ResultType = null,
+    long Version = 0);
+
+/// <summary>The value of a helper after a change, pushed to the browsers that may read helpers. A receiver keeps it
+/// only when <see cref="Version"/> is above the version it holds.</summary>
+public sealed record HelperValueChangedEvent(
+    Guid Id,
+    string ValueJson,
+    string LastEvaluationStatus,
+    string? LastEvaluationDetail,
+    DateTimeOffset UpdatedAtUtc,
+    DateTimeOffset? LastEvaluationStatusChangedAtUtc,
+    long Version);
 
 /// <summary>Helper create request.</summary>
 public sealed record CreateHelperRequest(

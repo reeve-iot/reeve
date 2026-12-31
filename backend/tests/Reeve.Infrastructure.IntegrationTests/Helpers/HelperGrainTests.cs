@@ -20,6 +20,8 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Application.Generations;
+using Reeve.Application.Helpers;
+using Reeve.Contracts;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
@@ -40,6 +42,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
     private readonly ConcurrentQueue<(string Silo, Guid Helper, string Previous, string Next)> changes = new();
     private readonly ConcurrentQueue<(string Next, DateTimeOffset? ObservedAtUtc)> times = new();
     private readonly Guid user = Guid.NewGuid();
+    private readonly PushedToBrowsers pushed = new();
 
     private BackendTestCluster cluster = null!;
     private Guid helper;
@@ -572,6 +575,50 @@ public sealed class HelperGrainTests : IAsyncLifetime
         ChangesOn(owner).Should().Equal(("0", "1"));
     }
 
+    [Fact]
+    public async Task A_set_value_is_pushed_to_browsers_without_a_database_command()
+    {
+        var claimed = await ReadAsync(cluster.Silos[0], helper);
+        var before = commands.Total;
+
+        var set = await SetAsync(cluster.Silos[0], helper, "7");
+
+        var message = pushed.Of(helper).Should().ContainSingle().Subject;
+        (message.ValueJson, message.Version).Should().Be(("7", set.Version));
+        message.Version.Should().BeGreaterThan(claimed.Version);
+        commands.Total.Should().Be(before);
+    }
+
+    [Fact]
+    public async Task A_push_names_the_device_the_helper_is_attached_to_at_that_moment()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        await ReadAsync(cluster.Silos[0], helper);
+
+        Publish(new HelperRow(helper, "helper", first, Type: HelperType.Counter));
+        await SetAsync(cluster.Silos[0], helper, "1");
+        Publish(new HelperRow(helper, "helper", second, Type: HelperType.Counter));
+        await SetAsync(cluster.Silos[0], helper, "2");
+
+        pushed.DevicesOf(helper).Should().Equal(first, second);
+    }
+
+    [Fact]
+    public async Task A_change_of_the_status_alone_is_pushed_to_browsers()
+    {
+        var derived = await SeedExpressionAsync();
+        await ReadAsync(cluster.Silos[0], derived);
+
+        (await evaluator.NextAsync()).End.SetResult(
+            new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.EvaluationError, "no such device"));
+
+        var message = await pushed.NextAsync().WaitAsync(Generous);
+        (message.Id, message.ValueJson, message.LastEvaluationStatus, message.LastEvaluationDetail)
+            .Should().Be((derived, "null", nameof(HelperEvaluationStatus.EvaluationError), "no such device"));
+        ChangesOf(derived).Should().BeEmpty();
+    }
+
     private void Publish(HelperRow row) => view.Publish(HelperState.Load([row], []));
 
     private HelperValueWriter Writer => cluster.Silos[0].Main.GetRequiredService<HelperValueWriter>();
@@ -644,6 +691,7 @@ public sealed class HelperGrainTests : IAsyncLifetime
         services.AddHelperValueWriter();
         services.AddSingleton<IConfigView<HelperState>>(view);
         services.AddSingleton<ISystemClock>(new TestClock(time.GetUtcNow()));
+        services.AddSingleton<IHelperRealtimeNotifier>(pushed);
     }
 
     private void ComposeSilo(IServiceCollection services, string silo)
@@ -700,6 +748,27 @@ public sealed class HelperGrainTests : IAsyncLifetime
         public async Task<Pass> NextAsync() => await passes.Reader.ReadAsync().AsTask().WaitAsync(Generous);
 
         public bool TryNext(out Pass? pass) => passes.Reader.TryRead(out pass);
+    }
+
+    private sealed class PushedToBrowsers : IHelperRealtimeNotifier
+    {
+        private readonly ConcurrentQueue<HelperValueChangedEvent> all = new();
+        private readonly Channel<HelperValueChangedEvent> next = Channel.CreateUnbounded<HelperValueChangedEvent>();
+        private readonly ConcurrentQueue<(Guid Helper, Guid? Device)> attachments = new();
+
+        public void ValueChanged(Guid? attachedDeviceId, HelperValueChangedEvent change)
+        {
+            attachments.Enqueue((change.Id, attachedDeviceId));
+            all.Enqueue(change);
+            next.Writer.TryWrite(change);
+        }
+
+        public HelperValueChangedEvent[] Of(Guid helperId) => [.. all.Where(change => change.Id == helperId)];
+
+        public Guid?[] DevicesOf(Guid helperId) =>
+            [.. attachments.Where(pushedFor => pushedFor.Helper == helperId).Select(pushedFor => pushedFor.Device)];
+
+        public Task<HelperValueChangedEvent> NextAsync() => next.Reader.ReadAsync().AsTask();
     }
 
     private sealed class AfterTheSilo(Func<Task> work) : IAfterSiloStop

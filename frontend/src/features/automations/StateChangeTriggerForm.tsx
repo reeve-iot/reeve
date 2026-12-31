@@ -33,6 +33,7 @@ import {
   type Helper,
   type NumberHelperConfig,
 } from '../../contracts/helperContracts'
+import { helperQueryOptions } from '../helpers/helperRealtime'
 
 const CAMERA_MOTION_CAPABILITY_KEY = 'camera.motion'
 
@@ -192,7 +193,7 @@ export function StateChangeTriggerForm({
 
   const onHelper = config.source === 'helper'
   const helpersQuery = useQuery({
-    queryKey: queryKeys.helpers(null),
+    queryKey: queryKeys.helpers(null),    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
     enabled: onHelper,
   })

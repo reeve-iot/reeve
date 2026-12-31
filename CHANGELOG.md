@@ -144,6 +144,9 @@ Fixed:
 - **A workload parameter edit is stored completely or not at all.** The parameters, the network attachment pin and the
   consent are one transaction. Before, a consent that could not be stored still answered success, and Reeve later held
   back the whole plugin or application. Now the edit is refused with an error and nothing changes.
+- **An open screen shows the new value of a helper.** The Helpers page, the linked helpers of a device and helper widgets
+  kept the old value until the page was read again. They now change as the value or its evaluation status changes, at
+  most once a second per helper, and read again after a reconnect.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
