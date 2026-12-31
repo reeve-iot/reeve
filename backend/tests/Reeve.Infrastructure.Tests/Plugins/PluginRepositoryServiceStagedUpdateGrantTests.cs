@@ -16,7 +16,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Application.Authorization;
-using Reeve.Application.Plugins;
 using Reeve.Application.Workloads;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -291,17 +290,12 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
         => activeUpdates.RolloutOutcomeAsync(PluginTypeId, NewVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(new PluginUpdateOutcome(PluginUpdateOutcomeState.InProgress, OldVersion, NewVersion, null));
 
-    [Fact]
-    public async Task An_update_that_fails_before_its_containers_start_ends_the_operation_at_once()
+    private InvalidOperationException AnnouncementFails()
     {
-        SeedInstalledWithAnyHostGranted();
-
-        (await StageUpdateAsync()).Should().NotBeNull();
-
-        var operation = await OperationAsync();
-        operation.Phase.Should().Be(PluginOperationPhase.Failed);
-        operation.ReasonCode.Should().Be(PluginRepositoryService.DeploymentInfeasibleReason);
-        operation.FinishedUtc.Should().NotBeNull();
+        var fault = new InvalidOperationException("The audit store does not answer.");
+        audit.WriteAsync(Arg.Is<AuditEntry>(e => e.Action == "plugin.permissions.granted"), Arg.Any<CancellationToken>())
+            .ThrowsAsync(fault);
+        return fault;
     }
 
     [Fact]
@@ -309,8 +303,9 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
     {
         SeedInstalledWithAnyHostGranted();
         RolloutRuns();
+        var fault = AnnouncementFails();
 
-        (await StageUpdateAsync()).Should().BeOfType<PluginInstallFailedException>();
+        (await StageUpdateAsync()).Should().BeSameAs(fault);
 
         var operation = await OperationAsync();
         operation.Phase.Should().Be(PluginOperationPhase.UpdatingContainers);
@@ -324,8 +319,9 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
         SeedInstalledWithAnyHostGranted();
         activeUpdates.RolloutOutcomeAsync(PluginTypeId, NewVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("The workload store does not answer."));
+        var fault = AnnouncementFails();
 
-        (await StageUpdateAsync()).Should().BeOfType<PluginInstallFailedException>();
+        (await StageUpdateAsync()).Should().BeSameAs(fault);
 
         var operation = await OperationAsync();
         operation.Phase.Should().Be(PluginOperationPhase.UpdatingContainers);
@@ -338,10 +334,9 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
         SeedInstalledWithAnyHostGranted();
         workloadInstanceRepository.ListByPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([]));
-        audit.WriteAsync(Arg.Is<AuditEntry>(e => e.Action == "plugin.permissions.granted"), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("The audit store does not answer."));
+        var fault = AnnouncementFails();
 
-        (await StageUpdateAsync()).Should().BeOfType<InvalidOperationException>();
+        (await StageUpdateAsync()).Should().BeSameAs(fault);
 
         (await OperationAsync()).Phase.Should().Be(PluginOperationPhase.Failed);
         await activeUpdates.DidNotReceiveWithAnyArgs().RolloutOutcomeAsync(default!, default!, default, default);

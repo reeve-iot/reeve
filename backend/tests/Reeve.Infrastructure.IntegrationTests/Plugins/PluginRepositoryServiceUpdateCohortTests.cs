@@ -388,6 +388,22 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     }
 
     [Fact]
+    public async Task An_update_that_fails_before_its_containers_start_ends_the_operation_at_once()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(An_update_that_fails_before_its_containers_start_ends_the_operation_at_once));
+        TestPoolRows.AddDefault(db);
+        Seed(db);
+
+        var install = () => StartedUpdateAsync(db, readableRequirements: false);
+
+        await install.Should().ThrowAsync<PluginInstallFailedException>();
+        var operation = await db.PluginOperations.AsNoTracking().SingleAsync();
+        operation.Phase.Should().Be(PluginOperationPhase.Failed);
+        operation.ReasonCode.Should().Be(PluginRepositoryService.DeploymentInfeasibleReason);
+        operation.FinishedUtc.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task A_wait_for_the_containers_that_cannot_be_written_still_answers_with_the_update()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_wait_for_the_containers_that_cannot_be_written_still_answers_with_the_update));
@@ -430,7 +446,8 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         ReeveDbContext db,
         Reeve.Infrastructure.Plugins.Operations.IPluginOperations? operations = null,
         IActivePluginUpdates? activeUpdates = null,
-        IAuditWriter? auditWriter = null)
+        IAuditWriter? auditWriter = null,
+        bool readableRequirements = true)
     {
         var rows = Substitute.For<IWorkloadInstanceRepository>();
         rows.ListByPluginInstanceAsync(clickedInstanceId, Arg.Any<CancellationToken>())
@@ -458,7 +475,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         puller.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Task.FromResult(BuildTarWithRealAssembly()));
 
-        return Service(db, initiator, consent, rows: rows, requirements: requirements, ociClient: puller,
+        return Service(db, initiator, consent, rows: rows, requirements: readableRequirements ? requirements : null, ociClient: puller,
             operations: operations, activeUpdates: activeUpdates, auditWriter: auditWriter).InstallAsync(
             actorId, repositoryId,
             new InstallPluginFromRepositoryRequest(CandidateVersion, "Cohort Agent",
