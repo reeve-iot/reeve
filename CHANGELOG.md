@@ -139,6 +139,9 @@ Fixed:
   trouble.
 - **The event log records that a repair closed an issue.** A finished repair resolved the issue without a
   `repairs.issue.cleared` entry; the entry now names the person who ran the repair.
+- **A plugin update no longer says it failed while its containers are still being updated.** An error after the update
+  of the containers had started closed the operation as failed, and nothing corrected it. The operation now stays open
+  and ends with the real result. When the new version runs and only the last step failed, it says so.
 - **A device with two sources no longer shows the values of its backup source.** A report of a backup source changes
   only that source. A browser tab opened before the upgrade shows new values of a backup source only after a reload.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter

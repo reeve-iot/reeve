@@ -24,7 +24,7 @@ internal sealed class PluginInstallGrantCommit(
         PluginInstallAttempt attempt, SignatureVerificationResult signature, CancellationToken cancellationToken)
     {
         var operation = await db.PluginOperations.SingleOrDefaultAsync(
-            row => row.Id == attempt.OperationId && row.FinishedUtc == null, cancellationToken) ?? throw new PluginOperationEndedException();
+            row => row.Id == attempt.Operation.Id && row.FinishedUtc == null, cancellationToken) ?? throw new PluginOperationEndedException();
         operation.EnterPool(clock.UtcNow);
         var committed = await StageGrantAsync(attempt, cancellationToken);
         await RecordInstallationAsync(attempt, signature, cancellationToken);
