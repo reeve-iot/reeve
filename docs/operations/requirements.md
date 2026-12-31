@@ -141,6 +141,9 @@ conditions of the automation are not met, that is all, apart from the descriptio
 when the replica's copy changed or is older than two minutes. A fire that starts a run costs far more, about 50
 statements for a workflow of one block.
 
+Watching for silent devices costs no statement for a report. It reads the report times with one statement when it starts
+and loads the devices it has not seen yet; after a restart a silent device that no replica holds is read once more.
+
 ### Less memory for the backend
 
 Two settings of the .NET runtime lower what the backend holds. Reeve leaves both at the defaults

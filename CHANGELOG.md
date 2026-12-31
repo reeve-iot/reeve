@@ -193,7 +193,7 @@ Fixed:
 - **A device that has gone silent is unreachable in Matter apps.** A sensor, or a detector with its own freshness
   window, that had not reported for a day still looked fine in Apple Home, Google Home and the others. This includes a
   healthy sensor that reports only on change, such as a door contact, when it was quiet that long. Deploy the bridge of
-  this release for it.
+  this release for it. An open browser page and the Android app now grey it out too, without being reloaded.
 - **The coverage of a main meter counts three levels of meters once.** A plug behind a sub-distribution meter was added
   to it again. A sub-meter without a reading, or left out of calculations, is replaced by the meters behind it.
 - **A car charger's energy is counted once on the Energy page.** A charger that reports both the session and its total
