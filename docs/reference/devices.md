@@ -161,7 +161,7 @@ Detaching a source keeps the original logical device id on the remainder. The de
 
 ### Names
 
-A logical device's name follows its primary source's reported name until someone renames it. After a rename, discovery never changes the name again. Only discovery moves the name, so promoting, reordering or detaching a source takes effect at the next discovery, and failover never does. A name that only repeats the source's identifier is never recorded. A discovery that moves the name wakes the helpers that address the device by its old name.
+A logical device's name follows its primary source's reported name until someone renames it. After a rename, discovery never changes the name again. Only discovery moves the name, so promoting, reordering or detaching a source takes effect at the next discovery, and failover never does. A name that only repeats the source's identifier is never recorded. A discovery that moves the name wakes the helpers that address the device by its old name, and they [raise an alert](helpers.md#references-that-cannot-be-found).
 
 ### Health and freshness
 

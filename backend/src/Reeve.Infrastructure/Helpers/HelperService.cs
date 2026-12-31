@@ -519,6 +519,23 @@ public sealed partial class HelperService : IHelperService
         }).ToArray();
     }
 
+    public async Task<IReadOnlyCollection<HelperDto>> ListReadingDeviceAsync(Guid logicalDeviceId, CancellationToken cancellationToken)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var devices = await dbContext.LogicalDevices.AsNoTracking()
+            .Where(device => device.RetiredAtUtc == null)
+            .Select(device => new { device.Id, device.FriendlyName })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var all = await ListAsync(null, cancellationToken).ConfigureAwait(false);
+        var lookup = new HelperNameLookup(
+            devices.Select(device => (device.Id, device.FriendlyName)),
+            all.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
+        return all.Where(helper => helper.Dependencies?.Any(key => HelperReference.Of(key) is { } reference
+                && lookup.Find(reference) is HelperTarget.Found found && found.DeviceId == logicalDeviceId) == true)
+            .ToArray();
+    }
+
     public async Task<HelperValueChange> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken) =>
         ChangeOf(id, await _values.SetAsync(id, valueJson, cancellationToken).ConfigureAwait(false));
 

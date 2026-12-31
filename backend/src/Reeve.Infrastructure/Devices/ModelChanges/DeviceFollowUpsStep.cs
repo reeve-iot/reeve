@@ -4,6 +4,7 @@ using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Devices.MissingReferences;
+using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Maintenance;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
@@ -28,6 +29,8 @@ public sealed class DeviceFollowUpsStep(IServiceScopeFactory scopes) : IMaintena
             services.GetRequiredService<ScriptPluginAlert>().ReconcileAsync(stop)),
         ("called-workflow run policy alert", (services, stop) =>
             services.GetRequiredService<CalledRunPolicyAlert>().ReconcileAsync(stop)),
+        ("helper reference alerts", (services, stop) =>
+            services.GetRequiredService<HelperReferenceAlerts>().ReconcileAsync(stop)),
     ];
 
     public async Task<StepOutcome> RunAsync(CancellationToken stop)

@@ -65,6 +65,20 @@ internal static class HelperDeviceNamespaces
         return new ExpressionNamespaceBinding(namespaceResolver, RawResolver.KeySegments, namespaceResolver);
     }
 
+    internal static bool CanBeNamed(string deviceName)
+    {
+        var expression = "jsonPathText(${deviceRaw." + deviceName + "}, \"$.name\", \"String\")";
+        var readings = new Dictionary<string, HelperDeviceReading>(StringComparer.Ordinal)
+        {
+            [deviceName] = new([], new Dictionary<string, CanonicalCapabilityStateValue?>(), null),
+        };
+        var scope = HelperEvaluationContextBuilder.TypingScope(
+            new Dictionary<HelperPath, NamespacePathCheckAnswer>(), readings);
+        return ExpressionTyper.Type(expression, scope).Tree is not null
+            && HelperDependencyKeys.DeviceNames(ExpressionDependencyWalker.Instance.DependenciesFromSource(expression))
+                .SetEquals([deviceName]);
+    }
+
     private sealed class DeviceResolver(IReadOnlyDictionary<string, HelperDeviceReading> readings)
         : IExpressionNamespaceResolver, IExpressionNamespaceStaticCheck
     {

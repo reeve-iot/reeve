@@ -1241,8 +1241,8 @@ the automation. Demo automations the reseed rebuilt resume once no missing devic
 ### Device follow-ups
 
 The `device-follow-ups` step also raises and clears the alerts about devices, missing references, automations disabled
-for a reason that is gone, a missing home location, a missing C# Script plugin and called workflows with their own run
-policy. It has no period. It runs after a restart, a minute after a run that failed, when a finished collapse could not
+for a reason that is gone, a missing home location, a missing C# Script plugin, called workflows with their own run
+policy and helpers with a name that cannot be found. It has no period. It runs after a restart, a minute after a run that failed, when a finished collapse could not
 clear its alert, and after a change of what it judges: a device, a helper, a geofence, an automation or its triggers, the current
 version or run policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
 or the home. Device reports, helper values, runs and health changes do not run it. A change made directly in the
