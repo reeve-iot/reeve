@@ -76,11 +76,6 @@ public static class WorkflowFolderRefusalCodes
     public const string FolderNotFound = "host-metadata-folder-not-found";
 }
 
-public sealed class AutomationBlockedByDeviceModelException(Guid automationId) : Exception($"Automation '{automationId}' has unresolved device model errors.")
-{
-    public Guid AutomationId { get; } = automationId;
-}
-
 public sealed class AutomationInputBindingRefusedException(string parameter, string code, string reason)
     : Exception($"Input '{parameter}': {reason}")
 {

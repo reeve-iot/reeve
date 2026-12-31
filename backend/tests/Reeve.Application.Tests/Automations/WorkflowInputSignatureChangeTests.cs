@@ -13,6 +13,9 @@ public sealed class WorkflowInputSignatureChangeTests
 
     private static string Inputs(object values) => JsonSerializer.Serialize(values);
 
+    private static bool Fits(string? baseline, string? current, string? inputs) =>
+        WorkflowInputSignatureChange.Between(baseline, current).BreakageFor(inputs) is null;
+
     [Fact]
     public void An_unchanged_signature_breaks_nothing_even_an_automation_that_never_fit_it()
     {
@@ -184,7 +187,7 @@ public sealed class WorkflowInputSignatureChangeTests
     {
         var declared = Params(Param("Room", required: true), Param("Note"));
 
-        WorkflowInputSignatureChange.WouldNotDisable(null, declared, Inputs(new { Room = "kitchen" })).Should().BeTrue();
+        Fits(null, declared, Inputs(new { Room = "kitchen" })).Should().BeTrue();
     }
 
     [Fact]
@@ -192,14 +195,14 @@ public sealed class WorkflowInputSignatureChangeTests
     {
         var declared = Params(Param("Room", required: true));
 
-        WorkflowInputSignatureChange.WouldNotDisable(null, declared, Inputs(new { Other = "x" })).Should().BeFalse();
-        WorkflowInputSignatureChange.WouldNotDisable(null, declared, null).Should().BeFalse();
+        Fits(null, declared, Inputs(new { Other = "x" })).Should().BeFalse();
+        Fits(null, declared, null).Should().BeFalse();
     }
 
     [Fact]
     public void Any_inputs_are_kept_by_a_version_that_declares_nothing()
     {
-        WorkflowInputSignatureChange.WouldNotDisable(null, null, Inputs(new { Room = "kitchen" })).Should().BeTrue();
+        Fits(null, null, Inputs(new { Room = "kitchen" })).Should().BeTrue();
     }
 
     public static TheoryData<string, string, string, string> DisableReasons => new()
@@ -211,17 +214,6 @@ public sealed class WorkflowInputSignatureChangeTests
     };
 
     [Theory]
-    [MemberData(nameof(DisableReasons))]
-    public void The_cascade_and_the_repairable_check_agree_right_after_a_publish_that_breaks_the_automation(
-        string cause, string before, string after, string inputs)
-    {
-        var cascadeDisables = WorkflowInputSignatureChange.Between(before, after).BreakageFor(inputs) is not null;
-
-        cascadeDisables.Should().BeTrue(cause);
-        WorkflowInputSignatureChange.WouldNotDisable(before, after, inputs).Should().Be(!cascadeDisables);
-    }
-
-    [Theory]
     [InlineData("missing", "{\"Room\":\"kitchen\",\"Target\":3}")]
     [InlineData("retyped", "{}")]
     [InlineData("removed", "{\"Room\":\"kitchen\"}")]
@@ -231,8 +223,8 @@ public sealed class WorkflowInputSignatureChangeTests
         var (before, after, broken) = DisableReasons.Select(row => (row.Data.Item1, row.Data.Item2, row.Data.Item3, row.Data.Item4))
             .Where(row => row.Item1 == cause).Select(row => (row.Item2, row.Item3, row.Item4)).Single();
 
-        WorkflowInputSignatureChange.WouldNotDisable(before, after, broken).Should().BeFalse();
-        WorkflowInputSignatureChange.WouldNotDisable(before, after, fixedInputs).Should().BeTrue();
+        Fits(before, after, broken).Should().BeFalse();
+        Fits(before, after, fixedInputs).Should().BeTrue();
     }
 
     [Fact]
@@ -240,8 +232,8 @@ public sealed class WorkflowInputSignatureChangeTests
     {
         var current = Params(Param("Delay", "String"), Param("Room", required: true));
 
-        WorkflowInputSignatureChange.WouldNotDisable(null, current, Inputs(new { Delay = "5", Room = "kitchen" })).Should().BeTrue();
-        WorkflowInputSignatureChange.WouldNotDisable(null, current, Inputs(new { Delay = "5" })).Should().BeFalse();
+        Fits(null, current, Inputs(new { Delay = "5", Room = "kitchen" })).Should().BeTrue();
+        Fits(null, current, Inputs(new { Delay = "5" })).Should().BeFalse();
     }
 
     [Fact]
@@ -249,8 +241,8 @@ public sealed class WorkflowInputSignatureChangeTests
     {
         var before = Params(Param("Delay", "Number"));
 
-        WorkflowInputSignatureChange.WouldNotDisable(before, Params(Param("Delay", "String")), Inputs(new { Delay = 5 })).Should().BeFalse();
-        WorkflowInputSignatureChange.WouldNotDisable(before, before, Inputs(new { Delay = 5 })).Should().BeTrue();
+        Fits(before, Params(Param("Delay", "String")), Inputs(new { Delay = 5 })).Should().BeFalse();
+        Fits(before, before, Inputs(new { Delay = 5 })).Should().BeTrue();
     }
 
     [Fact]

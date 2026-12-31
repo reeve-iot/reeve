@@ -511,6 +511,7 @@ describe('WorkflowsPage — publish cascade', () => {
 
     const alert = await screen.findByTestId('cascade-validation-alert')
     expect(alert).toHaveTextContent(/Nightly Lights/)
+    expect(alert).toHaveTextContent(/are on hold/)
     expect(screen.getByTestId('mock-workflow-editor')).toBeInTheDocument()
   })
 

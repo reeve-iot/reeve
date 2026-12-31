@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
@@ -146,28 +147,25 @@ public sealed class DeviceModelGateRenumberRewriteTests
 
         await using var check = Open(rig);
         (await check.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync()).Should().BeEmpty();
-        var automation = await check.Automations.AsNoTracking().SingleAsync(item => item.Id == rig.AutomationId);
-        automation.IsEnabled.Should().BeTrue();
-        automation.ModelDisabledAtUtc.Should().BeNull();
+        AutomationRun.RunsNow(await check.StoredAutomationAsync(rig.AutomationId)).Should().BeTrue();
         (await check.DeviceModelJobs.AsNoTracking().Where(item => item.DeviceId == rig.DeviceId).ToListAsync())
             .Should().NotBeEmpty().And.OnlyContain(item => item.State == DeviceModelJobStates.Done);
     }
 
     [Fact]
-    public async Task The_rewrite_leaves_the_resume_marker_of_a_model_disabled_automation_set()
+    public async Task The_rewrite_leaves_the_hold_of_a_held_automation_in_place()
     {
-        var rig = await SeedAsync(nameof(The_rewrite_leaves_the_resume_marker_of_a_model_disabled_automation_set));
+        var rig = await SeedAsync(nameof(The_rewrite_leaves_the_hold_of_a_held_automation_in_place));
         await using (var seed = Open(rig))
         {
-            (await seed.Automations.SingleAsync(item => item.Id == rig.AutomationId)).DisableForDeviceModel(Now);
+            seed.AutomationHolds.Add(new AutomationHold(rig.AutomationId, AutomationDisabledReasons.DeviceModel, null, Now));
             await seed.SaveChangesAsync();
         }
         await using (var db = Open(rig)) await RenumberAsync(db, rig);
 
         await using var check = Open(rig);
-        var automation = await check.Automations.AsNoTracking().SingleAsync(item => item.Id == rig.AutomationId);
-        automation.ModelResumeEligible.Should().BeTrue("a host rewrite is not an operator edit");
-        automation.ModelDisabledAtUtc.Should().NotBeNull();
+        (await check.StoredAutomationAsync(rig.AutomationId)).HeldFor().Should().Equal([AutomationDisabledReasons.DeviceModel],
+            "a host rewrite lifts nothing");
         (await check.AutomationTriggers.AsNoTracking().SingleAsync(item => item.Id == rig.TriggerId)).Should().Match<AutomationTrigger>(
             item => KeyOf(item) == "outlet.channels[4].isOn");
     }

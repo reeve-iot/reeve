@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useId } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
@@ -30,7 +30,8 @@ import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { usePermissions } from '../auth/authStore'
 import { StatusPill } from '../ui/StatusPill'
-import { describeDisabledState } from '../alerts/disabledReason'
+import { AutomationHoldList } from './AutomationHoldList'
+import { useRefreshAutomationsOnAlerts } from './useRefreshAutomationsOnAlerts'
 import { OPEN_EDITOR_PARAM } from '../alerts/findingLinks'
 import { ModelFindingBadge } from '../alerts/ModelFindingBadge'
 import { useInvalidateOnModelFindings } from '../alerts/useInvalidateOnModelFindings'
@@ -138,6 +139,8 @@ export function AutomationsPage() {
     enabled: formMode?.kind === 'edit',
   })
 
+  useRefreshAutomationsOnAlerts()
+
   useInvalidateOnModelFindings(
     [queryKeys.automations, queryKeys.automation(formMode?.kind === 'edit' ? formMode.automation.id : '')],
     ['automation', 'workflow'],
@@ -226,6 +229,7 @@ export function AutomationsPage() {
             editQuery,
             createMutation,
             updateMutation,
+            toggleEnabledMutation,
             toggleDebugMutation,
           })}
         </Paper>
@@ -266,6 +270,7 @@ interface FormPanelContext {
   editQuery: UseQueryResult<AutomationResponse, Error>
   createMutation: UseMutationResult<AutomationResponse, Error, CreateAutomationRequest>
   updateMutation: UseMutationResult<AutomationResponse, Error, { id: string; payload: UpdateAutomationRequest }>
+  toggleEnabledMutation: UseMutationResult<AutomationResponse, Error, { id: string; isEnabled: boolean }>
   toggleDebugMutation: UseMutationResult<AutomationResponse, Error, { id: string; isDebugMode: boolean }>
 }
 
@@ -278,6 +283,7 @@ function renderFormPanel(formMode: NonNullable<FormMode>, context: FormPanelCont
     editQuery,
     createMutation,
     updateMutation,
+    toggleEnabledMutation,
     toggleDebugMutation,
   } = context
   if (formMode.kind === 'create-wizard') {
@@ -340,6 +346,8 @@ function renderFormPanel(formMode: NonNullable<FormMode>, context: FormPanelCont
       existingAutomation={editQuery.data}
       isPending={createMutation.isPending || updateMutation.isPending || editQuery.isLoading}
       onCancel={() => setFormMode(null)}
+      onEnabledToggle={(isEnabled) => toggleEnabledMutation.mutate({ id: editQuery.data!.id, isEnabled })}
+      isEnabledPending={toggleEnabledMutation.isPending}
       onDebugToggle={(isDebugMode) => toggleDebugMutation.mutate({ id: editQuery.data!.id, isDebugMode })}
       isDebugPending={toggleDebugMutation.isPending}
       onSubmit={({ triggers, ...automation }) => {
@@ -470,6 +478,17 @@ function describeRunFailurePlaces(inputs: number, blocks: number): string | null
   return `${places.join(' and ')} ${single ? 'names' : 'name'} something that was removed; runs that need ${single ? 'it' : 'them'} fail`
 }
 
+const SWITCH_STATE_PILLS = {
+  off: { tone: 'neutral', label: 'Disabled' },
+  held: { tone: 'warning', label: 'On hold' },
+  running: { tone: 'success', label: 'Enabled' },
+} as const
+
+function switchState({ isSwitchedOn, holds }: AutomationSummaryResponse): keyof typeof SWITCH_STATE_PILLS {
+  if (!isSwitchedOn) return 'off'
+  return holds.length > 0 ? 'held' : 'running'
+}
+
 function AutomationCard({
   automation,
   toggleEnabledMutation,
@@ -487,7 +506,8 @@ function AutomationCard({
   deleteConfirm: string | null,
   deleteMutation: UseMutationResult<void, Error, string>
 }) {
-  const disabledState = describeDisabledState(automation.disabledReason, automation.modelDisabled)
+  const holdsId = useId()
+  const state = switchState(automation)
   const missingCount = Math.max(automation.missingReferenceCount, automation.brokenTriggerCount)
   const runFailures = describeRunFailurePlaces(automation.missingInputCount, automation.missingBlockCount)
   return (
@@ -499,9 +519,7 @@ function AutomationCard({
               <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
                 {automation.name}
               </Typography>
-              <StatusPill tone={automation.isEnabled ? 'success' : 'neutral'}>
-                {automation.isEnabled ? 'Enabled' : 'Disabled'}
-              </StatusPill>
+              <StatusPill tone={SWITCH_STATE_PILLS[state].tone}>{SWITCH_STATE_PILLS[state].label}</StatusPill>
               {automation.isDebugMode && (
                 <BugReportIcon
                   fontSize="small"
@@ -510,13 +528,17 @@ function AutomationCard({
                 />
               )}
               {missingCount > 0 && <StatusPill tone="warning">Refers to something that was removed</StatusPill>}
-              {!automation.isEnabled && disabledState !== null && <StatusPill tone="warning">{disabledState}</StatusPill>}
               <ModelFindingBadge errors={automation.modelFindingCount} warnings={automation.modelWarningCount} />
             </Box>
             {automation.description && (
               <Typography variant="body2" color="textSecondary" gutterBottom>
                 {automation.description}
               </Typography>
+            )}
+            {automation.holds.length > 0 && (
+              <Box sx={{ mb: 1 }}>
+                <AutomationHoldList id={holdsId} holds={automation.holds} />
+              </Box>
             )}
             {missingCount > 0 && (
               <Alert severity="warning" sx={{ mb: 1 }} data-testid="automation-broken-trigger-warning">
@@ -546,11 +568,14 @@ function AutomationCard({
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Switch
               size="small"
-              checked={automation.isEnabled}
+              checked={automation.isSwitchedOn}
               onChange={(e) => toggleEnabledMutation.mutate({ id: automation.id, isEnabled: e.target.checked })}
               disabled={toggleEnabledMutation.isPending}
               data-testid="automation-enable-toggle"
-              slotProps={{ input: { 'aria-label': `Enabled: ${automation.name}` } }}
+              slotProps={{ input: {
+                'aria-label': `Enabled: ${automation.name}`,
+                'aria-describedby': automation.holds.length > 0 ? holdsId : undefined,
+              } }}
             />
             <IconButton
               size="small"

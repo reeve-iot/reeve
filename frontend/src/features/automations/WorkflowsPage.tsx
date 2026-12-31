@@ -330,7 +330,7 @@ export function WorkflowsPage() {
             data-testid="cascade-validation-alert"
           >
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              Published, but {cascadeResult.disabledAutomations.length} automation(s) were disabled
+              Published, but {cascadeResult.disabledAutomations.length} automation(s) are on hold
             </Typography>
             <Typography variant="body2" color="textSecondary" component="div">
               {cascadeResult.disabledAutomations.map((a) => (

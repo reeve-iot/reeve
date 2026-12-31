@@ -25,7 +25,7 @@ public sealed class DeviceModelRevalidator(
     }
 
     public async Task RevalidateDeviceAsync(Guid deviceId, RevalidationMode mode, Guid? modelEventId,
-        IReadOnlySet<string>? changedKeys, ModelScanKind scan, CancellationToken cancellationToken)
+        IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken)
     {
         var result = await store.ReconcileDeviceAsync(deviceId,
             async (input, ct) =>
@@ -35,7 +35,7 @@ public sealed class DeviceModelRevalidator(
                 if (changedKeys is { Count: > 0 }) references = references.Where(reference => IsAffectedBy(reference, changedKeys)).ToList();
                 else if (changedKeys is { Count: 0 }) references.Clear();
                 return EvaluateReferences(input, references, mode, changedKeys is null ? ScanScope.Complete : ScanScope.References);
-            }, modelEventId, clock.UtcNow, cancellationToken, scan);
+            }, modelEventId, clock.UtcNow, HoldSettling.PlaceAndLift, cancellationToken);
         await deltaNotifier.NotifyDeviceModelFindingsChangedAsync(new DeviceModelFindingsChangedEvent(deviceId,
             result.Affected.Select(item => new DeviceModelFindingObject(item.ObjectType, item.ObjectId)).ToArray()), cancellationToken);
         await PublishAlertsAsync(deviceId, result, cancellationToken);
@@ -43,8 +43,7 @@ public sealed class DeviceModelRevalidator(
 
     private async Task PublishAlertsAsync(Guid deviceId, DeviceModelReconcileResult result, CancellationToken cancellationToken)
     {
-        await alerts.AutomationsDisabledAsync(result.Disabled, AutomationDisabledReasons.DeviceModel, null, cancellationToken);
-        await alerts.AutomationsResumedAsync(result.Resumed, cancellationToken);
+        await alerts.AutomationHoldsChangedAsync(result.Changes, null, cancellationToken);
         await alerts.SyncDevicesAsync([deviceId], cancellationToken);
     }
 
@@ -144,8 +143,8 @@ public sealed class DeviceModelRevalidator(
     {
         try
         {
-            var disabled = await store.ReapplyBlockingAsync(workflowId, clock.UtcNow, cancellationToken);
-            await alerts.AutomationsDisabledAsync(disabled, AutomationDisabledReasons.DeviceModel, null, cancellationToken);
+            var changes = await store.ReapplyBlockingAsync(workflowId, clock.UtcNow, cancellationToken);
+            await alerts.AutomationHoldsChangedAsync(changes, null, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -169,7 +168,7 @@ public sealed class DeviceModelRevalidator(
                 current = current.Where(reference => reference.DeviceId == deviceId).ToList();
                 return EvaluateReferences(input, current, RevalidationMode.Structural, ScanScope.ReferencesAndOpenFindings)
                     with { ObjectType = objectType, ObjectId = objectId, KeepExistingSeverity = true };
-            }, null, clock.UtcNow, cancellationToken);
+            }, null, clock.UtcNow, HoldSettling.PlaceOnly, cancellationToken);
             await deltaNotifier.NotifyDeviceModelFindingsChangedAsync(new DeviceModelFindingsChangedEvent(deviceId,
                 result.Affected.Select(item => new DeviceModelFindingObject(item.ObjectType, item.ObjectId)).ToArray()), cancellationToken);
             await PublishAlertsAsync(deviceId, result, cancellationToken);

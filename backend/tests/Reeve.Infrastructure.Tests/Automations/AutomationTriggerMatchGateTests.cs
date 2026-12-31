@@ -273,6 +273,20 @@ public sealed class AutomationTriggerMatchGateTests
     }
 
     [Fact]
+    public async Task A_held_automation_starts_nothing_and_wakes_no_parked_run()
+    {
+        await using var world = World.Create(AutomationTriggerMatchMode.Any);
+        var firing = world.AddTrigger("StateChange");
+        world.Save();
+        var fire = world.Fire(firing);
+
+        world.HoldAutomation();
+
+        (await world.AdmitAsync(fire)).Should().BeNull();
+        (await world.WakesAsync(fire)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Renaming_the_automation_leaves_its_triggers_firing()
     {
         await using var world = World.Create(AutomationTriggerMatchMode.Any);
@@ -394,6 +408,12 @@ public sealed class AutomationTriggerMatchGateTests
         public void DisableAutomation()
         {
             _db.Automations.Single(automation => automation.Id == AutomationId).SetEnabled(false, Now);
+            _db.SaveChanges();
+        }
+
+        public void HoldAutomation()
+        {
+            _db.AutomationHolds.Add(new AutomationHold(AutomationId, AutomationDisabledReasons.DeviceModel, null, Now));
             _db.SaveChanges();
         }
 

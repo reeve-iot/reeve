@@ -86,8 +86,9 @@ public sealed class MissingReferenceAlerts(
         foreach (var scene in brokenScenes)
             Add(SceneKind, "sceneId", scene.Id, scene.Name, scene.Count);
 
+        var stopped = db.Automations.Where(RemovedDeviceStop.Rule);
         var automations = await db.Automations.AsNoTracking().Include(automation => automation.Triggers)
-            .Where(automation => automation.DisabledReason != AutomationDisabledReasons.DeviceRemoved)
+            .Where(automation => !stopped.Any(candidate => candidate.Id == automation.Id))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var automationMisses = await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, automations, cancellationToken).ConfigureAwait(false);
         foreach (var automation in automations.Where(automation => automationMisses.Contains(automation.Id)))

@@ -11,5 +11,4 @@ public static class DeviceModelFindingCodes
     public const string TargetUnsupportedBySource = "device.target.unsupported-by-source";
     public const string ChannelLabelsOrphaned = "device.channel.labels-orphaned";
     public const string DeviceReplaced = "device.replaced";
-    public const string AutomationBlockedByDeviceModel = "automation.blocked.device-model";
 }

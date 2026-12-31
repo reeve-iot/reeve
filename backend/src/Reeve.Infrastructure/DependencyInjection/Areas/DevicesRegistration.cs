@@ -119,7 +119,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Helpers.HelperReferenceAlerts>();
         services.AddScoped<Reeve.Infrastructure.Automations.ITriggerArmAlertFacts, Reeve.Infrastructure.Automations.EfTriggerArmAlertFacts>();
         services.AddScoped<Reeve.Infrastructure.Automations.TriggerArmAlerts>();
-        services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.RemovedDeviceAutomations>();
+        services.AddScoped<Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSweep>();
         Reeve.Infrastructure.Devices.ModelChanges.DeviceFollowUpsRegistration.AddDeviceFollowUps(services);
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelRedescribeHandler,
             Reeve.Infrastructure.Devices.ModelChanges.RedescribeJobHandler>();

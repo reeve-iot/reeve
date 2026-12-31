@@ -145,30 +145,35 @@ public sealed class WorkflowService(
             },
             cancellationToken)).ConfigureAwait(false);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.updated", WorkflowEntityType, result.Workflow.Id, new { result.Workflow.Name }), cancellationToken).ConfigureAwait(false);
-        await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.updated", WorkflowEntityType, result.Workflow.Id, new { result.Workflow.Name }), CancellationToken.None).ConfigureAwait(false);
+        await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, CancellationToken.None).ConfigureAwait(false);
         if (result is { VersionId: { } versionId, VersionPublished: true })
         {
-            await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.created", WorkflowVersionEntityType, versionId, new { Id = result.Workflow.Id, result.VersionNumber, Published = true }), cancellationToken).ConfigureAwait(false);
+            await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.created", WorkflowVersionEntityType, versionId, new { Id = result.Workflow.Id, result.VersionNumber, Published = true }), CancellationToken.None).ConfigureAwait(false);
         }
 
         var judged = !request.AutoPublish && !hosts && result.VersionId is { } written && result.Workflow.DraftVersionId == written
-            && await ReadRevisionAsync(workflowId, cancellationToken).ConfigureAwait(false) == revisionBefore + 1;
+            && await ReadRevisionAsync(workflowId, CancellationToken.None).ConfigureAwait(false) == revisionBefore + 1;
         var outcome = WorkflowSaveOutcomes.Of(result, request.AutoPublish, judged);
+        CascadeValidationResult? cascade = null;
         try
         {
-            await modelRevalidator.RevalidateObjectAsync(WorkflowObjectType, workflowId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+            if (result.VersionPublished)
+                cascade = await HoldAutomationsBrokenByAsync(workflowId, previousInputs, result.Workflow).ConfigureAwait(false);
         }
         finally
         {
-            if (result.VersionPublished)
-                await WorkflowPublishModelRescanner.RescanDependentsAsync(db, modelRevalidator, workflowId, CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await modelRevalidator.RevalidateObjectAsync(WorkflowObjectType, workflowId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (result.VersionPublished)
+                    await WorkflowPublishModelRescanner.RescanDependentsAsync(db, modelRevalidator, workflowId, CancellationToken.None).ConfigureAwait(false);
+            }
         }
         ThrowIfPublishUnfinished(result, outcome);
-
-        var cascade = result.VersionPublished
-            ? await DisableAutomationsBrokenByAsync(workflowId, previousInputs, result.Workflow, cancellationToken).ConfigureAwait(false)
-            : null;
 
         var callerFindings = await ReadCalleePolicyFindingsAsync(workflowId, request.DefinitionJson, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<CompilationDiagnostic> shown =
@@ -306,7 +311,7 @@ public sealed class WorkflowService(
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await modelRevalidator.RevalidateObjectAsync(WorkflowObjectType, workflowId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+            await modelRevalidator.RevalidateObjectAsync(WorkflowObjectType, workflowId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -414,48 +419,30 @@ public sealed class WorkflowService(
             .FirstOrDefaultAsync(cancellationToken);
 #pragma warning restore CS8602
 
-    private async Task<CascadeValidationResult?> DisableAutomationsBrokenByAsync(
-        Guid workflowId, string? previousInputs, WorkflowResponse published, CancellationToken cancellationToken)
+    private async Task HoldAndRescanAsync(Guid workflowId, string? previousInputs, WorkflowResponse published,
+        IReadOnlyCollection<Guid> devicesBeforeWrite)
     {
-        var change = WorkflowInputSignatureChange.Between(previousInputs, published.InputParametersJson);
-        if (change.IsEmpty)
-            return null;
-
-        var dependentAutomations = await db.Automations.Where(a => a.WorkflowId == workflowId).ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        var now = clock.UtcNow;
-        var disabled = new List<DisabledAutomationInfo>();
-        await using (var write = await AutomationRowWrite.BeginAsync(db, dependentAutomations.Select(a => a.Id).ToList(), cancellationToken).ConfigureAwait(false))
+        try
         {
-            var changed = false;
-            foreach (var automation in dependentAutomations.Where(a => a.WorkflowId == workflowId && (a.IsEnabled || a.ModelResumeEligible)))
-            {
-                if (change.BreakageFor(automation.InputParametersJson) is not { } reason)
-                    continue;
-                changed = true;
-                if (!automation.IsEnabled)
-                {
-                    AutomationModelBlock.ClearResumeMarker(db, automation);
-                    continue;
-                }
-
-                automation.DisableForWorkflowInputs(now, previousInputs, reason);
-                AutomationModelBlock.ClearResumeMarker(db, automation);
-                disabled.Add(new DisabledAutomationInfo(automation.Id, automation.Name, reason));
-            }
-
-            if (!changed)
-                return null;
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
+            await HoldAutomationsBrokenByAsync(workflowId, previousInputs, published).ConfigureAwait(false);
         }
+        finally
+        {
+            await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, workflowId, devicesBeforeWrite, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
-        if (disabled.Count == 0)
+    private async Task<CascadeValidationResult?> HoldAutomationsBrokenByAsync(
+        Guid workflowId, string? previousInputs, WorkflowResponse published)
+    {
+        if (WorkflowInputSignatureChange.Between(previousInputs, published.InputParametersJson).IsEmpty)
             return null;
 
-        await alerts.AutomationsDisabledAsync(disabled.Select(item => new DisabledAutomation(item.AutomationId, item.AutomationName, item.Reason)),
-            Reeve.Domain.Entities.AutomationDisabledReasons.WorkflowInputsChanged, workflowId, cancellationToken).ConfigureAwait(false);
-        return new CascadeValidationResult(true, disabled);
+        var (changes, held) = await AutomationHoldSettlement
+            .PlaceWorkflowInputsAsync(db, workflowId, previousInputs, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+        if (changes.Count > 0)
+            await alerts.AutomationHoldsChangedAsync(changes, workflowId, CancellationToken.None).ConfigureAwait(false);
+        return held.Count == 0 ? null : new CascadeValidationResult(true, held);
     }
 
     public async Task<WorkflowExportDto> ExportWorkflowAsync(Guid userId, Guid workflowId, CancellationToken cancellationToken = default)
@@ -606,11 +593,9 @@ public sealed class WorkflowService(
         var previousInputs = await ReadShownInputParametersAsync(userId, workflowId, cancellationToken).ConfigureAwait(false);
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(workflowId, cancellationToken).ConfigureAwait(false);
         var result = await TranslateAsync(() => editor.PublishAsync(userId, workflowId, cancellationToken)).ConfigureAwait(false);
-        await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, workflowId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await HoldAndRescanAsync(workflowId, previousInputs, result.Workflow, devicesBeforeWrite).ConfigureAwait(false);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.published", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, result.VersionNumber }), cancellationToken).ConfigureAwait(false);
-
-        await DisableAutomationsBrokenByAsync(workflowId, previousInputs, result.Workflow, cancellationToken).ConfigureAwait(false);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.published", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, result.VersionNumber }), CancellationToken.None).ConfigureAwait(false);
 
         return result.Workflow;
     }
@@ -642,12 +627,10 @@ public sealed class WorkflowService(
             throw new WorkflowDoesNotCompileException(result.Diagnostics);
         }
 
-        await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, workflowId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+        await HoldAndRescanAsync(workflowId, previousInputs, result.Workflow, devicesBeforeWrite).ConfigureAwait(false);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.rolledback", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, From = previousVersionNumber, To = versionNumber, NewVersion = result.VersionNumber }), cancellationToken).ConfigureAwait(false);
-        await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, cancellationToken).ConfigureAwait(false);
-
-        await DisableAutomationsBrokenByAsync(workflowId, previousInputs, result.Workflow, cancellationToken).ConfigureAwait(false);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "workflow.version.rolledback", WorkflowVersionEntityType, result.VersionId!.Value, new { Id = result.Workflow.Id, From = previousVersionNumber, To = versionNumber, NewVersion = result.VersionNumber }), CancellationToken.None).ConfigureAwait(false);
+        await WorkflowSecretBindingAudit.WriteAsync(auditWriter, userId, result.Workflow.Id, result.BoundReferences, result.DroppedReferences, CancellationToken.None).ConfigureAwait(false);
 
         return result.Workflow;
     }

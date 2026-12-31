@@ -4,7 +4,8 @@ import { Link, Stack, Typography } from '@mui/material'
 import type { Alert } from '../../contracts/alertContracts'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { DisabledAutomationNotice } from '../alerts/DisabledAutomationNotice'
+import { AutomationHoldNotice } from '../automations/AutomationHoldList'
+import { useRefreshAutomationsOnAlerts } from '../automations/useRefreshAutomationsOnAlerts'
 import { FINDING_OBJECT_LABELS, findingEditorRoute } from '../alerts/findingLinks'
 import { useCanViewModelFindings, useModelFindings } from '../alerts/useModelFindings'
 import { BoxesSkeleton, BoxStack, LoadFailure, SystemTab, type BoxEntry } from './BoxStack'
@@ -21,17 +22,8 @@ function AutomationState({ alert }: { alert: Alert }) {
     retry: false,
   })
   if (query.isError) return <LoadFailure what="The automation" error={query.error} onRetry={() => void query.refetch()} />
-  const automation = query.data
-  if (!automation || automation.isEnabled) return null
-  return (
-    <DisabledAutomationNotice
-      automationId={automation.id}
-      reason={automation.disabledReason}
-      detail={automation.disabledDetail}
-      modelBlocked={automation.modelDisabled}
-      repairable={automation.repairable && alert.canAct}
-    />
-  )
+  if (!query.data) return null
+  return <AutomationHoldNotice isSwitchedOn={query.data.isSwitchedOn} holds={query.data.holds} />
 }
 
 function DeviceFindings({ deviceId }: { deviceId: string }) {
@@ -69,6 +61,7 @@ function alertExtra(alert: Alert) {
 
 function Content() {
   const status = useSystemStatus()
+  useRefreshAutomationsOnAlerts()
   if (!status.data) return status.error ? null : <BoxesSkeleton />
   const entries: BoxEntry[] = []
   for (const id of BOX_IDS) {
