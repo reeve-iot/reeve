@@ -169,9 +169,8 @@ public sealed class MissingReferenceAlertsTests
 
     private static async Task<IReadOnlyList<MissingReference>> ReadAsync(ReeveDbContext db, Guid automationId)
     {
-        await using var workflows = db.WorkflowStore();
         var automations = await db.Automations.AsNoTracking().Include(row => row.Triggers).ToListAsync();
-        return (await MissingReferenceReader.ForAutomationsAsync(db, workflows, automations, CancellationToken.None))[automationId].ToList();
+        return (await MissingReferenceReader.ForAutomationsAsync(db, db.WorkflowStore(), automations, CancellationToken.None))[automationId].ToList();
     }
 
     private static async Task<Automation> SeedAutomationAsync(ReeveDbContext db, Guid userId, Guid workflowId)
