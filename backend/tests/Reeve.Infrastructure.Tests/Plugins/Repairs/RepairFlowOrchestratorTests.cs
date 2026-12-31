@@ -76,12 +76,31 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         return factory;
     }
 
-    private (Guid instanceId, Guid issueId) SeedInstanceWithOpenIssue(string pluginTypeId, string? repairFlowId)
+    private RepairFlowOrchestrator BuildSubmitting(string repairFlowId, Func<RepairFlowContext, Task<ConfigFlowResult>> submit)
+    {
+        var flow = FakeFlow(repairFlowId, "confirm-restart");
+        flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
+            .Returns(call => submit(call.Arg<RepairFlowContext>()));
+        var factory = Substitute.For<IPluginFactory, IRepairFlowFactory>();
+        ((IRepairFlowFactory)factory).RepairFlows.Returns(new[] { flow });
+        services.GetRequiredService<IRepairFlowHostServicesFactory>()
+            .CreateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Substitute.For<IPluginHostServices>());
+        return Build(new PluginRegistry(
+            new Dictionary<string, IPluginFactory> { ["factory-plugin"] = factory }, new DiscoveryMatcherIndex([])));
+    }
+
+    private IReadOnlyList<Reeve.Application.Auditing.AuditEntry> ClearedEntries() =>
+        services.GetRequiredService<Reeve.Application.Auditing.IAuditWriter>().ReceivedCalls()
+            .Select(call => (Reeve.Application.Auditing.AuditEntry)call.GetArguments()[0]!)
+            .Where(entry => entry.Action == "repairs.issue.cleared")
+            .ToArray();
+
+    private (Guid instanceId, Guid issueId) SeedInstanceWithOpenIssue(string pluginTypeId, string? repairFlowId, string? subject = null)
     {
         var instanceId = Guid.NewGuid();
         db.PluginInstances.Add(new PluginInstance(instanceId, pluginTypeId, "Isolated Plugin", true, clock.UtcNow));
         db.SaveChanges();
-        var fingerprint = PluginIssueAlerts.FingerprintOf(instanceId, "battery-lost");
+        var fingerprint = PluginIssueAlerts.FingerprintOf(instanceId, "battery-lost", subject);
         alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, Reeve.Domain.Entities.IssueSeverity.Warning,
             new AlertPayload("Battery reading was lost.", null, repairFlowId, null, null), clock.UtcNow)).GetAwaiter().GetResult();
         return (instanceId, alerts.FindAsync(fingerprint.Hash).GetAwaiter().GetResult()!.Id);
@@ -298,6 +317,70 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
 
         result.Should().BeOfType<RepairFlowSubmitResult.Done>();
         (await alerts.FindAsync(issueId))!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("adapter-1")]
+    public async Task A_finished_repair_logs_the_issue_it_cleared_once_as_the_user(string? subject)
+    {
+        var (instanceId, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter", subject);
+        var orchestrator = BuildSubmitting("restart_adapter", _ => Task.FromResult<ConfigFlowResult>(
+            new ConfigFlowResult.Finish(new Dictionary<string, object?>())));
+        var userId = Guid.NewGuid();
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+
+        await orchestrator.SubmitAsync(userId, started.FlowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
+
+        var entry = ClearedEntries().Should().ContainSingle().Subject;
+        entry.ActorUserId.Should().Be(userId);
+        entry.EntityType.Should().Be("PluginIssue");
+        entry.EntityId.Should().Be(issueId);
+        var expected = new Dictionary<string, object?>
+        {
+            ["pluginInstanceId"] = instanceId,
+            ["code"] = "battery-lost",
+            ["severity"] = "Warning",
+            ["initiatedBy"] = userId.ToString(),
+        };
+        if (subject is not null) expected["subject"] = subject;
+        entry.Metadata.Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
+    public async Task A_finished_repair_adds_no_second_entry_for_an_issue_the_plugin_cleared()
+    {
+        var (instanceId, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
+        var registry = new PluginIssueRegistry(instanceId, services.GetRequiredService<IServiceScopeFactory>(), clock,
+            NullLogger<RepairFlowOrchestrator>.Instance);
+        var orchestrator = BuildSubmitting("restart_adapter", async _ =>
+        {
+            await registry.ClearIssueAsync("battery-lost");
+            return new ConfigFlowResult.Finish(new Dictionary<string, object?>());
+        });
+        var userId = Guid.NewGuid();
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+
+        await orchestrator.SubmitAsync(userId, started.FlowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
+
+        ClearedEntries().Should().ContainSingle().Which.ActorUserId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_repair_flow_that_does_not_finish_logs_no_cleared_issue()
+    {
+        var (_, issueId) = SeedInstanceWithOpenIssue("factory-plugin", "restart_adapter");
+        var orchestrator = BuildSubmitting("restart_adapter", _ => Task.FromResult<ConfigFlowResult>(
+            new ConfigFlowResult.Error("still broken")));
+        var userId = Guid.NewGuid();
+        var failing = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+        await orchestrator.SubmitAsync(userId, failing.FlowId, "confirm-restart", new Dictionary<string, object?>(), CancellationToken.None);
+        var aborted = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+
+        await orchestrator.AbortAsync(userId, aborted.FlowId, CancellationToken.None);
+
+        ClearedEntries().Should().BeEmpty();
+        (await alerts.FindAsync(issueId))!.State.Should().Be(AlertState.Open);
     }
 
     [Fact]

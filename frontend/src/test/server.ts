@@ -922,6 +922,10 @@ export function createDefaultHandlers() {
 
     http.get('/api/geofences', () => HttpResponse.json(state.geofences)),
 
+    http.get('/api/geofences/:id/dependents', () => HttpResponse.json([])),
+    http.get('/api/scenes/:id/dependents', () => HttpResponse.json([])),
+    http.get('/api/workflows/:id/dependents', () => HttpResponse.json([])),
+
     http.get('/api/geofences/:id', ({ params }) => {
       const geofence = state.geofences.find((item) => item.id === params.id)
       if (!geofence) {

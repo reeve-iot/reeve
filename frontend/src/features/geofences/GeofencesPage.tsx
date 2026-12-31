@@ -26,6 +26,7 @@ import type { GeofenceMapPerson } from './presenceDevice'
 import { PresenceDeviceFilter } from './PresenceDeviceFilter'
 import { useHiddenPresenceDevices } from './useHiddenPresenceDevices'
 import { useAuthStore, useCanSeeHouseholdLocations } from '../auth/authStore'
+import { Dependents } from '../../components/Dependents'
 import { PageHeader } from '../../components/PageHeader'
 
 type PageMode =
@@ -465,6 +466,7 @@ export function GeofencesPage() {
           <Typography variant="body2" color="textSecondary">
             Remove <strong>{deleteTarget?.name}</strong>? Automations using this geofence will stop matching it.
           </Typography>
+          {deleteTarget ? <Dependents object="geofence" id={deleteTarget.id} /> : null}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteTarget(null)} color="inherit" disabled={deleteMutation.isPending}>

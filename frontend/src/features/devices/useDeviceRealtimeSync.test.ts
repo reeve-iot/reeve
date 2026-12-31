@@ -834,7 +834,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     unmount()
   })
 
-  it('deviceStateChanged from a non-active source never writes the device values onto it', async () => {
+  it('deviceSourceStateChanged patches that source and leaves the device untouched', async () => {
     const activeDescriptor = {
       deviceType: 'Light',
       capabilities: [
@@ -872,31 +872,30 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
         state: { state: 'OFF' },
       }),
     )
-    queryClient.setQueryData(queryKeys.typedDevices, [
-      { id: LOGICAL_ID, deviceType: 'Light', capturedAtUtc: '2026-08-17T10:00:00Z' },
-    ])
-    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+    const typedEntry = {
       id: LOGICAL_ID,
       deviceType: 'Light',
+      canonicalState: activeCanonicalState,
       capturedAtUtc: '2026-08-17T10:00:00Z',
-      recentCommands: [],
-    })
+      lastSeenAtUtc: '2026-08-17T10:00:00Z',
+      freshness: 'stale',
+      silent: true,
+    }
+    queryClient.setQueryData(queryKeys.typedDevices, [typedEntry])
+    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), { ...typedEntry, state: { state: 'ON' }, recentCommands: [] })
 
     const { unmount } = renderHook(() => useDeviceRealtimeSync())
     await act(async () => { await flushAsync() })
 
     act(() => {
-      getHandler('deviceStateChanged')!({
+      getHandler('deviceSourceStateChanged')!({
         deviceId: LOGICAL_ID,
         deviceSourceId: SOURCE_B,
-        state: { state: 'ON', color_temp: 250 },
-        canonicalState: activeCanonicalState,
-        sourceState: { state: 'OFF' },
-        sourceCanonicalState: standbyCanonicalState,
+        state: { state: 'OFF', linkquality: 40 },
+        canonicalState: standbyCanonicalState,
         capturedAtUtc: '2026-08-17T12:00:00Z',
         lastSeenAtUtc: '2026-08-17T12:00:00Z',
         freshness: 'fresh',
-        deviceType: 'Light',
       })
     })
 
@@ -913,15 +912,79 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       ),
     ).not.toContain('light.colorTemperature')
     expect(patchedDetail.canonicalState).toEqual(standbyCanonicalState)
-    expect(patchedDetail.state).toEqual({ state: 'OFF' })
+    expect(patchedDetail.state).toEqual({ state: 'OFF', linkquality: 40 })
+    expect(patchedDetail.lastSeenAtUtc).toBe('2026-08-17T12:00:00Z')
 
-    const typedRow = (queryClient.getQueryData(queryKeys.typedDevices) as Array<Record<string, unknown>>).find(
-      (d) => d.id === LOGICAL_ID,
-    )!
-    expect(typedRow.canonicalState).toEqual(activeCanonicalState)
-    const typedDetail = queryClient.getQueryData(queryKeys.typedDevice(LOGICAL_ID)) as Record<string, unknown>
-    expect(typedDetail.canonicalState).toEqual(activeCanonicalState)
-    expect(typedDetail.state).toEqual({ state: 'ON', color_temp: 250 })
+    expect(readList(queryKeys.typedDevices)).toEqual([typedEntry])
+    expect(readEntry(queryKeys.typedDevice(LOGICAL_ID))).toEqual({ ...typedEntry, state: { state: 'ON' }, recentCommands: [] })
+
+    unmount()
+  })
+
+  it('a later backup source frame does not drop an earlier captured device frame', async () => {
+    queryClient.setQueryData(queryKeys.typedDevices, [{ id: LOGICAL_ID, capturedAtUtc: '2026-08-17T10:00:00Z' }])
+    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+      id: LOGICAL_ID,
+      capturedAtUtc: '2026-08-17T10:00:00Z',
+      recentCommands: [],
+    })
+
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+
+    const canonicalState = { 'light.isOn': { kind: 'Toggle', boolean: true } }
+    act(() => {
+      getHandler('deviceSourceStateChanged')!({
+        deviceId: LOGICAL_ID,
+        deviceSourceId: SOURCE_B,
+        state: null,
+        capturedAtUtc: '2026-08-17T12:00:00Z',
+        lastSeenAtUtc: '2026-08-17T12:00:00Z',
+        freshness: 'fresh',
+      })
+      getHandler('deviceStateChanged')!({
+        deviceId: LOGICAL_ID,
+        deviceSourceId: SOURCE_A,
+        state: { state: 'ON' },
+        canonicalState,
+        capturedAtUtc: '2026-08-17T11:00:00Z',
+        lastSeenAtUtc: '2026-08-17T11:00:00Z',
+        freshness: 'fresh',
+      })
+    })
+
+    for (const entry of [readList(queryKeys.typedDevices)![0], readEntry(queryKeys.typedDevice(LOGICAL_ID))!]) {
+      expect(entry.capturedAtUtc).toBe('2026-08-17T11:00:00Z')
+      expect(entry.canonicalState).toEqual(canonicalState)
+    }
+
+    unmount()
+  })
+
+  it('an older source frame changes nothing and a frame of one source leaves the other alone', async () => {
+    const rows = [physicalSummary(), physicalSummary({ deviceSourceId: SOURCE_B, isActiveSource: false, priority: 1 })]
+    queryClient.setQueryData(queryKeys.physicalDevices, rows)
+
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+
+    const frame = (capturedAtUtc: string) => ({
+      deviceId: LOGICAL_ID,
+      deviceSourceId: SOURCE_B,
+      state: null,
+      capturedAtUtc,
+      lastSeenAtUtc: capturedAtUtc,
+      freshness: 'stale',
+    })
+
+    act(() => getHandler('deviceSourceStateChanged')!(frame('2026-08-17T09:00:00Z')))
+    expect(readList(queryKeys.physicalDevices)).toEqual(rows)
+
+    act(() => getHandler('deviceSourceStateChanged')!(frame('2026-08-17T12:00:00Z')))
+    const [first, second] = readList(queryKeys.physicalDevices)!
+    expect(first).toEqual(rows[0])
+    expect(second.capturedAtUtc).toBe('2026-08-17T12:00:00Z')
+    expect(second.freshness).toBe('stale')
 
     unmount()
   })

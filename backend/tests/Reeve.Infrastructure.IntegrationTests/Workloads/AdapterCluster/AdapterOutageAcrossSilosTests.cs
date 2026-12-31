@@ -174,7 +174,7 @@ public sealed class AdapterOutageAcrossSilosTests : IAsyncLifetime
 
     private PluginConfig EnabledInstance() => new(
         1,
-        new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [pluginInstanceId] = new("adapter", true, 1) }.ToFrozenDictionary()),
+        new PluginInstanceState(new Dictionary<Guid, PluginInstanceRowState> { [pluginInstanceId] = new("adapter", true, 1, "Adapter") }.ToFrozenDictionary()),
         new PluginPoolAssignmentState(FrozenDictionary<string, string>.Empty),
         new PluginTypeState(FrozenDictionary<string, PluginTypeEntry>.Empty),
         new PluginGrantState(FrozenDictionary<string, PluginGrantTypeState>.Empty),

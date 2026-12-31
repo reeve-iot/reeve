@@ -113,7 +113,7 @@ public sealed class BabyMonitorCameraReaderTests
 
         after.Available.Should().BeTrue();
         after.Route!.ExternalId.Should().NotBe(before.ExternalId);
-        views.Plugins.Publish(instances: PluginInstanceState.Build([(after.Route.PluginInstanceId, "camera", false, 2)], null));
+        views.Plugins.Publish(instances: PluginInstanceState.Build([(after.Route.PluginInstanceId, "camera", false, 2, "Camera")], null));
         (await reader.ReadAsync(cameraId, CancellationToken.None)).OperatorStopped.Should().BeTrue();
         views.Plugins.Unload();
         await reader.Invoking(it => it.ReadAsync(cameraId, CancellationToken.None)).Should().ThrowAsync<ConfigurationNotLoadedException>();

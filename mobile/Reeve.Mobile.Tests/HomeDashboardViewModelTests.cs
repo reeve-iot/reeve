@@ -100,8 +100,8 @@ public sealed class HomeDashboardViewModelTests
         public FakeApiConfigurationStore ApiConfig { get; } = new();
         public FakeMainThreadDispatcher Dispatcher { get; } = new();
 
-        public HomeDashboardViewModel Build(ISessionService? session = null, Func<DateTimeOffset>? clock = null, TimeProvider? time = null) => new(
-            Api, Cache, Updates, Favourites, Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(Api), ApiConfig, clock ?? (() => Instant),
+        public HomeDashboardViewModel Build(ISessionService? session = null, Func<DateTimeOffset>? clock = null, TimeProvider? time = null, DeviceList? list = null) => new(
+            Api, list ?? TestLists.For(Api, Updates), Cache, Updates, Favourites, Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(Api), ApiConfig, clock ?? (() => Instant),
             timeProvider: time, sessionService: session, favouritesChanged: Favourites, mainThread: Dispatcher);
     }
 
@@ -138,11 +138,12 @@ public sealed class HomeDashboardViewModelTests
         private readonly Guid plugId = Guid.NewGuid();
         private double mainsWatts = 1500;
         private bool mainsReachable = true;
+        private DeviceList list = null!;
 
         private SolarHome()
         {
             Harness.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
-                [Outlet(mainsId, 1500), Outlet(plugId, 96)]);
+                [Outlet(mainsId, mainsWatts), Outlet(plugId, 96)]);
             Harness.Api.MainMeterDevicesHandler = _ =>
             {
                 Asked++;
@@ -174,7 +175,8 @@ public sealed class HomeDashboardViewModelTests
         public static async Task<SolarHome> OpenAsync()
         {
             var home = new SolarHome();
-            home.Model = home.Harness.Build(time: home.Time);
+            home.list = TestLists.For(home.Harness.Api, home.Harness.Updates);
+            home.Model = home.Harness.Build(time: home.Time, list: home.list);
             await home.Model.InitializeAsync();
             home.Model.Summary.CollectionChanged += (_, _) => home.Activity.Pulse();
             return home;
@@ -186,6 +188,12 @@ public sealed class HomeDashboardViewModelTests
             Harness.Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
                 mainsId, null, Instant, Instant, "fresh", "outlet",
                 new Dictionary<string, CanonicalCapabilityStateValue?> { ["outlet.power.power"] = Number(watts) }));
+        }
+
+        public Task AnotherScreenReadsAsync(double watts)
+        {
+            mainsWatts = watts;
+            return list.RefreshAsync();
         }
 
         public void MainsAvailability(bool reachable)
@@ -244,6 +252,18 @@ public sealed class HomeDashboardViewModelTests
     }
 
     [Fact]
+    public async Task A_main_meter_found_exporting_when_another_screen_reads_the_list_asks_the_server_again()
+    {
+        var home = await SolarHome.OpenAsync();
+
+        await home.AnotherScreenReadsAsync(-300);
+        home.Time.Advance(TimeSpan.FromSeconds(1));
+        await home.ShowsAsync(96);
+
+        home.Asked.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Refresh_projectsSummaryAndRooms_fromHouseholdCounts()
     {
         var h = new Harness();
@@ -290,7 +310,7 @@ public sealed class HomeDashboardViewModelTests
     }
 
     [Fact]
-    public async Task Refresh_roomsGenericFailure_fallsBackToCache_offline()
+    public async Task Refresh_roomsGenericFailure_takes_rooms_from_the_cache_and_keeps_the_devices_read_offline()
     {
         var h = new Harness();
         var cachedRooms = new[] { Room(LivingRoomId, "Living room", 0), Room(KidsRoomId, "Kids", 1) };
@@ -298,7 +318,7 @@ public sealed class HomeDashboardViewModelTests
         h.Cache.Dashboard = new DashboardSnapshot(cachedRooms, cachedDevices, Instant);
 
         h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
-            new[] { Light(Guid.NewGuid(), on: true, LivingRoomId, "Living room") });
+            new[] { Light(Guid.NewGuid(), on: true, LivingRoomId, "Living room"), Light(Guid.NewGuid(), on: true, KidsRoomId, "Kids") });
         h.Api.RoomsHandler = _ => throw new InvalidOperationException("boom");
 
         var vm = h.Build();
@@ -306,7 +326,7 @@ public sealed class HomeDashboardViewModelTests
 
         vm.IsOffline.Should().BeTrue();
         vm.Rooms.Select(r => r.Name).Should().ContainInOrder("Living room", "Kids");
-        vm.AsOfTime.Should().Be(LocalHhmm(Instant));
+        vm.Summary.Single(stat => stat.Kind == HomeStatKind.Lights).Value.Should().Be("2 on");
     }
 
     [Fact]
@@ -592,7 +612,7 @@ public sealed class HomeDashboardViewModelTests
         h.Api.RoomsHandler = _ => Task.FromResult<IReadOnlyCollection<RoomResponse>>(new[] { Room(LivingRoomId, "Living room", 0) });
         h.Favourites.Current = [id];
 
-        var vm = new HomeDashboardViewModel(h.Api, h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => captured);
+        var vm = new HomeDashboardViewModel(h.Api, TestLists.For(h.Api, h.Updates), h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => captured);
         await vm.InitializeAsync();
 
         vm.AsOfTime.Should().Be(expectedLocal);
@@ -781,7 +801,7 @@ public sealed class HomeDashboardViewModelTests
         h.Favourites.Current = [id];
 
         var vm = new HomeDashboardViewModel(
-            h.Api, h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => captured, tp);
+            h.Api, TestLists.For(h.Api, h.Updates), h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => captured, tp);
         await vm.InitializeAsync();
 
         vm.AsOfTime.Should().Be("17:00");
@@ -878,7 +898,7 @@ public sealed class HomeDashboardViewModelTests
         };
         var presenter = new FakeChangeStripPresenter();
         var vm = new HomeDashboardViewModel(
-            h.Api, h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => Instant,
+            h.Api, TestLists.For(h.Api, h.Updates), h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => Instant,
             timeProvider: null, changeStrip: presenter);
 
         await vm.ScenePillTappedCommand.ExecuteAsync(Pill(new Reeve.Mobile.Core.Scenes.SceneChip(sceneId, "Movie", false)));
@@ -915,7 +935,7 @@ public sealed class HomeDashboardViewModelTests
         h.Api.ActivateSceneHandler = (_, _) => throw new ApiException(403, "scenes.run denied");
         var presenter = new FakeChangeStripPresenter();
         var vm = new HomeDashboardViewModel(
-            h.Api, h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => Instant,
+            h.Api, TestLists.For(h.Api, h.Updates), h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => Instant,
             timeProvider: null, changeStrip: presenter);
 
         var act = async () => await vm.ScenePillTappedCommand.ExecuteAsync(Pill(new Reeve.Mobile.Core.Scenes.SceneChip(Guid.NewGuid(), "Movie", false)));
@@ -1039,7 +1059,7 @@ public sealed class HomeDashboardViewModelTests
         var zone = TimeZoneInfo.CreateCustomTimeZone("test+2", TimeSpan.FromHours(2), "test+2", "test+2");
         var h = new Harness();
         var vm = new HomeDashboardViewModel(
-            h.Api, h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System),
+            h.Api, TestLists.For(h.Api, h.Updates), h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System),
             new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig,
             () => new DateTimeOffset(2026, 10, 29, 13, 30, 0, TimeSpan.Zero), new FixedZoneTimeProvider(zone));
 
@@ -1168,7 +1188,7 @@ public sealed class HomeDashboardViewModelTests
         h.Api.SendCanonicalCommandHandler = (_, _, _) => throw new InvalidOperationException("offline");
         var presenter = new FakeChangeStripPresenter();
         var vm = new HomeDashboardViewModel(
-            h.Api, h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System),
+            h.Api, TestLists.For(h.Api, h.Updates), h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System),
             new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => Instant,
             timeProvider: null, changeStrip: presenter);
         await vm.InitializeAsync();
@@ -1203,7 +1223,7 @@ public sealed class HomeDashboardViewModelTests
         h.Favourites.Current = devices.Select(d => d.Id).ToList();
         var strip = new FakeChangeStripPresenter();
         var vm = new HomeDashboardViewModel(
-            h.Api, h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System),
+            h.Api, TestLists.For(h.Api, h.Updates), h.Cache, h.Updates, h.Favourites, h.Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System),
             new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(h.Api), h.ApiConfig, () => Instant,
             timeProvider: null, changeStrip: strip);
         return (h, strip, vm);

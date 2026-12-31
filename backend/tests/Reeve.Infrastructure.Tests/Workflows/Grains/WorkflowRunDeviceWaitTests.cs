@@ -5,6 +5,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -43,13 +44,14 @@ public sealed class WorkflowRunDeviceWaitTests
 
     public WorkflowRunDeviceWaitTests()
     {
-        var source = new DeviceIngestSource(active, "active", SourceHealth.Online, 0, null);
+        var source = new DeviceSourceFacts(active, Guid.NewGuid(), "active", "Light", SourceHealth.Online, 0, null);
         var view = new DeviceIngestView
         {
             Id = device,
             DeviceType = "Light",
+            RetiredAtUtc = null,
             FreshnessTtlSecondsOverride = null,
-            Sources = [source, new DeviceIngestSource(other, "other", SourceHealth.Online, 1, null)],
+            Sources = [source, new DeviceSourceFacts(other, Guid.NewGuid(), "other", "Light", SourceHealth.Online, 1, null)],
             ActiveSource = source,
             OutboundActiveDescriptor = null,
         };

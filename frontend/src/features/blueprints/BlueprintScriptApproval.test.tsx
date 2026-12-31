@@ -17,6 +17,7 @@ const installation = { ...blueprintInstallationsFixture[0], installedVersion: '1
 
 const scriptedCommunityDetail = {
   ...blueprintsFixture[0],
+  version: '1.1.0',
   trustLevel: 'Community' as const,
   hasCSharpScriptNodes: true,
   scriptNodeIds: ['script'],

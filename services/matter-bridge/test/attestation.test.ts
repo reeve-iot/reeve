@@ -195,6 +195,14 @@ describe("resolveCommissioningIdentity — fail closed", () => {
   });
 });
 
+describe("resolveCommissioningIdentity — test chain", () => {
+  it("announces the configured vendor and product ids", () => {
+    const id = resolveCommissioningIdentity({ ...baseConfig(), vendorId: 0xfff2, productId: 0x8005 }, silentLogger());
+
+    expect(id).toMatchObject({ vendorId: 0xfff2, productId: 0x8005, usingTestVid: true });
+  });
+});
+
 describe("resolveCommissioningIdentity — production path", () => {
   it("complete + matching creds → real VID/PID + a certification definition (not test VID)", () => {
     const creds = fullCreds(0x1349, 0x1234);

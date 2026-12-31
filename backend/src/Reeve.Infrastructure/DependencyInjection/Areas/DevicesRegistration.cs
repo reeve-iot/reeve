@@ -109,6 +109,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Devices.ModelChanges.ICollapseStuckFacts, Reeve.Infrastructure.Devices.ModelChanges.EfCollapseStuckFacts>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.ICollapseStuckAlerts, Reeve.Infrastructure.Devices.ModelChanges.CollapseStuckAlerts>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.MissingReferenceAlerts>();
+        services.AddScoped<Reeve.Application.Dependents.IDependentsReader, Reeve.Infrastructure.Devices.MissingReferences.DependentsReader>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersFacts,
             Reeve.Infrastructure.Devices.MissingReferences.EfDeviceKeptForMetersFacts>();
         services.AddScoped<Reeve.Infrastructure.Devices.MissingReferences.IDeviceKeptForMetersAlerts,

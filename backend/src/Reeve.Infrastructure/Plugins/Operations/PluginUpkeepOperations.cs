@@ -1,9 +1,11 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins.Operations;
 
@@ -17,6 +19,8 @@ internal sealed partial class PluginUpkeepOperations(
     public const string InterruptedCode = "interrupted";
 
     public const string UpdateAbandonedCode = "update_abandoned";
+
+    public const string UpdateLastStepFailedCode = "update_last_step_failed";
 
     private HashSet<Guid> orphaned = [];
 
@@ -38,11 +42,9 @@ internal sealed partial class PluginUpkeepOperations(
         orphaned = Orphaned(open);
         foreach (var operation in open)
         {
-            if (operation.Phase == PluginOperationPhase.UpdatingContainers
-                || (orphaned.Contains(operation.Id) && orphanedBefore.Contains(operation.Id)))
-            {
-                await SettleAsync(operation, cancellationToken).ConfigureAwait(false);
-            }
+            var left = operation.Phase == PluginOperationPhase.UpdatingContainers
+                || (orphaned.Contains(operation.Id) && orphanedBefore.Contains(operation.Id));
+            await SettleAsync(operation, left, cancellationToken).ConfigureAwait(false);
         }
 
         await SettleGrantsWithoutOperationAsync(cancellationToken).ConfigureAwait(false);
@@ -59,7 +61,7 @@ internal sealed partial class PluginUpkeepOperations(
     private static bool Began(ReplicaInfo replica, PluginOperation operation) =>
         replica.ReplicaId == operation.ReplicaId && replica.StartedAt <= operation.StartedUtc;
 
-    private async Task SettleAsync(PluginOperation operation, CancellationToken cancellationToken)
+    private async Task SettleAsync(PluginOperation operation, bool left, CancellationToken cancellationToken)
     {
         try
         {
@@ -68,6 +70,11 @@ internal sealed partial class PluginUpkeepOperations(
                 ? await scope.ServiceProvider.GetRequiredService<IActivePluginUpdates>()
                     .RolloutOutcomeAsync(operation.PluginTypeId, version, operation.StartedUtc, cancellationToken).ConfigureAwait(false)
                 : null;
+            if (update is null && !left)
+            {
+                return;
+            }
+
             if (update?.State == PluginUpdateOutcomeState.InProgress
                 || !await scope.ServiceProvider.GetRequiredService<PluginUpkeepGrants>()
                     .SettleOfTypeAsync(operation.PluginTypeId, cancellationToken).ConfigureAwait(false))
@@ -75,7 +82,7 @@ internal sealed partial class PluginUpkeepOperations(
                 return;
             }
 
-            await CloseAsync(operation, update, cancellationToken).ConfigureAwait(false);
+            await CloseAsync(scope.ServiceProvider, operation, update, cancellationToken).ConfigureAwait(false);
         }
         catch (PluginOperationEndedException)
         {
@@ -87,7 +94,8 @@ internal sealed partial class PluginUpkeepOperations(
         }
     }
 
-    private async Task CloseAsync(PluginOperation operation, PluginUpdateOutcome? update, CancellationToken cancellationToken)
+    private async Task CloseAsync(
+        IServiceProvider scoped, PluginOperation operation, PluginUpdateOutcome? update, CancellationToken cancellationToken)
     {
         if (update?.State == PluginUpdateOutcomeState.Completed)
         {
@@ -95,14 +103,34 @@ internal sealed partial class PluginUpkeepOperations(
             return;
         }
 
-        var (code, reason) = update is null ? (InterruptedCode, Interrupted(operation.Kind)) : (CodeOf(update.State), ReasonOf(update));
+        var (code, reason) = update switch
+        {
+            null => (InterruptedCode, Interrupted(operation.Kind)),
+            { State: PluginUpdateOutcomeState.RollbackFailed }
+                when await NewVersionRunsAsync(scoped, operation, cancellationToken).ConfigureAwait(false) =>
+                (UpdateLastStepFailedCode, LastStepFailed(update.Detail)),
+            _ => (CodeOf(update.State), ReasonOf(update)),
+        };
         await operations.FailAsync(operation.Id, code, reason, cancellationToken).ConfigureAwait(false);
         LogClosed(logger, operation.Kind, operation.PluginTypeId, operation.ReplicaId, code, reason);
     }
 
+    private static Task<bool> NewVersionRunsAsync(IServiceProvider scoped, PluginOperation operation, CancellationToken cancellationToken) =>
+        scoped.GetRequiredService<ReeveDbContext>().PluginInstallations.AsNoTracking().AnyAsync(
+            installation => installation.PluginTypeId == operation.PluginTypeId
+                && installation.RepositoryId == operation.RepositoryId
+                && installation.InstalledVersion == operation.ToVersion,
+            cancellationToken);
+
+    private static string LastStepFailed(string? detail)
+    {
+        const string runs = "The new version runs, but the last step of its update failed.";
+        return string.IsNullOrWhiteSpace(detail) ? runs : $"{runs} {detail}";
+    }
+
     private static string Interrupted(PluginOperationKind kind) => kind == PluginOperationKind.Uninstall
-        ? "The server restarted during this operation. If the plugin is still listed, uninstall it again."
-        : "The server restarted during this operation. Nothing is half installed. Start it again.";
+        ? "This operation was interrupted before it ended. If the plugin is still listed, uninstall it again."
+        : "This operation was interrupted before it ended. Nothing is half installed. Start it again.";
 
     private static string CodeOf(PluginUpdateOutcomeState state) => state switch
     {

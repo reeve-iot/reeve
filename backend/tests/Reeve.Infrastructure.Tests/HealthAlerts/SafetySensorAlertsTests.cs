@@ -6,6 +6,7 @@ using Reeve.Application.Alerts;
 using Reeve.Application.Generations;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.HealthAlerts;
 using Reeve.Infrastructure.Plugins;
@@ -194,7 +195,7 @@ public sealed class SafetySensorAlertsTests
     public void A_sensor_counts_while_the_plugin_of_any_source_is_enabled(bool first, bool second, bool counts)
     {
         var (one, two) = (Guid.NewGuid(), Guid.NewGuid());
-        var instances = PluginInstanceState.Build([(one, "a", first, 0), (two, "b", second, 0)], null);
+        var instances = PluginInstanceState.Build([(one, "a", first, 0, "One"), (two, "b", second, 0, "Two")], null);
         ImmutableArray<SourceRecord> sources =
         [
             new(Guid.NewGuid(), one, "a", 0, "SmokeCoDetector"),
@@ -364,13 +365,15 @@ public sealed class SafetySensorAlertsTests
             }
 
             var sources = row.Sources
-                .Select((source, index) => new DeviceIngestSource(source.Id, source.ExternalId, health[id][index], index, null))
+                .Select((source, index) => new DeviceSourceFacts(
+                    source.Id, source.PluginInstanceId, source.ExternalId, source.DeviceType, health[id][index], index, null))
                 .ToList();
             var active = sources.FirstOrDefault(source => source.Health != SourceHealth.Offline);
             return new DeviceIngestView
             {
                 Id = id,
                 DeviceType = row.DeviceType,
+                RetiredAtUtc = null,
                 FreshnessTtlSecondsOverride = null,
                 Sources = sources,
                 ActiveSource = active,
@@ -386,7 +389,7 @@ public sealed class SafetySensorAlertsTests
             }
 
             plugins.Publish(new PluginConfig(
-                1, PluginInstanceState.Build(enabled.Select(pair => (pair.Key, "plugin", pair.Value, 0L)), null),
+                1, PluginInstanceState.Build(enabled.Select(pair => (pair.Key, "plugin", pair.Value, 0L, "Plugin")), null),
                 null!, null!, null!, null!));
         }
 

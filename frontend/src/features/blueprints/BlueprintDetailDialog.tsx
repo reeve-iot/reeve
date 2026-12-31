@@ -53,18 +53,18 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
 
   const detail = detailQuery.data
 
-  const installation = useMemo(
-    () =>
-      (installationsQuery.data ?? []).find(
-        (i) => i.repositoryId === repoId && i.blueprintId === blueprintId,
-      ),
-    [installationsQuery.data, repoId, blueprintId],
-  )
+  const installation = useMemo(() => {
+    const own = (installationsQuery.data ?? []).filter(
+      (i) => i.repositoryId === repoId && i.blueprintId === blueprintId,
+    )
+    return own.find((i) => i.installedVersion !== detail?.version) ?? own[0]
+  }, [installationsQuery.data, repoId, blueprintId, detail?.version])
 
-  const movesToYanked = Boolean(
-    detail?.yanked && detail.installedVersion && detail.installedVersion !== detail.version,
-  )
-  const canUpdate = Boolean(detail?.updateAvailable) || movesToYanked
+  const outdated = installation && detail && installation.installedVersion !== detail.version
+    ? installation
+    : null
+
+  const movesToYanked = Boolean(outdated && detail?.yanked)
   const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   const showUpdateScriptApproval =
@@ -140,37 +140,35 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
                   This blueprint contains custom script nodes. Review carefully before installing.
                 </Alert>
               )}
-              {canUpdate && (
+              {outdated && (
                 <Alert
                   severity={movesToYanked ? 'warning' : 'info'}
                   icon={<UpdateIcon />}
                   action={
-                    installation ? (
-                      <Button
-                        size="small"
-                        onClick={() => confirmIfYanked(detail.yanked, detail.version, () => updateMutation.mutate())}
-                        disabled={
-                          updateMutation.isPending
-                          || (showUpdateScriptApproval && !updateScriptApproved)
-                          || (updateDraftDiscardAsked && !updateDraftDiscardConfirmed)
-                        }
-                      >
-                        {updateMutation.isPending ? 'Updating…' : 'Update'}
-                      </Button>
-                    ) : null
+                    <Button
+                      size="small"
+                      onClick={() => confirmIfYanked(detail.yanked, detail.version, () => updateMutation.mutate())}
+                      disabled={
+                        updateMutation.isPending
+                        || (showUpdateScriptApproval && !updateScriptApproved)
+                        || (updateDraftDiscardAsked && !updateDraftDiscardConfirmed)
+                      }
+                    >
+                      {updateMutation.isPending ? 'Updating…' : 'Update'}
+                    </Button>
                   }
                 >
-                  {movesToYanked ? `Version ${detail.version} is yanked.` : 'An update is available.'} Installed: {detail.installedVersion}
+                  {movesToYanked ? `Version ${detail.version} is yanked.` : 'An update is available.'} Installed: {outdated.installedVersion}
                 </Alert>
               )}
               {updateAskedScriptNodes && <ScriptApprovalAskedNotice nodeIds={updateAskedScriptNodes} />}
-              {canUpdate && installation && showUpdateScriptApproval && (
+              {outdated && showUpdateScriptApproval && (
                 <ScriptApprovalCheckbox
                   checked={updateScriptApproved}
                   onChange={setUpdateScriptApproved}
                 />
               )}
-              {canUpdate && installation && updateDraftDiscardAsked && (
+              {outdated && updateDraftDiscardAsked && (
                 <DraftDiscardConfirm
                   action="update"
                   checked={updateDraftDiscardConfirmed}

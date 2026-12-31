@@ -137,10 +137,9 @@ public sealed class BlueprintWithdrawalTests : IDisposable
     private static WorkflowBlockRegistry Blocks() => new([], [], true);
 
     private BlueprintMarketplaceService Marketplace() => new(
-        db, null!, null!, Substitute.For<IAuditWriter>(), Clock(),
+        db, null!, Substitute.For<IAuditWriter>(), Clock(),
         Options.Create(new BlueprintMarketplaceOptions { KeepLastVersions = 5, MarketplacePageSize = 30, RecentUpdatesDays = 30 }),
-        storage, null!, Options.Create(new BlueprintsOptions()), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All,
-        Blocks());
+        storage, new IndexesConfigFromRows(db));
 
     private async Task<BlueprintRepository> SeedRepositoryAsync(string url, Guid? ownerIndexId)
     {

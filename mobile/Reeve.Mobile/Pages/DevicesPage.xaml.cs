@@ -79,7 +79,7 @@ public partial class DevicesPage : ContentPage
             return;
         }
 
-        var device = viewModel.AllDevices.FirstOrDefault(d => d.Id == deviceId);
+        var device = viewModel.AllDevices().FirstOrDefault(d => d.Id == deviceId);
         if (device is not null && viewModel.OpenDeviceCommand.CanExecute(device))
         {
             viewModel.OpenDeviceCommand.Execute(device);
@@ -132,7 +132,7 @@ public partial class DevicesPage : ContentPage
     private void Rebuild(bool preserveChips = false)
     {
         var rooms = viewModel.Rooms;
-        var allDevices = viewModel.AllDevices;
+        var allDevices = viewModel.AllDevices();
         var counts = HouseholdCounts.From(allDevices, rooms);
 
         var capturedAt = allDevices

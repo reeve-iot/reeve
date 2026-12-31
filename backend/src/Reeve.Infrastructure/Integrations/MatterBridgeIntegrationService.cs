@@ -66,9 +66,6 @@ public sealed partial class MatterBridgeIntegrationService(
         var existing = await LoadOptionsAsync(cancellationToken);
 
         var instanceId = Normalize(request.InstanceId) ?? existing.InstanceId;
-        var vendorId = request.VendorId ?? existing.VendorId;
-        var productId = request.ProductId ?? existing.ProductId;
-        var fabricLabel = Normalize(request.FabricLabel);
 
         var bridgeIdentityId = request.BridgeIdentityId ?? existing.BridgeIdentityId;
         if (request.Enabled && bridgeIdentityId is null)
@@ -85,9 +82,6 @@ public sealed partial class MatterBridgeIntegrationService(
             Enabled = request.Enabled,
             InstanceId = instanceId,
             BridgeIdentityId = bridgeIdentityId,
-            VendorId = vendorId,
-            ProductId = productId,
-            FabricLabel = fabricLabel,
             ExposeCoordinators = request.ExposeCoordinators,
         };
 
@@ -99,7 +93,7 @@ public sealed partial class MatterBridgeIntegrationService(
             "Matter bridge configuration saved.",
             actorUserId,
             "integrations.matter-bridge.updated",
-            new { request.Enabled, HasIdentity = bridgeIdentityId is not null, options.InstanceId, options.VendorId, options.ProductId },
+            new { request.Enabled, HasIdentity = bridgeIdentityId is not null, options.InstanceId },
             cancellationToken);
 
         return await BuildStatusAsync(options, cancellationToken);
@@ -603,9 +597,6 @@ public sealed partial class MatterBridgeIntegrationService(
         Enabled: options.Enabled,
         InstanceId: options.InstanceId,
         BridgeIdentityId: options.BridgeIdentityId,
-        VendorId: options.VendorId,
-        ProductId: options.ProductId,
-        FabricLabel: options.FabricLabel,
         ExposeCoordinators: options.ExposeCoordinators);
 
     private static MatterBridgeCommissioningStateResponse? ToCommissioningResponse(MatterBridgeCommissioningState? state)
