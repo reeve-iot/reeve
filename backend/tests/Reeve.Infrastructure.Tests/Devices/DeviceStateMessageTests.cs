@@ -36,6 +36,14 @@ public sealed class DeviceStateMessageTests
     }
 
     [Fact]
+    public void A_backup_source_ages_by_its_own_type()
+    {
+        var message = Of(Device("Sensor", backupType: "Unknown"), backup, Now.AddHours(-1));
+
+        message.Should().BeOfType<DeviceStateMessage.OfSource>().Subject.Event.Freshness.Should().Be("fresh");
+    }
+
+    [Fact]
     public void An_offline_active_source_reads_offline_however_recently_it_was_heard()
     {
         var message = Of(Device("Light", activeHealth: SourceHealth.Offline), active, Now);
@@ -80,12 +88,15 @@ public sealed class DeviceStateMessageTests
             device, new SpokenState(speaker, null, null, Now, lastSeen), Now, new AutomationFreshnessOptions(), sessionLost);
 
     private DeviceFacts Device(
-        string deviceType, SourceHealth activeHealth = SourceHealth.Online, SourceHealth backupHealth = SourceHealth.Online)
+        string deviceType,
+        SourceHealth activeHealth = SourceHealth.Online,
+        SourceHealth backupHealth = SourceHealth.Online,
+        string? backupType = null)
     {
         DeviceSourceFacts[] sources =
         [
             new(active, Guid.NewGuid(), "main", deviceType, activeHealth, 0, null),
-            new(backup, Guid.NewGuid(), "backup", deviceType, backupHealth, 1, null),
+            new(backup, Guid.NewGuid(), "backup", backupType ?? deviceType, backupHealth, 1, null),
         ];
         return new DeviceFacts
         {

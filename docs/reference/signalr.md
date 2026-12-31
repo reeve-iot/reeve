@@ -96,8 +96,10 @@ A device's values and its definition are separate messages.
   `deviceSourceId`, `deviceType` and own `availabilityDescriptor`. It equals what the REST reads answer, it is complete
   (a null descriptor means there is none) and it has no capture time.
 
-Both state messages give the values, the freshness and the silence that a read of the device gives at that moment. The
-[device model](../architecture/device-model.md#availability-health-and-freshness) lists where they differ.
+`deviceStateChanged` gives the values, the freshness and the silence that a read of the device gives at that moment.
+`deviceSourceStateChanged` gives the values and the freshness that a read of that source gives. The
+[device model](../architecture/device-model.md#availability-health-and-freshness) lists where a message and a read
+differ.
 
 The definition is sent after the change is stored: when capabilities are declared with a difference, the active source
 switches, sources are merged, or a channel name or a critical capability is edited. A declaration that changes nothing
