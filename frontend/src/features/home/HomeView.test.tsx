@@ -328,10 +328,21 @@ describe('drawing now with a whole-home main meter', () => {
     return card?.textContent ?? ''
   }
 
-  it('shows the main meter alone when the plugs sit behind it, for a user who cannot read the meters', async () => {
-    const mainDevices = vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue({
-      mains: [{ deviceId: MAINS_ID, sourceProperty: 'outlet.power.energy', subMeterDeviceIds: [TV_ID, COFFEE_ID] }],
-    })
+  function answer(...counted: string[]) {
+    return {
+      mains: [],
+      draw: {
+        basis: 'MainMeters' as const,
+        readings: counted.map((deviceId) => ({ deviceId, deviceName: deviceId, property: 'outlet.power.power' })),
+        silentMains: [],
+        loneMeters: [],
+      },
+      use: null,
+    }
+  }
+
+  it('adds up what the server says, for a user who cannot read the meters', async () => {
+    const mainDevices = vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue(answer(MAINS_ID))
     const meters = vi.spyOn(apiClient.utility.meters, 'list')
     useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
 
@@ -342,8 +353,8 @@ describe('drawing now with a whole-home main meter', () => {
     expect(meters).not.toHaveBeenCalled()
   })
 
-  it('sums every device when the home has no main meter', async () => {
-    vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue({ mains: [] })
+  it('adds up every reading the server lists', async () => {
+    vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue(answer(MAINS_ID, TV_ID, COFFEE_ID))
     useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
 
     renderHome()

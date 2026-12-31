@@ -69,6 +69,9 @@ internal sealed class DashboardsArea : ContractArea
             .Response<AvailableMeterPropertyResponse>()
             .Response<MainMeterDevicesResponse>()
             .Response<MainMeterDevice>()
+            .Response<HomeElectricityCount>()
+            .Response<CountedReading>()
+            .Response<NamedDevice>()
             .Response<TariffPlanResponse>()
             .Response<TariffPlanSummaryResponse>()
             .Request<CreateTariffPlanRequest>()
@@ -109,6 +112,7 @@ internal sealed class DashboardsArea : ContractArea
             .Member<UtilityAggregationRequest>(nameof(UtilityAggregationRequest.GroupBy)).Constants(typeof(UtilityGroupBy))
             .Member<UtilityAggregationRow>(nameof(UtilityAggregationRow.UtilityType)).Constants(typeof(UtilityType))
             .Member<UtilityScopeInfo>(nameof(UtilityScopeInfo.ScopeKind)).Constants(typeof(UtilityScopeKind))
+            .Member<HomeElectricityCount>(nameof(HomeElectricityCount.Basis)).Constants(typeof(HomeElectricityBasis))
             .Member<UtilityAggregationRow>(nameof(UtilityAggregationRow.Children)).Optional(WireFixtures)
             .Member<UtilityAggregationResponse>(nameof(UtilityAggregationResponse.EstimatedTotalCost)).Optional(MayBeAbsent);
     }

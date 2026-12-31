@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { HomeElectricityCount } from '../../contracts/generated/dashboards'
 import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
-import { NO_MAIN_METERS, type MainMeters } from '../energy/energyOverviewModel'
 import { summariseHome } from './homeSummary'
 
 type State = Record<string, { kind: string; toggle?: boolean; number?: number }>
@@ -90,66 +90,20 @@ describe('summariseHome', () => {
     ).toEqual({ celsius: 21, fromThermostats: false })
   })
 
-  describe('a whole-home main meter', () => {
-    const mains = device('mains', 'Sensor', { 'sensor.power': { kind: 'Number', number: 1446 } })
-    const tv = device('tv', 'Outlet', { 'outlet.power.power': { kind: 'Number', number: 96 } })
-    const coffee = device('coffee', 'Outlet', { 'outlet.power.power': { kind: 'Number', number: 3.2 } })
-    const mainMeters: MainMeters = [{ deviceId: 'mains', sourceProperty: 'sensor.energy', subMeterDeviceIds: ['tv', 'coffee'] }]
-
-    it('is the draw, and the plugs behind it are not added on top', () => {
-      expect(summariseHome([mains, tv, coffee], none, mainMeters).powerWatts).toBe(1446)
-    })
-
-    it('also covers a powered device that has no meter of its own', () => {
-      const fridge = device('fridge', 'Outlet', { 'outlet.power.power': { kind: 'Number', number: 80 } })
-      expect(summariseHome([mains, tv, fridge], none, mainMeters).powerWatts).toBe(1446)
-    })
-
-    it('without one, every device is summed', () => {
-      expect(summariseHome([mains, tv, coffee], none, NO_MAIN_METERS).powerWatts).toBeCloseTo(1545.2)
-    })
-
-    it('that is unavailable is replaced by the meters behind it', () => {
-      const fridge = device('fridge', 'Outlet', { 'outlet.power.power': { kind: 'Number', number: 80 } })
-      expect(summariseHome([mains, tv, coffee, fridge], new Set(['mains']), mainMeters).powerWatts).toBeCloseTo(99.2)
-    })
-
-    it('that is not reporting, beside one that is, is replaced by its own sub-meters only', () => {
-      const garage = device('garage', 'Sensor', {})
-      const charger = device('charger', 'Outlet', { 'outlet.power.power': { kind: 'Number', number: 2200 } })
-      const twoMains: MainMeters = [
-        ...mainMeters,
-        { deviceId: 'garage', sourceProperty: 'sensor.energy', subMeterDeviceIds: ['charger'] },
-      ]
-      expect(summariseHome([mains, tv, coffee, garage, charger], none, twoMains).powerWatts).toBe(3646)
-    })
-
-    it('falls back to every device when nothing under the main meters reports', () => {
-      const fridge = device('fridge', 'Outlet', { 'outlet.power.power': { kind: 'Number', number: 80 } })
-      const lone: MainMeters = [{ deviceId: 'mains', sourceProperty: 'sensor.energy', subMeterDeviceIds: ['tv'] }]
-      expect(summariseHome([mains, tv, fridge], new Set(['mains', 'tv']), lone).powerWatts).toBe(80)
-    })
-
-    it('that reads one power reading counts only that reading on its device', () => {
-      const twoReadings = device('mains', 'Sensor', {
-        'sensor.power': { kind: 'Number', number: 1446 },
-        'outlet.power.power': { kind: 'Number', number: 500 },
-      })
-      const readsPower: MainMeters = [{ deviceId: 'mains', sourceProperty: 'sensor.power', subMeterDeviceIds: ['tv'] }]
-      expect(summariseHome([twoReadings, tv], none, readsPower).powerWatts).toBe(1446)
-      expect(summariseHome([twoReadings, tv], none, mainMeters).powerWatts).toBe(1946)
-    })
-
-    it('reports no draw while the main meters are still unknown', () => {
-      expect(summariseHome([mains, tv, coffee], none, null).powerWatts).toBeNull()
-    })
-  })
-
-  it('sums power and reports null when nothing measures it', () => {
+  it('adds up the readings the server lists for the devices that are available, and has no power without an answer', () => {
     const outlet = (id: string, watts: number) =>
       device(id, 'Outlet', { 'outlet.power.power': { kind: 'Number', number: watts } })
-    expect(summariseHome([outlet('a', 100), outlet('b', 23)], none).powerWatts).toBe(123)
-    expect(summariseHome([light('a', true, null)], none).powerWatts).toBeNull()
+    const listed = (...ids: string[]): HomeElectricityCount => ({
+      basis: 'AllDevices',
+      readings: ids.map((id) => ({ deviceId: id, deviceName: id, property: 'outlet.power.power' })),
+      silentMains: [],
+      loneMeters: [],
+    })
+    const devices = [outlet('a', 100), outlet('b', 23), outlet('c', 7)]
+
+    expect(summariseHome(devices, none, listed('a', 'b')).powerWatts).toBe(123)
+    expect(summariseHome(devices, new Set(['a']), listed('a', 'b')).powerWatts).toBe(23)
+    expect(summariseHome(devices, none).powerWatts).toBeNull()
   })
 
   it('lists the open contact sensors, and has no entry without a contact sensor', () => {

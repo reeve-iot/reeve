@@ -30,6 +30,12 @@ Changed:
   helpers, or installs a blueprint.
 - **The baby monitor checks access and the camera from memory.** The access check of a listening phone and the camera
   check of a watched room no longer query the database, and a database outage no longer skips the access check.
+- **The Energy page says what it counted.** A sentence under the figures names the main meter's device, says that the
+  result is incomplete or approximate, and advises attaching the plugs to a meter that stands alone beside them. The
+  server now decides what to add up, for the browser and the Android app alike. An app of this release shows no power
+  figure on an older server.
+- **Used today keeps counting by the main meter outside your access window.** Before, the main meter and the plugs
+  behind it were added up together then.
 - **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
   which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
   A scene and a command cost the database less. A backend that is killed loses up to the last second of the command log.

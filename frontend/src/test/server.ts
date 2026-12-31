@@ -308,7 +308,7 @@ export function createDefaultHandlers() {
 
     http.get('/api/rooms', () => HttpResponse.json(state.rooms)),
 
-    http.get('/api/utility/meters/main-devices', () => HttpResponse.json({ mains: [] })),
+    http.get('/api/utility/meters/main-devices', () => HttpResponse.json({ mains: [], draw: null, use: null })),
 
     http.post('/api/rooms', async ({ request }) => {
       const body = (await request.json()) as { name: string; sortOrder: number; icon?: string | null }

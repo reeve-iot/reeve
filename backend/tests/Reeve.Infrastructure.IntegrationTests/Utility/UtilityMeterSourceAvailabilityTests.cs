@@ -37,7 +37,8 @@ public sealed class UtilityMeterSourceAvailabilityTests
         await db.SaveChangesAsync();
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(At);
-        var service = new UtilityMeterService(db, clock, TestAccessContexts.Create(db), Substitute.For<IDeviceModelRevalidator>(), Guard(db));
+        var service = new UtilityMeterService(db, clock, TestAccessContexts.Create(db), Substitute.For<IDeviceModelRevalidator>(), Guard(db),
+            Substitute.For<Reeve.Application.Devices.IDeviceService>());
 
         var meters = await service.GetMetersAsync(Guid.NewGuid());
 

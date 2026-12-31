@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelFindings;
@@ -8,6 +9,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 
@@ -18,7 +20,9 @@ internal sealed class UtilityMeterService(
     ISystemClock clock,
     DeviceAccessContextProvider accessContexts,
     IDeviceModelRevalidator modelRevalidator,
-    IMeterSourceWriteGuard sourceWriteGuard) : IUtilityMeterService
+    IMeterSourceWriteGuard sourceWriteGuard,
+    IDeviceService deviceService,
+    IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IUtilityMeterService
 {
     private static readonly HashSet<string> KnownBooleanKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -220,29 +224,9 @@ internal sealed class UtilityMeterService(
         return results;
     }
 
-    public async Task<MainMeterDevicesResponse> GetMainMeterDevicesAsync(Guid userId, CancellationToken ct = default)
-    {
-        var electricity = await dbContext.UtilityMeters
-            .AsNoTracking()
-            .Where(m => m.UtilityType == Domain.Entities.UtilityType.Electricity)
-            .Select(m => new MainMeters.Node(m.Id, m.ParentMeterId, m.IncludeInCalculations, m.SourceDeviceId, m.SourceProperty))
-            .ToListAsync(ct);
-        var mains = MainMeters.Of(electricity);
-
-        var accessContext = await accessContexts.GetAsync(userId, ct);
-        var now = clock.UtcNow;
-        var viewable = mains
-            .SelectMany(main => main.SubMeterDeviceIds.Prepend(main.DeviceId))
-            .Distinct()
-            .Where(deviceId => DeviceAccessContextProvider.ResolveAccess(accessContext, deviceId, now).CanView)
-            .ToList();
-        var visible = await accessContexts.FilterWithinPatScopeAsync(viewable, ct);
-
-        return new MainMeterDevicesResponse(mains
-            .Where(main => visible.Contains(main.DeviceId))
-            .Select(main => new MainMeterDevice(main.DeviceId, main.SourceProperty, main.SubMeterDeviceIds.Where(visible.Contains).ToList()))
-            .ToList());
-    }
+    public Task<MainMeterDevicesResponse> GetMainMeterDevicesAsync(Guid userId, CancellationToken ct = default) =>
+        new HomeElectricityReader(dbContext, clock, accessContexts, deviceService, freshnessOptions?.Value ?? new AutomationFreshnessOptions())
+            .ReadAsync(userId, ct);
 
     private static bool ResolveCanView(UserAccessContext context, Guid deviceId)
     {

@@ -44,6 +44,8 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         var mains = new UtilityMeter(Guid.NewGuid(), "Mains", Reeve.Domain.Entities.UtilityType.Electricity, mainsDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, null, true, null, now);
         dbContext.UtilityMeters.Add(mains);
         dbContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Plug", Reeve.Domain.Entities.UtilityType.Electricity, plugDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, mains.Id, true, null, now));
+        dbContext.DeviceCapabilities.Add(new DeviceCapability(Guid.NewGuid(), mainsDeviceId, "sensor.energy", "Energy", false, "watt_hour"));
+        dbContext.DeviceCapabilities.Add(new DeviceCapability(Guid.NewGuid(), plugDeviceId, "outlet.power.energy", "Energy", false, "watt_hour"));
         await dbContext.SaveChangesAsync();
         return mainsDeviceId;
     }
@@ -59,6 +61,49 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         var meters = await client.GetAsync("/api/utility/meters");
 
         mainDevices!.Mains.Should().ContainSingle().Which.DeviceId.Should().Be(mainsDeviceId);
+        mainDevices.Use!.Basis.Should().Be(HomeElectricityBasis.MainMeters);
+        mainDevices.Use.Readings.Should().Equal(new CountedReading(mainsDeviceId, "Mains", "sensor.energy"));
+        mainDevices.Draw!.Basis.Should().Be(HomeElectricityBasis.AllDevices);
         meters.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_user_who_sees_one_device_through_an_override_gets_its_draw_and_use_and_nothing_else()
+    {
+        await SeedMainsWithAPlugBehindAsync();
+        var userId = Guid.NewGuid();
+        Guid plugDeviceId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var devices = dbContext.LogicalDevices.ToList();
+            foreach (var device in devices)
+            {
+                dbContext.DeviceCapabilities.Add(new DeviceCapability(Guid.NewGuid(), device.Id, "outlet.power.power", "Power", false, "watt"));
+            }
+
+            plugDeviceId = devices.Single(device => device.FriendlyName == "Plug").Id;
+            var roleId = Guid.NewGuid();
+            dbContext.Roles.Add(new Role(roleId, "One device only", "Integration test role", false));
+            dbContext.Users.Add(new User(userId, "one-device", "one-device", "one-device@example.com", UserStatus.Active, false));
+            dbContext.UserRoles.Add(new UserRole(userId, roleId, now));
+            dbContext.DeviceAccessOverrides.Add(new DeviceAccessOverride(userId, plugDeviceId, DeviceAccessOverrideMode.ViewOnly, now));
+            await dbContext.SaveChangesAsync();
+        }
+
+        await factory.AwaitAppliedAsync();
+        TestAuthHandler.UserId = userId;
+        TestAuthHandler.ExcludedPermissions.UnionWith(PermissionCodes.All);
+
+        var answer = await client.GetFromJsonAsync<MainMeterDevicesResponse>("/api/utility/meters/main-devices");
+
+        answer!.Mains.Should().BeEmpty();
+        answer.Draw!.Readings.Should().Equal(new CountedReading(plugDeviceId, "Plug", "outlet.power.power"));
+        answer.Draw.SilentMains.Should().BeEmpty();
+        answer.Draw.LoneMeters.Should().BeEmpty();
+        answer.Use!.Readings.Should().Equal(new CountedReading(plugDeviceId, "Plug", "outlet.power.energy"));
+        answer.Use.SilentMains.Should().BeEmpty();
+        answer.Use.LoneMeters.Should().BeEmpty();
     }
 }

@@ -70,6 +70,13 @@ export type ChartSeriesResult = z.infer<typeof chartSeriesResultSchema>
 export const componentTypeSchema = z.enum(['PerUsage', 'PerScheduledUsage', 'FixedPerDay', 'FixedPerMonth', 'FixedPerBillingPeriod'])
 export type ComponentType = z.infer<typeof componentTypeSchema>
 
+export const countedReadingSchema = z.object({
+  deviceId: guidSchema,
+  deviceName: z.string(),
+  property: z.string(),
+})
+export type CountedReading = z.infer<typeof countedReadingSchema>
+
 export const createSharedDashboardRequestSchema = z.object({
   name: z.string().max(200).refine(hasNoControlCharacters),
   definitionJson: z.string(),
@@ -159,6 +166,23 @@ export const historicalSensorPreviewResponseSchema = z.object({
 })
 export type HistoricalSensorPreviewResponse = z.infer<typeof historicalSensorPreviewResponseSchema>
 
+export const homeElectricityBasisSchema = z.enum(['MainMeters', 'SubMeters', 'AllDevices'])
+export type HomeElectricityBasis = z.infer<typeof homeElectricityBasisSchema>
+
+export const namedDeviceSchema = z.object({
+  deviceId: guidSchema,
+  deviceName: z.string(),
+})
+export type NamedDevice = z.infer<typeof namedDeviceSchema>
+
+export const homeElectricityCountSchema = z.object({
+  basis: homeElectricityBasisSchema,
+  readings: z.array(countedReadingSchema),
+  silentMains: z.array(namedDeviceSchema),
+  loneMeters: z.array(namedDeviceSchema),
+})
+export type HomeElectricityCount = z.infer<typeof homeElectricityCountSchema>
+
 export const installedWidgetChoiceSchema = z.object({
   installationId: guidSchema,
   repositoryId: guidSchema,
@@ -177,6 +201,8 @@ export type MainMeterDevice = z.infer<typeof mainMeterDeviceSchema>
 
 export const mainMeterDevicesResponseSchema = z.object({
   mains: z.array(mainMeterDeviceSchema),
+  draw: homeElectricityCountSchema.nullable(),
+  use: homeElectricityCountSchema.nullable(),
 })
 export type MainMeterDevicesResponse = z.infer<typeof mainMeterDevicesResponseSchema>
 
