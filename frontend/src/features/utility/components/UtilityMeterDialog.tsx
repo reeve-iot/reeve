@@ -500,7 +500,7 @@ export function UtilityMeterDialog({ open, onClose, onSave, initialData, saveErr
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={saving}>
+          <Button type="submit" variant="contained" disabled={saving || !open}>
             Save
           </Button>
         </DialogActions>

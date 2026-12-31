@@ -243,6 +243,23 @@ describe('UtilityMetersPage', () => {
     await screen.findByText('Main Electricity')
   }
 
+  it('creates one meter when Save is pressed again while the saved dialog is closing', async () => {
+    const user = setupUser()
+    await openList()
+    const create = vi.spyOn(apiClient.utility.meters, 'create').mockResolvedValue(mockMeters[0])
+    await fillNewMeter(user)
+    const save = screen.getByRole('button', { name: /^save$/i })
+    const container = save.closest('.MuiDialog-container') as HTMLElement
+
+    await user.click(save)
+    await waitFor(() => expect(container).toHaveStyle({ opacity: '0' }))
+    expect(container.isConnected).toBe(true)
+    fireEvent.click(save)
+
+    await waitFor(() => expect(container.isConnected).toBe(false))
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
   it('creates one meter when Save is pressed twice', async () => {
     const user = setupUser()
     await openList()
