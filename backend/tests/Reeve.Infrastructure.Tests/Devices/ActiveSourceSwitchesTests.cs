@@ -13,6 +13,7 @@ using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Helpers;
@@ -73,6 +74,42 @@ public sealed class ActiveSourceSwitchesTests
 
         fed.Should().Equal(backupSourceId);
         requests.RequestedAfterSwitch.Should().Equal(helperId);
+    }
+
+    [Fact]
+    public async Task A_report_taken_while_the_definitions_are_sent_keeps_the_older_values_from_the_clients()
+    {
+        var database = Guid.NewGuid().ToString();
+        var values = Substitute.For<IDeviceRealtimeNotifier>();
+        var services = new ServiceCollection();
+        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
+        services.AddSingleton(values);
+        services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
+        services.AddScoped(_ => TestSessionLoss.None());
+        await using var provider = services.BuildServiceProvider();
+        var reporting = await SwitchedToBackupAsync(provider);
+        var quiet = await SwitchedToBackupAsync(provider);
+        var live = new FakeLiveDeviceStates();
+        live.Hold(reporting.DeviceId, new HeldSourceState(reporting.BackupSourceId, "{}", null, Now, Now, 5));
+        var definitions = Substitute.For<IDeviceDefinitionAnnouncer>();
+        definitions.AnnounceAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => live.ReportAsync(
+                reporting.DeviceId,
+                [new DeviceReport(reporting.BackupSourceId, "{}", null, Now, Now, [])],
+                CancellationToken.None));
+        var switches = new ActiveSourceSwitches(
+            provider.GetRequiredService<IServiceScopeFactory>(), live,
+            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), definitions,
+            new HelperGraphTestState().Graphs, new RecordingHelperRequests(), TestHelperMetrics.Create(), new TestClock(Now),
+            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+            NullLogger<ActiveSourceSwitches>.Instance);
+
+        await switches.AnnounceAsync([reporting.DeviceId, quiet.DeviceId]);
+
+        await values.Received(1).NotifyDeviceStateChangedAsync(
+            Arg.Is<DeviceStateChangedEvent>(sent => sent.DeviceId == quiet.DeviceId), Arg.Any<CancellationToken>());
+        await values.DidNotReceive().NotifyDeviceStateChangedAsync(
+            Arg.Is<DeviceStateChangedEvent>(sent => sent.DeviceId == reporting.DeviceId), Arg.Any<CancellationToken>());
     }
 
     private static async Task<(Guid DeviceId, Guid BackupSourceId)> SwitchedToBackupAsync(IServiceProvider provider)

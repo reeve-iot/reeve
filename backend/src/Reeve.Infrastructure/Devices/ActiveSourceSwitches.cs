@@ -103,8 +103,8 @@ public sealed partial class ActiveSourceSwitches(
             var lostInstances = await services.GetRequiredService<SessionLossReader>().ReadLostAsync(
                 devices.Select(device => device.PluginInstanceId).OfType<Guid>(), CancellationToken.None);
             var values = services.GetRequiredService<IDeviceRealtimeNotifier>();
-            await Task.WhenAll(devices
-                .Where(device => shown.ContainsKey(device.Id))
+            var current = await NotOvertakenAsync([.. devices.Where(device => shown.ContainsKey(device.Id))]);
+            await Task.WhenAll(current
                 .Select(device => AttemptAsync(device.Id, () => values.NotifyDeviceStateChangedAsync(
                     ValuesOf(device, shown[device.Id].Projection?.State, lostInstances), CancellationToken.None))));
         }
@@ -112,6 +112,13 @@ public sealed partial class ActiveSourceSwitches(
         {
             LogClientsNotTold(logger, exception, devices.Count);
         }
+    }
+
+    private async Task<IEnumerable<LogicalDevice>> NotOvertakenAsync(IReadOnlyCollection<LogicalDevice> devices)
+    {
+        var readings = await liveStates.ReadAsync([.. devices.Select(device => device.AsAsked())], CancellationToken.None);
+        return devices.Where(device => !readings[device.Id].Sources.Any(source =>
+            source.SourceId == device.ActiveSourceId && source.StateVersion > (device.CurrentState?.StateVersion ?? 0)));
     }
 
     private async Task TellAutomationsAsync(LogicalDevice device, ShownSource? shown)
