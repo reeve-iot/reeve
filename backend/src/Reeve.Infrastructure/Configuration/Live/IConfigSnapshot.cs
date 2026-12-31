@@ -11,4 +11,9 @@ public interface IConfigSnapshot
     Task ReloadAsync(CancellationToken cancellationToken);
 }
 
-public sealed record ConfigSnapshotStatus(bool IsLoaded, int FailedLoads, DateTimeOffset? FailingSinceUtc, string? Error);
+public sealed record ConfigSnapshotStatus(bool IsLoaded, int FailedLoads, DateTimeOffset? FailingSinceUtc, string? Error)
+{
+    public bool IsFailing => FailedLoads >= 2;
+
+    public bool IsUndecided => FailedLoads == 1;
+}

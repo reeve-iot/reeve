@@ -133,6 +133,10 @@ Changed:
 
 Fixed:
 
+- **The alert `configuration.not_loaded` stays while any replica cannot load the group.** A replica that loaded it closed
+  the alert of one that could not, which kept working with old settings, for `Access` with old rights. The alert now
+  names the replicas, can take 30 seconds longer to appear, and closes once every replica has answered and none has the
+  trouble.
 - **The event log records that a repair closed an issue.** A finished repair resolved the issue without a
   `repairs.issue.cleared` entry; the entry now names the person who ran the repair.
 - **A device with two sources no longer shows the values of its backup source.** A report of a backup source changes

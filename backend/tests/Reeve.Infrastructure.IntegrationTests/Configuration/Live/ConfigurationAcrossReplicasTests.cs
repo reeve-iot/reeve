@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using AwesomeAssertions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
@@ -7,13 +6,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
-using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.BackendCluster.Link;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Configuration.Watching;
@@ -40,7 +36,6 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(5);
 
     private readonly FakeTimeProvider clock = new(DateTimeOffset.UtcNow);
-    private readonly ConcurrentBag<string> alerts = [];
     private readonly Messages messages = new();
     private BackendTestCluster cluster = null!;
     private ClusterSilo first = null!;
@@ -112,18 +107,18 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_group_that_does_not_load_raises_its_alert_and_leaves_the_others_working()
+    public async Task A_group_that_does_not_load_is_marked_failing_and_leaves_the_others_working()
     {
         await ExecuteAsync("ALTER TABLE integration.egress_allowlist_entry RENAME TO egress_allowlist_entry_away");
         await AnnounceAsync(ConfigGroup.Egress);
 
-        await TickUntilAsync(() => alerts.Contains("Egress"));
+        await TickUntilAsync(() => Snapshot(first, ConfigGroup.Egress).Status.IsFailing);
         await RenameHomeAsync("Mill House");
 
         Home(first).Current.Name.Should().Be("Mill House");
         await Spin.UntilAsync(() => Home(second).Current.Name == "Mill House", Generous);
-        alerts.Should().NotContain("Home");
-        Snapshots(first).Single(snapshot => snapshot.Group == ConfigGroup.Egress).Status.IsLoaded.Should().BeTrue();
+        Snapshot(first, ConfigGroup.Home).Status.IsFailing.Should().BeFalse();
+        Snapshot(first, ConfigGroup.Egress).Status.IsLoaded.Should().BeTrue();
     }
 
     [Fact]
@@ -149,6 +144,9 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
     private static IConfigView<HomeConfig> Home(ClusterSilo silo) => silo.Main.GetRequiredService<IConfigView<HomeConfig>>();
 
     private static IEnumerable<IConfigSnapshot> Snapshots(ClusterSilo silo) => silo.Main.GetServices<IConfigSnapshot>();
+
+    private static IConfigSnapshot Snapshot(ClusterSilo silo, ConfigGroup group) =>
+        Snapshots(silo).Single(snapshot => snapshot.Group == group);
 
     private async Task TickUntilAsync(Func<bool> condition)
     {
@@ -219,18 +217,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             return new ObservedBus(provider.GetRequiredService<ClusterBus>());
         });
         services.AddSingleton<IClusterBus>(provider => provider.GetRequiredService<ObservedBus>());
-        services.AddSingleton(Registry());
-        services.AddSingleton<IReplicaIdentity>(new ReplicaIdentity("replica"));
         services.AddConfigurationCore().AddConfigurationWatch().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
-    }
-
-    private IAlertRegistry Registry()
-    {
-        var registry = Substitute.For<IAlertRegistry>();
-        registry.RaiseAsync(
-                Arg.Do<AlertRaiseRequest>(raised => alerts.Add(raised.Fingerprint.Parameters["group"])), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        return registry;
     }
 
     private sealed class Messages

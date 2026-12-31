@@ -43,12 +43,165 @@ public sealed class ReplicaStatusAlertReconcilerTests
         int? unresolved = 0, bool pluginsKnown = true, bool providersKnown = true, DateTimeOffset? scannedAt = null,
         ManagedConfigurationError[]? configuration = null, bool configurationKnown = true,
         ManagedConfigurationError[]? awaitingRestart = null, bool awaitingRestartKnown = true,
-        PoolClientFaultStatus[]? clientFaults = null, bool clientFaultsKnown = true) =>
+        PoolClientFaultStatus[]? clientFaults = null, bool clientFaultsKnown = true,
+        string[]? failingGroups = null, bool failingGroupsKnown = true, string[]? undecidedGroups = null) =>
         new(replica, "1.0.0", T0, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
             unresolved, scannedAt ?? T0, T0,
             ManagedConfigurationErrors: configurationKnown ? configuration ?? [] : null,
             ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null,
-            PoolClientFaults: clientFaultsKnown ? clientFaults ?? [] : null);
+            PoolClientFaults: clientFaultsKnown ? clientFaults ?? [] : null,
+            FailingConfigurationGroups: failingGroupsKnown ? failingGroups ?? [] : null,
+            UndecidedConfigurationGroups: failingGroupsKnown ? undecidedGroups ?? [] : null);
+
+    private AlertRecord? NotLoadedAlert(string group) => Alert("configuration.not_loaded", ("group", group));
+
+    private async Task TwoReplicasOfWhichOneCannotLoad(string group)
+    {
+        reports.Set(Report(Own));
+        reports.Set(Report("reeve-1", failingGroups: [group]));
+        await Pass();
+    }
+
+    [Fact]
+    public async Task A_replica_that_loads_the_group_does_not_close_the_alert_of_one_that_cannot()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        await PassFor(TimeSpan.FromMinutes(5));
+
+        var alert = NotLoadedAlert("Access")!;
+        alert.State.Should().Be(AlertState.Open);
+        alert.Occurrence.Should().Be(1);
+        alert.Payload.Message.Should().Contain("Access").And.Contain("reeve-1").And.NotContain(Own);
+        alerts.Raises.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_configuration_alert_closes_once_the_replica_loads_the_group_again()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        reports.Set(Report("reeve-1"));
+        await Pass();
+
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Fact]
+    public async Task A_configuration_alert_closes_once_the_replica_in_trouble_leaves()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        reports.Leave("reeve-1");
+        await Pass();
+
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Fact]
+    public async Task A_silent_replica_holds_the_configuration_alert_open()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        reports.Silence("reeve-1");
+        await Pass();
+
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Open);
+    }
+
+    [Fact]
+    public async Task A_replica_that_does_not_report_the_groups_holds_the_configuration_alert_open()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        reports.Set(Report("reeve-1", failingGroupsKnown: false));
+        await Pass();
+
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Open);
+    }
+
+    [Fact]
+    public async Task A_replica_with_one_failed_load_holds_the_alert_of_that_group_without_delaying_others()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        reports.Set(Report("reeve-1", undecidedGroups: ["Access"]));
+        reports.Set(Report(Own, failingGroups: ["Helpers"]));
+        await Pass();
+
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Open);
+        NotLoadedAlert("Helpers")!.State.Should().Be(AlertState.Open);
+    }
+
+    [Fact]
+    public async Task One_failed_load_of_another_group_does_not_hold_a_recovered_alert_open()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        reports.Set(Report("reeve-1", undecidedGroups: ["Helpers"]));
+        await Pass();
+
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Fact]
+    public async Task Unreadable_pool_facts_do_not_hold_back_the_configuration_alerts()
+    {
+        poolFacts.Unreadable = true;
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Open);
+
+        reports.Set(Report("reeve-1"));
+        var result = await Pass();
+
+        result.Should().Be(new ReplicaStatusReconcileResult(true, 0, 1));
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Theory]
+    [InlineData("Access", IssueSeverity.Critical)]
+    [InlineData("Plugins", IssueSeverity.Critical)]
+    [InlineData("Helpers", IssueSeverity.Warning)]
+    public async Task The_severity_of_a_configuration_alert_follows_the_group(string group, IssueSeverity severity)
+    {
+        reports.Set(Report(Own, failingGroups: [group]));
+
+        await Pass();
+
+        NotLoadedAlert(group)!.Severity.Should().Be(severity);
+    }
+
+    [Fact]
+    public async Task The_configuration_alert_names_every_replica_that_cannot_load_the_group()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Helpers");
+
+        reports.Set(Report(Own, failingGroups: ["Helpers"]));
+        await Pass();
+
+        var alert = NotLoadedAlert("Helpers")!;
+        alert.Payload.Message.Should().Contain($"{Own}, reeve-1");
+        alert.Occurrence.Should().Be(1);
+        alerts.OpenCount("configuration.not_loaded").Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false, AlertState.Resolved)]
+    [InlineData(true, AlertState.Open)]
+    public async Task A_standing_configuration_alert_of_the_same_group_is_taken_over(bool stillFailing, AlertState state)
+    {
+        var kind = AlertKindCatalog.All["configuration.not_loaded"];
+        var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["group"] = "Home" });
+        await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, IssueSeverity.Warning,
+            new AlertPayload("Replica reeve-9 cannot load it.", null, null, null, null), T0));
+        reports.Set(Report(Own, failingGroups: stillFailing ? ["Home"] : []));
+
+        await Pass();
+
+        var alert = NotLoadedAlert("Home")!;
+        alert.State.Should().Be(state);
+        alert.Payload.Message.Contains(Own, StringComparison.Ordinal).Should().Be(stillFailing);
+    }
 
     [Fact]
     public async Task A_pass_over_open_alerts_that_are_not_loaded_is_skipped()
