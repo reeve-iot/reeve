@@ -1267,6 +1267,45 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     unmount()
   })
 
+  it('an availability push stamped with the instant of the state push before it makes the device available', async () => {
+    const instant = '2026-08-17T10:05:00Z'
+    queryClient.setQueryData(queryKeys.typedDevices, [
+      { id: LOGICAL_ID, capturedAtUtc: '2026-08-17T10:00:00Z', availability: 'Offline' },
+    ])
+    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+      id: LOGICAL_ID,
+      capturedAtUtc: '2026-08-17T10:00:00Z',
+      availability: 'Offline',
+      recentCommands: [],
+    })
+
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+
+    act(() => {
+      getHandler('deviceStateChanged')!({
+        deviceId: LOGICAL_ID,
+        state: {},
+        capturedAtUtc: instant,
+        lastSeenAtUtc: instant,
+        freshness: 'fresh',
+        deviceType: 'Light',
+      })
+    })
+    act(() => {
+      getHandler('deviceAvailabilityChanged')!({
+        deviceId: LOGICAL_ID,
+        availability: 'Online',
+        updatedAtUtc: instant,
+      })
+    })
+
+    expect(readList(queryKeys.typedDevices)![0].availability).toBe('Online')
+    expect(readEntry(queryKeys.typedDevice(LOGICAL_ID))!.availability).toBe('Online')
+
+    unmount()
+  })
+
   const describing = (...keys: string[]) => ({
     deviceType: 'Light',
     capabilities: keys.map((key) => ({ key, kind: 'Toggle', controllable: true, label: key })),

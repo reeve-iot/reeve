@@ -61,10 +61,11 @@ public sealed partial class ActiveSourceSwitches(
                 .Where(device => logicalDeviceIds.Contains(device.Id))
                 .ToListAsync();
             var shown = publishState ? await ShowAsync(devices) : [];
-            await TellClientsAsync(scope.ServiceProvider, devices, shown);
-            await Task.WhenAll(devices
+            var clients = TellClientsAsync(scope.ServiceProvider, devices, shown);
+            var automations = Task.WhenAll(devices
                 .Where(device => device.ActiveSourceId is not null)
                 .Select(device => TellAutomationsAsync(device, shown.GetValueOrDefault(device.Id))));
+            await Task.WhenAll(clients, automations);
         }
         catch (Exception exception)
         {
@@ -146,7 +147,7 @@ public sealed partial class ActiveSourceSwitches(
         return new DeviceStateChangedEvent(
             device.Id,
             raw,
-            now,
+            device.UpdatedAtUtc,
             lastSeen ?? now,
             DeviceFreshnessLabel.Compute(
                 device.Availability, lastSeen, now,

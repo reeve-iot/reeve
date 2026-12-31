@@ -53,6 +53,7 @@ public sealed class DeviceDefinitionSwitchTests
         notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(sent.Enqueue), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         await using var provider = Provider(db, clock, notifier);
+        clock.UtcNow = now.AddMinutes(1);
 
         await provider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync([deviceId]);
 
