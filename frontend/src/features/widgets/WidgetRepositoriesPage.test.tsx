@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react'
+import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { render } from '../../test/render'
@@ -76,5 +77,23 @@ describe('WidgetRepositoriesPage', () => {
     } finally {
       useAuthStore.setState({ status: 'unknown', user: null })
     }
+  })
+
+  it('shows why a repository could not be deleted', async () => {
+    const reason = "Widget repository 'Standalone widgets' has installed widgets: clock."
+    server.use(
+      http.get('/api/widgets/repositories', () => HttpResponse.json([repository({ name: 'Standalone widgets' })])),
+      http.delete('/api/widgets/repositories/:id', () =>
+        HttpResponse.json({ title: 'Conflict', status: 409, detail: reason }, { status: 409 }),
+      ),
+    )
+    const user = setupUser()
+    render(<WidgetRepositoriesPage />)
+
+    await user.click(await screen.findByRole('button', { name: /^delete standalone/i }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+
+    expect(await within(dialog).findByText(reason)).toBeInTheDocument()
   })
 })

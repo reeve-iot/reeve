@@ -117,6 +117,22 @@ public sealed class WidgetApiTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteRepository_with_an_installed_widget_is_refused_and_keeps_it_served()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var (repoId, _) = await SeedRepositoryAndCacheEntryAsync("kept-widget", "1.0.0", "console.log('kept');");
+        var installResponse = await client.PostAsync($"/api/widgets/{repoId}/kept-widget/install", null);
+        var installation = await installResponse.Content.ReadFromJsonAsync<WidgetInstallationDto>();
+
+        var response = await client.DeleteAsync($"/api/widgets/repositories/{repoId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("kept-widget");
+        var file = await client.GetAsync($"/api/widgets/installed/{installation!.Id}/files/widget.js");
+        file.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Installed_runtime_inlines_the_bundle_instead_of_fetching_it_as_a_subresource()
     {
         await factory.SeedHouseholdMemberAsync();

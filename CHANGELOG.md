@@ -133,6 +133,8 @@ Changed:
 
 Fixed:
 
+- **Installed widgets survive changes to their source.** Refreshing or removing a resource index no longer uninstalls
+  widgets, and a widget repository with installed widgets can no longer be deleted.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,

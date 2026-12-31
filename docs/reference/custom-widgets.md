@@ -115,6 +115,19 @@ uninstalls every installation, not only the ones they made. A dashboard editor (
 installed widgets to place them without that permission. What a widget reaches is still decided per viewer: the host
 bridge acts with the viewer's own session, so a bound device that viewer may not see gives the widget nothing.
 
+## Removing a repository
+
+An installed widget is never removed with its repository.
+
+- A repository with an installation cannot be deleted. `DELETE /api/widgets/repositories/{id}` answers 409 and names
+  the installed widgets; uninstall them first.
+- When a resource index stops listing a repository it created (the entry is removed, names another address, is invalid
+  or names a host that is not allowed), or the index itself is removed, a repository with an installation stays as a
+  repository of your own, and one without is removed.
+- A `yanked` entry may omit its source. The repository the index created for that widget stays with the index.
+- A repository an administrator added before an index listed it always stays. So does a kept repository the index
+  lists again: from then on it counts as added by an administrator, and keeps its trust level.
+
 ## Gallery
 
 The gallery reads the synced repository cache, not installations, so an operator sees every widget from every synced

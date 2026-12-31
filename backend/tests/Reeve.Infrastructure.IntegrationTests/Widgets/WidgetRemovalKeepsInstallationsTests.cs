@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
+using Reeve.Application.Widgets;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.IntegrationTests.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage;
@@ -102,6 +103,107 @@ public sealed class WidgetRemovalKeepsInstallationsTests
         }
 
         (await db.WidgetRepositories.AsNoTracking().AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Deleting_a_repository_with_installed_widgets_is_refused_and_names_them()
+    {
+        await using var db = await NewDatabaseAsync();
+        var seed = await SeedAsync(db, install: true);
+        await Materialization(db).RemoveAllForIndexAsync(seed.Index.Id, default);
+        db.ChangeTracker.Clear();
+
+        var refusal = await Record.ExceptionAsync(() => Widgets(db).DeleteRepositoryAsync(AdminId, seed.RepositoryId));
+
+        refusal.Should().BeOfType<WidgetRepositoryInUseException>().Which.Message.Should().Contain(WidgetId);
+        await ShouldStayServedAsync(db, seed.InstallationId!.Value);
+    }
+
+    [Fact]
+    public async Task Deleting_a_repository_nothing_is_installed_from_removes_it()
+    {
+        await using var db = await NewDatabaseAsync();
+        var seed = await SeedAsync(db, install: false);
+        await Materialization(db).RemoveAllForIndexAsync(seed.Index.Id, default);
+        db.ChangeTracker.Clear();
+        var standalone = new WidgetRepository(Guid.NewGuid(), "Standalone", "ghcr.io/acme/widgets/other", "main", "/",
+            null, true, WidgetTrustLevel.Community, AdminId, Now);
+        db.WidgetRepositories.Add(standalone);
+        await db.SaveChangesAsync();
+
+        await Widgets(db).DeleteRepositoryAsync(AdminId, standalone.Id);
+
+        (await db.WidgetRepositories.AsNoTracking().AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_index_that_lists_a_kept_address_again_takes_the_repository_back()
+    {
+        await using var db = await NewDatabaseAsync();
+        var seed = await SeedAsync(db, install: true);
+        await ReplaceEntriesAsync(db, seed.Index);
+        await Materialization(db).MaterializeAsync(seed.Index, default);
+        await ReplaceEntriesAsync(db, seed.Index, Listing(seed.Index, $"{Url}:1.0.0"));
+
+        await Materialization(db).MaterializeAsync(seed.Index, default);
+
+        var repo = await db.WidgetRepositories.AsNoTracking().SingleAsync();
+        repo.Id.Should().Be(seed.RepositoryId);
+        repo.OwnerIndexId.Should().Be(seed.Index.Id);
+        await ShouldStayServedAsync(db, seed.InstallationId!.Value);
+    }
+
+    [Theory]
+    [InlineData(Removal.UnlistedEntry)]
+    [InlineData(Removal.RemovedIndex)]
+    [InlineData(Removal.DeletedRepository)]
+    public async Task An_installation_committed_while_the_removal_waits_is_not_deleted(Removal removal)
+    {
+        var database = $"widget_removal_{Guid.NewGuid():N}";
+        await using var db = await TestDbContextFactory.CreateAsync(database);
+        var seed = await SeedAsync(db, install: false);
+        if (removal == Removal.UnlistedEntry)
+            await ReplaceEntriesAsync(db, seed.Index);
+        if (removal == Removal.DeletedRepository)
+        {
+            await db.WidgetRepositories.ExecuteUpdateAsync(set => set.SetProperty(r => r.OwnerIndexId, (Guid?)null));
+            db.ChangeTracker.Clear();
+        }
+
+        await using var installer = await TestDbContextFactory.CreateAsync(database, ensureFresh: false);
+        await using var probe = await TestDbContextFactory.CreateAsync(database, ensureFresh: false);
+        await using var installing = await installer.Database.BeginTransactionAsync();
+        var installation = new WidgetInstallation(Guid.NewGuid(), seed.RepositoryId, WidgetId, "1.0.0", null, Now, AdminId);
+        installer.WidgetInstallations.Add(installation);
+        await installer.SaveChangesAsync();
+
+        var removing = Record.ExceptionAsync(() => removal switch
+        {
+            Removal.UnlistedEntry => Materialization(db).MaterializeAsync(seed.Index, default),
+            Removal.RemovedIndex => Materialization(db).RemoveAllForIndexAsync(seed.Index.Id, default),
+            _ => Widgets(db).DeleteRepositoryAsync(AdminId, seed.RepositoryId),
+        });
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (await probe.Database.SqlQueryRaw<int>(
+                   "SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+                   .SingleAsync(timeout.Token) == 0)
+            await Task.Delay(10, timeout.Token);
+        await installing.CommitAsync();
+        var failure = await removing;
+
+        if (removal == Removal.DeletedRepository)
+            failure.Should().BeOfType<WidgetRepositoryInUseException>();
+        else
+            failure.Should().BeNull();
+        (await probe.WidgetInstallations.AsNoTracking().AnyAsync(i => i.Id == installation.Id)).Should().BeTrue();
+    }
+
+    public enum Removal
+    {
+        UnlistedEntry,
+        RemovedIndex,
+        DeletedRepository,
     }
 
     private static Task<ReeveDbContext> NewDatabaseAsync() =>

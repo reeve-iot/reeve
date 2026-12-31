@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Repositories;
@@ -143,8 +144,17 @@ internal sealed class WidgetRepositoryService(
         indexesConfig.EnsureNotOwnedByDeclared(repo.OwnerIndexId);
 
         var metadata = new { repo.Id, repo.Name, repo.Url, repo.Branch };
-        db.WidgetRepositories.Remove(repo);
-        await db.SaveChangesAsync(cancellationToken);
+        await using (var transaction = await WidgetRepositoryRemoval.BeginAsync(db, cancellationToken))
+        {
+            var installed = await WidgetRepositoryRemoval.LockAndReadInstalledAsync(db, [repo.Id], cancellationToken);
+            if (installed.Contains(repo.Id))
+                throw new WidgetRepositoryInUseException(repo.Name, installed[repo.Id]);
+
+            db.WidgetRepositories.Remove(repo);
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
+        }
 
         await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.deleted", WidgetRepositoryAuditEntity, repo.Id, metadata), cancellationToken);
     }
@@ -348,7 +358,7 @@ internal sealed class WidgetRepositoryService(
             recorded = true;
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch
+        catch (Exception failure)
         {
             if (recorded)
                 db.Entry(installation).State = EntityState.Detached;
@@ -358,6 +368,9 @@ internal sealed class WidgetRepositoryService(
                 try { await WidgetStorage.DeleteAsync(copiedKey, CancellationToken.None); }
                 catch { }
             }
+
+            if (failure is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation } })
+                throw new WidgetNotFoundException(widgetId);
 
             throw;
         }

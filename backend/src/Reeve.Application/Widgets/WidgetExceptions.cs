@@ -3,6 +3,9 @@ namespace Reeve.Application.Widgets;
 public sealed class WidgetRepositoryNotFoundException(Guid repoId)
     : Exception($"Widget repository {repoId} was not found.");
 
+public sealed class WidgetRepositoryInUseException(string name, IEnumerable<string> widgetIds)
+    : Exception($"Widget repository '{name}' has installed widgets: {string.Join(", ", widgetIds.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}. Uninstall them before deleting the repository.");
+
 public sealed class WidgetNotFoundException(string widgetId)
     : Exception($"Widget '{widgetId}' was not found.");
 
