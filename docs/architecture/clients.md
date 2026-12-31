@@ -223,7 +223,7 @@ Scenes run and are never undone. No affordance gates on a role name. The server 
 
 ### The navigation host is hand-built
 
-The app roots on a custom `ShellHostPage` with four bottom tabs over an overlay layer, not on the framework's shell, because bottom sheets cannot be drawn over the framework's tab bar.
+The app roots on a custom `ShellHostPage` with four bottom tabs under a sheet layer, not on the framework's shell, because bottom sheets cannot be drawn over the framework's tab bar. A sheet opens in the layer of the front page: the host's own, or that of a modal page. A modal page that opens sheets implements `ISheetPage` and closes its layer on back.
 
 - The host reparents each tab's content, so page lifecycle callbacks never fire. Each tab view-model drives its first load from an explicit initialise hook, recorded as initialised only when a load actually ran.
 - The host owns the back button and the modal stack. Dialogs, navigation and sheets resolve it through `ShellHostPage.Current`, never the first application window, which can linger after Android re-creates the activity. A null host throws on purpose.
@@ -338,7 +338,7 @@ Phone-driven Matter onboarding uses the Google Home Mobile SDK through `Reeve.Ma
 - Do not express staleness or disabled state as wrapper opacity. Stale tiles carry a dashed texture and the offline banner is full strength.
 - Text scales to 200 %. Rows use a minimum height, never a fixed one. Tap targets are at least 48 dp (primary rows 56 dp).
 - No shadows, idle or looping animation or blocking spinner (in-flight is a sentence and the action stops being tappable). State is a glyph tint, never a glyph swap.
-- Selectors are row sheets in the host's overlay, never a native `Picker`. Switches are the app's own. Text on a surface clears 4.5:1.
+- Selectors are row sheets in the front page's sheet layer, never a native `Picker`. Switches are the app's own. Text on a surface clears 4.5:1.
 - Copy names no protocol outside the pairing and ecosystems screens. Progress is the four-segment spine, never a percentage.
 
 ## Related
