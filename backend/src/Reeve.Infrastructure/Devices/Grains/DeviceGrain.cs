@@ -81,7 +81,7 @@ internal sealed partial class DeviceGrain(
 
     public void OnRehydrate(IRehydrationContext rehydrationContext)
     {
-        if (!rehydrationContext.TryGetValue(CarriedState, out DeviceGrainState? carried) || carried is null)
+        if (!rehydrationContext.TryGetValue(CarriedState, out DeviceGrainState? carried))
         {
             return;
         }

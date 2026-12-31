@@ -7,9 +7,6 @@ public sealed partial class HubAudience<THub> : IDisposable
     where THub : Hub
 {
     private static readonly string HubName = typeof(THub).Name;
-    private static readonly TimeSpan ConnectionWait = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
     private readonly IReplicaRequests requests;
     private readonly IBackendReplicas replicas;
@@ -56,7 +53,7 @@ public sealed partial class HubAudience<THub> : IDisposable
 
         try
         {
-            await pending.WaitAsync(ConnectionWait, time).ConfigureAwait(false);
+            await pending.WaitAsync(HubAudienceTimings.ConnectionWait, time, CancellationToken.None).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -111,7 +108,7 @@ public sealed partial class HubAudience<THub> : IDisposable
 
         return peers.Length == 0
             ? Task.CompletedTask
-            : Task.Run(() => Task.WhenAll(peers.Select(peer => TellListeningAsync(peer, told))));
+            : Task.Run(() => Task.WhenAll(peers.Select(peer => TellListeningAsync(peer, told))), CancellationToken.None);
     }
 
     private async Task TellListeningAsync(ReplicaProcess peer, long told)
@@ -123,7 +120,7 @@ public sealed partial class HubAudience<THub> : IDisposable
                 switch (await AskAsync(peer, told, hasClients: true).ConfigureAwait(false))
                 {
                     case ReplicaAnswer<HubAudienceHeard>.NoAnswer:
-                        await Task.Delay(RetryDelay, time, disposed).ConfigureAwait(false);
+                        await Task.Delay(HubAudienceTimings.RetryDelay, time, disposed).ConfigureAwait(false);
                         break;
                     default:
                         Forget(peer, told);
@@ -188,7 +185,7 @@ public sealed partial class HubAudience<THub> : IDisposable
         return requests.AskAsync<HubAudienceChanged, HubAudienceHeard>(
             peer.ReplicaId,
             new HubAudienceChanged(self.ReplicaId, self.StartedAt, HubName, told, hasClients, peer.StartedAt),
-            AnswerTimeout,
+            HubAudienceTimings.AnswerTimeout,
             disposed);
     }
 
