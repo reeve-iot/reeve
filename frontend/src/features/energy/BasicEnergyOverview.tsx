@@ -65,7 +65,7 @@ export function BasicEnergyOverview() {
   )
 
   const unavailableDeviceIds = useBasicUnavailableSet(devices)
-  const electricity = useMainMeters(unavailableDeviceIds)
+  const electricity = useMainMeters(devices, unavailableDeviceIds)
   const currentDraw = useMemo(
     () => summariseCurrentDraw(devices, unavailableDeviceIds, electricity.draw, electricity.mains),
     [devices, unavailableDeviceIds, electricity.draw, electricity.mains],

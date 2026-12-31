@@ -71,7 +71,7 @@ export function HomeView() {
   const devices = useMemo(() => viewableDevices.filter(isShownOnStart), [viewableDevices])
 
   const unavailableIds = useBasicUnavailableSet(viewableDevices)
-  const { draw } = useMainMeters(unavailableIds)
+  const { draw } = useMainMeters(viewableDevices, unavailableIds)
   const summary = useMemo(
     () => summariseHome(viewableDevices, unavailableIds, draw),
     [viewableDevices, unavailableIds, draw],

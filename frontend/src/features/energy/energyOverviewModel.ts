@@ -28,22 +28,44 @@ function catalogNumberKeysWithUnit(unit: string): readonly string[] {
 
 export const CURRENT_DRAW_CAPABILITY_KEYS = catalogNumberKeysWithUnit(WATT_UNIT)
 
-export function deviceCurrentDrawWatts(device: TypedDeviceSummary, readKey?: string): number | null {
-  const state = device.canonicalState
-  if (state == null) return null
-  const keys =
-    readKey !== undefined && CURRENT_DRAW_CAPABILITY_KEYS.includes(readKey) && state[readKey] != null
-      ? [readKey]
-      : CURRENT_DRAW_CAPABILITY_KEYS
+function drawKeys(device: TypedDeviceSummary, readKey: string | undefined): readonly string[] {
+  return readKey !== undefined && CURRENT_DRAW_CAPABILITY_KEYS.includes(readKey) && device.canonicalState?.[readKey] != null
+    ? [readKey]
+    : CURRENT_DRAW_CAPABILITY_KEYS
+}
+
+function givenDrawWatts(
+  device: TypedDeviceSummary,
+  unavailableDeviceIds: ReadonlySet<string>,
+  keys: readonly string[],
+): number | null {
+  if (unavailableDeviceIds.has(device.id)) return null
   let total: number | null = null
   for (const key of keys) {
-    const value = state[key]
+    const value = device.canonicalState?.[key]
     if (value?.kind !== CapabilityKind.Number) continue
     const watts = value.number
     if (typeof watts !== 'number' || !Number.isFinite(watts)) continue
     total = (total ?? 0) + watts
   }
-  return total
+  return total === null || total < 0 ? null : total
+}
+
+export function namedDevicesGivingDraw(
+  devices: readonly TypedDeviceSummary[],
+  unavailableDeviceIds: ReadonlySet<string>,
+  mains: MainMeters,
+): ReadonlyMap<string, boolean> {
+  const readKeys = new Map(mains.map((main) => [main.deviceId, main.sourceProperty]))
+  const named = new Set(mains.flatMap((main) => [main.deviceId, ...main.subMeterDeviceIds]))
+  return new Map(
+    devices
+      .filter((device) => named.has(device.id))
+      .map((device) => [
+        device.id,
+        givenDrawWatts(device, unavailableDeviceIds, drawKeys(device, readKeys.get(device.id))) !== null,
+      ]),
+  )
 }
 
 export interface CurrentDrawConsumer {
@@ -62,17 +84,13 @@ function countedDrawWatts(
   unavailableDeviceIds: ReadonlySet<string>,
   draw: HomeElectricityCount,
 ): number | null {
-  const byId = new Map(devices.map((device) => [device.id, device]))
-  const sums = new Map<string, number>()
+  const listed = new Map<string, string[]>()
   for (const { deviceId, property } of draw.readings) {
-    if (unavailableDeviceIds.has(deviceId)) continue
-    const value = byId.get(deviceId)?.canonicalState?.[property]
-    if (value?.kind !== CapabilityKind.Number) continue
-    const watts = value.number
-    if (typeof watts !== 'number' || !Number.isFinite(watts)) continue
-    sums.set(deviceId, (sums.get(deviceId) ?? 0) + watts)
+    listed.set(deviceId, [...(listed.get(deviceId) ?? []), property])
   }
-  const counted = [...sums.values()].filter((watts) => watts >= 0)
+  const counted = devices
+    .map((device) => givenDrawWatts(device, unavailableDeviceIds, listed.get(device.id) ?? []))
+    .filter((watts) => watts !== null)
   return counted.length === 0 ? null : counted.reduce((sum, watts) => sum + watts, 0)
 }
 
@@ -85,10 +103,8 @@ export function summariseCurrentDraw(
   const readKeys = new Map(mains.map((main) => [main.deviceId, main.sourceProperty]))
   const consumers: CurrentDrawConsumer[] = []
   for (const device of devices) {
-    if (unavailableDeviceIds.has(device.id)) continue
-    const watts = deviceCurrentDrawWatts(device, readKeys.get(device.id))
+    const watts = givenDrawWatts(device, unavailableDeviceIds, drawKeys(device, readKeys.get(device.id)))
     if (watts === null) continue
-    if (watts < 0) continue
     consumers.push({ deviceId: device.id, friendlyName: device.friendlyName, watts })
   }
   consumers.sort((left, right) => right.watts - left.watts)

@@ -78,6 +78,9 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private ViewMode mode = ViewMode.Basic;
     private IReadOnlyList<RoomResponse> allRooms = [];
     private MainMeterDevicesResponse mainMeters = new([]);
+    private static readonly TimeSpan MainMetersSpacing = TimeSpan.FromSeconds(5);
+    private bool mainMetersDue;
+    private long? mainMetersAskedAt;
     private IReadOnlyList<Guid> favouriteIds = [];
     private DateTimeOffset capturedAtUtc;
     private DateTimeOffset lastUpdateAtUtc;
@@ -698,13 +701,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             return;
         }
 
-        var updated = DeviceSummaryPatch.Apply(device, e);
-        var reachabilityChanged = DeviceReachability.IsUnreachable(device) != DeviceReachability.IsUnreachable(updated);
-        PatchDevice(updated);
-        if (reachabilityChanged && IsNamedByMainMeters(updated.Id))
-        {
-            _ = ObserveAsync(RefreshMainMetersAsync());
-        }
+        PatchDevice(DeviceSummaryPatch.Apply(device, e));
     }
 
     private void PatchDevice(TypedDeviceSummaryResponse updated)
@@ -715,6 +712,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             return;
         }
 
+        var previous = allDevices[index];
         allDevices[index] = updated;
 
         ReplaceFavouriteInPlace(updated);
@@ -724,6 +722,32 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
 
         ApplyCounts(ProjectCounts());
+
+        if (IsNamedByMainMeters(updated.Id) && GivesDraw(previous) != GivesDraw(updated))
+        {
+            _ = ObserveAsync(AskForMainMetersAsync());
+        }
+    }
+
+    private bool GivesDraw(TypedDeviceSummaryResponse device) =>
+        HomeReadings.GivesDraw(device, mainMeters.Mains.FirstOrDefault(main => main.DeviceId == device.Id)?.SourceProperty);
+
+    private async Task AskForMainMetersAsync()
+    {
+        if (mainMetersDue)
+        {
+            return;
+        }
+
+        mainMetersDue = true;
+        if (mainMetersAskedAt is { } askedAt && MainMetersSpacing - timeProvider.GetElapsedTime(askedAt) is var wait && wait > TimeSpan.Zero)
+        {
+            await Task.Delay(wait, timeProvider);
+        }
+
+        mainMetersDue = false;
+        mainMetersAskedAt = timeProvider.GetTimestamp();
+        await RefreshMainMetersAsync();
     }
 
     private void ReplaceFavouriteInPlace(TypedDeviceSummaryResponse device)

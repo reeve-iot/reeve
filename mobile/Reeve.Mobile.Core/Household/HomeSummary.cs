@@ -1,5 +1,6 @@
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Contracts.Devices.Canonical.Generated;
 using Reeve.Mobile.Core.Devices;
 
 namespace Reeve.Mobile.Core.Household;
@@ -84,6 +85,12 @@ internal static class HomeReadings
 
     private static readonly string[] TemperatureReadingSuffixes = [".temperature", ".currentTemperature"];
 
+    private static readonly HashSet<string> DrawKeys = CanonicalCapabilityCatalog.All.Values
+        .SelectMany(descriptors => descriptors)
+        .Where(descriptor => descriptor.Kind == CapabilityKind.Number && descriptor.Unit == "watt")
+        .Select(descriptor => descriptor.Key)
+        .ToHashSet(StringComparer.Ordinal);
+
     public static bool IsLight(TypedDeviceSummaryResponse device) =>
         DeviceCategories.Presented(device) == DeviceCategory.Light;
 
@@ -111,13 +118,30 @@ internal static class HomeReadings
         var counted = draw.Readings
             .GroupBy(reading => reading.DeviceId)
             .Select(group => byId.TryGetValue(group.Key, out var device)
-                ? group.Select(reading => ReadNumber(device, reading.Property)).OfType<double>().ToList()
-                : [])
-            .Where(watts => watts.Count > 0)
-            .Select(watts => watts.Sum())
-            .Where(watts => watts >= 0)
+                ? GivenWatts(device, group.Select(reading => reading.Property))
+                : null)
+            .OfType<double>()
             .ToList();
         return counted.Count > 0 ? counted.Sum() : null;
+    }
+
+    public static bool GivesDraw(TypedDeviceSummaryResponse device, string? mainReads)
+    {
+        var keys = mainReads is not null && DrawKeys.Contains(mainReads) && ReadNumber(device, mainReads) is not null
+            ? [mainReads]
+            : (IEnumerable<string>)DrawKeys;
+        return GivenWatts(device, keys) is not null;
+    }
+
+    private static double? GivenWatts(TypedDeviceSummaryResponse device, IEnumerable<string> properties)
+    {
+        if (DeviceReachability.IsUnreachable(device))
+        {
+            return null;
+        }
+
+        var watts = properties.Select(property => ReadNumber(device, property)).OfType<double>().ToList();
+        return watts.Count > 0 && watts.Sum() >= 0 ? watts.Sum() : null;
     }
 
     private static IEnumerable<(string Key, double Celsius)> TemperatureReadings(TypedDeviceSummaryResponse device)

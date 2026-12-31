@@ -1,5 +1,6 @@
 using System.Globalization;
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
@@ -99,9 +100,9 @@ public sealed class HomeDashboardViewModelTests
         public FakeApiConfigurationStore ApiConfig { get; } = new();
         public FakeMainThreadDispatcher Dispatcher { get; } = new();
 
-        public HomeDashboardViewModel Build(ISessionService? session = null, Func<DateTimeOffset>? clock = null) => new(
+        public HomeDashboardViewModel Build(ISessionService? session = null, Func<DateTimeOffset>? clock = null, TimeProvider? time = null) => new(
             Api, Cache, Updates, Favourites, Navigator, new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(Api), ApiConfig, clock ?? (() => Instant),
-            sessionService: session, favouritesChanged: Favourites, mainThread: Dispatcher);
+            timeProvider: time, sessionService: session, favouritesChanged: Favourites, mainThread: Dispatcher);
     }
 
     private static TypedDeviceSummaryResponse Outlet(Guid id, double watts) =>
@@ -129,6 +130,105 @@ public sealed class HomeDashboardViewModelTests
         await vm.InitializeAsync();
 
         vm.Summary.Single(stat => stat.Kind == HomeStatKind.Power).Value.Should().Be(CanonicalValueFormatter.Number(1446, "watt"));
+    }
+
+    private sealed class SolarHome
+    {
+        private readonly Guid mainsId = Guid.NewGuid();
+        private readonly Guid plugId = Guid.NewGuid();
+        private double mainsWatts = 1500;
+        private bool mainsReachable = true;
+
+        private SolarHome()
+        {
+            Harness.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
+                [Outlet(mainsId, 1500), Outlet(plugId, 96)]);
+            Harness.Api.MainMeterDevicesHandler = _ =>
+            {
+                Asked++;
+                Activity.Pulse();
+                var counted = mainsReachable && mainsWatts >= 0 ? mainsId : plugId;
+                return Task.FromResult(new MainMeterDevicesResponse([new MainMeterDevice(mainsId, "outlet.power.energy", [plugId])])
+                {
+                    Draw = new HomeElectricityCount(HomeElectricityBasis.MainMeters, [new CountedReading(counted, "Plug", "outlet.power.power")], [], []),
+                });
+            };
+        }
+
+        public Harness Harness { get; } = new();
+
+        public FakeTimeProvider Time { get; } = new(Instant);
+
+        public int Asked { get; private set; }
+
+        private ActivitySignal Activity { get; } = new();
+
+        public HomeDashboardViewModel Model { get; private set; } = null!;
+
+        public string? PowerNow => Model.Summary.FirstOrDefault(stat => stat.Kind == HomeStatKind.Power)?.Value;
+
+        public Task ShowsAsync(double watts) => Activity.UntilAsync(() => PowerNow == Watts(watts));
+
+        public static async Task<SolarHome> OpenAsync()
+        {
+            var home = new SolarHome();
+            home.Model = home.Harness.Build(time: home.Time);
+            await home.Model.InitializeAsync();
+            home.Model.Summary.CollectionChanged += (_, _) => home.Activity.Pulse();
+            return home;
+        }
+
+        public void MainsReports(double watts)
+        {
+            mainsWatts = watts;
+            Harness.Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
+                mainsId, null, Instant, Instant, "fresh", "outlet",
+                new Dictionary<string, CanonicalCapabilityStateValue?> { ["outlet.power.power"] = Number(watts) }));
+        }
+
+        public void MainsAvailability(bool reachable)
+        {
+            mainsReachable = reachable;
+            Harness.Updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(mainsId, reachable ? "online" : "offline", Instant));
+        }
+    }
+
+    private static string Watts(double watts) => CanonicalValueFormatter.Number(watts, "watt");
+
+    [Fact]
+    public async Task A_main_meter_turning_to_export_and_back_asks_the_server_again_a_few_seconds_apart()
+    {
+        var home = await SolarHome.OpenAsync();
+
+        home.MainsReports(-300);
+
+        home.Asked.Should().Be(2);
+        home.PowerNow.Should().Be(Watts(96));
+
+        home.MainsReports(1500);
+        home.MainsReports(-20);
+        home.MainsReports(1400);
+        home.Asked.Should().Be(2);
+
+        home.Time.Advance(TimeSpan.FromSeconds(5));
+        await home.ShowsAsync(1400);
+
+        home.Asked.Should().Be(3);
+
+        home.MainsReports(1300);
+        home.Time.Advance(TimeSpan.FromSeconds(5));
+        home.Asked.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_main_meter_going_offline_asks_the_server_again()
+    {
+        var home = await SolarHome.OpenAsync();
+
+        home.MainsAvailability(reachable: false);
+
+        home.Asked.Should().Be(2);
+        home.PowerNow.Should().Be(Watts(96));
     }
 
     [Fact]
