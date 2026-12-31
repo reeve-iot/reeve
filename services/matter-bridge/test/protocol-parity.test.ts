@@ -280,6 +280,7 @@ function buildExposeDevice(o: JsonObject): MatterBridgeExposeDevice {
         }
       : {}),
     ...("roomName" in o ? { roomName: asString(o["roomName"]!) } : {}),
+    ...("silent" in o ? { silent: o["silent"] === true } : {}),
     ...("onOffKind" in o ? { onOffKind: asOnOffKind(o["onOffKind"]!) } : {}),
     ...("areaLabels" in o
       ? {
@@ -327,6 +328,7 @@ const builders = {
     timestamp: asString(o["timestamp"]!),
     sequenceNumber: asNumber(o["sequenceNumber"]!),
     ...("availability" in o ? { availability: asString(o["availability"]!) } : {}),
+    ...("silent" in o ? { silent: o["silent"] === true } : {}),
   }),
 
   MatterBridgeCanonicalCommand: (o: JsonObject): MatterBridgeCanonicalCommand => ({

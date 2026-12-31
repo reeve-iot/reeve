@@ -17,6 +17,9 @@ public sealed record MatterBridgeExposeDevice(
 {
     /// <summary>Administrator names for the device's areas (a vacuum's rooms), by area token.</summary>
     public IReadOnlyDictionary<string, string>? AreaLabels { get; init; }
+
+    /// <summary>The device has not reported for so long that it counts as unreachable; absent means it has not.</summary>
+    public bool? Silent { get; init; }
 }
 
 /// <summary>The complete exposed set, a LIVE frame; the bridge deletes what it omits, except <c>RetainedDeviceIds</c>
@@ -38,7 +41,11 @@ public sealed record MatterBridgeStateMessage(
     IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> CanonicalState,
     string Timestamp,
     long SequenceNumber,
-    string? Availability = null);
+    string? Availability = null)
+{
+    /// <summary>Belongs to <c>Availability</c>: a message without one says nothing about silence either.</summary>
+    public bool? Silent { get; init; }
+}
 
 /// <summary>A Matter-originated command sent back to the backend as canonical intent, replacing the base
 /// adapter command: the direction is reversed and the payload is a canonical request. A command whose sender waits

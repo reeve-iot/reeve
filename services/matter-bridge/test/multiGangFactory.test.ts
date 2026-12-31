@@ -184,6 +184,26 @@ maybe("EndpointFactory multi-gang construction (FIX 1) + Reeve Raw seam (FIX 2)"
     await factory.unexposeDevice(DEVICE_ID);
   });
 
+  it("shows a device that has gone silent as unreachable on every endpoint until it reports", async () => {
+    const factory = new EndpointFactory({
+      exposureStore: createTestExposureStore(),
+      aggregator: server.aggregator,
+      registry: new DeviceMapperRegistry().register(new TwoGangTestMapper()),
+      sink: new FakeCommandSink(),
+    });
+    const built = await factory.exposeDevice({ ...switchDevice(), silent: true });
+    const reachable = () => built.map(({ endpoint }) => (endpoint.stateOf(BridgedDeviceBasicInformationServer) as { reachable: boolean }).reachable);
+
+    expect(reachable()).toEqual([false, false]);
+    await factory.setReachable(DEVICE_ID, "Online", false);
+    expect(reachable()).toEqual([true, true]);
+    await factory.setReachable(DEVICE_ID, "Online", true);
+    expect(reachable()).toEqual([false, false]);
+    await factory.setReachable(DEVICE_ID, "Online");
+    expect(reachable()).toEqual([true, true]);
+    await factory.unexposeDevice(DEVICE_ID);
+  });
+
   it("does not let an old reachability update overwrite a replacement cache entry", async () => {
     const factory = new EndpointFactory({
       exposureStore: createTestExposureStore(),
