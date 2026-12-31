@@ -87,7 +87,7 @@ public sealed class DeviceServiceCommandTargetCodeTests
             TestCommandLogs.For(db), authorizationService: authorizationService, currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(db, authorizationService, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
 
         var act = async () => await service.SendCanonicalCommandBypassingAccessAsync(
             Guid.NewGuid(), deviceId, new CanonicalDeviceCommandRequest(type, values));

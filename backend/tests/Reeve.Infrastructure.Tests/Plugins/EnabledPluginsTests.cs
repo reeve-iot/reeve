@@ -25,7 +25,7 @@ public sealed class EnabledPluginsTests
     [Fact]
     public async Task With_the_deployments_not_loaded_yet_they_are_not_ready_with_their_adapters()
     {
-        config.Publish(PluginInstanceState.Build([(Lamps, "lamps", true, 1)], null));
+        config.Publish(PluginInstanceState.Build([(Lamps, "lamps", true, 1, "Lamps")], null));
         instances.IsInstanceRunning(Lamps).Returns(true);
         AdapterReads(AdapterSessionReading.Present);
         deployments.Set(null);
@@ -46,9 +46,9 @@ public sealed class EnabledPluginsTests
 
         config.Publish(PluginInstanceState.Build(
             [
-                (Lamps, "lamps", true, 1),
-                (Guid.NewGuid(), "disabled", false, 1),
-                (SeedIds.SystemPluginInstanceId, SeedIds.SystemPluginTypeId, true, 1),
+                (Lamps, "lamps", true, 1, "Lamps"),
+                (Guid.NewGuid(), "disabled", false, 1, "Disabled"),
+                (SeedIds.SystemPluginInstanceId, SeedIds.SystemPluginTypeId, true, 1, "System"),
             ],
             null));
         AdapterReads(AdapterSessionReading.Absent);

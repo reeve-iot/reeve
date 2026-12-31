@@ -157,7 +157,7 @@ public sealed class DeviceServiceCommandLogTrackingTests
         var accessor = Substitute.For<ICurrentUserAccessor>();
         var service = new DeviceService(dbContext, clock, manager, Substitute.For<IDeviceRealtimeNotifier>(), TestDomainMetrics.Create(),
             TestCommandLogs.For(dbContext), authorization, accessor, TestAccessContexts.Create(dbContext, authorization, accessor),
-            Substitute.For<ICameraPtzQuietWindow>(), NullLogger<DeviceService>.Instance, TestSessionLoss.None(), new FakeLiveDeviceStates());
+            Substitute.For<ICameraPtzQuietWindow>(), NullLogger<DeviceService>.Instance, TestSessionLoss.None(), new FakeLiveDeviceStates(), PluginViews.Over(dbContext));
         return new Home(service, user.Id, deviceId);
     }
 

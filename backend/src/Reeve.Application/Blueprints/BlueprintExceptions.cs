@@ -76,3 +76,23 @@ public sealed class BlueprintUpdateRequiresNewBindingsException(
 }
 
 public sealed record BindingValidationError(string InputName, string ErrorCode, string? Detail = null);
+
+public sealed class BlueprintRollbackInstallationRequiredException(string blueprintId, int installations)
+    : Exception($"Blueprint '{blueprintId}' is installed {installations} times. Name the installation to roll back with installationId.");
+
+public sealed class BlueprintRollbackVersionNotFoundException(string blueprintId, string version)
+    : Exception($"No prior install found for blueprint '{blueprintId}' version '{version}'.");
+
+public sealed class BlueprintRollbackInputsRequiredException(
+    string blueprintId,
+    string version,
+    IReadOnlyList<string> inputNames,
+    string reason,
+    string inputsSchemaJson)
+    : Exception($"Blueprint '{blueprintId}' version '{version}' cannot use the input values of this installation: {reason}. Nothing was changed. Provide values for these inputs.")
+{
+    public const string ErrorCode = "rollback_inputs_required";
+
+    public IReadOnlyList<string> InputNames { get; } = inputNames;
+    public string InputsSchemaJson { get; } = inputsSchemaJson;
+}

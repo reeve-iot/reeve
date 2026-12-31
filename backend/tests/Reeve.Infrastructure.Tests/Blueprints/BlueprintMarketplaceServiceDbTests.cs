@@ -71,8 +71,8 @@ public sealed class BlueprintMarketplaceServiceDbTests
             MarketplacePageSize = 30,
             RecentUpdatesDays = 30,
         });
-        return new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), clock ?? Clock(), opts,
-            objectStorageProvider ?? CreateObjectStorageProvider(), Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
+        return new BlueprintMarketplaceService(db, null!, NoOpAudit(), clock ?? Clock(), opts,
+            objectStorageProvider ?? CreateObjectStorageProvider(), new IndexesConfigFromRows(db));
     }
 
     private static Guid SeedRepo(ReeveDbContext db, string url = "https://github.com/owner/repo", bool enabled = true)
@@ -370,7 +370,7 @@ public sealed class BlueprintMarketplaceServiceDbTests
             SeedCacheEntry(db, provider, repoId, $"bp-{i}", $"Blueprint {i:00}");
 
         var opts = Options.Create(new BlueprintMarketplaceOptions { MarketplacePageSize = 3, KeepLastVersions = 5, RecentUpdatesDays = 30 });
-        var svc = new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), Clock(), opts, provider, Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
+        var svc = new BlueprintMarketplaceService(db, null!, NoOpAudit(), Clock(), opts, provider, new IndexesConfigFromRows(db));
 
         var result = await svc.ListAsync(new BlueprintMarketplaceListRequest(null, null, null, null, Page: 1, PageSize: null));
 
@@ -434,7 +434,7 @@ public sealed class BlueprintMarketplaceServiceDbTests
             .Should().Be(5);
 
         var opts = Options.Create(new BlueprintMarketplaceOptions { KeepLastVersions = 5, MarketplacePageSize = 30, RecentUpdatesDays = 30 });
-        var svc = new BlueprintMarketplaceService(db, null!, null!, NoOpAudit(), Clock(now.AddDays(1)), opts, provider, Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
+        var svc = new BlueprintMarketplaceService(db, null!, NoOpAudit(), Clock(now.AddDays(1)), opts, provider, new IndexesConfigFromRows(db));
 
         await svc.RecordInstallAsync(repoId, "target-bp", "1.5.0", "{}", "{}", Installer);
 
@@ -542,282 +542,6 @@ public sealed class BlueprintMarketplaceServiceDbTests
         versions.Should().ContainSingle(v => v.Version == "2.0.0" && v.IsCurrentCached);
     }
 
-    private static ReeveDbContext CreateTxTolerantDb()
-    {
-        var opts = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .UseDistinctTransactions()
-            .Options;
-        return new ReeveDbContext(opts);
-    }
-
-    private static WorkflowService MakeRealWorkflowService(ReeveDbContext db, ISystemClock clock)
-    {
-        var blocks = ScriptPluginBlockFactory.RegistryWith();
-        return new(
-            db,
-            db.WorkflowStore(),
-            WorkflowContextForTests.EditorInHostTransactionFor(db, blocks, clock),
-            WorkflowContextForTests.CatalogOver(db, blocks),
-            clock,
-            blocks,
-            Substitute.For<IAuditWriter>(),
-            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, null), DeploymentCapabilities.All);
-    }
-
-    private static BlueprintMarketplaceService MakeServiceWithWorkflow(
-        ReeveDbContext db,
-        WorkflowService workflowService,
-        ISystemClock clock,
-        IObjectStorageProvider objectStorageProvider,
-        Reeve.Application.Authorization.IAuthorizationService? authorization = null)
-    {
-        var opts = Options.Create(new BlueprintMarketplaceOptions
-        {
-            KeepLastVersions = 5,
-            MarketplacePageSize = 30,
-            RecentUpdatesDays = 30,
-        });
-        return new BlueprintMarketplaceService(db, workflowService,
-            WorkflowContextForTests.DraftPublisherFor(db, ScriptPluginBlockFactory.RegistryWith()), NoOpAudit(), clock, opts,
-            objectStorageProvider, authorization ?? Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Options.Create(new BlueprintsOptions()), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], [], true));
-    }
-
-    private static BlueprintInstall SeedPriorInstallWithSnapshot(
-        ReeveDbContext db,
-        IObjectStorageProvider provider,
-        Guid repoId,
-        string slug,
-        string version,
-        string contentSnapshotJson,
-        string inputBindingsJson,
-        DateTimeOffset installedAt,
-        Guid? installedBy = null)
-    {
-        var install = new BlueprintInstall(
-            Guid.NewGuid(), repoId, slug, version, installedAt, installedBy ?? Installer);
-        db.BlueprintInstalls.Add(install);
-        db.SaveChanges();
-
-        var blob = JsonSerializer.Serialize(new
-        {
-            ContentSnapshotJson = contentSnapshotJson,
-            InputBindingsJson = inputBindingsJson,
-        });
-        var storage = provider.ForCore("blueprint-marketplace");
-        storage.PutBytesAsync(install.ObjectStorageKey, Encoding.UTF8.GetBytes(blob), options: null)
-            .GetAwaiter().GetResult();
-        return install;
-    }
-
-    private static string BuildSnapshotContentWithInput(string inputName)
-    {
-        var definitionJson = JsonSerializer.Serialize(new
-        {
-            nodes = new object[]
-            {
-                new { id = "start", blockTypeId = "WorkflowInput", position = new { x = 0, y = 0 }, configuration = new { seconds = $"{{{{input.{inputName}}}}}" } },
-            },
-            edges = Array.Empty<object>(),
-        });
-
-        return JsonSerializer.Serialize(new
-        {
-            schemaVersion = "1",
-            exportedAtUtc = "2026-05-01T00:00:00+00:00",
-            name = "Rollback Target",
-            description = (string?)null,
-            definitionJson,
-            inputs = new object[]
-            {
-                new
-                {
-                    name = inputName,
-                    label = "Threshold",
-                    required = true,
-                    selector = new { type = "number" },
-                },
-            },
-        });
-    }
-
-    [Fact]
-    public async Task Rollback_reinstalls_with_recorded_bindings()
-    {
-        using var db = CreateTxTolerantDb();
-        var provider = CreateObjectStorageProvider();
-        var now = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
-        var clock = Clock(now);
-        var repoId = SeedRepo(db);
-        var userId = Installer;
-
-        var contentSnapshot = BuildSnapshotContentWithInput("threshold");
-        var recordedBindings = """{"threshold":42}""";
-        SeedPriorInstallWithSnapshot(
-            db, provider, repoId, "target-bp", "1.0.0",
-            contentSnapshot, recordedBindings, installedAt: now.AddDays(-2));
-
-        var workflowService = MakeRealWorkflowService(db, clock);
-        var svc = MakeServiceWithWorkflow(db, workflowService, clock, provider);
-
-        var response = await svc.RollbackAsync(userId, Guid.NewGuid(), repoId, "target-bp", "1.0.0");
-
-        var version = await db.WorkflowStore().WorkflowVersions.AsNoTracking()
-            .FirstAsync(v => v.WorkflowId == response.WorkflowId);
-        version.DefinitionJson.Should().Contain("42",
-            "rollback must route the recorded bindings through the install pipeline so the placeholder resolves");
-        version.DefinitionJson.Should().NotContain("{{input.threshold}}",
-            "the {{input.threshold}} placeholder must be substituted with the recorded binding, not left literal");
-    }
-
-    [Fact]
-    public async Task Rollback_fails_loudly_when_content_snapshot_missing()
-    {
-        using var db = CreateTxTolerantDb();
-        var provider = CreateObjectStorageProvider();
-        var now = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
-        var clock = Clock(now);
-        var repoId = SeedRepo(db);
-        var userId = Installer;
-
-        var priorInstall = new BlueprintInstall(
-            Guid.NewGuid(), repoId, "target-bp", "1.0.0", now.AddDays(-2), userId);
-        db.BlueprintInstalls.Add(priorInstall);
-        db.SaveChanges();
-
-        var installRowsBefore = await db.BlueprintInstalls.CountAsync();
-
-        var workflowService = MakeRealWorkflowService(db, clock);
-        var svc = MakeServiceWithWorkflow(db, workflowService, clock, provider);
-
-        var act = async () => await svc.RollbackAsync(userId, Guid.NewGuid(), repoId, "target-bp", "1.0.0");
-
-        await act.Should().ThrowAsync<BlueprintTamperedOrUnavailableException>();
-
-        var installRowsAfter = await db.BlueprintInstalls.CountAsync();
-        installRowsAfter.Should().Be(installRowsBefore,
-            "a rollback that restored nothing must not persist a new install row");
-        (await db.WorkflowStore().Workflows.CountAsync()).Should().Be(0,
-            "no workflow must be created when the content snapshot is missing");
-    }
-
-    private static Reeve.Application.Authorization.IAuthorizationService ScriptingAllowed()
-    {
-        var authorization = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
-        authorization.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyCollection<string>>([Reeve.Domain.Permissions.PermissionCodes.WorkflowsScripting]));
-        return authorization;
-    }
-
-    private static string BuildSnapshotContentWithScriptNode()
-    {
-        var definitionJson = JsonSerializer.Serialize(new
-        {
-            nodes = new object[]
-            {
-                new { id = "start", blockTypeId = "WorkflowInput", position = new { x = 0, y = 0 }, configuration = new { } },
-                new { id = "script", blockTypeId = "CSharpScript", position = new { x = 100, y = 0 }, configuration = new { Code = "return 1;" } },
-            },
-            edges = new[] { new { id = "e1", sourceNodeId = "start", targetNodeId = "script", mappings = new { } } },
-        });
-        return JsonSerializer.Serialize(new
-        {
-            schemaVersion = "1",
-            exportedAtUtc = "2026-05-01T00:00:00+00:00",
-            name = "Scripted Rollback Target",
-            description = (string?)null,
-            definitionJson,
-        });
-    }
-
-    [Fact]
-    public async Task Rollback_of_a_community_snapshot_with_a_script_node_is_refused_without_approval_and_applied_with_it()
-    {
-        using var db = CreateTxTolerantDb();
-        var provider = CreateObjectStorageProvider();
-        var now = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
-        var clock = Clock(now);
-        var repoId = SeedRepo(db);
-        SeedPriorInstallWithSnapshot(db, provider, repoId, "script-bp", "1.0.0",
-            BuildSnapshotContentWithScriptNode(), "{}", installedAt: now.AddDays(-2));
-        var svc = MakeServiceWithWorkflow(db, MakeRealWorkflowService(db, clock), clock, provider, ScriptingAllowed());
-
-        var refused = async () => await svc.RollbackAsync(Installer, Guid.NewGuid(), repoId, "script-bp", "1.0.0");
-
-        await refused.Should().ThrowAsync<BlueprintCSharpScriptApprovalRequiredException>();
-        (await db.WorkflowStore().Workflows.CountAsync()).Should().Be(0, "a refused rollback creates no workflow");
-
-        var response = await svc.RollbackAsync(
-            Installer, Guid.NewGuid(), repoId, "script-bp", "1.0.0", approveScripts: true);
-
-        (await db.WorkflowStore().Workflows.AnyAsync(w => w.Id == response.WorkflowId)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Rollback_of_a_snapshot_with_a_script_node_is_refused_without_the_scripting_permission()
-    {
-        using var db = CreateTxTolerantDb();
-        var provider = CreateObjectStorageProvider();
-        var now = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
-        var clock = Clock(now);
-        var repoId = SeedRepo(db);
-        SeedPriorInstallWithSnapshot(db, provider, repoId, "script-bp", "1.0.0",
-            BuildSnapshotContentWithScriptNode(), "{}", installedAt: now.AddDays(-2));
-        var svc = MakeServiceWithWorkflow(db, MakeRealWorkflowService(db, clock), clock, provider);
-
-        var act = async () => await svc.RollbackAsync(
-            Installer, Guid.NewGuid(), repoId, "script-bp", "1.0.0", approveScripts: true);
-
-        await act.Should().ThrowAsync<WorkflowScriptingPermissionException>();
-        (await db.WorkflowStore().Workflows.CountAsync()).Should().Be(0);
-    }
-
-    private static string BuildSnapshotContentWhoseBlockTypeIsAnInput()
-    {
-        var definitionJson = JsonSerializer.Serialize(new
-        {
-            nodes = new object[]
-            {
-                new { id = "start", blockTypeId = "WorkflowInput", position = new { x = 0, y = 0 }, configuration = new { } },
-                new { id = "chosen", blockTypeId = "{{input.kind}}", position = new { x = 100, y = 0 }, configuration = new { Code = "return 1;" } },
-            },
-            edges = new[] { new { id = "e1", sourceNodeId = "start", targetNodeId = "chosen", mappings = new { } } },
-        });
-        return JsonSerializer.Serialize(new
-        {
-            schemaVersion = "1",
-            exportedAtUtc = "2026-05-01T00:00:00+00:00",
-            name = "Kind Rollback Target",
-            description = (string?)null,
-            definitionJson,
-            inputs = new object[]
-            {
-                new { name = "dev", label = "Device", required = false, selector = new { type = "device" } },
-                new { name = "kind", label = "Kind", required = false, selector = new { type = "capability", deviceInputName = "dev" } },
-            },
-        });
-    }
-
-    [Fact]
-    public async Task Rollback_of_a_community_snapshot_whose_input_resolves_a_block_type_to_a_script_needs_approval()
-    {
-        using var db = CreateTxTolerantDb();
-        var provider = CreateObjectStorageProvider();
-        var now = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
-        var clock = Clock(now);
-        var repoId = SeedRepo(db);
-        SeedPriorInstallWithSnapshot(db, provider, repoId, "kind-bp", "1.0.0",
-            BuildSnapshotContentWhoseBlockTypeIsAnInput(), """{"kind":"CSharpScript"}""", installedAt: now.AddDays(-2));
-        var svc = MakeServiceWithWorkflow(db, MakeRealWorkflowService(db, clock), clock, provider, ScriptingAllowed());
-
-        var refused = async () => await svc.RollbackAsync(Installer, Guid.NewGuid(), repoId, "kind-bp", "1.0.0");
-
-        (await refused.Should().ThrowAsync<BlueprintCSharpScriptApprovalRequiredException>())
-            .Which.ScriptNodeIds.Should().Contain("chosen");
-        (await db.WorkflowStore().Workflows.CountAsync()).Should().Be(0, "a refused rollback creates no workflow");
-    }
-
     [Fact]
     public async Task Uninstall_by_blueprint_removes_only_the_callers_installations()
     {
@@ -890,6 +614,21 @@ public sealed class BlueprintMarketplaceServiceDbTests
     }
 
     [Fact]
+    public async Task Installed_list_says_the_version_of_the_installation_row_over_a_newer_history_row()
+    {
+        using var db = CreateDb();
+        var provider = CreateObjectStorageProvider();
+        var repoId = SeedRepo(db);
+        SeedCacheEntry(db, provider, repoId, "row-bp", "Row");
+        SeedInstallation(db, repoId, "row-bp", "1.0.0");
+        SeedInstall(db, repoId, "row-bp", "2.0.0");
+
+        var installed = await MakeService(db, objectStorageProvider: provider).GetInstalledBlueprintsAsync(Installer);
+
+        installed.Should().ContainSingle().Which.InstalledVersion.Should().Be("1.0.0");
+    }
+
+    [Fact]
     public async Task Installed_list_shows_an_installation_that_has_no_install_history()
     {
         using var db = CreateDb();
@@ -950,29 +689,6 @@ public sealed class BlueprintMarketplaceServiceDbTests
         var versions = await MakeService(db, objectStorageProvider: provider).GetInstalledVersionsAsync(Installer, repoId, "motion-bp");
 
         versions.Select(v => v.Version).Should().BeEquivalentTo("2.0.0", "1.0.0");
-    }
-
-    [Fact]
-    public async Task Rollback_to_a_version_only_another_user_installed_is_refused()
-    {
-        using var db = CreateTxTolerantDb();
-        var provider = CreateObjectStorageProvider();
-        var now = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
-        var clock = Clock(now);
-        var repoId = SeedRepo(db);
-        var other = Guid.NewGuid();
-        SeedPriorInstallWithSnapshot(db, provider, repoId, "target-bp", "1.0.0",
-            BuildSnapshotContentWithInput("threshold"), """{"threshold":42}""", installedAt: now.AddDays(-2), installedBy: other);
-        var svc = MakeServiceWithWorkflow(db, MakeRealWorkflowService(db, clock), clock, provider);
-
-        var refused = async () => await svc.RollbackAsync(Installer, Guid.NewGuid(), repoId, "target-bp", "1.0.0");
-
-        await refused.Should().ThrowAsync<InvalidOperationException>();
-        (await db.WorkflowStore().Workflows.CountAsync()).Should().Be(0, "a refused rollback creates no workflow");
-
-        var response = await svc.RollbackAsync(other, Guid.NewGuid(), repoId, "target-bp", "1.0.0");
-
-        (await db.WorkflowStore().Workflows.AnyAsync(w => w.Id == response.WorkflowId)).Should().BeTrue();
     }
 
     [Fact]

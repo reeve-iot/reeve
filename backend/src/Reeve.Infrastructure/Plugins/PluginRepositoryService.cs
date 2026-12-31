@@ -138,7 +138,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
                 db, auditWriter, activeUpdates, logger, workloadGates, stager, installCounts),
             new PluginInstallActivation(
                 auditWriter, pluginInstanceManager, pluginTypes, pluginRegistry, workloadInstanceRepository, logger, consentEnforcer, workloadLifecycle, workloadGates),
-            installCounts);
+            installCounts, activeUpdates);
         autoUpdates = new PluginAutoUpdateProcessor(
             db, auditWriter, clock, logger, activeUpdates, hostRuntime, options, installer, snapshots, stager, workloadInstanceRepository);
         synchronizer = new PluginRepositorySynchronizer(

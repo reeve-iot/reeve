@@ -105,8 +105,8 @@ public sealed partial class ActiveSourceSwitches(
             var values = services.GetRequiredService<IDeviceRealtimeNotifier>();
             var current = await NotOvertakenAsync([.. devices.Where(device => shown.ContainsKey(device.Id))]);
             await Task.WhenAll(current
-                .Select(device => AttemptAsync(device.Id, () => values.NotifyDeviceStateChangedAsync(
-                    ValuesOf(device, shown[device.Id].Projection?.State, lostInstances), CancellationToken.None))));
+                .Select(device => AttemptAsync(device.Id, () => MessageOf(device, shown[device.Id].Projection?.State, lostInstances)
+                    .SendAsync(values, CancellationToken.None))));
         }
         catch (Exception exception)
         {
@@ -142,31 +142,19 @@ public sealed partial class ActiveSourceSwitches(
             CancellationToken.None);
     }
 
-    private DeviceStateChangedEvent ValuesOf(
+    private DeviceStateMessage MessageOf(
         LogicalDevice device,
         IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? canonicalState,
         IReadOnlySet<Guid> lostInstances)
     {
-        var now = clock.UtcNow;
-        var lastSeen = device.CurrentState?.LastSeenAtUtc;
-        var raw = device.CurrentState?.RawPayloadJson?.RootElement.Clone();
-        var sessionLost = device.PluginInstanceId is { } instanceId && lostInstances.Contains(instanceId);
-        return new DeviceStateChangedEvent(
-            device.Id,
-            raw,
+        var spoken = new SpokenState(
+            device.ActiveSourceId!.Value,
+            device.CurrentState?.RawPayloadJson?.RootElement.Clone(),
+            canonicalState,
             device.UpdatedAtUtc,
-            lastSeen ?? now,
-            DeviceFreshnessLabel.Compute(
-                device.Availability, lastSeen, now,
-                DeviceFreshnessLabel.ResolveTtl(device.DeviceType, freshness.Value, device.FreshnessTtlSecondsOverride), sessionLost),
-            device.DeviceType,
-            canonicalState)
-        {
-            DeviceSourceId = device.ActiveSourceId,
-            Silent = DeviceFreshnessLabel.IsSilent(device.DeviceType, lastSeen, now, freshness.Value),
-            SourceCanonicalState = canonicalState,
-            SourceState = raw,
-        };
+            device.CurrentState?.LastSeenAtUtc);
+        var sessionLost = device.PluginInstanceId is { } instanceId && lostInstances.Contains(instanceId);
+        return DeviceStateMessage.Of(DeviceFacts.Of(device), spoken, clock.UtcNow, freshness.Value, sessionLost);
     }
 
     private async Task RequestHelpersAsync(LogicalDevice device)

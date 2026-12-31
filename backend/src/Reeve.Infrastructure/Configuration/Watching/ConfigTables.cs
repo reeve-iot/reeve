@@ -28,7 +28,7 @@ internal sealed partial class ConfigTables
     [
         Of<PluginInstallation>(ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256,
             e => e.ArtifactManifestJson, e => e.SignatureStatus),
-        Of<PluginInstance>(ConfigGroup.Plugins, e => e.PluginTypeId, e => e.IsEnabled, e => e.ConfigRevision),
+        Of<PluginInstance>(ConfigGroup.Plugins, e => e.PluginTypeId, e => e.IsEnabled, e => e.ConfigRevision, e => e.DisplayName),
         Of<PluginGrant>(
             ConfigGroup.Plugins, e => e.RepositoryId, e => e.PluginTypeId, e => e.GrantedCodesCsv, e => e.GrantedDeviceTypesCsv,
             e => e.GrantedHostsCsv, e => e.InstalledVersion),
@@ -121,7 +121,7 @@ internal sealed partial class ConfigTables
             ConfigGroup.Upkeep, e => e.PublicKeyMlDsa65, e => e.SignedByIdentifier, e => e.Note, e => e.TrustedAtUtc,
             e => e.RevokedAtUtc),
 
-        Of<Workflow>(ConfigGroup.References, e => e.CurrentVersionId, e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson),
+        Of<Workflow>(ConfigGroup.References, e => e.Name, e => e.CurrentVersionId, e => e.ExecutionTimeoutSeconds, e => e.RetryPolicyJson),
         Of<Scene>(ConfigGroup.References, e => e.Name),
         Of<SceneDeviceAction>(ConfigGroup.References, e => e.SceneId, e => e.LogicalDeviceId),
         Of<SharedDashboard>(ConfigGroup.References, e => e.Name, e => e.DefinitionJson),

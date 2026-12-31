@@ -318,6 +318,8 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
             .SetProperty(row => row.ExecutionTimeoutSeconds, 30)))).Workflows.Single().ExecutionTimeoutSeconds.Should().Be(30);
         (await ChangedAsync(() => workflows.Workflows.ExecuteUpdateAsync(update => update
             .SetProperty(row => row.RetryPolicyJson, "{}")))).Workflows.Single().RetryPolicyJson.Should().Be("{}");
+        (await ChangedAsync(() => workflows.Workflows.ExecuteUpdateAsync(update => update
+            .SetProperty(row => row.Name, "Renamed")))).Workflows.Single().Name.Should().Be("Renamed");
         (await ChangedAsync(() => db.Scenes.ExecuteUpdateAsync(update => update.SetProperty(row => row.Name, "Night"))))
             .Scenes.Single().Name.Should().Be("Night");
         var moved = Guid.NewGuid();
@@ -339,8 +341,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         device.Rename("Reading lamp", later);
         await db.SaveChangesAsync();
         saved.Taken().Should().NotContain(ConfigGroup.References);
-        await workflows.Workflows.ExecuteUpdateAsync(update => update
-            .SetProperty(row => row.Name, "Renamed").SetProperty(row => row.Revision, row => row.Revision + 1));
+        await workflows.Workflows.ExecuteUpdateAsync(update => update.SetProperty(row => row.Revision, row => row.Revision + 1));
         await db.Scenes.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, false));
         await db.LogicalDevices.ExecuteUpdateAsync(update => update.SetProperty(row => row.FriendlyName, "Desk lamp"));
         await db.Automations.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, true));

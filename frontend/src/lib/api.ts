@@ -158,6 +158,7 @@ import {
   automationSummaryResponseSchema,
   bundleBulkImportResultSchema,
   createWorkflowResponseSchema,
+  dependentResponseSchema,
   pagedWorkflowExecutionsResponseSchema,
   updateWorkflowResponseSchema,
   workflowExecutionDetailResponseSchema,
@@ -230,6 +231,7 @@ import {
   bindingErrorSchema,
   blueprintMarketplaceDetailSchema,
   blueprintMarketplaceListSchema,
+  type BlueprintRollbackRequest,
   blueprintUninstallResponseSchema,
   blueprintVersionSchema,
   type InstallBlueprintWithInputsRequest,
@@ -2262,6 +2264,8 @@ export const apiClient = {
         { method: 'PUT', url: `/api/workflows/${id}/enabled`, data: payload },
         workflowEnabledResponseSchema,
       ),
+    dependents: (id: string, signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: `/api/workflows/${id}/dependents` }, z.array(dependentResponseSchema), signal),
     delete: (id: string) =>
       apiRequest(
         {
@@ -2647,6 +2651,8 @@ export const apiClient = {
         },
         z.undefined(),
       ),
+    dependents: (id: string, signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: `/api/geofences/${id}/dependents` }, z.array(dependentResponseSchema), signal),
     delete: (id: string) =>
       apiRequest(
         {
@@ -2801,6 +2807,8 @@ export const apiClient = {
         },
         sceneResponseSchema,
       ),
+    dependents: (sceneId: string, signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: `/api/scenes/${sceneId}/dependents` }, z.array(dependentResponseSchema), signal),
     delete: (sceneId: string) =>
       apiRequest(
         {
@@ -3434,12 +3442,12 @@ export const apiClient = {
         },
         blueprintUninstallResponseSchema,
       ),
-    rollbackMarketplaceBlueprint: (repoId: string, slug: string, version: string, approveScripts?: boolean) =>
+    rollbackMarketplaceBlueprint: (repoId: string, slug: string, req: BlueprintRollbackRequest, approveScripts?: boolean, discardDraft?: boolean) =>
       apiRequest(
         {
           method: 'POST',
-          url: `/api/blueprints/marketplace/${repoId}/${encodeURIComponent(slug)}/rollback${approveScripts ? '?approveScripts=true' : ''}`,
-          data: { version },
+          url: `/api/blueprints/marketplace/${repoId}/${encodeURIComponent(slug)}/rollback${blueprintRerenderQuery(approveScripts, discardDraft)}`,
+          data: req,
         },
         blueprintRollbackResponseSchema,
       ),

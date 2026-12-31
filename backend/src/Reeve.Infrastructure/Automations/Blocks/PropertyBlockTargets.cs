@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.Devices;
 using ReeveWorkflow.Abstractions;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
@@ -44,17 +45,13 @@ internal static class PropertyBlockTargets
 
     public static async Task<DeviceType> ReadDeviceTypeAsync(PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
-        var db = context.Services.GetRequiredService<ReeveDbContext>();
-        var stored = await db.LogicalDevices
-            .AsNoTracking()
-            .Where(d => d.Id == target.DeviceId)
-            .Select(d => d.DeviceType)
-            .FirstOrDefaultAsync(cancellationToken);
+        var device = await context.Services.GetRequiredService<DeviceIngestViewCache>()
+            .GetAsync(target.DeviceId, cancellationToken);
 
-        if (stored is null)
+        if (device is null)
             throw NotFound(target);
 
-        return Enum.TryParse<DeviceType>(stored, ignoreCase: true, out var type) ? type : DeviceType.Unknown;
+        return Enum.TryParse<DeviceType>(device.DeviceType, ignoreCase: true, out var type) ? type : DeviceType.Unknown;
     }
 
     public static async Task<IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>> ReadStateAsync(
@@ -124,6 +121,10 @@ internal static class PropertyBlockTargets
             if (!await OwnerCanViewAsync(target.DeviceId, context, cancellationToken))
                 throw NotFound(target.DeviceId);
             throw;
+        }
+        catch (DeviceNotFoundException)
+        {
+            throw NotFound(target.DeviceId);
         }
 
         return string.Equals(result.Status, CommandExecutionStatus.Failed.ToString(), StringComparison.OrdinalIgnoreCase)

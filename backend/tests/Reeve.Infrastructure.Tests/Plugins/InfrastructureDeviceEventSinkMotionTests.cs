@@ -5,6 +5,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Cameras.Motion;
@@ -48,12 +49,13 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
                 .Returns(new PluginDeviceRuntimeResolution(CameraId, sourceId, "0xcamera", false, false));
 
             var clock = new TestClock(Observed);
-            var source = new DeviceIngestSource(sourceId, "0xcamera", SourceHealth.Online, 0, null);
+            var source = new DeviceSourceFacts(sourceId, Guid.NewGuid(), "0xcamera", deviceType, SourceHealth.Online, 0, null);
             var ingestViews = new DeviceIngestViewCache(
                 (_, _) => Task.FromResult<DeviceIngestView?>(new DeviceIngestView
                 {
                     Id = CameraId,
                     DeviceType = deviceType,
+                    RetiredAtUtc = null,
                     FreshnessTtlSecondsOverride = null,
                     Sources = [source],
                     ActiveSource = source,

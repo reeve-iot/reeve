@@ -108,6 +108,8 @@ public sealed class DeviceReadSessionTests(LiveDeviceWorld world) : IClassFixtur
             AccessViews.Of(AccessViews.Read(database)), authorization, accessor, HomeConfigs.Default,
             NullLogger<DeviceAccessContextProvider>.Instance);
         var sessionLoss = SessionLoss(provider.GetRequiredService<IServiceScopeFactory>());
+        var plugins = new FakePluginConfigView();
+        plugins.Publish(PluginViews.Over(database).Current.Instances);
         var devices = new DeviceService(
             database,
             world.Clock,
@@ -121,10 +123,11 @@ public sealed class DeviceReadSessionTests(LiveDeviceWorld world) : IClassFixtur
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
             sessionLoss: sessionLoss,
-            liveStates: world.States);
+            liveStates: world.States,
+            pluginConfig: plugins);
         var physical = new PhysicalDeviceService(
             database, world.Clock, accessor, authorization, accessContexts,
-            Substitute.For<IPluginInstanceManager>(), sessionLoss, world.States);
+            Substitute.For<IPluginInstanceManager>(), sessionLoss, world.States, plugins);
         return await read(devices, physical);
     }
 

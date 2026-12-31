@@ -21,6 +21,8 @@ public interface IDeviceUpdatesClient : IAsyncDisposable
 
     bool IsInterrupted { get; }
 
+    object? UnbrokenStream { get; }
+
     event Action? InterruptedChanged;
 
     event Action? Resynchronised;

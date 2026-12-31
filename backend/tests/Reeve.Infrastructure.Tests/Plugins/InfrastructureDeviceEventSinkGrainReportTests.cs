@@ -338,6 +338,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
 
         rig.Published.Should().BeEmpty();
         await rig.Notifier.DidNotReceive().NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
+        await rig.Notifier.DidNotReceive().NotifyDeviceSourceStateChangedAsync(Arg.Any<DeviceSourceStateChangedEvent>(), Arg.Any<CancellationToken>());
         var viewLoads = rig.ViewLoads(source.DeviceId);
         rig.LiveStates.Answering = null;
 
@@ -693,12 +694,13 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 .ToList();
             if (held.Count == 0) return null;
             var views = held
-                .Select(source => new DeviceIngestSource(source.SourceId, source.ExternalId, SourceHealth.Online, 0, null))
+                .Select(source => new DeviceSourceFacts(source.SourceId, Guid.NewGuid(), source.ExternalId, source.DeviceType, SourceHealth.Online, 0, null))
                 .ToList();
             return new DeviceIngestView
             {
                 Id = deviceId,
                 DeviceType = held[0].DeviceType,
+                RetiredAtUtc = null,
                 FreshnessTtlSecondsOverride = null,
                 Sources = [.. views],
                 ActiveSource = views[0],

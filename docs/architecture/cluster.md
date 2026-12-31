@@ -626,6 +626,14 @@ descriptor handling of the plugin event sink, the motion repeater of a camera, t
 commands and a location report that leaves the presence as it is. A list of many devices reads PostgreSQL and lays over
 it the rows this replica's writer has not stored yet; it asks no grain, so a change another replica holds appears in it once that replica has stored it.
 
+Camera media access loads no row of the device. It takes the device type, the active source and its descriptor from the
+replica's [ingest view](constraints.md#every-commit-that-changes-a-device-ingest-view-reaches-the-cache) and asks the
+grain for the state of that source, on which it judges privacy. Until the view is dropped after a switch on another
+replica, the picture is asked of the source that was active before, so privacy switched on only at the new source is not
+seen. The "set property" block takes the device type from the same view. A command reads the device type, the health,
+priority and descriptor of its sources and the failover policy from PostgreSQL, so it goes to the source that is active
+when it is given.
+
 Code that needs the descriptor and not the values reads PostgreSQL: the device model gate, the exposure of a device
 without an active source, and the check of a state trigger's capability key when an automation is saved.
 
@@ -1015,8 +1023,11 @@ request. Work that fails is repeated after 1, 5 and 15 seconds and then every 60
 state replaces it.
 
 **When a load fails.** A load ends after 15 seconds. The replica keeps the last state it has and tries again every 5
-seconds. After two failed loads in a row it raises the alert `configuration.not_loaded` with the name of the group
-([alerts](../reference/alerts.md)), and the next good load clears it. A replica that has never loaded a group still starts
+seconds. After two failed loads in a row its [status report](#replica-status-and-alerting) lists the group, until the
+next good load. The alert reconciler holds one `configuration.not_loaded` alert per group for as long as any replica
+lists it, so a replica that loads the group does not close the alert of one that cannot
+([alerts](../reference/alerts.md#replica-status-reports)). The reconciler does nothing while the replica it runs on has
+never loaded the `Alerts` group. A replica that has never loaded a group still starts
 and serves. What needs that group is answered with 503 until the first load succeeds, a guarded outgoing request is
 refused, and background work waits.
 
@@ -1215,7 +1226,8 @@ cluster, asks all of them in parallel for their report and returns one entry per
   alerts each ask when they need the answer.
 
 A report holds the plugin faults and plugin health, the instances waiting for a secret, the secret providers, the unresolved
-references, the errors of the managed configuration, the faulted pool clients and, on a replica that
+references, the errors of the managed configuration, the faulted pool clients, the configuration groups that fail to load
+and, on a replica that
 serves the camera plane's ingest, its ingest address. A replica reads that address to leave a camera path on the replica that
 registered it ([replicas share one path](camera-webrtc-signalling.md#replicas-share-one-path-per-camera)).
 
