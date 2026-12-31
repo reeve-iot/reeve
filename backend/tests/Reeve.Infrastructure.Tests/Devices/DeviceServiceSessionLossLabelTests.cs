@@ -9,6 +9,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Telemetry;
+using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Authentication;
@@ -29,15 +30,15 @@ public sealed class DeviceServiceSessionLossLabelTests : IDisposable
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .Options);
     private readonly IAdapterSessionPresence presence = Substitute.For<IAdapterSessionPresence>();
+    private readonly SettableConfigView<DeploymentState> deployments = new(DeploymentStates.Of());
     private readonly Guid userId = Guid.NewGuid();
     private readonly Guid lostInstance = Guid.NewGuid();
     private readonly Guid healthyInstance = Guid.NewGuid();
 
     public DeviceServiceSessionLossLabelTests()
     {
-        presence.ReadManyAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(call =>
-            call.Arg<IReadOnlyCollection<Guid>>().ToDictionary(id => id,
-                id => id == lostInstance ? AdapterSessionReading.Absent : AdapterSessionReading.Present));
+        presence.ReadRememberedAsync(Arg.Any<DeploymentState>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Guid>(1) == lostInstance ? AdapterSessionReading.Absent : AdapterSessionReading.Present);
     }
 
     public void Dispose() => db.Dispose();
@@ -69,6 +70,18 @@ public sealed class DeviceServiceSessionLossLabelTests : IDisposable
         detail.Freshness.Should().Be("stale");
     }
 
+    [Fact]
+    public async Task While_the_deployments_are_not_loaded_the_device_keeps_its_label()
+    {
+        await SeedViewerAsync();
+        var lostDevice = await SeedOnlineLightAsync(lostInstance);
+        deployments.Set(null);
+
+        var devices = await CreateService().GetTypedDevicesAsync(userId);
+
+        devices.Single(device => device.Id == lostDevice).Freshness.Should().Be("fresh");
+    }
+
     private DeviceService CreateService()
     {
         var clock = Substitute.For<ISystemClock>();
@@ -88,7 +101,7 @@ public sealed class DeviceServiceSessionLossLabelTests : IDisposable
             accessContexts: TestAccessContexts.Create(db, authorization, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance),
+            sessionLoss: new SessionLossReader(presence, deployments, NullLogger<SessionLossReader>.Instance),
             liveStates: new FakeLiveDeviceStates());
     }
 

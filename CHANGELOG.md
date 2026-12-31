@@ -29,6 +29,8 @@ Changed:
   values are dropped from the stored run; the run, its version, how it ended and its history stay.
   [`Workflow:ExecutionHistory:ValueRetentionDays`](docs/operations/configuration.md#automation-run-history) sets the
   number of days. The first cleanup after the upgrade does this for older runs too, and it cannot be undone.
+- **Reading devices costs the database less.** The check whether a plugin with a container still has its connection no
+  longer queries the database at each device list or device page.
 - **The blocked-egress log keeps one row an hour for a refusal that repeats.** The row counts the repeats, so a plugin
   or an automation that keeps retrying a blocked connection no longer fills the log. For an automation the row names the
   latest run that was refused.

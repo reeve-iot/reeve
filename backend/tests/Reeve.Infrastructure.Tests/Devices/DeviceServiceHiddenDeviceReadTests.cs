@@ -9,6 +9,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
 using Reeve.Application.Telemetry;
+using Reeve.Application.Workloads;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -30,14 +31,15 @@ public sealed class DeviceServiceHiddenDeviceReadTests : IDisposable
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .Options);
     private readonly IAdapterSessionPresence presence = Substitute.For<IAdapterSessionPresence>();
+    private readonly SettableConfigView<DeploymentState> deployments = new(DeploymentStates.Of());
     private readonly ICurrentUserAccessor accessor = Substitute.For<ICurrentUserAccessor>();
     private readonly IAuthorizationService scope = Substitute.For<IAuthorizationService>();
     private readonly Guid userId = Guid.NewGuid();
 
     public DeviceServiceHiddenDeviceReadTests()
     {
-        presence.ReadManyAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(call =>
-            call.Arg<IReadOnlyCollection<Guid>>().ToDictionary(id => id, _ => AdapterSessionReading.Present));
+        presence.ReadRememberedAsync(Arg.Any<DeploymentState>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(AdapterSessionReading.Present);
         accessor.Principal.Returns((ClaimsPrincipal?)null);
     }
 
@@ -113,7 +115,7 @@ public sealed class DeviceServiceHiddenDeviceReadTests : IDisposable
             accessContexts: TestAccessContexts.Create(db, scope, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance),
+            sessionLoss: new SessionLossReader(presence, deployments, NullLogger<SessionLossReader>.Instance),
             liveStates: new FakeLiveDeviceStates());
     }
 

@@ -30,8 +30,6 @@ public interface IAdapterSessionPresence
 
     Task<AdapterSessionRead> ReadRowsAsync(IReadOnlyList<WorkloadInstance> instanceRows, CancellationToken cancellationToken);
 
-    Task<IReadOnlyDictionary<Guid, AdapterSessionReading>> ReadManyAsync(IReadOnlyCollection<Guid> pluginInstanceIds, CancellationToken cancellationToken);
-
     Task<DateTimeOffset?> LatestConnectedAtAsync(Guid pluginInstanceId, CancellationToken cancellationToken);
 
     Task<bool?> DeclaresSessionAsync(string pluginTypeId, string? version, CancellationToken cancellationToken);
@@ -91,45 +89,6 @@ public sealed partial class AdapterSessionPresence(
         }
 
         return new AdapterSessionRead(await FoldAsync([.. sessionRows.Select(row => row.Id)], cancellationToken).ConfigureAwait(false), sessionRows);
-    }
-
-    public async Task<IReadOnlyDictionary<Guid, AdapterSessionReading>> ReadManyAsync(
-        IReadOnlyCollection<Guid> pluginInstanceIds, CancellationToken cancellationToken)
-    {
-        var result = new Dictionary<Guid, AdapterSessionReading>();
-        if (pluginInstanceIds.Count == 0)
-        {
-            return result;
-        }
-
-        var wanted = pluginInstanceIds.ToHashSet();
-        var all = wanted.Count == 1
-            ? await instances.ListByPluginInstanceAsync(wanted.First(), cancellationToken).ConfigureAwait(false)
-            : await instances.ListAllAsync(cancellationToken).ConfigureAwait(false);
-        var rowsByInstance = all
-            .Where(row => wanted.Contains(row.GroupInstanceId))
-            .GroupBy(row => row.GroupInstanceId)
-            .ToDictionary(group => group.Key, group => (IReadOnlyList<WorkloadInstance>)group.ToList());
-        foreach (var pluginInstanceId in wanted)
-        {
-            if (!rowsByInstance.TryGetValue(pluginInstanceId, out var rows))
-            {
-                result[pluginInstanceId] = AdapterSessionReading.NotSessionInstance;
-                continue;
-            }
-
-            try
-            {
-                result[pluginInstanceId] = (await ReadRowsAsync(rows, cancellationToken).ConfigureAwait(false)).Reading;
-            }
-            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-            {
-                LogAdapterSessionReadFailed(logger, exception, pluginInstanceId);
-                result[pluginInstanceId] = AdapterSessionReading.Unknown;
-            }
-        }
-
-        return result;
     }
 
     private async Task<AdapterSessionReading> FoldAsync(IReadOnlyList<Guid> sessionRowIds, CancellationToken cancellationToken)
@@ -240,9 +199,6 @@ public sealed partial class AdapterSessionPresence(
             .Where(workload => workload.Health.Mode == ReeveHealthModes.AdapterSession)
             .Select(workload => workload.Id)
             .ToHashSet(StringComparer.Ordinal);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "The adapter session of plugin instance {InstanceId} could not be read.")]
-    private static partial void LogAdapterSessionReadFailed(ILogger logger, Exception exception, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The installed manifest of module {GroupId} cannot be read; its session reads as unknown.")]
     private static partial void LogManifestUnreadable(ILogger logger, string groupId);

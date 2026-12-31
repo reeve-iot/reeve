@@ -2,8 +2,10 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Devices;
@@ -11,13 +13,9 @@ namespace Reeve.Infrastructure.Tests.Devices;
 public sealed class SessionLossReaderTests
 {
     private readonly IAdapterSessionPresence presence = Substitute.For<IAdapterSessionPresence>();
-    private readonly Dictionary<Guid, AdapterSessionReading> readings = [];
+    private readonly SettableConfigView<DeploymentState> deployments = new(DeploymentStates.Of());
 
-    public SessionLossReaderTests() =>
-        presence.ReadManyAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<IReadOnlyCollection<Guid>>().Where(readings.ContainsKey).ToDictionary(id => id, id => readings[id]));
-
-    private SessionLossReader Reader => new(presence, NullLogger<SessionLossReader>.Instance);
+    private SessionLossReader Reader => new(presence, deployments, NullLogger<SessionLossReader>.Instance);
 
     [Fact]
     public async Task Only_an_absent_session_is_lost()
@@ -27,52 +25,69 @@ public sealed class SessionLossReaderTests
         var unknown = Given(AdapterSessionReading.Unknown);
         var noSession = Given(AdapterSessionReading.NotSessionInstance);
 
-        var lost = await Reader.ReadLostAsync([absent, present, unknown, noSession], CancellationToken.None);
+        var read = await Reader.ReadLostAsync([absent, present, unknown, noSession], CancellationToken.None);
 
-        lost.Should().BeEquivalentTo([absent]);
+        read.Lost.Should().BeEquivalentTo([absent]);
+        read.DeploymentsLoaded.Should().BeTrue();
     }
 
     [Fact]
-    public async Task One_batched_read_covers_every_distinct_instance_however_many_devices_it_has()
+    public async Task Each_distinct_instance_is_read_once_however_many_devices_it_has()
     {
         var absent = Given(AdapterSessionReading.Absent);
         var present = Given(AdapterSessionReading.Present);
 
         await Reader.ReadLostAsync(Enumerable.Repeat(absent, 44).Concat(Enumerable.Repeat(present, 3)), CancellationToken.None);
 
-        await presence.Received(1).ReadManyAsync(
-            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2 && ids.Contains(absent) && ids.Contains(present)), Arg.Any<CancellationToken>());
+        await presence.Received(1).ReadRememberedAsync(Arg.Any<DeploymentState>(), absent, Arg.Any<CancellationToken>());
+        await presence.Received(1).ReadRememberedAsync(Arg.Any<DeploymentState>(), present, Arg.Any<CancellationToken>());
         await presence.DidNotReceiveWithAnyArgs().ReadAsync(default, default);
     }
 
     [Fact]
-    public async Task A_failed_read_loses_no_device_label()
+    public async Task One_instance_whose_read_fails_keeps_the_answers_of_the_others()
     {
-        presence.ReadManyAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("database down"));
+        var before = Given(AdapterSessionReading.Absent);
+        var failing = Guid.NewGuid();
+        var after = Given(AdapterSessionReading.Absent);
+        presence.ReadRememberedAsync(Arg.Any<DeploymentState>(), failing, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("grain unavailable"));
 
-        var lost = await Reader.ReadLostAsync([Given(AdapterSessionReading.Absent)], CancellationToken.None);
+        var read = await Reader.ReadLostAsync([before, failing, after], CancellationToken.None);
 
-        lost.Should().BeEmpty();
+        read.Lost.Should().BeEquivalentTo([before, after]);
+    }
+
+    [Fact]
+    public async Task A_deployment_not_loaded_yet_loses_nothing_and_says_so()
+    {
+        deployments.Set(null);
+
+        var read = await Reader.ReadLostAsync([Given(AdapterSessionReading.Absent)], CancellationToken.None);
+
+        read.Lost.Should().BeEmpty();
+        read.DeploymentsLoaded.Should().BeFalse();
+        presence.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task No_instance_reads_nothing()
     {
-        (await Reader.ReadLostAsync([], CancellationToken.None)).Should().BeEmpty();
+        (await Reader.ReadLostAsync([], CancellationToken.None)).Lost.Should().BeEmpty();
 
-        await presence.DidNotReceiveWithAnyArgs().ReadManyAsync(default!, default);
+        presence.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task A_cancelled_request_is_not_swallowed()
     {
         using var cancellation = new CancellationTokenSource();
-        presence.ReadManyAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns<Task<IReadOnlyDictionary<Guid, AdapterSessionReading>>>(_ =>
-        {
-            cancellation.Cancel();
-            throw new OperationCanceledException(cancellation.Token);
-        });
+        presence.ReadRememberedAsync(Arg.Any<DeploymentState>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns<Task<AdapterSessionReading>>(_ =>
+            {
+                cancellation.Cancel();
+                throw new OperationCanceledException(cancellation.Token);
+            });
 
         var read = () => Reader.ReadLostAsync([Guid.NewGuid()], cancellation.Token);
 
@@ -82,7 +97,7 @@ public sealed class SessionLossReaderTests
     private Guid Given(AdapterSessionReading reading)
     {
         var instance = Guid.NewGuid();
-        readings[instance] = reading;
+        presence.ReadRememberedAsync(Arg.Any<DeploymentState>(), instance, Arg.Any<CancellationToken>()).Returns(reading);
         return instance;
     }
 }
