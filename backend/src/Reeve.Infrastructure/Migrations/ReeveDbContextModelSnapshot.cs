@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229201956_DropDeadSchemaAndAddForeignKeys";
+    public override string LastMigrationId => "20261230225620_KeepLastReportApartFromDeviceState";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -999,14 +999,12 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("raw_payload_json");
 
                 b.Property<DateTimeOffset?>("SourceObservedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("source_observed_at_utc");
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<long>("StateVersion")
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("bigint")
-                    .HasDefaultValue(0L)
-                    .HasColumnName("state_version");
+                    .HasDefaultValue(0L);
 
                 b.Property<JsonDocument>("TypedStateJson")
                     .HasColumnType("jsonb")
@@ -1015,6 +1013,24 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("DeviceSourceId");
 
                 b.ToTable("device_current_states", "core");
+
+                b.SplitToTable("device_last_reports", "core", t =>
+                    {
+                        t.Property("DeviceSourceId")
+                            .HasColumnName("device_source_id");
+
+                        t.Property("CapturedAtUtc")
+                            .HasColumnName("captured_at_utc");
+
+                        t.Property("LastSeenAtUtc")
+                            .HasColumnName("last_seen_at_utc");
+
+                        t.Property("SourceObservedAtUtc")
+                            .HasColumnName("source_observed_at_utc");
+
+                        t.Property("StateVersion")
+                            .HasColumnName("state_version");
+                    });
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.DeviceEventLog", b =>
@@ -5910,6 +5926,12 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Reeve.Domain.Entities.DeviceCurrentState", b =>
             {
+                b.HasOne("Reeve.Domain.Entities.DeviceCurrentState", null)
+                    .WithOne()
+                    .HasForeignKey("Reeve.Domain.Entities.DeviceCurrentState", "DeviceSourceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
                 b.HasOne("Reeve.Domain.Entities.DeviceSource", "DeviceSource")
                     .WithOne("CurrentState")
                     .HasForeignKey("Reeve.Domain.Entities.DeviceCurrentState", "DeviceSourceId")

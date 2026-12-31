@@ -94,6 +94,153 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_report_that_repeats_the_value_writes_only_its_times_and_version()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, [null]))[0];
+        writer.Offer(Row(source, 2, 20), changed: true);
+        await PassAsync(Window);
+        var row = await StateRowAsync(source);
+        var reportedAt = DeviceRows.Start.AddSeconds(40);
+        writer.Offer(Row(source, 3, 20) with { CapturedAtUtc = reportedAt, ObservedAtUtc = reportedAt }, changed: false);
+
+        await PassAsync(Minute);
+
+        (await StateRowAsync(source)).Should().Be(row, "the row with the documents is not written again");
+        var stored = await StoredAsync(source);
+        (stored.Version, stored.CapturedAtUtc, stored.ObservedAtUtc).Should().Be((3L, reportedAt, (DateTimeOffset?)reportedAt));
+        DeviceRows.TemperatureOf(stored.TypedJson!).Should().Be(20);
+        (writes.Writes, writes.ValueWrites).Should().Be((2, 1));
+    }
+
+    [Fact]
+    public async Task A_repeat_offered_while_its_value_is_being_stored_does_not_lose_the_value_when_that_write_fails()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState()))[0];
+        writes.Hold();
+        writer.Offer(Row(source, 2, 20), changed: true);
+        time.Advance(Window);
+        await writes.Reached.WaitAsync(Generous);
+        writer.Offer(Row(source, 3, 20), changed: false);
+        writes.Fail = true;
+        writes.Release();
+        await SettledAsync();
+        writes.Fail = false;
+
+        await PassAsync(Window);
+
+        var stored = await StoredAsync(source);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!)).Should().Be((3L, 20d));
+    }
+
+    [Fact]
+    public async Task A_repeat_after_a_refused_value_stores_the_value_again()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState(Version: 5)))[0];
+        writer.Offer(Row(source, 4, 20), changed: true);
+        await PassAsync(Window);
+        writer.Offer(Row(source, 6, 20), changed: false);
+
+        await PassAsync(Minute);
+
+        var stored = await StoredAsync(source);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!)).Should().Be((6L, 20d));
+    }
+
+    [Fact]
+    public async Task A_value_that_changes_again_while_the_one_before_is_being_stored_is_stored_next()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState()))[0];
+        writes.Hold();
+        writer.Offer(Row(source, 2, 20), changed: true);
+        time.Advance(Window);
+        await writes.Reached.WaitAsync(Generous);
+        writer.Offer(Row(source, 3, 21), changed: true);
+        writes.Release();
+        await SettledAsync();
+
+        await PassAsync(Window);
+
+        var stored = await StoredAsync(source);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!)).Should().Be((3L, 21d));
+    }
+
+    [Fact]
+    public async Task A_repeat_after_a_refused_repeat_stores_the_value()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState(Version: 5)))[0];
+        writer.Offer(Row(source, 4, 20), changed: false);
+        await PassAsync(Window);
+        writer.Offer(Row(source, 6, 20), changed: false);
+
+        await PassAsync(Minute);
+
+        var stored = await StoredAsync(source);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!)).Should().Be((6L, 20d));
+    }
+
+    [Fact]
+    public async Task A_refused_value_is_stored_by_a_repeat_that_comes_long_after()
+    {
+        var sources = await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState(Version: 5), new StoredState());
+        writer.Offer(Row(sources[0], 4, 20), changed: true);
+        await PassAsync(Window);
+        time.Advance(Minute + Minute);
+        writer.Offer(Row(sources[1], 2, 30), changed: true);
+        await PassAsync(Window);
+        writer.Offer(Row(sources[0], 6, 20), changed: false);
+
+        await PassAsync(Window);
+
+        var stored = await StoredAsync(sources[0]);
+        (stored.Version, DeviceRows.TemperatureOf(stored.TypedJson!)).Should().Be((6L, 20d));
+    }
+
+    [Fact]
+    public async Task A_repeat_whose_answer_was_lost_is_written_again_without_a_warning()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState(Version: 6)))[0];
+        writer.Offer(Row(source, 6, 20), changed: false);
+
+        await PassAsync(Window);
+
+        logs.Count(LogLevel.Warning, "was refused").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Changed_and_repeated_values_due_together_take_two_statements()
+    {
+        var sources = await DeviceRows.AddDeviceAsync(
+            ConnectionString, device, new StoredState(), new StoredState(), new StoredState(), new StoredState());
+        writer.Offer(Row(sources[0], 2, 20), changed: true);
+        writer.Offer(Row(sources[1], 2, 21), changed: true);
+        writer.Offer(Row(sources[2], 2, 22), changed: false);
+        writer.Offer(Row(sources[3], 2, 23), changed: false);
+
+        await PassAsync(Window);
+
+        (writes.Writes, writes.ValueWrites).Should().Be((2, 1));
+        foreach (var source in sources)
+        {
+            (await StoredAsync(source)).Version.Should().Be(2);
+        }
+    }
+
+    [Fact]
+    public async Task A_repeat_of_a_source_that_left_its_device_is_not_written()
+    {
+        var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState()))[0];
+        var other = Guid.NewGuid();
+        await DeviceRows.AddDeviceAsync(ConnectionString, other, [null]);
+        await DeviceRows.MoveSourceAsync(ConnectionString, source, other);
+        var before = (await StoredAsync(source)).Version;
+        writer.Offer(Row(source, before + 5, 20), changed: false);
+
+        await PassAsync(Window);
+
+        (await StoredAsync(source)).Version.Should().Be(before);
+    }
+
+    [Fact]
     public async Task Changes_within_the_window_give_one_statement_with_the_newest_values_at_the_deadline_of_the_first()
     {
         var sources = await DeviceRows.AddDeviceAsync(ConnectionString, device, null, null);
@@ -338,8 +485,8 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
     {
         var source = (await DeviceRows.AddDeviceAsync(ConnectionString, device, new StoredState()))[0];
         var heard = DeviceRows.Start.AddHours(1);
-        await database.DeviceCurrentStates.Where(state => state.DeviceSourceId == source)
-            .ExecuteUpdateAsync(set => set.SetProperty(state => state.LastSeenAtUtc, heard));
+        await database.Database.ExecuteSqlAsync(
+            $"UPDATE core.device_last_reports SET last_seen_at_utc = {heard} WHERE device_source_id = {source}");
         var captured = DeviceRows.Start.AddMinutes(1);
         writer.Offer(Row(source, 2, 20) with { CapturedAtUtc = captured }, changed: true);
 
@@ -350,6 +497,10 @@ public sealed class DeviceStateWriterTests : IAsyncLifetime
         (await database.DeviceCurrentStates.AsNoTracking().SingleAsync(state => state.DeviceSourceId == source)).LastSeenAtUtc
             .Should().Be(heard);
     }
+
+    private Task<string> StateRowAsync(Guid source) => database.Database.SqlQuery<string>(
+        $"SELECT ctid::text || ' ' || xmin::text AS \"Value\" FROM core.device_current_states WHERE device_source_id = {source}")
+        .SingleAsync();
 
     private DeviceStateRow Row(Guid source, long version, double temperature) => new(
         source, device, null, DeviceRows.Typed(temperature, DeviceRows.Start), DeviceRows.Start, null, version);

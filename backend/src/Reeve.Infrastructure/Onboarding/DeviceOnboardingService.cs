@@ -423,7 +423,7 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "Backfill correlation after recording commissioned node failed for session {SessionId} (instance {InstanceId}); the device-sync path will still correlate.",
+                "Backfill correlation after recording commissioned node failed for session {SessionId} (instance {InstanceId}); a device that is announced as new or changed still completes the session, otherwise it times out.",
                 session.Id, session.PluginInstanceId);
         }
 

@@ -83,15 +83,24 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     internal long QueuedFeedBytes => _ingestQueue.QueuedFeedBytes;
     internal int LatestStateSequenceCount => _ingestQueue.LatestStateSequenceCount;
     internal long DroppedUpdateCount => _ingestQueue.DroppedUpdateCount;
+    internal HistoryWriter History
+    {
+        get
+        {
+            using var scope = serviceScopeFactory.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<HistoryWriter>();
+        }
+    }
     internal Action<string, string, bool>? ProcessedStateUpdateObserver { get; set; }
     internal Func<CancellationToken, Task>? BeforeProcessBatchAsync { get; set; }
-    internal Func<CancellationToken, Task>? AfterCommitBatchAsync { get; set; }
+    internal Func<CancellationToken, Task>? AfterHistoryHandedOverAsync { get; set; }
 
     private readonly StripedAsyncLock _deviceLocks = new();
     internal StripedAsyncLock DeviceLocks => _deviceLocks;
     private SemaphoreSlim GetDeviceLock(string sourceId) => _deviceLocks.For(_sources.CanonicalSourceKey(sourceId));
     private readonly PluginSourceResolutions _sources;
     private readonly SourceHealthLedger _health;
+    private readonly RepeatedAnnouncements _announcements;
     internal int KnownLogicalSourceCount => _sources.KnownLogicalSourceCount;
     internal int OfflineReportCount => _health.OfflineReportCount;
     internal int KnownAliasCount => _sources.KnownAliasCount;
@@ -138,6 +147,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _motionRepeaters = new CameraMotionRepeaters(instanceId, serviceScopeFactory, ingestViewCache, HeldMotionAsync, _timeProvider, logger);
         _sources = new PluginSourceResolutions(instanceId, ingestViewCache);
         _health = new SourceHealthLedger(ingestViewCache, _sources);
+        _announcements = new RepeatedAnnouncements(ownershipIndex, ingestViewCache);
         _payloads = new DeviceEventPayloadSanitiser(instanceId, logger);
         _channelWarnings = new ChannelDeclarationWarnings(instanceId, logger);
         _telemetry = new DeviceStateTelemetry(instanceId, logger);
@@ -411,6 +421,20 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var descriptor = DiscoveredDeviceDescriptors.Build(device, droppedOptionMetadata);
         if (await RejectOrAcceptReportAsync(device.SourceId, descriptor, cancellationToken).ConfigureAwait(false)) return null;
 
+        var request = new PluginDeviceRuntimeDiscoveryRequest(instanceId, device.SourceId, sourceTopic, deviceType, friendlyName, firmwareVersion)
+        {
+            FriendlyNameIsFallback = string.IsNullOrWhiteSpace(device.FriendlyName),
+            DescriptorFollows = descriptor is not null,
+        };
+        var announcement = origin == ModelChangeOrigin.Discovery && CollapseRequestOf(device, replacedSourceIds) is null
+            ? await _announcements.OpenAsync(request, descriptor, cancellationToken).ConfigureAwait(false)
+            : default;
+        if (announcement.AlreadyChecked is { } known)
+        {
+            CacheLogicalSource(device.SourceId, known, sourceTopic);
+            return null;
+        }
+
         foreach (var drop in droppedOptionMetadata)
         {
             logger.LogWarning("Plugin instance {InstanceId}: option metadata dropped for {SourceId}: {Reason}",
@@ -419,17 +443,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         var capabilities = DeviceCapabilityRows.FromDescriptor(descriptor).ToList();
         var registration = await runtimeService.SyncDiscoveredDeviceAsync(
-            new PluginDeviceRuntimeDiscoveryRequest(
-                instanceId,
-                device.SourceId,
-                sourceTopic,
-                deviceType,
-                friendlyName,
-                firmwareVersion)
-            {
-                FriendlyNameIsFallback = string.IsNullOrWhiteSpace(device.FriendlyName),
-                DescriptorFollows = descriptor is not null,
-            },
+            request,
             capabilities.Select(c => new ContractDeviceCapabilityDto(c.Key, c.DisplayName, c.IsControllable)).ToList(),
             ContractSourceHealth.Online,
             DeferLogicalDevicePush,
@@ -463,7 +477,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return null;
         }
 
-        await CorrelateOnboardingAsync(scope.ServiceProvider, device.SourceId, gated.Registration.LogicalDeviceId, cancellationToken);
+        if (await CorrelateOnboardingAsync(scope.ServiceProvider, device.SourceId, gated.Registration.LogicalDeviceId, cancellationToken))
+        {
+            announcement.Checked(gated.Registration);
+        }
+
         return redescribeJobId is null ? null : gated.Applied;
     }
 
@@ -549,19 +567,21 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         return new GatedRegistration(rehomed, applied);
     }
 
-    private async Task CorrelateOnboardingAsync(IServiceProvider services, string sourceId, Guid deviceId, CancellationToken cancellationToken)
+    private async Task<bool> CorrelateOnboardingAsync(IServiceProvider services, string sourceId, Guid deviceId, CancellationToken cancellationToken)
     {
         try
         {
             var correlation = services.GetRequiredService<IOnboardingCorrelationService>();
             await correlation.CorrelateDeviceAsync(
                 instanceId, sourceId, deviceId.ToString(), cancellationToken);
+            return true;
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex,
                 "Plugin instance {InstanceId}: onboarding correlation for device {SourceId} failed; device discovery is unaffected.",
                 instanceId, sourceId);
+            return false;
         }
     }
 
@@ -1017,16 +1037,16 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         LogProcessingStateBatch(logger, instanceId, updates.Count);
 
         using var scope = serviceScopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var runtimeService = scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>();
         var realtimeNotifier = scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>();
 
         var notifications = new List<QueuedRealtimePush>();
         var readings = new List<TelemetryReading>();
+        var history = new List<HistoryRow>();
         var deviceViews = new DeviceIngestBatch(_ingestViewCache);
 
         var lastValues = scope.ServiceProvider.GetRequiredService<TelemetryLastValues>();
-        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, switchedDevices, readings, lastValues);
+        var batch = new StateBatch(runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, switchedDevices, readings, history, lastValues);
 
         await StoreCurrentStatesAsync(batch, scope.ServiceProvider.GetRequiredService<ILiveDeviceStates>(), updates, outcome, cancellationToken);
 
@@ -1034,24 +1054,16 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             ? FrozenSet<(Guid, string)>.Empty
             : scope.ServiceProvider.GetRequiredService<Utility.DeltaUsageMeterIndex>().Series;
         var plan = TelemetryAppendPlanner.Plan(readings, lastValues, deltaUsageSeries, telemetryIngest.SourceTimeWindow);
-        var telemetry = new TelemetryBatch();
         foreach (var row in plan.Rows)
         {
             _telemetry.WarnIfTextShortened(row.Reading);
-            telemetry.Add(row.Sample);
+            history.Add(new HistoryRow.Reading(row.Reading.Series, row.Sample));
         }
 
-        if (!telemetry.IsEmpty || dbContext.ChangeTracker.HasChanges())
-        {
-            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await telemetry.WriteAsync(dbContext, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-        outcome.Committed = true;
-        lastValues.Advance(plan.Advances);
-        if (AfterCommitBatchAsync is { } afterCommit)
-            await afterCommit(cancellationToken);
+        scope.ServiceProvider.GetRequiredService<HistoryWriter>().Offer(history, plan.Advances);
+        outcome.HistoryHandedOver = true;
+        if (AfterHistoryHandedOverAsync is { } afterHandOver)
+            await afterHandOver(cancellationToken);
 
         foreach (var notification in notifications) _realtimePushes.Enqueue(notification.Push, notification.Bytes);
     }
@@ -1198,7 +1210,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 break;
             case DeviceReportAnswer.Accepted accepted:
                 batch.LastValues.Observe(state.Resolution.DeviceSourceId, accepted.StateVersion);
-                await ApplyFreshStateAsync(batch.DbContext, state, accepted, prepared.PredatesOffline, cancellationToken);
+                await ApplyFreshStateAsync(batch.History, state, accepted, prepared.PredatesOffline, cancellationToken);
                 CollectTelemetry(batch.Readings, state);
                 QueueStatePublishes(batch, state, accepted);
                 break;
@@ -1241,7 +1253,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     }
 
     private async Task ApplyFreshStateAsync(
-        ReeveDbContext dbContext, IngestedState state, DeviceReportAnswer.Accepted accepted, bool predatesOffline,
+        List<HistoryRow> history, IngestedState state, DeviceReportAnswer.Accepted accepted, bool predatesOffline,
         CancellationToken cancellationToken)
     {
         var update = state.Update;
@@ -1257,7 +1269,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         if (state.CanonicalStateMap is not null && accepted.ReplacedTypedStateJson is not null && state.FromActiveSource)
         {
-            RecordStateEvents(dbContext, state.Device.Id, accepted.ReplacedTypedStateJson, state.ActiveDescriptor,
+            RecordStateEvents(history, state.Device.Id, accepted.ReplacedTypedStateJson, state.ActiveDescriptor,
                 state.CanonicalStateMap, update.SourceObservedAtUtc, update.CapturedAtUtc);
         }
     }
@@ -1370,7 +1382,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     }
 
     private sealed record StateBatch(
-        ReeveDbContext DbContext,
         IPluginDeviceRuntimeService RuntimeService,
         IDeviceRealtimeNotifier RealtimeNotifier,
         DeviceIngestBatch DeviceViews,
@@ -1378,10 +1389,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         List<QueuedFeedPublish> FeedPublishes,
         Dictionary<Guid, bool> StatePublishedBySwitchedDevice,
         List<TelemetryReading> Readings,
+        List<HistoryRow> History,
         TelemetryLastValues LastValues);
 
     private void RecordStateEvents(
-        ReeveDbContext dbContext,
+        List<HistoryRow> history,
         Guid logicalDeviceId,
         string replacedTypedStateJson,
         CapabilityAvailabilityDescriptor? descriptor,
@@ -1417,8 +1429,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var occurredAt = TelemetrySampleIdentity.RecordedAt(sourceObservedAtUtc, capturedAtUtc, null, telemetryIngest.SourceTimeWindow).At;
         foreach (var change in diff.Changes)
         {
-            dbContext.DeviceStateEvents.Add(new DeviceStateEvent(
-                Guid.NewGuid(), logicalDeviceId, occurredAt, change.Key, change.Previous, change.Current, pluginTypeId));
+            history.Add(new HistoryRow.Change(new DeviceStateEvent(
+                Guid.NewGuid(), logicalDeviceId, occurredAt, change.Key, change.Previous, change.Current, pluginTypeId)));
         }
     }
 

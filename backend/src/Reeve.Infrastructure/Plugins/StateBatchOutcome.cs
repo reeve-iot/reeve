@@ -4,7 +4,7 @@ internal sealed class StateBatchOutcome
 {
     private readonly HashSet<string> unanswered = new(StringComparer.Ordinal);
 
-    public bool Committed { get; set; }
+    public bool HistoryHandedOver { get; set; }
 
     public Exception? Failure { get; private set; }
 

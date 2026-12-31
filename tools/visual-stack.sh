@@ -124,7 +124,7 @@ seed_check() {
 select 'telemetry_outside_window', count(*) from telemetry.device_telemetry where "RecordedAtUtc" > '@NOW@' or "RecordedAtUtc" < ('@NOW@'::timestamptz - interval '24 hours');
 select 'rows_after_now', (select count(*) from core.logical_devices where "CreatedAtUtc" > '@NOW@' or "UpdatedAtUtc" > '@NOW@')
   + (select count(*) from core.device_sources where "LastSeenAtUtc" > '@NOW@')
-  + (select count(*) from core.device_current_states where "CapturedAtUtc" > '@NOW@' or "LastSeenAtUtc" > '@NOW@');
+  + (select count(*) from core.device_last_reports where captured_at_utc > '@NOW@' or last_seen_at_utc > '@NOW@');
 select 'instants_with_two_values', count(*) from (select logical_device_id, "MetricName", "RecordedAtUtc" from telemetry.device_telemetry group by 1,2,3 having count(distinct coalesce("NumericValue"::text,"TextValue","BoolValue"::text)) > 1) t;
 select 'sourceless_commands_off_the_scene', abs((select count(*) from core.device_command_logs where device_source_id is null and "CreatedAtUtc" = '@SCENE@') - @SCENE_ACTIONS@)
   + (select count(*) from core.device_command_logs where device_source_id is null and "CreatedAtUtc" <> '@SCENE@');

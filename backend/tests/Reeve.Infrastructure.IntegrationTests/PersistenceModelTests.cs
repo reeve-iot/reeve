@@ -34,10 +34,11 @@ public sealed class PersistenceModelTests
     public void Model_configures_expected_relationships()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(Model_configures_expected_relationships));
-        var currentStateForeignKey = dbContext.Model.FindEntityType(typeof(DeviceCurrentState))!.GetForeignKeys().Single();
+        var currentStateForeignKey = dbContext.Model.FindEntityType(typeof(DeviceCurrentState))!.GetForeignKeys()
+            .Single(fk => fk.PrincipalEntityType.ClrType == typeof(DeviceSource));
         var commandLogForeignKeys = dbContext.Model.FindEntityType(typeof(DeviceCommandLog))!.GetForeignKeys().ToArray();
 
-        currentStateForeignKey.PrincipalEntityType.ClrType.Should().Be<DeviceSource>();
+        currentStateForeignKey.DeleteBehavior.Should().Be(DeleteBehavior.Cascade);
         currentStateForeignKey.IsUnique.Should().BeTrue();
 
         commandLogForeignKeys.Select(fk => fk.PrincipalEntityType.ClrType)

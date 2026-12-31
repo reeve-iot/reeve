@@ -56,6 +56,7 @@ internal static partial class IngestViewCaching
                 sp.GetRequiredService<DeviceIngestViewPending>(),
                 sp.GetRequiredService<IConfigView<DeviceState>>());
         });
+        services.AddHeldHistory();
         AddLiveDeviceStates(services);
         services.TryAddSingleton(_ => new FakeLiveDeviceStates());
         services.TryAddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<FakeLiveDeviceStates>());
@@ -64,6 +65,18 @@ internal static partial class IngestViewCaching
             () => sp.GetRequiredService<DeviceIngestViewCache>(),
             () => sp.GetRequiredService<ILiveDeviceStates>(),
             NullLogger<DeviceIngestViewInvalidationInterceptor>.Instance));
+        return services;
+    }
+
+    public static IServiceCollection AddHeldHistory(this IServiceCollection services)
+    {
+        services.TryAddSingleton<IHistoryStore, HistoryStore>();
+        services.TryAddSingleton(sp => new HistoryWriter(
+            sp.GetRequiredService<IHistoryStore>(),
+            sp.GetRequiredService<TelemetryLastValues>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System,
+            NullLogger<HistoryWriter>.Instance,
+            sp.GetService<Reeve.Application.Telemetry.DomainMetrics>()));
         return services;
     }
 

@@ -59,22 +59,23 @@ internal sealed partial class HelperValueWriter(
     protected override long VersionOf(HelperValueRow row) => row.Version;
 
     protected override async Task<IReadOnlyDictionary<Guid, HeldRowResult>> StoreAsync(
-        IReadOnlyList<HelperValueRow> rows, CancellationToken cancellationToken)
+        IReadOnlyList<HeldRow<HelperValueRow>> rows, CancellationToken cancellationToken)
     {
+        var values = rows.Select(row => row.Row).ToArray();
         await using var scope = scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         object[] parameters =
         [
-            ArrayParameter("id", NpgsqlDbType.Uuid, rows.Select(row => row.Id).ToArray()),
-            ArrayParameter("type", NpgsqlDbType.Integer, rows.Select(row => (int)row.Type).ToArray()),
-            ArrayParameter("result_type", NpgsqlDbType.Varchar, rows.Select(row => row.ResultType).ToArray()),
-            ArrayParameter("value", NpgsqlDbType.Text, rows.Select(row => row.ValueJson).ToArray()),
-            ArrayParameter("updated", NpgsqlDbType.TimestampTz, rows.Select(row => row.UpdatedAtUtc.ToUniversalTime()).ToArray()),
-            ArrayParameter("status", NpgsqlDbType.Integer, rows.Select(row => (int)row.Status).ToArray()),
-            ArrayParameter("detail", NpgsqlDbType.Text, rows.Select(row => row.Detail).ToArray()),
+            ArrayParameter("id", NpgsqlDbType.Uuid, values.Select(row => row.Id).ToArray()),
+            ArrayParameter("type", NpgsqlDbType.Integer, values.Select(row => (int)row.Type).ToArray()),
+            ArrayParameter("result_type", NpgsqlDbType.Varchar, values.Select(row => row.ResultType).ToArray()),
+            ArrayParameter("value", NpgsqlDbType.Text, values.Select(row => row.ValueJson).ToArray()),
+            ArrayParameter("updated", NpgsqlDbType.TimestampTz, values.Select(row => row.UpdatedAtUtc.ToUniversalTime()).ToArray()),
+            ArrayParameter("status", NpgsqlDbType.Integer, values.Select(row => (int)row.Status).ToArray()),
+            ArrayParameter("detail", NpgsqlDbType.Text, values.Select(row => row.Detail).ToArray()),
             ArrayParameter("status_changed", NpgsqlDbType.TimestampTz,
-                rows.Select(row => row.StatusChangedAtUtc?.ToUniversalTime()).ToArray()),
-            ArrayParameter("version", NpgsqlDbType.Bigint, rows.Select(row => row.Version).ToArray()),
+                values.Select(row => row.StatusChangedAtUtc?.ToUniversalTime()).ToArray()),
+            ArrayParameter("version", NpgsqlDbType.Bigint, values.Select(row => row.Version).ToArray()),
         ];
         var outcomes = await database.Database.SqlQueryRaw<WriteOutcome>(WriteSql, parameters)
             .ToListAsync(cancellationToken).ConfigureAwait(false);

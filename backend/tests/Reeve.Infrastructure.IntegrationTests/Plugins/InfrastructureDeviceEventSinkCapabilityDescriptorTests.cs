@@ -240,8 +240,8 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
 
         var lastHeard = clock.UtcNow.AddHours(1);
         clock.UtcNow = clock.UtcNow.AddHours(6);
-        await db.DeviceCurrentStates.Where(state => state.DeviceSourceId == sourceId)
-            .ExecuteUpdateAsync(update => update.SetProperty(state => state.LastSeenAtUtc, lastHeard));
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE core.device_last_reports SET last_seen_at_utc = {lastHeard} WHERE device_source_id = {sourceId}");
         captured.Clear();
         await sink.DeviceCapabilitiesChangedAsync("outlet-quiet", BuildOutletDescriptor(), CancellationToken.None);
         await sink.WaitForSinkFlushAsync();

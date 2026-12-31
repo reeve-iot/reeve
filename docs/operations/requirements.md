@@ -107,8 +107,8 @@ dominated by telemetry history and its retention; see [History and retention](co
 ### Device reports a replica takes
 
 A report is one state update of one device. The current state of a device is held in memory and stored within 250 ms,
-together with that of other devices, so a report costs no statement of its own for it. The history of a value that
-changed is stored before the report is pushed. Measured with 100 devices, a local PostgreSQL and the chart's limits of
+together with that of other devices, so a report costs no statement of its own for it. The history of values that
+changed is stored once a second, together for all devices. Measured with 100 devices, a local PostgreSQL and the chart's limits of
 1 CPU and 1 GiB for each replica:
 
 | Load | Reports per second at most | Processor at 200 reports per second |

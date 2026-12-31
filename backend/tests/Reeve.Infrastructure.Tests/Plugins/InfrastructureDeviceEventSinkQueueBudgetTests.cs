@@ -13,6 +13,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Tests.Cluster;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -370,12 +371,12 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_failure_after_the_commit_does_not_apply_the_batch_again(bool storeSideError)
+    public async Task A_failure_after_the_history_was_handed_over_does_not_apply_the_batch_again(bool storeSideError)
     {
         await using var fixture = CreateFixture(sinkLimit: 4096, processLimit: 4096, overhead: 10);
         var applied = new ConcurrentQueue<string>();
         fixture.Sink.ProcessedStateUpdateObserver = (source, json, _) => { if (source == "quiet") applied.Enqueue(json); };
-        fixture.Sink.AfterCommitBatchAsync = _ => throw (storeSideError ? Outage() : new InvalidOperationException("push failed"));
+        fixture.Sink.AfterHistoryHandedOverAsync = _ => throw (storeSideError ? Outage() : new InvalidOperationException("push failed"));
 
         await fixture.Sink.DeviceStateChangedAsync("quiet", State(1), CancellationToken.None);
         await fixture.RunRetriesAsync(failedPasses: 1);
@@ -865,6 +866,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         var clock = Substitute.For<ISystemClock>();
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TelemetryLastValues>();
+        services.AddHeldHistory();
         services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
         services.AddDbContext<ReeveDbContext>(options => options.UseNpgsql(
             "Host=localhost;Database=unused;Username=unused;Password=unused"));

@@ -678,15 +678,21 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.CapabilityDescriptorJson).HasColumnName("capability_descriptor_json").HasColumnType(JsonbColumnType);
             builder.Property(entity => entity.CapturedAtUtc).IsRequired();
             builder.Property(entity => entity.LastSeenAtUtc).IsRequired();
-            builder.Property(entity => entity.SourceObservedAtUtc).HasColumnName("source_observed_at_utc");
             builder.Property(entity => entity.StateVersion)
-                .HasColumnName("state_version")
                 .HasDefaultValue(0L)
                 .ValueGeneratedOnAddOrUpdate();
             builder.HasOne(entity => entity.DeviceSource)
                 .WithOne(entity => entity.CurrentState)
                 .HasForeignKey<DeviceCurrentState>(entity => entity.DeviceSourceId)
                 .OnDelete(DeleteBehavior.Cascade);
+            builder.SplitToTable("device_last_reports", "core", table =>
+            {
+                table.Property(entity => entity.DeviceSourceId).HasColumnName("device_source_id");
+                table.Property(entity => entity.CapturedAtUtc).HasColumnName("captured_at_utc");
+                table.Property(entity => entity.LastSeenAtUtc).HasColumnName("last_seen_at_utc");
+                table.Property(entity => entity.SourceObservedAtUtc).HasColumnName("source_observed_at_utc");
+                table.Property(entity => entity.StateVersion).HasColumnName("state_version");
+            });
         });
 
         modelBuilder.Entity<DeviceCommandLog>(builder =>

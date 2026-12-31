@@ -78,6 +78,14 @@ part of an announcement that fails is logged and not repeated, and what it misse
 - Removal never deletes history inline. Telemetry carries no foreign key
   ([constraints](constraints.md#telemetry-carries-no-foreign-key)), and a sweep removes it ([data.md](data.md)).
 
+### A repeated announcement is skipped
+
+When a plugin announces a device again exactly as the last time, and nothing about the stored device changed in between,
+the sink skips the announcement: it sends no statement and does not advance the times of the last discovery. The replica
+keeps what it checked in its ingest view of the device. A change of the device, one of its sources or its descriptor,
+and a new finding about it, drop that view on every replica, so the next announcement is checked in full. So is the
+first one of each device after a replica starts.
+
 ### A down plugin instance holds its sources Offline
 
 When a plugin instance is disabled, or an instance of a type that runs in a pool fails to start, the host records each of its sources that is
@@ -414,11 +422,13 @@ script can actuate a critical capability unasked. Every new interactive surface 
 
 ## State storage
 
-Each source's current-state row carries the canonical typed state (authoritative, and the only state non-plugin code reads),
-the raw vendor payload retained verbatim, and that source's capability descriptor. The logical device surfaces the active
-source's typed state. State is per source because keying it per logical device would collapse multi-source reports to
-last-writer-wins ([constraints](constraints.md#state-is-stored-per-source)). Reading the raw payload above the source
-boundary is a layering violation.
+Each source's current-state row carries the canonical typed state (authoritative, and the only state non-plugin code
+reads), the raw vendor payload retained verbatim, and that source's capability descriptor. The times of the last report
+and the version of the state are in a small row of their own, `core.device_last_reports`, so a report that repeats the
+state does not write the documents again. `DeviceCurrentState` maps both rows, and neither exists without the other. The
+logical device surfaces the active source's typed state. State is per source because keying it per logical device would
+collapse multi-source reports to last-writer-wins ([constraints](constraints.md#state-is-stored-per-source)). Reading
+the raw payload above the source boundary is a layering violation.
 
 - Canonical state is read through one typed reader. It never navigates stored JSON by key. An unknown key, an absent
   capability, a kind mismatch or malformed JSON is a clean miss. Scalar accessors resolve scalar kinds only. Structured

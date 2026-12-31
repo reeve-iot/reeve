@@ -282,7 +282,8 @@ No trigger belongs to a replica, so nothing has to be moved or registered again.
 | Geofences | The phone sends its next report to another replica. The zone a phone was in is stored, so a crossing that was not stored yet is seen then. |
 | Webhooks | A call whose connection breaks got no 202 and has to be repeated by its caller. Any replica answers it. A stored call without a run can remain in the history. |
 
-A replica that dies also takes up to the last second of the [command log](../architecture/data.md#the-command-log) with it.
+A replica that dies also takes up to the last second of [device history](../architecture/data.md#telemetry-ingest) and of the
+[command log](../architecture/data.md#the-command-log) with it, or everything since the database stopped answering.
 
 A replica that dies also takes up to the last 250 ms of helper values with it, those set by hand included, or
 everything since the database stopped answering. No report brings them back, and a run that set one goes on. A call to a
@@ -296,7 +297,7 @@ started. While PostgreSQL is away no automation starts on any replica.
 
 No replica is elected to write telemetry. Each device report reaches one replica, and that replica stores it. A row's key is derived from the reading: the device's own timestamp when it lies within `TelemetryIngest:SourceTimeWindow` (two minutes) of capture, plus source, metric and value. A duplicate insert is skipped, so a timestamped reading that arrives twice is stored once.
 
-Change-only storage compares each reading with the last value the receiving replica stored for that series, which it keeps in memory. The state of a device source carries a version that grows by one with every report that is accepted, whichever replica took it. When the version is not one above the last one a replica saw for that source, another replica has taken a report in between or the device was loaded again (after a restart, or after one of its sources was deleted or moved), and the replica drops what it remembers of that source. A value that returns to an earlier one is therefore stored however the reports were split. The remembered value moves only after the rows commit.
+Change-only storage compares each reading with the last value the receiving replica stored for that series, which it keeps in memory. The state of a device source carries a version that grows by one with every report that is accepted, whichever replica took it. When the version is not one above the last one a replica saw for that source, another replica has taken a report in between or the device was loaded again (after a restart, or after one of its sources was deleted or moved), and the replica drops what it remembers of that source. A value that returns to an earlier one is therefore stored however the reports were split. The remembered value moves when the row is taken over for storing, once a second, and is forgotten when that row had to be dropped.
 
 A replica that remembers nothing stores the next reading of every series, even when it repeats the last row: one extra row per series after a restart, and per source when its reports move to another replica or its device was loaded again. A utility meter that sums deltas counts such a row, so a delta the plugin re-sends from its cache right after a restart is counted a second time.
 

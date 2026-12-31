@@ -521,7 +521,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         await db.SaveChangesAsync();
         current.StateVersion.Should().Be(0, "tracked state writes do not own the version column");
 
-        await db.Database.ExecuteSqlAsync($"UPDATE core.device_current_states SET state_version = 9 WHERE device_source_id = {sourceId}");
+        await db.Database.ExecuteSqlAsync($"UPDATE core.device_last_reports SET state_version = 9 WHERE device_source_id = {sourceId}");
         current.Update(JsonDocument.Parse("{\"value\":2}"), At.AddSeconds(2), At.AddSeconds(2));
         await db.SaveChangesAsync();
         var persisted = await db.DeviceCurrentStates.AsNoTracking().SingleAsync(state => state.DeviceSourceId == sourceId);

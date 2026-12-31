@@ -38,6 +38,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         services.AddSingleton<Reeve.Infrastructure.Devices.Grains.ILiveDeviceStates>(new Reeve.Tests.Shared.FakeLiveDeviceStates());
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TelemetryLastValues>();
+        services.AddHeldHistory();
         services.AddSingleton(runtime);
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddDbContext<ReeveDbContext>(options =>
@@ -720,6 +721,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         if (modelGate is not null) services.AddSingleton(modelGate);
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton<TelemetryLastValues>();
+        services.AddHeldHistory();
         services.AddSingleton(runtime);
         services.AddSingleton(notifier);
         var databaseName = Guid.NewGuid().ToString();
