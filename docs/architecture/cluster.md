@@ -636,8 +636,8 @@ the row it loaded, and a condition or a helper sees no value.
 
 The event sink of a plugin instance, which marks the reports of the active source, and `LocationService`, which reports
 the presence of a phone. Nothing else writes the state columns of the current-state row or, but for the last-seen time,
-its row of last-report times. The device model gate writes the descriptor and the last-seen time, with one statement that also creates both rows, without a state
-and with version 0.
+its row of last-report times. The device model gate writes the descriptor and the last-seen time, with one statement
+that also creates both rows, without a state and with version 0.
 
 The sink takes a batch in three steps. It prepares every update, health included, sends one report per device to all
 grains of the batch in parallel, and then derives telemetry, state events and pushes from the answers. It holds the locks
@@ -985,8 +985,8 @@ the adapter may have carried the command out. The workloads side is in [workload
 ### A button press for the Matter bridge is a bus message the link de-duplicates
 
 A button press of an exposed device seen by a replica the Matter bridge is not connected to is published on its own
-channel, `matter_bridge_button_press`. The link keeps the last 10 s of fire keys and admits a press once. A press is at-most-once
-on this transport.
+channel, `matter_bridge_button_press`. The link keeps the last 10 s of fire keys and admits a press once. A press is
+at-most-once on this transport.
 
 ## Configuration writes
 
