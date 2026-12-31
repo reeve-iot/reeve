@@ -77,7 +77,8 @@
                                 <VerticalStackLayout FlexLayout.Grow="1"
                                                      FlexLayout.Basis="25%"
                                                      Spacing="2"
-                                                     Padding="4,12">
+                                                     Padding="4,12"
+                                                     SemanticProperties.Description="{Binding AccessibleDescription}">
                                     <controls:ToneChip IconKey="{Binding IconKey}"
                                                        Tone="{Binding Tone}" />
                                     <Label Text="{Binding Value}"
@@ -90,8 +91,13 @@
                                     <Label Text="{Binding Label}"
                                            FontSize="11"
                                            HorizontalTextAlignment="Center"
-                                           LineBreakMode="WordWrap"
-                                           MaxLines="2"
+                                           LineBreakMode="TailTruncation"
+                                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    <Label Text="{Binding Note}"
+                                           IsVisible="{Binding Note, Converter={StaticResource NotEmpty}}"
+                                           FontSize="11"
+                                           HorizontalTextAlignment="Center"
+                                           LineBreakMode="TailTruncation"
                                            TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
                                 </VerticalStackLayout>
                             </DataTemplate>

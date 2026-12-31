@@ -50,12 +50,12 @@ public sealed class HomeElectricityLayoutTests
     }
 
     [Theory]
-    [InlineData("a forgotten parent meter", "MWGF", "MWGF", HomeElectricityBasis.AllDevices, 20, "Power now, approximate")]
-    [InlineData("only the washing machine metered", "WFG", "WFG", HomeElectricityBasis.AllDevices, 10, "Power now, approximate")]
-    [InlineData("a marked whole-home meter and free sockets", "MWF", "M", HomeElectricityBasis.MainMeters, 10, "Power now")]
-    [InlineData("a marked house and a marked garage", "MWGF", "MG", HomeElectricityBasis.MainMeters, 15, "Power now")]
-    [InlineData("a silent marked meter", "MWF", "W", HomeElectricityBasis.SubMeters, 2, "Power now, incomplete")]
-    public void Power_now_saysWhatTheServerCounted(string home, string present, string readings, string basis, double watts, string label)
+    [InlineData("a forgotten parent meter", "MWGF", "MWGF", HomeElectricityBasis.AllDevices, 20, "approximate")]
+    [InlineData("only the washing machine metered", "WFG", "WFG", HomeElectricityBasis.AllDevices, 10, "approximate")]
+    [InlineData("a marked whole-home meter and free sockets", "MWF", "M", HomeElectricityBasis.MainMeters, 10, "")]
+    [InlineData("a marked house and a marked garage", "MWGF", "MG", HomeElectricityBasis.MainMeters, 15, "")]
+    [InlineData("a silent marked meter", "MWF", "W", HomeElectricityBasis.SubMeters, 2, "incomplete")]
+    public void Power_now_saysWhatTheServerCounted(string home, string present, string readings, string basis, double watts, string note)
     {
         var devices = present.Select(name => Device(name, unreachable: false)).ToList();
         var draw = new HomeElectricityCount(
@@ -63,7 +63,10 @@ public sealed class HomeElectricityLayoutTests
 
         var power = HomeSummary.From(devices, draw).Single(stat => stat.Kind == HomeStatKind.Power);
 
-        power.Value.Should().Be(CanonicalValueFormatter.Number(watts, "watt"), home);
-        power.Label.Should().Be(label, home);
+        var value = CanonicalValueFormatter.Number(watts, "watt");
+        power.Value.Should().Be(value, home);
+        power.Label.Should().Be("Power now", home);
+        power.Note.Should().Be(note, home);
+        power.AccessibleDescription.Should().Be(note.Length == 0 ? $"Power now, {value}" : $"Power now, {note}, {value}", home);
     }
 }
