@@ -180,6 +180,8 @@ public static class MauiProgram
 
         builder.Services.AddSingleton(TimeProvider.System);
 
+        builder.Services.AddSingleton<Reeve.Mobile.Core.Devices.DeviceList>();
+
         builder.Services.AddSingleton<SystemControlsFeed>();
         builder.Services.AddSingleton<ISystemControlsFeed>(provider => provider.GetRequiredService<SystemControlsFeed>());
         builder.Services.AddSingleton<ISignedOutControlsPublisher>(provider => provider.GetRequiredService<SystemControlsFeed>());

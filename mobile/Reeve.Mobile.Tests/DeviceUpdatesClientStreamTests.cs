@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
+using Reeve.Contracts;
 using Reeve.Mobile.Core.Services;
 
 namespace Reeve.Mobile.Tests;
@@ -44,6 +45,57 @@ public sealed class DeviceUpdatesClientStreamTests
             UnmuteRetryWait = retry.Wait,
         };
         return (client, factory, retry);
+    }
+
+    [Fact]
+    public async Task The_stream_identity_stays_across_messages()
+    {
+        var (client, factory) = Build();
+        client.UnbrokenStream.Should().BeNull();
+        await client.StartAsync();
+        var identity = client.UnbrokenStream;
+
+        factory.Created[0].Raise("deviceStateChanged", new DeviceStateChangedEvent(
+            Guid.NewGuid(), null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "Fresh"));
+
+        identity.Should().NotBeNull();
+        client.UnbrokenStream.Should().BeSameAs(identity);
+    }
+
+    [Fact]
+    public async Task The_stream_identity_is_null_when_muted_or_disconnected()
+    {
+        var (client, factory) = Build();
+        await client.StartAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Created[0].InvokeBlocker = release.Task;
+
+        var muting = client.SetAppVisibleAsync(false);
+        client.UnbrokenStream.Should().BeNull("messages may already be dropped once the mute is on its way");
+        release.SetResult();
+        await muting;
+        client.UnbrokenStream.Should().BeNull();
+
+        await client.SetAppVisibleAsync(true);
+        client.UnbrokenStream.Should().NotBeNull();
+        factory.Created[0].Lose();
+        client.UnbrokenStream.Should().BeNull();
+        await client.StopAsync();
+    }
+
+    [Fact]
+    public async Task The_stream_identity_is_new_before_the_resync_is_raised()
+    {
+        var (client, factory) = Build();
+        await client.StartAsync();
+        var first = client.UnbrokenStream;
+        object? atResync = null;
+        client.Resynchronised += () => atResync = client.UnbrokenStream;
+
+        await client.SetAppVisibleAsync(false);
+        await client.SetAppVisibleAsync(true);
+
+        atResync.Should().NotBeNull().And.NotBeSameAs(first);
     }
 
     [Fact]

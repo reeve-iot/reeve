@@ -48,13 +48,9 @@ public static class DeviceSummaryPatch
         ArgumentNullException.ThrowIfNull(cached);
         ArgumentNullException.ThrowIfNull(read);
 
-        if (read.CapturedAtUtc is { } readAt && cached.CapturedAtUtc is { } cachedAt && readAt < cachedAt)
-        {
-            return cached;
-        }
-
         return cached with
         {
+            DeviceType = read.DeviceType,
             Availability = read.Availability,
             CapturedAtUtc = read.CapturedAtUtc,
             LastSeenAtUtc = read.LastSeenAtUtc,

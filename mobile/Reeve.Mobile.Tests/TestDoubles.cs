@@ -1586,7 +1586,15 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
     public event Action<BabyMonitorMessage>? BabyMonitorMessageReceived;
     public event Action? Resynchronised;
 
-    public void RaiseResynchronised() => Resynchronised?.Invoke();
+    public object? UnbrokenStream { get; set; } = new();
+
+    public void ReplaceStream() => UnbrokenStream = new object();
+
+    public void RaiseResynchronised()
+    {
+        ReplaceStream();
+        Resynchronised?.Invoke();
+    }
 
     public void RaiseBabyMonitor(BabyMonitorMessage message) => BabyMonitorMessageReceived?.Invoke(message);
 
