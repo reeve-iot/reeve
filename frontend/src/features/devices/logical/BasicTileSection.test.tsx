@@ -137,6 +137,44 @@ describe('BasicTileSection', () => {
     expect(readings).toEqual(['Automatic', 'Power draw', 'Dimmer', 'Countdown'])
   })
 
+  it('offers no channel member the server would refuse, only the power of each channel', async () => {
+    const typed = balcony()
+    const [channels, ...rest] = typed.availabilityDescriptor?.capabilities ?? []
+    const dimmable = {
+      ...channels,
+      channels: [1, 2].map((channel) => ({
+        number: channel,
+        sourceId: null,
+        label: `Gang ${channel}`,
+        controllable: true,
+        members: [
+          { member: 'isOn', kind: CapabilityKind.Toggle, controllable: true },
+          { member: 'brightness', kind: CapabilityKind.Number, controllable: true, unit: 'percent', min: 0, max: 100, step: 1 },
+        ],
+      })),
+    } as CapabilityAvailability
+    renderSection({
+      ...typed,
+      availabilityDescriptor: { deviceType: 'Outlet', capabilities: [dimmable, ...rest] },
+    } as TypedDeviceDetail)
+
+    const quickAction = await screen.findByLabelText('Quick action')
+    expect(within(quickAction).getAllByRole('option').map((option) => (option as HTMLOptionElement).value)).toEqual([
+      'auto',
+      'none',
+      'outlet.channels[1].isOn',
+      'outlet.channels[2].isOn',
+      'outlet.dimmer',
+    ])
+    const reading = screen.getByLabelText('State line, first reading')
+    expect(within(reading).getAllByRole('option').map((option) => (option as HTMLOptionElement).value)).toEqual([
+      'auto',
+      'outlet.power.power',
+      'outlet.dimmer',
+      'outlet.countdown',
+    ])
+  })
+
   it('previews the tile with the unsaved choice, and sends nothing until saved', async () => {
     const user = setupUser()
     const puts = recordPuts()

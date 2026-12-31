@@ -139,6 +139,15 @@ Fixed:
 - **A withdrawn widget or blueprint version is no longer offered as an update.** When a resource index marks a version
   as yanked, Reeve asks for confirmation before it installs that version, and labels an installation that runs it. A
   widget or blueprint of the same name from another repository is not affected.
+- **A combined smoke and carbon monoxide detector no longer reads "Clear" while carbon monoxide is detected.** A
+  detection now leads on the tile, never beside the word "Normal", and a critical alarm state raises the alarm on the
+  device's card and in the room's safety summary.
+- **The phone shows the readings you chose for a tile**, on tiles, favourites and the favourites widget, not only in the
+  browser.
+- **A media player has its power switch on the browser tile**, as on the phone.
+- **The Basic tile settings no longer offer per-channel values that could not be saved**, such as the brightness of one
+  channel.
+- **The phone no longer shows a scene controller as unavailable** when it has never reported a state, as the browser does.
 - **Installed widgets survive changes to their source.** Refreshing or removing a resource index no longer uninstalls
   widgets, and a widget repository with installed widgets can no longer be deleted.
 - **A gateway token is not rotated during an update on any route.** The admin route

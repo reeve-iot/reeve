@@ -12,7 +12,7 @@ public static class DeviceReachability
             return true;
         }
 
-        if (DeviceCategories.Of(device.DeviceType) == DeviceCategory.Camera)
+        if (DeviceCategories.Of(device.DeviceType) is DeviceCategory.Camera or DeviceCategory.SceneController)
         {
             return false;
         }
