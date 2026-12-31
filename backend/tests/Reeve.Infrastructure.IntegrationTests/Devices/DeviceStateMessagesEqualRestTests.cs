@@ -98,7 +98,7 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
         var lamp = await SeedLampAsync();
         await using var provider = Services(Notifier());
         await AtAsync(Later, () => ReportAsync(provider, lamp.Backup, brightness: 30, level: 30));
-        await TakeOfflineAsync(lamp.Main);
+        await TakeOfflineAsync(lamp.Main, Later);
 
         await provider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync([lamp.Main.DeviceId]);
 
@@ -119,7 +119,7 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
                 new Dictionary<Guid, AdapterSessionReading> { [lamp.Backup.PluginInstanceId] = AdapterSessionReading.Absent }));
         var lost = new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance);
         await using var provider = Services(Notifier(), lost);
-        await TakeOfflineAsync(lamp.Main);
+        await TakeOfflineAsync(lamp.Main, DeviceRows.Start);
 
         await provider.GetRequiredService<IActiveSourceSwitches>().AnnounceAsync([lamp.Main.DeviceId]);
 
@@ -259,12 +259,12 @@ public sealed class DeviceStateMessagesEqualRestTests(LiveDeviceWorld world) : I
             JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Light(brightness: 10))),
             capabilityDescriptorJson: JsonDocument.Parse(LiveDeviceWorld.Json(TestLamps.Descriptor())));
 
-    private async Task TakeOfflineAsync(SeededDevice source)
+    private async Task TakeOfflineAsync(SeededDevice source, DateTimeOffset at)
     {
         await using var database = world.Database();
         var device = await database.LogicalDevices.Include(found => found.Sources)
             .SingleAsync(found => found.Id == source.DeviceId);
-        device.RecordSourceHealth(source.SourceId, SourceHealth.Offline, DeviceRows.Start);
+        device.RecordSourceHealth(source.SourceId, SourceHealth.Offline, at);
         await database.SaveChangesAsync();
     }
 
