@@ -7,10 +7,6 @@ public interface IFavouritesService
     Task<FavouriteWriteResult> AddAsync(Guid deviceId, CancellationToken ct = default);
 
     Task<FavouriteWriteResult> RemoveAsync(Guid deviceId, CancellationToken ct = default);
-
-    Task<FavouriteWriteResult> SetAsync(IReadOnlyList<Guid> deviceIds, CancellationToken ct = default);
-
-    void ClearCache();
 }
 
 public sealed record FavouriteWriteResult(IReadOnlyList<Guid> Favourites, bool AppliedAsRequested);

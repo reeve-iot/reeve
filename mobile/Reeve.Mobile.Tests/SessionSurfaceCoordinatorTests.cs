@@ -34,7 +34,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(1, harness.Scheduler.CancelCalls);
 
         Assert.Null(harness.SheetTarget.PendingChannelIndex);
-        Assert.Equal(1, harness.Favourites.ClearCacheCalls);
 
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedOutCalls);
 
@@ -675,7 +674,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(1, harness.Tiles.RelabelCalls);
         Assert.Equal(1, harness.Scheduler.CancelCalls);
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedOutCalls);
-        Assert.Equal(1, harness.Favourites.ClearCacheCalls);
     }
 
     [Fact]
@@ -698,7 +696,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(1, harness.PresenceWidget.RefreshCalls);
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedInCalls);
         Assert.Equal(0, harness.ControlsPublisher.PublishSignedOutCalls);
-        Assert.Equal(0, harness.Favourites.ClearCacheCalls);
     }
 
     [Fact]
@@ -720,7 +717,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(2, harness.PresenceWidget.RefreshCalls);
 
         Assert.Equal(0, harness.Settings.SceneSlotClears);
-        Assert.Equal(1, harness.Favourites.ClearCacheCalls);
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedOutCalls);
         Assert.Equal(1, harness.Scheduler.CancelCalls);
         Assert.Equal(1, harness.Scheduler.ScheduleCalls);
@@ -828,7 +824,6 @@ public sealed class SessionSurfaceCoordinatorTests
 
         Assert.Equal(1, harness.Tiles.RelabelCalls);
         Assert.Equal(1, harness.Scheduler.CancelCalls);
-        Assert.Equal(1, harness.Favourites.ClearCacheCalls);
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedOutCalls);
         Assert.Contains(harness.Log, line => line.Contains("shortcuts", StringComparison.OrdinalIgnoreCase));
     }
@@ -916,7 +911,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(0, harness.Scheduler.CancelCalls);
         Assert.Equal(0, harness.FavouritesWidget.RefreshCalls);
         Assert.Equal(0, harness.PresenceWidget.RefreshCalls);
-        Assert.Equal(0, harness.Favourites.ClearCacheCalls);
         Assert.Equal(0, harness.ControlsPublisher.PublishSignedOutCalls);
 
         Assert.Equal(0, harness.OfflineCache.ClearAllCalls);
@@ -968,7 +962,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(0, harness.Shortcuts.RemoveAllCalls);
         Assert.Equal(0, harness.Tiles.RelabelCalls);
         Assert.Equal(0, harness.Scheduler.CancelCalls);
-        Assert.Equal(0, harness.Favourites.ClearCacheCalls);
         Assert.Equal(0, harness.ControlsPublisher.PublishSignedOutCalls);
         Assert.Equal(0, harness.FavouritesWidget.RefreshCalls);
         Assert.Equal(0, harness.PresenceWidget.RefreshCalls);
@@ -996,7 +989,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(1, harness.Shortcuts.RemoveAllCalls);
         Assert.Equal(1, harness.Tiles.RelabelCalls);
         Assert.Equal(1, harness.Scheduler.CancelCalls);
-        Assert.Equal(1, harness.Favourites.ClearCacheCalls);
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedOutCalls);
         Assert.Equal(1, harness.OfflineCache.ClearAllCalls);
     }
@@ -1095,7 +1087,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(1, harness.FavouritesWidget.RefreshCalls);
         Assert.Equal(1, harness.PresenceWidget.RefreshCalls);
         Assert.Equal(1, harness.Scheduler.CancelCalls);
-        Assert.Equal(1, harness.Favourites.ClearCacheCalls);
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedOutCalls);
         Assert.Contains(harness.Log, line => line.Contains("shortcuts", StringComparison.OrdinalIgnoreCase));
     }
@@ -1130,7 +1121,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(1, harness.Shortcuts.RemoveAllCalls);
         Assert.Equal(1, harness.FavouritesWidget.RefreshCalls);
         Assert.Equal(1, harness.Scheduler.CancelCalls);
-        Assert.Equal(1, harness.Favourites.ClearCacheCalls);
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedOutCalls);
         Assert.Contains(harness.Log, line => line.Contains("tile", StringComparison.OrdinalIgnoreCase));
     }
@@ -1170,7 +1160,6 @@ public sealed class SessionSurfaceCoordinatorTests
         Assert.Equal(1, harness.Shortcuts.DisablePinnedCalls);
         Assert.Equal(1, harness.Tiles.RelabelCalls);
         Assert.Equal(1, harness.Scheduler.CancelCalls);
-        Assert.Equal(1, harness.Favourites.ClearCacheCalls);
         Assert.Equal(1, harness.ControlsPublisher.PublishSignedOutCalls);
         Assert.Equal(1, harness.OfflineCache.ClearAllCalls);
 
@@ -1284,7 +1273,6 @@ public sealed class SessionSurfaceCoordinatorTests
 
         public DeviceSheetTarget SheetTarget { get; } = new();
 
-        public RecordingFavourites Favourites { get; } = new();
 
         public RecordingSignedOutControlsPublisher ControlsPublisher { get; } = new();
 
@@ -1334,7 +1322,6 @@ public sealed class SessionSurfaceCoordinatorTests
             widgetUpdaters: new IWidgetUpdater[] { FavouritesWidget, PresenceWidget },
             widgetRefreshScheduler: Scheduler,
             deviceSheetTarget: SheetTarget,
-            favouritesService: Favourites,
             signedOutControlsPublisher: ControlsPublisher,
             offlineCacheStore: OmitOfflineCache ? null : OfflineCache,
             twoFactorEnrollmentState: EnrollmentCarrier,
@@ -1615,24 +1602,5 @@ public sealed class SessionSurfaceCoordinatorTests
             label = null;
             CurrentClipText = null;
         }
-    }
-
-    private sealed class RecordingFavourites : IFavouritesService
-    {
-        public int ClearCacheCalls { get; private set; }
-
-        public Task<IReadOnlyList<Guid>> GetAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<Guid>>(Array.Empty<Guid>());
-
-        public Task<FavouriteWriteResult> AddAsync(Guid deviceId, CancellationToken ct = default) =>
-            throw new NotImplementedException();
-
-        public Task<FavouriteWriteResult> RemoveAsync(Guid deviceId, CancellationToken ct = default) =>
-            throw new NotImplementedException();
-
-        public Task<FavouriteWriteResult> SetAsync(IReadOnlyList<Guid> deviceIds, CancellationToken ct = default) =>
-            throw new NotImplementedException();
-
-        public void ClearCache() => ClearCacheCalls++;
     }
 }

@@ -1392,17 +1392,6 @@ internal sealed class FakeFavouritesService : IFavouritesService, IFavouritesCha
         Current.Remove(deviceId);
         return Task.FromResult(new FavouriteWriteResult(Current.ToList(), true));
     }
-
-    public Task<FavouriteWriteResult> SetAsync(IReadOnlyList<Guid> deviceIds, CancellationToken ct = default)
-    {
-        LastSet = deviceIds.ToList();
-        Current = deviceIds.ToList();
-        return Task.FromResult(new FavouriteWriteResult(Current.ToList(), true));
-    }
-
-    public void ClearCache()
-    {
-    }
 }
 
 internal sealed class FakeChangeStripPresenter : IChangeStripPresenter

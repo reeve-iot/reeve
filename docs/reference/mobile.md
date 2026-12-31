@@ -282,7 +282,7 @@ The Android favourites widget paints its fill and icon in the tile's tone, muted
 
 A sheet has a scrim, a card with a shadow, a grab handle, a header and a body chosen by sheet kind: Control, Outlet, Reading, Camera, Climate or Vacuum. The header carries the category icon in a tone chip, the name, one line of room and state ("Bedroom · Both on", "Offline · 3 h ago", plus "View only" for an account that cannot control), a favourite star and a 48 dp close button. The sheet takes its availability from the cached list summary and pushes, and reads live without them. A sheet has no status sentence, no "Reachable" and no "Changed" footer. A status message carries a command's outcome, an error, or the notice that the sheet shows cached data.
 
-The star toggles the favourite. "Rest of {room}" closes the sheet and shows the Devices tab on that room.
+The star toggles the favourite. It adds or removes only that device, so favourites changed in a browser or on another phone stay. The star changes when the server has answered; a change that fails leaves it as it was, and a short message says why. Changing favourites needs a server with the release that introduced this way of changing them, or a later one (see the [changelog](../../CHANGELOG.md)). An older server refuses, and the app says that the server is too old and has to be updated. Reading favourites works with it. "Rest of {room}" closes the sheet and shows the Devices tab on that room.
 
 ### Outlet sheet
 

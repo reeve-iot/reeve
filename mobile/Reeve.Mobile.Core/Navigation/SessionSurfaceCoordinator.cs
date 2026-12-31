@@ -19,7 +19,6 @@ public sealed class SessionSurfaceCoordinator : IDisposable
     private readonly IWidgetUpdater[] widgetUpdaters;
     private readonly IWidgetRefreshScheduler? widgetRefreshScheduler;
     private readonly DeviceSheetTarget? deviceSheetTarget;
-    private readonly IFavouritesService? favouritesService;
     private readonly IViewModeService? viewModeService;
     private readonly ICameraStills cameraStills;
     private readonly ISignedOutControlsPublisher? signedOutControlsPublisher;
@@ -49,7 +48,6 @@ public sealed class SessionSurfaceCoordinator : IDisposable
         IEnumerable<IWidgetUpdater>? widgetUpdaters = null,
         IWidgetRefreshScheduler? widgetRefreshScheduler = null,
         DeviceSheetTarget? deviceSheetTarget = null,
-        IFavouritesService? favouritesService = null,
         ISignedOutControlsPublisher? signedOutControlsPublisher = null,
         IOfflineCacheStore? offlineCacheStore = null,
         ITwoFactorEnrollmentState? twoFactorEnrollmentState = null,
@@ -69,7 +67,6 @@ public sealed class SessionSurfaceCoordinator : IDisposable
         this.widgetUpdaters = widgetUpdaters?.Where(u => u is not null).ToArray() ?? Array.Empty<IWidgetUpdater>();
         this.widgetRefreshScheduler = widgetRefreshScheduler;
         this.deviceSheetTarget = deviceSheetTarget;
-        this.favouritesService = favouritesService;
         this.viewModeService = viewModeService;
         this.cameraStills = cameraStills ?? throw new ArgumentNullException(nameof(cameraStills));
         this.signedOutControlsPublisher = signedOutControlsPublisher;
@@ -258,7 +255,6 @@ public sealed class SessionSurfaceCoordinator : IDisposable
             scheduler => scheduler.CancelAsync()).ConfigureAwait(false);
 
         Invoke("device sheet target", deviceSheetTarget, target => target.Clear());
-        Invoke("favourites cache", favouritesService, favourites => favourites.ClearCache());
         Invoke("view mode", viewModeService, viewMode => viewMode.Reset());
         Invoke("camera stills", cameraStills, stills => stills.Clear());
 
