@@ -13,6 +13,10 @@ Added:
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
   does not work.
+- **A helper that lost a device or a helper it reads raises an alert.** A renamed, duplicated, merged or removed device
+  left the helper at its last value with nothing but "Not updating" on its own screen
+  ([references that cannot be found](docs/reference/helpers.md#references-that-cannot-be-found)). The dialog that renames
+  a device now lists the helpers that name it, and the expression editor no longer suggests names it cannot accept.
 - **Workload volumes can be restored after the database was replaced.** On Kubernetes, adopting the workload of an earlier
   installation keeps its volumes, and an install of the same plugin or a deployment of the same application offers to
   restore them. It works for volumes this release or a later one has applied; for others, [copy the

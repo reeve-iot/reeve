@@ -31,6 +31,7 @@ Severities are Info, Warning, Error and Critical.
 | `configuration.invalid` | cluster | Error | condition | `home.manage` | A replica refused a managed configuration change. See [managed configuration](../operations/managed-configuration.md). |
 | `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [declared workload settings](../operations/managed-configuration.md#declared-workload-settings). |
 | `configuration.not_loaded` | cluster | Critical for `Access` and `Plugins`, else Warning | condition | `home.manage` | A replica failed twice in a row to load the named group of the configuration it keeps in memory. It works with the last state it loaded and tries again every 5 seconds. Read the error in that replica's log. The alert clears with the next good load. |
+| `helper.reference_unresolved` | automations | Warning | condition | `helpers.manage` | A helper expression names a device or helper that cannot be found, or that more than one matches. Edit the expression or restore the name ([references](helpers.md#references-that-cannot-be-found)). |
 | `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
 | `workflow.script_plugin_missing` | plugins | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
@@ -223,6 +224,13 @@ A Warning condition in the automations box, one for the installation, raised whi
 that has an execution timeout or a retry policy of more than one attempt. The message carries the count and at most five
 names, then "and N more". A workflow that calls a named one does not start either, and is not named. It is raised again when the set changes and clears when none is left. See
 [the upgrade section](../operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy).
+
+### `helper.reference_unresolved`
+
+A Warning condition in the automations box, one per expression helper with a name that does not lead to exactly one
+device or helper. The [device follow-ups](automation-and-workflows.md#device-follow-ups) derive it from the stored
+dependencies and the current names, not from the helper's evaluation state. It is raised again when the set of names
+changes, and clears when none is left or the helper is deleted.
 
 ### Missing references
 

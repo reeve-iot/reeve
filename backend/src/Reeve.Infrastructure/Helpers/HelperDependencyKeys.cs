@@ -1,9 +1,38 @@
 namespace Reeve.Infrastructure.Helpers;
 
+internal abstract record HelperReference
+{
+    internal sealed record Device(string DeviceName) : HelperReference;
+
+    internal sealed record Standalone(string Name) : HelperReference;
+
+    internal sealed record Attached(string DeviceName, string Name) : HelperReference;
+
+    internal string? TypedDeviceName => this switch
+    {
+        Device device => device.DeviceName,
+        Attached attached => attached.DeviceName,
+        _ => null,
+    };
+
+    internal static HelperReference? Of(string key)
+    {
+        if (HelperDependencyKeys.DeviceNameOf(key) is { Length: > 0 } deviceName)
+            return new Device(deviceName);
+        if (!key.StartsWith(HelperDependencyKeys.HelperPrefix, StringComparison.Ordinal))
+            return null;
+        var rest = key[HelperDependencyKeys.HelperPrefix.Length..];
+        return HelperDependencyKeys.HelperDeviceNameOf(key) is { } owner
+            ? new Attached(owner, rest[(owner.Length + 1)..])
+            : new Standalone(rest);
+    }
+}
+
 internal static class HelperDependencyKeys
 {
     private const string Typed = "device:";
     private const string Raw = "deviceRaw:";
+    internal const string HelperPrefix = "helper:";
 
     internal static string? DeviceNameOf(string key)
     {
@@ -19,11 +48,10 @@ internal static class HelperDependencyKeys
     /// <summary>The device segment of a <c>helper:&lt;device&gt;:&lt;name&gt;</c> key; null for a standalone helper.</summary>
     internal static string? HelperDeviceNameOf(string key)
     {
-        const string prefix = "helper:";
-        if (!key.StartsWith(prefix, StringComparison.Ordinal))
+        if (!key.StartsWith(HelperPrefix, StringComparison.Ordinal))
             return null;
-        var colon = key.IndexOf(':', prefix.Length);
-        return colon > prefix.Length ? key[prefix.Length..colon] : null;
+        var colon = key.IndexOf(':', HelperPrefix.Length);
+        return colon > HelperPrefix.Length ? key[HelperPrefix.Length..colon] : null;
     }
 
     internal static HashSet<string> DeviceNames(IEnumerable<string> keys)

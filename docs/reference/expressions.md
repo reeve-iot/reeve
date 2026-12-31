@@ -64,6 +64,12 @@ calls and variable resolution.
 | `previous` | `${previous.<nodeId>.<output>}` | Outputs of nodes that run before this one on the same canvas. The node is named by its id, never its display name; the editor's *Insert value* writes the reference at the cursor (replacing any selection) and leaves the cursor in the field right after it. |
 | `helper` | `${helper.<name>}` or `${helper.<device>.<helper>}` | Resolves live against [helpers](helpers.md). One segment names a helper attached to no device; two name a helper of the live (not retired) device with that friendly name. A path that matches no helper, or more than one, is refused when the expression is checked and reads as absent in a run. Boolean answers as `Boolean`, Number as `Number`, Counter as `Int`, and DateTime as `Int`, its whole Unix seconds (the term of `${now.epoch}`); an expression-derived helper answers the result type it declared (required at create, changed only through a [type change](helpers.md#type-change)), and one that declares none is refused. |
 
+A helper expression names devices and helpers by name. A name with a hyphen, parentheses, a slash or a dot cannot be
+written. When a name no longer leads to exactly one device or helper, a stored helper raises the
+[`helper.reference_unresolved`](helpers.md#references-that-cannot-be-found) alert. A workflow that names
+`${helper.<device>.<helper>}` raises no alert: its check refuses the name when the workflow is saved or started, so
+rename the reference together with the device.
+
 ### What the trigger namespace holds
 
 `id` and `firedAt` are always present. Everything else is what the trigger type declares as its payload fields, and the

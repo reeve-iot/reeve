@@ -54,6 +54,7 @@ is gated on `helpers.manage`.
 | Endpoint | Verb | Notes |
 |---|---|---|
 | `/api/helpers?deviceId=` | GET | Optionally filtered by attached device |
+| `/api/helpers/reading-device/{deviceId}` | GET | Helpers whose expression names the device; same read rules as the list |
 | `/api/helpers/{id}` | GET / PUT / DELETE | PUT updates the display name and config (and, for an expression helper, the expression and debounce). A different `type` (with `valueJson`) or `resultType` is a [type change](#type-change). |
 | `/api/helpers` | POST | Expression helpers supply `expressionBody` (at most 4096 characters), a required `resultType` and optionally `evaluationDebounceMs` |
 | `/api/helpers/{id}/value` | POST | Type-checked against the config |
@@ -145,8 +146,30 @@ An expression helper is event-driven and is never polled.
 4. A change cascades. The new value is emitted as a synthetic event, so helpers that depend on this one are evaluated in
    turn. Expressions that read `now.*` are re-evaluated on a clock tick.
 5. A device rename breaks every reference to the old name, so the rename re-evaluates every helper registered under the old
-   name, which then reports the unresolved reference. This happens for every committed change of a friendly name. A save
+   name, which then reports the unresolved reference ([alert](#references-that-cannot-be-found)). This happens for every committed change of a friendly name. A save
    that resubmits the unchanged name, a failed save and a rolled-back transaction wake nothing.
+
+### References that cannot be found
+
+A stored expression addresses devices and helpers by name, so the name has to lead to exactly one of them. It does not
+after a rename by a person or by the source, when a second device of the same name appears, after a merge or a removal,
+or when a helper it reads is removed or the device of that helper is renamed. The helper then keeps its last value, and
+automations go on acting on it.
+
+The alert `helper.reference_unresolved` names the helper, each name that cannot be found, and says when more than one
+device or helper matches. It is raised for people with `helpers.manage`, whatever the helper's evaluation state: a device
+that exists but has reported nothing yet raises none. It clears when every name leads to one device or helper again,
+when the expression is edited, or when the helper is deleted. Fix it by editing the expression or by giving the device
+its name back.
+
+The dialog that renames a device lists the helpers that typed its name, as far as you may see them. It does not block the
+rename.
+
+A device name with a hyphen, parentheses, a slash or a dot cannot be written in an expression, so the editor does not
+suggest it.
+
+A workflow expression that names `${helper.<device>.<helper>}` raises no alert. It fails as soon as the workflow is
+started or saved.
 
 ### Result type
 
@@ -228,6 +251,7 @@ with increment and decrement buttons.
 |---|---|
 | A helper is refused on save with `expression-result-type-mismatch` | The expression's result is not the declared result type. Declare the type it computes, or change the type through a [type change](#type-change). |
 | A helper expression is rejected on save with a cycle | It transitively depends on itself. The returned path names the loop. |
+| A `helper.reference_unresolved` alert | A name in the expression does not lead to exactly one device or helper. See [references that cannot be found](#references-that-cannot-be-found). |
 | A helper keeps following a device under its old name | The rename bypassed change tracking (bulk update or raw SQL), so no replica saw it. Route the write through the normal save path. |
 | Helper creation fails at the limit | The per-installation cap (`Helpers:MaxHelpers`). Raise it or delete unused helpers. |
 | Helpers vanish when a device is removed | Attached helpers are deleted with their logical device. References then resolve to null with one log warning. |
