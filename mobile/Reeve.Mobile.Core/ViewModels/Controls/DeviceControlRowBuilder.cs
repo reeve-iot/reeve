@@ -173,11 +173,7 @@ public static class DeviceControlRowBuilder
             {
                 if (declaration.Member == ChannelMemberKeys.IsOn)
                 {
-                    var key = ChannelMemberKeys.Key(capability.Key, channel.Index, ChannelMemberKeys.IsOn);
-                    gangs.Add(new ToggleControlRow(
-                        key, names[position].Text,
-                        ChannelCommandability.IsCommandableChannel(capability.Controllable && canControl, channel.Controllable),
-                        ReadToggleOrNull(state, key), send) { IsCritical = capability.IsCritical });
+                    gangs.Add(MemberGang(capability, state, channel, names[position].Text, canControl, send));
                     continue;
                 }
 
@@ -186,7 +182,7 @@ public static class DeviceControlRowBuilder
                     continue;
                 }
 
-                var label = channels.Count == 1 ? entry.Label : names[position].Text + MemberLabelSeparator + entry.Label;
+                var label = MemberLabel(channels.Count, names[position].Text, entry.Label);
                 var instance = new CapabilityAvailability(
                     ChannelMemberKeys.Key(capability.Key, channel.Index, declaration.Member),
                     entry.Kind,
@@ -203,20 +199,52 @@ public static class DeviceControlRowBuilder
 
         if (gangs.Count > 0)
         {
-            if (capability.Controllable)
-            {
-                controls.Add(new ChannelControlRow(capability.Key, capability.Label, capability.Controllable && canControl, gangs, names.Any(name => name.IsFallback)) { IsCritical = capability.IsCritical });
-            }
-            else
-            {
-                readings.AddRange(gangs.Select(gang => new ReadingControlRow(
-                    gang.Key, gang.Label, CapabilityKind.Toggle, ReadDisplay(state, new CapabilityAvailability(gang.Key, CapabilityKind.Toggle, false, gang.Label), areas))));
-            }
+            AddMemberGangs(
+                capability, state, gangs, names.Any(name => name.IsFallback), canControl, areas, controls, readings);
         }
 
         foreach (var memberCapability in memberCapabilities)
         {
             AddRow(memberCapability, state, canControl, send, areas, controls, readings, supportsHueSaturation);
+        }
+    }
+
+    private static ToggleControlRow MemberGang(
+        CapabilityAvailability capability,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state,
+        CanonicalChannel channel,
+        string name,
+        bool canControl,
+        Func<DeviceCommandValue, Task> send)
+    {
+        var key = ChannelMemberKeys.Key(capability.Key, channel.Index, ChannelMemberKeys.IsOn);
+        return new ToggleControlRow(
+            key, name,
+            ChannelCommandability.IsCommandableChannel(capability.Controllable && canControl, channel.Controllable),
+            ReadToggleOrNull(state, key), send) { IsCritical = capability.IsCritical };
+    }
+
+    private static string MemberLabel(int channelCount, string channelName, string entryLabel) =>
+        channelCount == 1 ? entryLabel : channelName + MemberLabelSeparator + entryLabel;
+
+    private static void AddMemberGangs(
+        CapabilityAvailability capability,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state,
+        List<ToggleControlRow> gangs,
+        bool fallbackNames,
+        bool canControl,
+        AreaNaming areas,
+        List<DeviceControlRow> controls,
+        List<DeviceControlRow> readings)
+    {
+        if (capability.Controllable)
+        {
+            controls.Add(new ChannelControlRow(capability.Key, capability.Label, capability.Controllable && canControl, gangs, fallbackNames) { IsCritical = capability.IsCritical });
+        }
+        else
+        {
+            readings.AddRange(gangs.Select(gang => new ReadingControlRow(
+                gang.Key, gang.Label, CapabilityKind.Toggle, ReadDisplay(state, new CapabilityAvailability(gang.Key, CapabilityKind.Toggle, false, gang.Label), areas))));
         }
     }
 

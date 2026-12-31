@@ -12,7 +12,7 @@ import { apiClient } from '../../../lib/api'
 import { hubConnectionBuilder } from '../../../lib/hubConnection'
 import { workloadQueryKeys } from '../queryKeys'
 import type { WorkloadProvider } from '../../../contracts/workloadProvider'
-import type { WorkloadLogLine } from '../../../contracts/generated/workloads'
+import type { WorkloadLogLine, WorkloadLogsResponse } from '../../../contracts/generated/workloads'
 import { LOG_FLUSH_DELAY_MS, appendBounded, queueBounded } from './logBuffer'
 
 const LOG_TAIL_LINES = 200
@@ -143,36 +143,14 @@ export function WorkloadLogsPanel({
           {note}
         </Typography>
       ) : null}
-      <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
-        {hideHeading ? null : (
-          <Typography variant="subtitle2" color="textSecondary">
-            Logs
-          </Typography>
-        )}
-        <FormControlLabel
-          control={
-            <Switch
-              size="small"
-              checked={previous}
-              onChange={(event) => setPrevious(event.target.checked)}
-              slotProps={{ input: { 'aria-label': 'Previous container' } }}
-            />
-          }
-          label="Previous container"
-        />
-        <FormControlLabel
-          control={
-            <Switch
-              size="small"
-              checked={stream.follow}
-              disabled={previous || !data?.providerAvailable}
-              onChange={(event) => stream.toggleFollow(event.target.checked)}
-              slotProps={{ input: { 'aria-label': 'Follow live' } }}
-            />
-          }
-          label="Follow live"
-        />
-      </Stack>
+      <LogControls
+        hideHeading={hideHeading}
+        previous={previous}
+        onPreviousChange={setPrevious}
+        follow={stream.follow}
+        followDisabled={previous || !data?.providerAvailable}
+        onFollowChange={stream.toggleFollow}
+      />
 
       {stream.stopped ? (
         <Typography variant="body2" color="textSecondary" role="status" sx={{ mb: 1 }}>
@@ -186,56 +164,134 @@ export function WorkloadLogsPanel({
         </Typography>
       ) : null}
 
-      {logsQuery.isLoading ? (
-        <CircularProgress size={16} />
-      ) : data && !data.providerAvailable ? (
-        <ManualModeChecklist message={data.message} provider={provider} hideSessionDiagnosticsHint={hideSessionDiagnosticsHint} />
-      ) : displayLines.length > 0 ? (
-        <Box
-          component="pre"
-          data-testid="workload-logs-body"
-          sx={{
-            m: 0,
-            p: 1,
-            maxHeight: 320,
-            overflow: 'auto',
-            fontSize: '0.75rem',
-            bgcolor: 'action.hover',
-            borderRadius: 1,
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-all',
-          }}
-        >
-          {displayLines.map((line, index) => (
-            <Box
-              key={index}
-              component="span"
-              data-testid={line.isGapMarker ? 'workload-logs-gap-marker' : undefined}
-              sx={{
-                display: 'block',
-                color: line.isRestartMarker || line.isGapMarker ? 'text.secondary' : undefined,
-                fontStyle: line.isGapMarker ? 'italic' : undefined,
-              }}
-            >
-              {line.isGapMarker
-                ? '─── Some lines were skipped ───'
-                : line.isRestartMarker
-                  ? '─── container restarted ───'
-                  : line.text}
-            </Box>
-          ))}
-        </Box>
-      ) : (
-        <Typography variant="body2" color="textSecondary">
-          {data?.message ?? 'No log output yet.'}
-        </Typography>
-      )}
+      <LogBody
+        loading={logsQuery.isLoading}
+        data={data}
+        lines={displayLines}
+        provider={provider}
+        hideSessionDiagnosticsHint={hideSessionDiagnosticsHint}
+      />
 
       {data?.truncated ? (
         <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 0.5 }}>
           Older lines were dropped to fit the requested tail ({tailLines} lines).
         </Typography>
       ) : null}
+    </Box>
+  )
+}
+
+function LogControls({
+  hideHeading,
+  previous,
+  onPreviousChange,
+  follow,
+  followDisabled,
+  onFollowChange,
+}: {
+  hideHeading: boolean
+  previous: boolean
+  onPreviousChange: (next: boolean) => void
+  follow: boolean
+  followDisabled: boolean
+  onFollowChange: (next: boolean) => void
+}) {
+  return (
+    <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
+      {hideHeading ? null : (
+        <Typography variant="subtitle2" color="textSecondary">
+          Logs
+        </Typography>
+      )}
+      <FormControlLabel
+        control={
+          <Switch
+            size="small"
+            checked={previous}
+            onChange={(event) => onPreviousChange(event.target.checked)}
+            slotProps={{ input: { 'aria-label': 'Previous container' } }}
+          />
+        }
+        label="Previous container"
+      />
+      <FormControlLabel
+        control={
+          <Switch
+            size="small"
+            checked={follow}
+            disabled={followDisabled}
+            onChange={(event) => onFollowChange(event.target.checked)}
+            slotProps={{ input: { 'aria-label': 'Follow live' } }}
+          />
+        }
+        label="Follow live"
+      />
+    </Stack>
+  )
+}
+
+function logLineText(line: WorkloadLogLine): string {
+  if (line.isGapMarker) return '─── Some lines were skipped ───'
+  if (line.isRestartMarker) return '─── container restarted ───'
+  return line.text
+}
+
+function LogBody({
+  loading,
+  data,
+  lines,
+  provider,
+  hideSessionDiagnosticsHint,
+}: {
+  loading: boolean
+  data: WorkloadLogsResponse | undefined
+  lines: WorkloadLogLine[]
+  provider: WorkloadProvider | null
+  hideSessionDiagnosticsHint: boolean
+}) {
+  if (loading) return <CircularProgress size={16} />
+  if (data && !data.providerAvailable) {
+    return (
+      <ManualModeChecklist message={data.message} provider={provider} hideSessionDiagnosticsHint={hideSessionDiagnosticsHint} />
+    )
+  }
+  if (lines.length === 0) {
+    return (
+      <Typography variant="body2" color="textSecondary">
+        {data?.message ?? 'No log output yet.'}
+      </Typography>
+    )
+  }
+  return (
+    <Box
+      component="pre"
+      data-testid="workload-logs-body"
+      sx={{
+        m: 0,
+        p: 1,
+        maxHeight: 320,
+        overflow: 'auto',
+        fontSize: '0.75rem',
+        bgcolor: 'action.hover',
+        borderRadius: 1,
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-all',
+      }}
+    >
+      {lines.map((line, index) => (
+        <Box
+          key={index}
+          component="span"
+          data-testid={line.isGapMarker ? 'workload-logs-gap-marker' : undefined}
+          sx={{
+            display: 'block',
+            color: line.isRestartMarker || line.isGapMarker ? 'text.secondary' : undefined,
+            fontStyle: line.isGapMarker ? 'italic' : undefined,
+          }}
+        >
+          {logLineText(line)}
+        </Box>
+      ))}
     </Box>
   )
 }

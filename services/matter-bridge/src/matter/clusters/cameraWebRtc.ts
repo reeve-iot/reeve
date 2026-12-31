@@ -404,7 +404,10 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
     let media: WebRtcMediaSession;
     let registered: LiveWebRtcSession | undefined;
     let tracked = fabricSessions.get(fabrics);
-    if (tracked === undefined) fabricSessions.set(fabrics, (tracked = new Set()));
+    if (tracked === undefined) {
+      tracked = new Set();
+      fabricSessions.set(fabrics, tracked);
+    }
     const fabricSession: FabricSession = {
       fabricIndex,
       revoke: async () => {

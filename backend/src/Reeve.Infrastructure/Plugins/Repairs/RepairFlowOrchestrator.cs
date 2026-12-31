@@ -210,16 +210,7 @@ public sealed partial class RepairFlowOrchestrator(
                 return new RepairFlowSubmitResult.Error(ClientValueUnsupportedMessage);
 
             case ConfigFlowResult.NextStep next:
-                session.PriorStepAnswers[stepId] = answerProtector.EncryptAnswers(answers, SensitiveFieldsFor(session, stepId));
-                if (FlowAnswerProtector.SecretFieldNames(next.Step) is { } nextSecrets)
-                {
-                    session.SensitiveFieldsByStep[next.Step.Id] = nextSecrets;
-                }
-                if (!await dialog.Save(turn.TurnId, Write(session with { CurrentStepId = next.Step.Id })))
-                {
-                    throw new RepairFlowNotFoundException(session.FlowId);
-                }
-                return new RepairFlowSubmitResult.NextStep(next.Step);
+                return await AdvanceAsync(dialog, turn, session, stepId, answers, next.Step);
 
             case ConfigFlowResult.Finish:
                 await EndAsync(dialog, session.FlowId);
@@ -257,6 +248,28 @@ public sealed partial class RepairFlowOrchestrator(
                 await EndAsync(dialog, session.FlowId);
                 return new RepairFlowSubmitResult.Error("Unsupported result type.");
         }
+    }
+
+    private async Task<RepairFlowSubmitResult> AdvanceAsync(
+        IDialogGrain dialog,
+        DialogTurn turn,
+        RepairFlowSession session,
+        string stepId,
+        IReadOnlyDictionary<string, object?> answers,
+        ConfigFlowStep nextStep)
+    {
+        session.PriorStepAnswers[stepId] = answerProtector.EncryptAnswers(answers, SensitiveFieldsFor(session, stepId));
+        if (FlowAnswerProtector.SecretFieldNames(nextStep) is { } nextSecrets)
+        {
+            session.SensitiveFieldsByStep[nextStep.Id] = nextSecrets;
+        }
+
+        if (!await dialog.Save(turn.TurnId, Write(session with { CurrentStepId = nextStep.Id })))
+        {
+            throw new RepairFlowNotFoundException(session.FlowId);
+        }
+
+        return new RepairFlowSubmitResult.NextStep(nextStep);
     }
 
     private static Dictionary<string, HashSet<string>> SensitiveFieldsOf(ConfigFlowStep step) =>

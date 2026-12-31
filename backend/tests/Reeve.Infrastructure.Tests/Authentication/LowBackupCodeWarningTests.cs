@@ -259,8 +259,7 @@ public sealed class LowBackupCodeWarningTests
                 backupCodeService,
                 webAuthnService,
                 DeploymentCapabilities.All,
-                LoginAttemptGates.InMemory(clock),
-                NullLogger<TotpService>.Instance);
+                LoginAttemptGates.InMemory(clock));
 
             var tokenService = new JwtTokenService(Options.Create(new JwtOptions
             {
@@ -279,15 +278,6 @@ public sealed class LowBackupCodeWarningTests
                 tokenService,
                 clock,
                 new Reeve.Tests.Shared.OidcConfigFromStore(Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(dbContext, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance)),
-                Options.Create(new JwtOptions
-                {
-                    Issuer = "Reeve.Tests",
-                    Audience = "Reeve.Tests.Clients",
-                    SigningKey = "test-signing-key-change-before-production-1234567890",
-                    AccessTokenLifetimeMinutes = 15,
-                    RefreshTokenLifetimeDays = 30,
-                    BootstrapChangeTokenLifetimeMinutes = 10
-                }),
                 Options.Create(new OidcOptions
                 {
                     StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",

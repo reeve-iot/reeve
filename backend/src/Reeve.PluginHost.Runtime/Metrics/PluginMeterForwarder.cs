@@ -251,42 +251,53 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
                     PoolProtocolJson.Default.PoolEmpty,
                     options,
                     token).ConfigureAwait(false);
-                MeterFlush.Answered(report);
-                if (failingWith is not null)
-                {
-                    failingWith = null;
-                    LogReportsDelivered(logger);
-                }
+                Delivered(report);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 return false;
             }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
             catch (Exception exception)
             {
-                if (exception is ObjectDisposedException)
-                {
-                    return false;
-                }
-
-                flush.Failed(report);
-                var failure = exception is PoolCallException call ? call.Code : exception.GetType().Name;
-                if (failure != failingWith)
-                {
-                    failingWith = failure;
-                    if (exception is PoolCallException)
-                    {
-                        LogReportFailed(logger, failure);
-                    }
-                    else
-                    {
-                        LogReportFaulted(logger, exception);
-                    }
-                }
+                NotDelivered(flush, report, exception);
             }
         }
 
         return true;
+    }
+
+    private void Delivered(PendingReport report)
+    {
+        MeterFlush.Answered(report);
+        if (failingWith is not null)
+        {
+            failingWith = null;
+            LogReportsDelivered(logger);
+        }
+    }
+
+    private void NotDelivered(MeterFlush flush, PendingReport report, Exception exception)
+    {
+        flush.Failed(report);
+        var failure = exception is PoolCallException call ? call.Code : exception.GetType().Name;
+        if (failure == failingWith)
+        {
+            return;
+        }
+
+        failingWith = failure;
+        if (exception is PoolCallException)
+        {
+            LogReportFailed(logger, failure);
+        }
+        else
+        {
+            LogReportFaulted(logger, exception);
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The instrument {Instrument} of the meter {Meter} is not collected: {Reason}.")]

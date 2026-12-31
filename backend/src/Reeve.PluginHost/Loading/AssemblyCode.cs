@@ -52,8 +52,8 @@ internal sealed class AssemblyCode(Assembly assembly, PluginLoadContext context)
     private static bool ReachedPluginCode(Exception exception, Type type)
     {
         var context = AssemblyLoadContext.GetLoadContext(type.Assembly);
-        return new StackTrace(exception).GetFrames().Any(frame => frame.GetMethod()?.Module.Assembly is { } assembly
-            && AssemblyLoadContext.GetLoadContext(assembly) == context);
+        return new StackTrace(exception).GetFrames().Any(frame => frame.GetMethod()?.Module.Assembly is { } declaring
+            && AssemblyLoadContext.GetLoadContext(declaring) == context);
     }
 
     private sealed class SubscriberServices(IPluginHostServices host) : IServiceProvider

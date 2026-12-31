@@ -97,9 +97,9 @@ internal sealed class PoolScriptHostServices(PoolTypeScope scope, BlockExecuteRe
     public async Task<IReadOnlyDictionary<string, object?>> TriggerWorkflowAsync(
         Guid workflowId, IReadOnlyDictionary<string, object?>? inputs = null, CancellationToken cancellationToken = default)
     {
-        var request = new ScriptTriggerRequest(SubjectId, workflowId, Carried(inputs));
+        var trigger = new ScriptTriggerRequest(SubjectId, workflowId, Carried(inputs));
         var answer = await scope.HostServices.UnboundedHostAsync(
-            ScriptHostTargets.WorkflowsTrigger, request, Json.ScriptTriggerRequest, Json.ScriptTriggerResponse, PoolWork.ScriptTriggers, TokenOf(cancellationToken)).ConfigureAwait(false);
+            ScriptHostTargets.WorkflowsTrigger, trigger, Json.ScriptTriggerRequest, Json.ScriptTriggerResponse, PoolWork.ScriptTriggers, TokenOf(cancellationToken)).ConfigureAwait(false);
         return answer switch
         {
             { Outputs: { } outputs, Refused: null, Parked: null } => PoolJsonValues.ToClr(outputs)!,

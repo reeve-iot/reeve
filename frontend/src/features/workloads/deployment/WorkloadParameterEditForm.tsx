@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -69,6 +69,224 @@ function seed(parameters: ParsedParameter[], current: Record<string, string>): R
   return values
 }
 
+function seedReserved(
+  previous: Record<string, string>,
+  reserved: ParsedParameter[],
+  current: Record<string, string>,
+): Record<string, string> {
+  const missing = reserved.filter((p) => previous[p.name] === undefined)
+  if (missing.length === 0) return previous
+  const next = { ...previous }
+  for (const p of missing) {
+    next[p.name] = current[p.name] ?? p.default ?? ''
+  }
+  return next
+}
+
+function deviceListOf(devices: WorkloadNodeDevice[] | null | undefined): WorkloadNodeDevice[] {
+  return Array.isArray(devices) ? devices : []
+}
+
+function submittedParameters(
+  parameters: ParsedParameter[],
+  values: Record<string, string>,
+  current: Record<string, string>,
+): Record<string, string | null> {
+  const map: Record<string, string | null> = {}
+  for (const p of parameters) {
+    if (isRelocateOwnedParameter(p)) continue
+    map[p.name] = values[p.name] ?? current[p.name] ?? p.default ?? ''
+  }
+  return map
+}
+
+interface ParameterContext {
+  reserved: ParsedParameter[]
+  values: Record<string, string>
+  currentValues: Record<string, string>
+  storedValuesAtMount: Record<string, string>
+  setValue: (name: string, value: string) => void
+  provider: WorkloadProviderName | null
+  nodeDevices: WorkloadNodeDevice[]
+  deviceSlots: ReturnType<typeof parseDeviceSlotsForWorkload>
+  showDescriptions: boolean
+}
+
+function renderParameter(p: ParsedParameter, context: ParameterContext) {
+  const { reserved, values, currentValues, storedValuesAtMount, setValue, provider, nodeDevices, deviceSlots, showDescriptions } = context
+  if (isRelocateOwnedParameter(p)) return <RelocateDeflect key={p.name} param={p} />
+  const isReserved = reserved.includes(p)
+  const value = values[p.name] ?? currentValues[p.name] ?? p.default ?? ''
+  const onChange = (v: string) => setValue(p.name, v)
+
+  if (isReserved && p.widget === 'networkAttachment') {
+    return (
+      <NetworkAttachmentPicker
+        key={p.name}
+        name={p.name}
+        label={p.displayName}
+        helperText={p.hint ?? undefined}
+        value={value}
+        onChange={onChange}
+        provider={provider}
+        required={p.required}
+      />
+    )
+  }
+  if (isReserved && p.widget === 'enum' && p.enumValues.length > 0) {
+    return (
+      <NetworkModeField
+        key={p.name}
+        name={p.name}
+        label={p.displayName}
+        options={p.enumValues}
+        value={value}
+        onChange={onChange}
+        helperText={p.hint ?? undefined}
+        required={p.required}
+      />
+    )
+  }
+  if (p.widget === 'devicePath') {
+    return (
+      <DevicePathField
+        key={p.name}
+        param={p}
+        value={value}
+        onChange={onChange}
+        provider={provider}
+        nodeDevices={nodeDevices}
+        slot={deviceSlots.get(deviceSlotDeclaredName(p.name)) ?? null}
+        helperText={p.hint ?? undefined}
+      />
+    )
+  }
+  return <ParameterField key={p.name} param={p} value={value} onChange={onChange}
+    editing={Boolean(storedValuesAtMount[p.name])}
+    description={showDescriptions ? (p.description ?? undefined) : undefined} />
+}
+
+function renderSection(
+  section: ReturnType<typeof parameterRenderLayout>[number],
+  index: number,
+  context: ParameterContext,
+) {
+  const fields = section.parameters.map((p) => (
+    <Stack key={p.name} spacing={1}>
+      {renderParameter(p, context)}
+      {section.revealedAfter.get(p.name)?.map((nested) => (
+        <Box key={nested.title} sx={{ ml: 2, pl: 2, borderLeft: 1, borderColor: 'divider' }}>
+          <ParameterSectionGroup title={nested.title!} divider={false}>
+            {nested.parameters.map((child) => renderParameter(child, context))}
+          </ParameterSectionGroup>
+        </Box>
+      ))}
+    </Stack>
+  ))
+  return section.title !== null ? (
+    <ParameterSectionGroup key={section.title} title={section.title} divider={index > 0}>
+      {fields}
+    </ParameterSectionGroup>
+  ) : (
+    <Stack key="" spacing={2}>
+      {fields}
+    </Stack>
+  )
+}
+
+function submitFormProps(formId: string | undefined, blocked: boolean, submit: () => void) {
+  if (formId === undefined) return {}
+  return {
+    component: 'form' as const,
+    id: formId,
+    noValidate: true,
+    onSubmit: (event: SyntheticEvent) => {
+      event.preventDefault()
+      if (!blocked) submit()
+    },
+  }
+}
+
+function NetworkPostureNotice({ canApprove, suffix }: { canApprove: boolean; suffix: string }) {
+  return (
+    <Alert
+      severity={canApprove ? 'info' : 'warning'}
+      data-testid={`workload-network-posture-notice${suffix}`}
+    >
+      {canApprove ? (
+        <>
+          You have changed where this workload attaches to the network. Reeve re-checks the network
+          before applying it, and the workload restarts.
+        </>
+      ) : (
+        <>
+          You have changed where this workload attaches to the network. Saving it needs the{' '}
+          <strong>workloads.approve</strong> permission, which you do not have.
+        </>
+      )}
+    </Alert>
+  )
+}
+
+function PathApprovalNotice({
+  approveWarning,
+  canApprove,
+  widenedPaths,
+  suffix,
+}: {
+  approveWarning: boolean
+  canApprove: boolean
+  widenedPaths: string[]
+  suffix: string
+}) {
+  if (approveWarning) {
+    return (
+      <Alert severity="warning" data-testid={`workload-param-approve-warning${suffix}`}>
+        Widening a host/device path ({widenedPaths.join(', ')}) requires the{' '}
+        <strong>workloads.approve</strong> permission, which you do not have. Ask an approver to make this
+        change, or revert the path to its current value.
+      </Alert>
+    )
+  }
+  if (!canApprove && widenedPaths.length > 0) {
+    return (
+      <Alert severity="info">
+        You have changed a host/device path ({widenedPaths.join(', ')}). Saving it needs the{' '}
+        <strong>workloads.approve</strong> permission.
+      </Alert>
+    )
+  }
+  return null
+}
+
+function SaveButton({
+  submitting,
+  saveBlocked,
+  label,
+  suffix,
+  onSave,
+}: {
+  submitting: boolean
+  saveBlocked: boolean
+  label: string
+  suffix: string
+  onSave: () => void
+}) {
+  return (
+    <Box>
+      <Button
+        variant="contained"
+        onClick={onSave}
+        disabled={submitting || saveBlocked}
+        title={saveBlocked ? CAPABILITY_SWITCHED_OFF_TITLE : undefined}
+        data-testid={`workload-param-save${suffix}`}
+      >
+        {submitting ? 'Saving…' : label}
+      </Button>
+    </Box>
+  )
+}
+
 export function WorkloadParameterEditForm({
   manifestJson,
   workloadId,
@@ -111,10 +329,10 @@ export function WorkloadParameterEditForm({
     staleTime: 60_000,
     retry: false,
   })
-  const nodeDevices = useMemo<WorkloadNodeDevice[]>(() => {
-    const list = nodeInventoryQuery.data?.devices
-    return Array.isArray(list) ? list : []
-  }, [nodeInventoryQuery.data])
+  const nodeDevices = useMemo(
+    () => deviceListOf(nodeInventoryQuery.data?.devices),
+    [nodeInventoryQuery.data],
+  )
 
   const suffix = testIdSuffix ? `-${testIdSuffix}` : ''
   const [values, setValues] = useState<Record<string, string>>(() => seed(declared, currentValues))
@@ -127,16 +345,7 @@ export function WorkloadParameterEditForm({
     if (merged.reserved.length === 0) return
     if (seededReservedRef.current === reservedSeedKey) return
     seededReservedRef.current = reservedSeedKey
-    setValues((prev) => {
-      const next = { ...prev }
-      let changed = false
-      for (const p of merged.reserved) {
-        if (next[p.name] !== undefined) continue
-        next[p.name] = currentValues[p.name] ?? p.default ?? ''
-        changed = true
-      }
-      return changed ? next : prev
-    })
+    setValues((prev) => seedReserved(prev, merged.reserved, currentValues))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once per reserved name set; currentValues is the mount-time snapshot.
   }, [merged.reserved, reservedSeedKey])
 
@@ -180,65 +389,19 @@ export function WorkloadParameterEditForm({
       setApproveWarning(true)
       return
     }
-    const parameterMap: Record<string, string | null> = {}
-    for (const p of parameters) {
-      if (isRelocateOwnedParameter(p)) continue
-      parameterMap[p.name] = values[p.name] ?? currentValues[p.name] ?? p.default ?? ''
-    }
-    onSubmit(parameterMap)
+    onSubmit(submittedParameters(parameters, values, currentValues))
   }
 
-  function renderParameter(p: ParsedParameter) {
-    if (isRelocateOwnedParameter(p)) return <RelocateDeflect key={p.name} param={p} />
-    const isReserved = merged.reserved.includes(p)
-    const value = values[p.name] ?? currentValues[p.name] ?? p.default ?? ''
-    const onChange = (v: string) => setValue(p.name, v)
-
-    if (isReserved && p.widget === 'networkAttachment') {
-      return (
-        <NetworkAttachmentPicker
-          key={p.name}
-          name={p.name}
-          label={p.displayName}
-          helperText={p.hint ?? undefined}
-          value={value}
-          onChange={onChange}
-          provider={provider}
-          required={p.required}
-        />
-      )
-    }
-    if (isReserved && p.widget === 'enum' && p.enumValues.length > 0) {
-      return (
-        <NetworkModeField
-          key={p.name}
-          name={p.name}
-          label={p.displayName}
-          options={p.enumValues}
-          value={value}
-          onChange={onChange}
-          helperText={p.hint ?? undefined}
-          required={p.required}
-        />
-      )
-    }
-    if (p.widget === 'devicePath') {
-      return (
-        <DevicePathField
-          key={p.name}
-          param={p}
-          value={value}
-          onChange={onChange}
-          provider={provider}
-          nodeDevices={nodeDevices}
-          slot={deviceSlots.get(deviceSlotDeclaredName(p.name)) ?? null}
-          helperText={p.hint ?? undefined}
-        />
-      )
-    }
-    return <ParameterField key={p.name} param={p} value={value} onChange={onChange}
-      editing={Boolean(storedValuesAtMount[p.name])}
-      description={showDescriptions ? (p.description ?? undefined) : undefined} />
+  const parameterContext: ParameterContext = {
+    reserved: merged.reserved,
+    values,
+    currentValues,
+    storedValuesAtMount,
+    setValue,
+    provider,
+    nodeDevices,
+    deviceSlots,
+    showDescriptions,
   }
 
   if (parameters.length === 0) {
@@ -253,86 +416,29 @@ export function WorkloadParameterEditForm({
     <Stack
       spacing={2}
       data-testid={`workload-parameter-edit-form${suffix}`}
-      {...(formId === undefined ? {} : {
-        component: 'form',
-        id: formId,
-        noValidate: true,
-        onSubmit: (event: FormEvent) => {
-          event.preventDefault()
-          if (!submitting && !saveBlocked) handleSubmit()
-        },
-      })}
+      {...submitFormProps(formId, submitting || saveBlocked, handleSubmit)}
     >
-      {sections.map((section, index) => {
-        const fields = section.parameters.map((p) => (
-          <Stack key={p.name} spacing={1}>
-            {renderParameter(p)}
-            {section.revealedAfter.get(p.name)?.map((nested) => (
-              <Box key={nested.title} sx={{ ml: 2, pl: 2, borderLeft: 1, borderColor: 'divider' }}>
-                <ParameterSectionGroup title={nested.title!} divider={false}>
-                  {nested.parameters.map((child) => renderParameter(child))}
-                </ParameterSectionGroup>
-              </Box>
-            ))}
-          </Stack>
-        ))
-        return section.title !== null ? (
-          <ParameterSectionGroup key={section.title} title={section.title} divider={index > 0}>
-            {fields}
-          </ParameterSectionGroup>
-        ) : (
-          <Stack key="" spacing={2}>
-            {fields}
-          </Stack>
-        )
-      })}
+      {sections.map((section, index) => renderSection(section, index, parameterContext))}
 
-      {networkPostureChanged ? (
-        <Alert
-          severity={canApprove ? 'info' : 'warning'}
-          data-testid={`workload-network-posture-notice${suffix}`}
-        >
-          {canApprove ? (
-            <>
-              You have changed where this workload attaches to the network. Reeve re-checks the network
-              before applying it, and the workload restarts.
-            </>
-          ) : (
-            <>
-              You have changed where this workload attaches to the network. Saving it needs the{' '}
-              <strong>workloads.approve</strong> permission, which you do not have.
-            </>
-          )}
-        </Alert>
-      ) : null}
+      {networkPostureChanged ? <NetworkPostureNotice canApprove={canApprove} suffix={suffix} /> : null}
 
-      {approveWarning ? (
-        <Alert severity="warning" data-testid={`workload-param-approve-warning${suffix}`}>
-          Widening a host/device path ({widenedPaths.join(', ')}) requires the{' '}
-          <strong>workloads.approve</strong> permission, which you do not have. Ask an approver to make this
-          change, or revert the path to its current value.
-        </Alert>
-      ) : !canApprove && widenedPaths.length > 0 ? (
-        <Alert severity="info">
-          You have changed a host/device path ({widenedPaths.join(', ')}). Saving it needs the{' '}
-          <strong>workloads.approve</strong> permission.
-        </Alert>
-      ) : null}
+      <PathApprovalNotice
+        approveWarning={approveWarning}
+        canApprove={canApprove}
+        widenedPaths={widenedPaths}
+        suffix={suffix}
+      />
 
       {feedback}
 
       {formId === undefined ? (
-        <Box>
-          <Button
-            variant="contained"
-            onClick={handleSubmit}
-            disabled={submitting || saveBlocked}
-            title={saveBlocked ? CAPABILITY_SWITCHED_OFF_TITLE : undefined}
-            data-testid={`workload-param-save${suffix}`}
-          >
-            {submitting ? 'Saving…' : submitLabel}
-          </Button>
-        </Box>
+        <SaveButton
+          submitting={submitting}
+          saveBlocked={saveBlocked}
+          label={submitLabel}
+          suffix={suffix}
+          onSave={handleSubmit}
+        />
       ) : null}
     </Stack>
   )

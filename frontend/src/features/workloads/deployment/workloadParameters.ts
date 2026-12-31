@@ -555,3 +555,7 @@ export function expandDeviceSlots(
   }
   return out
 }
+
+export function formValuesOf(parameters: Record<string, string | null>): Record<string, string> {
+  return Object.fromEntries(Object.entries(parameters).map(([name, value]) => [name, value ?? '']))
+}
