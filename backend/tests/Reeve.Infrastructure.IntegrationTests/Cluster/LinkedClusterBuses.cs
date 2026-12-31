@@ -34,6 +34,10 @@ internal sealed class LinkedClusterBuses
             return Task.CompletedTask;
         }
 
+        public Task PublishToAsync<T>(
+            IReadOnlyCollection<string> replicaIds, string channel, T payload, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("The linked buses have no replica ids to publish to.");
+
         public IDisposable Subscribe<T>(
             string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null)
         {

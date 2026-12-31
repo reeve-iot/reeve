@@ -894,9 +894,9 @@ did not finish reads as interrupted, and a person or the demo mode starts it aga
 ## The hint bus
 
 `IClusterBus` carries every cross-replica hint over the [backend cluster](#the-backend-cluster). Each silo runs one grain
-service, the replica link, and a publish sends the message to the link of every other active silo. A publish never
-reaches the publishing replica, never fails a caller and does not wait for the replicas. Before the silo is active, on a
-single replica and in a composition without a silo it sends nothing.
+service, the replica link, and a publish sends the message to the link of every other active silo, or of the replicas
+it names. A publish never reaches the publishing replica, never fails a caller and does not wait for the replicas.
+Before the silo is active, on a single replica and in a composition without a silo it sends nothing.
 
 - **Order.** The messages of one sender reach a subscriber in the order they were published. The sender keeps a queue per
   replica and sends the next message once that replica has taken the previous one, because Orleans does not keep the
@@ -921,12 +921,35 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Device ingest view changed | Each replica drops all its views on a reconcile |
 | Pool membership changed | Each replica drops its copies on a reconcile |
 | Storage state changed | Each replica's reload on a reconcile |
-| Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
+| Live update of a hub (`hub_relay`, [only to replicas with clients](#a-live-update-goes-only-to-replicas-with-clients)) | The client's refetch after a reconnect, and the next push |
 
 Channel names are wire names. They are append-only and never renamed outside a
 release with a migration ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)), or
 replicas of two builds silently drop each other's hints. A message is the payload as JSON, and its changes
 [stay additive](constraints.md#a-message-between-replicas-stays-additive).
+
+### A live update goes only to replicas with clients
+
+A relay names the process that sent it: the replica id and the start of the process. Nothing else is exchanged while
+nothing happens. A replica counts the connections of each hub and, when a relay reaches a hub that has none, asks the
+sender to stop (`HubAudienceChanged`, a [request between replicas](#requests-between-replicas)). A sender relays a hub
+to every active replica that has not asked it to stop, and with no such replica it neither serialises nor publishes. A
+replica that has said nothing is listening: one that joined, one that restarted and one of a build that knows no such
+request.
+
+- **A client arrives at a replica without one.** The replica tells every sender it asked to stop that it has clients,
+  and a connection waits for the answers before the handshake is answered, at most 2 s. After that it goes on with a
+  warning that names the replicas that did not answer, and each of them is told again every second until it answers,
+  leaves the cluster or the last client goes.
+- **The last client leaves.** Nobody is told. The next relay leads to a stop.
+- **A stop gets lost.** The relays go on, and the next one asks again.
+- **A stop arrives late.** Each statement carries a revision that rises whenever the hub gets its first client or loses
+  its last one, and a sender keeps the newest. A statement also names the process it is meant for, and another process
+  ignores it.
+- **A replica leaves the cluster.** Both sides forget it.
+
+A replica of a build without this is never asked to stop, because its relays name no sender, and it never asks, so it
+gets every relay.
 
 ### One grain per adapter knows which replica holds its session
 
@@ -1094,7 +1117,8 @@ A request to another replica goes through `IReplicaRequests`, a call between the
 [backend cluster](#the-backend-cluster) that names one replica
 ([constraint](constraints.md#a-request-to-another-replica-goes-through-a-port)). A replica's report, its log lines, its stop
 ([logs and restart](#logs-and-restart-ask-one-named-replica)) and the Matter bridge's pairing actions and resync, which go to
-the replica the bridge is connected to, are asked this way.
+the replica the bridge is connected to, are asked this way. So does a replica say whether it has
+[clients of a hub](#a-live-update-goes-only-to-replicas-with-clients).
 
 **No request is a durable command.** Opening a Matter
 pairing window, rotating its code and removing a fabric need their answer now, and a replay after the fact is wrong.

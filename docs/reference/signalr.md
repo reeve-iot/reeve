@@ -126,8 +126,13 @@ See [operations: observability](../operations/observability.md) for the full ins
 ## Delivery mechanics
 
 - **One relay between replicas.** A send to a group, a user or everyone goes to the connections of the sending replica
-  and then once over the cluster bus. Every other replica hands it to its own connections, with the same JSON. With one
-  replica nothing leaves the process. Groups are local to each replica, so joining one needs no message.
+  and then once over the cluster bus. Every replica that receives it hands it to its own connections, with the same
+  JSON. With one replica nothing leaves the process. Groups are local to each replica, so joining one needs no message.
+- **Only replicas with clients get the relay.** A replica without a client of a hub tells each sender to stop relaying
+  that hub to it, and tells them to resume when a client arrives, before it answers the client's handshake. A client
+  that has connected therefore gets the updates sent after that. When a replica does not answer within 2 s, the
+  handshake goes on, the log names that replica, and the client may miss its updates until it answers
+  ([details](../architecture/cluster.md#a-live-update-goes-only-to-replicas-with-clients)).
 - **A lost relay is not sent again.** A client that reconnects reads everything again, and a missed push is corrected by
   the next one or the next refetch. Automation notifications reach the user's backgrounded phones the same way.
 - The `notification` frame announces a message the server has already stored. Its `id` is the one `GET /api/notifications`

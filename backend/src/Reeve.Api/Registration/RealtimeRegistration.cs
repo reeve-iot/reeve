@@ -13,7 +13,7 @@ internal static class RealtimeRegistration
     public static void AddReeveRealtime(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSignalR();
-        services.AddSingleton(typeof(HubLifetimeManager<>), typeof(RelayHubLifetimeManager<>));
+        services.AddReeveHubRelay();
         services.AddSingleton<IUserIdProvider, NameIdentifierUserIdProvider>();
         services.AddSingleton<Reeve.Api.Hubs.CredentialConnectionRegistry>();
         services.AddSingleton<Reeve.Api.Hubs.AdminConnectionRegistry>();

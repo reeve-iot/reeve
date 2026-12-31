@@ -34,7 +34,15 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
 
     public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default)
     {
-        Send(channel, payload);
+        Send(channel, payload, Everyone);
+        return Task.CompletedTask;
+    }
+
+    public Task PublishToAsync<T>(
+        IReadOnlyCollection<string> replicaIds, string channel, T payload, CancellationToken cancellationToken = default)
+    {
+        var named = replicaIds.Select(replicas.AddressOf).ToHashSet();
+        Send(channel, payload, named.Contains);
         return Task.CompletedTask;
     }
 
@@ -81,12 +89,14 @@ internal sealed partial class ClusterBus : IClusterBus, IDisposable
         }
     }
 
-    private void Send<T>(string channel, T payload)
+    private static bool Everyone(SiloAddress silo) => true;
+
+    private void Send<T>(string channel, T payload, Func<SiloAddress, bool> receives)
     {
         SerialQueue<Message>[] receivers;
         lock (gate)
         {
-            receivers = [.. peers.Values];
+            receivers = [.. peers.Where(peer => receives(peer.Key)).Select(peer => peer.Value)];
         }
 
         if (receivers.Length == 0)

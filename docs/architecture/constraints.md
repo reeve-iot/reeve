@@ -1006,7 +1006,7 @@ Rate limits are not shared. The named policies, the failed-login gate and the wo
 
 ### A request to another replica goes through a port
 
-A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it".
+A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync, and whether it has clients of a hub, are asked or told through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it".
 
 ### Every process has one replica id
 
