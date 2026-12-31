@@ -36,7 +36,9 @@ null and log one warning. Nothing is disabled automatically.
 Reading a helper (the list and the single read) needs `dashboards.view` or `helpers.manage`, so helper widgets work on
 a dashboard shared with a viewer. Shared dashboards are visible to every such user, so the read is not narrowed to the
 helpers a dashboard shows. Changing a value (the value and increment calls the widgets make) needs `devices.control` or
-`helpers.manage`. Creating, editing and deleting helpers and the expression preview need `helpers.manage`.
+`helpers.manage`. Creating, editing and deleting helpers and the expression preview need `helpers.manage`. A personal
+access token with a device filter cannot create, edit or preview a helper
+([personal access tokens](../architecture/security/authorization.md#personal-access-tokens)).
 
 Without `helpers.manage`, a helper attached to a device follows the caller's access to that device:
 

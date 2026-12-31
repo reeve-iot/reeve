@@ -22,6 +22,9 @@ internal class UtilityDeviceAccessFilter(DeviceAccessContextProvider accessConte
         return allowed;
     }
 
+    public Task<IReadOnlySet<Guid>> FilterWithinTokenScopeAsync(IReadOnlyCollection<Guid> deviceIds, CancellationToken ct) =>
+        accessContexts.FilterWithinPatScopeAsync(deviceIds, ct);
+
     private static bool ResolveCanView(UserAccessContext context, Guid deviceId)
     {
         if (context.Overrides.TryGetValue(deviceId, out var mode))

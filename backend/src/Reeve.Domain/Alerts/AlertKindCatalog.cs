@@ -48,6 +48,7 @@ public static class AlertKindCatalog
     private const string DeviceIdParameter = "deviceId";
     private const string ClusterRoute = "/app/system/cluster";
     private const string AutomationRoute = "/app/automations/{automationId}";
+    private const string DeviceRoute = "/app/devices/{deviceId}";
     private const string DevicesBox = "devices";
     private const string ClusterBox = "cluster";
     private const string AutomationsBox = "automations";
@@ -96,14 +97,17 @@ public static class AlertKindCatalog
             Kind("automation.references_missing", "Automation refers to something removed", [AutomationIdParameter], IssueSeverity.Warning, AlertLifecycle.Condition, "Automation '{name}': places naming something that was removed: {n}; a trigger among them never fires, and a run that needs one fails.", AutomationRoute, RemovedDevicesDocs, PermissionCodes.AutomationsManage, box: AutomationsBox, subjectAccessParameter: AutomationIdParameter),
             Kind("scene.references_missing", "Scene refers to removed devices", ["sceneId"], IssueSeverity.Warning, AlertLifecycle.Condition, "Scene '{name}': actions on removed devices: {n}; activation skips them.", "/app/scenes?edit={sceneId}", RemovedDevicesDocs, PermissionCodes.ScenesManage, box: AutomationsBox, subjectAccessParameter: "sceneId"),
             Kind("dashboard.references_missing", "Dashboard shows removed devices", ["dashboardId"], IssueSeverity.Warning, AlertLifecycle.Condition, "Shared dashboard '{name}': widgets on removed devices or helpers: {n}.", "/app/dashboard", RemovedDevicesDocs, PermissionCodes.DashboardsManage, box: AutomationsBox),
-            Kind("device.dependencies_broken", "Device dependencies broken", [DeviceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "{n} objects refer to features '{device}' no longer has.", "/app/devices/{deviceId}", "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
+            Kind("device.dependencies_broken", "Device dependencies broken", [DeviceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "{n} objects refer to features '{device}' no longer has.", DeviceRoute, "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
                 retiredMessage: "'{device}' was replaced by '{replacement}'; {n} objects still refer to it."),
+            Kind("device.safety_sensor_unreachable", "Safety sensor unreachable", [DeviceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition,
+                "'{device}'{room} is unreachable, so it cannot warn you about {danger}.",
+                DeviceRoute, "docs/operations/troubleshooting.md#devices", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
             Kind("device.kept_for_meters", "Removed device kept for utility meters", [DeviceIdParameter], IssueSeverity.Warning, AlertLifecycle.Condition,
                 "'{device}' was removed by its plugin and is kept, unavailable, because utility meters read from it: {meters}.",
-                "/app/devices/{deviceId}", RemovedDevicesDocs, PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
+                DeviceRoute, RemovedDevicesDocs, PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
             Kind("device.exposure_changed", "Matter endpoints changed", [DeviceIdParameter], IssueSeverity.Warning, AlertLifecycle.Event,
                 "'{device}' changed {n} Matter endpoints ({summary}); Home-app automations on them may stop working.",
-                "/app/devices/{deviceId}", "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
+                DeviceRoute, "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
                 relocationSuffix: " Re-add this device in Google Home or Apple Home; room, name and routines are not carried over."),
             Kind("device.rehomed", "Device moved to a new device", [DeviceIdParameter, "targetDeviceId"], IssueSeverity.Warning, AlertLifecycle.Event,
                 "'{device}' reported a different device type and moved to '{replacement}'. Its telemetry history, channel labels and critical keys are not carried over.",

@@ -62,13 +62,13 @@ internal static class ConsumptionCalculator
         if (sorted.Count == 0)
         {
             flags.Add(UsageQualityFlag.MissingSamples);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         if (sorted.Count == 1)
         {
             flags.Add(UsageQualityFlag.SparseSamples);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         var (rawUsage, counterReset) = CounterUse.Total(sorted, log);
@@ -94,7 +94,7 @@ internal static class ConsumptionCalculator
         if (sorted.Count == 0)
         {
             flags.Add(UsageQualityFlag.MissingSamples);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         var rawUsage = sorted.Sum(s => s.NumericValue);
@@ -117,13 +117,13 @@ internal static class ConsumptionCalculator
         if (sorted.Count == 0)
         {
             flags.Add(UsageQualityFlag.MissingSamples);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         if (!(MeterUnits.TryGet(unit, out var power) && power.Quantity == MeterQuantity.Power))
         {
             flags.Add(UsageQualityFlag.UnsupportedConversion);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         double rawWh = 0;
@@ -146,7 +146,7 @@ internal static class ConsumptionCalculator
             flags.Add(UsageQualityFlag.Ok);
 
         var normalizedKwh = rawWh / 1000.0;
-        return new UsageResult(rawWh, normalizedKwh, normalizedUnit, flags);
+        return new UsageResult(rawWh, normalizedKwh, normalizedUnit, flags) { Measured = sorted.Count > 1 };
     }
 
     internal static (double NormalizedValue, string NormalizedUnit, bool Supported) NormalizeUnit(
@@ -165,6 +165,8 @@ internal sealed class ConsumptionCalculationService(
     ILogger<ConsumptionCalculationService>? logger = null) : IConsumptionCalculationService
 {
     private const int MaxSamplesInMemory = 10000;
+
+    private static readonly TimeSpan LongestRawBatch = TimeSpan.FromDays(7);
 
     private readonly CounterReadingFeed counterFeed = new(db);
 
@@ -189,6 +191,32 @@ internal sealed class ConsumptionCalculationService(
         return meter.MeasurementKind == MeasurementKind.InstantaneousPower
             ? await PowerSamplesAsync(meter, fromUtc, toUtc, ct)
             : await WindowSamplesAsync(meter, fromUtc, toUtc, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>> GetCounterSamplesAsync(
+        IReadOnlyCollection<UtilityMeter> counters,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        CancellationToken ct)
+    {
+        var series = counters.Select(meter => (meter.SourceDeviceId, meter.SourceProperty)).ToArray();
+        List<CounterReading> readings = [];
+        if (toUtc - fromUtc > LongestRawBatch)
+        {
+            readings = await counterFeed.ReadThroughHoursAsync(series, fromUtc, toUtc, ct);
+        }
+        else
+        {
+            await foreach (var reading in counterFeed.ReadAsync(series, fromUtc, toUtc, ct))
+                readings.Add(reading);
+        }
+
+        var bySeries = readings.ToLookup(
+            reading => (reading.LogicalDeviceId, reading.MetricName),
+            reading => new SamplePoint(reading.Bucket, reading.Value));
+        return counters.ToDictionary(
+            meter => meter.Id,
+            IReadOnlyList<SamplePoint> (meter) => [.. bySeries[(meter.SourceDeviceId, meter.SourceProperty)]]);
     }
 
     private async Task<List<SamplePoint>> WindowSamplesAsync(

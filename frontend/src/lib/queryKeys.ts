@@ -219,7 +219,9 @@ export const queryKeys = {
     tariff: (id: string) => ['utility', 'tariffs', id] as const,
     meters: ['utility', 'meters'] as const,
     mainMeterDevices: ['utility', 'meters', 'main-devices'] as const,
+    homeUse: (timeZone: string) => ['utility', 'meters', 'home-use', timeZone] as const,
     availableProperties: ['utility', 'available-properties'] as const,
+    aggregation: ['utility', 'aggregation'] as const,
   },
   admin: {
     pluginReloadPreview: (instanceId: string) => ['plugin-reload-preview', instanceId] as const,

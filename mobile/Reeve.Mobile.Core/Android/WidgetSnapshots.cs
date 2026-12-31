@@ -162,7 +162,7 @@ public sealed record FavouritesWidgetSnapshot(
 
         var tile = DeviceTileState.From(device, nowUtc);
         var isStale = tile.IsOffline || isFromOfflineCache || agedOut;
-        var statusLine = tile.StatusLine;
+        var statusLine = tile.CompactLine;
 
         var on = DeviceOnState.Evaluate(device);
         var fill = ResolveFill(on);

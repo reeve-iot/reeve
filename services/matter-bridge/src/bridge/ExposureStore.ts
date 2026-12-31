@@ -85,6 +85,11 @@ function deviceFingerprint(device: MatterBridgeExposeDevice): string {
   });
 }
 
+function withReachabilityOf(shape: MatterBridgeExposeDevice, device: MatterBridgeExposeDevice): MatterBridgeExposeDevice {
+  const { silent: _stale, ...kept } = shape;
+  return { ...kept, availability: device.availability, ...(device.silent !== undefined ? { silent: device.silent } : {}) };
+}
+
 function keepsShapeWhileOffline(existing: MatterBridgeExposeDevice | undefined, device: MatterBridgeExposeDevice): existing is MatterBridgeExposeDevice {
   return existing !== undefined && device.availability === "Offline";
 }
@@ -150,7 +155,7 @@ export class ExposureStore {
     for (const device of snapshot.devices) {
       const existing = prev[device.logicalDeviceId];
       if (keepsShapeWhileOffline(existing, device)) {
-        next[device.logicalDeviceId] = { ...existing, availability: device.availability };
+        next[device.logicalDeviceId] = withReachabilityOf(existing, device);
         continue;
       }
       next[device.logicalDeviceId] = device;
@@ -175,7 +180,7 @@ export class ExposureStore {
     const existing = this.#doc.devices[device.logicalDeviceId];
     const keep = keepsShapeWhileOffline(existing, device);
     const rebuilt = !keep && (existing === undefined || deviceFingerprint(existing) !== deviceFingerprint(device));
-    const devices = { ...this.#doc.devices, [device.logicalDeviceId]: keep ? { ...existing, availability: device.availability } : device };
+    const devices = { ...this.#doc.devices, [device.logicalDeviceId]: keep ? withReachabilityOf(existing, device) : device };
     await this.#commit({ lastApplied: this.#doc.lastApplied, devices });
     return { rebuilt };
   }

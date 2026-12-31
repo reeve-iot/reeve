@@ -156,7 +156,7 @@ internal sealed class CameraStreamResult(
 
         response.StatusCode = status;
         return response.WriteAsJsonAsync(
-            new ProblemDetails { Status = status, Detail = detail },
+            new ProblemDetails { Status = status, Detail = detail }.WithRequestContext(response.HttpContext),
             options: null,
             contentType: "application/problem+json",
             cancellationToken);

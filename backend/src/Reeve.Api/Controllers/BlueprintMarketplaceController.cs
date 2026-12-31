@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Auditing;
@@ -81,6 +82,7 @@ public sealed class BlueprintMarketplaceController(
 
     /// <summary>Installs a blueprint: creates its workflow and records a BlueprintInstall row for rollback.</summary>
     [HttpPost("{repoId:guid}/{slug}/install")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.BlueprintsInstall)]
     [ProducesResponseType<InstallBlueprintResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -139,6 +141,7 @@ public sealed class BlueprintMarketplaceController(
     /// <summary>Rewrites the workflow of one installation from the stored copy of a prior version, keeping the input
     /// values of the installation.</summary>
     [HttpPost("{repoId:guid}/{slug}/rollback")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.BlueprintsInstall)]
     [ProducesResponseType<BlueprintRollbackResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

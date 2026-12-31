@@ -379,6 +379,7 @@ describe('meterTree', () => {
     createdAtUtc: '2026-11-01T00:00:00Z',
     updatedAtUtc: '2026-11-01T00:00:00Z',
     sourceDeviceAvailable: true,
+    measuresWholeSupply: false,
   })
 
   it('lists each sub-meter under its parent, one level deeper', () => {

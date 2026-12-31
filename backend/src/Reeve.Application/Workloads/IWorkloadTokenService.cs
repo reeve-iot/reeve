@@ -12,6 +12,17 @@ public sealed record WorkloadTokenRevocationResult(Guid InstanceId, IReadOnlyLis
     public static WorkloadTokenRevocationResult Empty(Guid instanceId) => new(instanceId, Array.Empty<Guid>());
 }
 
+public abstract record WorkloadTokenRotationResult
+{
+    private WorkloadTokenRotationResult()
+    {
+    }
+
+    public sealed record Rotated(WorkloadTokenMintResult Mint) : WorkloadTokenRotationResult;
+
+    public sealed record UpdateInProgress(Guid ActiveIntentId) : WorkloadTokenRotationResult;
+}
+
 public interface IWorkloadTokenService
 {
     Task<WorkloadTokenMintResult> MintAsync(Guid instanceId, DateTimeOffset? expiresAtUtc = null, CancellationToken cancellationToken = default);
@@ -20,7 +31,7 @@ public interface IWorkloadTokenService
 
     Task<WorkloadTokenInfo?> ResolveStrictAsync(string? rawToken, CancellationToken cancellationToken = default);
 
-    Task<WorkloadTokenMintResult> RotateAsync(Guid instanceId, Guid? actorUserId = null, DateTimeOffset? expiresAtUtc = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+    Task<WorkloadTokenRotationResult> RotateAsync(Guid instanceId, Guid? actorUserId = null, DateTimeOffset? expiresAtUtc = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<WorkloadTokenRevocationResult> RevokeAllForInstanceAsync(Guid instanceId, Guid? actorUserId = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 

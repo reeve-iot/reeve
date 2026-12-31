@@ -83,6 +83,7 @@ internal static class MatterBridgeProjection
             OnOffKind: ExposedOnOffKind(type, exposure.AppliedAutoOnOffKind, exposure.OnOffKind))
         {
             AreaLabels = exposure.AreaLabels is { Count: > 0 } ? exposure.AreaLabels : null,
+            Silent = content.Silent,
         };
 
     public static OnOffKindResolution? DescribeOnOffKind(DeviceType type, BasicTilePresentation? showsAs, string? appliedAutoKind, string? overrideKind)

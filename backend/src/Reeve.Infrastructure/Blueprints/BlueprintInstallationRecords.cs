@@ -3,6 +3,7 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Blueprints;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories;
 using ReeveWorkflow.EntityFrameworkCore;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -45,6 +46,13 @@ internal sealed class BlueprintInstallationRecords(
         var workflowNames = await WorkflowNamesAsync(
             installations.Select(i => i.WorkflowId), cancellationToken).ConfigureAwait(false);
 
+        var repositoryIds = installations.Select(i => i.RepositoryId).Distinct().ToList();
+        var ownerIndexIds = await db.BlueprintRepositories.AsNoTracking()
+            .Where(r => repositoryIds.Contains(r.Id))
+            .Select(r => r.OwnerIndexId)
+            .ToListAsync(cancellationToken);
+        var withdrawals = await IndexWithdrawals.LoadAsync(db, ownerIndexIds, cancellationToken);
+
         foreach (var installation in installations)
         {
             var latestEntry = await db.BlueprintCacheEntries
@@ -56,7 +64,8 @@ internal sealed class BlueprintInstallationRecords(
             if (latestEntry == null)
                 continue;
 
-            if (latestEntry.Version != installation.InstalledVersion)
+            if (withdrawals.Of(latestEntry.Repository, installation.BlueprintId)
+                .OffersUpdate(installation.InstalledVersion, latestEntry.Version))
             {
                 result.Add(new UpdateAvailableDto(
                     installation.BlueprintId,

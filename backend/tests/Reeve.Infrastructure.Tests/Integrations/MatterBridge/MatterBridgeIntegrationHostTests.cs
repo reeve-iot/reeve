@@ -748,6 +748,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         first.CanonicalState["light.isOn"]!.Toggle.Should().BeTrue();
         first.Timestamp.Should().Be(capturedAt.ToString("O"));
         first.Availability.Should().Be("Online");
+        first.Silent.Should().BeFalse();
 
         second.SequenceNumber.Should().BeGreaterThan(first.SequenceNumber);
     }

@@ -13,6 +13,7 @@ import { formatMoney, formatNumberValue } from '../../../lib/formatNumber'
 import { queryKeys } from '../../../lib/queryKeys'
 import { usableTimeZone } from '../../home/startGreeting'
 import { addDays, dayInZone, startOfDayInZone } from '../householdDays'
+import { shortfallSentence } from '../../energy/countedSentences'
 import type { HistoricalSensorPreviewRequest, TariffPlanResponse } from '../../../contracts/generated/dashboards'
 
 const DEFAULT_PERIOD_DAYS = 30
@@ -47,6 +48,8 @@ export function RecordedUsagePreview({ plan }: RecordedUsagePreviewProps) {
   })
 
   const period = periodOf(fromDay, toDay, timeZone, new Date())
+  const basis = previewMutation.data?.basis
+  const homeShortfall = basis == null ? null : shortfallSentence(basis, previewMutation.data?.silentMeters ?? [])
 
   const handleCalculate = () => {
     if (!period) return
@@ -60,7 +63,9 @@ export function RecordedUsagePreview({ plan }: RecordedUsagePreviewProps) {
           Preview from recorded usage
         </Typography>
         <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-          Prices the chosen days with this plan, using the usage recorded by this utility's meters that count in calculations.{' '}
+          {plan.utilityType === 'Electricity'
+            ? "Prices the chosen days with this plan, using what the whole home used."
+            : "Prices the chosen days with this plan, using the usage recorded by this utility's meters that count in calculations."}{' '}
           {timeZone ? `Days run in the home's time zone, ${timeZone}.` : "Days run in this browser's time zone while the home has none."}
         </Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
@@ -97,6 +102,11 @@ export function RecordedUsagePreview({ plan }: RecordedUsagePreviewProps) {
                   : `${formatNumberValue(previewMutation.data.totalUsage, previewMutation.data.unit)} ${previewMutation.data.unit}`}
               </Typography>
             </Box>
+            {homeShortfall !== null && (
+              <Typography variant="caption" component="p" color="textSecondary">
+                {homeShortfall}
+              </Typography>
+            )}
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="h6">Estimated cost:</Typography>
               <Typography variant="h6" sx={{ fontWeight: 800 }} color="primary">

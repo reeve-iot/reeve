@@ -519,8 +519,8 @@ project and commission with that account ([Step 4](#step-4-commission-each-ecosy
 the Ecosystems tab (**Unpair**).
 
 **A device is greyed out in the controller.** The bridge maps Reeve availability to the Matter `reachable`
-flag, so a device Reeve sees as unreachable greys out and recovers when Reeve sees it again. A device turned
-off on the Devices tab, or deleted, is removed from the bridge.
+flag, so a device Reeve sees as unreachable or silent greys out and recovers when Reeve sees it again. A device
+turned off on the Devices tab, or deleted, is removed from the bridge.
 
 **A device is exposed in Reeve but appears in no controller.** The bridge builds no endpoint for a device it
 cannot map, and readiness, the endpoint gauge and the Devices tab stay healthy. Read the counter:
@@ -565,7 +565,7 @@ More symptoms, with their cause and what to do:
 | The bridge announces on the wrong interface on a multi-homed host | No network interface named | Name the LAN interface or an address it holds. A value naming neither fails the boot with a configuration exit code rather than being ignored |
 | An "uncertified accessory" prompt appears | The shipped test attestation identity | Accept it once. It disappears only after certification |
 | One ecosystem refuses to commission at all | It requires the test vendor and product identifiers to be registered in a free developer project, and test identifiers are limited to a few accounts | Register them and commission with that same account |
-| A device is greyed out in the controller | Reeve considers it stale or unreachable, which maps to the reachable flag | It recovers when Reeve sees the device again. An un-exposed or deleted device is removed from the bridge entirely, not marked unreachable |
+| A device is greyed out in the controller | Reeve considers it unreachable or silent, which maps to the reachable flag | It recovers when Reeve sees the device again. An un-exposed or deleted device is removed from the bridge entirely, not marked unreachable |
 | Every ecosystem must be re-paired after a redeploy | The fabric and credential volume was lost | Restore the volume from a snapshot or an archive, which is the only way to get the pairings back. Without one, commission each ecosystem again |
 | Fabric slots are exhausted | Per-ecosystem limits, not the node's: one ecosystem consumes two slots, another caps at roughly fifty bridged devices | Unpair an unused fabric. The node itself accepts 254 fabrics, so raising its number changes nothing |
 | A commissioning code stops working | Each pairing window mints a fresh single-use code with a bounded lifetime, and windows are closed at rest | Re-open the window or rotate the code |

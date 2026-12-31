@@ -239,8 +239,8 @@ public sealed class DeviceFreshnessLabelTtlTests
     {
         var options = new AutomationFreshnessOptions { SilentAfterSeconds = 3600 };
 
-        DeviceFreshnessLabel.IsSilent(deviceType, Now.AddSeconds(-3600), Now, options).Should().BeFalse();
-        DeviceFreshnessLabel.IsSilent(deviceType, Now.AddSeconds(-3601), Now, options).Should().BeTrue();
+        DeviceFreshnessLabel.IsSilent(deviceType, null, Now.AddSeconds(-3600), Now, options).Should().BeFalse();
+        DeviceFreshnessLabel.IsSilent(deviceType, null, Now.AddSeconds(-3601), Now, options).Should().BeTrue();
     }
 
     [Theory]
@@ -250,7 +250,7 @@ public sealed class DeviceFreshnessLabelTtlTests
     [InlineData("camera")]
     [InlineData(null)]
     public void A_device_that_reports_on_change_is_never_silent_however_old_its_last_report(string? deviceType)
-        => DeviceFreshnessLabel.IsSilent(deviceType, Now.AddDays(-90), Now, new AutomationFreshnessOptions())
+        => DeviceFreshnessLabel.IsSilent(deviceType, null, Now.AddDays(-90), Now, new AutomationFreshnessOptions())
             .Should().BeFalse();
 
     [Fact]
@@ -258,8 +258,28 @@ public sealed class DeviceFreshnessLabelTtlTests
     {
         var options = new AutomationFreshnessOptions();
 
-        DeviceFreshnessLabel.IsSilent("sensor", observedAtUtc: null, Now, options).Should().BeFalse();
-        DeviceFreshnessLabel.IsSilent("sensor", Now.AddHours(-2), Now, options).Should().BeFalse();
+        DeviceFreshnessLabel.IsSilent("sensor", null, observedAtUtc: null, Now, options).Should().BeFalse();
+        DeviceFreshnessLabel.IsSilent("sensor", 60, Now.AddHours(-2), Now, options).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("SmokeCoDetector", null)]
+    [InlineData("SmokeCoDetector", 0)]
+    [InlineData("GasDetector", null)]
+    [InlineData("GasDetector", 0)]
+    public void A_safety_sensor_without_its_own_window_is_never_silent(string deviceType, int? overrideSeconds)
+        => DeviceFreshnessLabel.IsSilent(deviceType, overrideSeconds, Now.AddDays(-90), Now, new AutomationFreshnessOptions())
+            .Should().BeFalse();
+
+    [Theory]
+    [InlineData("SmokeCoDetector")]
+    [InlineData("gasdetector")]
+    public void A_safety_sensor_with_a_window_is_silent_after_the_long_window_not_after_its_own(string deviceType)
+    {
+        var options = new AutomationFreshnessOptions();
+
+        DeviceFreshnessLabel.IsSilent(deviceType, 3600, Now.AddHours(-2), Now, options).Should().BeFalse();
+        DeviceFreshnessLabel.IsSilent(deviceType, 3600, Now.AddHours(-25), Now, options).Should().BeTrue();
     }
 
     [Fact]
@@ -267,8 +287,8 @@ public sealed class DeviceFreshnessLabelTtlTests
     {
         var options = new AutomationFreshnessOptions { SilentAfterSeconds = 0 };
 
-        DeviceFreshnessLabel.IsSilent("sensor", Now.AddMinutes(-5), Now, options).Should().BeFalse();
-        DeviceFreshnessLabel.IsSilent("sensor", Now.AddDays(-30), Now, options).Should().BeTrue();
+        DeviceFreshnessLabel.IsSilent("sensor", null, Now.AddMinutes(-5), Now, options).Should().BeFalse();
+        DeviceFreshnessLabel.IsSilent("sensor", null, Now.AddDays(-30), Now, options).Should().BeTrue();
     }
 
     private static string LabelWithOverride(string deviceType, int ageSeconds, int? overrideSeconds, AutomationFreshnessOptions options)

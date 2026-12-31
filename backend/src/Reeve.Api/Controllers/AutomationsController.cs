@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Automations;
@@ -51,6 +52,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
     }
 
     [HttpPost]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<AutomationResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -85,6 +87,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
     }
 
     [HttpPut("{id:guid}")]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<AutomationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -136,6 +139,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
     }
 
     [HttpPut("{id:guid}/enabled")]
+    [RefusesDeviceFilteredTokenSwitchingOn]
     [ProducesResponseType<AutomationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AutomationResponse>> SetEnabled(Guid id, [FromBody] SetEnabledRequest request, CancellationToken cancellationToken)
@@ -155,6 +159,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
     }
 
     [HttpPut("{id:guid}/debug")]
+    [RefusesDeviceFilteredTokenSwitchingOn]
     [ProducesResponseType<AutomationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AutomationResponse>> SetDebugMode(Guid id, [FromBody] SetDebugModeRequest request, CancellationToken cancellationToken)
@@ -174,6 +179,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
     }
 
     [HttpPost("{id:guid}/triggers")]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<AutomationTriggerResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -198,6 +204,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
     }
 
     [HttpPut("{id:guid}/triggers/{triggerId:guid}")]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<AutomationTriggerResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

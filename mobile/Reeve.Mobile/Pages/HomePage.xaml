@@ -92,6 +92,12 @@
                                            HorizontalTextAlignment="Center"
                                            LineBreakMode="TailTruncation"
                                            TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    <Label Text="{Binding Note}"
+                                           IsVisible="{Binding Note, Converter={StaticResource NotEmpty}}"
+                                           FontSize="11"
+                                           HorizontalTextAlignment="Center"
+                                           LineBreakMode="TailTruncation"
+                                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
                                 </VerticalStackLayout>
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>

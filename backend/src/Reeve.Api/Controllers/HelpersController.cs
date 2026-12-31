@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Abstractions;
@@ -43,6 +44,7 @@ public sealed class HelpersController(
     /// <summary>Evaluates a candidate against the worker's own context, so preview and saved value cannot
     /// disagree. The generic <c>/api/expressions/preview</c> has no device state and answers null.</summary>
     [HttpPost("preview-expression")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.HelpersManage)]
     [ProducesResponseType<PreviewHelperExpressionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<HelperErrorResponse>(StatusCodes.Status400BadRequest)]
@@ -104,6 +106,7 @@ public sealed class HelpersController(
 
     /// <summary>Create a new helper.</summary>
     [HttpPost]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.HelpersManage)]
     [ProducesResponseType<HelperDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<HelperErrorResponse>(StatusCodes.Status400BadRequest)]
@@ -171,6 +174,7 @@ public sealed class HelpersController(
     /// <summary>Update a helper's display name and config; the name is immutable, and a changed type is accepted only when
     /// every workflow version that depends on it still compiles (409 <c>helper_type_change_refused</c> lists what blocks it).</summary>
     [HttpPut("{id:guid}")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.HelpersManage)]
     [ProducesResponseType<HelperDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<HelperErrorResponse>(StatusCodes.Status400BadRequest)]

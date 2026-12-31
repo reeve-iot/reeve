@@ -1,3 +1,5 @@
+import { useYankedConfirm } from '../../ui/useYankedConfirm'
+import Chip from '@mui/material/Chip'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
@@ -142,15 +144,18 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
     .filter((v, index, sorted) => sorted.findIndex((other) => other.version === v.version) === index)
 
   const askedNames = new Set(askedInputs.map((input) => input.name))
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
   const rollback = () => {
     if (!installation || !selectedVersion) return
-    rollbackMutation.mutate({
+    const target = {
       version: selectedVersion,
       installationId: installation.id,
       ...(askedInputs.length > 0 && {
         inputBindings: Object.fromEntries(Object.entries(inputValues).filter(([name]) => askedNames.has(name))),
       }),
-    })
+    }
+    const yanked = priorVersions.some((v) => v.version === selectedVersion && v.yanked)
+    confirmIfYanked({ yanked, version: selectedVersion }, () => rollbackMutation.mutate(target))
   }
 
   return (
@@ -229,6 +234,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
                           : undefined
                       }
                     />
+                    {v.yanked && <Chip label="Yanked" size="small" color="warning" />}
                   </ListItemButton>
                 ))}
               </List>
@@ -265,6 +271,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
           Rollback to {selectedVersion ?? '...'}
         </Button>
       </DialogActions>
+      {yankedConfirm}
     </Dialog>
   )
 }

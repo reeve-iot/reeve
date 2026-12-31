@@ -87,7 +87,8 @@
         "unit": "lqi"
       }
     ],
-    "roomName": "Living Room"
+    "roomName": "Living Room",
+    "silent": true
   },
   "_comment_ExposeDevice_tokenset": "Pins the descriptor-side spelling of TokenSet as a declared capability, next to its use as a state value and as a command value. It also pins per-option source ids and meaning.",
   "MatterBridgeExposeDeviceVacuum": {
@@ -283,7 +284,8 @@
     },
     "timestamp": "2026-06-29T12:34:56.0000000Z",
     "sequenceNumber": 42,
-    "availability": "Online"
+    "availability": "Online",
+    "silent": false
   },
   "_comment_StateMessage_minimal": "Optional availability omitted - proves WhenWritingNull.",
   "MatterBridgeStateMessageMinimal": {

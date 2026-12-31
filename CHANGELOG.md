@@ -9,6 +9,9 @@ checked against.
 
 Added:
 
+- **An alert when a smoke, carbon monoxide or gas sensor is unreachable.** After 10 minutes without a working source it
+  names the sensor and its room, and it resolves when the sensor answers again. It is not raised for a plugin you
+  disabled.
 - **Blocks can be named.** A name you give a block in the workflow editor stands for its type on the canvas, in
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
@@ -24,6 +27,30 @@ Added:
 
 Changed:
 
+- **If you use the Utilities widget, it can show another number after the upgrade.** This happens when one meter for
+  everything has no other meter set behind it, when only some of your devices have a meter, or when a second meter, such
+  as one for a garage, stands beside the house meter. A home with no meters at all saw "No data available." and now sees
+  the sum of every device.
+  - If a meter measures everything, such as the house meter or a garage meter: switch the menu to Advanced, open
+    **Energy > Utility meters**, edit it and turn on **Measures the whole supply**.
+  - If your meters measure only single devices: mark none. The widget now counts every device.
+  - The upgrade marks an electricity meter for you only if it has no parent meter, is included in calculations and has
+    another electricity meter behind it.
+
+  The widget, the Energy page, the Start page, the tariff preview and the Android app now count the same way: the marked
+  meters, or, while none is marked, every device that measures electricity, which they call approximate. A main meter
+  that is not marked is then counted on top of its plugs. The upgrade adds this setting: a database migration, for which
+  every replica has to be stopped.
+- **The Energy page says what it counted.** A sentence under the figures names the marked meters, or says that the
+  result is incomplete or approximate, and while no meter is marked it advises marking one. The server now decides what
+  to add up, for the browser and the Android app alike. An app of this release shows no power figure on an older server.
+- **Used today keeps counting by the marked meter outside your access window.** Before, the main meter and the plugs
+  behind it were added up together then.
+- **Creating automations needs a token without a device filter.** A personal access token limited to some devices can
+  still run them, but gets 403 when it creates, changes, imports, switches on or debugs automations, workflows or
+  helpers, or installs a blueprint.
+- **The baby monitor checks access and the camera from memory.** The access check of a listening phone and the camera
+  check of a watched room no longer query the database, and a database outage no longer skips the access check.
 - **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
   which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
   A scene and a command cost the database less. A backend that is killed loses up to the last second of the command log.
@@ -140,6 +167,37 @@ Changed:
 
 Fixed:
 
+- **A withdrawn widget or blueprint version is no longer offered as an update.** When a resource index marks a version
+  as yanked, Reeve asks for confirmation before it installs that version, and labels an installation that runs it. A
+  widget or blueprint of the same name from another repository is not affected.
+- **A combined smoke and carbon monoxide detector no longer reads "Clear" while carbon monoxide is detected.** A
+  detection now leads on the tile, never beside the word "Normal", and a critical alarm state raises the alarm on the
+  device's card and in the room's safety summary.
+- **The phone shows the readings you chose for a tile**, on tiles, favourites and the favourites widget, not only in the
+  browser.
+- **A media player has its power switch on the browser tile**, as on the phone.
+- **The Basic tile settings no longer offer per-channel values that could not be saved**, such as the brightness of one
+  channel.
+- **The phone no longer shows a scene controller as unavailable** when it has never reported a state, as the browser does.
+- **Installed widgets survive changes to their source.** Refreshing or removing a resource index no longer uninstalls
+  widgets, and a widget repository with installed widgets can no longer be deleted.
+- **A gateway token is not rotated during an update on any route.** The admin route
+  `POST api/admin/workloads/instances/{instanceId}/tokens/rotate` answers 409 with the id of the update, as rotating
+  from the workload page does.
+- **A taken name is no longer a server error.** Renaming a scene or a role to a name that is in use, or importing a
+  bundle with a scene whose name is in use, answers 409 and says so. Other requests that collide with a unique value
+  or with related data answer 409 instead of 500, and the server log names the database constraint.
+- **One application whose consent cannot be checked no longer stops the server from starting.** The others are still
+  checked, that application stays as it was and an error in the log names it. Applications are now also checked after
+  an update of theirs, so one stopped just as its update started is stopped once the update ends.
+- **A device that has gone silent is unreachable in Matter apps.** A sensor, or a detector with its own freshness
+  window, that had not reported for a day still looked fine in Apple Home, Google Home and the others. This includes a
+  healthy sensor that reports only on change, such as a door contact, when it was quiet that long. Deploy the bridge of
+  this release for it.
+- **The coverage of a main meter counts three levels of meters once.** A plug behind a sub-distribution meter was added
+  to it again. A sub-meter without a reading, or left out of calculations, is replaced by the meters behind it.
+- **A car charger's energy is counted once on the Energy page.** A charger that reports both the session and its total
+  energy was added twice to Used today.
 - **A browser no longer deletes favourites added on another device.** Changing the view mode, dismissing the next
   steps or clicking a star in a tab opened earlier replaced the stored favourites and settings with that tab's copy.
   A star now adds or removes only its own device, and `PUT /api/users/me/preferences` merges custom properties by key
@@ -245,6 +303,8 @@ Fixed:
   presence, temperature and humidity ignore sensors that do not answer, and its Health tile no longer asks for attention
   because a healthy sensor has been quiet for half an hour. An open page now notices that a sensor went silent also while
   other devices keep reporting.
+- **A smoke, carbon monoxide or gas detector can be watched for silence.** Give the device a freshness window on its
+  page, and it shows as unavailable after a day without a report. Without a window it is never judged by silence.
 - **A helper follows a report that arrives late.** When a device reported a state more than two minutes old, for example
   after its plugin had lost the connection, the device showed the new value and the helpers computed from it kept the old
   one until the next report. They now follow at once. Such a change starts no automation, on the device or on the helper.

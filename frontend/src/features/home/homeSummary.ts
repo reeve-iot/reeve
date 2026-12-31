@@ -6,14 +6,15 @@ import {
   THERMOSTAT_TEMPERATURE_KEY,
   type TemperatureReading,
 } from '../devices/averageTemperature'
-import { NO_MAIN_METERS, summariseCurrentDraw, type MainMeters } from '../energy/energyOverviewModel'
+import type { HomeElectricityBasis, HomeElectricityCount } from '../../contracts/generated/dashboards'
+import { summariseCurrentDraw } from '../energy/energyOverviewModel'
 import { DeviceCategory, normalizeDeviceCategory, presentedCategory } from '../devices/deviceCategory'
 import { isChannelGang } from './tileHeadline'
 
 export interface HomeSummary {
   lights: { onCount: number; rooms: string[] } | null
   temperature: { celsius: number; fromThermostats: boolean } | null
-  powerWatts: number | null
+  power: { watts: number; basis: HomeElectricityBasis } | null
   openings: { openNames: string[]; openRooms: (string | null)[] } | null
 }
 
@@ -34,7 +35,7 @@ function average(values: number[]): number | null {
 export function summariseHome(
   devices: readonly TypedDeviceSummary[],
   unavailableIds: ReadonlySet<string>,
-  mains: MainMeters | null = NO_MAIN_METERS,
+  draw: HomeElectricityCount | null = null,
 ): HomeSummary {
   const live = devices.filter((device) => !unavailableIds.has(device.id))
 
@@ -52,13 +53,15 @@ export function summariseHome(
   const otherReadings = average(readings.filter((reading) => !isThermostat(reading)).map((reading) => reading.celsius))
   const celsius = thermostat ?? otherReadings
 
+  const watts = summariseCurrentDraw(live, new Set(), draw).totalWatts
+
   const contacts = live.filter((device) => toggleOf(device, 'sensor.contactOpen') !== null)
   const openContacts = contacts.filter((device) => toggleOf(device, 'sensor.contactOpen') === true)
 
   return {
     lights: liveLights.length === 0 ? null : { onCount: lightsOn.length, rooms },
     temperature: celsius === null ? null : { celsius, fromThermostats: thermostat !== null },
-    powerWatts: mains === null ? null : summariseCurrentDraw(live, new Set(), mains).totalWatts,
+    power: watts === null || draw === null ? null : { watts, basis: draw.basis },
     openings:
       contacts.length === 0
         ? null

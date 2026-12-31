@@ -20,6 +20,7 @@ import { areBindingsComplete, initialBindings, parseInputsSchema, scriptApproval
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from '../ScriptApprovalCheckbox'
 import { WorkflowSaveAnswerSummary } from '../../automations/WorkflowSaveAnswerSummary'
 import { DroppedSecretsNotice } from '../../automations/DroppedSecretsNotice'
+import { useYankedConfirm } from '../../ui/useYankedConfirm'
 
 interface Props {
   open: boolean
@@ -72,9 +73,13 @@ export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: P
   const isComplete = (inputDefs.length === 0 || areBindingsComplete(inputDefs, bindings)) && !decimalGuard.blocked
     && (askedScriptNodes === null || scriptApproved)
 
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
+
   function handleInstall() {
-    setSubmitError(null)
-    installMutation.mutate()
+    confirmIfYanked(detail, () => {
+      setSubmitError(null)
+      installMutation.mutate()
+    })
   }
 
   return (
@@ -141,6 +146,7 @@ export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: P
         </>
         )}
       </DialogActions>
+      {yankedConfirm}
     </Dialog>
   )
 }

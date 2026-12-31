@@ -103,15 +103,21 @@ function temperatureCard(temperature: HomeSummary['temperature']): ReactNode | n
   )
 }
 
-function powerCard(powerWatts: HomeSummary['powerWatts']): ReactNode | null {
-  if (powerWatts === null) return null
+const DRAW_DETAIL: Record<NonNullable<HomeSummary['power']>['basis'], string> = {
+  MainMeters: 'Drawing now',
+  SubMeters: 'Drawing now, incomplete',
+  AllDevices: 'Drawing now, approximate',
+}
+
+function powerCard(power: HomeSummary['power']): ReactNode | null {
+  if (power === null) return null
   return (
     <SummaryCard
       key="power"
       tone="success"
       icon={<BoltOutlinedIcon />}
-      title={formatNumber(powerWatts, 'watt')}
-      detail="Drawing now"
+      title={formatNumber(power.watts, 'watt')}
+      detail={DRAW_DETAIL[power.basis]}
     />
   )
 }
@@ -130,11 +136,11 @@ function openingsCard(openings: HomeSummary['openings']): ReactNode | null {
 }
 
 export function HomeSummaryStrip({ summary }: { summary: HomeSummary }) {
-  const { lights, temperature, powerWatts, openings } = summary
+  const { lights, temperature, power, openings } = summary
   const cards = [
     lightsCard(lights),
     temperatureCard(temperature),
-    powerCard(powerWatts),
+    powerCard(power),
     openingsCard(openings),
   ].filter((card): card is ReactNode => card !== null)
   if (cards.length === 0) return null
