@@ -122,6 +122,7 @@ public sealed class ActiveSourceSwitchesTests
         services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
         services.AddSingleton(values);
         services.AddSingleton(switched);
+        services.AddScoped(_ => TestSessionLoss.None());
         await using var provider = services.BuildServiceProvider();
         var (deviceId, backupSourceId) = await SwitchedToBackupAsync(provider);
         var definitions = new RecordingDefinitionAnnouncer();
