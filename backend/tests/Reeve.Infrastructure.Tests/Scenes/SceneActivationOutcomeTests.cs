@@ -34,7 +34,7 @@ public sealed class SceneActivationOutcomeTests : IDisposable
 
     public SceneActivationOutcomeTests()
     {
-        preflight.FindRefusedAssignmentsAsync(default, default, default!, default).ReturnsForAnyArgs(Array.Empty<RefusedCommandAssignment>());
+        preflight.FindRefusedAssignmentsAsync(default, default!, default!, default).ReturnsForAnyArgs(Array.Empty<RefusedCommandAssignment>());
         var services = new ServiceCollection();
         services.AddSingleton(devices);
         services.AddSingleton(privileged);

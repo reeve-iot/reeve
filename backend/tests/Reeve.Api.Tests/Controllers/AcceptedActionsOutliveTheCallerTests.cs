@@ -89,7 +89,7 @@ public sealed class AcceptedActionsOutliveTheCallerTests : IDisposable
             return Accepted(call.ArgAt<Guid>(1));
         });
         var preflight = Substitute.For<ICommandAssignmentPreflight>();
-        preflight.FindRefusedAssignmentsAsync(default, default, default!, default).ReturnsForAnyArgs(Array.Empty<RefusedCommandAssignment>());
+        preflight.FindRefusedAssignmentsAsync(default, default!, default!, default).ReturnsForAnyArgs(Array.Empty<RefusedCommandAssignment>());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         await using var services = new ServiceCollection().AddSingleton(devices).AddSingleton(preflight).BuildServiceProvider();
