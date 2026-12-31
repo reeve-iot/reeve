@@ -165,7 +165,7 @@ public sealed class PoolDesiredSetsTests
     private async Task<InstanceBuild> BuildOfAsync(DesiredInputs inputs) =>
         (await PoolDesiredSets.BuildAsync(PoolA, inputs, builds, CancellationToken.None)).Set.Instances.Single().Build;
 
-    private static PluginInstanceRowState Row(string type, bool enabled, long revision) => new(type, enabled, revision);
+    private static PluginInstanceRowState Row(string type, bool enabled, long revision) => new(type, enabled, revision, type);
 
     private static PluginGrantTypeState Grant(params string[] codes) => new(
         new Dictionary<Guid, PluginGrantRow> { [Guid.Parse("00000000-0000-0000-0000-0000000000aa")] = new(Guid.Parse("00000000-0000-0000-0000-0000000000aa"), [.. codes], ImmutableArray<string>.Empty, ImmutableArray<string>.Empty) }.ToFrozenDictionary());

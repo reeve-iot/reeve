@@ -12,6 +12,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
@@ -24,7 +25,9 @@ using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
@@ -202,7 +205,9 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
     internal AuthorizationService Authorization(ReeveDbContext database) =>
         new(database, AccessViews.Over(database), HomeConfigs.Over(database), Clock);
 
-    internal DeviceService DeviceService(ReeveDbContext database, IPluginInstanceManager plugins, ILiveDeviceStates states)
+    internal DeviceService DeviceService(
+        ReeveDbContext database, IPluginInstanceManager plugins, ILiveDeviceStates states, SessionLossReader? sessionLoss = null,
+        IConfigView<PluginConfig>? pluginConfig = null)
     {
         var authorization = Authorization(database);
         var accessor = Substitute.For<ICurrentUserAccessor>();
@@ -218,8 +223,9 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
             accessContexts: TestAccessContexts.Create(database, authorization, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: TestSessionLoss.None(),
-            liveStates: states);
+            sessionLoss: sessionLoss ?? TestSessionLoss.None(),
+            liveStates: states,
+            pluginConfig: pluginConfig ?? PluginViews.Over(database));
     }
 
     internal static (IPluginInstanceManager Manager, IInputPlugin Plugin, List<DeviceCommand> Sent) Plugin(SeededDevice device)

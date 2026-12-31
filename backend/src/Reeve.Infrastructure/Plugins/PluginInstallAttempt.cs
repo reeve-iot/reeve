@@ -30,7 +30,7 @@ internal sealed class PluginInstallAttempt(
 
     public CapabilityCaller Caller => caller;
 
-    public Guid OperationId { get; set; }
+    public PluginOperation Operation { get; set; } = null!;
 
     public string EntryAssetName => manifest.EntryAssetName ?? string.Empty;
 

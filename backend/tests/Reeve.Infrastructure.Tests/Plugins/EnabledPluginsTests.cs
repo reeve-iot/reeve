@@ -27,9 +27,9 @@ public sealed class EnabledPluginsTests
 
         config.Publish(PluginInstanceState.Build(
             [
-                (Lamps, "lamps", true, 1),
-                (Guid.NewGuid(), "disabled", false, 1),
-                (SeedIds.SystemPluginInstanceId, SeedIds.SystemPluginTypeId, true, 1),
+                (Lamps, "lamps", true, 1, "Lamps"),
+                (Guid.NewGuid(), "disabled", false, 1, "Disabled"),
+                (SeedIds.SystemPluginInstanceId, SeedIds.SystemPluginTypeId, true, 1, "System"),
             ],
             null));
         AdapterReads(AdapterSessionReading.Absent);

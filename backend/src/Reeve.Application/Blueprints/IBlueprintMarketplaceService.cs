@@ -40,13 +40,4 @@ public interface IBlueprintMarketplaceService
     Task<BlueprintUninstallResponse> UninstallAsync(
         Guid userId, Guid repoId, string blueprintSlug, bool deleteWorkflow,
         CancellationToken cancellationToken = default);
-
-    Task<BlueprintRollbackResponse> RollbackAsync(
-        Guid userId,
-        Guid homeId,
-        Guid repoId,
-        string blueprintSlug,
-        string targetVersion,
-        bool approveScripts = false,
-        CancellationToken cancellationToken = default);
 }

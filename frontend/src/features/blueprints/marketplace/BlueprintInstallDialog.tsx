@@ -13,10 +13,10 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
-import type { BlueprintInputDefinition, BlueprintInputValue, InstallBlueprintResponse } from '../../../contracts/blueprintContracts'
+import type { BlueprintInputValue, InstallBlueprintResponse } from '../../../contracts/blueprintContracts'
 import type { BlueprintMarketplaceDetail } from '../../../contracts/generated/blueprints'
 import { BlueprintInputForm } from '../BlueprintInputForm'
-import { areBindingsComplete, initialBindings, scriptApprovalAsked } from '../blueprintInputUtils'
+import { areBindingsComplete, initialBindings, parseInputsSchema, scriptApprovalAsked } from '../blueprintInputUtils'
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from '../ScriptApprovalCheckbox'
 import { WorkflowSaveAnswerSummary } from '../../automations/WorkflowSaveAnswerSummary'
 import { DroppedSecretsNotice } from '../../automations/DroppedSecretsNotice'
@@ -28,22 +28,11 @@ interface Props {
   onInstalled: (workflowId: string, workflowName: string) => void
 }
 
-function parseInputsSchema(json?: string | null) {
-  if (!json) return []
-  try {
-    const parsed = JSON.parse(json) as unknown
-    if (Array.isArray(parsed)) return parsed
-    return []
-  } catch {
-    return []
-  }
-}
-
 export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: Props) {
   const queryClient = useQueryClient()
   const inputDefs = parseInputsSchema(detail.inputsSchemaJson)
   const [bindings, setBindings] = useState<Record<string, BlueprintInputValue>>(() =>
-    initialBindings(inputDefs as BlueprintInputDefinition[]),
+    initialBindings(inputDefs),
   )
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [unpublished, setUnpublished] = useState<InstallBlueprintResponse | null>(null)
@@ -63,6 +52,7 @@ export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: P
       ),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.installedBlueprints })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintInstallations })
       void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintMarketplace() })
       if ((res.outcome === 'Published' || res.outcome === 'Unchanged') && res.droppedSecrets.length === 0) onInstalled(res.workflowId, res.workflowName)
       else setUnpublished(res)
@@ -79,7 +69,7 @@ export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: P
   })
 
   const decimalGuard = useDecimalGuard()
-  const isComplete = (inputDefs.length === 0 || areBindingsComplete(inputDefs as never[], bindings)) && !decimalGuard.blocked
+  const isComplete = (inputDefs.length === 0 || areBindingsComplete(inputDefs, bindings)) && !decimalGuard.blocked
     && (askedScriptNodes === null || scriptApproved)
 
   function handleInstall() {
@@ -102,7 +92,7 @@ export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: P
               </Typography>
               <DecimalGuardContext value={decimalGuard.registry}>
                 <BlueprintInputForm
-                  inputs={inputDefs as never[]}
+                  inputs={inputDefs}
                   values={bindings}
                   onChange={setBindings}
                 />

@@ -576,6 +576,7 @@ public sealed partial class DemoContentBuilderTests
             Configure = (services, _) =>
             {
                 services.AddDbContext<ReeveDbContext>(o => o.UseNpgsql(db.Database.GetConnectionString()).UseTimescaleDb());
+                services.AddIngestViewCaching();
                 services.AddSingleton(harness.DeviceService);
                 services.AddSingleton(harness.PluginManager);
                 services.AddSingleton<IAuthorizationService>(harness.AuthorizationService);
@@ -618,7 +619,7 @@ public sealed partial class DemoContentBuilderTests
                 currentUserAccessor: deviceAccessor,
                 accessContexts: TestAccessContexts.Create(db, AuthorizationService, deviceAccessor),
                 ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-                logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+                logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
         }
 
         public async Task GrantDeviceControlAsync(Guid userId)
@@ -731,6 +732,8 @@ public sealed partial class DemoContentBuilderTests
     private sealed class NoOpRealtimeNotifier : IDeviceRealtimeNotifier
     {
         public Task NotifyDeviceStateChangedAsync(DeviceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyDeviceSourceStateChangedAsync(DeviceSourceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task NotifyDeviceDefinitionChangedAsync(DeviceDefinitionChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task NotifyDeviceAvailabilityChangedAsync(DeviceAvailabilityChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;

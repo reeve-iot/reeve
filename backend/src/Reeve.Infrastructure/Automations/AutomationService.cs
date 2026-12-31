@@ -97,7 +97,7 @@ public sealed class AutomationService(
         holds.Any(hold => hold.Reason == AutomationDisabledReasons.DeviceModel);
 
     private static int Places(IEnumerable<MissingReference> references, string prefix) =>
-        references.Select(reference => reference.Location).Where(location => location.StartsWith(prefix, StringComparison.Ordinal)).Distinct().Count();
+        references.Where(reference => reference.Location.StartsWith(prefix, StringComparison.Ordinal)).Select(reference => reference.Place).Distinct().Count();
 
     public async Task<AutomationResponse> GetAutomationAsync(Guid userId, Guid automationId, CancellationToken cancellationToken = default)
     {

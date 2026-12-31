@@ -53,7 +53,7 @@ public sealed class LogicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer());
+            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
     }
 
     private async Task SweepHoldsAsync(string dbName)
@@ -820,6 +820,7 @@ public sealed class LogicalDeviceServiceTests
         services.AddSingleton(NSubstitute.Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>());
         Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
         services.AddSingleton<IActiveSourceSwitches, RecordingSourceSwitches>();
+        services.AddSingleton<Reeve.Application.Generations.IConfigView<Reeve.Infrastructure.Plugins.Cluster.PluginConfig>>(new FakePluginConfigView());
         services.AddScoped<ILogicalDeviceService, LogicalDeviceService>();
         var provider = services.BuildServiceProvider();
 

@@ -170,7 +170,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
     {
         try
         {
-            if (await updates.RolloutOutcomeAsync(sub.PluginTypeId, candidate, startedUtc, cancellationToken) is not null)
+            if (await updates.RolloutStartedAsync(sub.PluginTypeId, candidate, startedUtc, cancellationToken))
             {
                 sub.BeginAttempt(candidate, startedUtc);
             }

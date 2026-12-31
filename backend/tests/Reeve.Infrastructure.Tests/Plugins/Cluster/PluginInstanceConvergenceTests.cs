@@ -50,7 +50,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
     }
 
     private PluginConfig Publish(params (Guid Id, bool Enabled)[] rows) =>
-        _store.Publish(PluginInstanceState.Build(rows.Select(row => (row.Id, Type, row.Enabled, 1L)), null));
+        _store.Publish(PluginInstanceState.Build(rows.Select(row => (row.Id, Type, row.Enabled, 1L, Type)), null));
 
     private Task<bool> Run(PluginConfig config) => Convergence().RunAsync(config, CancellationToken.None).WaitAsync(Bound);
 

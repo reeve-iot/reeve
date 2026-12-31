@@ -9,6 +9,7 @@ using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Devices.Reconciling;
@@ -786,6 +787,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                 {
                     Id = logicalDeviceId,
                     DeviceType = "Sensor",
+                    RetiredAtUtc = null,
                     FreshnessTtlSecondsOverride = null,
                     Sources = [],
                     ActiveSource = null,
@@ -804,11 +806,12 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         ContractSourceHealth health,
         bool offlineByHost = false)
     {
-        var source = new DeviceIngestSource(sourceId, sourceKey, (Reeve.Domain.Entities.SourceHealth)health, 0, null, offlineByHost);
+        var source = new DeviceSourceFacts(sourceId, Guid.NewGuid(), sourceKey, "Sensor", (Reeve.Domain.Entities.SourceHealth)health, 0, null, offlineByHost);
         return new DeviceIngestView
         {
             Id = logicalDeviceId,
             DeviceType = "Sensor",
+            RetiredAtUtc = null,
             FreshnessTtlSecondsOverride = null,
             Sources = [source],
             ActiveSource = source,

@@ -112,8 +112,8 @@ executions or versions an unfinished run is pinned to, called workflows included
 
 **A publish holds only the automations it breaks.** Save, Publish of a draft and Rollback compare the input
 parameters the new version declares with those of the version it replaces. Editing inside the graph (configuration,
-expressions, nodes, edges) leaves the declared inputs alone, so it places no inputs hold. A blueprint update or
-repair publishes a re-rendered version without this check and places none either.
+expressions, nodes, edges) leaves the declared inputs alone, so it places no inputs hold. A blueprint update,
+repair or rollback publishes a re-rendered version without this check and places none either.
 
 When the declarations did change, a bound automation gets the [hold](#switch-and-holds) `workflow inputs changed` only
 if its stored inputs no longer fit a parameter this publish changed. Its switch is not touched:
@@ -331,7 +331,7 @@ that names the field and not the value. They are exempt from `SecretReferences:R
 that requires references still takes typed trigger secrets, and they are not listed under **Secrets, Stored secrets**.
 
 **Secret headers.** `HttpRequest` `Headers` are secret-capable: values are stored as `enc:` under a per-workflow
-purpose, or as a `ref:` through the binding policy. Imports (bundle import, blueprint install, marketplace rollback)
+purpose, or as a `ref:` through the binding policy. Imports (bundle import, blueprint install)
 drop what an edit would refuse and list it as `droppedSecrets`. Exports mask protected values. See [secrets and audit](../architecture/security/secrets-and-audit.md#secret-headers-of-workflow-nodes).
 
 **The workflow schema at boot.** The workflow library migrates its own tables before the host's migration, at
@@ -1097,11 +1097,20 @@ still a row and is never missing. It raises `device.replaced` instead. The scan 
 | Automation triggers (the trigger's device, a `StateChange` trigger's `helperId`, and a geofence trigger's `geofenceId`) | `trigger:<id>` |
 | Bound inputs that take a device, a device capability or a scene | `input:<parameter>` |
 | Blocks of the bound workflow's current version: literal device targets, and the literal `HelperId` of `SetHelperValue` or `IncrementHelper`, `Scene` of `ActivateScene` and `WorkflowId` of `SubWorkflow` | `workflow:<node reference>` |
+| The same blocks, device targets excepted, of the current version of every workflow that one calls, at any depth | `workflow:<node reference>`, with `calledWorkflowId` and `calledWorkflowName` |
 | Dashboard widgets: device, camera, chart and statistics-table references, and the `helperId` of the three helper widgets | `widget:<path>` |
 
-A literal id counts wherever it is stored, in the block or on its incoming connection. The scan does not look at the
-blocks inside a called workflow or at a scene or helper handed to it as an argument, and does not follow wired or
-expression targets, `Raw*Property` vendor blocks or custom-widget bindings.
+A literal id counts wherever it is stored, in the block or on its incoming connection. A workflow that calls itself
+through others is read once. The alert of an automation names up to three called workflows with a missing reference.
+The scan does not look at a device inside a called workflow or at a scene or helper handed to it as an argument, and
+does not follow wired or expression targets, `Raw*Property` vendor blocks or custom-widget bindings.
+
+Before a scene, workflow or geofence is deleted, its dialog lists what stops working
+(`GET /api/scenes/{id}/dependents`, `/api/workflows/{id}/dependents`, `/api/geofences/{id}/dependents`): your automations
+and published workflows that name it, directly or through a called workflow, and for a scene the shared dashboards and
+your own dashboards with a tile for it. Automations and workflows are listed only with the right to manage automations,
+and those of other users are not listed. The list does not block the deletion. A workflow that an automation runs directly cannot be deleted, and its dialog lists
+such automations under **Used by**.
 
 The automation summary reports `BrokenTriggerCount` (triggers), `MissingReferenceCount` (distinct places),
 `MissingInputCount` and `MissingBlockCount` (the inputs and workflow blocks among them). Every dashboard response
@@ -1245,8 +1254,8 @@ clears the alerts about devices, missing references, automations that are held, 
 Script plugin, called workflows with their own run policy and
 [helpers with a reference that cannot be found](helpers.md#references-that-cannot-be-found). It has no period. It runs
 after a restart, a minute after a run that failed, when a finished collapse could not clear its alert, and after a
-change of what it judges: a device, a helper, a geofence, an automation or its triggers, the current version or run
-policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
+change of what it judges: a device, a helper, a geofence, an automation or its triggers, the name, current version or
+run policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
 or the home. Device reports, helper values, runs and health changes do not run it. A change made directly in the
 database, past Reeve, is seen with the next change made through Reeve or after a restart. An alert that cannot be
 written does not stop the others; the run fails and is tried again. The alert about an automation the step has just

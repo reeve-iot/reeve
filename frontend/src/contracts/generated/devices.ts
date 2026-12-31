@@ -449,6 +449,17 @@ export const deviceSourceSchema = z.object({
 })
 export type DeviceSource = z.infer<typeof deviceSourceSchema>
 
+export const deviceSourceStateChangedEventSchema = z.object({
+  deviceId: guidSchema,
+  deviceSourceId: guidSchema,
+  state: z.unknown().nullable(),
+  capturedAtUtc: z.iso.datetime({ offset: true }),
+  lastSeenAtUtc: z.iso.datetime({ offset: true }),
+  freshness: z.string(),
+  canonicalState: z.record(z.string(), canonicalCapabilityStateValueSchema.nullable()).nullable().optional(),
+})
+export type DeviceSourceStateChangedEvent = z.infer<typeof deviceSourceStateChangedEventSchema>
+
 export const deviceStateChangedEventSchema = z.object({
   deviceId: guidSchema,
   state: z.unknown().nullable(),

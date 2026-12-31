@@ -6,6 +6,7 @@ using Reeve.Application.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 
@@ -33,7 +34,7 @@ public sealed class LiveDetailReadTests(LiveDeviceWorld world) : IClassFixture<L
         var service = new PhysicalDeviceService(
             database, world.Clock, accessor, authorization,
             TestAccessContexts.Create(database, authorization, accessor),
-            LiveDeviceWorld.Plugin(device).Manager, TestSessionLoss.None(), world.States);
+            LiveDeviceWorld.Plugin(device).Manager, TestSessionLoss.None(), world.States, PluginViews.Over(database));
 
         var detail = await service.GetPhysicalDeviceAsync(userId, device.SourceId);
 

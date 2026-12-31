@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Tests.Shared;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
@@ -242,12 +244,10 @@ public sealed class LogicalDeviceMappingTests
         var pluginInstanceId = Guid.NewGuid();
         var source = new DeviceSource(pluginInstanceId, "ext-1", "Light", "v1", _now);
         var device = new LogicalDevice(Guid.NewGuid(), "Light", "Bulb", null, source, _now);
-        var pluginsById = new Dictionary<Guid, (string TypeId, string Name)>
-        {
-            [pluginInstanceId] = ("esphome", "bt-esp"),
-        };
+        var plugins = FakePluginConfigView.Config(
+            instances: PluginInstanceState.Build([(pluginInstanceId, "esphome", true, 1, "bt-esp")], null));
 
-        var dto = device.ToDto(_now, new AutomationFreshnessOptions(), UnwrittenDeviceStates.None, pluginsById);
+        var dto = device.ToDto(_now, new AutomationFreshnessOptions(), UnwrittenDeviceStates.None, plugins);
 
         var mappedSource = dto.Sources.Single();
         mappedSource.PluginInstanceId.Should().Be(pluginInstanceId);
@@ -261,7 +261,7 @@ public sealed class LogicalDeviceMappingTests
         var source = new DeviceSource(Guid.NewGuid(), "ext-1", "Light", "v1", _now);
         var device = new LogicalDevice(Guid.NewGuid(), "Light", "Bulb", null, source, _now);
 
-        var dto = device.ToDto(_now, new AutomationFreshnessOptions(), UnwrittenDeviceStates.None, new Dictionary<Guid, (string, string)>());
+        var dto = device.ToDto(_now, new AutomationFreshnessOptions(), UnwrittenDeviceStates.None, FakePluginConfigView.Config());
 
         var mappedSource = dto.Sources.Single();
         mappedSource.PluginTypeId.Should().BeNull();

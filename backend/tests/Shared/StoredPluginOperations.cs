@@ -33,7 +33,7 @@ internal sealed class StoredPluginOperations(ReeveDbContext db) : IPluginOperati
     public Task EnterPoolAsync(Guid operationId, CancellationToken cancellationToken) =>
         ChangeAsync(operationId, operation => operation.EnterPool(DateTimeOffset.UtcNow), cancellationToken);
 
-    public Task AwaitContainersAsync(Guid operationId, Guid workloadUpdateIntentId, CancellationToken cancellationToken) =>
+    public Task AwaitContainersAsync(Guid operationId, Guid? workloadUpdateIntentId, CancellationToken cancellationToken) =>
         ChangeAsync(operationId, operation => operation.AwaitContainers(workloadUpdateIntentId, DateTimeOffset.UtcNow), cancellationToken);
 
     public Task DoneAsync(Guid operationId, CancellationToken cancellationToken) =>

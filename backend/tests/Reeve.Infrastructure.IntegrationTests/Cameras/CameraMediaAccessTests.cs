@@ -1,9 +1,11 @@
 using System.Data.Common;
 using System.Security.Claims;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
@@ -18,6 +20,8 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Tests.Shared;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
@@ -120,25 +124,136 @@ public sealed class CameraMediaAccessTests
     }
 
     [Fact]
-    public async Task Does_not_read_command_logs_presence_or_the_plugin_table()
+    public async Task A_second_picture_reads_no_device_from_the_database()
     {
         var counter = new SqlCounter();
         using var dbContext = TestDbContextFactory.Create(
-            nameof(Does_not_read_command_logs_presence_or_the_plugin_table),
+            nameof(A_second_picture_reads_no_device_from_the_database),
             interceptors: [counter]);
         var (access, userId, deviceId, _) = Arrange(dbContext, "Camera", "camera-1");
         await access.ResolveAsync(userId, deviceId, CancellationToken.None);
+        counter.Sql.Should().Contain(sql => sql.Contains("logical_devices", StringComparison.OrdinalIgnoreCase));
         counter.Clear();
 
-        await access.ResolveAsync(userId, deviceId, CancellationToken.None);
+        var route = await access.ResolveAsync(userId, deviceId, CancellationToken.None);
 
-        counter.Sql.Should().NotBeEmpty();
-        counter.Sql.Should().Contain(sql => sql.Contains("logical_devices", StringComparison.OrdinalIgnoreCase));
+        route.Should().NotBeNull();
+        counter.Sql.Should().NotContain(sql => sql.Contains("logical_devices", StringComparison.OrdinalIgnoreCase));
+        counter.Sql.Should().NotContain(sql => sql.Contains("device_sources", StringComparison.OrdinalIgnoreCase));
         counter.Sql.Should().NotContain(sql => sql.Contains("device_command_logs", StringComparison.OrdinalIgnoreCase));
         counter.Sql.Should().NotContain(sql => sql.Contains("plugin_instances", StringComparison.OrdinalIgnoreCase));
         counter.Sql.Should().NotContain(sql => sql.Contains("user_presence_devices", StringComparison.OrdinalIgnoreCase));
-        counter.Sql.Count(sql => sql.Contains("logical_devices", StringComparison.OrdinalIgnoreCase))
-            .Should().Be(1, "one device lookup per media request, not a split query");
+    }
+
+    [Fact]
+    public async Task A_viewer_who_lost_the_right_is_refused_with_a_held_view()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(A_viewer_who_lost_the_right_is_refused_with_a_held_view));
+        var (_, userId, deviceId, _) = Arrange(dbContext, "Camera", "camera-1");
+        var views = Views(dbContext);
+        (await NewAccess(dbContext, views: views).ResolveAsync(userId, deviceId, CancellationToken.None)).Should().NotBeNull();
+        dbContext.DeviceAccessOverrides.Add(
+            new DeviceAccessOverride(userId, deviceId, DeviceAccessOverrideMode.Hidden, Now));
+        dbContext.SaveChanges();
+
+        var act = async () => await NewAccess(dbContext, views: views).ResolveAsync(userId, deviceId, CancellationToken.None);
+
+        await act.Should().ThrowAsync<DeviceAccessDeniedException>();
+    }
+
+    [Fact]
+    public async Task A_token_outside_its_scope_is_refused_with_a_held_view()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(A_token_outside_its_scope_is_refused_with_a_held_view));
+        var (_, userId, deviceId, _) = Arrange(dbContext, "Camera", "camera-1");
+        var views = Views(dbContext);
+        (await NewAccess(dbContext, views: views).ResolveAsync(userId, deviceId, CancellationToken.None)).Should().NotBeNull();
+        var accessor = Substitute.For<ICurrentUserAccessor>();
+        accessor.UserId.Returns(userId);
+        accessor.Principal.Returns(PatPrincipal(userId, DevicesScope(Guid.NewGuid())));
+
+        var act = async () => await NewAccess(dbContext, accessor, views).ResolveAsync(userId, deviceId, CancellationToken.None);
+
+        await act.Should().ThrowAsync<DeviceAccessDeniedException>();
+    }
+
+    [Fact]
+    public async Task A_viewer_whose_time_window_ended_is_refused_with_a_held_view()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(A_viewer_whose_time_window_ended_is_refused_with_a_held_view));
+        var (_, userId, deviceId, _) = Arrange(dbContext, "Camera", "camera-1");
+        dbContext.DeviceAccessTimeWindows.Add(new DeviceAccessTimeWindow(
+            Guid.NewGuid(), userId, deviceId, Now.DayOfWeek, new TimeOnly(8, 0), new TimeOnly(16, 0)));
+        dbContext.SaveChanges();
+        var views = Views(dbContext);
+        var clock = new TestClock(Now);
+        var access = NewAccess(dbContext, views: views, clock: clock);
+        (await access.ResolveAsync(userId, deviceId, CancellationToken.None)).Should().NotBeNull();
+        clock.UtcNow = Now.AddDays(1);
+
+        var act = async () => await access.ResolveAsync(userId, deviceId, CancellationToken.None);
+
+        await act.Should().ThrowAsync<DeviceAccessDeniedException>();
+    }
+
+    [Fact]
+    public async Task A_camera_created_on_another_replica_is_found()
+    {
+        var counter = new SqlCounter();
+        using var dbContext = TestDbContextFactory.Create(
+            nameof(A_camera_created_on_another_replica_is_found),
+            interceptors: [counter]);
+        var (_, userId, firstId, _) = Arrange(dbContext, "Camera", "camera-1");
+        var access = NewAccess(dbContext, views: Views(dbContext));
+        await access.ResolveAsync(userId, firstId, CancellationToken.None);
+        var deviceId = Guid.NewGuid();
+        var instanceId = Guid.NewGuid();
+        using (var elsewhere = TestDbContextFactory.Create(nameof(A_camera_created_on_another_replica_is_found), ensureFresh: false))
+        {
+            LogicalDeviceTestBuilder.AddLogicalDevice(
+                elsewhere, deviceId, "camera-2", "Back Door", "Camera", null, DeviceAvailability.Online, Now, pluginInstanceId: instanceId);
+            elsewhere.SaveChanges();
+        }
+
+        counter.Clear();
+
+        var route = await access.ResolveAsync(userId, deviceId, CancellationToken.None);
+
+        route!.PluginInstanceId.Should().Be(instanceId);
+        counter.Sql.Should().ContainSingle(sql => sql.Contains("logical_devices", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task The_picture_follows_a_switch_once_the_hint_arrives()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(The_picture_follows_a_switch_once_the_hint_arrives));
+        var (_, userId, deviceId, firstInstance) = Arrange(dbContext, "Camera", "camera-1");
+        var secondInstance = Guid.NewGuid();
+        using (var elsewhere = TestDbContextFactory.Create(nameof(The_picture_follows_a_switch_once_the_hint_arrives), ensureFresh: false))
+        {
+            elsewhere.SeedPluginInstance(secondInstance);
+            var device = elsewhere.LogicalDevices.Include(entity => entity.Sources).Single(entity => entity.Id == deviceId);
+            var second = new DeviceSource(secondInstance, "camera-2", "Camera", null, Now);
+            device.AttachSource(second, Now);
+            elsewhere.DeviceSources.Add(second);
+            elsewhere.SaveChanges();
+        }
+
+        var bus = new FakeClusterBus();
+        var access = NewAccess(dbContext, views: Views(dbContext, bus));
+        (await access.ResolveAsync(userId, deviceId, CancellationToken.None))!.PluginInstanceId.Should().Be(firstInstance);
+        using (var elsewhere = TestDbContextFactory.Create(nameof(The_picture_follows_a_switch_once_the_hint_arrives), ensureFresh: false))
+        {
+            var device = elsewhere.LogicalDevices.Include(entity => entity.Sources).Single(entity => entity.Id == deviceId);
+            device.RecordSourceHealth(device.Sources.Single(source => source.PluginInstanceId == firstInstance).Id, SourceHealth.Offline, Now);
+            elsewhere.SaveChanges();
+        }
+
+        await bus.DeliverAsync(ClusterChannels.DeviceIngestViewChanged, new DeviceIngestViewInvalidation([deviceId], []));
+        var route = await access.ResolveAsync(userId, deviceId, CancellationToken.None);
+
+        route!.PluginInstanceId.Should().Be(secondInstance);
+        route.ExternalId.Should().Be("camera-2");
     }
 
     private static (ICameraMediaAccess Access, Guid UserId, Guid DeviceId, Guid InstanceId) Arrange(
@@ -162,9 +277,18 @@ public sealed class CameraMediaAccessTests
         return (NewAccess(dbContext), user.Id, deviceId, instanceId);
     }
 
-    private static ICameraMediaAccess NewAccess(ReeveDbContext dbContext, ICurrentUserAccessor? accessor = null)
+    private static DeviceIngestViewCache Views(ReeveDbContext dbContext, FakeClusterBus? bus = null) =>
+        new(
+            (id, cancellationToken) => DeviceIngestView.LoadAsync(dbContext, id, cancellationToken),
+            new TestClock(Now),
+            bus ?? new FakeClusterBus(),
+            new DeviceIngestViewPending(),
+            new FakeDeviceView());
+
+    private static ICameraMediaAccess NewAccess(
+        ReeveDbContext dbContext, ICurrentUserAccessor? accessor = null, DeviceIngestViewCache? views = null, TestClock? clock = null)
     {
-        var clock = new TestClock(Now);
+        clock ??= new TestClock(Now);
         accessor ??= Substitute.For<ICurrentUserAccessor>();
         var authz = new AuthorizationService(
             dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext),
@@ -174,7 +298,7 @@ public sealed class CameraMediaAccessTests
         var accessContexts = TestAccessContexts.CreateOverStateLoadedNow(dbContext,
             authz, accessor);
 
-        return new CameraMediaAccess(dbContext, accessContexts, clock, new FakeLiveDeviceStates());
+        return new CameraMediaAccess(views ?? Views(dbContext), accessContexts, clock, new FakeLiveDeviceStates());
     }
 
     private static string DevicesScope(params Guid[] deviceIds) =>

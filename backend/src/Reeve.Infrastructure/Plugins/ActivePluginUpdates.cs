@@ -24,6 +24,13 @@ public interface IActivePluginUpdates
     Task<PluginIntentTarget?> IntentAsync(Guid intentId, CancellationToken cancellationToken);
 }
 
+internal static class ActivePluginUpdatesExtensions
+{
+    internal static async Task<bool> RolloutStartedAsync(
+        this IActivePluginUpdates updates, string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken)
+        => await updates.RolloutOutcomeAsync(pluginTypeId, version, since, cancellationToken).ConfigureAwait(false) is not null;
+}
+
 public sealed record PluginUpdateEnded(Guid PluginInstanceId, DateTimeOffset EndedAtUtc);
 
 public enum PluginUpdateOutcomeState

@@ -678,7 +678,7 @@ public sealed class SceneActivationCanonicalCommandTests
                     accessContexts: new DeviceAccessContextProvider(accessView, deviceAuthz, deviceAccessor, homeConfig,
                         Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceAccessContextProvider>.Instance),
                     ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(scopedContext));
             });
             services.AddScoped<IDeviceService>(sp => sp.GetRequiredService<DeviceService>());
             services.AddScoped<IPrivilegedDeviceCommandDispatcher>(sp => sp.GetRequiredService<DeviceService>());
@@ -752,6 +752,8 @@ public sealed class SceneActivationCanonicalCommandTests
     private sealed class NoOpNotifier : IDeviceRealtimeNotifier
     {
         public Task NotifyDeviceStateChangedAsync(DeviceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyDeviceSourceStateChangedAsync(DeviceSourceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task NotifyDeviceDefinitionChangedAsync(DeviceDefinitionChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task NotifyDeviceAvailabilityChangedAsync(DeviceAvailabilityChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;

@@ -62,7 +62,19 @@ export function InstalledBlueprintsPage() {
     queryFn: ({ signal }) => apiClient.blueprints.getInstalledBlueprints(signal),
   })
 
+  const installationsQuery = useQuery({
+    queryKey: queryKeys.blueprintInstallations,
+    queryFn: ({ signal }) => apiClient.blueprints.listInstallations(signal),
+  })
+
   const installed = installedQuery.data ?? []
+
+  const versionsOf = (row: InstalledBlueprint) => {
+    const versions = (installationsQuery.data ?? [])
+      .filter((i) => i.repositoryId === row.repositoryId && i.blueprintId === row.blueprintSlug)
+      .map((i) => i.installedVersion)
+    return versions.length > 0 ? [...new Set(versions)] : [row.installedVersion]
+  }
 
   return (
     <Box sx={{ p: 3 }}>
@@ -144,7 +156,11 @@ export function InstalledBlueprintsPage() {
                     )}
                   </TableCell>
                   <TableCell>
-                    <Chip label={row.installedVersion} size="small" variant="outlined" />
+                    <Stack direction="row" spacing={0.5}>
+                      {versionsOf(row).map((version) => (
+                        <Chip key={version} label={version} size="small" variant="outlined" />
+                      ))}
+                    </Stack>
                   </TableCell>
                   <TableCell>
                     <Typography variant="caption">

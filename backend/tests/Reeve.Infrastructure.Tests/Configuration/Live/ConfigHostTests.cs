@@ -1,11 +1,6 @@
-using System.Threading.Channels;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using Reeve.Application.Abstractions;
-using Reeve.Application.Alerts;
 using Reeve.Application.Generations;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Tests.Cluster;
@@ -20,8 +15,6 @@ public sealed class ConfigHostTests : IAsyncLifetime
     private readonly FakeClusterBus bus = new();
     private readonly ScriptedLoads access = new();
     private readonly ScriptedLoads helpers = new();
-    private readonly Channel<AlertRaiseRequest> raised = Channel.CreateUnbounded<AlertRaiseRequest>();
-    private readonly Channel<string> cleared = Channel.CreateUnbounded<string>();
     private readonly ConfigSnapshot<int[], Numbers> accessSnapshot;
     private readonly ConfigSnapshot<int[], Numbers> helperSnapshot;
     private readonly ConfigHost host;
@@ -30,14 +23,7 @@ public sealed class ConfigHostTests : IAsyncLifetime
     {
         accessSnapshot = access.Snapshot(ConfigGroup.Access, time);
         helperSnapshot = helpers.Snapshot(ConfigGroup.Helpers, time);
-        var alerts = Substitute.For<IAlertRegistry>();
-        alerts.RaiseAsync(Arg.Do<AlertRaiseRequest>(request => raised.Writer.TryWrite(request)), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        alerts.ClearAsync(Arg.Do<string>(fingerprint => cleared.Writer.TryWrite(fingerprint)), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
-            .Returns(true);
-        var replica = Substitute.For<IReplicaIdentity>();
-        replica.ReplicaId.Returns("replica-1");
-        host = new ConfigHost([accessSnapshot, helperSnapshot], bus, alerts, replica, time, NullLogger<ConfigHost>.Instance);
+        host = new ConfigHost([accessSnapshot, helperSnapshot], bus, time);
     }
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -76,36 +62,6 @@ public sealed class ConfigHostTests : IAsyncLifetime
 
         accessSnapshot.Current.Values.Should().Equal(1);
         helpers.Started.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task The_second_failed_load_in_a_row_raises_an_alert_that_the_next_good_load_clears()
-    {
-        await StartAsync(accessLoads: false);
-        var helperFingerprint = await cleared.NextAsync();
-
-        time.Advance(Retry);
-        (await access.NextAsync()).SetException(new InvalidOperationException("no database"));
-        var alert = await raised.NextAsync();
-
-        alert.Severity.Should().Be(IssueSeverity.Critical);
-        alert.Payload.Message.Should().Contain("Access").And.Contain("replica-1");
-        alert.Fingerprint.Hash.Should().NotBe(helperFingerprint);
-
-        time.Advance(Retry);
-        (await access.NextAsync()).SetResult([1]);
-        (await cleared.NextAsync()).Should().Be(alert.Fingerprint.Hash);
-    }
-
-    [Fact]
-    public async Task A_group_the_household_can_do_without_for_a_while_raises_a_warning()
-    {
-        await StartAsync(helpersLoad: false);
-
-        time.Advance(Retry);
-        (await helpers.NextAsync()).SetException(new InvalidOperationException("no database"));
-
-        (await raised.NextAsync()).Severity.Should().Be(IssueSeverity.Warning);
     }
 
     [Fact]

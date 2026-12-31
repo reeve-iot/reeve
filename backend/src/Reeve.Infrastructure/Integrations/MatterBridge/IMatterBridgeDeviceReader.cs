@@ -72,7 +72,7 @@ internal sealed class MatterBridgeDeviceReader(
         return CanonicalDeviceStateReader.ReadTypedState(document);
     }
 
-    private static DeviceIngestSource? NewestHeardSourceWithDescriptor(DeviceIngestView device, HeldSourceState[] held) =>
+    private static DeviceSourceFacts? NewestHeardSourceWithDescriptor(DeviceIngestView device, HeldSourceState[] held) =>
         device.Sources
             .Where(source => source.Descriptor is not null)
             .MaxBy(source => Array.Find(held, state => state.SourceId == source.Id)?.CapturedAtUtc ?? DateTimeOffset.MinValue);
