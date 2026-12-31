@@ -44,6 +44,7 @@ Severities are Info, Warning, Error and Critical.
 | `dashboard.references_missing` | automations | Warning | condition | `dashboards.manage` | A shared dashboard shows removed devices or helpers. |
 | `device.dependencies_broken` | devices | Error | condition | `devices.manage` | Objects refer to features the device no longer has. Open the device and fix the findings. |
 | `device.kept_for_meters` | devices | Warning | condition | `devices.manage` | A plugin removed a device, but utility meters read from it, so it is kept as unavailable. Point the meters elsewhere or delete them, then delete the device. |
+| `device.safety_sensor_unreachable` | devices | Error | condition | `devices.manage` | A smoke, carbon monoxide or gas sensor has had no working source for 10 minutes. Check its battery, power and plugin. |
 | `device.exposure_changed` | devices | Warning | event | `devices.manage` | Endpoints of a device exposed through the Matter bridge changed. Re-add the device in Google Home or Apple Home if the message says so. |
 | `device.rehomed` | devices | Warning | event | `devices.manage` | A source moved to a new device because its type changed. History, channel labels and critical keys stay with the old device. |
 
@@ -192,6 +193,18 @@ A Warning condition. A plugin reported the last source of a device as removed wh
 - The fix is to point the meters at another device or delete them, then delete the device.
 - The health check, every 30 seconds, clears the alert once the device is gone or one of its sources is back online, which a new report from its plugin causes.
 - Re-pointing or deleting the meters does not clear it, because the device still has to be deleted.
+
+### `device.safety_sensor_unreachable`
+
+An Error condition, one for each smoke, carbon monoxide or gas sensor that has had no working source for 10 minutes. The text is "'{device}' ({room}) is unreachable, so it cannot warn you about {danger}.", without the parentheses for a device in no room.
+
+- A source works while it is Online or Degraded. A sensor with several sources is unreachable only when every one of them is Offline.
+- The wait is longer than the gaps Reeve causes itself, so a restart of a plugin or of a replica raises nothing. A plugin that stays down raises one alert for each of its safety sensors, next to its own alert.
+- The wait is held in memory. When the replica that runs the [health pass](#the-health-pass) changes, or Reeve restarts, it starts again. An open alert stays open and is not sent again.
+- The alert clears at the next pass after a source works again, or when the device is removed, retired or no longer a sensor of these types.
+- A sensor whose plugin instances are all disabled raises nothing, and disabling them clears its alert.
+- A rename or a move to another room changes the text of the open alert and sends nothing new.
+- A sensor that only stops reporting while its source stays Online raises nothing.
 
 ### `device.exposure_changed`
 
@@ -386,6 +399,7 @@ the checks after it still run.
 | [Cluster and workload conditions](#cluster-and-workload-conditions) | 30 s |
 | Failed workloads | 30 s |
 | Devices kept for meters | 30 s |
+| [Unreachable safety sensors](#devicesafety_sensor_unreachable) | 30 s |
 | Expired snoozes | 1 min |
 | Old alerts | 1 h |
 | Gateway diagnostics of old sessions | 1 h |
@@ -394,8 +408,9 @@ A snooze therefore ends up to a minute after its time.
 
 The checks take open alerts, workload rows, retained volumes and pools from
 [the state in memory](../architecture/cluster.md#configuration-writes), so a check that finds nothing to do, or only
-alerts that already stand unchanged, leaves the tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership and, while a
-`device.kept_for_meters` alert is open, the read of the kept devices.
+alerts that already stand unchanged, leaves the tables alone. The exceptions are the hourly purge, the read of the pools' cluster membership, the read of a
+safety sensor whose sources changed since the last pass and, while a `device.kept_for_meters` alert is open, the read of
+the kept devices.
 
 ## Cluster and workload conditions
 
@@ -501,7 +516,7 @@ The status detail names each workload by its plugin instance (`pluginInstanceId`
 
 A failed rollback (`workload.rollback_failed`) and the other workload diagnostics (`workload.diagnostic`) are listed under workloads. No box lists or counts an alert another box owns.
 
-The Automations box lists `automation.disabled` alerts with the recorded cause under the sentence and Enable once the automation is repairable. The Devices box lists `device.dependencies_broken` alerts with the device's Error findings linked to their editors and its Warnings as a count. It lists `device.exposure_changed`, `device.rehomed` and `device.kept_for_meters` as plain alert rows.
+The Automations box lists `automation.disabled` alerts with the recorded cause under the sentence and Enable once the automation is repairable. The Devices box lists `device.dependencies_broken` alerts with the device's Error findings linked to their editors and its Warnings as a count. It lists `device.safety_sensor_unreachable`, `device.exposure_changed`, `device.rehomed` and `device.kept_for_meters` as plain alert rows.
 
 ### Boxes and counting
 

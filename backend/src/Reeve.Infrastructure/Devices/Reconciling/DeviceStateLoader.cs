@@ -19,6 +19,7 @@ internal static class DeviceStateLoader
                     .ToList(),
                 device.FailoverPolicy,
                 device.CriticalCapabilityKeysJson,
-                device.FreshnessTtlSecondsOverride))
+                device.FreshnessTtlSecondsOverride,
+                device.Room == null ? null : device.Room.Name))
             .ToListAsync(cancellationToken);
 }

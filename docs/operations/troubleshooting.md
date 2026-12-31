@@ -118,6 +118,7 @@ Deployment do.
 | The same device keeps reappearing as a new discovery candidate | Most phones and wearables rotate their Bluetooth address every quarter hour and cannot be resolved without bonding | Dismiss them, or bond through the plugin's pairing flow. A stable identifier dismisses once and stays dismissed |
 | Discovery finds nothing on a Kubernetes deployment | Multicast does not traverse a pod network | Use the per-node discovery workload, run the backend on the host network on a single node, or disable the multicast service types and configure instances by hand |
 | Discovery finds devices but the list looks empty | The list defaults to candidates claimed by an installed plugin | Switch to the unfiltered view; the empty state offers the switch |
+| `device.safety_sensor_unreachable`: "'{device}' is unreachable, so it cannot warn you about smoke or carbon monoxide" (or "gas") | No source of the sensor has worked for 10 minutes: its battery or power, its radio link, or its plugin | Check the sensor and the plugin it belongs to. The alert clears within a minute of the sensor answering again |
 
 ## Device model changes
 
