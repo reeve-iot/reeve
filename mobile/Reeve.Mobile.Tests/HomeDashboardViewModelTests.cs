@@ -169,6 +169,8 @@ public sealed class HomeDashboardViewModelTests
 
         public Task ShowsAsync(double watts) => Activity.UntilAsync(() => PowerNow == Watts(watts));
 
+        public Task AskedAsync(int times) => Activity.UntilAsync(() => Asked == times);
+
         public static async Task<SolarHome> OpenAsync()
         {
             var home = new SolarHome();
@@ -196,28 +198,37 @@ public sealed class HomeDashboardViewModelTests
     private static string Watts(double watts) => CanonicalValueFormatter.Number(watts, "watt");
 
     [Fact]
-    public async Task A_main_meter_turning_to_export_and_back_asks_the_server_again_a_few_seconds_apart()
+    public async Task A_main_meter_turning_to_export_and_back_asks_the_server_again_once_stored_and_a_few_seconds_apart()
     {
         var home = await SolarHome.OpenAsync();
 
         home.MainsReports(-300);
-
+        home.Time.Advance(TimeSpan.FromMilliseconds(999));
+        home.Asked.Should().Be(1);
+        home.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await home.ShowsAsync(96);
         home.Asked.Should().Be(2);
-        home.PowerNow.Should().Be(Watts(96));
 
         home.MainsReports(1500);
         home.MainsReports(-20);
         home.MainsReports(1400);
+        home.Time.Advance(TimeSpan.FromMilliseconds(4999));
         home.Asked.Should().Be(2);
-
-        home.Time.Advance(TimeSpan.FromSeconds(5));
+        home.Time.Advance(TimeSpan.FromMilliseconds(1));
         await home.ShowsAsync(1400);
-
         home.Asked.Should().Be(3);
 
         home.MainsReports(1300);
-        home.Time.Advance(TimeSpan.FromSeconds(5));
+        home.Time.Advance(TimeSpan.FromSeconds(10));
         home.Asked.Should().Be(3);
+
+        home.MainsReports(-300);
+        home.Time.Advance(TimeSpan.FromMilliseconds(900));
+        home.MainsReports(1500);
+        home.Time.Advance(TimeSpan.FromMilliseconds(100));
+        await home.AskedAsync(4);
+        home.Time.Advance(TimeSpan.FromSeconds(5));
+        await home.AskedAsync(5);
     }
 
     [Fact]
@@ -226,9 +237,10 @@ public sealed class HomeDashboardViewModelTests
         var home = await SolarHome.OpenAsync();
 
         home.MainsAvailability(reachable: false);
+        home.Time.Advance(TimeSpan.FromSeconds(1));
+        await home.ShowsAsync(96);
 
         home.Asked.Should().Be(2);
-        home.PowerNow.Should().Be(Watts(96));
     }
 
     [Fact]

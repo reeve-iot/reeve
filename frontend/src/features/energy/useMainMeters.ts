@@ -9,6 +9,7 @@ import { namedDevicesGivingDraw, type MainMeters } from './energyOverviewModel'
 
 const REFETCH_INTERVAL_MS = 60_000
 const REFETCH_SPACING_MS = 5_000
+const SETTLE_MS = 1_000
 
 const NONE: MainMeters = []
 
@@ -38,20 +39,27 @@ export function useMainMeters(
   )
   const seen = useRef(giving)
   const askedAt = useRef(0)
+  const changedAt = useRef(0)
   const due = useRef<number | undefined>(undefined)
   useEffect(() => {
     const previous = seen.current
     seen.current = giving
     const changed = [...giving].some(([deviceId, gives]) => previous.has(deviceId) && previous.get(deviceId) !== gives)
-    if (!changed || due.current !== undefined) return
-    due.current = window.setTimeout(
-      () => {
-        due.current = undefined
-        askedAt.current = Date.now()
-        void refetch()
-      },
-      Math.max(0, askedAt.current + REFETCH_SPACING_MS - Date.now()),
-    )
+    if (!changed) return
+    changedAt.current = Date.now()
+    if (due.current !== undefined) return
+    const ask = () => {
+      due.current = window.setTimeout(
+        () => {
+          due.current = undefined
+          askedAt.current = Date.now()
+          void refetch()
+          if (askedAt.current - changedAt.current < SETTLE_MS) ask()
+        },
+        Math.max(SETTLE_MS, askedAt.current + REFETCH_SPACING_MS - Date.now()),
+      )
+    }
+    ask()
   }, [giving, refetch])
   useEffect(
     () => () => {

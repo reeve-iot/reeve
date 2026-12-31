@@ -46,7 +46,7 @@ afterEach(() => {
 })
 
 describe('useMainMeters', () => {
-  it('asks again when a main meter starts exporting and when it draws again, a few seconds apart', async () => {
+  it('asks again when a main meter starts exporting and when it draws again, after the reading is stored and a few seconds apart', async () => {
     let mainsWatts = 1500
     const asked = vi
       .spyOn(apiClient.utility.meters, 'mainDevices')
@@ -71,6 +71,9 @@ describe('useMainMeters', () => {
     expect(view.result.current).toBe(1500)
 
     await reports(-300)
+    await elapse(900)
+    expect(asked).toHaveBeenCalledTimes(1)
+    await elapse(100)
     expect(asked).toHaveBeenCalledTimes(2)
     expect(view.result.current).toBe(96)
 
@@ -79,12 +82,22 @@ describe('useMainMeters', () => {
     await reports(1400)
     expect(asked).toHaveBeenCalledTimes(2)
 
-    await elapse(5_000)
+    await elapse(3_900)
+    expect(asked).toHaveBeenCalledTimes(2)
+    await elapse(1_100)
     expect(asked).toHaveBeenCalledTimes(3)
     expect(view.result.current).toBe(1400)
 
     await reports(1300)
-    await elapse(5_000)
+    await elapse(10_000)
     expect(asked).toHaveBeenCalledTimes(3)
+
+    await reports(-300)
+    await elapse(900)
+    await reports(1500)
+    await elapse(100)
+    expect(asked).toHaveBeenCalledTimes(4)
+    await elapse(5_000)
+    expect(asked).toHaveBeenCalledTimes(5)
   })
 })

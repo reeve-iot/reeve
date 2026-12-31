@@ -79,7 +79,9 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private IReadOnlyList<RoomResponse> allRooms = [];
     private MainMeterDevicesResponse mainMeters = new([]);
     private static readonly TimeSpan MainMetersSpacing = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan MainMetersSettle = TimeSpan.FromSeconds(1);
     private bool mainMetersDue;
+    private long mainMetersChangedAt;
     private long? mainMetersAskedAt;
     private IReadOnlyList<Guid> favouriteIds = [];
     private DateTimeOffset capturedAtUtc;
@@ -734,20 +736,24 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private async Task AskForMainMetersAsync()
     {
+        mainMetersChangedAt = timeProvider.GetTimestamp();
         if (mainMetersDue)
         {
             return;
         }
 
         mainMetersDue = true;
-        if (mainMetersAskedAt is { } askedAt && MainMetersSpacing - timeProvider.GetElapsedTime(askedAt) is var wait && wait > TimeSpan.Zero)
+        long askedAt;
+        do
         {
-            await Task.Delay(wait, timeProvider);
+            var spacing = mainMetersAskedAt is { } last ? MainMetersSpacing - timeProvider.GetElapsedTime(last) : TimeSpan.Zero;
+            await Task.Delay(spacing > MainMetersSettle ? spacing : MainMetersSettle, timeProvider);
+            askedAt = timeProvider.GetTimestamp();
+            mainMetersAskedAt = askedAt;
+            await RefreshMainMetersAsync();
         }
-
+        while (timeProvider.GetElapsedTime(mainMetersChangedAt, askedAt) < MainMetersSettle);
         mainMetersDue = false;
-        mainMetersAskedAt = timeProvider.GetTimestamp();
-        await RefreshMainMetersAsync();
     }
 
     private void ReplaceFavouriteInPlace(TypedDeviceSummaryResponse device)

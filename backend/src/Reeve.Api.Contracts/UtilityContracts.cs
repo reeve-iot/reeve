@@ -134,8 +134,8 @@ public static class HomeElectricityBasis
 /// <param name="Readings">The readings to add up. A client skips one that is unavailable or absent, and for the draw
 /// a device whose readings add up to less than zero.</param>
 /// <param name="SilentMains">The devices of the main meters that gave no reading.</param>
-/// <param name="LoneMeters">With every device added up, those among two or more that a meter with no parent and nothing
-/// behind it reads.</param>
+/// <param name="LoneMeters">With every device added up and no main meter is visible to the caller, those among two or more that a
+/// meter with no parent and nothing behind it reads.</param>
 public sealed record HomeElectricityCount(
     string Basis,
     IReadOnlyCollection<CountedReading> Readings,
