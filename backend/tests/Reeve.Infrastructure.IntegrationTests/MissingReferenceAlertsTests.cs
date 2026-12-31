@@ -252,7 +252,7 @@ public sealed class MissingReferenceAlertsTests
           {"id":"set","blockTypeId":"SetProperty","position":{"x":0,"y":0},"typeArguments":{"T":"Boolean"}}],
          "edges":[{"id":"e","sourceNodeId":"__workflow_input__","targetNodeId":"set","mappings":{
           "Target":{"type":"literal","literalValue":{"deviceId":"{{{Guid.NewGuid()}}}","key":"light.isOn"}},
-          "Value":{"type":"literal","literalValue":true}}}]}
+          "Value":{"type":"literal","literalValue":true}} }]}
         """);
         var automation = await SeedAutomationAsync(db, userId, await SeedCalledAsync(db, userId, "Root", Calls(called)));
 
