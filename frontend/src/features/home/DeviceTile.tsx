@@ -67,6 +67,8 @@ export interface DeviceTileProps {
   onOpen: (device: TypedDeviceSummary) => void
 }
 
+type PendingValue = number | boolean | null
+
 interface TileCommand {
   commandId: number
   values: DeviceCommandValue[]
@@ -86,8 +88,8 @@ interface ControlSlotContext {
   grouped: ReturnType<typeof groupedPowerGangs>
   groupedOn: boolean
   groupedUnreported: boolean
-  pending: number | boolean | null
-  setPending: (value: number | boolean | null) => void
+  pending: PendingValue
+  setPending: (value: PendingValue) => void
   actionDisabled: boolean
   switchSx: object | undefined
   handleToggle: (next: boolean) => void
@@ -207,7 +209,7 @@ function settleTileCommand(
     superseded: boolean
     previousEntry: TypedDeviceSummary | undefined
     isLatest: boolean
-    setPending: (value: number | boolean | null) => void
+    setPending: (value: PendingValue) => void
   },
 ) {
   rollbackFailedCommand(queryClient, deviceId, outcome.error, outcome.superseded, outcome.previousEntry)
@@ -354,7 +356,7 @@ function settleConfirmation(
   confirmed: boolean,
   fire: () => void,
   unchangedSinceAsked: boolean,
-  setPending: (value: number | boolean | null) => void,
+  setPending: (value: PendingValue) => void,
 ) {
   if (confirmed) fire()
   else if (unchangedSinceAsked) setPending(null)
@@ -374,7 +376,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   const canControl = device.effectiveAccess.canControl
   const commandDeviceType = resolveCommandDeviceType(device.deviceType)
 
-  const [pending, setPending] = useState<number | boolean | null>(null)
+  const [pending, setPending] = useState<PendingValue>(null)
 
   const latestCommandRef = useRef(0)
 
@@ -910,9 +912,6 @@ function describeState(
   climate: ClimateActivity | null,
   lastPress: string | undefined,
 ): string {
-  const parts: string[] = []
-  const spokenFor = new Set<string>()
-
   const entries = category === DeviceCategory.Appliance ? withoutSpentTimeLeft(allEntries) : allEntries
   const token = describeStateToken(entries, headline.stateTokenKeys)
   const word = leadingStateWord(entries, primary, category, token)
@@ -925,24 +924,13 @@ function describeState(
   const special = describeSpecialState(entries, category, climate, lastPress)
   if (special !== null) return special
 
-  for (const spoken of [word, token]) {
-    if (spoken !== null) {
-      parts.push(spoken.text)
-      spokenFor.add(spoken.key)
-    }
-  }
-
-  for (const part of cover) {
-    if (parts.length >= 2) break
-    parts.push(part.text)
-    spokenFor.add(part.key)
-  }
+  const phrases = [word, token].filter((phrase) => phrase !== null)
+  phrases.push(...cover.slice(0, 2 - phrases.length))
+  const parts = phrases.map((phrase) => phrase.text)
+  const spokenFor = new Set(phrases.map((phrase) => phrase.key))
 
   if (category === DeviceCategory.Appliance) {
-    for (const channelPart of describeApplianceChannels(entries)) {
-      if (parts.length >= 2) break
-      parts.push(channelPart)
-    }
+    parts.push(...describeApplianceChannels(entries).slice(0, 2 - parts.length))
   }
 
   if (parts.length < 2) {

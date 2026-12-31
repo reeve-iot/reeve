@@ -505,16 +505,7 @@ public sealed class AutomationService(
     {
         var existing = automation.Triggers.ToDictionary(trigger => trigger.Id);
 
-        var claimedIds = incoming.Where(item => item.Id.HasValue).Select(item => item.Id!.Value).ToArray();
-        if (claimedIds.Distinct().Count() != claimedIds.Length)
-        {
-            throw new ArgumentException("The same trigger is listed more than once.", nameof(incoming));
-        }
-
-        foreach (var claimedId in claimedIds)
-        {
-            if (!existing.ContainsKey(claimedId)) throw new AutomationTriggerNotFoundException(claimedId);
-        }
+        RefuseInvalidClaims(existing, incoming);
 
         if (incoming.Any(item => IsWebhook(item.TriggerTypeId)))
             await db.Database.AdvisoryXactLockAsync(WebhookIdClaimsKey, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -558,6 +549,22 @@ public sealed class AutomationService(
         }
 
         return changes;
+    }
+
+    private static void RefuseInvalidClaims(
+        Dictionary<Guid, AutomationTrigger> existing,
+        IReadOnlyCollection<UpdateAutomationTriggerItem> incoming)
+    {
+        var claimedIds = incoming.Where(item => item.Id.HasValue).Select(item => item.Id!.Value).ToArray();
+        if (claimedIds.Distinct().Count() != claimedIds.Length)
+        {
+            throw new ArgumentException("The same trigger is listed more than once.", nameof(incoming));
+        }
+
+        foreach (var claimedId in claimedIds)
+        {
+            if (!existing.ContainsKey(claimedId)) throw new AutomationTriggerNotFoundException(claimedId);
+        }
     }
 
     private string RejectUnresolvedSensitiveMask(string triggerTypeId, string configurationJson)

@@ -288,4 +288,68 @@ describe('PluginMarketplaceDetailPage — non-deployment update feedback', () =>
 
     expect(await screen.findByText(/registry unreachable/)).toBeInTheDocument()
   })
+
+  it('keeps what was granted, covers the hosts of an all-hosts grant and asks nothing again for a declined permission', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture({
+      manifestJson: JSON.stringify({
+        pluginTypeId: 'zwave',
+        version: '2.0.0',
+        displayName: 'Z-Wave',
+        permissions: [{ code: 'devices.read', required: false }, { code: 'devices.write', required: false }],
+        hosts: ['api.example.com'],
+      }),
+    }))
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue({
+      ...emptyPermissions(),
+      permissions: [
+        { code: 'devices.read', requested: true, granted: true },
+        { code: 'devices.write', requested: true, granted: false },
+      ],
+      allHostsGranted: true,
+    } as never)
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ artifactRejectedReason: null } as never)
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+    await userEvent.click(await screen.findByTestId('user-update-btn'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalled())
+    expect(installSpy.mock.calls[0]?.[1]).toMatchObject({
+      grantedPermissions: ['devices.read'],
+      grantedHosts: ['api.example.com'],
+    })
+  })
+
+  const heldSubscription: AutoUpdateSubscription = {
+    ...cleanSubscription,
+    pendingApprovalVersion: '2.0.0',
+    pendingApprovalDetectedUtc: '2026-07-08T10:00:00Z',
+  }
+
+  async function renderHeldUpdate() {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(heldSubscription)
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+    await screen.findByTestId('pending-approval-alert')
+  }
+
+  it.each([
+    ['approve', 'approveAutoUpdate', 'Approving...'],
+    ['reject', 'rejectAutoUpdate', 'Rejecting...'],
+  ] as const)('says it is busy while the %s of a held update runs, then shows why it failed', async (action, method, busy) => {
+    let fail: (reason: Error) => void = () => {}
+    const call = vi.spyOn(apiClient.pluginMarketplace, method)
+      .mockImplementation(() => new Promise<never>((_, reject) => { fail = reject }))
+    await renderHeldUpdate()
+    const button = screen.getByTestId(`pending-approval-${action}-btn`)
+
+    await userEvent.click(button)
+
+    await waitFor(() => expect(button).toHaveTextContent(busy))
+    expect(call).toHaveBeenCalledWith('zwave', '2.0.0')
+    fail(new Error(`The ${action} was refused.`))
+    expect(await screen.findByText(`The ${action} was refused.`)).toBeInTheDocument()
+  })
 })

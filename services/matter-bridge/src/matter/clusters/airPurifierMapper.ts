@@ -55,14 +55,14 @@ const READING_KEYS = [
   "airQualityIndex",
 ] as const;
 
-const CONCENTRATION_KEYS: readonly string[] = [
+const CONCENTRATION_KEYS: ReadonlySet<string> = new Set([
   "sensor.co2",
   "sensor.voc",
   "sensor.pm1",
   "sensor.pm25",
   "sensor.pm10",
   "sensor.formaldehyde",
-];
+]);
 
 interface FilterKeys {
   readonly life: string;
@@ -223,7 +223,7 @@ function readingsDescriptor(descriptor: CapabilityAvailabilityDescriptor): Capab
     .filter((c) => READING_KEYS.some((r) => c.key === `airpurifier.${r}`))
     .map((c) => ({ ...c, key: c.key.replace("airpurifier.", "sensor.") }));
   const airQuality = descriptor.capabilities.find((c) => c.key === KEY_AIR_QUALITY);
-  const concentration = capabilities.find((c) => CONCENTRATION_KEYS.includes(c.key));
+  const concentration = capabilities.find((c) => CONCENTRATION_KEYS.has(c.key));
   const airQualityBase = airQuality ?? concentration;
   if (airQualityBase !== undefined && !capabilities.some((c) => c.key === "sensor.airQualityIndex")) {
     capabilities.push({ ...airQualityBase, key: "sensor.airQualityIndex" });

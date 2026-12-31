@@ -6,7 +6,7 @@ import type { RequestedPermission } from '../../contracts/generated/plugins'
 import type { WorkloadUpdateDiffResponse } from '../../contracts/generated/workloads'
 import { workloadQueryKeys } from '../workloads/queryKeys'
 import type { WorkloadWizardStepId } from '../workloads/wizard/wizardTypes'
-import { additionalUpdateAsks, declinedOptionalPermissions, type GrantSelection, type InstalledRequests } from './pluginUpdateGrant'
+import { additionalUpdateAsks, declinedOptionalPermissions, type GrantSelection, type RequestedSets } from './pluginUpdateGrant'
 import {
   hasAnyAsks,
   isCleanUpdateDiff,
@@ -82,27 +82,23 @@ export function useUpdateDiff({
 
   const allDeviceTypesGranted = permissionsQuery.data?.allDeviceTypesGranted === true
 
-  const installed: InstalledRequests = {
+  const installed: RequestedSets = {
     codes: (permissionsQuery.data?.permissions ?? []).filter((p) => p.requested).map((p) => p.code),
     deviceTypes: permissionsQuery.data?.deviceTypesRequested ?? [],
     hosts: permissionsQuery.data?.hostsRequested ?? [],
   }
-  const asks: UpdateAsksDelta = additionalUpdateAsks(
-    requested,
-    requestedTypes,
-    requestedHosts,
-    currentGrantedCodes,
-    currentGrantedTypes,
-    currentGrantedHosts,
-    installed,
-    allDeviceTypesGranted,
-  )
-  const declinedOptional = declinedOptionalPermissions(requested, currentGrantedCodes, installed.codes)
   const currentGrant: GrantSelection = {
     grantedCodes: currentGrantedCodes,
     grantedDeviceTypes: currentGrantedTypes,
     grantedHosts: currentGrantedHosts,
   }
+  const asks: UpdateAsksDelta = additionalUpdateAsks(
+    { permissions: requested, deviceTypes: requestedTypes, hosts: requestedHosts },
+    currentGrant,
+    installed,
+    allDeviceTypesGranted,
+  )
+  const declinedOptional = declinedOptionalPermissions(requested, currentGrantedCodes, installed.codes)
 
   const updateDiffResolved = updatePreviewQuery.isSuccess && permissionsQuery.isSuccess
   const resolvedPreview = isUpdate && updateDiffResolved ? (updatePreviewQuery.data ?? null) : null

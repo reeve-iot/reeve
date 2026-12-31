@@ -14,7 +14,8 @@ internal sealed class GrainWaiters<TKey, TAnswer>
         var waiter = new TaskCompletionSource<TAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!waiting.TryGetValue(key, out var waiters))
         {
-            waiting.Add(key, waiters = []);
+            waiters = [];
+            waiting.Add(key, waiters);
         }
 
         waiters.Add(waiter);

@@ -15,7 +15,7 @@ internal static class HostRun
         }
         catch (Exception exception) when (stopRequested)
         {
-            error.WriteLine($"[stop] {exception.GetType().Name}: {exception.Message.ReplaceLineEndings(" ")}");
+            await error.WriteLineAsync($"[stop] {exception.GetType().Name}: {exception.Message.ReplaceLineEndings(" ")}");
         }
     }
 

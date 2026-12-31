@@ -10,7 +10,7 @@ internal abstract class ContractArea
 }
 
 [Flags]
-internal enum ContractDirection
+internal enum ContractDirections
 {
     Response = 1,
     Request = 2,
@@ -49,7 +49,7 @@ internal sealed class AreaBuilder
 
     internal string Name => area;
 
-    internal List<(Type Type, ContractDirection Direction)> Roots { get; } = [];
+    internal List<(Type Type, ContractDirections Direction)> Roots { get; } = [];
 
     internal Dictionary<Type, string> Renames { get; } = [];
 
@@ -61,11 +61,11 @@ internal sealed class AreaBuilder
 
     internal Dictionary<Type, string> IgnoredValidation { get; } = [];
 
-    public AreaBuilder Response<T>() => Root(typeof(T), ContractDirection.Response);
+    public AreaBuilder Response<T>() => Root(typeof(T), ContractDirections.Response);
 
-    public AreaBuilder Request<T>() => Root(typeof(T), ContractDirection.Request);
+    public AreaBuilder Request<T>() => Root(typeof(T), ContractDirections.Request);
 
-    public AreaBuilder Root(Type type, ContractDirection direction)
+    public AreaBuilder Root(Type type, ContractDirections direction)
     {
         Roots.Add((type, direction));
         return this;

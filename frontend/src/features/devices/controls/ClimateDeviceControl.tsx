@@ -548,7 +548,7 @@ function renderCompact(c: ClimateContext) {
 
 function renderStateLine(c: ClimateContext) {
   const { stateLine } = c
-  if (!(stateLine !== '')) return null
+  if (stateLine === '') return null
   return (
     <Typography variant="h5" component="p" sx={{ fontWeight: 700 }} data-testid="climate-state-line">
       {stateLine}

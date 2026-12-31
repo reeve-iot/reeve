@@ -60,7 +60,6 @@ public sealed class HardwareInventoryIngestor
             }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             {
-                return;
             }
         }
         else
@@ -72,7 +71,6 @@ public sealed class HardwareInventoryIngestor
             }
             catch (DbUpdateConcurrencyException race) when (DatabaseContention.IsLostOptimisticRace(race))
             {
-                return;
             }
         }
     }

@@ -37,7 +37,7 @@ export function problemText(
       .replace(new RegExp(String.raw`${escaped(visibleNodeName(node, blockTypes))} \(${id}(?: in [^)]*)?\)`, 'g'), label)
       .replace(new RegExp(`(node )'${id}'`, 'gi'), (_, noun: string) => `${noun}'${label()}'`)
     return problem.ruleId !== undefined && RULES_LISTING_IDS.has(problem.ruleId)
-      ? named.replace(new RegExp(String.raw`(?<=[:,] )${id}(?=[,.])`, 'g'), label)
+      ? named.replace(new RegExp(`(?<=[:,] )${id}(?=[,.])`, 'g'), label)
       : named
   }, problem.message)
 }

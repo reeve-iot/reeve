@@ -140,8 +140,7 @@ public sealed class TotpAccountLockTests
         CheapHashing.BackupCodes(dbContext, clock),
         Substitute.For<IWebAuthnService>(),
         DeploymentCapabilities.All,
-        LoginAttemptGates.InMemory(clock, lockout),
-        NullLogger<TotpService>.Instance);
+        LoginAttemptGates.InMemory(clock, lockout));
 
     private async Task<(Guid UserId, string Secret, IReadOnlyList<string> BackupCodes)> EnrolAsync(TotpService service, string userName)
     {

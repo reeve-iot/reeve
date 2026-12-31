@@ -117,13 +117,6 @@ public static class PoolClusterEndpoints
         return Results.Json(new PoolCertificateWire(scope.PoolId, issued.Pkcs12, issued.CaCertificate), PoolClusterJson.Default.PoolCertificateWire);
     }
 
-    private static RouteHandlerBuilder Call(
-        RouteGroupBuilder group,
-        string route,
-        Func<PoolScope, PoolClusterStores, CancellationToken, Task<IResult>> handle) =>
-        group.MapPost(route, async (HttpContext context, PoolClusterStores stores) =>
-            await handle(PoolClusterAuthentication.ScopeOf(context), stores, context.RequestAborted).ConfigureAwait(false));
-
     private static RouteHandlerBuilder Call<TResponse>(
         RouteGroupBuilder group,
         string route,
@@ -144,7 +137,7 @@ public static class PoolClusterEndpoints
                 stores,
                 context.RequestAborted).ConfigureAwait(false));
 
-    private static RouteHandlerBuilder Call<TRequest, TResponse>(
+    private static void Call<TRequest, TResponse>(
         RouteGroupBuilder group,
         string route,
         JsonTypeInfo<TRequest> requestInfo,

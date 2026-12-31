@@ -84,7 +84,6 @@ export function matterToFanMode(mode: number): string {
     case FanControl.FanMode.On:
       return "high";
     case FanControl.FanMode.Auto:
-    case FanControl.FanMode.Smart:
       return "auto";
     default:
       return "auto";

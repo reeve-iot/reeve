@@ -173,7 +173,7 @@ public sealed class HelperResolver : IHelperResolver
     internal Dictionary<HelperPath, object?> Values(
         IReadOnlyCollection<HelperPath> paths, IReadOnlyDictionary<HelperPath, HelperReading> readings)
     {
-        var values = new Dictionary<HelperPath, object?>();
+        var resolved = new Dictionary<HelperPath, object?>();
         foreach (var path in paths)
         {
             if (!readings.TryGetValue(path, out var reading) || HelperTerms.Of(reading.Type, reading.ResultType) is null)
@@ -183,10 +183,10 @@ public sealed class HelperResolver : IHelperResolver
             }
 
             if (HelperTerms.TryRead(reading.Type, reading.ResultType, reading.ValueJson, out var value))
-                values[path] = value;
+                resolved[path] = value;
         }
 
-        return values;
+        return resolved;
     }
 
     private async Task ReadIntoAsync(
@@ -281,7 +281,7 @@ public sealed class HelperResolver : IHelperResolver
             return found;
 
         var standalone = standaloneNames.ToList();
-        var devices = deviceNames.ToList();
+        var ownerNames = deviceNames.ToList();
         var attached = attachedNames.ToList();
         using var scope = scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -289,7 +289,7 @@ public sealed class HelperResolver : IHelperResolver
                           join d in dbContext.LogicalDevices.AsNoTracking() on h.AttachedToLogicalDeviceId equals d.Id into owners
                           from d in owners.DefaultIfEmpty()
                           where (h.AttachedToLogicalDeviceId == null && standalone.Contains(h.Name))
-                                || (d != null && d.RetiredAtUtc == null && devices.Contains(d.FriendlyName) && attached.Contains(h.Name))
+                                || (d != null && d.RetiredAtUtc == null && ownerNames.Contains(d.FriendlyName) && attached.Contains(h.Name))
                           select new { Helper = h, DeviceName = d == null ? null : d.FriendlyName })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 

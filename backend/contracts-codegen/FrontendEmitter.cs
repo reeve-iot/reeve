@@ -7,6 +7,10 @@ namespace Reeve.ContractsCodegen;
 
 internal static class FrontendEmitter
 {
+    private const string CloseObject = "}).passthrough()\n";
+    private const string IndexMember = "  index: z.number(),\n";
+    private const string LabelMember = "  label: z.string().nullable().optional(),\n";
+
     public const string GeneratedRelativePath = "frontend/src/contracts/generated/canonicalDevices.ts";
 
     public static string Emit(IReadOnlyList<DeviceCatalog> catalog)
@@ -78,7 +82,7 @@ internal static class FrontendEmitter
         sb.Append("  saturation: z.number().nullable().optional(),\n");
         sb.Append("  x: z.number().nullable().optional(),\n");
         sb.Append("  y: z.number().nullable().optional(),\n");
-        sb.Append("}).passthrough()\n");
+        sb.Append(CloseObject);
         sb.Append("export type ColorValue = z.infer<typeof colorValueSchema>\n");
         sb.Append('\n');
 
@@ -87,43 +91,43 @@ internal static class FrontendEmitter
         sb.Append("  energy: z.number().nullable().optional(),\n");
         sb.Append("  voltage: z.number().nullable().optional(),\n");
         sb.Append("  current: z.number().nullable().optional(),\n");
-        sb.Append("}).passthrough()\n");
+        sb.Append(CloseObject);
         sb.Append("export type PowerSpec = z.infer<typeof powerSpecSchema>\n");
         sb.Append('\n');
 
         sb.Append("export const switchChannelSchema = z.object({\n");
-        sb.Append("  index: z.number(),\n");
+        sb.Append(IndexMember);
         sb.Append("  isOn: z.boolean(),\n");
-        sb.Append("  label: z.string().nullable().optional(),\n");
-        sb.Append("}).passthrough()\n");
+        sb.Append(LabelMember);
+        sb.Append(CloseObject);
         sb.Append("export type SwitchChannel = z.infer<typeof switchChannelSchema>\n");
         sb.Append('\n');
 
         sb.Append("export const outletChannelSchema = z.object({\n");
-        sb.Append("  index: z.number(),\n");
+        sb.Append(IndexMember);
         sb.Append("  isOn: z.boolean(),\n");
         sb.Append("  power: powerSpecSchema.nullable().optional(),\n");
-        sb.Append("  label: z.string().nullable().optional(),\n");
+        sb.Append(LabelMember);
         sb.Append("  brightness: z.number().nullable().optional(),\n");
-        sb.Append("}).passthrough()\n");
+        sb.Append(CloseObject);
         sb.Append("export type OutletChannel = z.infer<typeof outletChannelSchema>\n");
         sb.Append('\n');
 
         sb.Append("export const applianceChannelSchema = z.object({\n");
-        sb.Append("  index: z.number(),\n");
-        sb.Append("  label: z.string().nullable().optional(),\n");
+        sb.Append(IndexMember);
+        sb.Append(LabelMember);
         sb.Append("  targetTemperature: z.number().nullable().optional(),\n");
         sb.Append("  currentTemperature: z.number().nullable().optional(),\n");
         sb.Append("  temperatureLevel: z.string().nullable().optional(),\n");
         sb.Append("  isOn: z.boolean().nullable().optional(),\n");
-        sb.Append("}).passthrough()\n");
+        sb.Append(CloseObject);
         sb.Append("export type ApplianceChannel = z.infer<typeof applianceChannelSchema>\n");
         sb.Append('\n');
 
         sb.Append("export const buttonChannelSchema = z.object({\n");
-        sb.Append("  index: z.number(),\n");
-        sb.Append("  label: z.string().nullable().optional(),\n");
-        sb.Append("}).passthrough()\n");
+        sb.Append(IndexMember);
+        sb.Append(LabelMember);
+        sb.Append(CloseObject);
         sb.Append("export type ButtonChannel = z.infer<typeof buttonChannelSchema>\n");
         sb.Append('\n');
 
@@ -137,7 +141,7 @@ internal static class FrontendEmitter
         sb.Append("  writable: z.boolean(),\n");
         sb.Append("  unit: z.string().nullable().optional(),\n");
         sb.Append("  description: z.string().nullable().optional(),\n");
-        sb.Append("}).passthrough()\n");
+        sb.Append(CloseObject);
         sb.Append("export type CanonicalUnmappedProperty = z.infer<typeof canonicalUnmappedPropertySchema>\n");
         sb.Append('\n');
     }
@@ -208,7 +212,7 @@ internal static class FrontendEmitter
             }
 
             sb.Append("  unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),\n");
-            sb.Append("}).passthrough()\n");
+            sb.Append(CloseObject);
             sb.Append($"export type {typeName}Device = z.infer<typeof {schemaVar}>\n");
             sb.Append('\n');
         }

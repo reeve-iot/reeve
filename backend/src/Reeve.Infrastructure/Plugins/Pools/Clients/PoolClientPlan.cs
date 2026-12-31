@@ -23,8 +23,8 @@ public static class PoolClientPlan
     public static IReadOnlyList<PoolClientStep> Of(IReadOnlyDictionary<string, string> wanted, IReadOnlyDictionary<string, HeldClient> held, DateTimeOffset now, TimeSpan renewBefore) =>
     [
         .. held.Keys.Where(poolId => !wanted.ContainsKey(poolId)).Order(StringComparer.Ordinal).Select(poolId => new PoolClientStep.Remove(poolId)),
-        .. wanted.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Where(pair => NeedsClient(pair.Value, held.GetValueOrDefault(pair.Key), now, renewBefore))
+        .. wanted.Where(pair => NeedsClient(pair.Value, held.GetValueOrDefault(pair.Key), now, renewBefore))
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new PoolClientStep.Create(pair.Key, pair.Value)),
     ];
 

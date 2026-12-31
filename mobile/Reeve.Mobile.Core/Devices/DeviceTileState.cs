@@ -57,6 +57,7 @@ public sealed partial record DeviceTileState(
 
     private const double MinOnFill = 0.08;
 
+    private const string PercentUnit = "percent";
     private const string ClauseSeparator = " · ";
 
     private const string ClosedWord = "Closed";
@@ -227,7 +228,7 @@ public sealed partial record DeviceTileState(
         var state = isValve ? "Open" : "On";
         if (on.Level01 is double level)
         {
-            return new Content(null, state + ClauseSeparator + CanonicalValueFormatter.Number(level * 100.0, "percent"));
+            return new Content(null, state + ClauseSeparator + CanonicalValueFormatter.Number(level * 100.0, PercentUnit));
         }
 
         if (category == DeviceCategory.Outlet && ReadNumber(s, "outlet.power.power") is double watts)
@@ -297,7 +298,7 @@ public sealed partial record DeviceTileState(
     {
         var activity = ReadToken(s, "vacuum.activity");
         var battery = ReadNumber(s, "vacuum.batteryLevel");
-        var charge = battery is double b ? CanonicalValueFormatter.Number(b, "percent") : null;
+        var charge = battery is double b ? CanonicalValueFormatter.Number(b, PercentUnit) : null;
 
         var state = (activity, charge) switch
         {
@@ -334,7 +335,7 @@ public sealed partial record DeviceTileState(
         if (position is double p)
         {
             var reported = BinaryCoverClasses.Contains(deviceClass ?? string.Empty) ? (p > 0 ? "Open" : ClosedWord)
-                : CanonicalValueFormatter.Number(p, "percent") + " open";
+                : CanonicalValueFormatter.Number(p, PercentUnit) + " open";
             return (motion, reported);
         }
         var echoed = motion is not null ? null : state switch { "open" => "Open", "close" => ClosedWord, _ => null };
@@ -452,13 +453,13 @@ public sealed partial record DeviceTileState(
         var token = ReadToken(s, "evcharger.state");
         var word = token is null ? null : EvChargerStateWords.GetValueOrDefault(token) ?? CanonicalValueFormatter.Token(token, NoValue);
         var reading = ReadNumber(s, "evcharger.power") is double watts ? CanonicalValueFormatter.Number(watts, "watt")
-            : ReadNumber(s, "evcharger.stateOfCharge") is double charge ? CanonicalValueFormatter.Number(charge, "percent")
+            : ReadNumber(s, "evcharger.stateOfCharge") is double charge ? CanonicalValueFormatter.Number(charge, PercentUnit)
             : null;
         return (word, reading) switch
         {
             (null, null) => new Content(null, NoValue),
-            (null, _) => new Content(null, reading!),
-            (_, null) => new Content(null, word!),
+            (null, _) => new Content(null, reading),
+            (_, null) => new Content(null, word),
             _ => new Content(null, word + ClauseSeparator + reading),
         };
     }
