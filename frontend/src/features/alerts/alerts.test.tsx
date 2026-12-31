@@ -1,20 +1,16 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
-import { useQuery } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { render, renderWithDataRouter } from '../../test/render'
 import { buildUser } from '../../test/fixtures'
 import { server } from '../../test/server'
 import { apiClient } from '../../lib/api'
-import { api } from '../../lib/http'
 import { queryClient } from '../../lib/queryClient'
-import { queryKeys } from '../../lib/queryKeys'
 import { relayDeviceHubConnected, relayDeviceModelFindingsChanged } from '../../lib/deviceFindingsEvents'
 import { useAuthStore } from '../auth/authStore'
 import { useSystemStatus } from '../system/useSystemStatus'
 import { statusResponse } from '../../test/systemFixtures'
-import { DisabledAutomationNotice } from './DisabledAutomationNotice'
 import { AlertList } from './AlertList'
 import { AlertRow } from './AlertRow'
 import { docsLink, fixLink } from './alertLinks'
@@ -417,79 +413,5 @@ describe('FindingList', () => {
     expect(findingPushAffects({ objectType: 'scene', objectId: id }, { deviceId, objects: [{ objectType: 'workflow', objectId: id }] })).toBe(false)
     expect(findingPushAffects({ deviceId }, { deviceId: otherId, objects: [] })).toBe(false)
     expect(findingPushAffects({ deviceId }, 'nonsense')).toBe(true)
-  })
-})
-
-describe('DisabledAutomationNotice', () => {
-  function Probe() {
-    useQuery({ queryKey: queryKeys.automation(id), queryFn: () => api.get(`/api/automations/${id}`).then((response) => response.status) })
-    return null
-  }
-
-  it('says the automation is blocked by device model findings on the real 409 and refetches the automation', async () => {
-    signIn()
-    const bodies: unknown[] = []
-    let reads = 0
-    server.use(
-      http.put(`/api/automations/${id}/enabled`, async ({ request }) => {
-        bodies.push(await request.json())
-        return HttpResponse.json({ title: 'Conflict', status: 409, detail: 'blocked', errorCode: 'automation.blocked.device-model' }, { status: 409 })
-      }),
-      http.get(`/api/automations/${id}`, () => { reads += 1; return HttpResponse.json({}) }),
-    )
-    const user = setupUser()
-    render(<><Probe /><DisabledAutomationNotice automationId={id} reason="Repair the missing input" repairable /></>)
-    await waitFor(() => expect(reads).toBe(1))
-    await user.click(screen.getByRole('button', { name: 'Enable' }))
-    expect(await screen.findByText('This automation is blocked by device model findings.')).toBeInTheDocument()
-    expect(bodies).toEqual([{ isEnabled: true }])
-    await waitFor(() => expect(reads).toBe(2))
-  })
-
-  it('shows any other failure instead of dropping it', async () => {
-    signIn()
-    server.use(http.put(`/api/automations/${id}/enabled`, () => HttpResponse.json({ title: 'Boom', status: 500, detail: 'Database unavailable' }, { status: 500 })))
-    const user = setupUser()
-    render(<DisabledAutomationNotice automationId={id} reason={null} repairable />)
-    await user.click(screen.getByRole('button', { name: 'Enable' }))
-    expect(await screen.findByText('Database unavailable')).toBeInTheDocument()
-    expect(screen.queryByText('This automation is blocked by device model findings.')).not.toBeInTheDocument()
-  })
-
-  it.each([
-    ['device model', 'Disabled because a device it uses changed.'],
-    ['workflow inputs changed', "Disabled because its workflow's inputs changed."],
-    ['Disabled by an operator', 'Disabled because something it depends on changed.'],
-  ])('says the reason %j as a plain sentence', (reason, sentence) => {
-    render(<DisabledAutomationNotice automationId={id} reason={reason} repairable={false} />)
-    expect(screen.getByRole('status')).toHaveTextContent(sentence)
-    expect(screen.queryByText(reason, { exact: false })).not.toBeInTheDocument()
-  })
-
-  it('names the recorded cause under the sentence', () => {
-    render(<DisabledAutomationNotice automationId={id} reason="device model" detail="Capability 'light.dim' of device 'Porch' is no longer declared." repairable={false} />)
-    expect(screen.getByTestId('disabled-automation-cause')).toHaveTextContent("Capability 'light.dim' of device 'Porch' is no longer declared.")
-  })
-
-  it('says only the generic sentence when the row has no recorded cause', () => {
-    render(<DisabledAutomationNotice automationId={id} reason="device model" detail={null} repairable={false} />)
-    expect(screen.queryByTestId('disabled-automation-cause')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Disabled because a device it uses changed.')
-  })
-
-  it('says an operator-disabled automation is also blocked, without inventing a reason for the disable', () => {
-    render(<DisabledAutomationNotice automationId={id} reason={null} modelBlocked repairable={false} />)
-    expect(screen.getByRole('status')).toHaveTextContent('Disabled, and blocked because a device it uses changed.')
-  })
-
-  it('says only that it is disabled when nothing is known about why', () => {
-    render(<DisabledAutomationNotice automationId={id} reason={null} repairable={false} />)
-    expect(screen.getByRole('status')).toHaveTextContent('This automation is disabled.')
-  })
-
-  it('offers no Enable when the disable is not repairable', () => {
-    render(<DisabledAutomationNotice automationId={id} reason="device model" repairable={false} />)
-    expect(screen.getByText('Disabled because a device it uses changed.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
   })
 })

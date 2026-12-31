@@ -1,5 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
@@ -35,11 +34,15 @@ afterEach(() => {
   resetViewModeStore()
 })
 
+function holdOf(reason: string, detail: string | null = null) {
+  return { reason, detail, placedAtUtc: '2026-05-01T00:00:00Z' }
+}
+
 function automationBody(overrides: Record<string, unknown> = {}) {
   return {
     id: AUTOMATION_ID, name: 'Porch light', description: null, folderId: null, workflowId: testIds.testWorkflow, workflowName: 'Flow',
     isEnabled: false, isDebugMode: false, createdByUserId: testIds.adminUser, createdAtUtc: '2026-05-01T00:00:00Z', updatedAtUtc: '2026-05-01T00:00:00Z',
-    inputParametersJson: null, triggers: [], disabledReason: 'device model', modelDisabled: true, repairable: true, ...overrides,
+    inputParametersJson: null, triggers: [], isSwitchedOn: true, holds: [holdOf('device model')], ...overrides,
   }
 }
 
@@ -61,7 +64,7 @@ function open(permissions = OPERATOR) {
 
 const disabledAlert = () => wireAlert({
   kind: 'automation.disabled', box: 'AutomationsAndDevices', severity: 'Error', lifecycle: 'Event',
-  message: "Automation 'Porch light' was disabled: a device it uses changed.", parameters: { automationId: AUTOMATION_ID },
+  message: "Automation 'Porch light' is on hold: a device it uses changed.", parameters: { automationId: AUTOMATION_ID },
   fixRoute: `/app/automations/${AUTOMATION_ID}`,
 })
 
@@ -77,51 +80,30 @@ describe('Automations & devices tab', () => {
     expect(screen.queryByTestId(/^alert-item-/)).not.toBeInTheDocument()
   })
 
-  it('lists a disabled automation with its reason, linked to its editor, and enables it once repairable', async () => {
+  it('lists a held automation with its reason and what to repair, linked to its editor, with no Enable', async () => {
     serveAlerts({ automations: [disabledAlert()] })
     serveStatus([wireBox('automations', 'Attention', '1 item needs attention')])
-    let enabled: unknown = null
-    server.use(
-      http.get(`/api/automations/${AUTOMATION_ID}`, () => HttpResponse.json(automationBody())),
-      http.put(`/api/automations/${AUTOMATION_ID}/enabled`, async ({ request }) => {
-        enabled = await request.json()
-        return HttpResponse.json(automationBody({ isEnabled: true, disabledReason: null, modelDisabled: false }))
-      }),
-    )
+    server.use(http.get(`/api/automations/${AUTOMATION_ID}`, () => HttpResponse.json(automationBody())))
 
     await open()
 
-    expect(await screen.findByText("Automation 'Porch light' was disabled: a device it uses changed.")).toBeInTheDocument()
+    expect(await screen.findByText("Automation 'Porch light' is on hold: a device it uses changed.")).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Fix' })).toHaveAttribute('href', `/app/automations/${AUTOMATION_ID}`)
-    expect(await screen.findByText('Disabled because a device it uses changed.')).toBeInTheDocument()
-    expect(screen.queryByTestId('disabled-automation-cause')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Enable' }))
-
-    await waitFor(() => expect(enabled).toEqual({ isEnabled: true }))
+    expect(await screen.findByText('On hold because a device it uses changed.')).toBeInTheDocument()
+    expect(screen.getByText(/wait for the device to offer it again/)).toBeInTheDocument()
+    expect(screen.getByText('It starts by itself once nothing holds it.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
   })
 
-  it('names the device and the missing feature in the alert and in the notice under it', async () => {
+  it('names the device and the missing feature under the reason', async () => {
     const cause = "Channel 3 (Kitchen light) of device 'Hallway' is no longer declared."
-    serveAlerts({ automations: [{ ...disabledAlert(), message: `Automation 'Porch light' was disabled: ${cause.slice(0, -1)}.` }] })
-    serveStatus([wireBox('automations', 'Attention', '1 item needs attention')])
-    server.use(http.get(`/api/automations/${AUTOMATION_ID}`, () => HttpResponse.json(automationBody({ disabledDetail: cause }))))
-
-    await open()
-
-    expect(await screen.findByText("Automation 'Porch light' was disabled: Channel 3 (Kitchen light) of device 'Hallway' is no longer declared.")).toBeInTheDocument()
-    expect(await screen.findByTestId('disabled-automation-cause')).toHaveTextContent(cause)
-    expect(screen.getByText('Disabled because a device it uses changed.')).toBeInTheDocument()
-  })
-
-  it('offers no Enable while the automation is not repairable', async () => {
     serveAlerts({ automations: [disabledAlert()] })
     serveStatus([wireBox('automations', 'Attention', '1 item needs attention')])
-    server.use(http.get(`/api/automations/${AUTOMATION_ID}`, () => HttpResponse.json(automationBody({ repairable: false }))))
+    server.use(http.get(`/api/automations/${AUTOMATION_ID}`, () => HttpResponse.json(automationBody({ holds: [holdOf('device model', cause)] }))))
 
     await open()
 
-    expect(await screen.findByText('Disabled because a device it uses changed.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
+    expect(await screen.findByText(cause)).toBeInTheDocument()
   })
 
   it('lists a device with its Error findings linked to their editors and its Warnings as a count', async () => {
@@ -161,17 +143,6 @@ describe('Automations & devices tab', () => {
     expect(screen.queryByTestId('box-devices')).not.toBeInTheDocument()
   })
 
-  it('hides Enable from a viewer who may not act, even when the automation is repairable', async () => {
-    serveAlerts({ automations: [{ ...disabledAlert(), canAct: false }] })
-    serveStatus([wireBox('automations', 'Attention', '1 item needs attention')])
-    server.use(http.get(`/api/automations/${AUTOMATION_ID}`, () => HttpResponse.json(automationBody())))
-
-    await open()
-
-    expect(await screen.findByText('Disabled because a device it uses changed.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
-  })
-
   it('shows an error, not a missing reason, when the automation cannot be read', async () => {
     serveAlerts({ automations: [disabledAlert()] })
     serveStatus([wireBox('automations', 'Attention', '1 item needs attention')])
@@ -180,7 +151,7 @@ describe('Automations & devices tab', () => {
     await open()
 
     expect(await screen.findByText(/The automation could not be loaded/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Holds' })).not.toBeInTheDocument()
   })
 
   it('shows an error, not a missing object list, when the device findings cannot be read', async () => {

@@ -385,62 +385,117 @@ describe('AutomationsPage', () => {
       modelEventId: null, createdAtUtc: '2026-04-09T10:00:00Z', clearedAtUtc: null,
     }
 
-    it('drops the findings badge when a push finds the automation clean, while it stays disabled with its reason', async () => {
-      const blocked = { ...automationsFixture[0], isEnabled: false, modelFindingCount: 2, modelWarningCount: 1, modelDisabled: true, disabledReason: 'device model' }
+    const modelHold = { reason: 'device model' as const, detail: null, placedAtUtc: '2026-04-09T10:00:00Z' }
+    const inputsHold = { reason: 'workflow inputs changed' as const, detail: 'Brightness', placedAtUtc: '2026-04-09T10:00:00Z' }
+    const removedHold = { reason: 'device removed' as const, detail: 'Kitchen lamp', placedAtUtc: '2026-04-09T10:00:00Z' }
+    const modelSentence = 'On hold because a device it uses changed.'
+    const inputsSentence = "On hold because its workflow's inputs changed."
+    const removedSentence = 'On hold because a device it uses was removed.'
+
+    it('drops the findings badge when a push finds the automation clean, while it stays held with its reason', async () => {
+      const blocked = { ...automationsFixture[0], isEnabled: false, holds: [modelHold], modelFindingCount: 2, modelWarningCount: 1 }
       let findingsCleared = false
-      const cleared = { ...blocked, modelFindingCount: 0, modelWarningCount: 0, modelDisabled: false }
+      const cleared = { ...blocked, modelFindingCount: 0, modelWarningCount: 0 }
       vi.spyOn(apiClient.automations, 'list').mockImplementation(async () => [findingsCleared ? cleared : blocked])
       vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])
 
       await renderApp({ path: '/app/automations' })
 
       expect(await screen.findByText('Device model: 2 errors, 1 warning')).toBeInTheDocument()
-      expect(screen.getByText('Disabled because a device it uses changed')).toBeInTheDocument()
+      expect(screen.getByText(modelSentence)).toBeInTheDocument()
 
       findingsCleared = true
       act(() => relayDeviceModelFindingsChanged({ deviceId, objects: [{ objectType: 'automation', objectId: testIds.testAutomation }] }))
 
       await waitFor(() => expect(screen.queryByTestId('model-finding-badge')).not.toBeInTheDocument())
-      expect(screen.getByText('Disabled because a device it uses changed')).toBeInTheDocument()
+      expect(screen.getByText(modelSentence)).toBeInTheDocument()
     })
 
     const states = [
-      { name: 'enabled', isEnabled: true, modelDisabled: false, disabledReason: null, says: null },
-      { name: 'operator-disabled', isEnabled: false, modelDisabled: false, disabledReason: null, says: null },
-      { name: 'operator-disabled and model-blocked', isEnabled: false, modelDisabled: true, disabledReason: null, says: 'Disabled, and blocked because a device it uses changed' },
-      { name: 'model-disabled by a device change', isEnabled: false, modelDisabled: true, disabledReason: 'device model', says: 'Disabled because a device it uses changed' },
-      { name: 'disabled by a workflow-inputs change', isEnabled: false, modelDisabled: false, disabledReason: 'workflow inputs changed', says: "Disabled because its workflow's inputs changed" },
-      { name: 'stopped because a device it uses was removed', isEnabled: false, modelDisabled: false, disabledReason: 'device removed', says: 'Disabled because a device it uses was removed' },
-      { name: 'disabled with an unknown reason', isEnabled: false, modelDisabled: false, disabledReason: 'some stored value', says: 'Disabled because something it depends on changed' },
+      { name: 'running', isSwitchedOn: true, holds: [], pill: 'Enabled', says: [] },
+      { name: 'switched off', isSwitchedOn: false, holds: [], pill: 'Disabled', says: [] },
+      { name: 'held by the device model', isSwitchedOn: true, holds: [modelHold], pill: 'On hold', says: [modelSentence] },
+      { name: 'held by changed workflow inputs', isSwitchedOn: true, holds: [inputsHold], pill: 'On hold', says: [inputsSentence, 'Brightness'] },
+      { name: 'switched off and held for a removed device', isSwitchedOn: false, holds: [removedHold], pill: 'Disabled', says: [removedSentence, 'Kitchen lamp'] },
+      { name: 'held for several reasons', isSwitchedOn: true, holds: [removedHold, modelHold, inputsHold], pill: 'On hold', says: [removedSentence, 'Kitchen lamp', modelSentence, inputsSentence, 'Brightness'] },
     ]
 
     it.each(states)('the list says the same as the edit form for an automation that is $name', async (state) => {
-      const summary = { ...automationsFixture[0], isEnabled: state.isEnabled, modelDisabled: state.modelDisabled, disabledReason: state.disabledReason }
+      const summary = { ...automationsFixture[0], isEnabled: state.isSwitchedOn && state.holds.length === 0, isSwitchedOn: state.isSwitchedOn, holds: state.holds }
       vi.spyOn(apiClient.automations, 'list').mockResolvedValue([summary])
       vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue(automationFoldersFixture)
       vi.spyOn(apiClient.workflows, 'list').mockResolvedValue(workflowsFixture)
       vi.spyOn(apiClient.triggerTypes, 'list').mockResolvedValue(triggerTypesFixture)
       vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([])
       vi.spyOn(apiClient.automations, 'get').mockResolvedValue({
-        ...summary, modelFindingCount: 0, modelWarningCount: 0, repairable: false, inputParametersJson: null,
+        ...summary, modelFindingCount: 0, modelWarningCount: 0, inputParametersJson: null,
         createdByUserId: testIds.adminUser, createdAtUtc: '2026-04-09T10:00:00Z', triggers: [],
       } as never)
       await renderApp({ path: '/app/automations' })
       const card = await screen.findByTestId('automation-card')
-      const raw = /device model$|workflow inputs changed|device removed$|some stored value/
 
-      if (state.says === null) expect(within(card).queryByText(/^Disabled[ ,]/)).not.toBeInTheDocument()
-      else expect(within(card).getByText(state.says)).toBeInTheDocument()
-      expect(within(card).queryByText(raw)).not.toBeInTheDocument()
+      expect(within(card).getByText(state.pill)).toBeInTheDocument()
+      const toggle = within(card).getByRole('switch', { name: 'Enabled: Test Automation' })
+      if (state.isSwitchedOn) expect(toggle).toBeChecked()
+      else expect(toggle).not.toBeChecked()
+      for (const text of state.says) {
+        expect(within(card).getByText(text)).toBeInTheDocument()
+        expect(toggle).toHaveAccessibleDescription(expect.stringContaining(text))
+      }
+      if (state.says.length === 0) expect(within(card).queryByRole('list', { name: 'Holds' })).not.toBeInTheDocument()
 
       await userEvent.click(screen.getByTestId('automation-edit-button'))
-      await screen.findByTestId('automation-form')
-      if (state.says === null) expect(screen.queryByTestId('automation-model-findings')).not.toBeInTheDocument()
+      const form = await screen.findByTestId('automation-form')
+      const formSwitch = await within(form).findByRole('switch', { name: 'Switched on' })
+      if (state.isSwitchedOn) expect(formSwitch).toBeChecked()
+      else expect(formSwitch).not.toBeChecked()
+      if (state.says.length === 0) expect(screen.queryByTestId('automation-model-findings')).not.toBeInTheDocument()
       else {
         const section = await screen.findByTestId('automation-model-findings')
-        expect(within(section).getByText(`${state.says}.`)).toBeInTheDocument()
-        expect(within(section).queryByText(raw)).not.toBeInTheDocument()
+        for (const text of state.says) expect(within(section).getByText(text)).toBeInTheDocument()
       }
+    })
+
+    it('switches a held automation off and on again, keeping the hold on screen', async () => {
+      let isSwitchedOn = true
+      const held = () => ({ ...automationsFixture[0], isEnabled: false, isSwitchedOn, holds: [modelHold] })
+      vi.spyOn(apiClient.automations, 'list').mockImplementation(async () => [held()])
+      vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])
+      const setEnabled = vi.spyOn(apiClient.automations, 'setEnabled').mockImplementation(async (_, request) => {
+        isSwitchedOn = request.isEnabled
+        return held() as never
+      })
+      await renderApp({ path: '/app/automations' })
+      const toggle = await screen.findByRole('switch', { name: 'Enabled: Test Automation' })
+
+      await userEvent.click(toggle)
+
+      await waitFor(() => expect(toggle).not.toBeChecked())
+      expect(setEnabled).toHaveBeenLastCalledWith(testIds.testAutomation, { isEnabled: false })
+      expect(screen.getByText(modelSentence)).toBeInTheDocument()
+      expect(screen.getByText('Disabled')).toBeInTheDocument()
+
+      await waitFor(() => expect(toggle).toBeEnabled())
+      await userEvent.click(toggle)
+
+      await waitFor(() => expect(toggle).toBeChecked())
+      expect(setEnabled).toHaveBeenLastCalledWith(testIds.testAutomation, { isEnabled: true })
+      expect(screen.getByText('On hold')).toBeInTheDocument()
+    })
+
+    it('removes the hold without a reload once the server says the cause ended', async () => {
+      let holds = [modelHold]
+      vi.spyOn(apiClient.automations, 'list').mockImplementation(async () => [{ ...automationsFixture[0], isEnabled: holds.length === 0, holds }])
+      vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])
+      await renderApp({ path: '/app/automations' })
+      expect(await screen.findByText(modelSentence)).toBeInTheDocument()
+
+      holds = []
+      const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: { mock: { calls: Array<[string, (payload: unknown) => void]> } } }
+      act(() => connection.on.mock.calls.find((call) => call[0] === 'AlertsChanged')![1]({ alertId: testIds.testAutomation }))
+
+      await waitFor(() => expect(screen.queryByText(modelSentence)).not.toBeInTheDocument())
+      expect(screen.getByText('Enabled')).toBeInTheDocument()
     })
 
     it('badges an automation that carries only warnings, without calling it blocked', async () => {
@@ -450,7 +505,7 @@ describe('AutomationsPage', () => {
       await renderApp({ path: '/app/automations' })
 
       expect(await screen.findByText('Device model: 2 warnings')).toBeInTheDocument()
-      expect(screen.queryByText('Disabled because a device it uses changed')).not.toBeInTheDocument()
+      expect(screen.queryByText(modelSentence)).not.toBeInTheDocument()
     })
 
     it('refetches the list but leaves cached execution history alone when a finding push arrives', async () => {
@@ -499,8 +554,7 @@ describe('AutomationsPage', () => {
       vi.spyOn(apiClient.triggerTypes, 'list').mockResolvedValue(triggerTypesFixture)
       vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([])
       vi.spyOn(apiClient.automations, 'get').mockResolvedValue({
-        ...summary, isEnabled: false, modelFindingCount: 0, modelWarningCount: 0, modelDisabled: false, repairable: false,
-        disabledReason: null, inputParametersJson: null, createdByUserId: testIds.adminUser,
+        ...summary, isEnabled: false, modelFindingCount: 0, modelWarningCount: 0, inputParametersJson: null, createdByUserId: testIds.adminUser,
         createdAtUtc: '2026-04-09T10:00:00Z', triggers: [], ...detail,
       } as never)
       server.use(http.get('/api/model-findings', () => HttpResponse.json([finding])))
@@ -509,63 +563,23 @@ describe('AutomationsPage', () => {
       await userEvent.click(screen.getByTestId('automation-edit-button'))
     }
 
-    it('explains a block the device model still holds, lists the findings, and offers no Enable', async () => {
-      await openEditForm({ modelFindingCount: 1, modelDisabled: true, repairable: false, disabledReason: 'device model' })
+    it('explains a hold, lists the findings, says what to repair and offers no Enable', async () => {
+      await openEditForm({ modelFindingCount: 1, holds: [modelHold] })
 
       const section = await screen.findByTestId('automation-model-findings')
-      expect(await within(section).findByText('Disabled because a device it uses changed.')).toBeInTheDocument()
+      expect(await within(section).findByText(modelSentence)).toBeInTheDocument()
       expect(await within(section).findByText('Channel 2 no longer exists')).toBeInTheDocument()
+      expect(within(section).getByText('It starts by itself once nothing holds it.')).toBeInTheDocument()
       expect(within(section).queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
     })
 
-    it('names the device and the missing feature the disable recorded, and says nothing more for a row without a cause', async () => {
-      await openEditForm({ modelFindingCount: 1, modelDisabled: true, repairable: false, disabledReason: 'device model',
-        disabledDetail: "Channel 3 (Kitchen light) of device 'Hallway' is no longer declared." })
+    it('lets a person switch a held automation off from the edit form', async () => {
+      const setEnabled = vi.spyOn(apiClient.automations, 'setEnabled').mockResolvedValue({} as never)
+      await openEditForm({ holds: [modelHold] })
 
-      const section = await screen.findByTestId('automation-model-findings')
-      expect(await within(section).findByTestId('disabled-automation-cause')).toHaveTextContent("Channel 3 (Kitchen light) of device 'Hallway' is no longer declared.")
-    })
+      await userEvent.click(await screen.findByRole('switch', { name: 'Switched on' }))
 
-    it('shows only the generic sentence for a disable written before its cause was recorded', async () => {
-      await openEditForm({ modelFindingCount: 1, modelDisabled: true, repairable: false, disabledReason: 'device model', disabledDetail: null })
-
-      const section = await screen.findByTestId('automation-model-findings')
-      expect(await within(section).findByText('Disabled because a device it uses changed.')).toBeInTheDocument()
-      expect(within(section).queryByTestId('disabled-automation-cause')).not.toBeInTheDocument()
-    })
-
-    it('offers Enable once the findings cleared and the disable is repairable', async () => {
-      const enable = vi.spyOn(apiClient.automations, 'setEnabled').mockResolvedValue({} as never)
-      await openEditForm({ modelDisabled: false, repairable: true, disabledReason: 'device model' })
-
-      const section = await screen.findByTestId('automation-model-findings')
-      await userEvent.click(await within(section).findByRole('button', { name: 'Enable' }))
-
-      expect(enable).toHaveBeenCalledWith(testIds.testAutomation, { isEnabled: true })
-    })
-
-    it('shows the inputs-changed disable, with Enable only when it is repairable', async () => {
-      await openEditForm({ modelDisabled: false, repairable: false, disabledReason: 'workflow inputs changed' })
-
-      const section = await screen.findByTestId('automation-model-findings')
-      expect(await within(section).findByText("Disabled because its workflow's inputs changed.")).toBeInTheDocument()
-      expect(within(section).queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
-    })
-
-    it('shows an unknown disabled reason as a generic sentence, never raw', async () => {
-      await openEditForm({ modelDisabled: false, repairable: false, disabledReason: 'some stored value' })
-
-      const section = await screen.findByTestId('automation-model-findings')
-      expect(await within(section).findByText('Disabled because something it depends on changed.')).toBeInTheDocument()
-      expect(within(section).queryByText(/some stored value/)).not.toBeInTheDocument()
-    })
-
-    it('shows the model notice when operator-disabled automation is blocked later', async () => {
-      await openEditForm({ modelFindingCount: 1, modelDisabled: true, repairable: false, disabledReason: null })
-      const section = await screen.findByTestId('automation-model-findings')
-      expect(await within(section).findByText('Disabled, and blocked because a device it uses changed.')).toBeInTheDocument()
-      expect(await within(section).findByText('Channel 2 no longer exists')).toBeInTheDocument()
-      expect(within(section).queryByRole('button', { name: 'Enable' })).not.toBeInTheDocument()
+      expect(setEnabled).toHaveBeenCalledWith(testIds.testAutomation, { isEnabled: false })
     })
 
     describe('opening the editor a link names', () => {
@@ -577,8 +591,7 @@ describe('AutomationsPage', () => {
         vi.spyOn(apiClient.triggerTypes, 'list').mockResolvedValue(triggerTypesFixture)
         vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([])
         vi.spyOn(apiClient.automations, 'get').mockResolvedValue({
-          ...summary, modelFindingCount: 1, modelWarningCount: 0, modelDisabled: false, repairable: false,
-          disabledReason: null, inputParametersJson: null, createdByUserId: testIds.adminUser,
+          ...summary, modelFindingCount: 1, modelWarningCount: 0, inputParametersJson: null, createdByUserId: testIds.adminUser,
           createdAtUtc: '2026-04-09T10:00:00Z', triggers: [],
         } as never)
         server.use(http.get('/api/model-findings', () => HttpResponse.json([
@@ -633,7 +646,7 @@ describe('AutomationsPage', () => {
       })
     })
 
-    it('lists warning-only findings on an enabled automation without a disable notice', async () => {
+    it('lists warning-only findings on an enabled automation without a hold notice', async () => {
       await openEditForm({ isEnabled: true, modelWarningCount: 1 })
 
       const section = await screen.findByTestId('automation-model-findings')

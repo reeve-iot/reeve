@@ -62,7 +62,7 @@ import type {
 import { WorkflowInputParametersForm } from './WorkflowInputParametersForm'
 import { sortTriggerTypes } from './triggerTypeOrder'
 import { isCompletePropertyRef, propertyArgumentOfTerm } from './propertyTargets'
-import { DisabledAutomationNotice } from '../alerts/DisabledAutomationNotice'
+import { AutomationHoldNotice } from './AutomationHoldList'
 import { FindingList } from '../alerts/FindingList'
 import { MissingReferenceList } from './MissingReferenceList'
 import type { WorkflowParameter } from './workflow-editor/types/workflow'
@@ -213,6 +213,8 @@ interface AutomationFormProps {
   isPending: boolean
   onCancel: () => void
   onSubmit: (data: AutomationFormSubmit) => void
+  onEnabledToggle?: (isSwitchedOn: boolean) => void
+  isEnabledPending?: boolean
   onDebugToggle?: (isDebugMode: boolean) => void
   isDebugPending?: boolean
 }
@@ -388,6 +390,8 @@ export function AutomationForm({
   isPending,
   onCancel,
   onSubmit,
+  onEnabledToggle,
+  isEnabledPending,
   onDebugToggle,
   isDebugPending
 }: AutomationFormProps) {
@@ -497,7 +501,7 @@ export function AutomationForm({
     })
   }
 
-  const disabledWithReason = !!existingAutomation && !existingAutomation.isEnabled && (existingAutomation.disabledReason !== null || existingAutomation.modelDisabled)
+  const held = (existingAutomation?.holds.length ?? 0) > 0
   const findingTotal = (existingAutomation?.modelFindingCount ?? 0) + (existingAutomation?.modelWarningCount ?? 0)
   const missingReferences = existingAutomation?.missingReferences ?? []
   const removedInputDeviceIds = new Set(missingReferences
@@ -508,17 +512,9 @@ export function AutomationForm({
     <DecimalGuardContext value={decimalGuard.registry}>
       <Box component="form" onSubmit={handleSubmit(onFormSubmit)} noValidate data-testid="automation-form">
         <Stack spacing={3}>
-          {existingAutomation && (disabledWithReason || findingTotal > 0 || missingReferences.length > 0) && (
+          {existingAutomation && (held || findingTotal > 0 || missingReferences.length > 0) && (
             <Stack spacing={1} data-testid="automation-model-findings">
-              {disabledWithReason && (
-                <DisabledAutomationNotice
-                  automationId={existingAutomation.id}
-                  reason={existingAutomation.disabledReason}
-                  detail={existingAutomation.disabledDetail}
-                  modelBlocked={existingAutomation.modelDisabled}
-                  repairable={existingAutomation.repairable}
-                />
-              )}
+              <AutomationHoldNotice isSwitchedOn={existingAutomation.isSwitchedOn} holds={existingAutomation.holds} />
               {missingReferences.length > 0 && (
                 <MissingReferenceList
                   references={missingReferences}
@@ -534,6 +530,18 @@ export function AutomationForm({
                 />
               )}
             </Stack>
+          )}
+          {existingAutomation && onEnabledToggle && (
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={existingAutomation.isSwitchedOn}
+                  onChange={(e) => onEnabledToggle(e.target.checked)}
+                  disabled={isEnabledPending}
+                />
+              }
+              label="Switched on"
+            />
           )}
           <Stack direction="row" spacing={2}>
             <TextField
