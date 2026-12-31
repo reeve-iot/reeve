@@ -1,7 +1,11 @@
 import { useEffect } from 'react'
 import type { QueryKey } from '@tanstack/react-query'
 import { HubConnectionState, LogLevel } from '@microsoft/signalr'
-import type { DeviceDefinitionChangedEvent, DeviceStateChangedEvent } from '../../contracts/deviceContracts'
+import type {
+  DeviceDefinitionChangedEvent,
+  DeviceSourceStateChangedEvent,
+  DeviceStateChangedEvent,
+} from '../../contracts/deviceContracts'
 import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import type {
   DeviceAvailabilityChangedEvent,
@@ -341,6 +345,54 @@ function patchLogicalSourceLastSeen(logicalDeviceId: string, deviceSourceId: str
   })
 }
 
+type SourceFrame = Pick<
+  DeviceSourceStateChangedEvent,
+  'deviceId' | 'deviceSourceId' | 'capturedAtUtc' | 'lastSeenAtUtc' | 'freshness'
+> & {
+  state?: DeviceSourceStateChangedEvent['state']
+  canonicalState?: DeviceSourceStateChangedEvent['canonicalState']
+  deviceType?: string
+}
+
+function patchSourceCaches(frame: SourceFrame) {
+  patchLogicalSourceLastSeen(frame.deviceId, frame.deviceSourceId, frame.lastSeenAtUtc)
+
+  updatePhysicalDeviceList(
+    frame.deviceSourceId,
+    (source) => ({
+      ...source,
+      capturedAtUtc: frame.capturedAtUtc,
+      lastSeenAtUtc: frame.lastSeenAtUtc ?? source.lastSeenAtUtc,
+      freshness: frame.freshness,
+      deviceType: frame.deviceType ?? source.deviceType,
+      canonicalState: frame.canonicalState ?? source.canonicalState,
+    }),
+    frame.capturedAtUtc,
+  )
+
+  patchCache<PhysicalDeviceDetailResponse>(queryKeys.physicalDevice(frame.deviceSourceId), (current) => {
+    if (!current) return current
+
+    if (
+      frame.capturedAtUtc &&
+      current.capturedAtUtc &&
+      new Date(frame.capturedAtUtc) < new Date(current.capturedAtUtc)
+    ) {
+      return current
+    }
+
+    return {
+      ...current,
+      state: frame.state ?? current.state,
+      capturedAtUtc: frame.capturedAtUtc,
+      lastSeenAtUtc: frame.lastSeenAtUtc ?? current.lastSeenAtUtc,
+      freshness: frame.freshness,
+      deviceType: frame.deviceType ?? current.deviceType,
+      canonicalState: frame.canonicalState ?? current.canonicalState,
+    }
+  })
+}
+
 function prependOrReplaceCommand(commands: DeviceCommandLogResponse[], event: DeviceCommandStatusChangedEvent) {
   const nextCommand: DeviceCommandLogResponse = {
     id: event.commandLogId,
@@ -495,48 +547,28 @@ export function useDeviceRealtimeSync() {
         return next
       })
 
-      const deviceSourceId = event.deviceSourceId
-      if (deviceSourceId) {
-        patchLogicalSourceLastSeen(event.deviceId, deviceSourceId, event.lastSeenAtUtc)
-
-        updatePhysicalDeviceList(
-          deviceSourceId,
-          (source) => ({
-            ...source,
-            capturedAtUtc: event.capturedAtUtc,
-            lastSeenAtUtc: event.lastSeenAtUtc ?? source.lastSeenAtUtc,
-            freshness: event.freshness,
-            deviceType: event.deviceType ?? source.deviceType,
-            canonicalState: event.sourceCanonicalState ?? source.canonicalState,
-          }),
-          event.capturedAtUtc,
-        )
-
-        patchCache<PhysicalDeviceDetailResponse>(
-          queryKeys.physicalDevice(deviceSourceId),
-          (current) => {
-            if (!current) return current
-
-            if (
-              event.capturedAtUtc &&
-              current.capturedAtUtc &&
-              new Date(event.capturedAtUtc) < new Date(current.capturedAtUtc)
-            ) {
-              return current
-            }
-
-            return {
-              ...current,
-              state: event.sourceState ?? current.state,
-              capturedAtUtc: event.capturedAtUtc,
-              lastSeenAtUtc: event.lastSeenAtUtc ?? current.lastSeenAtUtc,
-              freshness: event.freshness,
-              deviceType: event.deviceType ?? current.deviceType,
-              canonicalState: event.sourceCanonicalState ?? current.canonicalState,
-            }
-          },
-        )
+      if (event.deviceSourceId) {
+        patchSourceCaches({
+          deviceId: event.deviceId,
+          deviceSourceId: event.deviceSourceId,
+          state: event.sourceState,
+          canonicalState: event.sourceCanonicalState,
+          capturedAtUtc: event.capturedAtUtc,
+          lastSeenAtUtc: event.lastSeenAtUtc,
+          freshness: event.freshness,
+          deviceType: event.deviceType,
+        })
       }
+    })
+
+    connection.on('deviceSourceStateChanged', (event: DeviceSourceStateChangedEvent) => {
+      updateSignalRDiagnostics({
+        lastEventName: 'deviceSourceStateChanged',
+        lastEventDeviceId: event.deviceId,
+        lastEventAtUtc: event.capturedAtUtc,
+      })
+      recordTestSignalREvent(event.deviceId)
+      patchSourceCaches(event)
     })
 
     connection.on('deviceDefinitionChanged', (event: DeviceDefinitionChangedEvent) => {

@@ -133,6 +133,8 @@ Changed:
 
 Fixed:
 
+- **A device with two sources no longer shows the values of its backup source.** A report of a backup source changes
+  only that source. A browser tab opened before the upgrade shows new values of a backup source only after a reload.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,

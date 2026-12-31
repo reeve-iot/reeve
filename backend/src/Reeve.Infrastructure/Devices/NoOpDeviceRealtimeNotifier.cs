@@ -12,6 +12,8 @@ public sealed class NoOpDeviceRealtimeNotifier : IDeviceRealtimeNotifier
         return Task.CompletedTask;
     }
 
+    public Task NotifyDeviceSourceStateChangedAsync(DeviceSourceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     public Task NotifyDeviceDefinitionChangedAsync(DeviceDefinitionChangedEvent payload, CancellationToken cancellationToken = default)
     {
         return Task.CompletedTask;

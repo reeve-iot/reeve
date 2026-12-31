@@ -74,6 +74,7 @@ internal sealed class DevicesArea : ContractArea
             .Response<DeviceCommandLogResponse>()
             .Response<DeviceHistoryResponse>()
             .Response<DeviceStateChangedEvent>()
+            .Response<DeviceSourceStateChangedEvent>()
             .Response<DeviceDefinitionChangedEvent>()
             .Response<DeviceSourceDefinition>()
             .Response<DeviceAvailabilityChangedEvent>()
@@ -88,6 +89,7 @@ internal sealed class DevicesArea : ContractArea
             .Member<DeviceStateChangedEvent>(nameof(DeviceStateChangedEvent.CanonicalState)).Optional(MayBeAbsent)
             .Member<DeviceStateChangedEvent>(nameof(DeviceStateChangedEvent.SourceState)).Optional(MayBeAbsent)
             .Member<DeviceStateChangedEvent>(nameof(DeviceStateChangedEvent.SourceCanonicalState)).Optional(MayBeAbsent)
+            .Member<DeviceSourceStateChangedEvent>(nameof(DeviceSourceStateChangedEvent.CanonicalState)).Optional(MayBeAbsent)
             .Member<DeviceDefinitionChangedEvent>(nameof(DeviceDefinitionChangedEvent.AvailabilityDescriptor)).Optional(MayBeAbsent)
             .Member<DeviceSourceDefinition>(nameof(DeviceSourceDefinition.AvailabilityDescriptor)).Optional(MayBeAbsent);
     }

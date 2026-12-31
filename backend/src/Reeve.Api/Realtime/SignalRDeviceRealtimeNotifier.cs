@@ -18,6 +18,11 @@ public sealed class SignalRDeviceRealtimeNotifier(
         await NotifyAuthorizedUsersAsync(payload.DeviceId, DeviceUpdatesHub.DeviceStateChangedMethod, payload, cancellationToken);
     }
 
+    public async Task NotifyDeviceSourceStateChangedAsync(DeviceSourceStateChangedEvent payload, CancellationToken cancellationToken = default)
+    {
+        await NotifyAuthorizedUsersAsync(payload.DeviceId, DeviceUpdatesHub.DeviceSourceStateChangedMethod, payload, cancellationToken);
+    }
+
     public async Task NotifyDeviceDefinitionChangedAsync(DeviceDefinitionChangedEvent payload, CancellationToken cancellationToken = default)
     {
         await NotifyAuthorizedUsersAsync(payload.DeviceId, DeviceUpdatesHub.DeviceDefinitionChangedMethod, payload, cancellationToken);

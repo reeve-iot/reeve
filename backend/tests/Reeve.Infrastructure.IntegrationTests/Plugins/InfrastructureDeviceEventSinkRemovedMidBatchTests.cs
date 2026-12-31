@@ -112,7 +112,7 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
 
     private sealed class Harness : IAsyncDisposable
     {
-        private readonly List<DeviceStateChangedEvent> pushes = [];
+        private readonly List<(Guid DeviceId, Guid? DeviceSourceId)> pushes = [];
         private ReeveDbContext db = null!;
         private ServiceProvider provider = null!;
         private readonly TaskCompletionSource releaseFirstBatch = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -130,7 +130,7 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
 
         public InfrastructureDeviceEventSink Sink { get; private set; } = null!;
 
-        public IReadOnlyList<DeviceStateChangedEvent> Pushes
+        public IReadOnlyList<(Guid DeviceId, Guid? DeviceSourceId)> Pushes
         {
             get { lock (pushes) return pushes.ToList(); }
         }
@@ -161,7 +161,15 @@ public sealed class InfrastructureDeviceEventSinkRemovedMidBatchTests
             notifier.NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
-                    lock (pushes) pushes.Add(call.Arg<DeviceStateChangedEvent>());
+                    var sent = call.Arg<DeviceStateChangedEvent>();
+                    lock (pushes) pushes.Add((sent.DeviceId, sent.DeviceSourceId));
+                    return Task.CompletedTask;
+                });
+            notifier.NotifyDeviceSourceStateChangedAsync(Arg.Any<DeviceSourceStateChangedEvent>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    var sent = call.Arg<DeviceSourceStateChangedEvent>();
+                    lock (pushes) pushes.Add((sent.DeviceId, sent.DeviceSourceId));
                     return Task.CompletedTask;
                 });
 

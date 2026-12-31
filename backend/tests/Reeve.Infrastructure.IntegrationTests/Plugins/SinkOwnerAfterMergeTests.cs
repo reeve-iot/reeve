@@ -108,9 +108,12 @@ public sealed class SinkOwnerAfterMergeTests
         await world.Sink.WaitForSinkFlushAsync();
 
         world.Notifier.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(IDeviceRealtimeNotifier.NotifyDeviceStateChangedAsync))
-            .Select(call => ((DeviceStateChangedEvent)call.GetArguments()[0]!).DeviceId)
+            .Select(call => call.GetArguments()[0])
+            .OfType<DeviceSourceStateChangedEvent>()
+            .Select(message => message.DeviceId)
             .Should().NotBeEmpty().And.OnlyContain(id => id == world.TargetId, "the state belongs to the device that owns the source now");
+        world.Notifier.ReceivedCalls().Select(call => call.GetArguments()[0]).OfType<DeviceStateChangedEvent>()
+            .Should().BeEmpty("the merged source is a backup of the target");
         world.Db.ChangeTracker.Clear();
         var state = await world.Db.DeviceCurrentStates.AsNoTracking().SingleAsync(row => row.DeviceSourceId == world.SourceAId);
         state.RawPayloadJson!.RootElement.GetProperty("state").GetString().Should().Be("ON");
@@ -129,11 +132,13 @@ public sealed class SinkOwnerAfterMergeTests
         await world.Sink.WaitForSinkFlushAsync();
 
         var published = world.Notifier.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(IDeviceRealtimeNotifier.NotifyDeviceStateChangedAsync))
-            .Select(call => (DeviceStateChangedEvent)call.GetArguments()[0]!)
+            .Select(call => call.GetArguments()[0])
+            .OfType<DeviceSourceStateChangedEvent>()
             .ToList();
         published.Should().ContainSingle().Which.DeviceId.Should().Be(world.TargetId);
         published[0].DeviceSourceId.Should().Be(world.SourceAId);
+        world.Notifier.ReceivedCalls().Select(call => call.GetArguments()[0]).OfType<DeviceStateChangedEvent>()
+            .Should().BeEmpty("the merged source is a backup of the target");
     }
 
     private static DiscoveredSceneControllerDevice Remote(string sourceId) =>

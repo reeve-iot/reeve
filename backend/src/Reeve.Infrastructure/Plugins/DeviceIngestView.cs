@@ -42,18 +42,20 @@ internal sealed class DeviceIngestView
 
     public string ActiveExternalId => ActiveSource?.ExternalId ?? "unknown";
 
-    public CapabilityAvailabilityDescriptor? DescriptorOf(Guid sourceId)
+    public DeviceIngestSource? SourceOf(Guid sourceId)
     {
         foreach (var source in Sources)
         {
             if (source.Id == sourceId)
             {
-                return source.Descriptor;
+                return source;
             }
         }
 
         return null;
     }
+
+    public CapabilityAvailabilityDescriptor? DescriptorOf(Guid sourceId) => SourceOf(sourceId)?.Descriptor;
 
     public CapabilityAvailabilityDescriptor? OutboundDescriptorOf(Guid sourceId) =>
         sourceId == ActiveSourceId
