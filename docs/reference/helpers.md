@@ -28,6 +28,8 @@ config can change, and the type can change as described in [Type change](#type-c
 | Standalone | One global namespace | `${helper.<name>}` |
 | Attached | Unique per device, so the same name may recur on different devices | `${helper.<device>.<name>}` |
 
+A helper can also be read by its id, `${helper.<helper id>}`, see [Names and ids](#names-and-ids).
+
 Deleting a logical device deletes its attached helpers. Expressions that still reference a deleted helper resolve to
 null and log one warning. Nothing is disabled automatically.
 
@@ -54,7 +56,7 @@ is gated on `helpers.manage`.
 | Endpoint | Verb | Notes |
 |---|---|---|
 | `/api/helpers?deviceId=` | GET | Optionally filtered by attached device |
-| `/api/helpers/reading-device/{deviceId}` | GET | Helpers whose expression reads the device by its current name; same read rules as the list |
+| `/api/helpers/reading-device/{deviceId}` | GET | Helpers whose expression names the device by its current name; same read rules as the list |
 | `/api/helpers/{id}` | GET / PUT / DELETE | PUT updates the display name and config (and, for an expression helper, the expression and debounce). A different `type` (with `valueJson`) or `resultType` is a [type change](#type-change). |
 | `/api/helpers` | POST | Expression helpers supply `expressionBody` (at most 4096 characters), a required `resultType` and optionally `evaluationDebounceMs` |
 | `/api/helpers/{id}/value` | POST | Type-checked against the config |
@@ -150,25 +152,40 @@ An expression helper is event-driven and is never polled.
    ([alert](#references-that-cannot-be-found)) and when it comes back. A save that resubmits the unchanged name, a failed
    save and a rolled-back transaction wake nothing.
 
+### Names and ids
+
+An expression addresses a device by its name or by its id, and a helper by its name or by its id. An id is written as 32
+hexadecimal digits without hyphens: `${device.<device id>.sensor.temperature}`, `${deviceRaw.<device id>}`,
+`${helper.<helper id>}`. The id of a helper also reaches a helper attached to a device. A device segment is looked up as
+an id first and then as a name. A one-segment helper path is looked up as a name first and then as an id.
+
+A reference by id survives a rename and a second device of the same name, and it can name a device whose name cannot be
+written. When devices are merged, or a device is replaced by a new one because its sources were collapsed or its type
+changed, Reeve writes the new device's id into the stored expressions. It does not do so for a device that you replace
+with another one of the same name yourself: point such a helper at the new device by hand. References by name are stored
+as you wrote them and are never rewritten.
+
+A save is refused when the expression reads a device you cannot view, by name or by id, and in the same words when an id
+leads to nothing.
+
 ### References that cannot be found
 
-A stored expression addresses devices and helpers by name, so the name has to lead to exactly one of them. It does not
-after a rename by a person or by the source, when a second device of the same name appears, after a merge or a removal,
+A name has to lead to exactly one device or helper, and an id to one that still exists. A name does not after a rename by a person or by the source, when a second device of the same name appears, after a merge or a removal,
 or when a helper it reads is removed or the device of that helper is renamed. The helper then keeps its last value, and
 automations go on acting on it.
 
-The alert `helper.reference_unresolved` names the helper, each name that cannot be found, and says when more than one
-device or helper matches. It is raised for people with `helpers.manage`, whatever the helper's evaluation state: a device
-that exists but has reported nothing yet raises none. It clears when every name leads to one device or helper again,
-when the expression is edited, or when the helper is deleted. Fix it by editing the expression or by giving the device
-its name back.
+The alert `helper.reference_unresolved` names the helper and each reference that cannot be found, and says when more than
+one device or helper matches. For a reference by id it gives the last name of the device, if Reeve still knows it. It is raised for people with `helpers.manage`, whatever the helper's evaluation state: a device
+that exists but has reported nothing yet raises none. It clears when every reference leads to one device or helper again,
+when the expression is edited, or when the helper is deleted. Fix it by editing the expression or, for a name, by giving
+the device its name back.
 
 The dialog that renames a device lists the helpers that read it, or a helper attached to it, by its current name, as far
 as you may see them. A name that already leads nowhere or to more than one device is not listed, because the rename
-breaks nothing. The dialog does not block the rename.
+breaks nothing. A helper that reads by id is not listed. The dialog does not block the rename.
 
 A device name with a hyphen, parentheses, a slash or a dot cannot be written in an expression, so the editor does not
-suggest it.
+suggest it. Its id can be written.
 
 A workflow expression that names `${helper.<device>.<helper>}` raises no alert. It fails as soon as the workflow is
 started or saved.
@@ -193,13 +210,13 @@ only under a nullable declaration.
 
 ### The device namespaces
 
-`${device.<name>.<type>.<member>}` (for example `${device.kitchen.sensor.temperature}`) answers each capability key of
+`${device.<name or id>.<type>.<member>}` (for example `${device.kitchen.sensor.temperature}`) answers each capability key of
 two segments that the device declares, with the term of its kind. It refuses every other path, including the
 three-segment keys such as `outlet.power.power`, which are read through `deviceRaw`. The value is read from the
 device's canonical state. A declared key with no value reads as absent, and a value off its term fails the read. A
 device name that two live devices share is refused, and a retired device is not addressable.
 
-`${deviceRaw.<name>}` answers the raw vendor payload as `Json?`. Read it through `jsonPath(x, "$.path", "Type")` or
+`${deviceRaw.<name or id>}` answers the raw vendor payload as `Json?`. Read it through `jsonPath(x, "$.path", "Type")` or
 `jsonPathText`. A device report re-evaluates every helper that reads either namespace. A path nothing answers, such as
 a device that does not exist or a key nothing declares, records `UnresolvedReference`.
 
