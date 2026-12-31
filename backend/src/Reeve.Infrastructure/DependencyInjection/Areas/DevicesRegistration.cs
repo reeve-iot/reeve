@@ -6,6 +6,8 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
+using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.BackendCluster.Singletons;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.CommandLog;
@@ -163,6 +165,9 @@ public static partial class ServiceCollectionExtensions
         services.AddCommandLogWriter();
         services.AddSingleton<GrainDeviceStates>();
         services.AddSingleton<ILiveDeviceStates>(sp => sp.GetRequiredService<GrainDeviceStates>());
+        services.AddSingleton<DeviceSilenceWatch>();
+        services.AddBackendSiloService<DeviceSilenceWatch>();
+        services.AddHomeSingleton<IDeviceSilenceGrain>();
     }
 
     private static void RegisterRealtimeFallbacks(IServiceCollection services)
