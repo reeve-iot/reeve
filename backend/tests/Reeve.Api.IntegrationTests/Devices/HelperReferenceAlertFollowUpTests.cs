@@ -1,10 +1,15 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Devices.Canonical;
 using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Requests;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Helpers;
@@ -39,6 +44,7 @@ public sealed class HelperReferenceAlertFollowUpTests(ReeveApiFactory factory) :
     {
         var instanceId = await factory.CreateStoppedPluginInstanceAsync("zigbee2mqtt", "Zigbee");
         var deviceId = await factory.CreateDeviceWithPluginInstanceAsync("0x01", "Kitchen", instanceId);
+        await DeclareLightAsync(deviceId);
         await factory.AwaitAppliedAsync();
         await SucceedAsync(client.PostAsJsonAsync("api/helpers", new CreateHelperRequest(
             "ExpressionDerived", "warm", "Warm", null, "{}", null, "${device.Kitchen.light.isOn}", ResultType: "Boolean?")));
@@ -52,6 +58,25 @@ public sealed class HelperReferenceAlertFollowUpTests(ReeveApiFactory factory) :
         var alert = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().AlertRows.AsNoTracking()
             .SingleAsync(row => row.Active && row.Kind == HelperReferenceAlerts.Kind);
         alert.Message.Should().Contain("no device is named 'Kitchen'");
+    }
+
+    private async Task DeclareLightAsync(Guid deviceId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
+        var sourceId = await db.LogicalDevices.Where(device => device.Id == deviceId)
+            .Select(device => device.ActiveSourceId).SingleAsync();
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Light,
+            [new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, true, "Power")]);
+        db.DeviceCurrentStates.Add(new DeviceCurrentState(
+            sourceId!.Value,
+            JsonDocument.Parse("{}"),
+            now,
+            now,
+            null,
+            JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options)));
+        await db.SaveChangesAsync();
     }
 
     private static async Task SucceedAsync(Task<HttpResponseMessage> request)
