@@ -291,6 +291,59 @@ public sealed class HelperServiceTests : IAsyncDisposable
         dto.Type.Should().Be("ExpressionDerived");
     }
 
+    private Guid StoredDevice(string name)
+    {
+        var id = Guid.NewGuid();
+        var source = new DeviceSource(Guid.NewGuid(), $"src-{id:N}", "Switch", null, _clock.UtcNow);
+        _dbContext.LogicalDevices.Add(new LogicalDevice(id, "Switch", name, null, source, _clock.UtcNow));
+        _dbContext.SaveChanges();
+        return id;
+    }
+
+    private Guid StoredHelper(string name, Guid? deviceId)
+    {
+        var id = Guid.NewGuid();
+        _dbContext.Helpers.Add(new Helper(id, HelperType.Boolean, name, name, "false", "{}", deviceId, _userId, _clock.UtcNow));
+        _dbContext.SaveChanges();
+        return id;
+    }
+
+    [Theory]
+    [InlineData("device")]
+    [InlineData("deviceRaw")]
+    [InlineData("helper")]
+    [InlineData("helperOfDevice")]
+    public async Task ReadsOfExpression_names_the_device_behind_every_form_of_an_id(string form)
+    {
+        var device = StoredDevice("Safe");
+        var helper = StoredHelper("armed", device);
+        var body = form switch
+        {
+            "device" => $"${{device.{device.ToString("N").ToUpperInvariant()}.light.isOn}}",
+            "deviceRaw" => $"jsonPath(${{deviceRaw.{device:N}}}, \"$.v\", \"Number\")",
+            "helper" => $"${{helper.{helper:N}}}",
+            "helperOfDevice" => "${helper.Safe.armed}",
+            _ => throw new ArgumentOutOfRangeException(nameof(form), form, null),
+        };
+
+        var reads = await CreateService().ReadsOfExpressionAsync(body, CancellationToken.None);
+
+        reads.Should().BeOfType<HelperExpressionReads.Devices>().Which.Ids.Should().Equal(device);
+    }
+
+    [Theory]
+    [InlineData("${{device.{0}.light.isOn}}")]
+    [InlineData("${{deviceRaw.{0}}}")]
+    [InlineData("${{helper.{0}}}")]
+    public async Task ReadsOfExpression_tells_that_an_id_leads_nowhere(string template)
+    {
+        var body = string.Format(System.Globalization.CultureInfo.InvariantCulture, template, Guid.NewGuid().ToString("N"));
+
+        var reads = await CreateService().ReadsOfExpressionAsync(body, CancellationToken.None);
+
+        reads.Should().BeOfType<HelperExpressionReads.UnknownId>();
+    }
+
     private HelperCreateInput Derived(string name, string body, string? resultType, HelperType type = HelperType.ExpressionDerived) =>
         new(Guid.NewGuid(), type, name, name, "", "{}", null, _userId, ExpressionBody: body, EvaluationDebounceMs: 0,
             ResultType: resultType);
