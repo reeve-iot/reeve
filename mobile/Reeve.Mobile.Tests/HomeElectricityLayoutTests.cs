@@ -21,7 +21,8 @@ public sealed class HomeElectricityLayoutTests
             Id(name), $"src-{name}", name.ToString(), "outlet", unreachable ? "offline" : "online", null, null, null, null, null, null, null, "fresh", true,
             new(Id(name), true, true, "role", null, false, true),
             [],
-            CanonicalState: new Dictionary<string, CanonicalCapabilityStateValue?> { ["sensor.power"] = new(CapabilityKind.Number, Number: Watts[name]) });
+            CanonicalState: new Dictionary<string, CanonicalCapabilityStateValue?> { ["sensor.power"] = new(CapabilityKind.Number, Number: Watts[name]) },
+            AvailabilityDescriptor: new(DeviceType.Outlet, [new CapabilityAvailability("sensor.power", CapabilityKind.Number, Controllable: false, "Power", Unit: "watt")]));
 
     [Theory]
     [InlineData("A garage", "MWGF", "M", "", 10)]
