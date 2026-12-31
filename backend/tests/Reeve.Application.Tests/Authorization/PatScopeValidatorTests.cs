@@ -405,4 +405,17 @@ public sealed class PatScopeValidatorTests
 
         result.Warnings.Should().ContainSingle().Which.Should().Contain("cannot create");
     }
+
+    [Fact]
+    public async Task Validate_tells_a_device_filtered_token_that_may_only_install_blueprints_that_it_cannot()
+    {
+        var validator = CreateValidator();
+        var scope = new PatScope(
+            PatPermissionFilter.Explicit([PermissionCodes.BlueprintsInstall]),
+            new PatDeviceFilter { Mode = PatDeviceFilterMode.Devices, DeviceIds = [Guid.NewGuid()] });
+
+        var result = await validator.ValidateAsync(scope, AllUserPermissions);
+
+        result.Warnings.Should().Contain(warning => warning.Contains("install blueprints"));
+    }
 }
