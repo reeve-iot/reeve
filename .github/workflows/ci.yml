@@ -798,6 +798,7 @@ jobs:
               - 'backend/contracts-codegen/**'
               - 'backend/contracts-codegen.Tests/**'
               - 'backend/src/Reeve.Api.Contracts/**'
+              - 'backend/src/Reeve.Domain/Alerts/**'
               - 'frontend/src/contracts/generated/**'
             helm:
               - *workflows

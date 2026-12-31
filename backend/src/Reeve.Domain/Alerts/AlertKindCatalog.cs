@@ -97,7 +97,7 @@ public static class AlertKindCatalog
             Kind("scene.references_missing", "Scene refers to removed devices", ["sceneId"], IssueSeverity.Warning, AlertLifecycle.Condition, "Scene '{name}': actions on removed devices: {n}; activation skips them.", "/app/scenes?edit={sceneId}", RemovedDevicesDocs, PermissionCodes.ScenesManage, box: AutomationsBox, subjectAccessParameter: "sceneId"),
             Kind("dashboard.references_missing", "Dashboard shows removed devices", ["dashboardId"], IssueSeverity.Warning, AlertLifecycle.Condition, "Shared dashboard '{name}': widgets on removed devices or helpers: {n}.", "/app/dashboard", RemovedDevicesDocs, PermissionCodes.DashboardsManage, box: AutomationsBox),
             Kind("helper.reference_unresolved", "Helper cannot find what it reads", ["helperId"], IssueSeverity.Warning, AlertLifecycle.Condition,
-                "Helper '{name}' is not updated: {references}.", "/app/helpers", "docs/reference/helpers.md#references-that-cannot-be-found",
+                "Helper '{name}' is not updated: {references}.", "/app/settings/helpers", "docs/reference/helpers.md#references-that-cannot-be-found",
                 PermissionCodes.HelpersManage, box: AutomationsBox),
             Kind("device.dependencies_broken", "Device dependencies broken", [DeviceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "{n} objects refer to features '{device}' no longer has.", "/app/devices/{deviceId}", "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
                 retiredMessage: "'{device}' was replaced by '{replacement}'; {n} objects still refer to it."),
