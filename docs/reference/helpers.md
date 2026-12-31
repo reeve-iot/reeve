@@ -163,19 +163,22 @@ A reference by id survives a rename and a second device of the same name, and it
 written. When devices are merged, or a device is replaced by a new one because its sources were collapsed or its type
 changed, Reeve writes the new device's id into the stored expressions. It does not do so for a device that you replace
 with another one of the same name yourself: point such a helper at the new device by hand. References by name are stored
-as you wrote them and are never rewritten.
+as you wrote them and are never rewritten. After several devices are joined into one, check by hand the helpers that
+read them by id.
 
 A save is refused when the expression reads a device you cannot view, by name or by id, and in the same words when an id
-leads to nothing.
+leads to nothing. An update that sends the stored expression unchanged, and no result type, is not checked.
 
 ### References that cannot be found
 
-A name has to lead to exactly one device or helper, and an id to one that still exists. A name does not after a rename by a person or by the source, when a second device of the same name appears, after a merge or a removal,
-or when a helper it reads is removed or the device of that helper is renamed. The helper then keeps its last value, and
-automations go on acting on it.
+A name has to lead to exactly one device or helper, and an id to one that still exists. A name stops leading to one
+after a rename, by a person or by the source, when a second device of the same name appears, or after a merge or a
+removal. An id stops only when its device or helper is removed. A capability that the device no longer has raises no
+alert. The helper keeps its last value, and automations go on acting on it.
 
 The alert `helper.reference_unresolved` names the helper and each reference that cannot be found, and says when more than
-one device or helper matches. For a reference by id it gives the last name of the device, if Reeve still knows it. It is raised for people with `helpers.manage`, whatever the helper's evaluation state: a device
+one device or helper matches. For a reference by id it gives the last name of the device, if Reeve still knows it. It is
+raised for people with `helpers.manage`, whatever the helper's evaluation state: a device
 that exists but has reported nothing yet raises none. It clears when every reference leads to one device or helper again,
 when the expression is edited, or when the helper is deleted. Fix it by editing the expression or, for a name, by giving
 the device its name back.
