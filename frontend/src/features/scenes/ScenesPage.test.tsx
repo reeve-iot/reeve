@@ -101,6 +101,8 @@ describe('ScenesPage', () => {
   it('still deletes a scene when what uses it cannot be read', async () => {
     const deleted: string[] = []
     server.use(
+      http.get('/api/scenes', () => HttpResponse.json([mockScene])),
+      http.get('/api/devices', () => HttpResponse.json([])),
       http.get('/api/scenes/:id/dependents', () => new HttpResponse(null, { status: 500 })),
       http.delete('/api/scenes/:id', ({ params }) => {
         deleted.push(String(params.id))
@@ -108,7 +110,7 @@ describe('ScenesPage', () => {
       }),
     )
     const user = userEvent.setup()
-    renderApp(<ScenesPage />)
+    await renderApp({ path: '/app/scenes' })
     await user.click(await screen.findByRole('button', { name: 'Delete Good Morning' }))
     const dialog = await screen.findByRole('dialog', { name: 'Delete scene' })
 
