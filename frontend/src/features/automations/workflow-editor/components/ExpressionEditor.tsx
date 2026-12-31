@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Box, Button, TextField, Typography, List, ListItemButton, ListItemText, Menu, MenuItem, Paper } from '@mui/material'
+import { Autocomplete, Box, Button, TextField, Typography, List, ListItemButton, ListItemText, Menu, MenuItem, Paper, createFilterOptions } from '@mui/material'
 import { apiClient } from '../../../../lib/api'
 import { describePreviousReads, previousReadProblem, type UpstreamNode } from '../library/upstreamOutputs'
 
@@ -91,6 +91,13 @@ const upstreamValues = (upstream: readonly UpstreamNode[]): InsertableValue[] =>
       : "This block's id cannot be read by an expression: add the block again to read it",
     disabled: !node.referenceable,
   })))
+
+const SHOWN_VALUES = 100
+
+const filterValues = createFilterOptions<InsertableValue>({
+  limit: SHOWN_VALUES,
+  stringify: (value) => `${value.label} ${value.hint ?? ''}`,
+})
 
 const segmentOf = (node: ExpressionAutocompleteNode) => node.reference ?? node.name
 
@@ -192,7 +199,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
   const runOnly = upstream !== undefined && preview !== null && previewStandsInForRunValue(value, preview, scopeVariables)
   const runHint = runOnly ? previousReadProblem(value, upstream) : null
   const placeholder = useMemo(() => expressionPlaceholder(upstream), [upstream])
-  const values = useMemo(() => insertables ?? (upstream && upstreamValues(upstream)), [insertables, upstream])
+  const upstreamMenu = useMemo(() => (insertables ? undefined : upstream && upstreamValues(upstream)), [insertables, upstream])
 
   const placeCaret = (caret: number) => {
     inputRef.current?.focus()
@@ -295,18 +302,22 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
         placeholder={placeholder}
       />
 
-      {values && (
+      {insertables && (
+        <ValuePicker values={insertables} disabled={disabled} onPick={insertRead} />
+      )}
+
+      {upstreamMenu && (
         <Box>
           <Button
             size="small"
-            disabled={disabled || values.length === 0}
+            disabled={disabled || upstreamMenu.length === 0}
             onClick={(e) => setInsertAnchor(e.currentTarget)}
             data-testid="expression-insert-value"
           >
             Insert value
           </Button>
           <Menu anchorEl={insertAnchor} open={insertAnchor !== null} onClose={() => setInsertAnchor(null)}>
-            {values.map((value) => (
+            {upstreamMenu.map((value) => (
               <MenuItem
                 key={value.key}
                 disabled={value.disabled}
@@ -375,6 +386,43 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
         )}
       </Box>
     </Box>
+  )
+}
+
+const ValuePicker: React.FC<{
+  values: readonly InsertableValue[]
+  disabled: boolean | undefined
+  onPick: (read: string) => void
+}> = ({ values, disabled, onPick }) => {
+  const [query, setQuery] = useState('')
+  return (
+    <Autocomplete
+      size="small"
+      options={values}
+      value={null}
+      inputValue={query}
+      onInputChange={(_, next, reason) => setQuery(reason === 'input' ? next : '')}
+      onChange={(_, picked) => {
+        if (picked) onPick(picked.read)
+      }}
+      filterOptions={filterValues}
+      getOptionLabel={(value) => value.label}
+      getOptionKey={(value) => value.key}
+      disabled={disabled || values.length === 0}
+      blurOnSelect
+      renderOption={({ key, ...props }, value) => (
+        <li key={key} {...props} data-testid={`expression-insert-${value.key}`}>
+          <ListItemText primary={value.label} secondary={value.hint} />
+        </li>
+      )}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          label="Insert value"
+          helperText={values.length > SHOWN_VALUES ? `Shows ${SHOWN_VALUES} at a time: type to narrow the list` : undefined}
+        />
+      )}
+    />
   )
 }
 

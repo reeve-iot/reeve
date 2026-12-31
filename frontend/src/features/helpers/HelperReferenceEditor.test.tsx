@@ -11,6 +11,7 @@ const KITCHEN = 'a'.repeat(32)
 const PANTRY = 'b'.repeat(32)
 const ARMED = 'c'.repeat(32)
 const GONE = 'd'.repeat(32)
+const VACATION = 'e'.repeat(32)
 
 function helper(overrides: Partial<Helper> = {}): Helper {
   return {
@@ -32,23 +33,31 @@ function helper(overrides: Partial<Helper> = {}): Helper {
   }
 }
 
-function device(id: string, name: string, label: string) {
+function device(id: string, name: string, label: string, room: string | null = null) {
   return {
     name,
     label,
+    description: room,
     reference: id,
     type: 'namespace',
     children: [{ name: 'sensor', type: 'namespace', children: [{ name: 'temperature', type: 'Number', children: null }] }],
   }
 }
 
-function stubApi(row: Helper, kitchenName = 'Kitchen') {
-  const devices = [device(KITCHEN, kitchenName, kitchenName), device(PANTRY, PANTRY, 'Lamp (Pantry)')]
+function stubApi(row: Helper, kitchenName = 'Kitchen', more: ReturnType<typeof device>[] = []) {
+  const devices = [device(KITCHEN, kitchenName, kitchenName, 'Ground floor'), device(PANTRY, PANTRY, 'Lamp (Pantry)', 'Pantry'), ...more]
   vi.spyOn(apiClient.expressions, 'getContextSchema').mockResolvedValue({
     namespaces: [
       { name: 'device', type: 'namespace', children: devices },
       { name: 'deviceRaw', type: 'namespace', children: devices.map((d) => ({ ...d, type: 'Json?', children: null })) },
-      { name: 'helper', type: 'namespace', children: [{ name: ARMED, reference: ARMED, label: 'Kitchen → armed', type: 'Boolean', children: null }] },
+      {
+        name: 'helper',
+        type: 'namespace',
+        children: [
+          { name: ARMED, reference: ARMED, label: 'Kitchen → armed', type: 'Boolean', children: null },
+          { name: 'vacation_mode', reference: VACATION, type: 'Boolean', description: 'Away from home', children: null },
+        ],
+      },
     ],
   })
   vi.spyOn(apiClient.helpers, 'previewExpression').mockResolvedValue({ ok: true, value: true, type: 'Boolean', error: null })
@@ -65,6 +74,16 @@ async function openEditor() {
   return { user, field }
 }
 
+async function searchValues(user: ReturnType<typeof setupUser>, query: string) {
+  const picker = screen.getByRole('combobox', { name: 'Insert value' })
+  await waitFor(() => expect(picker).toBeEnabled())
+  await user.clear(picker)
+  await user.type(picker, query)
+  return picker
+}
+
+const offered = () => screen.queryAllByRole('option').map((option) => option.textContent)
+
 afterEach(() => {
   vi.restoreAllMocks()
 })
@@ -74,23 +93,82 @@ describe('helper expression references', () => {
     stubApi(helper())
     const { user, field } = await openEditor()
 
-    await waitFor(() => expect(screen.getByTestId('expression-insert-value')).toBeEnabled())
-    await user.click(screen.getByTestId('expression-insert-value'))
-    await user.click(await screen.findByRole('menuitem', { name: /Kitchen → sensor\.temperature/ }))
+    await searchValues(user, 'kitchen → sensor')
+    await user.click(await screen.findByRole('option', { name: /Kitchen → sensor\.temperature/ }))
 
     expect(field.value).toBe(`\${device.${KITCHEN}.sensor.temperature}`)
-    expect(await screen.findByTestId('expression-legend')).toHaveTextContent('Kitchen → sensor.temperature')
+    expect(field).toHaveFocus()
+    expect(screen.getByRole('combobox', { name: 'Insert value' })).toHaveValue('')
+    expect(await screen.findByRole('list', { name: 'Values this expression reads' }))
+      .toHaveTextContent('Kitchen → sensor.temperature')
+  })
+
+  it('finds a value by room and by property, and picks it with the keyboard', async () => {
+    stubApi(helper())
+    const { user, field } = await openEditor()
+
+    await searchValues(user, 'ground floor')
+    expect(offered()).toHaveLength(2)
+    await searchValues(user, 'temperature')
+    expect(offered()).toHaveLength(2)
+    await searchValues(user, 'pantry')
+    await user.keyboard('{ArrowDown}{Enter}')
+
+    expect(field.value).toBe(`\${device.${PANTRY}.sensor.temperature}`)
+  })
+
+  it('mounts a bounded list of a large home and still finds a device far down in it', async () => {
+    const many = Array.from({ length: 150 }, (_, index) =>
+      device(index.toString(16).padStart(32, '0'), `Plug ${index}`, `Plug ${index}`))
+    stubApi(helper(), 'Kitchen', many)
+    const { user, field } = await openEditor()
+
+    const picker = await searchValues(user, 'plug')
+    expect(offered()).toHaveLength(100)
+    await user.clear(picker)
+    await user.type(picker, 'Plug 149 → sensor')
+    await user.click(await screen.findByRole('option', { name: /Plug 149 → sensor/ }))
+
+    expect(field.value).toBe(`\${device.${(149).toString(16).padStart(32, '0')}.sensor.temperature}`)
   })
 
   it('inserts the id of a helper attached to a device', async () => {
     stubApi(helper())
     const { user, field } = await openEditor()
 
-    await waitFor(() => expect(screen.getByTestId('expression-insert-value')).toBeEnabled())
-    await user.click(screen.getByTestId('expression-insert-value'))
-    await user.click(await screen.findByRole('menuitem', { name: /Kitchen → armed/ }))
+    await searchValues(user, 'armed')
+    await user.click(await screen.findByRole('option', { name: /Kitchen → armed/ }))
 
     expect(field.value).toBe(`\${helper.${ARMED}}`)
+  })
+
+  it('inserts a standalone helper by its name', async () => {
+    stubApi(helper())
+    const { user, field } = await openEditor()
+
+    await searchValues(user, 'away from')
+    await user.click(await screen.findByRole('option', { name: /vacation_mode/ }))
+
+    expect(field.value).toBe('${helper.vacation_mode}')
+    expect(screen.queryByTestId('expression-legend')).not.toBeInTheDocument()
+  })
+
+  it('suggests a standalone helper by its name while typing', async () => {
+    stubApi(helper())
+    const { user, field } = await openEditor()
+
+    await user.type(field, '${{helper.vac')
+    await user.click(await screen.findByTestId('expression-autocomplete-item-vacation_mode'))
+
+    expect(field.value).toBe('${helper.vacation_mode')
+  })
+
+  it('names a standalone helper that an expression reads by id', async () => {
+    stubApi(helper({ expressionBody: `\${helper.${VACATION}}`, dependencies: [`helper:${VACATION}`] }))
+    await openEditor()
+
+    expect(await screen.findByTestId('expression-legend')).toHaveTextContent('vacation_mode')
+    expect(within(screen.getByRole('dialog')).getByText('vacation_mode', { selector: '.MuiChip-label' })).toBeInTheDocument()
   })
 
   it('finds a device by name while typing and writes its id', async () => {
@@ -113,7 +191,7 @@ describe('helper expression references', () => {
     expect(field.value).toBe(`\${device.${KITCHEN}.sensor`)
   })
 
-  it('tells two devices apart in the menu and shows the current name of a renamed one', async () => {
+  it('tells two devices apart in the legend and shows the current name of a renamed one', async () => {
     stubApi(helper({ expressionBody: `\${device.${KITCHEN}.sensor.temperature} > \${device.${PANTRY}.sensor.temperature}` }), 'Cellar')
     await openEditor()
 

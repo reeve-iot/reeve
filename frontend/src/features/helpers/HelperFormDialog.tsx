@@ -20,7 +20,7 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
 import { ExpressionEditor } from '../automations/workflow-editor/components/ExpressionEditor'
 import { ExpressionLegend } from './ExpressionLegend'
-import { helperValues, referenceNames } from './helperReferences'
+import { editorSchema, helperValues, referenceNames } from './helperReferences'
 import { useHelperSchema } from './useHelperSchema'
 import { type HelperType, helperTypeSchema } from '../../contracts/generated/automations'
 import {
@@ -292,7 +292,8 @@ export function HelperFormDialog({
   const displayNameValid = state.displayName.trim().length > 0
 
   const expressionSchema = useHelperSchema(open && state.type === 'ExpressionDerived')
-  const insertables = useMemo(() => expressionSchema && helperValues(expressionSchema), [expressionSchema])
+  const writableSchema = useMemo(() => expressionSchema && editorSchema(expressionSchema), [expressionSchema])
+  const insertables = useMemo(() => writableSchema && helperValues(writableSchema), [writableSchema])
   const named = useMemo(() => referenceNames(expressionSchema), [expressionSchema])
 
   const previewHelperExpression = useCallback(
@@ -552,7 +553,7 @@ export function HelperFormDialog({
                   <ExpressionEditor
                     value={state.expressionBody}
                     onChange={(next) => setState((prev) => ({ ...prev, expressionBody: next }))}
-                    schema={expressionSchema}
+                    schema={writableSchema}
                     contextScope="helper"
                     ariaLabel="expression body"
                     previewFn={previewHelperExpression}

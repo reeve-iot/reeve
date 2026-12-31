@@ -18,6 +18,14 @@ const referenceOf = (node: ExpressionAutocompleteNode) => node.reference ?? node
 const read = (root: Root, node: ExpressionAutocompleteNode, path: string) =>
   '${' + [root, referenceOf(node), path].filter(Boolean).join('.') + '}'
 
+export const editorSchema = (schema: readonly ExpressionAutocompleteNode[]): ExpressionAutocompleteNode[] =>
+  schema.map((root) =>
+    root.name === 'helper'
+      ? { ...root, children: root.children?.map((helper) => ({ ...helper, reference: null })) ?? null }
+      : root)
+
+const hint = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' — ')
+
 export function helperValues(schema: readonly ExpressionAutocompleteNode[]): InsertableValue[] {
   const value = (text: string, label: string, hint: string | null | undefined): InsertableValue =>
     ({ key: text.slice(2, -1), label, read: text, hint })
@@ -27,12 +35,12 @@ export function helperValues(schema: readonly ExpressionAutocompleteNode[]): Ins
         (type.children ?? []).map((member) => value(
           read('device', device, `${type.name}.${member.name}`),
           `${labelOf(device)} → ${type.name}.${member.name}`,
-          member.type,
+          hint(member.type, device.description),
         )))),
     ...childrenOf(schema, 'deviceRaw').map((device) =>
-      value(read('deviceRaw', device, ''), `${labelOf(device)} → raw data`, device.type)),
+      value(read('deviceRaw', device, ''), `${labelOf(device)} → raw data`, hint(device.type, device.description))),
     ...childrenOf(schema, 'helper').map((helper) =>
-      value(read('helper', helper, ''), labelOf(helper), helper.description ? `${helper.type} — ${helper.description}` : helper.type)),
+      value(read('helper', helper, ''), labelOf(helper), hint(helper.type, helper.description))),
   ]
 }
 
