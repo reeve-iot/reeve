@@ -60,7 +60,7 @@ public partial class MoveToRoomViewModel : ObservableObject
     {
         try
         {
-            var rooms = await apiClient.GetRoomsAsync(cancellationToken).ConfigureAwait(false);
+            var rooms = await apiClient.GetRoomsAsync(cancellationToken);
 
             Rooms.Clear();
             Rooms.Add(new RoomOption(null, "No room") { IsSelected = SelectedRoomId is null });
@@ -92,8 +92,7 @@ public partial class MoveToRoomViewModel : ObservableObject
         try
         {
             var response = await apiClient
-                .UpdateDeviceAssignmentAsync(deviceId, new UpdateDeviceAssignmentRequest(target.Id))
-                .ConfigureAwait(false);
+                .UpdateDeviceAssignmentAsync(deviceId, new UpdateDeviceAssignmentRequest(target.Id));
 
             ApplySelection(response.RoomId);
             Moved?.Invoke(response.RoomId, Rooms.FirstOrDefault(room => room.Id is not null && room.Id == response.RoomId)?.Name);
