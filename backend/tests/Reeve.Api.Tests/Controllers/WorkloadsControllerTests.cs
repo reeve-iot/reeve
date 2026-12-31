@@ -46,7 +46,6 @@ public sealed class WorkloadsControllerTests
     private readonly IWorkloadReferenceRolloutService referenceRolloutService = Substitute.For<IWorkloadReferenceRolloutService>();
     private readonly Reeve.Workloads.Core.IWorkloadProviderSwitchService providerSwitch =
         Substitute.For<Reeve.Workloads.Core.IWorkloadProviderSwitchService>();
-    private readonly IActiveWorkloadIntentProvider intentProvider = Substitute.For<IActiveWorkloadIntentProvider>();
     private readonly IWorkloadTokenService tokenService = Substitute.For<IWorkloadTokenService>();
     private readonly IWorkloadArtifactService artifactService = Substitute.For<IWorkloadArtifactService>();
     private readonly IWorkloadSessionDiagnosticsReader sessionDiagnosticsReader = Substitute.For<IWorkloadSessionDiagnosticsReader>();
@@ -63,7 +62,7 @@ public sealed class WorkloadsControllerTests
 
     private WorkloadsController CreateController(string held = Reeve.Domain.Permissions.PermissionCodes.IntegrationsManage)
     {
-        var controller = new WorkloadsController(repository, providerRegistry, operations, parameterEdit, referenceRolloutService, providerSwitch, intentProvider, tokenService, artifactService, sessionDiagnosticsReader, gatewaySettings, deploymentContextSource, volumeStatusReader, volumeResizeService, resourceLimitsService, authorizationService,
+        var controller = new WorkloadsController(repository, providerRegistry, operations, parameterEdit, referenceRolloutService, providerSwitch, tokenService, artifactService, sessionDiagnosticsReader, gatewaySettings, deploymentContextSource, volumeStatusReader, volumeResizeService, resourceLimitsService, authorizationService,
             Substitute.For<Reeve.Infrastructure.Workloads.Consent.IPinnedNetworkDriftReader>(), capabilities);
         var identity = new System.Security.Claims.ClaimsIdentity(
             new[]
@@ -1673,11 +1672,10 @@ public sealed class WorkloadsControllerTests
         var plugin = Guid.NewGuid();
         var instance = Instance(WorkloadInstanceState.Healthy, pluginInstanceId: plugin);
         repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
-        intentProvider.GetActiveIntentIdAsync(plugin, Arg.Any<CancellationToken>()).Returns((Guid?)null);
         var info = new WorkloadTokenInfo(Guid.NewGuid(), instance.Id, "rwt_abcd", Now, null, null, IsActive: true);
         Guid? capturedActor = null;
         tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new WorkloadTokenMintResult("rwt_freshsecret", info))
+            .Returns(new WorkloadTokenRotationResult.Rotated(new WorkloadTokenMintResult("rwt_freshsecret", info)))
             .AndDoes(ci => capturedActor = ci.ArgAt<Guid?>(1));
 
         await CreateController().RotateToken(instance.Id, CancellationToken.None);
@@ -1699,21 +1697,21 @@ public sealed class WorkloadsControllerTests
     }
 
     [Fact]
-    public async Task RotateToken_is_rejected_with_409_while_an_intent_is_active_and_never_rotates()
+    public async Task RotateToken_answers_409_with_the_update_id_the_service_reports()
     {
         GrantApprove(true);
-        var plugin = Guid.NewGuid();
-        var instance = Instance(WorkloadInstanceState.Healthy, pluginInstanceId: plugin);
+        var instance = Instance(WorkloadInstanceState.Healthy, pluginInstanceId: Guid.NewGuid());
         repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
         var intentId = Guid.NewGuid();
-        intentProvider.GetActiveIntentIdAsync(plugin, Arg.Any<CancellationToken>()).Returns(intentId);
+        tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadTokenRotationResult.UpdateInProgress(intentId));
 
         var result = await CreateController().RotateToken(instance.Id, CancellationToken.None);
 
         var body = result.Should().BeOfType<ConflictObjectResult>().Subject
             .Value.Should().BeOfType<WorkloadCommandConflictResponse>().Subject;
+        body.WorkloadInstanceId.Should().Be(instance.Id);
         body.ActiveIntentId.Should().Be(intentId);
-        await tokenService.DidNotReceive().RotateAsync(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<DateTimeOffset?>(), cancellationToken: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1723,10 +1721,9 @@ public sealed class WorkloadsControllerTests
         var plugin = Guid.NewGuid();
         var instance = Instance(WorkloadInstanceState.Healthy, pluginInstanceId: plugin);
         repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
-        intentProvider.GetActiveIntentIdAsync(plugin, Arg.Any<CancellationToken>()).Returns((Guid?)null);
         var info = new WorkloadTokenInfo(Guid.NewGuid(), instance.Id, "rwt_abcd", Now, null, null, IsActive: true);
         tokenService.RotateAsync(instance.Id, Arg.Any<Guid?>(), null, cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new WorkloadTokenMintResult("rwt_freshsecret", info));
+            .Returns(new WorkloadTokenRotationResult.Rotated(new WorkloadTokenMintResult("rwt_freshsecret", info)));
 
         var result = await CreateController().RotateToken(instance.Id, CancellationToken.None);
 
