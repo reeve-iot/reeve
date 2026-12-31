@@ -120,6 +120,7 @@ export const createUtilityMeterRequestSchema = z.object({
   parentMeterId: guidSchema.nullable().optional(),
   includeInCalculations: z.boolean(),
   description: z.string().max(1000).nullable().optional(),
+  measuresWholeSupply: z.boolean().nullable().optional(),
 })
 export type CreateUtilityMeterRequest = z.infer<typeof createUtilityMeterRequestSchema>
 
@@ -453,6 +454,7 @@ export const updateUtilityMeterRequestSchema = z.object({
   parentMeterId: guidSchema.nullable().optional(),
   includeInCalculations: z.boolean(),
   description: z.string().max(1000).nullable().optional(),
+  measuresWholeSupply: z.boolean().nullable().optional(),
 })
 export type UpdateUtilityMeterRequest = z.infer<typeof updateUtilityMeterRequestSchema>
 
@@ -606,6 +608,7 @@ export const utilityMeterResponseSchema = z.object({
   createdAtUtc: z.iso.datetime({ offset: true }),
   updatedAtUtc: z.iso.datetime({ offset: true }),
   sourceDeviceAvailable: z.boolean(),
+  measuresWholeSupply: z.boolean(),
 })
 export type UtilityMeterResponse = z.infer<typeof utilityMeterResponseSchema>
 

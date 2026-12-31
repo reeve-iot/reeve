@@ -2503,6 +2503,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasForeignKey(e => e.ParentMeterId)
                 .OnDelete(DeleteBehavior.SetNull);
 
+            builder.Property(e => e.MeasuresWholeSupply).HasDefaultValue(false);
             builder.HasIndex(e => e.SourceDeviceId);
             builder.HasIndex(e => e.UtilityType);
             builder.HasIndex(e => e.LocationId);

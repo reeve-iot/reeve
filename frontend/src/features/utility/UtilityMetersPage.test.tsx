@@ -26,6 +26,7 @@ describe('UtilityMetersPage', () => {
       createdAtUtc: new Date().toISOString(),
       updatedAtUtc: new Date().toISOString(),
       sourceDeviceAvailable: true,
+      measuresWholeSupply: false,
     },
   ]
 

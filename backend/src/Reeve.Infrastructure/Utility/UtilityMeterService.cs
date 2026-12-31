@@ -69,7 +69,9 @@ internal sealed class UtilityMeterService(
             request.ParentMeterId,
             request.IncludeInCalculations,
             request.Description,
-            clock.UtcNow);
+            clock.UtcNow,
+            request.MeasuresWholeSupply ?? false);
+        await EnsureSoleSupplyMeterOfItsDeviceAsync(meter, ct);
 
         dbContext.UtilityMeters.Add(meter);
         await sourceWriteGuard.WriteAsync(meter.SourceDeviceId, () => dbContext.SaveChangesAsync(ct), ct);
@@ -105,7 +107,9 @@ internal sealed class UtilityMeterService(
             request.ParentMeterId,
             request.IncludeInCalculations,
             request.Description,
-            clock.UtcNow);
+            clock.UtcNow,
+            request.MeasuresWholeSupply ?? meter.MeasuresWholeSupply);
+        await EnsureSoleSupplyMeterOfItsDeviceAsync(meter, ct);
 
         if (repointed)
             await sourceWriteGuard.WriteAsync(meter.SourceDeviceId, () => dbContext.SaveChangesAsync(ct), ct);
@@ -119,6 +123,18 @@ internal sealed class UtilityMeterService(
         }
 
         return MapToResponse(meter, await UnavailableSourceDevicesAsync([meter.SourceDeviceId], ct));
+    }
+
+    private async Task EnsureSoleSupplyMeterOfItsDeviceAsync(UtilityMeter meter, CancellationToken ct)
+    {
+        if (!meter.MeasuresWholeSupply) return;
+
+        var other = await dbContext.UtilityMeters
+            .Where(m => m.Id != meter.Id && m.MeasuresWholeSupply && m.SourceDeviceId == meter.SourceDeviceId)
+            .Select(m => m.Name)
+            .FirstOrDefaultAsync(ct);
+        if (other is not null)
+            throw new ArgumentException($"\"{other}\" already measures the whole supply on this device. Clear it there first.");
     }
 
     public async Task DeleteMeterAsync(Guid userId, Guid meterId, CancellationToken ct = default)
@@ -263,5 +279,6 @@ internal sealed class UtilityMeterService(
         meter.Description,
         meter.CreatedAtUtc,
         meter.UpdatedAtUtc,
-        !unavailableSourceDevices.Contains(meter.SourceDeviceId));
+        !unavailableSourceDevices.Contains(meter.SourceDeviceId),
+        meter.MeasuresWholeSupply);
 }

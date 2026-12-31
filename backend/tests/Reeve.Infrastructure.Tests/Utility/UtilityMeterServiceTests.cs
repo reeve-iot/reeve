@@ -91,6 +91,62 @@ public sealed class UtilityMeterServiceTests : IDisposable
         meter!.Name.Should().Be("Main Electricity");
     }
 
+    private CreateUtilityMeterRequest NewMeter(Guid? parentMeterId = null, bool included = true, string type = "Electricity", bool? marked = true) =>
+        new("Mains", type, _sourceDeviceId, "energy_import", "kWh", "CumulativeCounter", null, parentMeterId, included, null, marked);
+
+    private static UpdateUtilityMeterRequest Changed(UtilityMeterResponse meter, bool? marked = null) =>
+        new(meter.Name, meter.UtilityType, meter.SourceDeviceId, meter.SourceProperty, meter.Unit, meter.MeasurementKind,
+            meter.LocationId, meter.ParentMeterId, meter.IncludeInCalculations, meter.Description, marked);
+
+    [Fact]
+    public async Task A_meter_is_unmarked_unless_the_request_marks_it_and_an_update_without_the_mark_leaves_it()
+    {
+        var unmarked = await _service.CreateMeterAsync(_userId, NewMeter(marked: null));
+        unmarked.MeasuresWholeSupply.Should().BeFalse();
+
+        var marked = await _service.UpdateMeterAsync(_userId, unmarked.Id, Changed(unmarked, marked: true));
+        var renamed = await _service.UpdateMeterAsync(_userId, marked.Id, Changed(marked) with { Name = "House" });
+        var cleared = await _service.UpdateMeterAsync(_userId, renamed.Id, Changed(renamed, marked: false));
+
+        marked.MeasuresWholeSupply.Should().BeTrue();
+        renamed.MeasuresWholeSupply.Should().BeTrue();
+        cleared.MeasuresWholeSupply.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, true, "Electricity", "A meter behind another meter cannot measure the whole supply.*")]
+    [InlineData(false, false, "Electricity", "A meter left out of calculations cannot measure the whole supply.*")]
+    [InlineData(false, true, "Gas", "Only an electricity meter can measure the whole supply.")]
+    public async Task A_meter_that_cannot_measure_the_whole_supply_is_refused_on_create_and_on_change(
+        bool behindAnother, bool included, string type, string refusal)
+    {
+        Guid? parent = behindAnother ? AddMeter(Guid.NewGuid(), null).Id : null;
+
+        var create = () => _service.CreateMeterAsync(_userId, NewMeter(parent, included, type));
+
+        await create.Should().ThrowAsync<ArgumentException>().WithMessage(refusal);
+
+        var meter = await _service.CreateMeterAsync(_userId, NewMeter());
+        var change = () => _service.UpdateMeterAsync(_userId, meter.Id,
+            Changed(meter) with { ParentMeterId = parent, IncludeInCalculations = included, UtilityType = type });
+
+        await change.Should().ThrowAsync<ArgumentException>().WithMessage(refusal);
+    }
+
+    [Fact]
+    public async Task A_second_marked_meter_on_the_same_device_is_refused_by_the_name_of_the_first()
+    {
+        var first = await _service.CreateMeterAsync(_userId, NewMeter());
+        var second = await _service.CreateMeterAsync(_userId, NewMeter(marked: false) with { Name = "Power" });
+
+        var mark = () => _service.UpdateMeterAsync(_userId, second.Id, Changed(second, marked: true));
+        var keep = () => _service.UpdateMeterAsync(_userId, first.Id, Changed(first));
+
+        await mark.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("\"Mains\" already measures the whole supply on this device. Clear it there first.");
+        await keep.Should().NotThrowAsync();
+    }
+
     [Theory]
     [InlineData("999")]
     [InlineData("Plasma")]

@@ -56,8 +56,11 @@ public sealed class UtilityMeter
                         Guid? parentMeterId,
                         bool includeInCalculations,
                         string? description,
-                        DateTimeOffset createdAtUtc)
+                        DateTimeOffset createdAtUtc,
+                        bool measuresWholeSupply = false)
     {
+        EnsureMaySupply(measuresWholeSupply, utilityType, parentMeterId, includeInCalculations);
+        MeasuresWholeSupply = measuresWholeSupply;
         Id = id == Guid.Empty ? throw new ArgumentException("Utility meter id is required.", nameof(id)) : id;
         Name = NormalizeRequired(name, nameof(name));
         UtilityType = utilityType;
@@ -85,6 +88,7 @@ public sealed class UtilityMeter
     public Guid? ParentMeterId { get; private set; }
     public UtilityMeter? ParentMeter { get; private set; }
     public bool IncludeInCalculations { get; private set; }
+    public bool MeasuresWholeSupply { get; private set; }
     public string? Description { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
@@ -105,8 +109,11 @@ public sealed class UtilityMeter
                        Guid? parentMeterId,
                        bool includeInCalculations,
                        string? description,
-                       DateTimeOffset updatedAtUtc)
+                       DateTimeOffset updatedAtUtc,
+                       bool measuresWholeSupply = false)
     {
+        EnsureMaySupply(measuresWholeSupply, utilityType, parentMeterId, includeInCalculations);
+        MeasuresWholeSupply = measuresWholeSupply;
         Name = NormalizeRequired(name, nameof(name));
         UtilityType = utilityType;
         SourceDeviceId = sourceDeviceId == Guid.Empty ? throw new ArgumentException("Source device id is required.", nameof(sourceDeviceId)) : sourceDeviceId;
@@ -118,6 +125,26 @@ public sealed class UtilityMeter
         IncludeInCalculations = includeInCalculations;
         Description = NormalizeOptional(description);
         UpdatedAtUtc = updatedAtUtc;
+    }
+
+    private static void EnsureMaySupply(bool measuresWholeSupply, UtilityType utilityType, Guid? parentMeterId, bool includeInCalculations)
+    {
+        if (!measuresWholeSupply)
+        {
+            return;
+        }
+
+        var refusal = (utilityType, parentMeterId, includeInCalculations) switch
+        {
+            (not UtilityType.Electricity, _, _) => "Only an electricity meter can measure the whole supply.",
+            (_, not null, _) => "A meter behind another meter cannot measure the whole supply. Set its parent meter to None, or clear \"Measures the whole supply\".",
+            (_, _, false) => "A meter left out of calculations cannot measure the whole supply. Turn on \"Include in calculations\", or clear \"Measures the whole supply\".",
+            _ => null,
+        };
+        if (refusal is not null)
+        {
+            throw new ArgumentException(refusal);
+        }
     }
 
     private static string? NormalizeOptional(string? value)

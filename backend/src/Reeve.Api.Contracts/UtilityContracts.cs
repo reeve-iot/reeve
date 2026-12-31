@@ -85,7 +85,8 @@ public sealed record UtilityMeterResponse(
     string? Description,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    bool SourceDeviceAvailable);
+    bool SourceDeviceAvailable,
+    bool MeasuresWholeSupply);
 
 public sealed record CreateUtilityMeterRequest(
     [Required] [StringLength(200)] string Name,
@@ -97,7 +98,8 @@ public sealed record CreateUtilityMeterRequest(
     Guid? LocationId,
     Guid? ParentMeterId,
     bool IncludeInCalculations,
-    [StringLength(1000)] string? Description);
+    [StringLength(1000)] string? Description,
+    bool? MeasuresWholeSupply = null);
 
 public sealed record UpdateUtilityMeterRequest(
     [Required] [StringLength(200)] string Name,
@@ -109,7 +111,8 @@ public sealed record UpdateUtilityMeterRequest(
     Guid? LocationId,
     Guid? ParentMeterId,
     bool IncludeInCalculations,
-    [StringLength(1000)] string? Description);
+    [StringLength(1000)] string? Description,
+    bool? MeasuresWholeSupply = null);
 
 /// <param name="Mains">The whole-home main electricity meters on devices the caller can see: meters with no parent,
 /// included in calculations, that another electricity meter sits behind.</param>

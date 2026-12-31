@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230225620_KeepLastReportApartFromDeviceState";
+    public override string LastMigrationId => "20261231184313_MarkWholeSupplyMeters";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4652,6 +4652,11 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("MeasurementKind")
                     .HasColumnType("integer");
+
+                b.Property<bool>("MeasuresWholeSupply")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
 
                 b.Property<string>("Name")
                     .IsRequired()
