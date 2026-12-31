@@ -418,4 +418,23 @@ public sealed class PatScopeValidatorTests
 
         result.Warnings.Should().Contain(warning => warning.Contains("install blueprints"));
     }
+
+    [Fact]
+    public async Task Validate_refuses_more_permission_codes_than_exist_with_one_error_and_without_reading_them()
+    {
+        var validator = CreateValidator();
+        var scope = new PatScope(
+            new PatPermissionFilter
+            {
+                IsWildcard = false,
+                Codes = Enumerable.Repeat(PermissionCodes.AutomationsManage, PermissionCodes.All.Count + 1).ToArray(),
+            },
+            new PatDeviceFilter { Mode = PatDeviceFilterMode.Devices, DeviceIds = [Guid.NewGuid()] });
+
+        var result = await validator.ValidateAsync(scope, []);
+
+        result.Errors.Where(error => error.Property.StartsWith("scopes.permissions", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Property.Should().Be("scopes.permissions");
+        result.Warnings.Should().BeEmpty();
+    }
 }
