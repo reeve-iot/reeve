@@ -252,8 +252,11 @@ Fixed:
   workflow. A removed device in a called workflow is still not reported ahead of time.
 - **A blueprint rollback can be approved when the server asks for it.** If the blueprint had left the catalogue or its
   details did not load, the dialog only showed the refusal. It now offers the script approval.
-- **The mobile app shows the new room after Move to room.** The open device sheet, Home, Devices, the widgets and the
-  controls panel kept the old room until a refresh. A device just paired also appears once you choose its room.
+- **Move to room works in the mobile app.** The room list opens in front of the device sheet, and the sheet, Home,
+  Devices, the widgets and the controls panel show the new room. The list opened behind the sheet, a move could leave a
+  tab blank until the app restarted, and the old room stayed until a refresh. A device just paired also appears once you
+  choose its room. The lists and sign-out question of a Settings screen opened from a Quick Settings tile also open in
+  front of it.
 
 Upgrading from 1.7.4:
 

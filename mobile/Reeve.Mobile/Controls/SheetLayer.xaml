@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<AbsoluteLayout xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+                x:Class="Reeve.Mobile.Controls.SheetLayer"
+                IsVisible="False">
+
+    <BoxView x:Name="Scrim" Color="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" Opacity="0.62"
+             AbsoluteLayout.LayoutBounds="0,0,1,1" AbsoluteLayout.LayoutFlags="All">
+        <BoxView.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnScrimTapped" />
+        </BoxView.GestureRecognizers>
+    </BoxView>
+
+    <Border x:Name="Surface"
+            StrokeThickness="0"
+            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+            AbsoluteLayout.LayoutBounds="0,1,1,-1"
+            AbsoluteLayout.LayoutFlags="WidthProportional,PositionProportional">
+        <Border.StrokeShape>
+            <shapes:RoundRectangle CornerRadius="24,24,0,0" />
+        </Border.StrokeShape>
+        <Border.GestureRecognizers>
+            <TapGestureRecognizer />
+        </Border.GestureRecognizers>
+        <ContentView x:Name="Container" />
+    </Border>
+
+</AbsoluteLayout>

@@ -12,7 +12,7 @@ using Reeve.Mobile.Platforms.Android;
 
 namespace Reeve.Mobile.Pages;
 
-public partial class SettingsPage : ContentPage
+public partial class SettingsPage : ContentPage, ISheetPage
 {
 	private readonly SettingsViewModel viewModel;
 
@@ -26,6 +26,19 @@ public partial class SettingsPage : ContentPage
 
 		this.viewModel.SceneSlotsOverviewRequested += ShowSceneSlotsOverview;
 		this.viewModel.SceneSlotPickerRequested += OnSceneSlotPickerRequested;
+	}
+
+	SheetLayer ISheetPage.Sheets => SheetOverlay;
+
+	protected override bool OnBackButtonPressed()
+	{
+		if (SheetOverlay.IsOpen)
+		{
+			SheetOverlay.Close();
+			return true;
+		}
+
+		return base.OnBackButtonPressed();
 	}
 
 	private void ShowSceneSlotsOverview()

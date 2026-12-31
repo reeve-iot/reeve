@@ -46,7 +46,6 @@ public partial class ShellHostPage : ContentPage, IAuthGate, ISheetOverlayHost, 
 
     private ISessionService? sessionService;
     private LoginPage? loginPage;
-    private CancellationTokenSource? sheetCts;
 
     private CancellationTokenSource? changeStripCts;
 
@@ -142,16 +141,11 @@ public partial class ShellHostPage : ContentPage, IAuthGate, ISheetOverlayHost, 
             sessionSubscription?.Detach();
         }
 
-        sheetCts?.Cancel();
         changeStripCts?.Cancel();
         changeStripCts?.Dispose();
         changeStripCts = null;
         ChangeStripOverlay.CancelAnimations();
-        SheetScrim.CancelAnimations();
-        if (SheetContainer.Content is { } content)
-        {
-            content.CancelAnimations();
-        }
+        Sheets.StopAnimations();
     }
 
     private static async Task EnsureLocalNetworkAccessAsync()
@@ -416,7 +410,7 @@ public partial class ShellHostPage : ContentPage, IAuthGate, ISheetOverlayHost, 
         ServiceProviderAccessor.Services.GetService<DevicesFilterState>()?.Clear();
     }
 
-    private Task DismissHostOverlaysAsync()
+    public Task DismissHostOverlaysAsync()
     {
         if (Navigation is { } navigation)
         {
@@ -440,64 +434,18 @@ public partial class ShellHostPage : ContentPage, IAuthGate, ISheetOverlayHost, 
 
     public void ShowSheet(View content)
     {
-        sheetCts?.Cancel();
-        sheetCts = new CancellationTokenSource();
-
-        SheetContainer.Content = content;
-        SheetScrim.Opacity = 0;
-        SheetOverlay.IsVisible = true;
-
-        _ = AnimateSheetInAsync(content, sheetCts.Token);
+        var modals = Navigation.ModalStack;
+        var front = modals.Count > 0 && modals[^1] is ISheetPage page ? page.Sheets : Sheets;
+        front.Show(content);
     }
 
     public void CloseSheet()
     {
-        if (!SheetOverlay.IsVisible)
+        Sheets.Close();
+        foreach (var page in Navigation.ModalStack.OfType<ISheetPage>())
         {
-            return;
+            page.Sheets.Close();
         }
-
-        sheetCts?.Cancel();
-        _ = AnimateSheetOutAsync(SheetContainer.Content);
-    }
-
-    private async Task AnimateSheetInAsync(View content, CancellationToken token)
-    {
-        await Task.Yield();
-        var offset = content.Height > 0 ? content.Height : 320;
-        content.TranslationY = offset;
-
-        try
-        {
-            await Task.WhenAll(
-                SheetScrim.FadeToAsync(0.62, 240, Easing.CubicOut),
-                content.TranslateToAsync(0, 0, 240, Easing.CubicOut));
-        }
-        catch (OperationCanceledException)
-        {
-        }
-
-        _ = token;
-    }
-
-    private async Task AnimateSheetOutAsync(View? content)
-    {
-        if (content is not null)
-        {
-            var offset = content.Height > 0 ? content.Height : 320;
-            try
-            {
-                await Task.WhenAll(
-                    SheetScrim.FadeToAsync(0, 180, Easing.CubicIn),
-                    content.TranslateToAsync(0, offset, 180, Easing.CubicIn));
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        }
-
-        SheetOverlay.IsVisible = false;
-        SheetContainer.Content = null;
     }
 
     public void Show(ChangeStripState state)
@@ -541,9 +489,9 @@ public partial class ShellHostPage : ContentPage, IAuthGate, ISheetOverlayHost, 
 
     protected override bool OnBackButtonPressed()
     {
-        if (SheetOverlay.IsVisible)
+        if (Sheets.IsOpen)
         {
-            CloseSheet();
+            Sheets.Close();
             return true;
         }
 
@@ -571,8 +519,6 @@ public partial class ShellHostPage : ContentPage, IAuthGate, ISheetOverlayHost, 
     private void OnMapTapped(object? sender, TappedEventArgs e) => SelectTab(HostTab.Map);
 
     private void OnSettingsTapped(object? sender, TappedEventArgs e) => SelectTab(HostTab.Settings);
-
-    private void OnScrimTapped(object? sender, TappedEventArgs e) => CloseSheet();
 
     private void SelectTab(HostTab tab)
     {

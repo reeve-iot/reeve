@@ -13,7 +13,7 @@ public sealed class HostSignOutSheet : ISignOutSheet
         MainThread.BeginInvokeOnMainThread(() =>
         {
             var host = ShellHostPage.Current;
-            host?.ShowSheet(BuildContent(confirmCommand, cancelCommand));
+            host?.ShowSheet(BuildContent(FromTheHost(confirmCommand), cancelCommand));
         });
     }
 
@@ -21,6 +21,17 @@ public sealed class HostSignOutSheet : ISignOutSheet
     {
         MainThread.BeginInvokeOnMainThread(() => ShellHostPage.Current?.CloseSheet());
     }
+
+    private static Command FromTheHost(ICommand confirmCommand) =>
+        new(async () =>
+        {
+            if (ShellHostPage.Current is { } host)
+            {
+                await host.DismissHostOverlaysAsync();
+            }
+
+            confirmCommand.Execute(null);
+        });
 
     private static View BuildContent(ICommand confirmCommand, ICommand cancelCommand)
     {

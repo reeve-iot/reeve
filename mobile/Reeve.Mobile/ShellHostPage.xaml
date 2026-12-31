@@ -121,17 +121,7 @@
 
         <ContentView x:Name="LoginHost" IsVisible="False" BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" />
 
-        <AbsoluteLayout x:Name="SheetOverlay" IsVisible="False">
-            <BoxView x:Name="SheetScrim" Color="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" Opacity="0.62"
-                     AbsoluteLayout.LayoutBounds="0,0,1,1" AbsoluteLayout.LayoutFlags="All">
-                <BoxView.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="OnScrimTapped" />
-                </BoxView.GestureRecognizers>
-            </BoxView>
-            <ContentView x:Name="SheetContainer"
-                         AbsoluteLayout.LayoutBounds="0,1,1,-1"
-                         AbsoluteLayout.LayoutFlags="WidthProportional,PositionProportional" />
-        </AbsoluteLayout>
+        <controls:SheetLayer x:Name="Sheets" />
 
     </Grid>
 </ContentPage>

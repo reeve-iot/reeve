@@ -122,5 +122,7 @@
                 </Grid>
             </Grid>
         </Border>
+
+        <controls:SheetLayer x:Name="SheetOverlay" />
     </Grid>
 </ContentPage>

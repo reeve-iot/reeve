@@ -7,7 +7,7 @@ using Reeve.Mobile.Infrastructure;
 namespace Reeve.Mobile.Pages;
 
 [QueryProperty(nameof(DeviceId), "deviceId")]
-public partial class DeviceDetailPage : ContentPage
+public partial class DeviceDetailPage : ContentPage, ISheetPage
 {
     private readonly IServiceScope scope;
 
@@ -28,6 +28,8 @@ public partial class DeviceDetailPage : ContentPage
         BindingContext = viewModel = scope.ServiceProvider.GetRequiredService<DeviceDetailViewModel>();
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
+
+    SheetLayer ISheetPage.Sheets => SheetOverlay;
 
     public string? DeviceId
     {
@@ -92,6 +94,12 @@ public partial class DeviceDetailPage : ContentPage
 
     protected override bool OnBackButtonPressed()
     {
+        if (SheetOverlay.IsOpen)
+        {
+            SheetOverlay.Close();
+            return true;
+        }
+
         if (viewModel.IsCameraFullScreen)
         {
             viewModel.ExitCameraFullScreen();
