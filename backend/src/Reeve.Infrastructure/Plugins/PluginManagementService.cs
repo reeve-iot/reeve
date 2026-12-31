@@ -966,8 +966,6 @@ public sealed partial class PluginManagementService(
     {
         internal bool Locked { get; set; }
 
-        internal bool RemovedAnyDevice { get; set; }
-
         internal List<Guid> RemovedDeviceIds { get; } = new();
 
         internal bool ModelRemovalRecorded { get; set; }
@@ -1048,7 +1046,6 @@ public sealed partial class PluginManagementService(
             dbContext.DeviceAccessTimeWindows.RemoveRange(await dbContext.DeviceAccessTimeWindows.Where(w => w.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
 
             await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, afterTeardown);
-            progress.RemovedAnyDevice = true;
             progress.RemovedDeviceIds.Add(logicalDevice.Id);
         }
         else
