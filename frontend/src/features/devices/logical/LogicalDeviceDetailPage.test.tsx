@@ -174,6 +174,33 @@ describe('LogicalDeviceDetailPage', () => {
     expect(rename).toHaveBeenCalled()
   })
 
+  it('does not show the helpers of the old name when the rename dialog is opened again after a rename', async () => {
+    let reading = [{
+      id: '00000000-0000-4000-8000-00000000a001',
+      type: 'ExpressionDerived',
+      name: 'kitchen_bright',
+      displayName: 'Kitchen brightness',
+      valueJson: 'null',
+      configJson: '{}',
+      attachedToLogicalDeviceId: null,
+      createdAtUtc: '2026-12-01T12:00:00Z',
+      updatedAtUtc: '2026-12-01T12:00:00Z',
+    }]
+    server.use(http.get('/api/helpers/reading-device/:deviceId', () => HttpResponse.json(reading)))
+    vi.spyOn(apiClient.logicalDevices, 'rename').mockImplementation(async () => { reading = [] })
+    await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
+
+    await userEvent.click(await screen.findByTestId('device-rename-button'))
+    const first = await screen.findByRole('dialog')
+    expect(await within(first).findByText('Kitchen brightness')).toBeInTheDocument()
+    await userEvent.click(within(first).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await userEvent.click(screen.getByTestId('device-rename-button'))
+
+    const second = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(second).queryByText('Kitchen brightness')).not.toBeInTheDocument())
+  })
+
   it('shows the merge button', async () => {
     await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
 

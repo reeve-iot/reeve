@@ -199,6 +199,7 @@ function useLogicalDevicePage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.helpersAll })
       setRenameOpen(false)
     },
     onError: handleMutationError,
