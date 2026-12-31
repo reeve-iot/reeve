@@ -8,13 +8,6 @@ internal abstract record HelperReference
 
     internal sealed record Attached(string DeviceName, string Name) : HelperReference;
 
-    internal string? TypedDeviceName => this switch
-    {
-        Device device => device.DeviceName,
-        Attached attached => attached.DeviceName,
-        _ => null,
-    };
-
     internal static HelperReference? Of(string key)
     {
         if (HelperDependencyKeys.DeviceNameOf(key) is { Length: > 0 } deviceName)

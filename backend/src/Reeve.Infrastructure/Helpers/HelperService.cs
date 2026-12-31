@@ -523,15 +523,16 @@ public sealed partial class HelperService : IHelperService
     {
         using var scope = scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var deviceName = await dbContext.LogicalDevices.AsNoTracking()
-            .Where(device => device.Id == logicalDeviceId)
-            .Select(device => device.FriendlyName)
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (deviceName is null)
-            return [];
-
+        var devices = await dbContext.LogicalDevices.AsNoTracking()
+            .Where(device => device.RetiredAtUtc == null)
+            .Select(device => new { device.Id, device.FriendlyName })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
         var all = await ListAsync(null, cancellationToken).ConfigureAwait(false);
-        return all.Where(helper => helper.Dependencies?.Any(key => HelperReference.Of(key)?.TypedDeviceName == deviceName) == true)
+        var lookup = new HelperNameLookup(
+            devices.Select(device => (device.Id, device.FriendlyName)),
+            all.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
+        return all.Where(helper => helper.Dependencies?.Any(key => HelperReference.Of(key) is { } reference
+                && lookup.Find(reference) is HelperTarget.Found found && found.DeviceId == logicalDeviceId) == true)
             .ToArray();
     }
 

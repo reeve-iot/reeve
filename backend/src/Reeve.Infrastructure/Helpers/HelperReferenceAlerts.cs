@@ -57,29 +57,16 @@ public sealed class HelperReferenceAlerts(
             .Select(device => new { device.Id, device.FriendlyName })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var deviceNames = devices.ToDictionary(device => device.Id, device => device.FriendlyName);
-        var deviceCounts = devices.CountBy(device => device.FriendlyName, StringComparer.Ordinal)
-            .ToDictionary(StringComparer.Ordinal);
-        var standaloneCounts = helpers.Where(helper => helper.AttachedToLogicalDeviceId is null)
-            .CountBy(helper => helper.Name, StringComparer.Ordinal)
-            .ToDictionary(StringComparer.Ordinal);
-        var attachedCounts = helpers
-            .SelectMany(helper => helper.AttachedToLogicalDeviceId is { } id && deviceNames.TryGetValue(id, out var owner)
-                ? new[] { (Device: owner, helper.Name) }
-                : [])
-            .CountBy(pair => pair)
-            .ToDictionary();
+        var lookup = new HelperNameLookup(
+            devices.Select(device => (device.Id, device.FriendlyName)),
+            helpers.Select(helper => (helper.Id, helper.Name, helper.AttachedToLogicalDeviceId)));
 
-        string? Problem(HelperReference reference) => reference switch
+        string? Problem(HelperReference reference) => lookup.Find(reference) switch
         {
-            HelperReference.Device device => Describe(deviceCounts.GetValueOrDefault(device.DeviceName),
-                $"no device is named '{device.DeviceName}'", $"more than one device is named '{device.DeviceName}'"),
-            HelperReference.Standalone helper => Describe(standaloneCounts.GetValueOrDefault(helper.Name),
-                $"no helper is named '{helper.Name}'", $"more than one helper is named '{helper.Name}'"),
-            HelperReference.Attached helper => Describe(attachedCounts.GetValueOrDefault((helper.DeviceName, helper.Name)),
-                $"no helper '{helper.Name}' of a device named '{helper.DeviceName}' exists",
-                $"more than one helper '{helper.Name}' belongs to a device named '{helper.DeviceName}'"),
-            _ => throw new InvalidOperationException($"Unknown helper reference {reference.GetType().Name}."),
+            HelperTarget.Found => null,
+            HelperTarget.None => Missing(reference),
+            HelperTarget.Several => Ambiguous(reference),
+            var target => throw new InvalidOperationException($"Unknown helper target {target.GetType().Name}."),
         };
 
         var dependencies = rows.ToLookup(row => row.HelperId, row => row.DependencyKey);
@@ -102,11 +89,20 @@ public sealed class HelperReferenceAlerts(
         return desired;
     }
 
-    private static string? Describe(int matches, string none, string several) => matches switch
+    private static string Missing(HelperReference reference) => reference switch
     {
-        0 => none,
-        1 => null,
-        _ => several,
+        HelperReference.Device device => $"no device is named '{device.DeviceName}'",
+        HelperReference.Standalone helper => $"no helper is named '{helper.Name}'",
+        HelperReference.Attached helper => $"no helper '{helper.Name}' of a device named '{helper.DeviceName}' exists",
+        _ => throw new InvalidOperationException($"Unknown helper reference {reference.GetType().Name}."),
+    };
+
+    private static string Ambiguous(HelperReference reference) => reference switch
+    {
+        HelperReference.Device device => $"more than one device is named '{device.DeviceName}'",
+        HelperReference.Standalone helper => $"more than one helper is named '{helper.Name}'",
+        HelperReference.Attached helper => $"more than one helper '{helper.Name}' belongs to a device named '{helper.DeviceName}'",
+        _ => throw new InvalidOperationException($"Unknown helper reference {reference.GetType().Name}."),
     };
 
     private static string Bounded(IReadOnlyList<string> problems)

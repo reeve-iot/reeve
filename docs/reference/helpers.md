@@ -54,7 +54,7 @@ is gated on `helpers.manage`.
 | Endpoint | Verb | Notes |
 |---|---|---|
 | `/api/helpers?deviceId=` | GET | Optionally filtered by attached device |
-| `/api/helpers/reading-device/{deviceId}` | GET | Helpers whose expression names the device; same read rules as the list |
+| `/api/helpers/reading-device/{deviceId}` | GET | Helpers whose expression reads the device by its current name; same read rules as the list |
 | `/api/helpers/{id}` | GET / PUT / DELETE | PUT updates the display name and config (and, for an expression helper, the expression and debounce). A different `type` (with `valueJson`) or `resultType` is a [type change](#type-change). |
 | `/api/helpers` | POST | Expression helpers supply `expressionBody` (at most 4096 characters), a required `resultType` and optionally `evaluationDebounceMs` |
 | `/api/helpers/{id}/value` | POST | Type-checked against the config |
@@ -145,9 +145,10 @@ An expression helper is event-driven and is never polled.
 3. Evaluations are debounced per helper (trailing edge), and a value is written only when it actually changes.
 4. A change cascades. The new value is emitted as a synthetic event, so helpers that depend on this one are evaluated in
    turn. Expressions that read `now.*` are re-evaluated on a clock tick.
-5. A device rename breaks every reference to the old name, so the rename re-evaluates every helper registered under the old
-   name, which then reports the unresolved reference ([alert](#references-that-cannot-be-found)). This happens for every committed change of a friendly name. A save
-   that resubmits the unchanged name, a failed save and a rolled-back transaction wake nothing.
+5. A rename, a second device of the same name, a merge or a removal changes what a name leads to. Every helper that reads
+   such a name, through `device.`, `deviceRaw.` or `helper.`, is evaluated again, both when the name is lost
+   ([alert](#references-that-cannot-be-found)) and when it comes back. A save that resubmits the unchanged name, a failed
+   save and a rolled-back transaction wake nothing.
 
 ### References that cannot be found
 
@@ -162,8 +163,9 @@ that exists but has reported nothing yet raises none. It clears when every name 
 when the expression is edited, or when the helper is deleted. Fix it by editing the expression or by giving the device
 its name back.
 
-The dialog that renames a device lists the helpers that typed its name, as far as you may see them. It does not block the
-rename.
+The dialog that renames a device lists the helpers that read it, or a helper attached to it, by its current name, as far
+as you may see them. A name that already leads nowhere or to more than one device is not listed, because the rename
+breaks nothing. The dialog does not block the rename.
 
 A device name with a hyphen, parentheses, a slash or a dot cannot be written in an expression, so the editor does not
 suggest it.
