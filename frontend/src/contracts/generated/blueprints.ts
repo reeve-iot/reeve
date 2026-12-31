@@ -40,6 +40,8 @@ export const blueprintDetailsSchema = z.object({
   hasCSharpScriptNodes: z.boolean(),
   scriptNodeIds: z.array(z.string()),
   inputsSchemaJson: z.string().nullable(),
+  yanked: z.boolean(),
+  installedYanked: z.boolean(),
 })
 export type BlueprintDetails = z.infer<typeof blueprintDetailsSchema>
 
@@ -74,6 +76,7 @@ export const blueprintMarketplaceDetailSchema = z.object({
   sourceDeepLinkUrl: z.string().nullable(),
   contentJson: z.string().nullable(),
   inputsSchemaJson: z.string().nullable(),
+  yanked: z.boolean(),
 })
 export type BlueprintMarketplaceDetail = z.infer<typeof blueprintMarketplaceDetailSchema>
 
@@ -156,6 +159,8 @@ export const blueprintSummarySchema = z.object({
   isTampered: z.boolean(),
   installedVersion: z.string().nullable(),
   updateAvailable: z.boolean(),
+  yanked: z.boolean(),
+  installedYanked: z.boolean(),
 })
 export type BlueprintSummary = z.infer<typeof blueprintSummarySchema>
 
@@ -173,6 +178,7 @@ export const blueprintVersionSchema = z.object({
   isCurrentCached: z.boolean(),
   isInstalled: z.boolean(),
   isSoftDeleted: z.boolean(),
+  yanked: z.boolean(),
 })
 export type BlueprintVersion = z.infer<typeof blueprintVersionSchema>
 
@@ -211,6 +217,7 @@ export const installedBlueprintSchema = z.object({
   installedByUserId: guidSchema,
   priorVersionCount: z.number().int(),
   leftCatalogue: z.boolean(),
+  installedYanked: z.boolean(),
 })
 export type InstalledBlueprint = z.infer<typeof installedBlueprintSchema>
 

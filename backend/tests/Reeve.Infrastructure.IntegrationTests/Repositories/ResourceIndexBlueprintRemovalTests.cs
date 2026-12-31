@@ -76,4 +76,21 @@ public sealed class ResourceIndexBlueprintRemovalTests
 
         await ShouldBeGoneButKeepInstallationAsync(db, repo, installation);
     }
+
+    [Fact]
+    public async Task A_withdrawal_without_a_source_keeps_the_blueprint_repository_the_index_created()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(A_withdrawal_without_a_source_keeps_the_blueprint_repository_the_index_created)}-{Guid.NewGuid():N}");
+        var (index, repo, _) = await SeedAsync(db);
+        db.BlueprintCacheEntries.Add(new BlueprintCacheEntry(Guid.NewGuid(), repo.Id, "toggle-power", "1.0.0", "sha256:x", false, DateTimeOffset.UnixEpoch));
+        db.ResourceIndexEntries.RemoveRange(await db.ResourceIndexEntries.Where(e => e.IndexId == index.Id).ToListAsync());
+        db.ResourceIndexEntries.Add(new ResourceIndexEntry(Guid.NewGuid(), index.Id, "blueprint", "toggle-power", null,
+            null, null, null, digest: null, yanked: true, reason: null, fetchedAtUtc: DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+
+        var result = await Service(db).MaterializeAsync(index, default);
+
+        (await db.BlueprintRepositories.AsNoTracking().AnyAsync(r => r.Id == repo.Id && r.OwnerIndexId == index.Id)).Should().BeTrue();
+        result.BlueprintRepoIds.Should().Contain(repo.Id);
+    }
 }

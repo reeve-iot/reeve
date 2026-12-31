@@ -29,6 +29,7 @@ import { PageTabs } from '../../layout/PageTabs'
 import { WIDGET_TABS } from '../../layout/pageTabsConfig'
 import { useInstalledWidgetOptions, type InstalledWidgetOption } from '../installedWidgetOptions'
 import { Timestamp } from '../../../lib/Timestamp'
+import { useYankedConfirm } from '../../ui/useYankedConfirm'
 
 export function InstalledWidgetsPage() {
   const navigate = useNavigate()
@@ -57,6 +58,30 @@ export function InstalledWidgetsPage() {
   })
 
   const installations = installedQuery.options
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
+
+  const renderUpdate = (inst: InstalledWidgetOption, result: WidgetGalleryUpdateCheck) => {
+    const yankedUpdate = result.latestYanked && result.latestVersion !== inst.installedVersion
+    if (!result.hasUpdate && !yankedUpdate) {
+      return <Chip label="Up to date" size="small" color="success" variant="outlined" />
+    }
+    let label = `Update to ${result.latestVersion}`
+    if (yankedUpdate) label = `Version ${result.latestVersion} is yanked`
+    else if (result.latestVersion === inst.installedVersion) label = 'Update needed'
+    return (
+      <>
+        <Chip label={label} size="small" color={yankedUpdate ? 'warning' : 'info'} />
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => confirmIfYanked(yankedUpdate, result.latestVersion, () => updateMutation.mutate(inst.installationId))}
+          disabled={updateMutation.isPending}
+        >
+          Update
+        </Button>
+      </>
+    )
+  }
 
   return (
     <Box sx={{ p: 3 }}>
@@ -138,6 +163,7 @@ export function InstalledWidgetsPage() {
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2">{inst.installedVersion}</Typography>
+                      {inst.installedYanked && <Chip label="Yanked" size="small" color="warning" />}
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2">
@@ -146,31 +172,7 @@ export function InstalledWidgetsPage() {
                     </TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                        {updateResult ? (
-                          updateResult.hasUpdate ? (
-                            <>
-                              <Chip
-                                label={
-                                  updateResult.latestVersion === inst.installedVersion
-                                    ? 'Update needed'
-                                    : `Update to ${updateResult.latestVersion}`
-                                }
-                                size="small"
-                                color="info"
-                              />
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                onClick={() => updateMutation.mutate(inst.installationId)}
-                                disabled={updateMutation.isPending}
-                              >
-                                Update
-                              </Button>
-                            </>
-                          ) : (
-                            <Chip label="Up to date" size="small" color="success" variant="outlined" />
-                          )
-                        ) : null}
+                        {updateResult ? renderUpdate(inst, updateResult) : null}
                         <IconButton
                           size="small"
                           onClick={() => checkUpdateMutation.mutate(inst.installationId)}
@@ -198,6 +200,8 @@ export function InstalledWidgetsPage() {
           </Table>
         </TableContainer>
       )}
+
+      {yankedConfirm}
 
       {uninstallTarget && (
         <WidgetUninstallDialog

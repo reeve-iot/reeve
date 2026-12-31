@@ -609,6 +609,8 @@ export const widgetDetailsSchema = z.object({
   installedVersion: z.string().nullable(),
   updateAvailable: z.boolean(),
   manifestJson: z.string(),
+  yanked: z.boolean(),
+  installedYanked: z.boolean(),
 })
 export type WidgetDetails = z.infer<typeof widgetDetailsSchema>
 
@@ -633,6 +635,8 @@ export const widgetGalleryDetailSchema = z.object({
   minBackendVersion: z.string().nullable(),
   changelogUrl: z.string().nullable(),
   sourceUrl: z.string().nullable(),
+  yanked: z.boolean(),
+  installedYanked: z.boolean(),
 })
 export type WidgetGalleryDetail = z.infer<typeof widgetGalleryDetailSchema>
 
@@ -644,6 +648,7 @@ export const widgetGalleryInstalledSchema = z.object({
   installedVersion: z.string(),
   installedUtc: z.iso.datetime({ offset: true }),
   dashboardReferenceCount: z.number().int(),
+  installedYanked: z.boolean(),
 })
 export type WidgetGalleryInstalled = z.infer<typeof widgetGalleryInstalledSchema>
 
@@ -666,6 +671,7 @@ export const widgetGalleryItemSchema = z.object({
   fetchedUtc: z.iso.datetime({ offset: true }),
   origin: z.string(),
   yanked: z.boolean(),
+  installedYanked: z.boolean(),
 })
 export type WidgetGalleryItem = z.infer<typeof widgetGalleryItemSchema>
 
@@ -681,6 +687,7 @@ export const widgetGalleryUpdateCheckSchema = z.object({
   hasUpdate: z.boolean(),
   installedVersion: z.string(),
   latestVersion: z.string(),
+  latestYanked: z.boolean(),
 })
 export type WidgetGalleryUpdateCheck = z.infer<typeof widgetGalleryUpdateCheckSchema>
 
@@ -739,6 +746,8 @@ export const widgetSummarySchema = z.object({
   isTampered: z.boolean(),
   installedVersion: z.string().nullable(),
   updateAvailable: z.boolean(),
+  yanked: z.boolean(),
+  installedYanked: z.boolean(),
 })
 export type WidgetSummary = z.infer<typeof widgetSummarySchema>
 

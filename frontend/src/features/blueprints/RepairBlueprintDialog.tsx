@@ -19,6 +19,7 @@ import { areBindingsComplete, draftDiscardAsked, initialBindings, needsScriptApp
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from './ScriptApprovalCheckbox'
 import { DraftDiscardConfirm } from './DraftDiscardConfirm'
+import { useYankedConfirm } from '../ui/useYankedConfirm'
 
 interface Props {
   installationId: string
@@ -139,6 +140,12 @@ export function RepairBlueprintDialog({
   const decimalGuard = useDecimalGuard()
   const canSubmit = areBindingsComplete(inputs, bindings) && !decimalGuard.blocked && (!showScriptApproval || scriptApproved)
     && (!draftDiscardPromptShown || draftDiscardConfirmed)
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
+  const repair = () => {
+    const details = detailsQuery.data
+    const movesToYanked = Boolean(details?.yanked && installationQuery.data?.installedVersion !== details.version)
+    confirmIfYanked(movesToYanked, details?.version ?? '', () => repairMutation.mutate())
+  }
   const loading = installationQuery.isLoading || detailsQuery.isLoading || errorsQuery.isLoading
 
   return (
@@ -197,12 +204,13 @@ export function RepairBlueprintDialog({
         <Button onClick={onClose} disabled={repairMutation.isPending}>Cancel</Button>
         <Button
           variant="contained"
-          onClick={() => repairMutation.mutate()}
+          onClick={repair}
           disabled={loading || !canSubmit || repairMutation.isPending}
         >
           {repairMutation.isPending ? 'Repairing…' : 'Repair'}
         </Button>
       </DialogActions>
+      {yankedConfirm}
     </Dialog>
   )
 }

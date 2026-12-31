@@ -8,6 +8,7 @@ import Typography from '@mui/material/Typography'
 import Button from '@mui/material/Button'
 import DownloadDoneIcon from '@mui/icons-material/DownloadDone'
 import type { WidgetGalleryItem } from '../../../contracts/generated/dashboards'
+import { YankedChips } from '../../ui/YankedChips'
 
 interface WidgetCardProps {
   item: WidgetGalleryItem
@@ -93,9 +94,7 @@ export function WidgetCard({ item, onDetails }: WidgetCardProps) {
           {item.origin?.startsWith('index:') && (
             <Chip label={`via ${item.origin.slice('index:'.length)}`} size="small" color="secondary" variant="outlined" />
           )}
-          {item.yanked && (
-            <Chip label="Yanked" size="small" color="warning" />
-          )}
+          <YankedChips {...item} />
         </Box>
 
         <Typography variant="caption" color="textDisabled" sx={{ display: 'block', mt: 0.5 }}>

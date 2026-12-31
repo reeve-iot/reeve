@@ -115,6 +115,22 @@ uninstalls every installation, not only the ones they made. A dashboard editor (
 installed widgets to place them without that permission. What a widget reaches is still decided per viewer: the host
 bridge acts with the viewer's own session, so a bound device that viewer may not see gives the widget nothing.
 
+## Withdrawn versions
+
+A `yanked` entry of the index that owns a widget repository withdraws the version it names, or every version when it
+names none. An entry that names a source (an OCI `ref` or a release `repo`) applies to the repository at that address;
+a tag inside the `ref` does not narrow it. An entry without one applies to the repository the index created under the
+entry's id, not to a repository an administrator added before. A widget of the same id from another repository is not
+affected.
+
+- A withdrawn version is never offered as an update, neither in the gallery, the catalog and the installed page nor by
+  the update endpoints.
+- Installing it, or updating to it by hand, asks for confirmation in the browser. The server does not refuse it.
+- An installation that runs it keeps working and is labelled Yanked.
+
+Reeve keeps only the newest version of a widget and records no mark on a version: once the index entry names another
+version, the earlier one is no longer labelled.
+
 ## Removing a repository
 
 An installed widget is never removed with its repository.

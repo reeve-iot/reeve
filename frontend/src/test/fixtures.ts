@@ -1635,6 +1635,8 @@ export const blueprintsFixture: BlueprintSummary[] = [
     isTampered: false,
     installedVersion: null,
     updateAvailable: false,
+    yanked: false,
+    installedYanked: false,
   },
   {
     blueprintId: 'bp-temp-alert',
@@ -1649,6 +1651,8 @@ export const blueprintsFixture: BlueprintSummary[] = [
     isTampered: false,
     installedVersion: '2.0.0',
     updateAvailable: true,
+    yanked: false,
+    installedYanked: false,
   },
   {
     blueprintId: 'bp-custom-scene',
@@ -1663,6 +1667,8 @@ export const blueprintsFixture: BlueprintSummary[] = [
     isTampered: false,
     installedVersion: null,
     updateAvailable: false,
+    yanked: false,
+    installedYanked: false,
   },
 ]
 
@@ -1724,6 +1730,7 @@ export const blueprintMarketplaceDetailFixture: BlueprintMarketplaceDetail = {
   sourceDeepLinkUrl: 'https://github.com/reeve/blueprints/blob/main/motion-lights.json',
   contentJson: null,
   inputsSchemaJson: null,
+  yanked: false,
 }
 
 export const installedBlueprintsFixture: InstalledBlueprint[] = [
@@ -1738,6 +1745,7 @@ export const installedBlueprintsFixture: InstalledBlueprint[] = [
     installedByUserId: 'b3000000-0000-4000-8000-000000000001',
     priorVersionCount: 0,
     leftCatalogue: false,
+    installedYanked: false,
   },
   {
     installId: 'bb222222-bb22-4bb2-8bb2-bb2222222222',
@@ -1750,5 +1758,6 @@ export const installedBlueprintsFixture: InstalledBlueprint[] = [
     installedByUserId: 'b3000000-0000-4000-8000-000000000001',
     priorVersionCount: 2,
     leftCatalogue: false,
+    installedYanked: false,
   },
 ]

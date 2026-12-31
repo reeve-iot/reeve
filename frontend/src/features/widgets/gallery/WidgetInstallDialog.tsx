@@ -14,6 +14,7 @@ import { queryClient } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import type { WidgetGalleryDetail } from '../../../contracts/generated/dashboards'
 import { repositoryTrustLabel } from '../../../components/repositoryTrust'
+import { useYankedConfirm } from '../../ui/useYankedConfirm'
 
 interface WidgetInstallDialogProps {
   widget: WidgetGalleryDetail
@@ -30,6 +31,8 @@ export function WidgetInstallDialog({ widget, onClose, onInstalled }: WidgetInst
       onInstalled()
     },
   })
+
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
@@ -105,11 +108,12 @@ export function WidgetInstallDialog({ widget, onClose, onInstalled }: WidgetInst
         <Button
           variant="contained"
           disabled={widget.isTampered || installMutation.isPending}
-          onClick={() => installMutation.mutate()}
+          onClick={() => confirmIfYanked(widget.yanked, widget.version, () => installMutation.mutate())}
         >
           {installMutation.isPending ? 'Installing...' : 'Install'}
         </Button>
       </DialogActions>
+      {yankedConfirm}
     </Dialog>
   )
 }

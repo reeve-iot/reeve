@@ -63,7 +63,9 @@ public sealed record WidgetSummaryDto(
     string? Description,
     bool IsTampered,
     string? InstalledVersion,
-    bool UpdateAvailable);
+    bool UpdateAvailable,
+    bool Yanked = false,
+    bool InstalledYanked = false);
 
 public sealed record WidgetDetailsDto(
     string WidgetId,
@@ -78,7 +80,9 @@ public sealed record WidgetDetailsDto(
     bool IsTampered,
     string? InstalledVersion,
     bool UpdateAvailable,
-    string ManifestJson);
+    string ManifestJson,
+    bool Yanked = false,
+    bool InstalledYanked = false);
 
 public sealed record WidgetInstallationDto(
     Guid Id,
@@ -124,7 +128,8 @@ public sealed record WidgetGalleryItemDto(
     int InstallCount,
     DateTimeOffset FetchedUtc,
     string Origin = "standalone",
-    bool Yanked = false);
+    bool Yanked = false,
+    bool InstalledYanked = false);
 
 /// <summary>Widget gallery list result (server-side pagination).</summary>
 public sealed record WidgetGalleryPageDto(
@@ -154,13 +159,16 @@ public sealed record WidgetGalleryDetailDto(
     DateTimeOffset FetchedUtc,
     string? MinBackendVersion,
     string? ChangelogUrl,
-    string? SourceUrl);
+    string? SourceUrl,
+    bool Yanked = false,
+    bool InstalledYanked = false);
 
 /// <summary>Result of a single-installation update check.</summary>
 public sealed record WidgetGalleryUpdateCheckDto(
     bool HasUpdate,
     string InstalledVersion,
-    string LatestVersion);
+    string LatestVersion,
+    bool LatestYanked = false);
 
 /// <summary>Installed widget summary for the installed-widgets page.</summary>
 public sealed record WidgetGalleryInstalledDto(
@@ -170,7 +178,8 @@ public sealed record WidgetGalleryInstalledDto(
     string WidgetId,
     string InstalledVersion,
     DateTimeOffset InstalledUtc,
-    int DashboardReferenceCount);
+    int DashboardReferenceCount,
+    bool InstalledYanked = false);
 
 /// <summary>An installed widget a dashboard editor can place on a dashboard.</summary>
 public sealed record InstalledWidgetChoiceDto(

@@ -71,6 +71,8 @@ latest version, digest and an optional yanked flag. The built-in official index 
   holds. An installed plugin whose versions are all yanked keeps its marketplace
   page, with its instances and auto-update controls, and offers no version. A yanked entry may omit its source; the
   repository the index created for it is kept, with its installations and subscriptions.
+  Widgets and blueprints follow the same entry ([custom widgets](custom-widgets.md#withdrawn-versions),
+  [blueprints](blueprints.md#withdrawn-versions)).
 - An index carries metadata only, so it can be public while artifacts stay private. A public index
   listing private resources reveals that they exist.
 

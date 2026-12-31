@@ -16,6 +16,7 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories;
 using Reeve.PluginAbstractions.ObjectStorage;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -85,10 +86,15 @@ internal sealed class BlueprintMarketplaceService(
                 items.Add(item);
         }
 
-        var precedence = await Reeve.Infrastructure.Repositories.MarketplaceIndexPrecedence.ResolveAsync(
-            db, indexes, "blueprint", items.Select(i => (i.BlueprintSlug, (string?)i.Version)), cancellationToken);
+        var repositories = allEntries.Select(e => e.Repository).DistinctBy(r => r.Id).ToDictionary(r => r.Id);
+        var withdrawals = await IndexWithdrawals.LoadAsync(db, repositories.Values.Select(r => r.OwnerIndexId), cancellationToken);
+        var indexNames = MarketplaceIndexPrecedence.EnabledNames(indexes);
         items = items
-            .Select(i => precedence.TryGetValue(i.BlueprintSlug, out var p) ? i with { Origin = p.Origin, Yanked = p.Yanked } : i)
+            .Select(i =>
+            {
+                var listing = withdrawals.Of(repositories[i.RepositoryId], i.BlueprintSlug);
+                return i with { Origin = listing.Origin(indexNames), Yanked = listing.IsWithdrawn(i.Version) };
+            })
             .ToList();
 
         var totalCount = items.Count;
@@ -199,6 +205,8 @@ internal sealed class BlueprintMarketplaceService(
             ? BuildInputsSchemaJson(entry.BlueprintId, contentJson)
             : null;
 
+        var listing = await ListingOfAsync(entry.Repository, blueprintSlug, cancellationToken);
+
         return new BlueprintMarketplaceDetailDto(
             BlueprintSlug: entry.BlueprintId,
             RepositoryId: entry.RepositoryId,
@@ -214,8 +222,13 @@ internal sealed class BlueprintMarketplaceService(
             LastUpdatedUtc: entry.FetchedUtc,
             SourceDeepLinkUrl: BuildSourceDeepLink(entry.Repository, manifest.File, entry.Repository.LastCommitSha),
             ContentJson: contentJson ?? "{}",
-            InputsSchemaJson: inputsSchemaJson);
+            InputsSchemaJson: inputsSchemaJson,
+            Yanked: listing.IsWithdrawn(entry.Version));
     }
+
+    private async Task<IndexListing> ListingOfAsync(
+        BlueprintRepository repository, string blueprintId, CancellationToken cancellationToken) =>
+        (await IndexWithdrawals.LoadAsync(db, [repository.OwnerIndexId], cancellationToken)).Of(repository, blueprintId);
 
     public async Task<int> GetInstallCountAsync(
         Guid repoId,
@@ -237,6 +250,12 @@ internal sealed class BlueprintMarketplaceService(
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.RepositoryId == repoId && e.BlueprintId == blueprintSlug, cancellationToken);
 
+        var repository = await db.BlueprintRepositories.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == repoId, cancellationToken);
+        var listing = repository is null
+            ? IndexListing.None
+            : await ListingOfAsync(repository, blueprintSlug, cancellationToken);
+
         var installs = await db.BlueprintInstalls
             .AsNoTracking()
             .Where(i => i.RepositoryId == repoId && i.BlueprintSlug == blueprintSlug && i.InstalledByUserId == userId)
@@ -252,7 +271,8 @@ internal sealed class BlueprintMarketplaceService(
                 InstalledAtUtc: null,
                 IsCurrentCached: true,
                 IsInstalled: installs.Any(i => i.Version == cachedEntry.Version && !i.IsDeleted),
-                IsSoftDeleted: false));
+                IsSoftDeleted: false,
+                Yanked: listing.IsWithdrawn(cachedEntry.Version)));
         }
 
         foreach (var install in installs)
@@ -265,7 +285,8 @@ internal sealed class BlueprintMarketplaceService(
                 InstalledAtUtc: install.InstalledAtUtc,
                 IsCurrentCached: false,
                 IsInstalled: true,
-                IsSoftDeleted: install.IsDeleted));
+                IsSoftDeleted: install.IsDeleted,
+                Yanked: listing.IsWithdrawn(install.Version)));
         }
 
         return result;
@@ -283,10 +304,11 @@ internal sealed class BlueprintMarketplaceService(
             return [];
 
         var repositoryIds = installations.Select(i => i.RepositoryId).Distinct().ToList();
-        var repositoryNames = await db.BlueprintRepositories
+        var repositories = await db.BlueprintRepositories
             .AsNoTracking()
             .Where(r => repositoryIds.Contains(r.Id))
-            .ToDictionaryAsync(r => r.Id, r => r.Name, cancellationToken);
+            .ToDictionaryAsync(r => r.Id, cancellationToken);
+        var withdrawals = await IndexWithdrawals.LoadAsync(db, repositories.Values.Select(r => r.OwnerIndexId), cancellationToken);
 
         var installHistory = await db.BlueprintInstalls
             .AsNoTracking()
@@ -313,17 +335,22 @@ internal sealed class BlueprintMarketplaceService(
             if (cacheMap.TryGetValue(group.Key, out var cacheEntry))
                 manifestJson = await ReadCacheBlobAsync(cacheEntry.ManifestKey, cancellationToken);
 
+            var repository = repositories.GetValueOrDefault(installation.RepositoryId);
+            var installedVersion = latestInstall?.Version ?? installation.InstalledVersion;
+            var listing = repository is null ? IndexListing.None : withdrawals.Of(repository, installation.BlueprintId);
+
             result.Add(new InstalledBlueprintDto(
                 InstallId: latestInstall?.Id,
                 RepositoryId: installation.RepositoryId,
-                RepositoryName: repositoryNames.GetValueOrDefault(installation.RepositoryId),
+                RepositoryName: repository?.Name,
                 BlueprintSlug: installation.BlueprintId,
                 BlueprintName: ExtractNameFromManifest(manifestJson) ?? installation.BlueprintId,
-                InstalledVersion: latestInstall?.Version ?? installation.InstalledVersion,
+                InstalledVersion: installedVersion,
                 InstalledAtUtc: latestInstall?.InstalledAtUtc ?? installation.InstalledUtc,
                 InstalledByUserId: userId,
                 PriorVersionCount: Math.Max(0, (history?.Count ?? 0) - 1),
-                LeftCatalogue: cacheEntry is null));
+                LeftCatalogue: cacheEntry is null,
+                InstalledYanked: listing.IsWithdrawn(installedVersion)));
         }
 
         return result.OrderBy(r => r.BlueprintName).ToArray();

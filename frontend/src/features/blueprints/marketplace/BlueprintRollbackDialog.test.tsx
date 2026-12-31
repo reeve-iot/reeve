@@ -36,8 +36,8 @@ describe('BlueprintRollbackDialog', () => {
 
   it('renders prior version list items', async () => {
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
-      { version: '1.9.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-03-01T00:00:00Z' },
+      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: false, installedAtUtc: '2026-04-01T00:00:00Z' },
+      { version: '1.9.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: false, installedAtUtc: '2026-03-01T00:00:00Z' },
     ])
 
     render(<BlueprintRollbackDialog {...defaultProps} />)
@@ -60,7 +60,7 @@ describe('BlueprintRollbackDialog', () => {
 
   it('calls rollback API and onRolledBack when version selected and confirmed', async () => {
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
+      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: false, installedAtUtc: '2026-04-01T00:00:00Z' },
     ])
     vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockResolvedValue({
       workflowId: 'wf-456',
@@ -94,7 +94,7 @@ describe('BlueprintRollbackDialog', () => {
 
   it('says a rollback whose workflow did not publish is not running yet', async () => {
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
+      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: false, installedAtUtc: '2026-04-01T00:00:00Z' },
     ])
     vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockResolvedValue({
       workflowId: 'wf-456',
@@ -140,7 +140,7 @@ describe('BlueprintRollbackDialog', () => {
 
   it('stays open over a published rollback that left a secret out, and leaves on Done', async () => {
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
+      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: false, installedAtUtc: '2026-04-01T00:00:00Z' },
     ])
     vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockResolvedValue(
       rollbackAnswer([{ canvasPath: 'n3/Then', nodeId: 'http-1', input: 'Headers', key: 'Authorization', edgeId: null, reason: 'foreign-protected' }]),
@@ -165,7 +165,7 @@ describe('BlueprintRollbackDialog', () => {
 
   it('closes at once on a published rollback that left no secret out', async () => {
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
+      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: false, installedAtUtc: '2026-04-01T00:00:00Z' },
     ])
     vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockResolvedValue(rollbackAnswer([]))
     vi.spyOn(apiClient.blueprints, 'getInstalledBlueprints').mockResolvedValue([])
@@ -191,7 +191,7 @@ describe('BlueprintRollbackDialog', () => {
 
   it('sends the approval flag when a community blueprint is rolled back with the box ticked', async () => {
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
+      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: false, installedAtUtc: '2026-04-01T00:00:00Z' },
     ])
     vi.spyOn(apiClient.blueprints, 'getBlueprintDetails').mockResolvedValue({
       ...blueprintsFixture[0]!,
@@ -237,7 +237,7 @@ describe('BlueprintRollbackDialog', () => {
       server.use(
         http.get(base + '/versions', () =>
           HttpResponse.json([
-            { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
+            { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: false, installedAtUtc: '2026-04-01T00:00:00Z' },
           ]),
         ),
         http.get(`/api/blueprints/${installedWithHistory.repositoryId}/${installedWithHistory.blueprintSlug}`, () =>

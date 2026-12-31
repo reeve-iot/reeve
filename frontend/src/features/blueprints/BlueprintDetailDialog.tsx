@@ -22,6 +22,8 @@ import { contentHoldsScriptBlock, draftDiscardAsked, needsScriptApproval, script
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from './ScriptApprovalCheckbox'
 import { DraftDiscardConfirm } from './DraftDiscardConfirm'
 import { repositoryTrustColor, repositoryTrustLabel } from '../../components/repositoryTrust'
+import { useYankedConfirm } from '../ui/useYankedConfirm'
+import { YankedChips } from '../ui/YankedChips'
 
 interface Props {
   repoId: string
@@ -58,6 +60,12 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
       ),
     [installationsQuery.data, repoId, blueprintId],
   )
+
+  const movesToYanked = Boolean(
+    detail?.yanked && detail.installedVersion && detail.installedVersion !== detail.version,
+  )
+  const canUpdate = Boolean(detail?.updateAvailable) || movesToYanked
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   const showUpdateScriptApproval =
     needsScriptApproval(detail?.trustLevel, detail?.hasCSharpScriptNodes) || updateAskedScriptNodes !== null
@@ -132,15 +140,15 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
                   This blueprint contains custom script nodes. Review carefully before installing.
                 </Alert>
               )}
-              {detail.updateAvailable && (
+              {canUpdate && (
                 <Alert
-                  severity="info"
+                  severity={movesToYanked ? 'warning' : 'info'}
                   icon={<UpdateIcon />}
                   action={
                     installation ? (
                       <Button
                         size="small"
-                        onClick={() => updateMutation.mutate()}
+                        onClick={() => confirmIfYanked(detail.yanked, detail.version, () => updateMutation.mutate())}
                         disabled={
                           updateMutation.isPending
                           || (showUpdateScriptApproval && !updateScriptApproved)
@@ -152,17 +160,17 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
                     ) : null
                   }
                 >
-                  An update is available. Installed: {detail.installedVersion}
+                  {movesToYanked ? `Version ${detail.version} is yanked.` : 'An update is available.'} Installed: {detail.installedVersion}
                 </Alert>
               )}
               {updateAskedScriptNodes && <ScriptApprovalAskedNotice nodeIds={updateAskedScriptNodes} />}
-              {detail.updateAvailable && installation && showUpdateScriptApproval && (
+              {canUpdate && installation && showUpdateScriptApproval && (
                 <ScriptApprovalCheckbox
                   checked={updateScriptApproved}
                   onChange={setUpdateScriptApproved}
                 />
               )}
-              {detail.updateAvailable && installation && updateDraftDiscardAsked && (
+              {canUpdate && installation && updateDraftDiscardAsked && (
                 <DraftDiscardConfirm
                   action="update"
                   checked={updateDraftDiscardConfirmed}
@@ -186,6 +194,9 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
                 <Typography variant="caption" color="textSecondary">
                   v{detail.version}
                 </Typography>
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                  <YankedChips {...detail} />
+                </Box>
               </Box>
 
               {detail.author && (
@@ -237,12 +248,15 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
         </DialogActions>
       </Dialog>
 
+      {yankedConfirm}
+
       {installOpen && detail && (
         <InstallBlueprintDialog
           repoId={repoId}
           blueprintId={blueprintId}
           blueprintName={detail.name}
           blueprintVersion={detail.version}
+          yanked={detail.yanked}
           hasCSharpScriptNodes={detail.hasCSharpScriptNodes}
           holdsCSharpScript={contentHoldsScriptBlock(detail.contentJson)}
           trustLevel={detail.trustLevel}

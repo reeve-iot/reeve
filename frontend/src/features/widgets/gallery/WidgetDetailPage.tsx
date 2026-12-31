@@ -23,6 +23,7 @@ import { WidgetInstallDialog } from './WidgetInstallDialog'
 import { Timestamp } from '../../../lib/Timestamp'
 import { PageHeader } from '../../../components/PageHeader'
 import { repositoryTrustLabel } from '../../../components/repositoryTrust'
+import { YankedChips } from '../../ui/YankedChips'
 
 export function WidgetDetailPage() {
   const { repositoryId, widgetId } = useParams<{ repositoryId: string; widgetId: string }>()
@@ -86,6 +87,7 @@ export function WidgetDetailPage() {
               <Chip label={`Installed v${widget.installedVersion}`} size="small" color="success" />
             )}
             {widget.updateAvailable && <Chip label="Update available" size="small" color="info" />}
+            <YankedChips {...widget} />
             {widget.isTampered && <Chip label="Tampered" size="small" color="error" />}
           </Box>
 

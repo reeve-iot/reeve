@@ -13,6 +13,13 @@ public static class MarketplaceIndexPrecedence
         public bool FromIndex => Origin.StartsWith("index:", StringComparison.Ordinal);
     }
 
+    public static IReadOnlyDictionary<Guid, string> EnabledNames(IFeatureConfig<IndexesConfig> indexes) =>
+        Enabled(indexes).ToDictionary(i => i.Id, i => i.Name);
+
+    private static IEnumerable<IndexConfig> Enabled(IFeatureConfig<IndexesConfig> indexes) =>
+        (indexes.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Indexes))).Indexes
+            .Where(i => i.Enabled);
+
     public static async Task<IReadOnlyDictionary<string, Resolution>> ResolveAsync(
         ReeveDbContext db,
         IFeatureConfig<IndexesConfig> indexes,
@@ -25,9 +32,7 @@ public static class MarketplaceIndexPrecedence
         var standaloneList = standalone.ToList();
         var ids = standaloneList.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
 
-        var enabled = (indexes.TryGet() ?? throw new ConfigurationNotLoadedException(nameof(ConfigGroup.Indexes))).Indexes
-            .Where(i => i.Enabled)
-            .ToDictionary(i => i.Id);
+        var enabled = Enabled(indexes).ToDictionary(i => i.Id);
         var enabledIds = enabled.Keys.ToList();
 
         var entries = await db.ResourceIndexEntries.AsNoTracking()

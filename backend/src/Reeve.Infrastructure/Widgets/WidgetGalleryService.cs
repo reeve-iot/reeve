@@ -11,6 +11,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginPackaging;
 
@@ -48,6 +49,8 @@ internal sealed class WidgetGalleryService(
         var aggregator = WidgetInstallationCountAggregator.From(
             allInstallKeys.Select(i => (i.RepositoryId, i.WidgetId)));
 
+        var withdrawals = await IndexWithdrawals.LoadAsync(db, entries.Select(e => e.Repository.OwnerIndexId), cancellationToken);
+        var indexNames = MarketplaceIndexPrecedence.EnabledNames(indexes);
         var result = new List<WidgetGalleryItemDto>();
 
         foreach (var entry in entries)
@@ -70,21 +73,21 @@ internal sealed class WidgetGalleryService(
                 .FirstOrDefaultAsync(cancellationToken);
 
             var installedVersion = latestInstall?.InstalledVersion;
-            var updateAvailable = installedVersion != null && installedVersion != entry.Version;
 
             if (!MatchesCompatibility(filter, extendedManifest))
                 continue;
 
             var installCount = aggregator.GetCount(entry.RepositoryId, entry.WidgetId);
 
-            result.Add(BuildItem(entry, manifestEntry, installedVersion, updateAvailable, category, screenshotUrl, installCount));
+            var listing = withdrawals.Of(entry.Repository);
+            var updateAvailable = listing.OffersUpdate(installedVersion, entry.Version);
+            result.Add(BuildItem(entry, manifestEntry, installedVersion, updateAvailable, category, screenshotUrl, installCount) with
+            {
+                Origin = listing.Origin(indexNames),
+                Yanked = listing.IsWithdrawn(entry.Version),
+                InstalledYanked = listing.IsWithdrawn(installedVersion),
+            });
         }
-
-        var precedence = await Reeve.Infrastructure.Repositories.MarketplaceIndexPrecedence.ResolveAsync(
-            db, indexes, "widget", result.Select(r => (r.WidgetId, (string?)r.Version)), cancellationToken);
-        result = result
-            .Select(r => precedence.TryGetValue(r.WidgetId, out var p) ? r with { Origin = p.Origin, Yanked = p.Yanked } : r)
-            .ToList();
 
         var totalCount = result.Count;
         var maxPageSize = Math.Max(100, options.Value.GalleryPageSize);
@@ -128,7 +131,8 @@ internal sealed class WidgetGalleryService(
             .FirstOrDefaultAsync(cancellationToken);
 
         var installedVersion = latestInstall?.InstalledVersion;
-        var updateAvailable = installedVersion != null && installedVersion != entry.Version;
+        var listing = (await IndexWithdrawals.LoadAsync(db, [entry.Repository.OwnerIndexId], cancellationToken))
+            .Of(entry.Repository);
 
         string? sourceUrl = null;
         if (!string.IsNullOrWhiteSpace(entry.Repository.Url))
@@ -148,7 +152,7 @@ internal sealed class WidgetGalleryService(
             manifestEntry.Description,
             entry.IsTampered,
             installedVersion,
-            updateAvailable,
+            listing.OffersUpdate(installedVersion, entry.Version),
             contentJson ?? "{}",
             category,
             screenshotUrl,
@@ -156,7 +160,9 @@ internal sealed class WidgetGalleryService(
             entry.FetchedUtc,
             extendedManifest?.MinBackendVersion,
             extendedManifest?.ChangelogUrl,
-            sourceUrl);
+            sourceUrl,
+            listing.IsWithdrawn(entry.Version),
+            listing.IsWithdrawn(installedVersion));
     }
 
     public async Task<IReadOnlyCollection<WidgetGalleryInstalledDto>> GetInstalledAsync(CancellationToken cancellationToken = default)
@@ -167,6 +173,7 @@ internal sealed class WidgetGalleryService(
             .OrderByDescending(i => i.InstalledUtc)
             .ToListAsync(cancellationToken);
 
+        var withdrawals = await IndexWithdrawals.LoadAsync(db, installations.Select(i => i.Repository.OwnerIndexId), cancellationToken);
         var result = new List<WidgetGalleryInstalledDto>();
         foreach (var inst in installations)
         {
@@ -177,7 +184,8 @@ internal sealed class WidgetGalleryService(
                 inst.WidgetId,
                 inst.InstalledVersion,
                 inst.InstalledUtc,
-                0));
+                0,
+                withdrawals.Of(inst.Repository).IsWithdrawn(inst.InstalledVersion)));
         }
 
         return result;
@@ -217,6 +225,7 @@ internal sealed class WidgetGalleryService(
     {
         var installation = await db.WidgetInstallations
             .AsNoTracking()
+            .Include(i => i.Repository)
             .FirstOrDefaultAsync(i => i.Id == installationId, cancellationToken)
             ?? throw new WidgetInstallationNotFoundException(installationId);
 
@@ -226,9 +235,12 @@ internal sealed class WidgetGalleryService(
             .FirstOrDefaultAsync(cancellationToken);
 
         var latestVersion = latest?.Version ?? installation.InstalledVersion;
-        var hasUpdate = latest is { IsTampered: false } && latestVersion != installation.InstalledVersion;
+        var listing = (await IndexWithdrawals.LoadAsync(db, [installation.Repository.OwnerIndexId], cancellationToken))
+            .Of(installation.Repository);
+        var hasUpdate = latest is { IsTampered: false } && listing.OffersUpdate(installation.InstalledVersion, latestVersion);
 
-        return new WidgetGalleryUpdateCheckDto(hasUpdate, installation.InstalledVersion, latestVersion);
+        return new WidgetGalleryUpdateCheckDto(
+            hasUpdate, installation.InstalledVersion, latestVersion, listing.IsWithdrawn(latestVersion));
     }
 
     private async Task<string?> ReadBlobAsync(string key, CancellationToken ct)
