@@ -31,7 +31,8 @@ config can change, and the type can change as described in [Type change](#type-c
 A helper can also be read by its id, `${helper.<helper id>}`, see [Names and ids](#names-and-ids).
 
 Deleting a logical device deletes its attached helpers. Expressions that still reference a deleted helper resolve to
-null and log one warning. Nothing is disabled automatically.
+null and log one warning. A helper that read one raises `helper.reference_unresolved`
+([references that cannot be found](#references-that-cannot-be-found)). Nothing is disabled automatically.
 
 ## API and permissions
 

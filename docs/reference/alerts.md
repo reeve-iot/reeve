@@ -1,6 +1,6 @@
 # Alerts
 
-Alerts tell an operator that something needs attention: a plugin that failed to start, a pool that is not connected, an automation that was switched off. They are listed on the System status page, counted in the navigation badge and can be sent to a notification sink.
+Alerts tell an operator that something needs attention: a plugin that failed to start, a pool that is not connected, an automation that is on hold. They are listed on the System status page, counted in the navigation badge and can be sent to a notification sink.
 
 Every alert has a kind. The kind fixes its stable code, lifecycle, severity (where it has a fixed one), the status box that shows it, the permissions needed to see and act on it, and the optional parameter that names the subject (a device, automation, scene or workflow) whose access rules filter who may see it.
 

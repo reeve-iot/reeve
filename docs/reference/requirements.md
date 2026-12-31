@@ -481,8 +481,9 @@ change is refused, with the blockers listed, while an unfinished run or wait use
 to null until its next evaluation.
 
 An expression reads a device capability as `${device.<name>.<type>.<member>}`, and a device's raw payload as `Json?`
-through `${deviceRaw.<name>}` and `jsonPath`. A name shared by two live devices is refused. A declared capability with no
-value reads as absent. See [helpers](helpers.md).
+through `${deviceRaw.<name>}` and `jsonPath`. The device's id can stand in place of its name in both. A name shared by
+two live devices is refused. A declared capability with no value reads as absent. A helper that can no longer find a
+device or a helper it reads raises the alert `helper.reference_unresolved`. See [helpers](helpers.md#names-and-ids).
 
 ### Blueprints and sharing
 

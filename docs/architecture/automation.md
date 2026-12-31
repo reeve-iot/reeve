@@ -109,11 +109,12 @@ run with an explicit reason and never falls back to the current version, and a p
 recorded `Failed` with `did-not-compile` or `compilation-unanswered`. A sub-workflow's target must therefore be a
 literal id in node configuration: a wire or an expression is refused at save, import and publish.
 
-### A publish switches off only the automations whose inputs it breaks
+### A publish holds only the automations whose inputs it breaks
 
-A publish from the editor compares the input parameters of the new version with the ones it replaces, and switches off
-an enabled automation only when its stored inputs do not fit a parameter this publish changed. A typeless parameter is
-refused. Blueprint update and repair publish a re-rendered version without this check.
+A publish from the editor compares the input parameters of the new version with the ones it replaces, and puts the hold
+`workflow inputs changed` on an automation, switched on or off, only when its stored inputs do not fit a parameter this
+publish changed (see [switch and holds](../reference/automation-and-workflows.md#switch-and-holds)). A typeless
+parameter is refused. Blueprint update and repair publish a re-rendered version without this check.
 
 ### Every import door validates the same way
 
@@ -198,7 +199,7 @@ whose configuration cannot be parsed is left out of the index with one warning a
 ### One clock grain serves every schedule
 
 `AutomationClockGrain` is a grain of the [backend cluster](cluster.md#the-backend-cluster) with one activation for the
-installation. It reads every enabled trigger of the enabled automations with one query and holds the list in memory. It
+installation. It reads every enabled trigger of the automations that run with one query and holds the list in memory. It
 reads again when the automation configuration changes, whenever an occurrence in that list is open, before it acts on it,
 and after a read that failed. A clock that was cut off for a while therefore never acts on what it knew before. Its
 timer is set to the nearest due time, at most 60 seconds ahead, and a tick at which nothing is due sends no statement. It
@@ -342,10 +343,10 @@ whose configuration names another user never fires. One report gives at most one
 4. The wake of every run that waits for this trigger. It comes before the start, so a run cannot be resumed by the fire
    that started it, and it goes out even when the gate then refuses the new run.
 5. The match gate. It takes the automation from the configuration the replica has loaded, when that agrees with the
-   fire: automation and trigger enabled, with the type and configuration the trigger fired under. In every other case it
+   fire: automation running and trigger enabled, with the type and configuration the trigger fired under. In every other case it
    reads the automation from PostgreSQL, and the row decides, so the clock and a webhook call start a new or just enabled
-   automation this replica has not loaded yet. A report cannot: its fire comes from the replica's own index. A disabled,
-   deleted or edited automation or trigger skips the run, and so does an automation that is needed from PostgreSQL and
+   automation this replica has not loaded yet. A report cannot: its fire comes from the replica's own index. A held,
+   switched-off, deleted or edited automation or a disabled or edited trigger skips the run, and so does an automation that is needed from PostgreSQL and
    cannot be read. An `All` automation evaluates its siblings, and a leaf that cannot be evaluated holds the run back.
 6. The start, which returns with the admission decision while the run goes on.
 

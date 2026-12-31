@@ -245,6 +245,10 @@ Upgrading from 1.7.4:
   recorded afterwards. [Back up the database](docs/operations/backup-and-restore.md) first if you need them.
 - **The values of finished runs are removed** by the first cleanup, for every run that finished more than a day ago. To
   keep them longer, set `Workflow:ExecutionHistory:ValueRetentionDays` before the new release starts.
+- **Automations that Reeve had stopped start by themselves once the cause is gone**, some right after the upgrade. Then
+  open the automations list: switch off those marked *On hold* that must not start, and switch on those an earlier
+  release left switched off that should run
+  ([switch and holds](docs/reference/automation-and-workflows.md#switch-and-holds)).
 
 ## [1.8.0-alpha.5] - 2026-12-31
 
