@@ -8,7 +8,7 @@ public static class ModalStackDrain
 
         while (navigation.ModalStackCount > 0)
         {
-            await navigation.PopModalAsync().ConfigureAwait(false);
+            await navigation.PopModalAsync();
         }
     }
 }

@@ -11,33 +11,6 @@ public sealed class MoveToRoomUiThreadTests
     private static readonly Guid Living = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid Kitchen = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    private sealed class UiContext : SynchronizationContext
-    {
-        public override void Post(SendOrPostCallback d, object? state) =>
-            ThreadPool.QueueUserWorkItem(_ => Run(() => d(state)));
-
-        public void Run(Action action)
-        {
-            var previous = Current;
-            SetSynchronizationContext(this);
-            try
-            {
-                action();
-            }
-            finally
-            {
-                SetSynchronizationContext(previous);
-            }
-        }
-
-        public Task RunAsync(Func<Task> action)
-        {
-            Task? task = null;
-            Run(() => task = action());
-            return task!;
-        }
-    }
-
     private static void Answer<T>(TaskCompletionSource<T> source, T value) =>
         ThreadPool.QueueUserWorkItem(_ => source.SetResult(value));
 

@@ -6,7 +6,7 @@ public static class HostOverlayReset
     {
         ArgumentNullException.ThrowIfNull(sheet);
 
-        await ModalStackDrain.DrainAsync(modalStack).ConfigureAwait(false);
+        await ModalStackDrain.DrainAsync(modalStack);
         sheet.CloseSheet();
     }
 }
