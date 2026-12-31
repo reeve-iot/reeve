@@ -124,7 +124,7 @@ creating them is the deliberate act. Raw-property writes are not covered.
 
 When a plugin changes a device's descriptor, Reeve records a model event and scans the automation triggers and scene
 actions that refer to the device. A reference that no source resolves gets a finding such as `device.channel.missing`,
-and a broken automation is disabled. A channel that moves to a new number but keeps its `SourceId` is rewritten in
+and a broken automation is held. A channel that moves to a new number but keeps its `SourceId` is rewritten in
 triggers, scene actions, labels and workflow drafts, and references Reeve cannot rewrite get
 `device.channel.renumbered`. See [devices](devices.md#model-findings).
 
@@ -229,7 +229,7 @@ explicit block. Saving publishes a new version. Drafts are stored separately, an
 version. A run keeps the version tree it started with, so publishing a sub-workflow mid-run does not change it.
 
 A version that does not compile is kept as a draft with its diagnostics, and the version that automations run stays
-as it was. Edits inside the graph leave automations enabled. A publish disables a bound automation only when it changed
+as it was. Edits inside the graph hold no automation. A publish holds a bound automation only when it changed
 a declared input parameter the automation's stored inputs no longer fit: a new required parameter left empty, a removed
 or renamed one that is set, or a retyped one that is set. Each is reported with its reason.
 
@@ -435,8 +435,8 @@ its scope covers. Otherwise the change is refused with `400`, and a scene hidden
 Removing a device or its plugin instance, or merging a device away, deletes nothing that refers to it. A scene keeps its
 actions, an automation its triggers, inputs and blocks, and a dashboard its widgets.
 
-An automation whose run uses a removed device, or whose triggers can no longer fire because of one, is disabled with the
-reason `device removed` and a detail naming the device, and raises one `automation.disabled` alert. An `Any` automation
+An automation whose run uses a removed device, or whose triggers can no longer fire because of one, is held with the
+reason `device removed` and a detail naming the device. If it is switched on, it raises one `automation.disabled` alert. An `Any` automation
 that loses one of several triggers keeps running on the others.
 
 **Merging.** Merging a device into another points its scene actions, automation triggers, bound inputs, workflow drafts,
@@ -1193,7 +1193,7 @@ The Overview tab has a status line, the ten worst open alerts and one box per ar
 |---|---|
 | Alerts | alerts by state and area with the acknowledge, snooze, silence and repair actions. Filters live in the address, so a link opens already narrowed. See [alerts](alerts.md) |
 | Plugins & workloads | plugin health, workloads with the engine's reason and each volume's capacity, detached volumes, the gateway's live sessions and its handshake failures of the last 24 hours |
-| Automations & devices | automations disabled automatically, devices that objects still refer to through features they no longer have, and automations, scenes and shared dashboards that refer to something that was removed |
+| Automations & devices | automations put on hold, devices that objects still refer to through features they no longer have, and automations, scenes and shared dashboards that refer to something that was removed |
 | Security | secret provider health and unresolved references, the key ring, configured certificates with expiry highlighted, open egress denials |
 | Cluster (`home.manage`) | every active replica with its build and start time, or that it did not answer; Restart, and each replica's log tail |
 
@@ -1386,7 +1386,9 @@ When a device's capabilities change, the scenes, automations, workflows, baby-mo
 
 **Warnings and errors.** A broken reference is a warning rather than an error only while a plugin-owned source of the device has not yet reported a descriptor. An `Unknown`, `Coordinator` or host-owned source never softens it. A warning becomes an error once a plugin reports a descriptor equal to the stored one and no source is awaiting description.
 
-**Automations.** An open Error on an automation, its workflow, or any workflow it reaches through static sub-workflow nodes (up to 10 levels) disables the automation. Enabling it is refused with `automation.blocked.device-model`. When the last blocking finding clears, the automation resumes only if the model switched it off and nobody has edited, enabled, disabled or put it in debug mode since. Resuming writes an `automation.resumed` audit row and event.
+**Switch and holds.** An automation has a switch, which only a person changes, and holds, which only Reeve places and lifts: one each for a device model finding, a removed device and changed workflow inputs. It runs when the switch is on and nothing holds it, and no trigger starts a held one. A switched-on automation starts by itself when its last hold is lifted. See [switch and holds](automation-and-workflows.md#switch-and-holds).
+
+**Automations.** An open Error on an automation, its workflow, or any workflow it reaches through static sub-workflow nodes (up to 10 levels) holds the automation until no such finding is left.
 
 **Where operators see findings.** On the device view, as a badge on affected automations and scenes, and beside the causing blocks in the workflow editor. They update without a reload. Each entry links to the editor of the object it sits on. Its message names the device and, for a channel or button, the channel's plugin-assigned number and its former label.
 
@@ -1397,11 +1399,11 @@ When a device's capabilities change, the scenes, automations, workflows, baby-mo
 | Alert | Raised when | Cleared |
 |---|---|---|
 | `device.dependencies_broken` | a device has open Error findings (one per device) | the findings clear or the device is removed |
-| `automation.disabled` | model findings or a workflow input change disabled an automation | the automation is enabled by any path |
+| `automation.disabled` | a switched-on automation got a hold | the last hold is lifted, or the automation is switched off or deleted |
 | `device.rehomed` (Warning) | a device-type change moved a source | one acknowledgement |
 | `device.exposure_changed` (Warning) | a Matter endpoint of an exposed device was removed, re-identified or made read-only | one acknowledgement |
 
-`automation.disabled` says why in plain words ("a device it uses changed", "its workflow's inputs changed") and names the device and capability, or the parameters that no longer fit. A disable caused by a workflow input change stays until an operator enables the automation.
+`automation.disabled` says why: it names the device and capability, the removed device, or the parameters that no longer fit. An automation that starts again writes an `automation.resumed` audit row and event.
 
 **Retired devices.** A device retired by a device-type change stays visible with its replacement. References to it are `device.replaced` errors that an operator repairs by hand, and saving the repaired object clears the finding. Commands to a retired device are refused. Retention removes it only after the device-model event retention period and when no scanned reference or utility meter points at it.
 

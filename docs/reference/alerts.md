@@ -31,11 +31,11 @@ Severities are Info, Warning, Error and Critical.
 | `configuration.invalid` | cluster | Error | condition | `home.manage` | A replica refused a managed configuration change. See [managed configuration](../operations/managed-configuration.md). |
 | `configuration.pending` | cluster | Warning | condition | `home.manage` | A declared configuration is not applied yet. See [declared workload settings](../operations/managed-configuration.md#declared-workload-settings). |
 | `configuration.not_loaded` | cluster | Critical for `Access` and `Plugins`, else Warning | condition | `home.manage` | A replica failed twice in a row to load the named group of the configuration it keeps in memory. It works with the last state it loaded and tries again every 5 seconds. Read the error in that replica's log. The alert clears with the next good load. |
-| `automation.disabled` | automations | Error | condition | `automations.manage` | An automation was switched off because something it depends on changed. Repair it and enable it. |
+| `automation.disabled` | automations | Error | condition | `automations.manage` | A switched-on automation is on hold because something it depends on changed. It starts by itself once that is put right. |
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
 | `workflow.script_plugin_missing` | plugins | Warning | condition | `integrations.manage` | Workflows hold the C# Script block and the plugin `csharp-script` is not installed. Install it from the plugin catalogue. |
 | `workflow.called_run_policy` | automations | Warning | condition | `automations.manage` | Workflows call a workflow that has its own execution timeout or retry policy, so they, and workflows that call them, do not start. Move the setting to the call node ([upgrading](../operations/upgrading.md#workflows-that-call-a-workflow-with-its-own-run-policy)). |
-| `automation.resumed` | automations | Info | event | `automations.manage` | The host re-enabled an automation after the devices it uses declared its targets again. |
+| `automation.resumed` | automations | Info | event | `automations.manage` | A held automation runs again: what stopped it is gone. |
 | `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger can never fire: its type does not exist, or its schedule or configuration is invalid. Correct it or choose another trigger. |
 | `automation.schedule_missed` | automations | Warning | event | `automations.manage` | A schedule or sun trigger did not run because no replica could start it within 10 minutes of its due time. Start the automation by hand if it still matters. |
 | `home.location_missing` | automations | Warning | condition | `automations.manage` | Sun triggers never fire because the home has no location. Set the location in the home settings (needs `home.manage`). |
@@ -158,23 +158,16 @@ Derived from the device's open Error findings.
 
 ### `automation.disabled`
 
-Raised when an automation that was enabled is switched off because a device it uses changed, or because the inputs of its workflow changed. The host writes a reason and an audit row.
+Raised when a switched-on automation stops running because it got a [hold](automation-and-workflows.md#switch-and-holds):
+a device it uses changed or was removed, or the inputs of its workflow changed. The host writes an
+`automation.disabled` audit row. A hold on a switched-off automation raises nothing.
 
-- The alert message and the web interface give the reason as a plain sentence ("a device it uses changed", "its workflow's inputs changed", otherwise "something it depends on changed"). The audit row keeps the stored reason constant.
-- The cause is also recorded in `DisabledDetail` (up to 1024 characters), which `AutomationResponse.DisabledDetail` returns. For a device change it is the message of the oldest open Error finding that blocks the automation, directly or through its workflows, plus "(and N more)". It names the device and the missing capability or channel. For an inputs change it is the changed parameters.
-- With a cause recorded, the alert message is "Automation '{name}' was disabled: {cause}." and the audit row gains a `Detail` field. Without one, the generic sentence is used.
-- The alert keeps the cause as it was at the disable. The notice on the automation shows the current cause, which changes when the finding that named it clears while another still blocks.
-- The cause is cleared with the reason, when the automation is enabled, resumed or released.
-- Enabling or deleting the automation clears the alert. So do the [device follow-ups](automation-and-workflows.md#device-follow-ups) once the automation has no reason any more (it resumed, a reseed rebuilt it, or the block cleared without resuming). The history stays in the `automation.disabled` and `automation.resumed` audit rows.
-- When the host resumes an automation under the [automatic resume](automation-and-workflows.md#automatic-resume) rule, it raises the Info event `automation.resumed`, marks it not active at once, and resolves the `automation.disabled` alert unless a newer disable raised it again.
-
-`Repairable` on the automation response is true when all of these hold:
-
-- the automation is off with a recorded reason
-- no Error finding blocks it
-- for an inputs change, the check that compares the signature recorded at the disable with the published one against the stored inputs does not disable it. Rewriting the inputs resets the record.
-
-A disable caused by a device change is never repairable. Once no Error blocks the automation it resumes, or it loses its reason and is an ordinary disabled automation.
+- The alert message is "Automation '{name}' is on hold: {reason}." The reason is the detail of each hold, joined with "; ". A hold without a detail uses a plain sentence ("a device it uses changed", "a device it uses was removed", "its workflow's inputs changed").
+- A detail holds up to 1024 characters. For a device change it is the message of the oldest open Error finding that blocks the automation, directly or through its workflows, plus "(and N more)". It names the device and the missing capability or channel. For a removed device it names the device, and for an inputs change the changed parameters. The audit row keeps the stored reason constants and the details.
+- When a further hold is placed, one of several is lifted or a detail changes, the text of the open alert follows. This delivers nothing again and writes no audit row.
+- Switching the automation off, lifting its last hold or deleting it clears the alert. So do the [device follow-ups](automation-and-workflows.md#device-follow-ups) for an automation that is switched off or has no hold. The history stays in the `automation.disabled` and `automation.resumed` audit rows.
+- Switching a held automation on raises no alert: nothing stopped.
+- When the last hold of a switched-on automation is lifted, the host raises the Info event `automation.resumed`, marks it not active at once, and resolves the `automation.disabled` alert unless a newer stop raised it again.
 
 ### `device.rehomed`
 
@@ -483,7 +476,7 @@ Alerts appear on the System status page and in the navigation bell.
 - An alert row offers Acknowledge, Snooze for 1 hour, 1 day or 7 days, and Silence forever when the viewer may act, with Unsnooze and Unsilence while the alert carries that suppression. A failed action is shown on the row. The docs link shows a plugin's `docsUrl` only when it is https.
 - An alert with a repair flow the viewer may act on opens the repair dialog.
 - The finding list for a device or an object (`GET api/devices/{id}/model-findings`) refetches on `deviceModelFindingsChanged`. Each entry reads `<owner name>: <message>` under a heading naming the severity and the owner's kind, and links to the editor of the device, automation, scene, workflow or baby-monitor profile it names. An owner that no longer exists has no name and no link. Both findings endpoints need `devices.view`.
-- A disabled automation shows its reason and an Enable button. A 409 `automation.blocked.device-model` says the device model still blocks it.
+- A held automation shows the reason of its first hold.
 
 ### System status page
 
@@ -501,7 +494,7 @@ The status detail names each workload by its plugin instance (`pluginInstanceId`
 
 A failed rollback (`workload.rollback_failed`) and the other workload diagnostics (`workload.diagnostic`) are listed under workloads. No box lists or counts an alert another box owns.
 
-The Automations box lists `automation.disabled` alerts with the recorded cause under the sentence and Enable once the automation is repairable. The Devices box lists `device.dependencies_broken` alerts with the device's Error findings linked to their editors and its Warnings as a count. It lists `device.exposure_changed`, `device.rehomed` and `device.kept_for_meters` as plain alert rows.
+The Automations box lists `automation.disabled` alerts with the recorded cause under the sentence. The Devices box lists `device.dependencies_broken` alerts with the device's Error findings linked to their editors and its Warnings as a count. It lists `device.exposure_changed`, `device.rehomed` and `device.kept_for_meters` as plain alert rows.
 
 ### Boxes and counting
 
@@ -528,7 +521,7 @@ The critical banner shows the open Critical alerts in the Advanced interface. In
 | Place | What it shows |
 |---|---|
 | Device view | The "Model findings" section lists every open finding on the device. For `devices.manage` it also shows the device's `device.dependencies_broken` alert above the findings. The section is drawn only when a finding or alert exists or the findings failed to load. |
-| Automations (advanced) | The card badge shows the open Error count (`modelFindingCount`) and Warning count (`modelWarningCount`). While disabled, it shows the reason as a plain sentence ("Disabled because …"). An operator-disabled automation the model later blocks reads "Disabled, and blocked because a device it uses changed". The edit form shows the disable notice while the automation is disabled with a recorded reason (so Enable stays reachable after the findings clear, and for an inputs-changed disable) and the finding list while it has any finding. |
+| Automations (advanced) | The card badge shows the open Error count (`modelFindingCount`) and Warning count (`modelWarningCount`). A held automation shows the reason of its first hold as a plain sentence ("Disabled because …"), whether its switch is on or off. The edit form shows the notice with the cause while the automation is held, and the finding list while it has any finding. |
 | Scenes (advanced) | The card badge and the edit form show the same two counts. |
 | Workflow editor | The overlay groups the saved workflow's findings by the block their reference names. The block name is a button, so the canvas opens from the keyboard too. A block deleted since the last save is listed but not clickable. The block library shows no per-block marker. |
 

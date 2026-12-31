@@ -548,8 +548,8 @@ Every descriptor change a plugin reports (by discovery, a capabilities-changed r
 immediately. It is recorded as a model event when structural and followed by revalidation of everything that references the
 device. Nothing is held for approval and there is no preview.
 
-A breaking change holds back the dependent automations, through error findings and the model-disable reason, never the
-descriptor. An operator repairs the automation and enables it. The device view shows the diff after the fact. Operator
+A breaking change holds back the dependent automations, through error findings and the device-model hold, never the
+descriptor. An operator repairs the automation, and a switched-on one then starts by itself. The device view shows the diff after the fact. Operator
 procedures are in [troubleshooting](../operations/troubleshooting.md#device-model-changes).
 
 A unit change is judged on canonical spelling: `Wh` and `watt_hour` are an alias, not a change. A scan counts only changes
@@ -565,14 +565,15 @@ ambiguous.
 
 A device left with no sources is retired, not deleted. It keeps its id, name, room, history and findings, records its
 replacement, stays unavailable and accepts no commands or sources. References to it carry a `device.replaced` error, so
-their automations stay disabled until one of these happens:
+their automations stay held until one of these happens:
 
 - the operator repairs the references;
-- the operator deletes the retired device, after a warning that removal lifts the blocks;
+- the operator deletes the retired device, after a warning that removal lifts the model holds (an automation that still
+  needs the device then gets the removed-device hold);
 - the source returns. A source that reports its previous type again returns to the retired device.
 
 Retention deletes a retired device only once nothing references it and `DeviceModel:EventRetention` has passed since its
-retirement. It never lifts a block by itself.
+retirement. It never lifts a hold by itself.
 
 ### Collapse and renumber
 
@@ -650,8 +651,8 @@ never disagrees with what a run would do.
   reference to one can only be replaced, never "missing a key".
 - A finding open for a button reference holds until a source lists the buttons again. Button event indices are resolved
   only against `scenecontroller.channels`, without requiring controllability.
-- A gone device is device removal, which never resumes automations. A resume needs the scan itself to have cleared an error
-  on that device.
+- A gone device is device removal. Its findings are closed and the device-model hold gives way to the removed-device
+  hold, both judged in one settlement, so the automation does not start in between.
 - Messages name the device and, for a channel, its plugin-assigned number (never a position) and label. They fit the
   512-character column.
 - An object save preserves the severity of an unchanged finding, because editing an object does not change the device model.

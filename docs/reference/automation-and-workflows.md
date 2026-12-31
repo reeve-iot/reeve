@@ -110,24 +110,24 @@ block writes a new version like any other edit, and the diff does not list it. A
 a maximum count and an age threshold, but never the active version, the latest draft, versions referenced by recent
 executions or versions an unfinished run is pinned to, called workflows included.
 
-**A publish disables only the automations it breaks.** Save, Publish of a draft and Rollback compare the input
+**A publish holds only the automations it breaks.** Save, Publish of a draft and Rollback compare the input
 parameters the new version declares with those of the version it replaces. Editing inside the graph (configuration,
-expressions, nodes, edges) leaves the declared inputs alone, so no bound automation is touched. A blueprint update or
-repair publishes a re-rendered version without this check and disables nothing.
+expressions, nodes, edges) leaves the declared inputs alone, so it places no inputs hold. A blueprint update or
+repair publishes a re-rendered version without this check and places none either.
 
-When the declarations did change, an enabled automation is switched off only if its stored inputs no longer fit a
-parameter this publish changed:
+When the declarations did change, a bound automation gets the [hold](#switch-and-holds) `workflow inputs changed` only
+if its stored inputs no longer fit a parameter this publish changed. Its switch is not touched:
 
-| Change to a parameter | Disables an automation that |
+| Change to a parameter | Holds an automation that |
 |---|---|
 | Added as required, or made required | has no value for it (by the automation form's own test: a boolean is never missing, a device capability needs both halves) |
 | Removed or renamed | sets a value for the old name |
 | Type changed | sets a value for it |
 
-Adding an optional parameter, making one optional, a relabel or a reorder disables nothing. A mismatch on a parameter
-the publish did not touch is not blamed on it. Save returns the automations it disabled with the parameters that broke
-them, and the editor stays open to show them. Publish and Rollback apply the same rule but return no list. A draft
-save publishes nothing and disables nothing.
+Adding an optional parameter, making one optional, a relabel or a reorder holds nothing. A mismatch on a parameter
+the publish did not touch is not blamed on it. Save returns the switched-on automations it held, with the parameters
+that broke them, and the editor stays open to show them. Publish and Rollback apply the same rule but return no list.
+A draft save publishes nothing and holds nothing.
 
 Access to another user's workflow (versions, diffs, executions, publish, rollback) returns **not found**, never
 forbidden, so existence is not leaked. The cross-user execution history is gated on audit viewing.
@@ -395,8 +395,8 @@ Every fire takes these steps in this order:
 | Minimum interval | A camera trigger with a minimum interval ends here while the interval runs. |
 | Device access | The fire ends here if the owner of the automation may not view the firing device. |
 | Payload | Keys that break the limits above are dropped. |
-| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. Once the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, a fire from before the change wakes nothing. A wake that fails is logged and does not stop the start. |
-| Match gate | The run is skipped when the replica has loaded that the automation or the trigger was disabled or deleted, or that the trigger was edited, since the fire. An automation stopped for a removed device counts as disabled (see [Removed device stop](#removed-device-stop)). An `All` automation checks its other triggers now. |
+| Waiting runs | Every run parked on this trigger is woken, before the fire's own run starts, so a run that waits on its own trigger is not woken by the fire that started it. A run is woken even if the match gate then refuses the new run. Once the replica has loaded that the automation was switched off, held or deleted, that the trigger was disabled or deleted, or that the trigger was edited, a fire from before the change wakes nothing. A wake that fails is logged and does not stop the start. |
+| Match gate | The run is skipped when the replica has loaded that the automation was switched off, held or deleted, that the trigger was disabled or deleted, or that the trigger was edited, since the fire (see [Switch and holds](#switch-and-holds)). An `All` automation checks its other triggers now. |
 | Start | The run starts with the fire, the automation's inputs and its debug flag. The concurrency mode decides what happens if a run is already going (see [Concurrency](#concurrency)). The step ends when the start is accepted, queued or refused, and never waits for the end of the run. |
 
 | Rule | Detail |
@@ -535,7 +535,7 @@ run time fails the node. Like the other waits it may sit inside a loop, a branch
 
 **Checks.** Checks for `Property<T>`, subtype and channel inputs read static facts only. Device existence,
 retirement, whether a source declares the key and whether it is controllable are device-model facts, judged by the
-device-model scan (see [Device model disable and re-enable](#device-model-disable-and-re-enable)). A device that does
+device-model scan (see [Switch and holds](#switch-and-holds)). A device that does
 not exist or is retired passes the checks below.
 
 | Code | Raised when |
@@ -1118,11 +1118,11 @@ dashboards and automations that miss a device or a helper, replacing the user's 
 | Symptom | Cause and fix |
 |---|---|
 | The automation runs, the log says success, nothing happened | It was saved as a **draft**, and the automation ran the older published version. Publish, and read the banner. |
-| An automation switched itself off after a workflow was saved | The publish changed a declared input its values no longer fit (see [publishing](#publishing-and-versioning)). Fix its inputs, then re-enable it. |
+| An automation stopped after a workflow was saved | The publish changed a declared input its values no longer fit (see [publishing](#publishing-and-versioning)). Fix its inputs and save. A switched-on automation then starts by itself. |
 | A workflow input value silently becomes empty | An edge maps a source output that no longer exists. The dangling wire is skipped. Fix or delete the mapping. |
 | A workflow does not compile and reports `expression-unknown-namespace` on `${device.…}` or `${deviceRaw.…}` | Only a helper expression reads a device directly. Read state with a device-property block and reference that node's output (see [expressions](expressions.md#device-state-in-a-workflow)). |
 | Inside a branch, a reference to an earlier top-level node resolves to nothing | The sub-canvas is seeded only with the branching node's inputs. Carry the value in on the parent node: ticking its name in that node's **passthrough** list gives the parent the input port to wire it into. See [crossing the sub-canvas boundary](#crossing-the-sub-canvas-boundary). |
-| A waiting run ends only with its timeout | For a trigger wait, the referenced trigger belongs to a disabled automation or has a type that does not exist. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
+| A waiting run ends only with its timeout | For a trigger wait, the referenced trigger belongs to an automation that does not run, or has a type that does not exist. For a helper-only expression wait, the named helper does not exist, so the expression stays null. |
 | An automation never fires and System status shows `automation.trigger_unarmed` | A trigger can never fire: its type does not exist, or its schedule or configuration is invalid. The message names the type and the reason. Correct the trigger or choose another type. |
 | A scheduled automation did not run and System status shows `automation.schedule_missed` | No replica could start it within 10 minutes of its due time. Start it by hand if it still matters (see [schedules](#schedules-and-missed-occurrences)). |
 | A sun-triggered automation never fires | The home has no location. There is no execution record and the debugger shows nothing. System status carries `home.location_missing`. |
@@ -1144,45 +1144,50 @@ dashboards and automations that miss a device or a helper, replacing the user's 
 | Share a workflow | An exported file, or a [blueprint repository](blueprints.md) with checksums |
 | Back up the whole installation | A backup of the database, with your own PostgreSQL tools or the scripts that come with Reeve ([backup and restore](../operations/backup-and-restore.md)) |
 
-## Device model disable and re-enable
+## Switch and holds
 
-An open error finding from the device model on an automation's trigger, on its workflow, or on any workflow it
-reaches through statically configured sub-workflow nodes disables the automation. The disable records the message of
-the oldest blocking finding (the device and the missing capability or channel) and shows it in the alert and in the
-automation's disabled notice. Warning findings do not disable. The findings endpoints list both kinds.
+An automation has a **switch**, which only a person changes, and **holds**, which only Reeve places and lifts. It runs
+when the switch is on and it has no hold. An automation that does not run is started by no trigger: not by a device,
+a helper or another event, a schedule, the sun or a webhook.
 
-While an error finding remains, enabling the automation answers HTTP 409 with `errorCode`
-`automation.blocked.device-model`.
+| Hold | Placed when | Lifted when |
+|---|---|---|
+| `device model` | the device model has an open error finding on a trigger, on the workflow, or on any workflow it reaches through statically configured sub-workflow nodes. Warning findings place none | no such finding is left |
+| `device removed` | a device the automation needs no longer exists (see [Removed device hold](#removed-device-hold)) | the automation needs no removed device any more |
+| `workflow inputs changed` | a publish changed a declared input that the stored values no longer fit (see [publishing](#publishing-and-versioning)) | the stored values fit: the automation is saved with values that fit, or the workflow is published so that they fit again |
 
-When the last blocking error clears, the device-model reason is cleared. The automation then switches back on only
-under [automatic resume](#automatic-resume). Otherwise it stays off as an ordinary disabled automation until the
-operator enables it.
+An automation has at most one hold of each kind, each with a time and, where known, a detail that names the cause: for
+the device model the message of the oldest blocking finding (the device and the missing capability or channel), for a
+removed device its name, for inputs the parameters. It runs again only when the last hold is gone.
 
-### Automatic resume
+Holds are placed and lifted whether the switch is on or off. Switching on or off during a hold is accepted; an
+automation switched on during a hold starts when the last hold is lifted.
 
-An automation resumes only if all of these hold:
+A hold is placed at once. It is lifted at the end of the operation that removes the cause: a save of the automation or
+a trigger, a publish, rollback or deletion of a workflow, a scan after a device change, or the
+[device follow-ups](#device-follow-ups). So a save that replaces one broken reference with another does not start the
+automation in between.
 
-- It was enabled when the model disabled it, and nobody has changed it since. A save, enabling or disabling,
-  switching debug mode, and adding, editing, removing or replacing a trigger all count as a change. So does the
-  inputs cascade of a workflow publish. Deleting its folder counts too.
-- The scan that released the last error was a device-model scan (model event, passthrough or settle), not an object
-  save, a workflow publish, a device removal or the startup check.
-- The released error was on the scanned device.
+A switched-on automation that stops running gets an `automation.disabled` audit row and alert (see
+[alerts](alerts.md#automationdisabled)).
 
-On resume the automation is enabled and an `automation.resumed` audit row (actor: the system) is written. The host
-raises the Info event `automation.resumed` and resolves the `automation.disabled` alert.
+**A switched-on automation starts by itself** when its last hold is lifted, also right after the repair is saved or
+published. Switch off an automation that must not. The start writes an `automation.resumed` audit row (actor: the
+system) with the lifted reasons, raises the Info event `automation.resumed` and resolves the `automation.disabled`
+alert. Scheduled times that passed during the hold are not made up.
 
-Without a resume the reason is cleared, the automation stays off and the `automation.disabled` alert is resolved.
-The web app offers no inline Enable for it, so the operator enables it from the automation.
+The inputs hold remembers the inputs the workflow declared before the publish and is judged against them, so publishing
+the old inputs back lifts it. Saving the automation with other inputs or another workflow drops that memory; then only
+required values that are missing keep the hold.
 
-If an operator change commits before the scan reaches the automation, there is no resume. If another device raises
-a new error, the automation does not resume, or is disabled again when the resume already committed. A failed alert
-write is logged, and the [device follow-ups](#device-follow-ups) resolve `automation.disabled` for an automation that has no
-reason left.
+In the API, `isSwitchedOn` is the switch, `holds` lists the holds (`reason`, `detail`, `placedAtUtc`) and `isEnabled`
+says whether the automation runs now. `PUT /api/automations/{id}/enabled` sets the switch only.
+`modelDisabled`, `disabledReason` and `disabledDetail` are derived from the holds, and `repairable` is always false.
+The web app shows a held automation as disabled, with the reason of its first hold.
 
 ## Automation and workflow folders
 
-Deleting a folder moves its automations and workflows to the root and clears their resume state. An automation or
+Deleting a folder moves its automations and workflows to the root. An automation or
 workflow moved out of the folder while the deletion waited keeps its new folder. Saving an automation, or
 writing a workflow, in a folder that is being deleted is refused: an automation save answers 404, and a workflow write
 answers 400 with `host-metadata-folder-not-found`.
@@ -1203,24 +1208,21 @@ through. Otherwise nothing is written and the host answers `409` with the proble
 The bundled web editor does not send it, so its saves are not checked, and it offers Reload on a `409`. Deleting a
 folder moves the revision of every workflow it unfiles.
 
-## Removed device stop
+## Removed device hold
 
-An enabled automation is stopped when a device that no longer exists is named by a bound input, by a published
-workflow block, or by its enabled triggers so that it can no longer fire. In `All` mode any such trigger counts. In
-`Any` mode every enabled trigger must be affected, so an `Any` automation that loses one of several triggers keeps
-running on the others. The stop switches the automation off with the reason `device removed`.
-`DisabledDetail` names the device ("Device 'Oven plug' was removed.", or "Device '{name}' and {n} more were
-removed."; a device whose name is no longer known is given by its id). A device-model disable on the same automation
-becomes this reason. An automation the operator switched off, or one off for its workflow's inputs, keeps its state.
-Each stop raises one `automation.disabled` alert.
+An automation, switched on or off, gets the hold `device removed` when a device that no longer exists is named
+by a bound input, by a published workflow block, or by its enabled triggers so that it can no longer fire. In `All`
+mode any such trigger counts. In `Any` mode every enabled trigger must be affected, so an `Any` automation that loses
+one of several triggers keeps running on the others. The detail names the device ("Device 'Oven plug' was removed.",
+or "Device '{name}' and {n} more were removed."; a device whose name is no longer known is given by its id).
 
-The `device-follow-ups` [maintenance step](#device-follow-ups) makes the stop. It sweeps every running automation after a
-device was deleted (device removal, plugin uninstall, instance removal, a plugin reporting a device gone, a merge or the
-retired-device purge), and after an automation was published, imported or enabled with a reference that was already
-missing. The name of a deleted device is known to a replica that was running when it was deleted.
+The `device-follow-ups` [maintenance step](#device-follow-ups) places the hold after a device was deleted (device
+removal, plugin uninstall, instance removal, a plugin reporting a device gone, a merge or the retired-device purge),
+and after an automation was published, imported or saved with a reference that was already missing. The name of a
+deleted device is known to a replica that was running when it was deleted.
 
-A fire does not check for removed devices. The automation is normally stopped within seconds of the removal, and a
-replica refuses its fires once it has loaded the stop
+A fire does not check for removed devices. The hold is normally placed within seconds of the removal, and a
+replica refuses fires once it has loaded it
 ([configuration writes](../architecture/cluster.md#configuration-writes)). Until then a trigger that fires may still
 start a run. The blocks before the one that uses the removed device take effect, and the run fails at that block if it
 reaches it.
@@ -1231,22 +1233,17 @@ device there still fails and is logged as one warning line.
 A merge re-points the merged device's references before it deletes the merged device (see
 [devices](devices.md#sources-merging-and-failover)). Trigger configurations, stored inputs and workflow drafts get the
 target's id. Published versions are not rewritten, so an automation whose published workflow names the merged device is
-stopped after the merge commits until its rewritten draft is published.
-
-Enabling a stopped automation by hand clears the reason. If a removed device still stops it, the next run of the
-step stops it again, and `Repairable` stays false meanwhile. Resuming is refused while a device-model block holds
-the automation. Demo automations the reseed rebuilt resume once no missing device is left, with an
-`automation.resumed` audit row.
+held after the merge commits until its rewritten draft is published.
 
 ### Device follow-ups
 
-The `device-follow-ups` step also raises and clears the alerts about devices, missing references, automations disabled
-for a reason that is gone, a missing home location, a missing C# Script plugin and called workflows with their own run
-policy. It has no period. It runs after a restart, a minute after a run that failed, when a finished collapse could not
+The `device-follow-ups` step first places and lifts [holds](#switch-and-holds) for every automation. It then raises and
+clears the alerts about devices, missing references, automations that are held, a missing home location, a missing C#
+Script plugin and called workflows with their own run policy. It has no period. It runs after a restart, a minute after a run that failed, when a finished collapse could not
 clear its alert, and after a change of what it judges: a device, a helper, a geofence, an automation or its triggers, the current
 version or run policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
 or the home. Device reports, helper values, runs and health changes do not run it. A change made directly in the
 database, past Reeve, is seen with the next change made through Reeve or after a restart. An alert that cannot be
 written does not stop the others; the run fails and is tried again. The alert about an automation the step has just
 stopped is the exception: a failure to write it is logged and not tried again, and the automation itself still shows why
-it is off.
+it does not run.

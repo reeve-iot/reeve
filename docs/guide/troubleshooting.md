@@ -67,9 +67,9 @@ With a certificate you made yourself, install its root certificate on the phone.
 
 ## An automation does not run
 
-1. Look at **System > System status > Automations & devices**. Reeve lists automations that it switched off or that can
+1. Look at **System > System status > Automations & devices**. Reeve lists automations that it put on hold or that can
    never start.
-2. Check that the automation is switched on, and that its workflow is published. A draft never runs.
+2. Check that the automation is switched on and not on hold, and that its workflow is published. A draft never runs.
 3. If it starts at sunrise or sunset, set the location of your home in **System > Home settings**.
 4. If it runs at the wrong hour, check **Time zone** on the same page.
 5. Open its history. If it ran, you see which step failed.

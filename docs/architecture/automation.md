@@ -516,14 +516,20 @@ version landing meanwhile is refused at its own admission, compile or resume.
 
 ## Model errors and missing references
 
-### An automation is blocked by open model errors, and only scans release it
+### A person's switch and the system's holds are two facts
 
-An automation is blocked when an open Error finding sits on it, on its workflow, or on any workflow it reaches through
-static sub-workflow nodes. A block disables the automation and records the cause, decided under the automation row locks
-in the caller's transaction, so two scans cannot both report one disable. A publish or delete only blocks or releases. A
-scan resumes an automation only when it was enabled when the model disabled it and is untouched since (every operator
-write clears the resume marker). See
-[device model disable and re-enable](../reference/automation-and-workflows.md#automatic-resume).
+`Automation.IsEnabled` is the switch and only a person writes it. What the system has against an automation is a row per
+reason in `automation.automation_holds` (device model, removed device, changed workflow inputs). An automation runs when
+the switch is on and it has no hold. `AutomationRun.Rule` is that rule, in one place, for entities and queries alike:
+every reader that asks whether an automation runs uses it, and queries start from the automations to do so.
+
+`AutomationHoldSettlement` is the only writer of holds. It locks the automation rows, judges all reasons together and
+reads again under the lock, so two replicas or two mechanisms serialise and lifting one reason never starts an
+automation another one still stops. Placing is immediate. Lifting happens only in the closing step of an operation (the
+end of a save or publish, a device scan, the `automation holds` sweep), so a change that swaps one fault for another
+starts nothing in between. The sweep runs in the [device
+follow-ups](../reference/automation-and-workflows.md#device-follow-ups) and also repairs a settlement that failed. See
+[switch and holds](../reference/automation-and-workflows.md#switch-and-holds).
 
 Removing a device, helper, scene, called workflow or geofence deletes nothing that refers to it. A reference is missing
 when its target has no row (a retired device is still a row). One batched reader computes this on read for scene actions,

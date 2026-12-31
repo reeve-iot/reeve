@@ -148,7 +148,7 @@ System status, tab Cluster, box "Background work" shows each step with its last 
 | `command-clean-up` | Delete old device commands | 1 hour | Commands older than 90 days are deleted. |
 | `onboarding-sessions` | Close expired device setups | 1 minute | A device setup that nobody finished ends as expired or failed. |
 | `onboarding-purge` | Delete old device setups | 1 day | Finished device setups past their retention are deleted. |
-| `device-follow-ups` | Follow up on changed devices | When something it judges changes, and 1 minute after a failure | Alerts about devices, automations, scenes, dashboards and workflows are raised and cleared, and automations that use a removed device stop. |
+| `device-follow-ups` | Follow up on changed devices | When something it judges changes, and 1 minute after a failure | Alerts about devices, automations, scenes, dashboards and workflows are raised and cleared, and automations are put on hold or released. |
 | `device-model-jobs` | Apply changes of device models | When there is work, and when a retry is due | After a device changed, the automations, scenes and workflows that use it are checked, and devices that replace others take over from them. |
 | `device-redescribe` | Read devices again on request | When there is work, and when a retry is due | A device is read again after you press Rediscover. |
 | `device-model-retention` | Delete retired devices | 1 hour | Old model events and retired devices are deleted. |

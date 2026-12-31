@@ -22,6 +22,16 @@ Added:
 
 Changed:
 
+- **Your switch of an automation is now kept apart from the holds Reeve places.** Only you switch an automation on or
+  off. When a device it uses changes or is removed, or the inputs of its workflow change, Reeve puts a
+  [hold](docs/reference/automation-and-workflows.md#switch-and-holds) on it instead, one for each reason. **A switched-on
+  automation starts by itself once nothing holds it**, also right after you save the repair or rename it, and after a
+  removed device or changed inputs, which never started again by themselves before. Switch off the ones that must not.
+  Switching during a hold is accepted; the API no longer answers `409` `automation.blocked.device-model`. The API adds
+  `isSwitchedOn` and `holds`, and `isEnabled` still says whether the automation runs now.
+  **Right after the upgrade**, automations whose cause has already ended start. Review the list of switched-off
+  automations: an earlier release switched some of them off itself and they cannot be told apart. The upgrade has a
+  database migration, for which every replica has to be stopped.
 - **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
   which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
   A scene and a command cost the database less. A backend that is killed loses up to the last second of the command log.

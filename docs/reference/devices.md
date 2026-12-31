@@ -261,7 +261,7 @@ Findings record what in your scenes, automations, workflows and meters no longer
 | `device.channel.labels-orphaned` | a channel label names a channel the device no longer declares (always a warning) |
 | `device.replaced` | the reference targets a retired device (always an error) |
 
-An automation that has an open Error finding is disabled, and so is one whose bound workflow, or any workflow it calls through static sub-workflow nodes (up to 10 levels), has one. Warnings never disable anything. Enabling a blocked automation is refused with `automation.blocked.device-model`. When the last blocking error clears, an automation that the model disabled resumes on its own after a scan from the job table. One the operator had disabled stays off. Findings are cleared when a later scan no longer finds the broken reference, and the alert `device.dependencies_broken` (Error) summarises them per device.
+An automation that has an open Error finding is held, and so is one whose bound workflow, or any workflow it calls through static sub-workflow nodes (up to 10 levels), has one. Warnings never hold anything. The hold is lifted when no such finding is left, and a switched-on automation then starts by itself (see [switch and holds](automation-and-workflows.md#switch-and-holds)). Findings are cleared when a later scan no longer finds the broken reference, and the alert `device.dependencies_broken` (Error) summarises them per device.
 
 ### What is checked
 
@@ -400,4 +400,4 @@ Scene activation checks each device's assignments against the same validation as
 | A cumulative meter reads far too high | Delta measurements sum duplicates. Equal-instant repeats are skipped. If it persists, the driver re-reports under a frozen clock. |
 | An automation fires from an old reading | Out-of-order reports are suppressed. If it still happens, the report claims a timestamp newer than it is. |
 | History of a merged device cannot be split by source | Telemetry is keyed by logical device and cannot be re-attributed to a source afterwards. |
-| An automation was disabled by a model error | Read the findings in its form. Repair the reference, or wait for the plugin to declare the target again. It resumes when no blocking error is left. |
+| An automation stopped because of a model error | Read the findings in its form. Repair the reference, or wait for the plugin to declare the target again. A switched-on automation starts when no blocking error is left. |
