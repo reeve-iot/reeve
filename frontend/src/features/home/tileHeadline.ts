@@ -200,6 +200,10 @@ export function isChannelGang(key: string): boolean {
   return CHANNEL_GANG_KEY.test(key)
 }
 
+export function isStorableTileKey(key: string): boolean {
+  return !key.includes('].') || POWER_GANG_KEY.test(key)
+}
+
 export function capabilityName(key: string): string {
   const segments = key.split('.')
   return segments.at(-1) ?? key

@@ -20,6 +20,7 @@ import { capabilityLabel } from '../controls/sensorCapabilityTreatments'
 import {
   asQuickAction,
   isStateLineEligible,
+  isStorableTileKey,
   tileCapabilityEntries,
   type BasicTilePreferences,
 } from '../../home/tileHeadline'
@@ -147,11 +148,14 @@ export function BasicTileSection({ typed, canManage }: { typed: TypedDeviceDetai
     [typed.availabilityDescriptor, typed.canonicalState],
   )
   const actionOptions = useMemo(
-    () => entries.filter((entry) => asQuickAction(entry) !== null).map((entry) => ({ value: entry.key, label: capabilityLabel(entry) })),
+    () => entries.filter((entry) => isStorableTileKey(entry.key) && asQuickAction(entry) !== null).map((entry) => ({ value: entry.key, label: capabilityLabel(entry) })),
     [entries],
   )
   const readingOptions = useMemo(
-    () => entries.filter(isStateLineEligible).map((entry) => ({ value: entry.key, label: capabilityLabel(entry) })),
+    () =>
+      entries
+        .filter((entry) => isStorableTileKey(entry.key) && isStateLineEligible(entry))
+        .map((entry) => ({ value: entry.key, label: capabilityLabel(entry) })),
     [entries],
   )
   const presentKeys = useMemo(

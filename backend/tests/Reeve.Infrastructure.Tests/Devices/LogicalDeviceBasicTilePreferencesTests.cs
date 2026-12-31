@@ -76,6 +76,17 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
         new(quickAction, stateLine ?? BasicTileStateLineDto.Auto, ContractVisibility.Shown) { PresentsAs = presentsAs };
 
     [Fact]
+    public async Task A_member_of_a_channel_other_than_its_power_is_refused()
+    {
+        var quickAction = () => service.SetBasicTilePreferencesAsync(switchId, Preferences("switch.channels[0].brightness"));
+        var stateLine = () => service.SetBasicTilePreferencesAsync(
+            switchId, Preferences("auto", BasicTileStateLineDto.FromKeys(["switch.channels[0].brightness"])));
+
+        await quickAction.Should().ThrowAsync<BasicTilePreferencesRejectedException>();
+        await stateLine.Should().ThrowAsync<BasicTilePreferencesRejectedException>();
+    }
+
+    [Fact]
     public async Task A_quick_action_the_device_declares_is_stored_and_announced()
     {
         await service.SetBasicTilePreferencesAsync(switchId, Preferences("switch.channels[1].isOn", BasicTileStateLineDto.FromKeys(["switch.channels[0].isOn"])));
