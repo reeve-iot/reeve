@@ -29,13 +29,13 @@ public sealed record HouseholdCounts(
         IReadOnlyCollection<TypedDeviceSummaryResponse> devices,
         IReadOnlyCollection<RoomResponse> rooms,
         Func<TypedDeviceSummaryResponse, bool> inRooms) =>
-        From(devices, rooms, inRooms, []);
+        From(devices, rooms, inRooms, null);
 
     public static HouseholdCounts From(
         IReadOnlyCollection<TypedDeviceSummaryResponse> devices,
         IReadOnlyCollection<RoomResponse> rooms,
         Func<TypedDeviceSummaryResponse, bool> inRooms,
-        IReadOnlyCollection<MainMeterDevice> mains)
+        HomeElectricityCount? draw)
     {
         ArgumentNullException.ThrowIfNull(devices);
         ArgumentNullException.ThrowIfNull(rooms);
@@ -49,7 +49,7 @@ public sealed record HouseholdCounts(
         var thingsOn = evaluated.Count(e => e.On.IsOn);
 
         var roomCounts = BuildRooms(evaluated.Where(e => inRooms(e.Device)).ToList(), rooms);
-        var summary = HomeSummary.From(devices, mains);
+        var summary = HomeSummary.From(devices, draw);
 
         return new HouseholdCounts(thingsPaired, thingsOn, summary, roomCounts);
     }

@@ -44,6 +44,8 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         var mains = new UtilityMeter(Guid.NewGuid(), "Mains", Reeve.Domain.Entities.UtilityType.Electricity, mainsDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, null, true, null, now);
         dbContext.UtilityMeters.Add(mains);
         dbContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Plug", Reeve.Domain.Entities.UtilityType.Electricity, plugDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, mains.Id, true, null, now));
+        dbContext.DeviceCapabilities.Add(new DeviceCapability(Guid.NewGuid(), mainsDeviceId, "sensor.energy", "Energy", false, "watt_hour"));
+        dbContext.DeviceCapabilities.Add(new DeviceCapability(Guid.NewGuid(), plugDeviceId, "outlet.power.energy", "Energy", false, "watt_hour"));
         await dbContext.SaveChangesAsync();
         return mainsDeviceId;
     }
@@ -59,6 +61,9 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         var meters = await client.GetAsync("/api/utility/meters");
 
         mainDevices!.Mains.Should().ContainSingle().Which.DeviceId.Should().Be(mainsDeviceId);
+        mainDevices.Use!.Basis.Should().Be(HomeElectricityBasis.MainMeters);
+        mainDevices.Use.Readings.Should().Equal(new CountedReading(mainsDeviceId, "Mains", "sensor.energy"));
+        mainDevices.Draw!.Basis.Should().Be(HomeElectricityBasis.AllDevices);
         meters.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
+using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Household;
 using Reeve.Domain.Permissions;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -23,6 +25,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     private readonly UtilityMeterService _service;
     private readonly IDeviceModelRevalidator _revalidator = Substitute.For<IDeviceModelRevalidator>();
     private readonly IMeterSourceWriteGuard _sourceGuard = PassingGuard();
+    private readonly IDeviceService _deviceService = Substitute.For<IDeviceService>();
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _sourceDeviceId = Guid.NewGuid();
     private readonly Guid _roomId = Guid.NewGuid();
@@ -36,7 +39,9 @@ public sealed class UtilityMeterServiceTests : IDisposable
         _dbContext = new ReeveDbContext(options);
         SeedViewAccess();
         _clock = new TestClock(DateTimeOffset.UtcNow);
-        _service = new UtilityMeterService(_dbContext, _clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()), _revalidator, _sourceGuard);
+        _deviceService.GetTypedDevicesBulkAsync(default, default!, default)
+            .ReturnsForAnyArgs(Array.Empty<TypedDeviceDetailResponse>());
+        _service = new UtilityMeterService(_dbContext, _clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()), _revalidator, _sourceGuard, _deviceService);
 
         var source = new DeviceSource(Guid.NewGuid(), $"ext-{_sourceDeviceId:N}", "Sensor", "1.0", _clock.UtcNow);
         _dbContext.LogicalDevices.Add(new LogicalDevice(_sourceDeviceId, "Sensor", "Meter Source", roomId: null, source, _clock.UtcNow));
@@ -489,15 +494,94 @@ public sealed class UtilityMeterServiceTests : IDisposable
                 .Returns(call => Task.FromResult<IReadOnlySet<Guid>>(call.Arg<IReadOnlyCollection<Guid>>().Where(scope.Contains).ToHashSet()));
             return new UtilityMeterService(_dbContext, _clock,
                 TestAccessContexts.Create(_dbContext, authorization, accessor),
-                _revalidator, _sourceGuard);
+                _revalidator, _sourceGuard, _deviceService);
         }
 
         (await ScopedTo(mainsDevice).GetMainMeterDevicesAsync(_userId)).Mains.Should().ContainSingle(main => main.DeviceId == mainsDevice);
         (await ScopedTo().GetMainMeterDevicesAsync(_userId)).Mains.Should().BeEmpty();
     }
 
+    private Guid AddElectricDevice(string name, string power, string energy)
+    {
+        var deviceId = Guid.NewGuid();
+        var source = new DeviceSource(Guid.NewGuid(), $"ext-{deviceId:N}", "Sensor", "1.0", _clock.UtcNow);
+        _dbContext.LogicalDevices.Add(new LogicalDevice(deviceId, "Sensor", name, roomId: null, source, _clock.UtcNow));
+        _dbContext.DeviceCapabilities.Add(new DeviceCapability(Guid.NewGuid(), deviceId, power, "Power", false, "watt"));
+        _dbContext.DeviceCapabilities.Add(new DeviceCapability(Guid.NewGuid(), deviceId, energy, "Energy", false, "watt_hour"));
+        _dbContext.SaveChanges();
+        return deviceId;
+    }
+
+    private static TypedDeviceDetailResponse Reporting(Guid deviceId, string availability, string power, double watts) =>
+        new(deviceId, "ext", "Device", "Sensor", availability, null, null, null, null, null, null, null, "fresh", null, false, [],
+            new EffectiveDeviceAccessResponse(deviceId, true, false, "RolePermissions", null, false, true), [], [],
+            CanonicalState: new Dictionary<string, CanonicalCapabilityStateValue?>
+            {
+                [power] = new(CapabilityKind.Number, Number: watts),
+            });
+
+    private (Guid House, Guid Kettle) AddHouseMeterWithAKettleBehind()
+    {
+        var house = AddElectricDevice("House meter", "sensor.power", "sensor.energy");
+        var kettle = AddElectricDevice("Kettle", "outlet.power.power", "outlet.power.energy");
+        var main = AddMeter(house, null);
+        AddMeter(kettle, main.Id);
+        _deviceService.GetTypedDevicesBulkAsync(default, default!, default).ReturnsForAnyArgs(
+        [
+            Reporting(house, "Offline", "sensor.power", 900),
+            Reporting(kettle, "Online", "outlet.power.power", 40),
+        ]);
+        return (house, kettle);
+    }
+
+    [Fact]
+    public async Task The_draw_replaces_a_main_meter_that_is_offline_while_the_use_keeps_it()
+    {
+        var (house, kettle) = AddHouseMeterWithAKettleBehind();
+
+        var result = await _service.GetMainMeterDevicesAsync(_userId);
+
+        result.Draw!.Basis.Should().Be(HomeElectricityBasis.SubMeters);
+        result.Draw.SilentMains.Should().Equal(new NamedDevice(house, "House meter"));
+        result.Draw.Readings.Should().Equal(new CountedReading(kettle, "Kettle", "outlet.power.power"));
+        result.Use!.Basis.Should().Be(HomeElectricityBasis.MainMeters);
+        result.Use.Readings.Should().Equal(new CountedReading(house, "House meter", "sensor.energy"));
+    }
+
+    [Fact]
+    public async Task A_hidden_main_meter_is_neither_counted_nor_named()
+    {
+        var (house, kettle) = AddHouseMeterWithAKettleBehind();
+        _dbContext.DeviceAccessOverrides.Add(new DeviceAccessOverride(_userId, house, DeviceAccessOverrideMode.Hidden, DateTimeOffset.UnixEpoch));
+        await _dbContext.SaveChangesAsync();
+
+        var result = await FreshService(_clock).GetMainMeterDevicesAsync(_userId);
+
+        foreach (var count in new[] { result.Draw!, result.Use! })
+        {
+            count.Basis.Should().Be(HomeElectricityBasis.AllDevices);
+            count.SilentMains.Should().BeEmpty();
+            count.Readings.Select(reading => reading.DeviceId).Should().Contain(kettle).And.NotContain(house);
+        }
+    }
+
+    [Fact]
+    public async Task Outside_the_access_window_the_use_still_counts_the_main_meter_alone()
+    {
+        var (house, _) = AddHouseMeterWithAKettleBehind();
+        var wednesdayAfternoon = new TestClock(new DateTimeOffset(2026, 11, 18, 15, 0, 0, TimeSpan.Zero));
+        _dbContext.DeviceAccessTimeWindows.Add(new DeviceAccessTimeWindow(Guid.NewGuid(), _userId, house, DayOfWeek.Wednesday, new TimeOnly(11, 0), new TimeOnly(13, 0)));
+        await _dbContext.SaveChangesAsync();
+
+        var result = await FreshService(wednesdayAfternoon).GetMainMeterDevicesAsync(_userId);
+
+        result.Mains.Should().BeEmpty();
+        result.Draw!.Readings.Select(reading => reading.DeviceId).Should().NotContain(house);
+        result.Use!.Readings.Select(reading => reading.DeviceId).Should().Equal(house);
+    }
+
     private UtilityMeterService FreshService(ISystemClock clock) =>
-        new(_dbContext, clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()), _revalidator, _sourceGuard);
+        new(_dbContext, clock, TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()), _revalidator, _sourceGuard, _deviceService);
 
     private Task<(UtilityMeterService Service, Guid DeviceId)> ArrangePropertySourceAsync(
         params (string Key, string? Unit)[] capabilities) =>
@@ -527,7 +611,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
         var service = new UtilityMeterService(
             _dbContext,
             _clock,
-            TestAccessContexts.Create(_dbContext, authorizationService), _revalidator, _sourceGuard);
+            TestAccessContexts.Create(_dbContext, authorizationService), _revalidator, _sourceGuard, _deviceService);
 
         return (service, deviceId);
     }

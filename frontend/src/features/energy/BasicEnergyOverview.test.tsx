@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { typedDeviceSummarySchema, type TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
@@ -10,7 +11,8 @@ import {
   numericDevicePropertyResponseSchema,
   statisticsResponseSchema,
   statisticsRowResultSchema,
-  type MainMeterDevice,
+  type HomeElectricityCount,
+  type MainMeterDevicesResponse,
   type NumericDevicePropertyResponse,
   type StatisticsRequest,
   type StatisticsResponse,
@@ -195,6 +197,39 @@ interface Stubs {
   homeTimeZone?: string
 }
 
+function counted(
+  readings: HomeElectricityCount['readings'],
+  overrides: Partial<HomeElectricityCount> = {},
+): HomeElectricityCount {
+  return { basis: 'AllDevices', readings, silentMains: [], loneMeters: [], ...overrides }
+}
+
+function reading(device: TypedDeviceSummary, property: string) {
+  return { deviceId: device.id, deviceName: device.friendlyName, property }
+}
+
+function everyDraw(devices: readonly TypedDeviceSummary[]): HomeElectricityCount {
+  return counted(
+    devices.flatMap((device) =>
+      Object.keys(device.canonicalState ?? {})
+        .filter((key) => WATT_KEYS.includes(key))
+        .map((key) => reading(device, key)),
+    ),
+  )
+}
+
+function everyUse(properties: readonly NumericDevicePropertyResponse[]): HomeElectricityCount {
+  return counted(
+    properties
+      .filter((property) => WATT_HOUR_KEYS.includes(property.metricName))
+      .map((property) => ({
+        deviceId: property.deviceId,
+        deviceName: property.deviceFriendlyName,
+        property: property.metricName,
+      })),
+  )
+}
+
 function stubApi(stubs: Stubs): void {
   vi.spyOn(apiClient.home, 'get').mockResolvedValue({
     id: 'cccccccc-3333-4333-8333-cccccccccccc',
@@ -208,9 +243,13 @@ function stubApi(stubs: Stubs): void {
   vi.spyOn(apiClient.devices, 'getTypedDevices').mockImplementation(
     (stubs.devices ?? (() => Promise.resolve([]))) as never,
   )
-  vi.spyOn(apiClient.analytics, 'getNumericProperties').mockImplementation(
-    (stubs.properties ?? (() => Promise.resolve([]))) as never,
-  )
+  vi.spyOn(apiClient.utility.meters, 'mainDevices').mockImplementation(async () => {
+    const properties = await (stubs.properties ?? (() => Promise.resolve([])))()
+    const settled = stubs.devices?.() ?? Promise.resolve([])
+    const devices = await Promise.race([settled, Promise.resolve<TypedDeviceSummary[]>([])]).catch(() => [])
+    return { mains: [], draw: everyDraw(devices), use: everyUse(properties) }
+  })
+  useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
   vi.spyOn(apiClient.analytics, 'getStatistics').mockImplementation(((request: StatisticsRequest) => {
     const callIndex = statisticsRequests.length
     statisticsRequests.push(request)
@@ -226,7 +265,9 @@ function renderOverview(): void {
   const tree: React.ReactElement = (
     <QueryClientProvider client={client}>
       <AppThemeProvider>
-        <BasicEnergyOverview />
+        <MemoryRouter>
+          <BasicEnergyOverview />
+        </MemoryRouter>
       </AppThemeProvider>
     </QueryClientProvider>
   )
@@ -546,7 +587,7 @@ describe('BasicEnergyOverview', () => {
     }
   })
 
-  it('derives from device readings and never calls the utility feed', async () => {
+  it('derives from device readings and calls nothing of the utility feed but the list of what to add up', async () => {
     expect(WATT_KEYS.length).toBeGreaterThan(0)
 
     const devices = WATT_KEYS.map((key, index) => powerDevice(`Watt source ${index}`, 11, key))
@@ -562,85 +603,109 @@ describe('BasicEnergyOverview', () => {
     expect(transportLog).toEqual([])
   })
 
-  describe('with a whole-home main meter', () => {
-    function arrange(mainsOf: (devices: TypedDeviceSummary[]) => MainMeterDevice[]) {
+  describe('what the page says it counted', () => {
+    function arrange(answer: (mains: TypedDeviceSummary, kettle: TypedDeviceSummary) => MainMeterDevicesResponse) {
       const mains = powerDevice('Mains', 1400)
       const kettle = powerDevice('Kettle', 900, 'outlet.power.power')
       const mainsEnergy = energyProperty(mains, 'sensor.energy')
       const kettleEnergy = energyProperty(kettle, 'outlet.power.energy')
       stubApi({
         devices: () => Promise.resolve([mains, kettle]),
-        properties: () => Promise.resolve([mainsEnergy, kettleEnergy]),
         rows: [buildRow({ property: mainsEnergy, use: 5000 }), buildRow({ property: kettleEnergy, use: 1200 })],
       })
-      const mainDevices = vi
-        .spyOn(apiClient.utility.meters, 'mainDevices')
-        .mockResolvedValue({ mains: mainsOf([mains, kettle]) })
-      useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
-      return mainDevices
+      vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue(answer(mains, kettle))
     }
 
-    it('draws and has used what the main meter measured, without the plug behind it, for a devices.view user', async () => {
-      const mainDevices = arrange(([mains, kettle]) => [
-        { deviceId: mains.id, sourceProperty: 'sensor.energy', subMeterDeviceIds: [kettle.id] },
-      ])
+    const measuredByMains = (mains: TypedDeviceSummary, kettle: TypedDeviceSummary) => ({
+      mains: [{ deviceId: mains.id, sourceProperty: 'sensor.energy', subMeterDeviceIds: [kettle.id] }],
+      draw: counted([reading(mains, 'sensor.power')], { basis: 'MainMeters' }),
+      use: counted([reading(mains, 'sensor.energy')], { basis: 'MainMeters' }),
+    })
+
+    it('adds up exactly the listed readings and says once who measured them', async () => {
+      arrange(measuredByMains)
 
       renderOverview()
 
       expect(await currentDrawText('1,400 W')).toBeInTheDocument()
       expect(await usedTodayText('5 kWh')).toBeInTheDocument()
+      expect(screen.getAllByText('Measured by Mains.')).toHaveLength(1)
       expect(consumerNames()).toHaveLength(1)
       expect(consumerNames()[0]).toContain('Kettle')
-      expect(mainDevices).toHaveBeenCalled()
     })
 
-    it('sums every device when no main meter is configured', async () => {
-      arrange(() => [])
+    it('says under each figure what entered it when the two differ', async () => {
+      arrange((mains, kettle) => ({
+        ...measuredByMains(mains, kettle),
+        draw: counted([reading(kettle, 'outlet.power.power')], {
+          basis: 'SubMeters',
+          silentMains: [{ deviceId: mains.id, deviceName: 'Mains' }],
+        }),
+      }))
 
       renderOverview()
 
-      expect(await currentDrawText('2,300 W')).toBeInTheDocument()
-      expect(await usedTodayText('6.2 kWh')).toBeInTheDocument()
+      const incomplete = await screen.findByText(
+        'Mains gives no reading, so the meters behind it are counted instead. The result is incomplete.',
+      )
+      expect(currentDrawBlock().parentElement).toContainElement(incomplete)
+      expect(usedTodayBlock().parentElement).toContainElement(await screen.findByText('Measured by Mains.'))
     })
 
-    it('counts only the counter the main meter reads when its device carries several', async () => {
-      const mains = powerDevice('Mains', 1400)
-      const imported = energyProperty(mains, 'sensor.energy')
-      const exported = energyProperty(mains, 'outlet.power.energy')
-      stubApi({
-        devices: () => Promise.resolve([mains]),
-        properties: () => Promise.resolve([imported, exported]),
-        rows: [buildRow({ property: imported, use: 5000 }), buildRow({ property: exported, use: 2000 })],
+    it.each([
+      [
+        'no main meter',
+        [],
+        'No main meter is counted. This adds up every device that measures electricity, so it is approximate.',
+      ],
+      [
+        'silent main meters',
+        ['Cellar', 'Garage'],
+        'Neither Cellar nor Garage nor the meters behind them give a reading. This adds up every device that does, so it is approximate.',
+      ],
+    ])('calls a sum of every device approximate with %s', async (_name, silent, sentence) => {
+      arrange((mains, kettle) => {
+        const all = counted([reading(mains, 'sensor.power'), reading(kettle, 'outlet.power.power')], {
+          silentMains: silent.map((deviceName) => ({ deviceId: mains.id, deviceName })),
+        })
+        return { mains: [], draw: all, use: null }
       })
-      vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue({
-        mains: [{ deviceId: mains.id, sourceProperty: 'sensor.energy', subMeterDeviceIds: [] }],
-      })
-      useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
 
       renderOverview()
 
-      expect(await usedTodayText('5 kWh')).toBeInTheDocument()
+      expect(await screen.findByText(sentence)).toBeInTheDocument()
     })
 
-    it('has used what the meters behind a main meter measured when the main meter has no energy series', async () => {
-      const mains = powerDevice('Mains', 1400)
-      const kettle = powerDevice('Kettle', 900, 'outlet.power.power')
-      const fridge = powerDevice('Fridge', 80, 'outlet.power.power')
-      const kettleEnergy = energyProperty(kettle, 'outlet.power.energy')
-      const fridgeEnergy = energyProperty(fridge, 'outlet.power.energy')
-      stubApi({
-        devices: () => Promise.resolve([mains, kettle, fridge]),
-        properties: () => Promise.resolve([kettleEnergy, fridgeEnergy]),
-        rows: [buildRow({ property: kettleEnergy, use: 1200 }), buildRow({ property: fridgeEnergy, use: 800 })],
-      })
-      vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue({
-        mains: [{ deviceId: mains.id, sourceProperty: 'sensor.energy', subMeterDeviceIds: [kettle.id] }],
-      })
-      useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
+    it.each([
+      [['utility.manage'], true],
+      [[], false],
+    ])('advises attaching the plugs, linking to the meters for %j', async (extra, linked) => {
+      arrange((mains, kettle) => ({
+        mains: [],
+        draw: counted([reading(mains, 'sensor.power'), reading(kettle, 'outlet.power.power')], {
+          loneMeters: ['Mains', 'Kettle', 'Oven', 'Dryer'].map((deviceName) => ({
+            deviceId: mains.id,
+            deviceName,
+          })),
+        }),
+        use: null,
+      }))
+      useAuthStore.setState({ user: buildUser(['devices.view', ...extra]), status: 'authenticated' })
 
       renderOverview()
 
-      expect(await usedTodayText('1.2 kWh')).toBeInTheDocument()
+      expect(await screen.findByText(/If Mains, Kettle, Oven and 1 more measures the whole home/)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Open Utility meters' }) !== null).toBe(linked)
+    })
+
+    it('leaves both figures out and says they could not be loaded when the server does not say what to add up', async () => {
+      arrange(measuredByMains)
+      vi.spyOn(apiClient.utility.meters, 'mainDevices').mockRejectedValue(new Error('unavailable'))
+
+      renderOverview()
+
+      expect(await screen.findByText(PAGE_ERROR_LABEL)).toBeInTheDocument()
+      expect(statisticsRequests).toHaveLength(0)
     })
   })
 
@@ -811,33 +876,6 @@ describe('BasicEnergyOverview', () => {
     await waitFor(() => expect(statisticsRequests).toHaveLength(1))
     expect(statisticsRequests[0].fromUtc).toBe('2026-08-03T10:00:00.000Z')
     vi.useRealTimers()
-  })
-
-  it('sums exactly the catalog-derived watt_hour series', async () => {
-    expect(WATT_HOUR_KEYS.length).toBeGreaterThan(0)
-
-    const energyDevices = WATT_HOUR_KEYS.map((_key, index) => powerDevice(`Energy source ${index}`, 5))
-    const energyProperties = WATT_HOUR_KEYS.map((key, index) => energyProperty(energyDevices[index], key))
-    const decoy = powerDevice('Decoy', 5)
-    const decoyProperties = [
-      energyProperty(decoy, 'sensor.power', 'watt'),
-      energyProperty(decoy, 'sensor.temperature', 'celsius'),
-    ]
-
-    stubApi({
-      devices: () => Promise.resolve([...energyDevices, decoy]),
-      properties: () => Promise.resolve([...energyProperties, ...decoyProperties]),
-      rows: [
-        ...energyProperties.map((property) => buildRow({ property, use: 7 })),
-        ...decoyProperties.map((property) => buildRow({ property, use: 1000, unit: 'watt_hour' })),
-      ],
-    })
-
-    renderOverview()
-
-    expect(await usedTodayText(`${7 * WATT_HOUR_KEYS.length} Wh`)).toBeInTheDocument()
-    const requested = new Set(statisticsRequests.flatMap((request) => request.series.map((s) => s.metricName)))
-    expect([...requested].sort()).toEqual([...WATT_HOUR_KEYS].sort())
   })
 
   it('excludes unavailable devices with the shared verdict', async () => {

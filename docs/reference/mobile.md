@@ -241,7 +241,7 @@ Home shows, top to bottom: a greeting by the hour with the date (in English what
 **Summary strip.** Lights on, average inside temperature, power now and doors. A stat appears only when the household has a device for it, and the strip is not drawn when it has no stat.
 
 - A thermostat average reads "Inside". Otherwise the average of the other temperature readings reads "Temperature". A device the household excludes from the average counts in neither, in the strip or in a room row.
-- Power sums every watt capability in the catalogue and skips export.
+- Power adds up the readings the server lists for the draw ([requirements](requirements.md#energy-and-utilities)) and skips export. Without that answer the stat is not shown.
 - Doors read "Closed" or "N open".
 - Unreachable devices are left out.
 

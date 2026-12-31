@@ -6,7 +6,7 @@ power, you already have the first part.
 ## What you get without setup
 
 Open **Energy**. You see **Current draw**, **Used today** and **Top consumers**. The numbers come from every device that
-reports power or energy, such as measuring plugs.
+reports power or energy, such as measuring plugs. A sentence under the numbers says what was added up.
 
 To see the whole house, connect a sensor at the main meter or in the fuse box, for example through ESPHome or
 Zigbee2MQTT.
@@ -28,6 +28,8 @@ which, so that nothing is counted twice:
 
 1. Add a meter for the plug.
 2. As **Parent meter** choose `Whole house`, and save.
+
+Until a meter is behind it, **Energy** adds up every device, the main meter included, and advises attaching the plugs.
 
 Reeve then knows the total and the share of the washing machine. Whatever is left over comes from everything without a
 meter of its own.

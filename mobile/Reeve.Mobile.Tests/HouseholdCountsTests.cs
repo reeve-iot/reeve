@@ -270,6 +270,9 @@ public sealed class HouseholdCountsTests
 
     private static TypedDeviceSummaryResponse Offline(TypedDeviceSummaryResponse device) => device with { Availability = "offline" };
 
+    private static HomeElectricityCount Draw(params TypedDeviceSummaryResponse[] devices) =>
+        new(HomeElectricityBasis.AllDevices, [.. devices.Select(device => new CountedReading(device.Id, device.FriendlyName, "outlet.power.power"))], [], []);
+
     private static HomeStat Stat(IReadOnlyList<HomeStat> summary, HomeStatKind kind) => summary.Single(stat => stat.Kind == kind);
 
     [Fact]
@@ -461,62 +464,32 @@ public sealed class HouseholdCountsTests
     [Fact]
     public void Summary_power_sumsDraw_skipsExport_andIsAbsentWhenNothingReportsPower()
     {
-        var power = Stat(HomeSummary.From([Outlet(Guid.NewGuid(), 100), Outlet(Guid.NewGuid(), 212.4), Outlet(Guid.NewGuid(), -50)]), HomeStatKind.Power);
+        TypedDeviceSummaryResponse[] exporting = [Outlet(Guid.NewGuid(), 100), Outlet(Guid.NewGuid(), 212.4), Outlet(Guid.NewGuid(), -50)];
+        var power = Stat(HomeSummary.From(exporting, Draw(exporting)), HomeStatKind.Power);
         power.Value.Should().Be(CanonicalValueFormatter.Number(312.4, "watt"));
         power.Tone.Should().Be(TileTone.Ok);
 
-        var zero = Stat(HomeSummary.From([Outlet(Guid.NewGuid(), 0)]), HomeStatKind.Power);
+        TypedDeviceSummaryResponse[] idle = [Outlet(Guid.NewGuid(), 0)];
+        var zero = Stat(HomeSummary.From(idle, Draw(idle)), HomeStatKind.Power);
         zero.Value.Should().Be(CanonicalValueFormatter.Number(0, "watt"), "zero watts is a reading, not an absence");
 
-        HomeSummary.From([Outlet(Guid.NewGuid(), null)]).Should().NotContain(stat => stat.Kind == HomeStatKind.Power);
+        TypedDeviceSummaryResponse[] silent = [Outlet(Guid.NewGuid(), null)];
+        HomeSummary.From(silent, Draw(silent)).Should().NotContain(stat => stat.Kind == HomeStatKind.Power);
     }
 
     [Fact]
-    public void Summary_power_isTheWholeHomeMainMeterAlone_whenOneReports()
+    public void Summary_power_addsUpExactlyTheListedReadingsOfReachableDevices()
     {
         var mains = Outlet(Guid.NewGuid(), 1446);
         var tv = Outlet(Guid.NewGuid(), 96);
         var coffee = Outlet(Guid.NewGuid(), 3.2);
-        var fridge = Outlet(Guid.NewGuid(), 80);
-        var devices = new[] { mains, tv, coffee, fridge };
-        MainMeterDevice[] mainMeter = [new(mains.Id, "outlet.power.energy", [tv.Id, coffee.Id])];
+        TypedDeviceSummaryResponse[] devices = [mains, tv, coffee];
 
-        Stat(HomeSummary.From(devices, mainMeter), HomeStatKind.Power).Value
+        Stat(HomeSummary.From(devices, Draw(mains)), HomeStatKind.Power).Value
             .Should().Be(CanonicalValueFormatter.Number(1446, "watt"));
-        Stat(HomeSummary.From(devices, []), HomeStatKind.Power).Value
-            .Should().Be(CanonicalValueFormatter.Number(1625.2, "watt"));
-        Stat(HomeSummary.From([Offline(mains), tv, coffee, fridge], mainMeter), HomeStatKind.Power).Value
-            .Should().Be(CanonicalValueFormatter.Number(99.2, "watt"), "an unreachable main meter is replaced by the meters behind it");
-        Stat(HomeSummary.From([Offline(mains), Offline(tv), Offline(coffee), fridge], mainMeter), HomeStatKind.Power).Value
-            .Should().Be(CanonicalValueFormatter.Number(80, "watt"), "with nothing under the main meter reporting, every device is summed");
-    }
-
-    [Fact]
-    public void Summary_power_replacesOnlyTheMainMeterThatIsNotReporting_byItsOwnSubMeters()
-    {
-        var house = Outlet(Guid.NewGuid(), 1446);
-        var tv = Outlet(Guid.NewGuid(), 96);
-        var garage = Outlet(Guid.NewGuid(), 500);
-        var charger = Outlet(Guid.NewGuid(), 2200);
-        MainMeterDevice[] mains = [new(house.Id, "outlet.power.energy", [tv.Id]), new(garage.Id, "outlet.power.energy", [charger.Id])];
-
-        Stat(HomeSummary.From([house, tv, Offline(garage), charger], mains), HomeStatKind.Power).Value
-            .Should().Be(CanonicalValueFormatter.Number(3646, "watt"));
-    }
-
-    [Fact]
-    public void Summary_power_countsOnlyTheReadingTheMainMeterReads_onADeviceWithSeveral()
-    {
-        var mains = Outlet(Guid.NewGuid(), 1446) with
-        {
-            CanonicalState = new Dictionary<string, CanonicalCapabilityStateValue?> { ["outlet.power.power"] = Number(1446), ["sensor.power"] = Number(500) },
-        };
-        var tv = Outlet(Guid.NewGuid(), 96);
-
-        Stat(HomeSummary.From([mains, tv], [new MainMeterDevice(mains.Id, "outlet.power.power", [tv.Id])]), HomeStatKind.Power).Value
-            .Should().Be(CanonicalValueFormatter.Number(1446, "watt"));
-        Stat(HomeSummary.From([mains, tv], [new MainMeterDevice(mains.Id, "outlet.power.energy", [tv.Id])]), HomeStatKind.Power).Value
-            .Should().Be(CanonicalValueFormatter.Number(1946, "watt"));
+        Stat(HomeSummary.From([mains, Offline(tv), coffee], Draw(tv, coffee)), HomeStatKind.Power).Value
+            .Should().Be(CanonicalValueFormatter.Number(3.2, "watt"));
+        HomeSummary.From(devices).Should().NotContain(stat => stat.Kind == HomeStatKind.Power);
     }
 
     [Fact]

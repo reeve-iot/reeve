@@ -77,7 +77,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private List<TypedDeviceSummaryResponse> allDevices = [];
     private ViewMode mode = ViewMode.Basic;
     private IReadOnlyList<RoomResponse> allRooms = [];
-    private IReadOnlyCollection<MainMeterDevice> mainMeters = [];
+    private MainMeterDevicesResponse mainMeters = new([]);
     private IReadOnlyList<Guid> favouriteIds = [];
     private DateTimeOffset capturedAtUtc;
     private DateTimeOffset lastUpdateAtUtc;
@@ -459,7 +459,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private bool IsShown(TypedDeviceSummaryResponse device) => DeviceVisibility.IsShown(device, mode);
 
-    private HouseholdCounts ProjectCounts() => HouseholdCounts.From(allDevices, allRooms, IsShown, mainMeters);
+    private HouseholdCounts ProjectCounts() => HouseholdCounts.From(allDevices, allRooms, IsShown, mainMeters.Draw);
 
     private void RenderAll()
     {
@@ -698,7 +698,13 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             return;
         }
 
-        PatchDevice(DeviceSummaryPatch.Apply(device, e));
+        var updated = DeviceSummaryPatch.Apply(device, e);
+        var reachabilityChanged = DeviceReachability.IsUnreachable(device) != DeviceReachability.IsUnreachable(updated);
+        PatchDevice(updated);
+        if (reachabilityChanged && IsNamedByMainMeters(updated.Id))
+        {
+            _ = ObserveAsync(RefreshMainMetersAsync());
+        }
     }
 
     private void PatchDevice(TypedDeviceSummaryResponse updated)
@@ -795,11 +801,20 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
     }
 
-    private async Task<IReadOnlyCollection<MainMeterDevice>> SafeMainMetersAsync(Task<MainMeterDevicesResponse> mainMetersTask)
+    private async Task RefreshMainMetersAsync()
+    {
+        mainMeters = await SafeMainMetersAsync(Guarded(() => apiClient.GetMainMeterDevicesAsync(CancellationToken.None)));
+        ApplyCounts(ProjectCounts());
+    }
+
+    private bool IsNamedByMainMeters(Guid deviceId) =>
+        mainMeters.Mains.Any(main => main.DeviceId == deviceId || main.SubMeterDeviceIds.Contains(deviceId));
+
+    private async Task<MainMeterDevicesResponse> SafeMainMetersAsync(Task<MainMeterDevicesResponse> mainMetersTask)
     {
         try
         {
-            return (await mainMetersTask).Mains;
+            return await mainMetersTask;
         }
         catch
         {

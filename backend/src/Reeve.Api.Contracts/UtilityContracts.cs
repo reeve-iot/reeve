@@ -113,7 +113,38 @@ public sealed record UpdateUtilityMeterRequest(
 
 /// <param name="Mains">The whole-home main electricity meters on devices the caller can see: meters with no parent,
 /// included in calculations, that another electricity meter sits behind.</param>
-public sealed record MainMeterDevicesResponse(IReadOnlyCollection<MainMeterDevice> Mains);
+public sealed record MainMeterDevicesResponse(IReadOnlyCollection<MainMeterDevice> Mains)
+{
+    /// <summary>What to add up for the power the home draws now.</summary>
+    public HomeElectricityCount? Draw { get; init; }
+
+    /// <summary>What to add up for the energy the home has used.</summary>
+    public HomeElectricityCount? Use { get; init; }
+}
+
+public static class HomeElectricityBasis
+{
+    public const string MainMeters = "MainMeters";
+    public const string SubMeters = "SubMeters";
+    public const string AllDevices = "AllDevices";
+}
+
+/// <param name="Basis">Whether every main meter gives a reading, some are replaced by the devices behind them, or
+/// every device that measures electricity is added up.</param>
+/// <param name="Readings">The readings to add up. A client skips one that is unavailable or absent, and for the draw
+/// a device whose readings add up to less than zero.</param>
+/// <param name="SilentMains">The devices of the main meters that gave no reading.</param>
+/// <param name="LoneMeters">With every device added up, those among two or more that a meter with no parent and nothing
+/// behind it reads.</param>
+public sealed record HomeElectricityCount(
+    string Basis,
+    IReadOnlyCollection<CountedReading> Readings,
+    IReadOnlyCollection<NamedDevice> SilentMains,
+    IReadOnlyCollection<NamedDevice> LoneMeters);
+
+public sealed record CountedReading(Guid DeviceId, string DeviceName, string Property);
+
+public sealed record NamedDevice(Guid DeviceId, string DeviceName);
 
 /// <param name="DeviceId">The device the main meter reads.</param>
 /// <param name="SourceProperty">The property the main meter reads on that device.</param>

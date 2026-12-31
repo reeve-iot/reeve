@@ -113,14 +113,17 @@ public sealed class HomeDashboardViewModelTests
         };
 
     [Fact]
-    public async Task Refresh_reports_the_whole_home_main_meter_as_the_power_now_without_the_plugs_behind_it()
+    public async Task Refresh_reports_what_the_server_lists_as_the_power_now()
     {
         var h = new Harness();
         var mainsId = Guid.NewGuid();
         var plugId = Guid.NewGuid();
         h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
             [Outlet(mainsId, 1446), Outlet(plugId, 96)]);
-        h.Api.MainMeterDevicesHandler = _ => Task.FromResult(new MainMeterDevicesResponse([new MainMeterDevice(mainsId, "outlet.power.energy", [plugId])]));
+        h.Api.MainMeterDevicesHandler = _ => Task.FromResult(new MainMeterDevicesResponse([new MainMeterDevice(mainsId, "outlet.power.energy", [plugId])])
+        {
+            Draw = new HomeElectricityCount(HomeElectricityBasis.MainMeters, [new CountedReading(mainsId, "Plug", "outlet.power.power")], [], []),
+        });
 
         var vm = h.Build();
         await vm.InitializeAsync();
