@@ -191,7 +191,7 @@ public sealed partial class DemoContentBuilder(
             return;
         }
 
-        dbContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Whole house", Reeve.Domain.Entities.UtilityType.Electricity, deviceId, "sensor.energy",
+        dbContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Demo house meter", Reeve.Domain.Entities.UtilityType.Electricity, deviceId, "sensor.energy",
             "watt_hour", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, locationId: null, parentMeterId: null, includeInCalculations: true,
             description: null, now, measuresWholeSupply: true));
     }

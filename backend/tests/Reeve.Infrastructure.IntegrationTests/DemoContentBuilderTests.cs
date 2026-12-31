@@ -153,7 +153,7 @@ public sealed partial class DemoContentBuilderTests
         [], true);
 
     [Theory]
-    [InlineData(false, "Whole house")]
+    [InlineData(false, "Demo house meter")]
     [InlineData(true, "Own meter")]
     public async Task BuildAsync_marks_the_demo_energy_meter_only_in_a_home_without_an_electricity_meter(bool hasOwnMeter, string expected)
     {
