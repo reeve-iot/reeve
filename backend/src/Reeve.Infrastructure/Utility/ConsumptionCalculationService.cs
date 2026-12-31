@@ -62,13 +62,13 @@ internal static class ConsumptionCalculator
         if (sorted.Count == 0)
         {
             flags.Add(UsageQualityFlag.MissingSamples);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         if (sorted.Count == 1)
         {
             flags.Add(UsageQualityFlag.SparseSamples);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         var (rawUsage, counterReset) = CounterUse.Total(sorted, log);
@@ -94,7 +94,7 @@ internal static class ConsumptionCalculator
         if (sorted.Count == 0)
         {
             flags.Add(UsageQualityFlag.MissingSamples);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         var rawUsage = sorted.Sum(s => s.NumericValue);
@@ -117,13 +117,13 @@ internal static class ConsumptionCalculator
         if (sorted.Count == 0)
         {
             flags.Add(UsageQualityFlag.MissingSamples);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         if (!(MeterUnits.TryGet(unit, out var power) && power.Quantity == MeterQuantity.Power))
         {
             flags.Add(UsageQualityFlag.UnsupportedConversion);
-            return new UsageResult(0, 0, normalizedUnit, flags);
+            return new UsageResult(0, 0, normalizedUnit, flags) { Measured = false };
         }
 
         double rawWh = 0;
@@ -146,7 +146,7 @@ internal static class ConsumptionCalculator
             flags.Add(UsageQualityFlag.Ok);
 
         var normalizedKwh = rawWh / 1000.0;
-        return new UsageResult(rawWh, normalizedKwh, normalizedUnit, flags);
+        return new UsageResult(rawWh, normalizedKwh, normalizedUnit, flags) { Measured = sorted.Count > 1 };
     }
 
     internal static (double NormalizedValue, string NormalizedUnit, bool Supported) NormalizeUnit(

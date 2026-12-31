@@ -139,6 +139,10 @@ Changed:
 
 Fixed:
 
+- **The coverage of a main meter counts three levels of meters once.** A plug behind a sub-distribution meter was added
+  to it again. A sub-meter without a reading, or left out of calculations, is replaced by the meters behind it.
+- **A car charger's energy is counted once on the Energy page.** A charger that reports both the session and its total
+  energy was added twice to Used today.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,

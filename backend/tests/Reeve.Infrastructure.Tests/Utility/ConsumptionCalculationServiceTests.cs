@@ -473,4 +473,24 @@ public sealed class ConsumptionCalculationServiceTests
         result.NormalizedValue.Should().Be(0);
         result.Flags.Should().Contain(UsageQualityFlag.UnsupportedConversion);
     }
+
+    [Theory]
+    [InlineData(MeasurementKind.CumulativeCounter, "kWh", 0, false)]
+    [InlineData(MeasurementKind.CumulativeCounter, "kWh", 1, false)]
+    [InlineData(MeasurementKind.CumulativeCounter, "kWh", 2, true)]
+    [InlineData(MeasurementKind.DeltaUsage, "kWh", 0, false)]
+    [InlineData(MeasurementKind.DeltaUsage, "kWh", 1, true)]
+    [InlineData(MeasurementKind.InstantaneousPower, "W", 0, false)]
+    [InlineData(MeasurementKind.InstantaneousPower, "W", 1, false)]
+    [InlineData(MeasurementKind.InstantaneousPower, "W", 2, true)]
+    [InlineData(MeasurementKind.InstantaneousPower, "kWh", 2, false)]
+    public void Calculate_SaysWhetherTheReadingsMeasuredAnything(MeasurementKind kind, string unit, int readings, bool measured)
+    {
+        var from = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var samples = Enumerable.Range(0, readings).Select(i => new SamplePoint(from.AddMinutes(i), 5)).ToList();
+
+        var result = ConsumptionCalculator.Calculate(samples, kind, unit);
+
+        result.Measured.Should().Be(measured);
+    }
 }
