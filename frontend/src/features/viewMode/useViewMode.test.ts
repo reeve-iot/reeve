@@ -59,11 +59,6 @@ const prefs = (customProperties: Record<string, unknown>): UserPreferencesRespon
   customProperties,
 })
 
-const preferencesQueryOptionsForTest = {
-  queryKey: queryKeys.userPreferences.me,
-  queryFn: ({ signal }: { signal: AbortSignal }) => apiClient.users.getMyPreferences(signal),
-}
-
 const item = (to: string, label: string, extra: Partial<NavigationItem> = {}): NavigationItem => ({
   to,
   label,
@@ -158,10 +153,7 @@ describe('useViewMode', () => {
 
       expect(result.current.mode).toBe('advanced')
       expect(useViewModeStore.getState().mode).toBe('advanced')
-      expect(updateSpy).toHaveBeenCalledWith({
-        favoriteDeviceIds: [],
-        customProperties: { onboarding: { checklistDismissed: true }, viewMode: 'advanced' },
-      })
+      expect(updateSpy).toHaveBeenCalledWith({ customProperties: { viewMode: 'advanced' } })
 
       await act(async () => {
         pendingWrite.resolve(prefs({ onboarding: { checklistDismissed: true }, viewMode: 'advanced' }))
@@ -246,10 +238,7 @@ describe('useViewMode', () => {
 
       await waitFor(() => expect(updateSpy).toHaveBeenCalled())
       expect(updateSpy).toHaveBeenCalledTimes(1)
-      expect(updateSpy).toHaveBeenCalledWith({
-        favoriteDeviceIds: [],
-        customProperties: { onboarding: { checklistDismissed: true }, viewMode: 'advanced' },
-      })
+      expect(updateSpy).toHaveBeenCalledWith({ customProperties: { viewMode: 'advanced' } })
 
       await act(async () => {
         pendingWrite.resolve(prefs({ onboarding: { checklistDismissed: true }, viewMode: 'advanced' }))
@@ -285,7 +274,7 @@ describe('useViewMode', () => {
       const getSpy = vi.spyOn(apiClient.users, 'getMyPreferences').mockRejectedValue(new Error('offline'))
       const updateSpy = vi
         .spyOn(apiClient.users, 'updateMyPreferences')
-        .mockResolvedValue(prefs({ viewMode: 'advanced' }))
+        .mockRejectedValue(new Error('offline'))
       const client = createClient()
 
       const instanceA = renderViewMode(client)
@@ -294,7 +283,8 @@ describe('useViewMode', () => {
       await act(async () => {
         await instanceA.result.current.setMode('advanced')
       })
-      expect(updateSpy).not.toHaveBeenCalled()
+      updateSpy.mockClear()
+      updateSpy.mockResolvedValue(prefs({ viewMode: 'advanced' }))
 
       getSpy.mockResolvedValue(prefs({ onboarding: { checklistDismissed: true } }))
       await act(async () => {
@@ -303,54 +293,16 @@ describe('useViewMode', () => {
       })
 
       await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1))
-      expect(updateSpy).toHaveBeenCalledWith({
-        favoriteDeviceIds: [],
-        customProperties: { onboarding: { checklistDismissed: true }, viewMode: 'advanced' },
-      })
+      expect(updateSpy).toHaveBeenCalledWith({ customProperties: { viewMode: 'advanced' } })
       expect(instanceA.result.current.mode).toBe('advanced')
       expect(instanceB.result.current.mode).toBe('advanced')
     })
   })
 
   describe('persistence', () => {
-    it('setMode merges viewMode onto the loaded baseline, preserving sibling customProperties', async () => {
-      vi.spyOn(apiClient.users, 'getMyPreferences').mockResolvedValue(
-        prefs({ onboarding: { checklistDismissed: true }, someOtherFeature: 'keep-me' }),
-      )
-      const updateSpy = vi
-        .spyOn(apiClient.users, 'updateMyPreferences')
-        .mockResolvedValue(prefs({ viewMode: 'advanced' }))
-      const client = createClient()
-
-      const { result } = renderViewMode(client)
-      await waitFor(() => expect(result.current.mode).toBe('basic'))
-
-      await act(async () => {
-        await result.current.setMode('advanced')
-      })
-
-      expect(updateSpy).toHaveBeenCalledTimes(1)
-      expect(updateSpy).toHaveBeenCalledWith({
-        favoriteDeviceIds: [],
-        customProperties: {
-          onboarding: { checklistDismissed: true },
-          someOtherFeature: 'keep-me',
-          viewMode: 'advanced',
-        },
-      })
-      expect(Object.keys(updateSpy.mock.calls[0][0]).sort()).toEqual([
-        'customProperties',
-        'favoriteDeviceIds',
-      ])
-    })
-
-    it('setMode carries the baseline favourites through verbatim, never an empty list', async () => {
-      const favourites = [
-        '11111111-1111-4111-8111-111111111111',
-        '22222222-2222-4222-8222-222222222222',
-      ]
+    it('setMode sends only the viewMode key, no favourites and no other property', async () => {
       vi.spyOn(apiClient.users, 'getMyPreferences').mockResolvedValue({
-        favoriteDeviceIds: favourites,
+        favoriteDeviceIds: ['11111111-1111-4111-8111-111111111111'],
         customProperties: { someOtherFeature: 'keep-me' },
       })
       const updateSpy = vi
@@ -365,86 +317,12 @@ describe('useViewMode', () => {
         await result.current.setMode('advanced')
       })
 
-      expect(updateSpy).toHaveBeenCalledWith({
-        favoriteDeviceIds: favourites,
-        customProperties: { someOtherFeature: 'keep-me', viewMode: 'advanced' },
-      })
-    })
-
-    it('setMode ensures the baseline before writing when the prefs cache is cold', async () => {
-      const pending = deferred<UserPreferencesResponse>()
-      const getSpy = vi.spyOn(apiClient.users, 'getMyPreferences').mockReturnValue(pending.promise)
-      const updateSpy = vi
-        .spyOn(apiClient.users, 'updateMyPreferences')
-        .mockResolvedValue(prefs({ viewMode: 'advanced' }))
-      const client = createClient()
-
-      const { result } = renderViewMode(client)
-
-      let setModeCall!: Promise<void>
-      act(() => {
-        setModeCall = result.current.setMode('advanced')
-      })
-      expect(updateSpy).not.toHaveBeenCalled()
-
-      await act(async () => {
-        pending.resolve(prefs({ onboarding: { checklistDismissed: true } }))
-        await setModeCall
-      })
-
-      expect(getSpy).toHaveBeenCalled()
-      expect(updateSpy).toHaveBeenCalledWith({
-        favoriteDeviceIds: [],
-        customProperties: { onboarding: { checklistDismissed: true }, viewMode: 'advanced' },
-      })
-    })
-
-    it('emits no updateMyPreferences write at all when the baseline cannot be loaded', async () => {
-      vi.spyOn(apiClient.users, 'getMyPreferences').mockRejectedValue(new Error('offline'))
-      const updateSpy = vi
-        .spyOn(apiClient.users, 'updateMyPreferences')
-        .mockResolvedValue(prefs({ viewMode: 'advanced' }))
-      const client = createClient()
-
-      const { result } = renderViewMode(client)
-
-      await act(async () => {
-        await result.current.setMode('advanced')
-      })
-
-      expect(updateSpy).not.toHaveBeenCalled()
-      expect(result.current.mode).toBe('advanced')
-      expect(useViewModeStore.getState().mode).toBe('advanced')
-    })
-
-    it('flushes the deferred write on the next successful setMode, merged on the loaded baseline', async () => {
-      const getSpy = vi.spyOn(apiClient.users, 'getMyPreferences').mockRejectedValue(new Error('offline'))
-      const updateSpy = vi
-        .spyOn(apiClient.users, 'updateMyPreferences')
-        .mockResolvedValue(prefs({ viewMode: 'basic' }))
-      const client = createClient()
-
-      const { result } = renderViewMode(client)
-
-      await act(async () => {
-        await result.current.setMode('advanced')
-      })
-      expect(updateSpy).not.toHaveBeenCalled()
-
-      getSpy.mockResolvedValue(prefs({ onboarding: { checklistDismissed: true } }))
-      await act(async () => {
-        await result.current.setMode('basic')
-      })
-
       expect(updateSpy).toHaveBeenCalledTimes(1)
-      expect(updateSpy).toHaveBeenCalledWith({
-        favoriteDeviceIds: [],
-        customProperties: { onboarding: { checklistDismissed: true }, viewMode: 'basic' },
-      })
+      expect(updateSpy.mock.calls[0][0]).toEqual({ customProperties: { viewMode: 'advanced' } })
     })
 
-    it('flushes the deferred write when the preferences query later succeeds', async () => {
-      const getSpy = vi.spyOn(apiClient.users, 'getMyPreferences').mockRejectedValue(new Error('offline'))
+    it('setMode writes without waiting for preferences to load', async () => {
+      vi.spyOn(apiClient.users, 'getMyPreferences').mockReturnValue(deferred<UserPreferencesResponse>().promise)
       const updateSpy = vi
         .spyOn(apiClient.users, 'updateMyPreferences')
         .mockResolvedValue(prefs({ viewMode: 'advanced' }))
@@ -455,7 +333,24 @@ describe('useViewMode', () => {
       await act(async () => {
         await result.current.setMode('advanced')
       })
-      expect(updateSpy).not.toHaveBeenCalled()
+
+      expect(updateSpy).toHaveBeenCalledWith({ customProperties: { viewMode: 'advanced' } })
+    })
+
+    it('flushes a failed write when the preferences query later succeeds', async () => {
+      const getSpy = vi.spyOn(apiClient.users, 'getMyPreferences').mockRejectedValue(new Error('offline'))
+      const updateSpy = vi
+        .spyOn(apiClient.users, 'updateMyPreferences')
+        .mockRejectedValue(new Error('offline'))
+      const client = createClient()
+
+      const { result } = renderViewMode(client)
+
+      await act(async () => {
+        await result.current.setMode('advanced')
+      })
+      updateSpy.mockClear()
+      updateSpy.mockResolvedValue(prefs({ viewMode: 'advanced' }))
 
       getSpy.mockResolvedValue(prefs({ onboarding: { checklistDismissed: true } }))
       await act(async () => {
@@ -463,20 +358,17 @@ describe('useViewMode', () => {
       })
 
       await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1))
-      expect(updateSpy).toHaveBeenCalledWith({
-        favoriteDeviceIds: [],
-        customProperties: { onboarding: { checklistDismissed: true }, viewMode: 'advanced' },
-      })
+      expect(updateSpy).toHaveBeenCalledWith({ customProperties: { viewMode: 'advanced' } })
       expect(result.current.mode).toBe('advanced')
     })
 
-    it('seeds the committed viewMode into the prefs cache even when the invalidation refetch fails', async () => {
+    it('adopts the answered viewMode into the cache even when the refetch fails', async () => {
       const getSpy = vi
         .spyOn(apiClient.users, 'getMyPreferences')
         .mockResolvedValue(prefs({ onboarding: { checklistDismissed: false } }))
-      const updateSpy = vi
-        .spyOn(apiClient.users, 'updateMyPreferences')
-        .mockResolvedValue(prefs({ onboarding: { checklistDismissed: false }, viewMode: 'advanced' }))
+      vi.spyOn(apiClient.users, 'updateMyPreferences').mockResolvedValue(
+        prefs({ onboarding: { checklistDismissed: false }, viewMode: 'advanced' }),
+      )
       const client = createClient()
 
       const { result } = renderViewMode(client)
@@ -487,23 +379,12 @@ describe('useViewMode', () => {
       await act(async () => {
         await result.current.setMode('advanced')
       })
-      expect(updateSpy).toHaveBeenCalledTimes(1)
 
       const cached = client.getQueryData<UserPreferencesResponse>(queryKeys.userPreferences.me)
       expect(cached?.customProperties).toEqual({
         onboarding: { checklistDismissed: false },
         viewMode: 'advanced',
       })
-
-      const siblingBaseline = await client.ensureQueryData(preferencesQueryOptionsForTest)
-      const siblingPayload = {
-        favoriteDeviceIds: siblingBaseline.favoriteDeviceIds,
-        customProperties: {
-          ...(siblingBaseline.customProperties ?? {}),
-          'onboarding.checklistDismissed': true,
-        },
-      }
-      expect(siblingPayload.customProperties.viewMode).toBe('advanced')
     })
 
     it('seeds only viewMode, never the response echo, so a newer favourites list survives', async () => {

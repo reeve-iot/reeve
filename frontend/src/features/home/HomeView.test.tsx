@@ -548,7 +548,7 @@ describe('shared favourites write lock', () => {
     ] as never)
     const acknowledged = createDeferred<{ favoriteDeviceIds: string[]; customProperties: object }>()
     const write = vi
-      .spyOn(apiClient.users, 'updateMyPreferences')
+      .spyOn(apiClient.users, 'removeMyFavourite')
       .mockImplementation((() => acknowledged.promise) as never)
 
     renderHome()
@@ -575,7 +575,7 @@ describe('shared favourites write lock', () => {
 
     fireEvent.click(salonStar)
     expect(write).toHaveBeenCalledTimes(1)
-    expect(write).toHaveBeenCalledWith({ favoriteDeviceIds: [] })
+    expect(write).toHaveBeenCalledWith(LAMPA_SALON_ID)
 
     await act(async () => {
       acknowledged.resolve({ favoriteDeviceIds: [], customProperties: {} })

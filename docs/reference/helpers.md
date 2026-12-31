@@ -108,7 +108,8 @@ of the old type fails at the gate or on resume.
 Helper writes go through the device event sink as synthetic events that carry a helper source type, a `helper:{id}`
 external id, a `value` property key, and the previous and new values. An ordinary state-change trigger therefore fires
 on a helper change. Such a trigger accepts a helper id as an alternative to a device id and then observes only helper
-events for that id. There is no helper-specific trigger type or realtime channel. The trigger compares the helper's
+events for that id. There is no helper-specific trigger type; the message to browsers described under
+[Open screens](#open-screens) triggers nothing. The trigger compares the helper's
 stored value with its target by meaning: two JSON numbers are equal when they are the same number however they are
 written, and two JSON strings when they decode to the same text, so an escaped `"R&B"` matches `"R&B"`.
 
@@ -130,6 +131,15 @@ form says why it cannot be changed there.
 
 Increments are applied one by one and announced one by one, on any replica, and the answer carries the new value. They
 are stored together with other values within 250 ms.
+
+## Open screens
+
+The Helpers page, the linked helpers of a device and the helper widgets show a change without reading again. Every change
+of the stored value, set by a person, by an automation or by an evaluation, and every change of the evaluation status or
+detail alone, sends a [`HelperValueChanged` message](signalr.md#helper-values) to the browsers that may read the helper.
+A helper sends at most one message a second and always ends with its latest value. A change made by editing a helper,
+a [type change](#type-change) included, sends none by itself; other open screens show it at their next read. After a
+reconnect the browser reads the helpers it shows again. The phone app does not show helpers.
 
 ## Expression-derived helpers
 

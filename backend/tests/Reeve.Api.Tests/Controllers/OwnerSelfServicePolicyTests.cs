@@ -65,6 +65,8 @@ public sealed class OwnerSelfServicePolicyTests
         { typeof(PushDevicesController), nameof(PushDevicesController.GetDevices), true },
         { typeof(UserPreferencesController), nameof(UserPreferencesController.Get), true },
         { typeof(UserPreferencesController), nameof(UserPreferencesController.Put), true },
+        { typeof(UserPreferencesController), nameof(UserPreferencesController.AddFavorite), true },
+        { typeof(UserPreferencesController), nameof(UserPreferencesController.RemoveFavorite), true },
         { typeof(DashboardsController), nameof(DashboardsController.GetTabConfig), true },
         { typeof(DashboardsController), nameof(DashboardsController.UpdateTabConfig), true },
         { typeof(DashboardsController), nameof(DashboardsController.UnpinSharedDashboard), true },
