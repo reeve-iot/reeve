@@ -82,7 +82,8 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
             db, rows, inputs, intents, requirements, edits, lifecycle, store,
             evaluator, enumeration, NetworkAttachmentRig.Builder(),
             network.DriftReader(),
-            audit, authorization, clock, NullLogger<WorkloadParameterEditGate>.Instance, secretProviders, secretCodec, secretReferenceOptions, capabilities);
+            audit, authorization, clock, NullLogger<WorkloadParameterEditGate>.Instance, secretProviders, secretCodec, secretReferenceOptions, capabilities,
+            new UntransactedWorkloadWrites(), Substitute.For<IWorkloadReconcileNudge>());
     }
 
     private Task<WorkloadParameterEditGateResult> EditAsync(
@@ -811,85 +812,7 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
     }
 
     [Fact]
-    public async Task A_pin_clear_that_loses_the_write_race_is_retried_and_the_edit_still_answers_success()
-    {
-        var instance = SeedAttached();
-        instance.PinAttachment(PriorPin(), At);
-        rows.ReloadAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(_ => CopyOf(instance));
-        lifecycle.PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>())
-            .Returns(
-                _ => Task.FromException<bool>(new WorkloadConcurrencyConflictException("written by someone else (test)") { EntityId = instance.Id }),
-                _ => Task.FromResult(true));
-        var values = ClusterMode();
-        ScriptEdit(instance, AttachableManifest(), values);
-
-        var result = await EditAsync(instance, values);
-
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success, "the parameters are already written");
-        await lifecycle.Received(2).PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>());
-        StoredProfile()!.NetworkMode.Should().Be(WorkloadNetworkMode.Cluster);
-    }
-
-    [Fact]
-    public async Task A_pin_clear_stops_when_the_reloaded_pin_is_already_cleared()
-    {
-        var instance = SeedAttached();
-        instance.PinAttachment(PriorPin(), At);
-        var reloaded = CopyOf(instance, row => row.PinAttachment(null, At));
-        rows.ReloadAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(reloaded);
-        lifecycle.PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromException<bool>(new WorkloadConcurrencyConflictException("written by someone else (test)") { EntityId = instance.Id }));
-        var values = ClusterMode();
-        ScriptEdit(instance, AttachableManifest(), values);
-
-        var result = await EditAsync(instance, values);
-
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success);
-        await lifecycle.Received(1).PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>());
-        await rows.Received(1).ReloadAsync(instance.Id, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_pin_clear_does_not_erase_a_newer_pin()
-    {
-        var instance = SeedAttached();
-        var stalePin = PriorPin();
-        instance.PinAttachment(stalePin, At);
-        var newerPin = stalePin with { AttachmentNames = [ProductionLanAttachment] };
-        rows.ReloadAsync(instance.Id, Arg.Any<CancellationToken>())
-            .Returns(CopyOf(instance, row => row.PinAttachment(newerPin, At)));
-        lifecycle.PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromException<bool>(new WorkloadConcurrencyConflictException("written by someone else (test)") { EntityId = instance.Id }));
-        var values = ClusterMode();
-        ScriptEdit(instance, AttachableManifest(), values);
-
-        var result = await EditAsync(instance, values);
-
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success);
-        await lifecycle.Received(1).PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>());
-        await rows.Received(1).ReloadAsync(instance.Id, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_pin_clear_that_never_lands_still_answers_success_and_records_the_consent()
-    {
-        var instance = SeedAttached();
-        instance.PinAttachment(PriorPin(), At);
-        rows.ReloadAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(_ => CopyOf(instance));
-        lifecycle.PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromException<bool>(new WorkloadConcurrencyConflictException("written by someone else (test)") { EntityId = instance.Id }));
-        var values = ClusterMode();
-        ScriptEdit(instance, AttachableManifest(), values);
-
-        var result = await EditAsync(instance, values);
-
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success);
-        await lifecycle.Received(WorkloadParameterEditGate.WriteAttempts).PinAttachmentAsync(instance.Id, null, Arg.Any<CancellationToken>());
-        StoredProfile()!.NetworkMode.Should().Be(WorkloadNetworkMode.Cluster);
-    }
-
-    [Fact]
-    public async Task A_consent_record_that_fails_after_the_write_leaves_the_edit_standing()
+    public async Task A_consent_record_that_fails_is_reported_instead_of_success()
     {
         var instance = SeedDevice();
         SeedGrant(RequirementsOf(DeviceManifest(), DeviceParameters()));
@@ -899,9 +822,29 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
 
         var result = await EditAsync(instance, values, approve: true);
 
-        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success, "the parameters were written; enforcement holds the rest");
+        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.ConsentNotRecorded);
+        result.Error.Should().Be(WorkloadParameterEditGate.ConsentNotRecordedError);
         edits.Calls.Should().ContainSingle();
         StoredProfile()!.DevicePaths.Should().Equal("/dev/ttyUSB0");
+    }
+
+    [Fact]
+    public async Task A_grant_removed_before_the_consent_is_stored_is_reported_instead_of_success()
+    {
+        var instance = SeedDevice();
+        SeedGrant(RequirementsOf(DeviceManifest(), DeviceParameters()));
+        var values = Values(("serialPort", "/dev/ttyUSB1"));
+        ScriptEdit(instance, DeviceManifest(), values);
+
+        var result = await EditAsync(instance, values, approve: true, onApproveAsked: () =>
+        {
+            db.PluginGrants.RemoveRange(db.PluginGrants);
+            db.SaveChanges();
+            db.ChangeTracker.Clear();
+        });
+
+        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.ConsentNotRecorded);
+        result.Error.Should().Be(WorkloadParameterEditGate.ConsentNotRecordedError);
     }
 
     [Fact]

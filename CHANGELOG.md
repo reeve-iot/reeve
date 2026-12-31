@@ -141,6 +141,9 @@ Fixed:
   and leaves the favourites alone when the request has none ([user preferences](docs/architecture/data.md#user-preferences)).
   The Android app adds and removes single devices too. It needs a server of this release or a later one to change
   favourites, and says so on an older one ([mobile app](docs/reference/mobile.md#device-sheets)).
+- **A workload parameter edit is stored completely or not at all.** The parameters, the network attachment pin and the
+  consent are one transaction. Before, a consent that could not be stored still answered success, and Reeve later held
+  back the whole plugin or application. Now the edit is refused with an error and nothing changes.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
