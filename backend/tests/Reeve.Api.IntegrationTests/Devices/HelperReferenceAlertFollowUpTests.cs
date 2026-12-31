@@ -65,12 +65,11 @@ public sealed class HelperReferenceAlertFollowUpTests(ReeveApiFactory factory) :
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
-        var sourceId = await db.LogicalDevices.Where(device => device.Id == deviceId)
-            .Select(device => device.ActiveSourceId).SingleAsync();
+        var device = await db.LogicalDevices.Include(row => row.Sources).SingleAsync(row => row.Id == deviceId);
         var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Light,
             [new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, true, "Power")]);
         db.DeviceCurrentStates.Add(new DeviceCurrentState(
-            sourceId!.Value,
+            device.ActiveSourceId!.Value,
             JsonDocument.Parse("{}"),
             now,
             now,
