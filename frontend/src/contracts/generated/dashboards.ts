@@ -159,14 +159,6 @@ export const historicalSensorPreviewRequestSchema = z.object({
 })
 export type HistoricalSensorPreviewRequest = z.infer<typeof historicalSensorPreviewRequestSchema>
 
-export const historicalSensorPreviewResponseSchema = z.object({
-  totalUsage: z.number(),
-  unit: z.string().nullable(),
-  estimatedCost: z.number(),
-  dataQuality: historicalPreviewDataQualitySchema,
-})
-export type HistoricalSensorPreviewResponse = z.infer<typeof historicalSensorPreviewResponseSchema>
-
 export const homeElectricityBasisSchema = z.enum(['MainMeters', 'SubMeters', 'AllDevices'])
 export type HomeElectricityBasis = z.infer<typeof homeElectricityBasisSchema>
 
@@ -176,6 +168,16 @@ export const namedDeviceSchema = z.object({
 })
 export type NamedDevice = z.infer<typeof namedDeviceSchema>
 
+export const historicalSensorPreviewResponseSchema = z.object({
+  totalUsage: z.number(),
+  unit: z.string().nullable(),
+  estimatedCost: z.number(),
+  dataQuality: historicalPreviewDataQualitySchema,
+  basis: homeElectricityBasisSchema.nullable(),
+  silentMeters: z.array(namedDeviceSchema).nullable(),
+})
+export type HistoricalSensorPreviewResponse = z.infer<typeof historicalSensorPreviewResponseSchema>
+
 export const homeElectricityCountSchema = z.object({
   basis: homeElectricityBasisSchema,
   readings: z.array(countedReadingSchema),
@@ -183,6 +185,15 @@ export const homeElectricityCountSchema = z.object({
   loneMeters: z.array(namedDeviceSchema),
 })
 export type HomeElectricityCount = z.infer<typeof homeElectricityCountSchema>
+
+export const homeUseResponseSchema = z.object({
+  kilowattHours: z.number().nullable(),
+  basis: homeElectricityBasisSchema,
+  counted: z.array(namedDeviceSchema),
+  silentMains: z.array(namedDeviceSchema),
+  loneMeters: z.array(namedDeviceSchema),
+})
+export type HomeUseResponse = z.infer<typeof homeUseResponseSchema>
 
 export const installedWidgetChoiceSchema = z.object({
   installationId: guidSchema,
@@ -572,6 +583,8 @@ export const utilityScopeInfoSchema = z.object({
   sumOfChildrenUsage: z.number().nullable(),
   unassignedUsage: z.number().nullable(),
   coveragePercentage: z.number().nullable(),
+  basis: homeElectricityBasisSchema.nullable(),
+  silentMeters: z.array(namedDeviceSchema).nullable(),
 })
 export type UtilityScopeInfo = z.infer<typeof utilityScopeInfoSchema>
 

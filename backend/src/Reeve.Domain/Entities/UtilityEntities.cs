@@ -76,6 +76,13 @@ public sealed class UtilityMeter
         UpdatedAtUtc = createdAtUtc;
     }
 
+    public static UtilityMeter ForDeviceCounter(Guid deviceId, string deviceName, string property, Room? room) =>
+        new(Guid.NewGuid(), deviceName, UtilityType.Electricity, deviceId, property, "watt_hour",
+            MeasurementKind.CumulativeCounter, room?.Id, null, true, null, DateTimeOffset.UnixEpoch)
+        {
+            Location = room,
+        };
+
     public Guid Id { get; private set; }
     public string Name { get; private set; } = null!;
     public UtilityType UtilityType { get; private set; }

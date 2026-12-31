@@ -13,17 +13,19 @@ public sealed class HomeElectricityTests
 
     private static Guid Id(char device) => new($"00000000-0000-0000-0000-0000000000{(int)device:x2}");
 
-    private static List<MainMeters.Node> Meters(string layout)
+    private static List<HomeElectricity.Meter> Meters(string layout)
     {
         var specs = layout.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var ids = specs.ToDictionary(spec => spec[0], _ => Guid.NewGuid());
         return specs
-            .Select(spec => new MainMeters.Node(
+            .Select(spec => new HomeElectricity.Meter(
                 ids[spec[0]],
                 spec.Length > 2 && spec[1] == '>' ? ids[spec[2]] : null,
                 !spec.EndsWith('x'),
+                spec.EndsWith('*'),
                 Id(spec[0]),
-                "sensor.energy"))
+                "sensor.energy",
+                DateTimeOffset.UnixEpoch))
             .ToList();
     }
 
@@ -33,19 +35,20 @@ public sealed class HomeElectricityTests
     private static string Names(IEnumerable<NamedDevice> devices) => string.Concat(devices.Select(d => d.DeviceName).Order());
 
     [Theory]
-    [InlineData("A garage", "M W>M G", "MWGF", "", HomeElectricityBasis.MainMeters, "M", "", "", 10)]
-    [InlineData("A2 silent main", "M W>M G", "MWGF", "M", HomeElectricityBasis.SubMeters, "W", "M", "", 2)]
+    [InlineData("A garage", "M* W>M G", "MWGF", "", HomeElectricityBasis.MainMeters, "M", "", "", 10)]
+    [InlineData("A garage marked too", "M* W>M G*", "MWGF", "", HomeElectricityBasis.MainMeters, "GM", "", "", 15)]
+    [InlineData("A2 silent main", "M* W>M G", "MWGF", "M", HomeElectricityBasis.SubMeters, "W", "M", "", 2)]
     [InlineData("B forgotten parent", "M W G", "MWGF", "", HomeElectricityBasis.AllDevices, "FGMW", "", "GMW", 20)]
     [InlineData("C only the washing machine", "W", "WFG", "", HomeElectricityBasis.AllDevices, "FGW", "", "W", 10)]
     [InlineData("D whole-home meter and loose plugs", "M", "MWF", "", HomeElectricityBasis.AllDevices, "FMW", "", "M", 15)]
-    [InlineData("E garage with a sub-meter", "M W>M G C>G", "MWGCF", "", HomeElectricityBasis.MainMeters, "GM", "", "", 15)]
-    [InlineData("E2 silent garage", "M W>M G C>G", "MWGCF", "G", HomeElectricityBasis.SubMeters, "CM", "G", "", 14)]
-    [InlineData("H three levels", "M S>M P>S", "MSPF", "", HomeElectricityBasis.MainMeters, "M", "", "", 10)]
-    [InlineData("H2 silent main", "M S>M P>S", "MSPF", "M", HomeElectricityBasis.SubMeters, "S", "M", "", 6)]
-    [InlineData("H3 two silent levels", "M S>M P>S", "MSPF", "MS", HomeElectricityBasis.AllDevices, "FMPS", "M", "", 5)]
-    [InlineData("H4 silent main beside a loose plug", "M W>M G", "MWGF", "MW", HomeElectricityBasis.AllDevices, "FGMW", "M", "", 8)]
+    [InlineData("E garage with a sub-meter", "M* W>M G* C>G", "MWGCF", "", HomeElectricityBasis.MainMeters, "GM", "", "", 15)]
+    [InlineData("E2 silent garage", "M* W>M G* C>G", "MWGCF", "G", HomeElectricityBasis.SubMeters, "CM", "G", "", 14)]
+    [InlineData("H three levels", "M* S>M P>S", "MSPF", "", HomeElectricityBasis.MainMeters, "M", "", "", 10)]
+    [InlineData("H2 silent main", "M* S>M P>S", "MSPF", "M", HomeElectricityBasis.SubMeters, "S", "M", "", 6)]
+    [InlineData("H3 two silent levels", "M* S>M P>S", "MSPF", "MS", HomeElectricityBasis.SubMeters, "P", "M", "", 2)]
+    [InlineData("H4 silent main beside a loose plug", "M* W>M G", "MWGF", "MW", HomeElectricityBasis.AllDevices, "FGMW", "M", "", 8)]
     [InlineData("I excluded main", "Mx W>M", "MWF", "", HomeElectricityBasis.AllDevices, "FMW", "", "", 15)]
-    [InlineData("J hidden main", "M W>M G", "WGF", "", HomeElectricityBasis.AllDevices, "FGW", "", "G", 10)]
+    [InlineData("J hidden main", "M* W>M G", "WGF", "", HomeElectricityBasis.AllDevices, "FGW", "", "G", 10)]
     [InlineData("K no meters", "", "WF", "", HomeElectricityBasis.AllDevices, "FW", "", "", 5)]
     public void Count_SaysWhatEntersTheHomeAndOnWhichBasis(
         string home, string meters, string visible, string silent, string basis, string counted, string silentMains, string lone, double watts)
@@ -62,11 +65,11 @@ public sealed class HomeElectricityTests
     }
 
     [Fact]
-    public void Count_ASingleDeviceAddedUp_IsGivenNoAdvice()
+    public void Count_ASingleMeteredDeviceAddedUp_IsStillAdvisedToMarkIt()
     {
         var result = HomeElectricity.Count(Meters("W"), Devices("W"), new HashSet<Guid> { Id('W') });
 
-        result.LoneMeters.Should().BeEmpty();
+        Names(result.LoneMeters).Should().Be("W");
     }
 
     [Theory]
@@ -76,7 +79,7 @@ public sealed class HomeElectricityTests
     {
         var mains = new HomeElectricity.Device(Id('M'), "M", declared.Split(','));
 
-        var result = HomeElectricity.Count(Meters("M W>M"), [mains], new HashSet<Guid> { Id('M') });
+        var result = HomeElectricity.Count(Meters("M* W>M"), [mains], new HashSet<Guid> { Id('M') });
 
         result.Readings.Select(r => r.Property).Should().Equal(counted);
     }

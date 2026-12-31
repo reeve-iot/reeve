@@ -75,21 +75,38 @@ internal sealed class UtilityPreviewService(
         var allowedDeviceIds = await accessFilter.FilterAccessibleDeviceIdsAsync(
             userId, loadedMeters.Select(m => m.SourceDeviceId), ct);
         var selectedMeters = loadedMeters.Where(m => allowedDeviceIds.Contains(m.SourceDeviceId)).ToList();
-        var countedMeters = request.MeterId.HasValue
-            ? selectedMeters
-            : CountedMeters.WithoutMetersBehindSelected(selectedMeters, await CountedMeters.LoadParentsAsync(dbContext, ct));
+        var meterSamples = new Dictionary<Guid, IReadOnlyList<SamplePoint>>();
+        var meterUsage = new Dictionary<Guid, UsageResult>();
+
+        async Task<UsageResult> MeasureAsync(UtilityMeter meter)
+        {
+            if (meterUsage.TryGetValue(meter.Id, out var known))
+            {
+                return known;
+            }
+
+            var samples = await consumptionService.GetSamplesAsync(meter, request.FromUtc, request.ToUtc, ct);
+            meterSamples[meter.Id] = samples;
+            return meterUsage[meter.Id] = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
+        }
+
+        var home = plan.UtilityType == Domain.Entities.UtilityType.Electricity
+                   && request is { MeterId: null, DeviceId: null, LocationId: null }
+            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, selectedMeters, MeasureAsync, ct)
+            : null;
+        IReadOnlyList<UtilityMeter> countedMeters = home?.Counted
+            ?? (request.MeterId.HasValue
+                ? selectedMeters
+                : CountedMeters.WithoutMetersBehindSelected(selectedMeters, await CountedMeters.LoadParentsAsync(dbContext, ct)));
 
         double totalUsage = 0;
         string? unit = null;
         bool mixedUnits = false;
         var warnings = new List<string>();
 
-        var meterSamples = new Dictionary<Guid, IReadOnlyList<SamplePoint>>();
         foreach (var meter in countedMeters)
         {
-            var samples = await consumptionService.GetSamplesAsync(meter, request.FromUtc, request.ToUtc, ct);
-            meterSamples[meter.Id] = samples;
-            var usageResult = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
+            var usageResult = await MeasureAsync(meter);
             totalUsage += usageResult.NormalizedValue;
             warnings.AddRange(UsageQualityFlagDescriptions.DescribeAll(usageResult.Flags));
             if (unit == null)
@@ -113,7 +130,7 @@ internal sealed class UtilityPreviewService(
         }
 
         var result = await tariffEvaluationService.EvaluateAsync(
-            plan, request.FromUtc, request.ToUtc, selectedMeters,
+            plan, request.FromUtc, request.ToUtc, [.. selectedMeters.Union(countedMeters)],
             preFetchedSamples: meterSamples, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
         warnings.AddRange(result.QualityWarnings);
 
@@ -139,7 +156,11 @@ internal sealed class UtilityPreviewService(
             estimatedCost,
             new HistoricalPreviewDataQuality(
                 warnings.Distinct().ToList(),
-                coverage));
+                coverage))
+        {
+            Basis = home?.Basis,
+            SilentMeters = home?.SilentMeters,
+        };
     }
 
     private IQueryable<UtilityMeter> MetersMatching(HistoricalSensorPreviewRequest request, TariffPlan plan)

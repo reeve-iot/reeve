@@ -33,4 +33,16 @@ public sealed class UtilityAggregationController(IUtilityAggregationService util
             return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Tariff plan not found"));
         }
     }
+
+    [HttpGet("/api/utility/home-use")]
+    [ProducesResponseType<HomeUseResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<HomeUseResponse>> GetHomeUse([FromQuery] DateTimeOffset fromUtc, [FromQuery] DateTimeOffset toUtc, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+        {
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+        }
+
+        return Ok(await utilityAggregationService.GetHomeUseAsync(userId, fromUtc, toUtc, cancellationToken));
+    }
 }

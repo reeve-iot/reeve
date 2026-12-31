@@ -464,21 +464,21 @@ public sealed class UtilityMeterServiceTests : IDisposable
     }
 
 
-    private UtilityMeter AddMeter(Guid sourceDeviceId, Guid? parentMeterId, Domain.Entities.UtilityType type = Domain.Entities.UtilityType.Electricity, bool includeInCalculations = true)
+    private UtilityMeter AddMeter(Guid sourceDeviceId, Guid? parentMeterId, Domain.Entities.UtilityType type = Domain.Entities.UtilityType.Electricity, bool includeInCalculations = true, bool marked = false)
     {
-        var meter = new UtilityMeter(Guid.NewGuid(), $"m-{sourceDeviceId:N}", type, sourceDeviceId, "energy", "kWh", Domain.Entities.MeasurementKind.CumulativeCounter, null, parentMeterId, includeInCalculations, null, _clock.UtcNow);
+        var meter = new UtilityMeter(Guid.NewGuid(), $"m-{sourceDeviceId:N}", type, sourceDeviceId, "energy", "kWh", Domain.Entities.MeasurementKind.CumulativeCounter, null, parentMeterId, includeInCalculations, null, _clock.UtcNow, marked);
         _dbContext.UtilityMeters.Add(meter);
         _dbContext.SaveChanges();
         return meter;
     }
 
     [Fact]
-    public async Task The_main_meters_are_the_electricity_meters_with_no_parent_that_another_sits_behind()
+    public async Task The_main_meters_are_the_ones_marked_as_measuring_the_whole_supply()
     {
         var mainsDevice = Guid.NewGuid();
         var tvDevice = Guid.NewGuid();
         var coffeeDevice = Guid.NewGuid();
-        var mains = AddMeter(mainsDevice, null);
+        var mains = AddMeter(mainsDevice, null, marked: true);
         AddMeter(tvDevice, mains.Id);
         AddMeter(coffeeDevice, mains.Id);
         AddMeter(Guid.NewGuid(), null);
@@ -502,7 +502,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     {
         var mainsDevice = Guid.NewGuid();
         var plugDevice = Guid.NewGuid();
-        var mains = AddMeter(mainsDevice, null);
+        var mains = AddMeter(mainsDevice, null, marked: true);
         AddMeter(plugDevice, mains.Id);
         var before = await _service.GetMainMeterDevicesAsync(_userId);
         before.Mains.Should().ContainSingle(main => main.DeviceId == mainsDevice && main.SubMeterDeviceIds.Contains(plugDevice));
@@ -523,7 +523,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     {
         var wednesdayNoon = new TestClock(new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero));
         var mainsDevice = Guid.NewGuid();
-        var mains = AddMeter(mainsDevice, null);
+        var mains = AddMeter(mainsDevice, null, marked: true);
         AddMeter(Guid.NewGuid(), mains.Id);
         _dbContext.DeviceAccessTimeWindows.Add(new DeviceAccessTimeWindow(Guid.NewGuid(), _userId, mainsDevice, DayOfWeek.Wednesday, new TimeOnly(11, 0), new TimeOnly(13, 0)));
         await _dbContext.SaveChangesAsync();
@@ -538,7 +538,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     public async Task A_personal_access_token_learns_only_the_main_meters_within_its_device_scope()
     {
         var mainsDevice = Guid.NewGuid();
-        var mains = AddMeter(mainsDevice, null);
+        var mains = AddMeter(mainsDevice, null, marked: true);
         AddMeter(Guid.NewGuid(), mains.Id);
         var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("pat"));
         var accessor = Substitute.For<ICurrentUserAccessor>();
@@ -580,7 +580,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     {
         var house = AddElectricDevice("House meter", "sensor.power", "sensor.energy");
         var kettle = AddElectricDevice("Kettle", "outlet.power.power", "outlet.power.energy");
-        var main = AddMeter(house, null);
+        var main = AddMeter(house, null, marked: true);
         AddMeter(kettle, main.Id);
         _deviceService.GetTypedDevicesBulkAsync(default, default!, default).ReturnsForAnyArgs(
         [
