@@ -90,7 +90,8 @@
                                     <Label Text="{Binding Label}"
                                            FontSize="11"
                                            HorizontalTextAlignment="Center"
-                                           LineBreakMode="TailTruncation"
+                                           LineBreakMode="WordWrap"
+                                           MaxLines="2"
                                            TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
                                 </VerticalStackLayout>
                             </DataTemplate>
