@@ -7,5 +7,5 @@ public sealed record UserPreferencesResponse(
     IReadOnlyDictionary<string, object?> CustomProperties);
 
 public sealed record UpdateUserPreferencesRequest(
-    IReadOnlyCollection<Guid> FavoriteDeviceIds,
+    IReadOnlyCollection<Guid>? FavoriteDeviceIds = null,
     IReadOnlyDictionary<string, object?>? CustomProperties = null);

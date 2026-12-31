@@ -21,64 +21,117 @@ public sealed class UserPreferencesService(
             .AsNoTracking()
             .SingleOrDefaultAsync(entity => entity.UserId == userId, cancellationToken);
 
-        if (preferences is null)
-        {
-            return new UserPreferencesResponse([], new Dictionary<string, object?>());
-        }
-
-        var validatedFavoriteDeviceIds = await ResolveAccessibleFavoriteDeviceIdsAsync(
-            userId,
-            preferences.FavoriteDeviceIds,
-            cancellationToken);
-
-        var customProperties = DeserializeCustomProperties(preferences.CustomProperties);
-
-        return new UserPreferencesResponse(validatedFavoriteDeviceIds, customProperties);
+        return preferences is null
+            ? new UserPreferencesResponse([], new Dictionary<string, object?>())
+            : await ToResponseAsync(preferences, cancellationToken);
     }
 
     public async Task<UserPreferencesResponse> UpdateAsync(Guid userId, UpdateUserPreferencesRequest request, CancellationToken cancellationToken = default)
+    {
+        var favorites = request.FavoriteDeviceIds is null
+            ? null
+            : await ResolveAccessibleFavoriteDeviceIdsAsync(userId, request.FavoriteDeviceIds, cancellationToken);
+
+        return await ChangeAsync(
+            userId,
+            preferences =>
+            {
+                if (favorites is not null)
+                {
+                    preferences.SetFavoriteDeviceIds(favorites);
+                }
+
+                if (request.CustomProperties is not null)
+                {
+                    MergeCustomProperties(preferences, request.CustomProperties);
+                }
+            },
+            cancellationToken);
+    }
+
+    public async Task<UserPreferencesResponse> AddFavoriteAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken = default)
+    {
+        var accessible = await ResolveAccessibleFavoriteDeviceIdsAsync(userId, [deviceId], cancellationToken);
+
+        return await ChangeAsync(
+            userId,
+            preferences => preferences.SetFavoriteDeviceIds([.. preferences.FavoriteDeviceIds, .. accessible]),
+            cancellationToken);
+    }
+
+    public Task<UserPreferencesResponse> RemoveFavoriteAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken = default) =>
+        ChangeAsync(
+            userId,
+            preferences => preferences.SetFavoriteDeviceIds([.. preferences.FavoriteDeviceIds.Where(id => id != deviceId)]),
+            cancellationToken);
+
+    private async Task<UserPreferencesResponse> ChangeAsync(
+        Guid userId,
+        Action<Domain.Entities.UserPreferences> change,
+        CancellationToken cancellationToken)
     {
         if (!await dbContext.Users.AnyAsync(entity => entity.Id == userId, cancellationToken))
         {
             throw new InvalidOperationException($"User '{userId}' not found.");
         }
 
-        var preferences = await dbContext.UserPreferences
-            .SingleOrDefaultAsync(entity => entity.UserId == userId, cancellationToken);
-
-        if (preferences is null)
-        {
-            var initialFavorites = request.FavoriteDeviceIds is not null
-                ? await ResolveAccessibleFavoriteDeviceIdsAsync(userId, request.FavoriteDeviceIds, cancellationToken)
-                : Array.Empty<Guid>();
-            preferences = new Domain.Entities.UserPreferences(userId, initialFavorites);
-            dbContext.UserPreferences.Add(preferences);
-        }
-        else if (request.FavoriteDeviceIds is not null)
-        {
-            var validatedFavoriteDeviceIds = await ResolveAccessibleFavoriteDeviceIdsAsync(
-                userId,
-                request.FavoriteDeviceIds,
-                cancellationToken);
-            preferences.SetFavoriteDeviceIds(validatedFavoriteDeviceIds);
-        }
-
-        if (request.CustomProperties is not null)
-        {
-            var serialized = JsonSerializer.Serialize(request.CustomProperties, JsonOptions);
-            if (System.Text.Encoding.UTF8.GetByteCount(serialized) > MaxCustomPropertiesBytes)
-            {
-                throw new ArgumentException(
-                    $"Custom properties exceed the maximum size of {MaxCustomPropertiesBytes} bytes.",
-                    nameof(request));
-            }
-
-            preferences.UpdateCustomProperties(serialized);
-        }
-
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var preferences = await LockAsync(userId, cancellationToken);
+        change(preferences);
         await dbContext.SaveChangesAsync(cancellationToken);
-        var customProperties = DeserializeCustomProperties(preferences.CustomProperties);
-        return new UserPreferencesResponse(preferences.FavoriteDeviceIds.ToArray(), customProperties);
+        await transaction.CommitAsync(cancellationToken);
+
+        return await ToResponseAsync(preferences, cancellationToken);
+    }
+
+    private async Task<Domain.Entities.UserPreferences> LockAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO auth.user_preferences ("UserId", favorite_device_ids)
+             VALUES ({userId}, '[]')
+             ON CONFLICT ("UserId") DO NOTHING
+             """,
+            cancellationToken);
+
+        var locked = await dbContext.UserPreferences
+            .FromSql($"""SELECT * FROM auth.user_preferences WHERE "UserId" = {userId} FOR NO KEY UPDATE""")
+            .ToListAsync(cancellationToken);
+
+        return locked.Single();
+    }
+
+    private async Task<UserPreferencesResponse> ToResponseAsync(
+        Domain.Entities.UserPreferences preferences,
+        CancellationToken cancellationToken)
+    {
+        var favorites = await ResolveAccessibleFavoriteDeviceIdsAsync(
+            preferences.UserId,
+            preferences.FavoriteDeviceIds,
+            cancellationToken);
+
+        return new UserPreferencesResponse(favorites, DeserializeCustomProperties(preferences.CustomProperties));
+    }
+
+    private static void MergeCustomProperties(
+        Domain.Entities.UserPreferences preferences,
+        IReadOnlyDictionary<string, object?> changes)
+    {
+        var merged = DeserializeCustomProperties(preferences.CustomProperties);
+        foreach (var (key, value) in changes)
+        {
+            merged[key] = value;
+        }
+
+        var serialized = JsonSerializer.Serialize(merged, JsonOptions);
+        if (System.Text.Encoding.UTF8.GetByteCount(serialized) > MaxCustomPropertiesBytes)
+        {
+            throw new ArgumentException(
+                $"Custom properties exceed the maximum size of {MaxCustomPropertiesBytes} bytes.",
+                nameof(changes));
+        }
+
+        preferences.UpdateCustomProperties(serialized);
     }
 
     private async Task<Guid[]> ResolveAccessibleFavoriteDeviceIdsAsync(

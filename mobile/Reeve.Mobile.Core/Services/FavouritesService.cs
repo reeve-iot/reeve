@@ -1,3 +1,4 @@
+using System.Net;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 
@@ -5,11 +6,12 @@ namespace Reeve.Mobile.Core.Services;
 
 public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSignal
 {
+    private const string ServerTooOldMessage =
+        "This Reeve server is too old to change favourites from the app. Update the server.";
+
     private readonly IReeveApiClient _apiClient;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly IViewModeService? _viewMode;
-
-    private IReadOnlyList<Guid>? _lastAdopted;
 
     public FavouritesService(IReeveApiClient apiClient, IViewModeService? viewMode = null)
     {
@@ -24,7 +26,9 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await LoadBaseAsync(ct).ConfigureAwait(false);
+            var response = await _apiClient.GetMyPreferencesAsync(ct).ConfigureAwait(false);
+            _viewMode?.Observe(response.CustomProperties);
+            return response.FavoriteDeviceIds.ToList();
         }
         finally
         {
@@ -32,57 +36,20 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
         }
     }
 
-    public void ClearCache()
-    {
-        if (_writeGate.Wait(0))
-        {
-            try
-            {
-                _lastAdopted = null;
-            }
-            finally
-            {
-                _writeGate.Release();
-            }
-        }
-        else
-        {
-            _lastAdopted = null;
-        }
-    }
-
     public Task<FavouriteWriteResult> AddAsync(Guid deviceId, CancellationToken ct = default)
-        => MutateAsync(
-            current =>
-            {
-                var next = current.ToList();
-                if (!next.Contains(deviceId))
-                {
-                    next.Add(deviceId);
-                }
-
-                return next;
-            },
+        => WriteAsync(
+            () => _apiClient.AddFavouriteAsync(deviceId, ct),
             intendedSatisfied: adopted => adopted.Contains(deviceId),
             ct);
 
     public Task<FavouriteWriteResult> RemoveAsync(Guid deviceId, CancellationToken ct = default)
-        => MutateAsync(
-            current => current.Where(id => id != deviceId).ToList(),
+        => WriteAsync(
+            () => _apiClient.RemoveFavouriteAsync(deviceId, ct),
             intendedSatisfied: adopted => !adopted.Contains(deviceId),
             ct);
 
-    public Task<FavouriteWriteResult> SetAsync(IReadOnlyList<Guid> deviceIds, CancellationToken ct = default)
-    {
-        var requested = deviceIds.ToList();
-        return MutateAsync(
-            _ => requested.ToList(),
-            intendedSatisfied: adopted => requested.All(adopted.Contains),
-            ct);
-    }
-
-    private async Task<FavouriteWriteResult> MutateAsync(
-        Func<IReadOnlyList<Guid>, List<Guid>> mutate,
+    private async Task<FavouriteWriteResult> WriteAsync(
+        Func<Task<UserPreferencesResponse>> write,
         Func<IReadOnlyList<Guid>, bool> intendedSatisfied,
         CancellationToken ct)
     {
@@ -91,15 +58,14 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var baseList = _lastAdopted ?? await LoadBaseAsync(ct).ConfigureAwait(false);
-
-            var next = mutate(baseList);
-            var request = new UpdateUserPreferencesRequest(next);
-            var response = await _apiClient.UpdateMyPreferencesAsync(request, ct).ConfigureAwait(false);
-
+            var response = await write().ConfigureAwait(false);
             var adopted = response.FavoriteDeviceIds.ToList();
-            _lastAdopted = adopted;
             result = new FavouriteWriteResult(adopted, intendedSatisfied(adopted));
+        }
+        catch (ApiException exception)
+            when (exception.StatusCode is (int)HttpStatusCode.NotFound or (int)HttpStatusCode.MethodNotAllowed)
+        {
+            throw new ApiException(exception.StatusCode, ServerTooOldMessage);
         }
         finally
         {
@@ -130,14 +96,5 @@ public sealed class FavouritesService : IFavouritesService, IFavouritesChangeSig
                     $"FavouritesService: a favourites-change subscriber threw — {ex.GetType().Name}: {ex.Message}");
             }
         }
-    }
-
-    private async Task<IReadOnlyList<Guid>> LoadBaseAsync(CancellationToken ct)
-    {
-        var response = await _apiClient.GetMyPreferencesAsync(ct).ConfigureAwait(false);
-        _viewMode?.Observe(response.CustomProperties);
-        var list = response.FavoriteDeviceIds.ToList();
-        _lastAdopted = list;
-        return list;
     }
 }

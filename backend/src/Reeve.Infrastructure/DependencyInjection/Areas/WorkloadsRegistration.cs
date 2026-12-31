@@ -144,6 +144,8 @@ public static partial class ServiceCollectionExtensions
             Reeve.Infrastructure.Workloads.Consent.AttachmentPinBuilder>();
         services.AddScoped<Reeve.Infrastructure.Workloads.Consent.IPinnedNetworkDriftReader,
             Reeve.Infrastructure.Workloads.Consent.PinnedNetworkDriftReader>();
+        services.AddScoped<Reeve.Infrastructure.Workloads.Consent.IWorkloadWriteTransaction,
+            Reeve.Infrastructure.Workloads.Consent.WorkloadWriteTransaction>();
         services.AddScoped<Reeve.Infrastructure.Workloads.Consent.IWorkloadParameterEditGate,
             Reeve.Infrastructure.Workloads.Consent.WorkloadParameterEditGate>();
         services.AddScoped<Reeve.Infrastructure.Secrets.IWorkloadStoredSecretBinder,

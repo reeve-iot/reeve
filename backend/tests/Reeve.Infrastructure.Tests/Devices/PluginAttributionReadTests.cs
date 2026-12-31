@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
@@ -11,7 +10,6 @@ using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -62,7 +60,7 @@ public sealed class PluginAttributionReadTests : IDisposable
         return new PhysicalDeviceService(
             db, clock, accessor, authorization, TestAccessContexts.Create(db, authorization, accessor),
             Substitute.For<IPluginInstanceManager>(),
-            new SessionLossReader(Substitute.For<IAdapterSessionPresence>(), NullLogger<SessionLossReader>.Instance),
+            TestSessionLoss.None(),
             new FakeLiveDeviceStates(), plugins);
     }
 

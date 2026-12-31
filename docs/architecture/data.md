@@ -722,9 +722,16 @@ dedicated tables.
 
 - The serialised custom-properties blob has its own size ceiling, because the string-bounds guard inspects only
   string properties and cannot see a dictionary.
-- Favourites are pruned to what the user may see permanently, never with time windows. The client PUTs back what
-  GET returned, so a favourite outside its access window would vanish from the read and the next save would erase it
-  for good. A read filter therefore never doubles as the persistence filter for a user-curated list.
+- `PUT /api/users/me/preferences` replaces the favourites when `favoriteDeviceIds` is present and leaves them when it
+  is absent or `null`. It merges `customProperties` into the stored ones by top-level key; no key is removed, and the
+  size ceiling counts the merged result. A refused write changes nothing.
+- `PUT` and `DELETE /api/users/me/preferences/favorites/{deviceId}` add or remove one favourite and leave the others.
+  Both are idempotent. Adding a device the user cannot access, or that does not exist, answers 200 without it.
+- Every write holds the user's row lock from the read to the commit, the first write included, so concurrent writes
+  do not overwrite each other. All of them answer what `GET` answers.
+- Favourites are pruned to what the user may see permanently, never with time windows. A client that keeps a list
+  sends back what GET returned, so a favourite outside its access window would vanish from the read and the next save
+  would erase it for good. A read filter therefore never doubles as the persistence filter for a user-curated list.
 
 ## Onboarding and demo content
 

@@ -261,8 +261,9 @@ public sealed class DeviceDetailViewModelTests
         FakeReeveApiClient apiClient,
         TimeProvider? timeProvider = null,
         IFavouritesService? favourites = null,
-        IChangeStripPresenter? changeStrip = null) =>
-        new(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient), favourites, changeStrip, timeProvider);
+        IChangeStripPresenter? changeStrip = null,
+        IAppNotices? notices = null) =>
+        new(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient), favourites, changeStrip, timeProvider, notices: notices);
 
     private static TypedDeviceDetailResponse CreateReadingDeviceDetail(Guid id)
     {
@@ -1209,6 +1210,54 @@ public sealed class DeviceDetailViewModelTests
         sut.IsFavourite.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Favourite_change_on_an_older_server_keeps_the_star_and_says_the_server_is_too_old(bool starred)
+    {
+        var deviceId = Guid.NewGuid();
+        var notices = new FavouriteNotices();
+        var api = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(TestData.CreateDeviceDetail(id, canControl: true)),
+            MyPreferencesHandler = _ => Task.FromResult(new UserPreferencesResponse(starred ? [deviceId] : [], new Dictionary<string, object?>())),
+            AddFavouriteHandler = (_, _) => throw new ApiException(404, "Not Found"),
+            RemoveFavouriteHandler = (_, _) => throw new ApiException(404, "Not Found"),
+        };
+        var sut = BuildSut(api, favourites: new FavouritesService(api), notices: notices);
+        await sut.LoadAsync(deviceId);
+
+        await sut.ToggleFavouriteCommand.ExecuteAsync(null);
+
+        sut.IsFavourite.Should().Be(starred);
+        notices.Posted.Should().ContainSingle().Which.Should().Contain("too old").And.Contain("Update the server");
+    }
+
+    [Fact]
+    public async Task Favourite_change_that_does_not_reach_the_server_keeps_the_star_and_says_so()
+    {
+        var notices = new FavouriteNotices();
+        var api = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(TestData.CreateDeviceDetail(id, canControl: true)),
+            AddFavouriteHandler = (_, _) => throw new HttpRequestException("no route to reeve.internal"),
+        };
+        var sut = BuildSut(api, favourites: new FavouritesService(api), notices: notices);
+        await sut.LoadAsync(Guid.NewGuid());
+
+        await sut.AddFavouriteCommand.ExecuteAsync(null);
+
+        sut.IsFavourite.Should().BeFalse();
+        notices.Posted.Should().Equal("The request did not get through. Try again.");
+    }
+
+    private sealed class FavouriteNotices : IAppNotices
+    {
+        public List<string> Posted { get; } = [];
+
+        public void Post(string message) => Posted.Add(message);
+    }
+
     [Fact]
     public async Task Favourite_commands_are_inert_when_no_service_is_wired()
     {
@@ -1961,19 +2010,6 @@ internal sealed class RecordingFavouritesService : IFavouritesService
         ids.Remove(deviceId);
         return Task.FromResult(new FavouriteWriteResult(ids.ToList(), true));
     }
-
-    public Task<FavouriteWriteResult> SetAsync(IReadOnlyList<Guid> deviceIds, CancellationToken ct = default)
-    {
-        ids.Clear();
-        foreach (var id in deviceIds)
-        {
-            ids.Add(id);
-        }
-
-        return Task.FromResult(new FavouriteWriteResult(ids.ToList(), true));
-    }
-
-    public void ClearCache() => ids.Clear();
 }
 
 internal sealed class RecordingChangeStripPresenter : IChangeStripPresenter
@@ -2036,7 +2072,8 @@ internal sealed class RangeRecordingApiClient : IReeveApiClient
     public Task<IReadOnlyCollection<UserLocationResponse>> GetLatestUserLocationsAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyCollection<UserLocationResponse>> GetMyLatestDeviceLocationsAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<UserPreferencesResponse> GetMyPreferencesAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
-    public Task<UserPreferencesResponse> UpdateMyPreferencesAsync(UpdateUserPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<UserPreferencesResponse> AddFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<UserPreferencesResponse> RemoveFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyCollection<AdminUserResponse>> GetUsersAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<AdminUserResponse> UpdateUserAsync(Guid userId, UpdateAdminUserRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyCollection<UserDeviceAccessResponse>> GetUserDeviceAccessAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
@@ -2116,7 +2153,8 @@ internal sealed class DualMetricRecordingApiClient : IReeveApiClient
     public Task<IReadOnlyCollection<UserLocationResponse>> GetLatestUserLocationsAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyCollection<UserLocationResponse>> GetMyLatestDeviceLocationsAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<UserPreferencesResponse> GetMyPreferencesAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
-    public Task<UserPreferencesResponse> UpdateMyPreferencesAsync(UpdateUserPreferencesRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<UserPreferencesResponse> AddFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<UserPreferencesResponse> RemoveFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyCollection<AdminUserResponse>> GetUsersAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<AdminUserResponse> UpdateUserAsync(Guid userId, UpdateAdminUserRequest request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task<IReadOnlyCollection<UserDeviceAccessResponse>> GetUserDeviceAccessAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotImplementedException();

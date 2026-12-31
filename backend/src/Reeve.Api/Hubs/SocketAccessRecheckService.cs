@@ -1,6 +1,5 @@
 using System.Threading.Channels;
 using Reeve.Application.Generations;
-using Reeve.Domain.Alerts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authorization.Reconciling;
@@ -49,7 +48,7 @@ public sealed class SocketAccessRecheckService(
     private static HashSet<string>? HeldCodes(AccessState state, Guid userId) => state.StatusOf(userId) switch
     {
         null => null,
-        UserStatus.Active => AlertAccess.RealtimePermissionCodes
+        UserStatus.Active => AdminConnectionRegistry.RealtimePermissionCodes
             .Where(code => AuthorizationPolicyEvaluator.HasPermission(state.RoleCodesOf(userId), code))
             .ToHashSet(StringComparer.Ordinal),
         _ => [],

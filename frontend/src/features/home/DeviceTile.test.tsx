@@ -2752,8 +2752,8 @@ describe('favourite star', () => {
   it("disables a SIBLING star while another star's write is unacknowledged, without renaming it (variant 4)", async () => {
     const user = setupUser()
     const write = createDeferred<unknown>()
-    const updateMyPreferences = vi
-      .spyOn(apiClient.users, 'updateMyPreferences')
+    const addMyFavourite = vi
+      .spyOn(apiClient.users, 'addMyFavourite')
       .mockReturnValue(write.promise as never)
 
     renderTwoTiles()
@@ -2766,7 +2766,7 @@ describe('favourite star', () => {
     await user.click(target)
 
     await waitFor(() => expect(sibling).toBeDisabled())
-    expect(updateMyPreferences).toHaveBeenCalledWith({ favoriteDeviceIds: [DEVICE_ID] })
+    expect(addMyFavourite).toHaveBeenCalledWith(DEVICE_ID)
 
     expect(screen.getByRole('button', { name: addName('Lampa w kuchni') })).toBe(sibling)
     expect(sibling).toHaveAccessibleName(addName('Lampa w kuchni'))
@@ -2785,7 +2785,7 @@ describe('favourite star', () => {
   it('reports a REJECTED favourites write and rolls the optimistic state back (variant 5)', async () => {
     const user = setupUser()
     const captured = captureNotifications()
-    vi.spyOn(apiClient.users, 'updateMyPreferences').mockRejectedValue(
+    vi.spyOn(apiClient.users, 'addMyFavourite').mockRejectedValue(
       new ApiError('forbidden', 403, undefined) as never,
     )
 
@@ -2811,8 +2811,8 @@ describe('favourite star', () => {
 
   it('is reachable and activatable from the keyboard alone', async () => {
     const user = setupUser()
-    const updateMyPreferences = vi
-      .spyOn(apiClient.users, 'updateMyPreferences')
+    const addMyFavourite = vi
+      .spyOn(apiClient.users, 'addMyFavourite')
       .mockResolvedValue({ favoriteDeviceIds: [DEVICE_ID], customProperties: {} } as never)
 
     renderTwoTiles()
@@ -2823,7 +2823,7 @@ describe('favourite star', () => {
     await user.keyboard(' ')
 
     await waitFor(() =>
-      expect(updateMyPreferences).toHaveBeenCalledWith({ favoriteDeviceIds: [DEVICE_ID] }),
+      expect(addMyFavourite).toHaveBeenCalledWith(DEVICE_ID),
     )
   })
 })

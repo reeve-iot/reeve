@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import type { UserPreferencesResponse } from '../../contracts/generated/dashboards'
 import { apiClient } from '../../lib/api'
 import { FAVOURITES_MUTATION_KEY, FAVOURITES_MUTATION_SCOPE } from '../../lib/favouritesMutation'
+import { adoptCustomProperty } from '../../lib/preferencesCache'
+import { currentSessionGeneration, isSessionGenerationStale } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore } from '../auth/authStore'
 import type { NavigationGroup, NavigationItem } from '../layout/pluginNav'
@@ -24,83 +25,56 @@ export interface UseViewModeResult {
 
 const EMPTY_PERMISSIONS: readonly string[] = []
 
-const preferencesQueryOptions = {
-  queryKey: queryKeys.userPreferences.me,
-  queryFn: ({ signal }: { signal: AbortSignal }) => apiClient.users.getMyPreferences(signal),
-} as const
-
 export function useViewMode({ navGroups, dashboardItem }: UseViewModeOptions): UseViewModeResult {
   const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const storedMode = useViewModeStore((state) => state.mode)
   const applyModeLocally = useViewModeStore((state) => state.setMode)
 
-  const preferencesQuery = useQuery(preferencesQueryOptions)
-  const preferences = preferencesQuery.data
+  const { data: preferences } = useQuery({
+    queryKey: queryKeys.userPreferences.me,
+    queryFn: ({ signal }) => apiClient.users.getMyPreferences(signal),
+  })
 
   const writeMutation = useMutation({
     mutationKey: FAVOURITES_MUTATION_KEY,
     scope: FAVOURITES_MUTATION_SCOPE,
-    mutationFn: ({ mode, baseline }: { mode: ViewMode; baseline: UserPreferencesResponse }) => {
-      const current =
-        queryClient.getQueryData<UserPreferencesResponse>(queryKeys.userPreferences.me) ?? baseline
-      return apiClient.users.updateMyPreferences({
-        favoriteDeviceIds: current.favoriteDeviceIds,
-        customProperties: { ...current.customProperties, viewMode: mode },
-      })
-    },
+    mutationFn: (mode: ViewMode) =>
+      apiClient.users.updateMyPreferences({ customProperties: { viewMode: mode } }),
+    onMutate: () => ({ sessionGeneration: currentSessionGeneration() }),
     onError: () => {
       viewModeGuards.hasDeferredWrite = true
     },
-    onSuccess: (_data, { mode }) => {
-      queryClient.setQueryData<UserPreferencesResponse>(queryKeys.userPreferences.me, (previous) =>
-        previous
-          ? {
-              ...previous,
-              customProperties: { ...previous.customProperties, viewMode: mode },
-            }
-          : previous,
-      )
+    onSuccess: (answer, _mode, context) => {
+      if (isSessionGenerationStale(context.sessionGeneration)) return
+      adoptCustomProperty(queryClient, 'viewMode', answer)
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.userPreferences.me })
     },
   })
 
-  const writePreferences = writeMutation.mutateAsync
+  const writeMode = writeMutation.mutateAsync
 
-  const writeMergedPreferences = useCallback(
-    async (mode: ViewMode, baseline: UserPreferencesResponse) => {
+  const persistMode = useCallback(
+    async (mode: ViewMode) => {
       try {
-        await writePreferences({ mode, baseline })
+        await writeMode(mode)
       } catch {
         viewModeGuards.hasDeferredWrite = true
       }
     },
-    [writePreferences],
+    [writeMode],
   )
 
   const setMode = useCallback(
     async (mode: ViewMode) => {
       viewModeGuards.userInteracted = true
       applyModeLocally(mode)
-
-      let baseline: UserPreferencesResponse | undefined
-      try {
-        baseline = await queryClient.query({ ...preferencesQueryOptions, staleTime: 'static' })
-      } catch {
-        baseline = undefined
-      }
-
-      if (!baseline) {
-        viewModeGuards.hasDeferredWrite = true
-        return
-      }
-
       viewModeGuards.hasDeferredWrite = false
-      await writeMergedPreferences(mode, baseline)
+      await persistMode(mode)
     },
-    [applyModeLocally, queryClient, writeMergedPreferences],
+    [applyModeLocally, persistMode],
   )
 
   useEffect(() => {
@@ -115,8 +89,8 @@ export function useViewMode({ navGroups, dashboardItem }: UseViewModeOptions): U
     if (!preferences) return
     if (!viewModeGuards.hasDeferredWrite) return
     viewModeGuards.hasDeferredWrite = false
-    void writeMergedPreferences(useViewModeStore.getState().mode, preferences)
-  }, [preferences, writeMergedPreferences])
+    void persistMode(useViewModeStore.getState().mode)
+  }, [preferences, persistMode])
 
   const permissions = user?.permissions ?? EMPTY_PERMISSIONS
   const features = user?.features ?? undefined
