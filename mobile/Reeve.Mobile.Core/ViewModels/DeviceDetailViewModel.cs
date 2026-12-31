@@ -102,6 +102,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             isShown: () => currentDeviceId is not null);
 
         updatesClient.DeviceStateChanged += OnDeviceStateChanged;
+        updatesClient.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
         updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
         updatesClient.DeviceCommandStatusChanged += OnDeviceCommandStatusChanged;
         updatesClient.Resynchronised += OnResynchronised;
@@ -112,6 +113,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     public void Dispose()
     {
         updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
+        updatesClient.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
         updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
         updatesClient.DeviceCommandStatusChanged -= OnDeviceCommandStatusChanged;
         updatesClient.Resynchronised -= OnResynchronised;
@@ -376,11 +378,6 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
         stateTicket = ++lastTicket;
         listedSilent = e.Silent ?? listedSilent;
-        if (e.AvailabilityDescriptor is not null)
-        {
-            descriptorTicket = stateTicket;
-        }
-
         ApplyLiveDevice(Device with
         {
             State = e.State,
@@ -388,7 +385,6 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             LastSeenAtUtc = e.LastSeenAtUtc,
             Freshness = e.Freshness,
             CanonicalState = e.CanonicalState ?? Device.CanonicalState,
-            AvailabilityDescriptor = e.AvailabilityDescriptor ?? Device.AvailabilityDescriptor,
         });
     }
 
@@ -397,10 +393,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         Device = updated;
         ApplyState(updated.State);
 
-        if (updated.AvailabilityDescriptor is not null)
-        {
-            capabilityDescriptor = updated.AvailabilityDescriptor;
-        }
+        capabilityDescriptor = updated.AvailabilityDescriptor;
 
         if (!TryApplyTypedControlsInPlace(updated))
         {
@@ -414,6 +407,20 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
 
         RebuildLevelStops();
+    }
+
+    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent e)
+    {
+        if (e.DeviceId != currentDeviceId || Device is null)
+        {
+            return;
+        }
+
+        descriptorTicket = ++lastTicket;
+        var updated = Device with { DeviceType = e.DeviceType, AvailabilityDescriptor = e.AvailabilityDescriptor };
+        ApplyLiveDevice(updated);
+        ApplyCapabilities(updated, onlyWhenChanged: true);
+        OnPropertyChanged(nameof(CanControl));
     }
 
     private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e)
@@ -675,7 +682,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
         if (descriptorTicket > ticket)
         {
-            merged = merged with { AvailabilityDescriptor = current.AvailabilityDescriptor };
+            merged = KeepDefinition(merged, current);
         }
         else
         {
@@ -684,6 +691,9 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
         return merged with { RecentCommands = MergeCommandLog(current.RecentCommands, read.RecentCommands, ticket) };
     }
+
+    private static TypedDeviceDetailResponse KeepDefinition(TypedDeviceDetailResponse read, TypedDeviceDetailResponse current) =>
+        read with { DeviceType = current.DeviceType, AvailabilityDescriptor = current.AvailabilityDescriptor };
 
     private IReadOnlyCollection<DeviceCommandLogResponse> MergeCommandLog(
         IReadOnlyCollection<DeviceCommandLogResponse> current,
@@ -745,8 +755,17 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     private void ApplyData(TypedDeviceDetailResponse detail, DeviceHistoryResponse history, long ticket)
     {
+        if (Device is { } shown && shown.Id == detail.Id && descriptorTicket > ticket)
+        {
+            detail = KeepDefinition(detail, shown);
+        }
+        else
+        {
+            descriptorTicket = ticket;
+        }
+
         Device = detail;
-        stateTicket = availabilityTicket = descriptorTicket = commandLogTicket = ticket;
+        stateTicket = availabilityTicket = commandLogTicket = ticket;
         commandStatusTickets.Clear();
         ApplyState(detail.State);
         ApplyCapabilities(detail);

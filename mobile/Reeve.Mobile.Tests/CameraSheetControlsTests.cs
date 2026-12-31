@@ -253,9 +253,8 @@ public sealed class CameraSheetControlsTests
         await sut.LoadAsync(asLight.Id);
         sut.CameraGroups.Should().BeEmpty();
 
-        updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            asLight.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh",
-            AvailabilityDescriptor: camera.AvailabilityDescriptor));
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(
+            asLight.Id, camera.DeviceType, camera.AvailabilityDescriptor, []));
 
         sut.CameraGroups.Should().NotBeEmpty();
     }

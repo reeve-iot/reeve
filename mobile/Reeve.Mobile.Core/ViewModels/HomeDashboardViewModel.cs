@@ -120,6 +120,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         toggleRunner = new TileToggleRunner(apiClient, id => allDevices.Find(d => d.Id == id), PatchDevice, ShowToggleNotice);
 
         updatesClient.DeviceStateChanged += OnDeviceStateChanged;
+        updatesClient.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
         updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
         updatesClient.ListRefreshDue += OnListRefreshDue;
         updatesClient.InterruptedChanged += UpdateConnectionLine;
@@ -134,6 +135,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     {
         babyMonitor.Changed -= OnBabyMonitorSessionsChanged;
         updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
+        updatesClient.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
         updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
         updatesClient.ListRefreshDue -= OnListRefreshDue;
         updatesClient.InterruptedChanged -= UpdateConnectionLine;
@@ -664,6 +666,18 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         AllScenesRequested?.Invoke(new SceneListSheetViewModel(allScenes, RunSceneAsync));
 
     private void OnDeviceStateChanged(DeviceStateChangedEvent e)
+    {
+        lastUpdateAtUtc = clock();
+        var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
+        if (device is null)
+        {
+            return;
+        }
+
+        PatchDevice(DeviceSummaryPatch.Apply(device, e));
+    }
+
+    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent e)
     {
         lastUpdateAtUtc = clock();
         var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);

@@ -1106,7 +1106,7 @@ public sealed partial class DeviceTileStateTests
     public void A_state_push_updates_silent_and_one_that_does_not_say_keeps_it()
     {
         var sensor = Sensor(("sensor.temperature", "Temperature", "celsius", 22));
-        var frame = new DeviceStateChangedEvent(sensor.Id, null, Now, Now, "fresh", "sensor", sensor.AvailabilityDescriptor, sensor.CanonicalState);
+        var frame = new DeviceStateChangedEvent(sensor.Id, null, Now, Now, "fresh", "sensor", sensor.CanonicalState);
 
         var silenced = DeviceSummaryPatch.Apply(sensor, frame with { Silent = true });
         DeviceReachability.IsUnreachable(silenced).Should().BeTrue();

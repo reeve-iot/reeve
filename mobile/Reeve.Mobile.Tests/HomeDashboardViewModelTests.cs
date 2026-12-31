@@ -405,7 +405,7 @@ public sealed class HomeDashboardViewModelTests
         };
 
         h.Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            id, null, Instant, Instant, "fresh", "light", LightDescriptor(), LightState(on: true)));
+            id, null, Instant, Instant, "fresh", "light", LightState(on: true)));
 
         ReferenceEquals(vm.Favourites, favouritesBefore).Should().BeTrue();
         ReferenceEquals(vm.UnsortedDevices, unsortedBefore).Should().BeTrue();
@@ -528,7 +528,7 @@ public sealed class HomeDashboardViewModelTests
         await vm.InitializeAsync();
 
         h.Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            offLight, null, Instant, Instant, "fresh", "light", LightDescriptor(), LightState(on: true)));
+            offLight, null, Instant, Instant, "fresh", "light", LightState(on: true)));
 
         var patched = new[]
         {
@@ -578,7 +578,7 @@ public sealed class HomeDashboardViewModelTests
         };
 
         h.Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            offId, null, Instant, Instant, "fresh", "light", LightDescriptor(), LightState(on: true)));
+            offId, null, Instant, Instant, "fresh", "light", LightState(on: true)));
 
         ReferenceEquals(vm.Summary, summaryBefore).Should().BeTrue();
         resets.Should().Be(0);
@@ -603,7 +603,7 @@ public sealed class HomeDashboardViewModelTests
         snapshotDevices.Single().CanonicalState!["light.isOn"]!.Toggle.Should().Be(false);
 
         h.Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            id, null, Instant, Instant, "fresh", "light", LightDescriptor(), LightState(on: true)));
+            id, null, Instant, Instant, "fresh", "light", LightState(on: true)));
 
         vm.Favourites.Single().Tile.IsOn.Should().BeTrue();
         snapshotDevices.Single().CanonicalState!["light.isOn"]!.Toggle.Should().Be(false);
@@ -637,7 +637,7 @@ public sealed class HomeDashboardViewModelTests
         };
 
         h.Updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            id, null, Instant, Instant, "fresh", "light", LightDescriptor(), LightState(on: true)));
+            id, null, Instant, Instant, "fresh", "light", LightState(on: true)));
 
         unsortedReplaces.Should().Be(0);
         vm.UnsortedDevices.Should().BeEmpty();

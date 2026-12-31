@@ -7,6 +7,8 @@ public interface IDeviceUpdatesClient : IAsyncDisposable
 {
     event Action<DeviceStateChangedEvent>? DeviceStateChanged;
 
+    event Action<DeviceDefinitionChangedEvent>? DeviceDefinitionChanged;
+
     event Action<DeviceAvailabilityChangedEvent>? DeviceAvailabilityChanged;
 
     event Action<DeviceCommandStatusChangedEvent>? DeviceCommandStatusChanged;

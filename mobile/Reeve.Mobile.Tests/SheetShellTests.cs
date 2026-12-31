@@ -188,7 +188,7 @@ public sealed class SheetShellTests
         var detail = LightOn();
         var updates = new FakeDeviceUpdatesClient();
         var sut = await OpenedFrom(detail, updates, Listing(detail, silent: false));
-        var frame = new DeviceStateChangedEvent(detail.Id, null, Now, Now, "fresh", "Light", detail.AvailabilityDescriptor, detail.CanonicalState);
+        var frame = new DeviceStateChangedEvent(detail.Id, null, Now, Now, "fresh", "Light", detail.CanonicalState);
 
         updates.RaiseDeviceStateChanged(frame with { Silent = true });
         sut.Header!.IsOffline.Should().BeTrue();

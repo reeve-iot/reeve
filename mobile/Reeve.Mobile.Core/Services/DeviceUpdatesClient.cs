@@ -68,6 +68,8 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
     }
 
     public event Action<DeviceStateChangedEvent>? DeviceStateChanged;
+
+    public event Action<DeviceDefinitionChangedEvent>? DeviceDefinitionChanged;
     public event Action<DeviceAvailabilityChangedEvent>? DeviceAvailabilityChanged;
     public event Action<DeviceCommandStatusChangedEvent>? DeviceCommandStatusChanged;
     public event Action<AutomationNotificationEvent>? AutomationNotificationReceived;
@@ -240,6 +242,7 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
         var hubUrl = new Uri(new Uri(sessionManager.BaseUrl), "/hubs/devices");
         var connection = connectionFactory.Create(hubUrl, cookieSessionStore.Container);
         connection.On<DeviceStateChangedEvent>("deviceStateChanged", e => mainThreadDispatcher.Post(() => DeviceStateChanged?.Invoke(e)));
+        connection.On<DeviceDefinitionChangedEvent>("deviceDefinitionChanged", e => mainThreadDispatcher.Post(() => DeviceDefinitionChanged?.Invoke(e)));
         connection.On<DeviceAvailabilityChangedEvent>("deviceAvailabilityChanged", OnAvailabilityPush);
         connection.On<DeviceCommandStatusChangedEvent>("deviceCommandStatusChanged", e => mainThreadDispatcher.Post(() => DeviceCommandStatusChanged?.Invoke(e)));
         connection.On<AutomationNotificationEvent>("notification", e => mainThreadDispatcher.Post(() => AutomationNotificationReceived?.Invoke(e)));

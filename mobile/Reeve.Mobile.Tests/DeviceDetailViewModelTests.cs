@@ -1026,9 +1026,9 @@ public sealed class DeviceDetailViewModelTests
             ["light.isOn"] = new CanonicalCapabilityStateValue(CapabilityKind.Toggle, Toggle: true),
             ["light.brightness"] = new CanonicalCapabilityStateValue(CapabilityKind.Number, Number: 10),
         };
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(deviceId, "Light", descriptor, []));
         updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            deviceId, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "live",
-            AvailabilityDescriptor: descriptor, CanonicalState: canonicalState));
+            deviceId, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "live", CanonicalState: canonicalState));
 
         sut.Level.Should().BeApproximately(0.90, 1e-9, "a descriptor rebuild mid-drag must not fight the user's in-flight vessel value");
     }
@@ -1093,8 +1093,7 @@ public sealed class DeviceDetailViewModelTests
             new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, Controllable: true, "Power"),
             new CapabilityAvailability("light.brightness", CapabilityKind.Number, Controllable: true, "Brightness", Unit: "percent", Min: 0, Max: 100, IsCritical: true),
         ]);
-        updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            deviceId, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "live", AvailabilityDescriptor: criticalDescriptor));
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(deviceId, "Light", criticalDescriptor, []));
 
         clock.Advance(TimeSpan.FromMilliseconds(200));
         await sut.SetLevelContinuousCommand.ExecuteAsync(0.60);
@@ -1611,8 +1610,82 @@ public sealed class DeviceDetailViewModelTests
 
     private static DeviceStateChangedEvent ColourLightPush(Guid deviceId, double brightness) => new(
         deviceId, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Light",
-        AvailabilityDescriptor: new CapabilityAvailabilityDescriptor(DeviceType.Light, ColourLightCapabilities()),
         CanonicalState: ColourLightState(brightness));
+
+    private static DeviceDefinitionChangedEvent LightDefinition(Guid deviceId, params CapabilityAvailability[] capabilities) =>
+        new(deviceId, "Light", new CapabilityAvailabilityDescriptor(DeviceType.Light, capabilities), []);
+
+    [Fact]
+    public async Task A_definition_that_makes_a_capability_critical_asks_for_confirmation_on_the_sheet()
+    {
+        var deviceId = Guid.NewGuid();
+        var commands = new List<DeviceCommand>();
+        var updates = new FakeDeviceUpdatesClient();
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(CreateColourLightDetail(id)),
+            HistoryHandler = (id, _, _) => Task.FromResult(TestData.CreateHistory(id)),
+            SendCanonicalCommandHandler = (id, command, _) =>
+            {
+                commands.Add(command);
+                return Task.FromResult(new DeviceCommandResponse(Guid.NewGuid(), id, command.Values[0].Key, "Accepted", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            },
+        };
+        using var sut = new DeviceDetailViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        await sut.LoadAsync(deviceId);
+
+        updates.RaiseDeviceDefinitionChanged(LightDefinition(deviceId,
+            new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, Controllable: true, "Power", IsCritical: true)));
+        sut.ControlRows.OfType<ToggleControlRow>().Single().IsOn = true;
+
+        commands.Should().BeEmpty();
+        sut.ShowConfirm.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_definition_with_no_descriptor_takes_the_controls_away()
+    {
+        var deviceId = Guid.NewGuid();
+        var updates = new FakeDeviceUpdatesClient();
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(CreateColourLightDetail(id)),
+            HistoryHandler = (id, _, _) => Task.FromResult(TestData.CreateHistory(id)),
+        };
+        using var sut = new DeviceDetailViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        await sut.LoadAsync(deviceId);
+
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(deviceId, "Light", null, []));
+
+        sut.ControlRows.Should().BeEmpty();
+        sut.CapabilityOptions.Should().BeEmpty();
+        sut.Device!.AvailabilityDescriptor.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_reload_that_left_before_a_definition_does_not_undo_it()
+    {
+        var deviceId = Guid.NewGuid();
+        var updates = new FakeDeviceUpdatesClient();
+        var reload = new TaskCompletionSource<TypedDeviceDetailResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => ++reads == 1 ? Task.FromResult(CreateColourLightDetail(id)) : reload.Task,
+            HistoryHandler = (id, _, _) => Task.FromResult(TestData.CreateHistory(id)),
+        };
+        using var sut = new DeviceDetailViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        await sut.LoadAsync(deviceId);
+
+        var reloading = sut.LoadAsync(deviceId);
+        updates.RaiseDeviceDefinitionChanged(LightDefinition(deviceId,
+            new CapabilityAvailability("light.isOn", CapabilityKind.Toggle, Controllable: true, "Power", IsCritical: true)));
+        reload.SetResult(CreateColourLightDetail(deviceId));
+        await reloading;
+
+        sut.Device!.AvailabilityDescriptor!.Capabilities.Should().ContainSingle().Which.IsCritical.Should().BeTrue();
+        sut.ControlRows.Should().ContainSingle();
+    }
 
     [Fact]
     public async Task A_live_state_push_keeps_an_in_flight_colour_edit()
@@ -1635,6 +1708,7 @@ public sealed class DeviceDetailViewModelTests
         colour.Pick(120, 100);
         colour.Hex.Should().Be("#00FF00");
 
+        updates.RaiseDeviceDefinitionChanged(LightDefinition(deviceId, [.. ColourLightCapabilities()]));
         updates.RaiseDeviceStateChanged(ColourLightPush(deviceId, brightness: 55));
 
         sut.ControlRows.OfType<ColorControlRow>().Should().ContainSingle()
@@ -1679,10 +1753,9 @@ public sealed class DeviceDetailViewModelTests
         var text = sut.ControlRows.OfType<TextControlRow>().Should().ContainSingle().Subject;
         text.Value = "candle fli";
 
+        updates.RaiseDeviceDefinitionChanged(LightDefinition(deviceId, capabilities));
         updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            deviceId, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Light",
-            AvailabilityDescriptor: new CapabilityAvailabilityDescriptor(DeviceType.Light, capabilities),
-            CanonicalState: State(isOn: true)));
+            deviceId, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Light", State(isOn: true)));
 
         sut.ControlRows.OfType<TextControlRow>().Should().ContainSingle()
             .Which.Should().BeSameAs(text, "an unchanged control surface must keep its live rows");
@@ -1711,10 +1784,7 @@ public sealed class DeviceDetailViewModelTests
         var extended = ColourLightCapabilities()
             .Append(new CapabilityAvailability("light.colorTemperature", CapabilityKind.Number, Controllable: true, "Colour temperature", Unit: "kelvin", Min: 2700, Max: 6500))
             .ToArray();
-        updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            deviceId, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Light",
-            AvailabilityDescriptor: new CapabilityAvailabilityDescriptor(DeviceType.Light, extended),
-            CanonicalState: ColourLightState(40)));
+        updates.RaiseDeviceDefinitionChanged(LightDefinition(deviceId, extended));
 
         sut.ControlRows.Should().HaveCount(4);
         sut.ControlRows.OfType<NumberControlRow>().Should().Contain(row => row.Key == "light.colorTemperature");
@@ -1737,10 +1807,7 @@ public sealed class DeviceDetailViewModelTests
         sut.ControlRows.OfType<ColorControlRow>().Should().ContainSingle();
 
         var withoutColour = ColourLightCapabilities().Where(capability => capability.Kind != CapabilityKind.Color).ToArray();
-        updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            deviceId, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Light",
-            AvailabilityDescriptor: new CapabilityAvailabilityDescriptor(DeviceType.Light, withoutColour),
-            CanonicalState: ColourLightState(40)));
+        updates.RaiseDeviceDefinitionChanged(LightDefinition(deviceId, withoutColour));
 
         sut.ControlRows.OfType<ColorControlRow>().Should().BeEmpty("a withdrawn capability must leave the sheet");
         sut.ControlRows.Should().HaveCount(2);

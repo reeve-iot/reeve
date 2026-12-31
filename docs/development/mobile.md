@@ -169,7 +169,8 @@ Device sheets mirror the web rules and share projections with the tiles, so the 
 
 - A capability that has not reported shows a dash, never off or zero.
 - A number row uses the descriptor's domain. Without one it uses a unit-based fallback for known units only, and otherwise free numeric entry. Widen the range to include the current reading.
-- A realtime frame with a null canonical projection or descriptor means "this frame does not say", never "cleared". When canonical state is present it replaces the old state wholesale. A read older than the cached capture changes nothing.
+- A state frame carries values only. A null canonical projection in it means "this frame does not say", never "cleared"; when canonical state is present it replaces the old state wholesale. A read older than the cached capture changes nothing.
+- The definition (device type and descriptor, with channel names and critical flags) comes from a read or from `deviceDefinitionChanged`, which is complete: a null descriptor clears the cached one. A read that started before the message does not undo it on the device sheet or in the system controls. Widgets re-read. A server that does not send the message leaves the definition to the next read.
 - A critical capability is actuated only by a discrete confirmed action. The first press arms "Confirm?" for 4 seconds on the capability and exact value, and the confirming press must match both. Drags never actuate until release.
 - The camera PTZ pad sends pan and tilt as one canonical command, aims inside the descriptor's domain, and offers a centre only if both axes declare a domain. Rising tilt aims the lens up.
 - Numeric entry is text, because MAUI formats with the current culture and parses invariant, so "1,5" would become 15.

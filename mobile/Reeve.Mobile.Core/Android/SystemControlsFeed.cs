@@ -328,7 +328,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
         else
         {
-            merged = merged with { AvailabilityDescriptor = cached.AvailabilityDescriptor };
+            merged = merged with { DeviceType = cached.DeviceType, AvailabilityDescriptor = cached.AvailabilityDescriptor };
         }
 
         if (!TryProjectSafely(merged, houseName, out var descriptors))
@@ -421,6 +421,13 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
 
         return tickets;
+    }
+
+    private enum PushedField
+    {
+        State,
+        Availability,
+        Definition,
     }
 
     private sealed class LiveFieldTickets
@@ -657,24 +664,18 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
 
     private void OnDeviceStateChanged(DeviceStateChangedEvent e) =>
-        OnDeviceEvent(
-            e.DeviceId,
-            cached => DeviceSummaryPatch.Apply(cached, e),
-            descriptorSupplied: e.AvailabilityDescriptor is not null,
-            carriesState: true);
+        OnDeviceEvent(e.DeviceId, cached => DeviceSummaryPatch.Apply(cached, e), PushedField.State);
+
+    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent e) =>
+        OnDeviceEvent(e.DeviceId, cached => DeviceSummaryPatch.Apply(cached, e), PushedField.Definition);
 
     private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e) =>
-        OnDeviceEvent(
-            e.DeviceId,
-            cached => DeviceSummaryPatch.Apply(cached, e),
-            descriptorSupplied: false,
-            carriesState: false);
+        OnDeviceEvent(e.DeviceId, cached => DeviceSummaryPatch.Apply(cached, e), PushedField.Availability);
 
     private void OnDeviceEvent(
         Guid deviceId,
         Func<TypedDeviceSummaryResponse, TypedDeviceSummaryResponse> patch,
-        bool descriptorSupplied,
-        bool carriesState)
+        PushedField pushed)
     {
         SystemControlDescriptor[] descriptors;
 
@@ -701,18 +702,17 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
                 devicesById[deviceId] = updated;
                 var tickets = TicketsFor(deviceId);
                 var ticket = ++lastTicket;
-                if (carriesState)
+                switch (pushed)
                 {
-                    tickets.State = ticket;
-                }
-                else
-                {
-                    tickets.Availability = ticket;
-                }
-
-                if (descriptorSupplied)
-                {
-                    tickets.Descriptor = ticket;
+                    case PushedField.State:
+                        tickets.State = ticket;
+                        break;
+                    case PushedField.Availability:
+                        tickets.Availability = ticket;
+                        break;
+                    case PushedField.Definition:
+                        tickets.Descriptor = ticket;
+                        break;
                 }
 
                 var retirements = RetireMissingControls(deviceId, currentDescriptors);
@@ -722,7 +722,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
                 foreach (var descriptor in currentDescriptors)
                 {
                     var readStamp = readAt;
-                    if (!descriptorSupplied)
+                    if (pushed != PushedField.Definition)
                     {
                         readStamp = published.TryGetValue(descriptor.ControlId, out var previous)
                             ? previous.DescriptorReadAtUtc
@@ -1173,6 +1173,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
         handlersAttached = true;
         updatesClient.DeviceStateChanged += OnDeviceStateChanged;
+        updatesClient.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
         updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
         updatesClient.Resynchronised += OnResynchronised;
         streamHold = updatesClient.HoldDeviceStream();
@@ -1187,6 +1188,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
         handlersAttached = false;
         updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
+        updatesClient.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
         updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
         updatesClient.Resynchronised -= OnResynchronised;
         streamHold?.Dispose();
