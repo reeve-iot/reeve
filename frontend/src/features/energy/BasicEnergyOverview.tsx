@@ -15,16 +15,10 @@ import { Link as RouterLink } from 'react-router-dom'
 import { contentWidthSx } from '../../components/contentWidth'
 import { PageHeader } from '../../components/PageHeader'
 import { apiClient } from '../../lib/api'
+import { queryKeys } from '../../lib/queryKeys'
 import { useBasicUnavailableSet } from '../devices/basic/basicAvailability'
 import { formatCanonicalNumber } from '../devices/controls/capabilityRendering'
-import {
-  batchSeries,
-  ENERGY_STATISTICS_METRICS,
-  homeMidnightIso,
-  summariseCurrentDraw,
-  sumEnergyRowsWattHours,
-  topCurrentDrawConsumers,
-} from './energyOverviewModel'
+import { homeMidnightIso, summariseCurrentDraw, topCurrentDrawConsumers } from './energyOverviewModel'
 import { basicTypedDevicesQueryOptions } from '../devices/typedDevicesQuery'
 import { useMainMeters } from './useMainMeters'
 import { useHomeTimeZone } from '../home/useHomeTimeZone'
@@ -75,35 +69,18 @@ export function BasicEnergyOverview() {
     [currentDraw.consumers, electricity.mains],
   )
 
-  const energySeries = electricity.use?.readings ?? []
-  const seriesFingerprint = energySeries.map((reading) => `${reading.deviceId}:${reading.property}`).join('|')
-
   const { timeZone: homeZone, isPending: homeZonePending } = useHomeTimeZone()
-  const energySeriesReady = energySeries.length > 0
-  const usedTodayEnabled = energySeriesReady && !homeZonePending
   const usedTodayQuery = useQuery({
-    queryKey: ['basic-energy', 'used-today', seriesFingerprint, homeZone ?? ''] as const,
-    enabled: usedTodayEnabled,
+    queryKey: queryKeys.utility.homeUse(homeZone ?? ''),
+    enabled: !homeZonePending,
     retry: false,
     refetchInterval: 60_000,
-    queryFn: async () => {
+    queryFn: ({ signal }) => {
       const now = new Date()
-      const fromUtc = homeMidnightIso(now, homeZone)
-      const toUtc = now.toISOString()
-      const responses = await Promise.all(
-        batchSeries(energySeries).map((batch) =>
-          apiClient.analytics.getStatistics({
-            fromUtc,
-            toUtc,
-            series: batch.map((reading) => ({
-              deviceId: reading.deviceId,
-              metricName: reading.property,
-            })),
-            metrics: [...ENERGY_STATISTICS_METRICS],
-          }),
-        ),
+      return apiClient.utility.aggregation.homeUse(
+        { fromUtc: homeMidnightIso(now, homeZone), toUtc: now.toISOString() },
+        signal,
       )
-      return sumEnergyRowsWattHours(responses.flatMap((response) => response.rows))
     },
   })
 
@@ -112,14 +89,30 @@ export function BasicEnergyOverview() {
   const drawWatts = drawLoading || drawError ? null : currentDraw.totalWatts
   const drawAbsent = !drawLoading && !drawError && drawWatts === null
 
-  const energyLoading =
-    electricity.isPending || (energySeriesReady && (homeZonePending || usedTodayQuery.isPending))
-  const energyError = electricity.isError || usedTodayQuery.isError
-  const energyWattHours = energyLoading || energyError ? null : (usedTodayQuery.data ?? null)
+  const energyLoading = homeZonePending || usedTodayQuery.isPending
+  const energyError = usedTodayQuery.isError
+  const homeUse = energyLoading || energyError ? null : (usedTodayQuery.data ?? null)
+  const energyWattHours = homeUse?.kilowattHours == null ? null : homeUse.kilowattHours * 1000
   const energyAbsent = !energyLoading && !energyError && energyWattHours === null
 
-  const drawSentences = drawWatts === null || electricity.draw === null ? null : countedSentences(electricity.draw)
-  const useSentences = energyWattHours === null || electricity.use === null ? null : countedSentences(electricity.use)
+  const drawSentences =
+    drawWatts === null || electricity.draw === null
+      ? null
+      : countedSentences({
+          basis: electricity.draw.basis,
+          counted: electricity.draw.readings,
+          silent: electricity.draw.silentMains,
+          lone: electricity.draw.loneMeters,
+        })
+  const useSentences =
+    energyWattHours === null || homeUse === null
+      ? null
+      : countedSentences({
+          basis: homeUse.basis,
+          counted: homeUse.counted,
+          silent: homeUse.silentMains,
+          lone: homeUse.loneMeters,
+        })
   const sharedSentences =
     drawSentences !== null &&
     useSentences !== null &&

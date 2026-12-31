@@ -36,6 +36,7 @@ import { queryKeys } from '../../../lib/queryKeys'
 import { usableTimeZone } from '../../home/startGreeting'
 import { addDays, dayInZone, startOfDayInZone } from '../../utility/householdDays'
 import { buildTimeAxis } from '../../devices/components/historyChartPlan'
+import { shortfallSentence } from '../../energy/countedSentences'
 
 interface UtilityWidgetProps {
   widget: UtilityWidgetType
@@ -275,6 +276,8 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
   if (isLoading) return <Box sx={{ p: 2 }}>Loading utility data...</Box>
   if (!currentPeriodData || currentPeriodData.rows.length === 0) return <Box sx={{ p: 2 }}>No data available.</Box>
 
+  const { basis, silentMeters } = currentPeriodData.scope
+  const homeShortfall = basis == null ? null : shortfallSentence(basis, silentMeters ?? [])
   const currentCost = totalCost(currentPeriodData)
   const prevCost = prevPeriodData ? totalCost(prevPeriodData) : 0
   const deltaPercent = deltaPercentOf(currentCost, prevCost)
@@ -348,6 +351,18 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
             Sub-meters measure this share of the main meter&apos;s use; the rest is not metered separately.
           </Typography>
         </Box>
+      )}
+
+      {homeShortfall !== null && (
+        <Typography
+          data-testid="utility-widget-home-basis"
+          variant="caption"
+          component="p"
+          color="textSecondary"
+          sx={{ px: 2, py: 0.5 }}
+        >
+          {homeShortfall}
+        </Typography>
       )}
     </Box>
   )
