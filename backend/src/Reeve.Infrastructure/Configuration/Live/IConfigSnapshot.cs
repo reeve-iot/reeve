@@ -14,4 +14,6 @@ public interface IConfigSnapshot
 public sealed record ConfigSnapshotStatus(bool IsLoaded, int FailedLoads, DateTimeOffset? FailingSinceUtc, string? Error)
 {
     public bool IsFailing => FailedLoads >= 2;
+
+    public bool IsUndecided => FailedLoads == 1;
 }

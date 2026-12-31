@@ -271,7 +271,7 @@ The status page and these alerts ask every active replica of the backend cluster
 - the plugin instances that faulted on that replica (id, type, message), and the ones waiting for a secret
 - each secret provider's health, and the number of unresolved secret references with the time of its scan
 - the managed configuration it refused or holds for its next restart
-- the groups of the configuration it failed to load at least twice in a row
+- the groups of the configuration it failed to load at least twice in a row, and those that failed exactly once
 
 It carries no secret value and no configuration, and reasons are cut to 300 characters. A plugin waiting for a secret is listed as waiting only, never also as faulted.
 
@@ -289,8 +289,9 @@ For each condition a report can show, a replica is in one of three states: known
 - Plugin faults are known once the replica's boot pass has checked its enabled plugin instances and the replica has read the state of their pools.
 - A pool that is not connected is known with the plugin faults.
 - Secret providers are known once every registered provider has been health-checked once.
-- The groups that fail to load are known in every report. An answer without the list, as a build that does not report it
-  gives, is unknown.
+- A group of the configuration is failing from its second failed load in a row. After exactly one it is unknown, as it is
+  for a restarted replica that has not tried twice yet. Unknown holds only the alert of that group. An answer without the
+  lists, as a build that does not report them gives, is unknown for every group.
 - The unresolved reference count is unknown until a scan has completed. Startup and refresh scans cover every stored reference (plugin instances and workloads) and the deployment settings. A failed startup scan is retried every 30 seconds.
 - A fault stays in the report while its retry runs and leaves it when an attempt ends without one, so a retry never looks like a recovery.
 
@@ -307,9 +308,10 @@ An alert is raised on known-present evidence from any live report. It is cleared
 
 ### The reconcile pass
 
-Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows, unless it is already open with the same message and metadata, and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read, or while the replica it runs on has never loaded the `Alerts` or the
-`Deployments` group of the configuration: while that lasts, `configuration.not_loaded` is neither raised nor cleared,
-also for these two groups themselves. The logs of that replica name the load error. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
+Every 30 seconds the [health pass](#the-health-pass) reads the reports, raises each alert a report shows, unless it is already open with the same message and metadata, and clears the open alerts of the derived kinds that the rules above allow. A pass changes nothing when the fleet cannot be read, or while the replica it runs on has never loaded the `Alerts`
+group of the configuration: while that lasts, `configuration.not_loaded` is neither raised nor cleared, also for that
+group itself. The logs of that replica name the load error. When the pool facts cannot be read, the pass still raises and
+clears `configuration.not_loaded` and leaves the other kinds as they are. A fault of a plugin instance that no longer exists raises nothing, and its open alert is closed once a clear is allowed. A raise or clear that throws is logged and retried on the next pass without blocking the others. A fault that returns after it resolved is a new occurrence of the same alert.
 
 ### Configuration alerts
 

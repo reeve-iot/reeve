@@ -77,7 +77,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
             ConfigurationInvalid => Reports.All(report => report.ManagedConfigurationErrors is not null),
             ConfigurationPending => alert.Parameters.ContainsKey(ReplicaParameter)
                 && Reports.All(report => report.ManagedConfigurationAwaitingRestart is not null),
-            ConfigurationNotLoaded => Reports.All(report => report.FailingConfigurationGroups is not null),
             _ => false,
         };
     }
@@ -89,19 +88,36 @@ public sealed partial class ReplicaStatusAlertReconciler(
         if (openAlerts.TryGet() is null)
             return new ReplicaStatusReconcileResult(true, 0, 0);
 
-        var evidence = await ReadEvidenceAsync(cancellationToken).ConfigureAwait(false);
-        if (evidence is null)
+        var fleet = await ReadFleetAsync(cancellationToken).ConfigureAwait(false);
+        if (fleet is null)
             return new ReplicaStatusReconcileResult(true, 0, 0);
 
         var open = openAlerts.Current.Open(Kinds);
+        var groups = await ApplyAsync(GroupsNotLoaded(fleet), open.Where(item => item.Kind == ConfigurationNotLoaded),
+            item => MayClearGroup(fleet, item), clock.UtcNow, cancellationToken).ConfigureAwait(false);
+
+        var evidence = await ReadEvidenceAsync(fleet, cancellationToken).ConfigureAwait(false);
+        if (evidence is null)
+            return groups with { Skipped = true };
+
         var now = clock.UtcNow;
         var desired = await DeriveAsync(evidence, open, now, cancellationToken).ConfigureAwait(false);
+        var others = await ApplyAsync(desired, open.Where(item => item.Kind != ConfigurationNotLoaded),
+            evidence.MayClear, now, cancellationToken).ConfigureAwait(false);
+
+        return new ReplicaStatusReconcileResult(false, groups.Raised + others.Raised, groups.Cleared + others.Cleared);
+    }
+
+    private async Task<ReplicaStatusReconcileResult> ApplyAsync(Dictionary<string, Desired> desired, IEnumerable<OpenAlertRef> open,
+        Func<OpenAlertRef, bool> mayClear, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var standing = open.ToList();
         var raised = 0;
         var cleared = 0;
 
         foreach (var alert in desired.Values)
         {
-            if (open.Any(item => item.Fingerprint == alert.Fingerprint.Hash && item.Says(alert.Message, alert.MetadataJson)))
+            if (standing.Any(item => item.Fingerprint == alert.Fingerprint.Hash && item.Says(alert.Message, alert.MetadataJson)))
                 continue;
 
             try
@@ -117,13 +133,29 @@ public sealed partial class ReplicaStatusAlertReconciler(
             }
         }
 
-        foreach (var stale in open.Where(item => !desired.ContainsKey(item.Fingerprint) && evidence.MayClear(item)))
+        foreach (var stale in standing.Where(item => !desired.ContainsKey(item.Fingerprint) && mayClear(item)))
         {
             if (await ClearAsync(stale, now, cancellationToken).ConfigureAwait(false))
                 cleared++;
         }
 
         return new ReplicaStatusReconcileResult(false, raised, cleared);
+    }
+
+    private async Task<Fleet?> ReadFleetAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var fleet = await fleetReports.ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (fleet.Silent.Count > 0)
+                LogClearsHeld(logger, fleet.Silent);
+            return fleet;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Replica status reconciliation skipped: the reports could not be read.");
+            return null;
+        }
     }
 
     private async Task<bool> ClearAsync(OpenAlertRef stale, DateTimeOffset now, CancellationToken cancellationToken)
@@ -139,20 +171,17 @@ public sealed partial class ReplicaStatusAlertReconciler(
         }
     }
 
-    private async Task<Evidence?> ReadEvidenceAsync(CancellationToken cancellationToken)
+    private async Task<Evidence?> ReadEvidenceAsync(Fleet fleet, CancellationToken cancellationToken)
     {
         try
         {
-            var fleet = await fleetReports.ReadAsync(cancellationToken).ConfigureAwait(false);
             var facts = await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false);
             var required = facts.ConnectingPools.Where(pool => pool.RequiredProcesses > 0).ToList();
             var now = clock.UtcNow;
             watches = required.Where(pool => !pool.Stopped).ToDictionary(pool => pool.PoolId,
                 pool => PoolReplicaWatch.Of(pool.Silos ?? throw new InvalidOperationException($"The pool {pool.PoolId} needs a process and has no silo reading."), pool.Replicas, watches.GetValueOrDefault(pool.PoolId) ?? new PoolReplicaWatch.Unobserved(), now),
                 StringComparer.Ordinal);
-            if (fleet.Silent.Count > 0)
-                LogClearsHeld(logger, fleet.Silent);
-            return new Evidence(fleet.Replicas.Select(replica => replica.Report).OfType<ReplicaStatusReport>().ToList(), fleet.Silent,
+            return new Evidence(Heard(fleet), fleet.Silent,
                 required.Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal),
                 required.Where(pool => pool.Stopped).Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal), watches,
                 required.Where(pool => !pool.Stopped && pool.StartingInstances.Count > 0).ToDictionary(
@@ -160,7 +189,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Replica status reconciliation skipped: the reports or the pools could not be read.");
+            logger.LogWarning(exception, "Replica status reconciliation of everything but the configuration groups skipped: the pools could not be read.");
             return null;
         }
     }
@@ -178,7 +207,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
         AddUnresolvedReferences(desired, evidence, open, now);
         AddInvalidConfiguration(desired, reports);
         AddPendingConfiguration(desired, reports);
-        AddGroupsNotLoaded(desired, reports);
 
         return desired;
     }
@@ -334,9 +362,17 @@ public sealed partial class ReplicaStatusAlertReconciler(
         }
     }
 
-    private static void AddGroupsNotLoaded(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
+    private static List<ReplicaStatusReport> Heard(Fleet fleet) =>
+        fleet.Replicas.Select(replica => replica.Report).OfType<ReplicaStatusReport>().ToList();
+
+    private static bool MayClearGroup(Fleet fleet, OpenAlertRef alert) =>
+        fleet.Silent.Count == 0 && alert.Parameters.TryGetValue(GroupParameter, out var group)
+        && Heard(fleet).All(report => report.FailingConfigurationGroups is not null && report.UndecidedConfigurationGroups?.Contains(group) != true);
+
+    private static Dictionary<string, Desired> GroupsNotLoaded(Fleet fleet)
     {
-        foreach (var group in reports.SelectMany(report => (report.FailingConfigurationGroups ?? []).Select(name => (report.ReplicaId, Name: name)))
+        var desired = new Dictionary<string, Desired>(StringComparer.Ordinal);
+        foreach (var group in Heard(fleet).SelectMany(report => (report.FailingConfigurationGroups ?? []).Select(name => (report.ReplicaId, Name: name)))
                      .GroupBy(item => item.Name, StringComparer.Ordinal))
         {
             var replicas = group.Select(item => item.ReplicaId).ToArray();
@@ -349,6 +385,8 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 new ReplicasAlertMetadata(replicas), ApplicationJsonContext.Default.ReplicasAlertMetadata,
                 severity: group.Key is nameof(ConfigGroup.Access) or nameof(ConfigGroup.Plugins) ? IssueSeverity.Critical : IssueSeverity.Warning);
         }
+
+        return desired;
     }
 
     private static DateTimeOffset? RaisedAt(OpenAlertRef alert)

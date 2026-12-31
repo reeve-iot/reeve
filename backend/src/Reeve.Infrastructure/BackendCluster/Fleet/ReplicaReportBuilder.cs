@@ -55,10 +55,14 @@ public sealed class ReplicaReportBuilder(
             ManagedConfigurationAwaitingRestart: Shortened(configurationErrors.AwaitingRestart),
             PoolClientFaults: poolClientFaults.Current().Select(fault => fault with { Reason = Truncate(fault.Reason) }).ToArray(),
             MediaPlaneIngestAddress: plane.ServesIngest ? plane.IngestAddress!.AbsoluteUri : null,
-            FailingConfigurationGroups: configuration.Where(snapshot => snapshot.Status.IsFailing)
-                .Select(snapshot => snapshot.Group.ToString())
-                .Order(StringComparer.Ordinal).ToArray());
+            FailingConfigurationGroups: Groups(status => status.IsFailing),
+            UndecidedConfigurationGroups: Groups(status => status.IsUndecided));
     }
+
+    private string[] Groups(Func<ConfigSnapshotStatus, bool> matching) =>
+        configuration.Where(snapshot => matching(snapshot.Status))
+            .Select(snapshot => snapshot.Group.ToString())
+            .Order(StringComparer.Ordinal).ToArray();
 
     private static ManagedConfigurationError[] Shortened(IEnumerable<ManagedConfigurationError> errors) =>
         errors.Select(error => error with { Reason = Truncate(error.Reason, SingleReasonLength)! }).ToArray();

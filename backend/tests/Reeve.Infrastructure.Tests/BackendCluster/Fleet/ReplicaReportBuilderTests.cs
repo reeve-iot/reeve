@@ -93,13 +93,21 @@ public sealed class ReplicaReportBuilderTests
         await LoadAsync(helpers, helperSnapshot, succeeds: true);
 
         await LoadAsync(access, accessSnapshot, succeeds: false);
-        (await ReportAsync()).FailingConfigurationGroups.Should().NotBeNull().And.BeEmpty();
+        var once = await ReportAsync();
+        once.FailingConfigurationGroups.Should().NotBeNull().And.BeEmpty();
+        once.UndecidedConfigurationGroups.Should().Equal("Access");
 
         await LoadAsync(access, accessSnapshot, succeeds: false);
-        (await ReportAsync()).FailingConfigurationGroups.Should().Equal("Access");
+        await LoadAsync(helpers, helperSnapshot, succeeds: false);
+        var twice = await ReportAsync();
+        twice.FailingConfigurationGroups.Should().Equal("Access");
+        twice.UndecidedConfigurationGroups.Should().Equal("Helpers");
 
         await LoadAsync(access, accessSnapshot, succeeds: true);
-        (await ReportAsync()).FailingConfigurationGroups.Should().NotBeNull().And.BeEmpty();
+        await LoadAsync(helpers, helperSnapshot, succeeds: true);
+        var recovered = await ReportAsync();
+        recovered.FailingConfigurationGroups.Should().NotBeNull().And.BeEmpty();
+        recovered.UndecidedConfigurationGroups.Should().NotBeNull().And.BeEmpty();
     }
 
     [Fact]
@@ -107,6 +115,7 @@ public sealed class ReplicaReportBuilderTests
     {
         var wire = JsonSerializer.SerializeToNode(await ReportAsync(), JsonSerializerOptionsDefaults.CanonicalWire)!.AsObject();
         wire.Remove("failingConfigurationGroups").Should().BeTrue();
+        wire.Remove("undecidedConfigurationGroups").Should().BeTrue();
         wire["aMemberOfAnotherBuild"] = 1;
 
         var read = wire.Deserialize<ReplicaStatusReport>(JsonSerializerOptionsDefaults.CanonicalWire)!;

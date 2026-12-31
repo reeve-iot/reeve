@@ -57,4 +57,5 @@ public sealed record ReplicaStatusReport(
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart = null,
     IReadOnlyList<PoolClientFaultStatus>? PoolClientFaults = null,
     string? MediaPlaneIngestAddress = null,
-    IReadOnlyList<string>? FailingConfigurationGroups = null);
+    IReadOnlyList<string>? FailingConfigurationGroups = null,
+    IReadOnlyList<string>? UndecidedConfigurationGroups = null);

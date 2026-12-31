@@ -1019,7 +1019,7 @@ seconds. After two failed loads in a row its [status report](#replica-status-and
 next good load. The alert reconciler holds one `configuration.not_loaded` alert per group for as long as any replica
 lists it, so a replica that loads the group does not close the alert of one that cannot
 ([alerts](../reference/alerts.md#replica-status-reports)). The reconciler does nothing while the replica it runs on has
-never loaded the `Alerts` or the `Deployments` group. A replica that has never loaded a group still starts
+never loaded the `Alerts` group. A replica that has never loaded a group still starts
 and serves. What needs that group is answered with 503 until the first load succeeds, a guarded outgoing request is
 refused, and background work waits.
 

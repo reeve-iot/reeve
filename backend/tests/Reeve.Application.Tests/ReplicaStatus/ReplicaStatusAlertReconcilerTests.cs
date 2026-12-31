@@ -44,13 +44,14 @@ public sealed class ReplicaStatusAlertReconcilerTests
         ManagedConfigurationError[]? configuration = null, bool configurationKnown = true,
         ManagedConfigurationError[]? awaitingRestart = null, bool awaitingRestartKnown = true,
         PoolClientFaultStatus[]? clientFaults = null, bool clientFaultsKnown = true,
-        string[]? failingGroups = null, bool failingGroupsKnown = true) =>
+        string[]? failingGroups = null, bool failingGroupsKnown = true, string[]? undecidedGroups = null) =>
         new(replica, "1.0.0", T0, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
             unresolved, scannedAt ?? T0, T0,
             ManagedConfigurationErrors: configurationKnown ? configuration ?? [] : null,
             ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null,
             PoolClientFaults: clientFaultsKnown ? clientFaults ?? [] : null,
-            FailingConfigurationGroups: failingGroupsKnown ? failingGroups ?? [] : null);
+            FailingConfigurationGroups: failingGroupsKnown ? failingGroups ?? [] : null,
+            UndecidedConfigurationGroups: failingGroupsKnown ? undecidedGroups ?? [] : null);
 
     private AlertRecord? NotLoadedAlert(string group) => Alert("configuration.not_loaded", ("group", group));
 
@@ -117,6 +118,44 @@ public sealed class ReplicaStatusAlertReconcilerTests
         await Pass();
 
         NotLoadedAlert("Access")!.State.Should().Be(AlertState.Open);
+    }
+
+    [Fact]
+    public async Task A_replica_with_one_failed_load_holds_the_alert_of_that_group_without_delaying_others()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        reports.Set(Report("reeve-1", undecidedGroups: ["Access"]));
+        reports.Set(Report(Own, failingGroups: ["Helpers"]));
+        await Pass();
+
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Open);
+        NotLoadedAlert("Helpers")!.State.Should().Be(AlertState.Open);
+    }
+
+    [Fact]
+    public async Task One_failed_load_of_another_group_does_not_hold_a_recovered_alert_open()
+    {
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+
+        reports.Set(Report("reeve-1", undecidedGroups: ["Helpers"]));
+        await Pass();
+
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Fact]
+    public async Task Unreadable_pool_facts_do_not_hold_back_the_configuration_alerts()
+    {
+        poolFacts.Unreadable = true;
+        await TwoReplicasOfWhichOneCannotLoad("Access");
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Open);
+
+        reports.Set(Report("reeve-1"));
+        var result = await Pass();
+
+        result.Should().Be(new ReplicaStatusReconcileResult(true, 0, 1));
+        NotLoadedAlert("Access")!.State.Should().Be(AlertState.Resolved);
     }
 
     [Theory]
