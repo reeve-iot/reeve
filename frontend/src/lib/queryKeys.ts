@@ -220,6 +220,7 @@ export const queryKeys = {
     mainMeterDevices: ['utility', 'meters', 'main-devices'] as const,
     homeUse: (timeZone: string) => ['utility', 'meters', 'home-use', timeZone] as const,
     availableProperties: ['utility', 'available-properties'] as const,
+    aggregation: ['utility', 'aggregation'] as const,
   },
   admin: {
     pluginReloadPreview: (instanceId: string) => ['plugin-reload-preview', instanceId] as const,

@@ -51,6 +51,7 @@ interface UtilityMeterDialogProps {
   onSave: (data: CreateUtilityMeterRequest) => void
   initialData?: UtilityMeterResponse | null
   saveError?: string | null
+  saving?: boolean
 }
 
 function isMeasurementKind(value: string | null): value is MeasurementKind {
@@ -89,7 +90,7 @@ function formValuesFor(meter: UtilityMeterResponse | null | undefined): CreateUt
     : EMPTY_FORM
 }
 
-export function UtilityMeterDialog({ open, onClose, onSave, initialData, saveError }: UtilityMeterDialogProps) {
+export function UtilityMeterDialog({ open, onClose, onSave, initialData, saveError, saving = false }: UtilityMeterDialogProps) {
   const {
     control,
     handleSubmit,
@@ -499,7 +500,7 @@ export function UtilityMeterDialog({ open, onClose, onSave, initialData, saveErr
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained">
+          <Button type="submit" variant="contained" disabled={saving}>
             Save
           </Button>
         </DialogActions>

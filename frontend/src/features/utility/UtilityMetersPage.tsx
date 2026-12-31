@@ -63,10 +63,15 @@ export default function UtilityMetersPage() {
     if (searchParams.has(OPEN_EDITOR_PARAM)) setSearchParams({}, { replace: true })
   }
 
+  const refreshMeterFigures = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.utility.aggregation })
+  }
+
   const createMutation = useMutation({
     mutationFn: (data: CreateUtilityMeterRequest) => apiClient.utility.meters.create(data),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      refreshMeterFigures()
       closeDialog()
     },
     onError: showSaveError,
@@ -76,7 +81,7 @@ export default function UtilityMetersPage() {
     mutationFn: ({ id, data }: { id: string; data: CreateUtilityMeterRequest }) =>
       apiClient.utility.meters.update(id, data),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      refreshMeterFigures()
       closeDialog()
     },
     onError: showSaveError,
@@ -85,19 +90,21 @@ export default function UtilityMetersPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.meters.delete(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      refreshMeterFigures()
     },
   })
 
   const [dialogInstance, setDialogInstance] = useState(0)
 
   const handleAdd = () => {
+    setSaveError(null)
     setEditingMeter(null)
     setDialogInstance((instance) => instance + 1)
     setIsDialogOpen(true)
   }
 
   const handleEdit = (meter: UtilityMeterResponse) => {
+    setSaveError(null)
     setEditingMeter(meter)
     setDialogInstance((instance) => instance + 1)
     setIsDialogOpen(true)
@@ -258,6 +265,7 @@ export default function UtilityMetersPage() {
         onClose={closeDialog}
         onSave={handleSave}
         saveError={saveError}
+        saving={createMutation.isPending || updateMutation.isPending}
         initialData={dialogMeter}
       />
 

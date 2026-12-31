@@ -203,7 +203,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
 
   const { data: currentPeriodData, isLoading: currentLoading } = useQuery({
     queryKey: [
-      'utility', 'aggregation', widget.id, 'current',
+      ...queryKeys.utility.aggregation, widget.id, 'current',
       periodStart.toISOString(), todayEnd.toISOString(),
       widget.meterIds, widget.tariffPlanId, widget.utilityTypes,
       widget.granularity, widget.groupBy, widget.multiMeter, widget.includeFixedCosts,
@@ -228,7 +228,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
     && restStart.getTime() < periodEnd.getTime()
   const { data: restOfPeriodData, isLoading: restLoading } = useQuery({
     queryKey: [
-      'utility', 'aggregation', widget.id, 'rest',
+      ...queryKeys.utility.aggregation, widget.id, 'rest',
       restStart.toISOString(), periodEnd.toISOString(),
       widget.meterIds, widget.tariffPlanId, widget.utilityTypes, widget.multiMeter,
     ],
@@ -249,7 +249,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
 
   const { data: prevPeriodData, isLoading: prevLoading } = useQuery({
     queryKey: [
-      'utility', 'aggregation', widget.id, 'prev',
+      ...queryKeys.utility.aggregation, widget.id, 'prev',
       prevPeriodStart.toISOString(), prevPeriodEnd.toISOString(),
       widget.meterIds, widget.tariffPlanId, widget.utilityTypes,
       widget.granularity, widget.groupBy, widget.multiMeter, widget.includeFixedCosts,
