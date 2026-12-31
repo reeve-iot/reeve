@@ -56,7 +56,7 @@ internal sealed class BlueprintInstallationRerender(
         {
             await WorkflowPublishModelRescanner.RescanAsync(db, modelRevalidator, installation.WorkflowId, outcome.DevicesBefore, CancellationToken.None);
             await WorkflowSecretBindingAudit.WriteAsync(
-                auditWriter, rerender.UserId, installation.WorkflowId, rerendered.BoundReferences, rerendered.DroppedReferences, cancellationToken);
+                auditWriter, rerender.UserId, installation.WorkflowId, rerendered.BoundReferences, rerendered.DroppedReferences, CancellationToken.None);
         }
 
         return historyRow;
