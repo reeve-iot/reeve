@@ -84,6 +84,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private bool initialized;
     private bool shown;
     private bool awaitingList;
+    private bool refreshOwed;
     private long shownAnswer;
 
     public HomeDashboardViewModel(
@@ -163,8 +164,25 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private void OnListRefreshDue()
     {
-        if (initialized)
+        if (!initialized)
         {
+            return;
+        }
+
+        if (IsRefreshing)
+        {
+            refreshOwed = true;
+            return;
+        }
+
+        _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
+    }
+
+    private void LoadOwedRefresh()
+    {
+        if (refreshOwed)
+        {
+            refreshOwed = false;
             _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
         }
     }
@@ -339,6 +357,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             finally
             {
                 IsRefreshing = false;
+                LoadOwedRefresh();
             }
         }
     }

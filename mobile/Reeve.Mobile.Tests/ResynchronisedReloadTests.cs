@@ -112,6 +112,63 @@ public sealed class ResynchronisedReloadTests
         reads.Count.Should().Be(2);
     }
 
+    private static FakeReeveApiClient HeldFirstReadApi(Reads reads, Task release)
+    {
+        var api = CountingApi(() => reads.Hit());
+        var answer = api.DevicesHandler;
+        api.DevicesHandler = async token =>
+        {
+            var result = await answer(token);
+            if (reads.Count == 1)
+            {
+                await release;
+            }
+
+            return result;
+        };
+        return api;
+    }
+
+    [Fact]
+    public async Task A_list_refresh_due_while_the_dashboard_loads_is_loaded_afterwards()
+    {
+        var reads = new Reads();
+        var updates = new FakeDeviceUpdatesClient();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = HeldFirstReadApi(reads, release.Task);
+        using var vm = Dashboard(api, TestLists.For(api, updates), updates);
+        var load = vm.InitializeAsync();
+        await reads.ReachedAsync(1);
+
+        updates.ReplaceStream();
+        updates.RaiseListRefreshDue();
+        release.SetResult();
+        await load;
+        await reads.ReachedAsync(2);
+
+        reads.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_list_refresh_due_while_the_devices_tab_loads_is_loaded_afterwards()
+    {
+        var reads = new Reads();
+        var updates = new FakeDeviceUpdatesClient();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = HeldFirstReadApi(reads, release.Task);
+        using var vm = new HomeViewModel(api, TestLists.For(api, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(new FakeReeveApiClient()));
+        var load = vm.InitializeAsync();
+        await reads.ReachedAsync(1);
+
+        updates.ReplaceStream();
+        updates.RaiseListRefreshDue();
+        release.SetResult();
+        await load;
+        await reads.ReachedAsync(2);
+
+        reads.Count.Should().Be(2);
+    }
+
     [Fact]
     public async Task The_device_sheet_re_reads_its_device_after_a_resync()
     {

@@ -191,6 +191,24 @@ public sealed class DeviceListTests
     }
 
     [Fact]
+    public async Task A_request_that_never_answers_fails_every_reader_and_the_next_one_asks_again()
+    {
+        var rig = new Rig();
+        var one = rig.List.GetAsync();
+        var other = rig.List.GetAsync();
+
+        rig.Clock.Advance(DeviceList.FetchLimit);
+
+        await one.Invoking(read => read).Should().ThrowAsync<TimeoutException>();
+        await other.Invoking(read => read).Should().ThrowAsync<TimeoutException>();
+        rig.Requests[0].Token.IsCancellationRequested.Should().BeTrue();
+        var next = rig.List.GetAsync();
+        rig.Requests.Should().HaveCount(2);
+        rig.Requests[1].Answer(Device(First));
+        (await next).Devices.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Two_readers_share_one_request()
     {
         var rig = new Rig();

@@ -158,7 +158,7 @@ There are three scene slots (one tile per manifest-declared component), numbered
 
 ### Device stream, background delivery and location
 
-- One `DeviceList` per process holds the device list. Home, Devices, the controls panel, shortcuts and the favourites widget read it and never fetch or patch a list themselves. It makes one request at a time and serves the held answer for 15 minutes while no message can have been missed, or for one minute without a stream. It does not start the hub or hold the stream.
+- One `DeviceList` per process holds the device list. Home, Devices, the controls panel, shortcuts and the favourites widget read it and never fetch or patch a list themselves. It makes one request at a time, gives it 30 seconds, and serves the held answer for 15 minutes while no message can have been missed, or for one minute without a stream. It does not start the hub or hold the stream.
 - One loop in `DeviceUpdatesClient` holds the device hub connection and never gives up. SignalR's automatic reconnect stays off, so nothing else opens a connection. Every reason to try now (foreground, network, a screen) goes through the loop's one wake signal.
 - The server mutes the device stream while the app is hidden and unheld, and the client retries unmuting on a timer. Automation notifications arrive either way, and `AutomationNotificationPresenter` reads the ones missed while disconnected. After a mute, reconnect or restart, raise "frames may have been missed" so screens reload, but not for a first connection made at the first try.
 - "Notify me when the app is closed" is opt-in and off by default. The hub stays up in the background only when the preference reads true or a baby-monitor session is live. An unreadable preference hangs up.

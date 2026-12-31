@@ -26,6 +26,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     private bool initialized;
     private bool shown;
     private bool awaitingList;
+    private bool refreshOwed;
     private bool roomsForbidden;
     private long shownAnswer;
     private CancellationTokenSource? searchDebounce;
@@ -57,8 +58,25 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
 
     private void OnListRefreshDue()
     {
-        if (initialized)
+        if (!initialized)
         {
+            return;
+        }
+
+        if (IsBusy)
+        {
+            refreshOwed = true;
+            return;
+        }
+
+        _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
+    }
+
+    private void LoadOwedRefresh()
+    {
+        if (refreshOwed)
+        {
+            refreshOwed = false;
             _ = LoadAsync(deviceList.GetAsync, CancellationToken.None);
         }
     }
@@ -365,6 +383,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
         {
             awaitingList = false;
             IsBusy = false;
+            LoadOwedRefresh();
         }
     }
 

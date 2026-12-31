@@ -177,6 +177,8 @@ public sealed class SystemControlsFeedTests
 
         var sink = new RecordingControlsSink();
         h.Api.DevicesHandler = _ => throw new HttpRequestException("the phone walked off the home LAN");
+        h.Updates.UnbrokenStream = null;
+        h.Clock.Advance(DeviceList.CurrentWithoutStream);
         using var flaky = h.Feed.Subscribe([LightId.ToString()], sink.OnNext, sink.OnError);
         await flaky.DrainAsync();
 
@@ -194,6 +196,7 @@ public sealed class SystemControlsFeedTests
 
         h.Api.DevicesHandler = _ =>
             Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([Light(isOn: false)]);
+        h.Updates.ReplaceStream();
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(isOn: false),
             State(("light.isOn", Toggle(false)), ("light.brightness", Number(40)))));
@@ -689,6 +692,24 @@ public sealed class SystemControlsFeedTests
         h.DeviceListReads.Should().Be(1);
         h.Sink.LastBatch.Single().ControlId.Should().Be(LightId.ToString());
         h.Sink.LastBatch.Single().IsOn.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_open_panel_is_redrawn_when_another_reader_fetches_the_list()
+    {
+        var served = Light();
+        using var h = new Harness();
+        h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([served]);
+        using var subscription = h.Subscribe(LightId.ToString());
+        await subscription.DrainAsync();
+        var batches = h.Sink.BatchCount;
+
+        served = Light(isOn: false);
+        await h.List.RefreshAsync();
+        await subscription.DrainAsync();
+
+        h.Sink.BatchCount.Should().Be(batches + 1);
+        h.Sink.LastBatch.Single().IsOn.Should().BeFalse();
     }
 
     [Fact]

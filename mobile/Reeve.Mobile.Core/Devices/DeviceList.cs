@@ -10,6 +10,8 @@ public sealed class DeviceList : IDisposable
 
     public static readonly TimeSpan CurrentWithoutStream = TimeSpan.FromMinutes(1);
 
+    public static readonly TimeSpan FetchLimit = TimeSpan.FromSeconds(30);
+
     private readonly IReeveApiClient apiClient;
     private readonly ISessionService sessionService;
     private readonly IDeviceUpdatesClient updatesClient;
@@ -185,7 +187,7 @@ public sealed class DeviceList : IDisposable
 
                 if (running is null)
                 {
-                    running = started = new Fetch(key, ++lastNumber, updatesClient.UnbrokenStream);
+                    running = started = new Fetch(key, ++lastNumber, updatesClient.UnbrokenStream, timeProvider);
                     runningReads++;
                 }
 
@@ -217,7 +219,9 @@ public sealed class DeviceList : IDisposable
         Exception? failure = null;
         try
         {
-            var devices = await apiClient.GetDevicesAsync(fetch.Cancellation).ConfigureAwait(false);
+            var devices = await apiClient.GetDevicesAsync(fetch.Cancellation)
+                .WaitAsync(fetch.Cancellation)
+                .ConfigureAwait(false);
             var key = SignedInKey();
             var readAt = timeProvider.GetUtcNow();
             lock (gate)
@@ -237,9 +241,10 @@ public sealed class DeviceList : IDisposable
         }
         catch (Exception ex)
         {
-            failure = ex;
+            failure = fetch.TimedOut ? new TimeoutException("The server did not answer in time.", ex) : ex;
         }
 
+        fetch.StopClock();
         lock (gate)
         {
             if (ReferenceEquals(running, fetch))
@@ -389,15 +394,19 @@ public sealed class DeviceList : IDisposable
     private sealed class Fetch
     {
         private readonly CancellationTokenSource cancellation = new();
+        private readonly CancellationTokenSource limit;
+        private readonly CancellationTokenSource limited;
         private readonly TaskCompletionSource<DeviceListSnapshot.Answered> answer =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Fetch(SessionKey? key, long number, object? stream)
+        public Fetch(SessionKey? key, long number, object? stream, TimeProvider timeProvider)
         {
             Key = key;
             Number = number;
             Stream = stream;
-            Cancellation = cancellation.Token;
+            limit = new CancellationTokenSource(FetchLimit, timeProvider);
+            limited = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token, limit.Token);
+            Cancellation = limited.Token;
         }
 
         public SessionKey? Key { get; }
@@ -410,7 +419,15 @@ public sealed class DeviceList : IDisposable
 
         public int Readers { get; set; }
 
+        public bool TimedOut => limit.IsCancellationRequested && !cancellation.IsCancellationRequested;
+
         public Task<DeviceListSnapshot.Answered> Answer => answer.Task;
+
+        public void StopClock()
+        {
+            limited.Dispose();
+            limit.Dispose();
+        }
 
         public void Succeed(DeviceListSnapshot.Answered answered) => answer.TrySetResult(answered);
 
