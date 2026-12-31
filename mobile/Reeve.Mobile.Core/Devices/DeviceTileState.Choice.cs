@@ -16,7 +16,29 @@ public sealed partial record DeviceTileState
         "sensor.tamperDetected", "sensor.gasDetected", BatteryLowKey,
     };
 
-    private sealed record Lead(string Key, string Text);
+    private sealed record Lead(string Text, params string[] Keys);
+
+    private static readonly Dictionary<string, (string True, string False)> StateToggleWords = new(StringComparer.Ordinal)
+    {
+        ["isOn"] = (CanonicalValueFormatter.ToggleOn, CanonicalValueFormatter.ToggleOff),
+        ["isOpen"] = ("Open", ClosedWord),
+        ["contactOpen"] = ("Open", ClosedWord),
+        ["motion"] = ("Motion", string.Empty),
+        ["motionDetected"] = ("Motion", ClearWord),
+        ["occupancyDetected"] = ("Occupied", ClearWord),
+        ["presenceDetected"] = ("Present", ClearWord),
+        ["leakDetected"] = ("Wet", "Dry"),
+        ["rainDetected"] = ("Raining", "Dry"),
+        ["freezeDetected"] = ("Freezing", ClearWord),
+        ["vibrationDetected"] = ("Vibration", "Still"),
+        ["tamperDetected"] = ("Tamper", "OK"),
+        ["gasDetected"] = ("Gas", ClearWord),
+        ["smokeDetected"] = ("Smoke", ClearWord),
+        ["coDetected"] = ("CO", ClearWord),
+        ["faultDetected"] = ("Fault", "OK"),
+        ["privacyShutter"] = ("Privacy on", string.Empty),
+        ["livestreamPrivacy"] = ("Privacy on", string.Empty),
+    };
 
     private static List<CapabilityAvailability> ChosenReadings(TypedDeviceSummaryResponse s)
     {
@@ -44,9 +66,9 @@ public sealed partial record DeviceTileState
     {
         var lead = LeadWord(s, category, on);
         var spoken = chosen
-            .Where(cap => cap.Key != lead?.Key)
+            .Where(cap => lead?.Keys.Contains(cap.Key) != true)
             .Select(cap => (Cap: cap, Text: Speak(s, cap)))
-            .Where(reading => reading.Text is not null)
+            .Where(reading => reading.Text is not null && !string.Equals(reading.Text, lead?.Text, StringComparison.OrdinalIgnoreCase))
             .ToList();
         var big = hasNumberField
             ? spoken.Select(reading => reading.Cap).FirstOrDefault(cap => cap.Kind == CapabilityKind.Number)
@@ -110,8 +132,36 @@ public sealed partial record DeviceTileState
             return flag ? "Battery low" : "Battery OK";
         }
 
-        var words = DetectionWords[key[(key.LastIndexOf('.') + 1)..]];
+        var words = StateToggleWords[Leaf(key)];
         return flag ? words.True : words.False;
+    }
+
+    private static string Leaf(string key) => key[(key.LastIndexOf('.') + 1)..];
+
+    private static Lead? StateToggleLead(TypedDeviceSummaryResponse s)
+    {
+        foreach (var cap in s.AvailabilityDescriptor?.Capabilities.Where(c => c.Kind == CapabilityKind.Toggle) ?? [])
+        {
+            var name = Leaf(cap.Key);
+            if (!StateToggleWords.ContainsKey(name) && !name.EndsWith("Detected", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (ReadToggle(s, cap.Key) is not bool flag)
+            {
+                continue;
+            }
+
+            var words = StateToggleWords.TryGetValue(name, out var known) ? known : (True: "Detected", False: ClearWord);
+            var text = flag ? words.True : words.False;
+            if (text.Length > 0)
+            {
+                return new Lead(text, cap.Key);
+            }
+        }
+
+        return null;
     }
 
     private static string TokenWord(string key, string token) =>
@@ -121,37 +171,60 @@ public sealed partial record DeviceTileState
 
     private static Lead? TokenLead(TypedDeviceSummaryResponse s, params string[] keys) =>
         keys.Where(key => ReadToken(s, key) is not null)
-            .Select(key => new Lead(key, TokenWord(key, ReadToken(s, key)!)))
+            .Select(key => new Lead(TokenWord(key, ReadToken(s, key)!), key))
             .FirstOrDefault();
 
     private static Lead? ToggleLead(TypedDeviceSummaryResponse s, string key, string on, string off) =>
-        ReadToggle(s, key) is bool flag ? new Lead(key, flag ? on : off) : null;
+        ReadToggle(s, key) is bool flag ? new Lead(flag ? on : off, key) : null;
 
     private static Lead? LeadWord(TypedDeviceSummaryResponse s, DeviceCategory category, DeviceOnStateInfo on) =>
         category switch
         {
             DeviceCategory.Climate => ClimateWords.IsOff(ReadToken(s, "climate.mode"))
-                ? new Lead("climate.mode", CanonicalValueFormatter.ToggleOff)
+                ? new Lead(CanonicalValueFormatter.ToggleOff, "climate.mode")
                 : TokenLead(s, "climate.runningState", "climate.mode"),
-            DeviceCategory.Cover => CoverContent(s).State is var cover && cover != NoValue
-                ? new Lead("cover.position", cover)
-                : null,
-            DeviceCategory.Camera => new Lead(string.Empty, CameraContent(s).State),
-            DeviceCategory.Chime => new Lead(string.Empty, ChimeContent(s).State),
+            DeviceCategory.Cover => CoverLead(s),
+            DeviceCategory.Camera => new Lead(CameraContent(s).State),
+            DeviceCategory.Chime => new Lead(ChimeContent(s).State),
             DeviceCategory.Vacuum => TokenLead(s, "vacuum.activity"),
             DeviceCategory.Appliance => TokenLead(s, "appliance.operationalState")
                 ?? ToggleLead(s, "appliance.isOn", CanonicalValueFormatter.ToggleOn, CanonicalValueFormatter.ToggleOff),
             DeviceCategory.EvCharger => TokenLead(s, "evcharger.state"),
             DeviceCategory.AirPurifier => ToggleLead(s, "airpurifier.isOn", CanonicalValueFormatter.ToggleOn, CanonicalValueFormatter.ToggleOff),
-            DeviceCategory.WaterHeater when ReadToggle(s, WaterHeaterBoostKey) == true => new Lead(WaterHeaterBoostKey, BoostWord),
+            DeviceCategory.WaterHeater when ReadToggle(s, WaterHeaterBoostKey) == true => new Lead(BoostWord, WaterHeaterBoostKey),
             DeviceCategory.MediaPlayer => ReadToggle(s, "mediaplayer.isOn") == false
-                ? new Lead("mediaplayer.isOn", CanonicalValueFormatter.ToggleOff)
+                ? new Lead(CanonicalValueFormatter.ToggleOff, "mediaplayer.isOn")
                 : TokenLead(s, "mediaplayer.state")
                     ?? ToggleLead(s, "mediaplayer.isOn", CanonicalValueFormatter.ToggleOn, CanonicalValueFormatter.ToggleOff),
-            _ when StateTokenKeys.TryGetValue(category, out var keys) => TokenLead(s, keys),
-            _ when !on.IsReading => new Lead(string.Empty, PowerWord(category, on)),
-            _ => null,
+            _ when StateTokenKeys.TryGetValue(category, out var keys) => TokenLead(s, keys) ?? StateToggleLead(s),
+            _ when !on.IsReading => new Lead(PowerWord(category, on)),
+            _ => StateToggleLead(s),
         };
+
+    private static Lead? CoverLead(TypedDeviceSummaryResponse s)
+    {
+        var text = CoverContent(s).State;
+        if (text == NoValue)
+        {
+            return null;
+        }
+
+        var position = ReadNumber(s, "cover.position");
+        var (motion, openness) = CoverStatus(
+            position, ReadToken(s, "cover.deviceClass"), ReadToken(s, "cover.state"), ReadToggle(s, "cover.moving"));
+        var keys = new List<string>();
+        if (motion is not null)
+        {
+            keys.Add("cover.state");
+        }
+
+        if (openness is not null)
+        {
+            keys.Add(position is null ? "cover.state" : "cover.position");
+        }
+
+        return new Lead(text, [.. keys]);
+    }
 
     private static string PowerWord(DeviceCategory category, DeviceOnStateInfo on)
     {

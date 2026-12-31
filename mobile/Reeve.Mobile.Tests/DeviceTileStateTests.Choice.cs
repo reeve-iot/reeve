@@ -95,6 +95,59 @@ public sealed partial class DeviceTileStateTests
         tile.CompactLine.Should().Be(tile.StatusLine);
     }
 
+    [Theory]
+    [InlineData("sensor", "sensor.contactOpen", "Open")]
+    [InlineData("sensor", "sensor.motionDetected", "Motion")]
+    [InlineData("sensor", "sensor.leakDetected", "Wet")]
+    [InlineData("gasdetector", "gasdetector.gasDetected", "Gas")]
+    public void A_detector_keeps_its_state_word_before_the_chosen_number(string deviceType, string detection, string word)
+    {
+        var detector = Device(
+            deviceType,
+            deviceType == "sensor" ? DeviceType.Sensor : DeviceType.GasDetector,
+            [NumberCap("sensor.batteryLevel", "Battery", "percent"), new(detection, CapabilityKind.Toggle, false, "Detection")],
+            [("sensor.batteryLevel", Number(90)), (detection, Toggle(true))]);
+
+        var tile = Tile(Choosing(detector, "sensor.batteryLevel"));
+
+        tile.Hero.Should().Be($"90{Nb}%");
+        tile.StatusLine.Should().Be(word);
+        tile.CompactLine.Should().Be($"{word} · Battery 90{Nb}%");
+    }
+
+    [Fact]
+    public void A_chosen_detection_is_not_said_twice()
+    {
+        var door = Device(
+            "sensor", DeviceType.Sensor,
+            [new("sensor.contactOpen", CapabilityKind.Toggle, false, "Contact")],
+            [("sensor.contactOpen", Toggle(true))]);
+
+        Tile(Choosing(door, "sensor.contactOpen")).CompactLine.Should().Be("Open");
+    }
+
+    [Fact]
+    public void A_moving_cover_does_not_repeat_its_chosen_state()
+    {
+        var cover = Device(
+            "cover", DeviceType.Cover,
+            [NumberCap("cover.position", "Position", "percent"), EnumCap("cover.state", "State")],
+            [("cover.position", Number(40)), ("cover.state", Token("opening"))]);
+
+        Tile(Choosing(cover, "cover.state")).StatusLine.Should().Be($"Opening · 40{Nb}% open");
+    }
+
+    [Fact]
+    public void A_chosen_reading_with_the_same_word_as_the_state_is_not_said_twice()
+    {
+        var thermostat = Device(
+            "climate", DeviceType.Climate,
+            [EnumCap("climate.mode", "Mode"), EnumCap("climate.runningState", "Running state")],
+            [("climate.mode", Token("heat")), ("climate.runningState", Token("heat"))]);
+
+        Tile(Choosing(thermostat, "climate.mode")).StatusLine.Should().Be("Heat");
+    }
+
     [Fact]
     public void The_sheet_header_does_not_follow_the_reading_choice_of_the_tile()
     {
