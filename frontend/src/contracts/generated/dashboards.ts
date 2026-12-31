@@ -214,7 +214,6 @@ export type MainMeterDevice = z.infer<typeof mainMeterDeviceSchema>
 export const mainMeterDevicesResponseSchema = z.object({
   mains: z.array(mainMeterDeviceSchema),
   draw: homeElectricityCountSchema.nullable(),
-  use: homeElectricityCountSchema.nullable(),
 })
 export type MainMeterDevicesResponse = z.infer<typeof mainMeterDevicesResponseSchema>
 

@@ -591,7 +591,7 @@ public sealed class UtilityMeterServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task The_draw_replaces_a_main_meter_that_is_offline_while_the_use_keeps_it()
+    public async Task The_draw_replaces_a_main_meter_that_is_offline()
     {
         var (house, kettle) = AddHouseMeterWithAKettleBehind();
 
@@ -600,8 +600,6 @@ public sealed class UtilityMeterServiceTests : IDisposable
         result.Draw!.Basis.Should().Be(HomeElectricityBasis.SubMeters);
         result.Draw.SilentMains.Should().Equal(new NamedDevice(house, "House meter"));
         result.Draw.Readings.Should().Equal(new CountedReading(kettle, "Kettle", "outlet.power.power"));
-        result.Use!.Basis.Should().Be(HomeElectricityBasis.MainMeters);
-        result.Use.Readings.Should().Equal(new CountedReading(house, "House meter", "sensor.energy"));
     }
 
     [Theory]
@@ -639,16 +637,14 @@ public sealed class UtilityMeterServiceTests : IDisposable
 
         var result = await FreshService(_clock).GetMainMeterDevicesAsync(_userId);
 
-        foreach (var count in new[] { result.Draw!, result.Use! })
-        {
-            count.Basis.Should().Be(HomeElectricityBasis.AllDevices);
-            count.SilentMains.Should().BeEmpty();
-            count.Readings.Select(reading => reading.DeviceId).Should().Contain(kettle).And.NotContain(house);
-        }
+        var draw = result.Draw!;
+        draw.Basis.Should().Be(HomeElectricityBasis.AllDevices);
+        draw.SilentMains.Should().BeEmpty();
+        draw.Readings.Select(reading => reading.DeviceId).Should().Contain(kettle).And.NotContain(house);
     }
 
     [Fact]
-    public async Task Outside_the_access_window_the_use_still_counts_the_main_meter_alone()
+    public async Task Outside_the_access_window_the_main_meter_is_left_out_of_the_draw()
     {
         var (house, _) = AddHouseMeterWithAKettleBehind();
         var wednesdayAfternoon = new TestClock(new DateTimeOffset(2026, 11, 18, 15, 0, 0, TimeSpan.Zero));
@@ -659,7 +655,6 @@ public sealed class UtilityMeterServiceTests : IDisposable
 
         result.Mains.Should().BeEmpty();
         result.Draw!.Readings.Select(reading => reading.DeviceId).Should().NotContain(house);
-        result.Use!.Readings.Select(reading => reading.DeviceId).Should().Equal(house);
     }
 
     private UtilityMeterService FreshService(ISystemClock clock) =>

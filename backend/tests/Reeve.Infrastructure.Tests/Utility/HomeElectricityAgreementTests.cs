@@ -225,6 +225,20 @@ public sealed class HomeElectricityAgreementTests : IDisposable
     }
 
     [Fact]
+    public async Task HomeUse_CountsTheMarkedMeterWhateverTheCallersAccessWindow()
+    {
+        await ArrangeAsync("M* W>M", "MW", string.Empty, string.Empty);
+        _dbContext.DeviceAccessTimeWindows.Add(new DomainEntities.DeviceAccessTimeWindow(
+            Guid.NewGuid(), _userId, _devices['M'], DayOfWeek.Sunday, new TimeOnly(0, 0), new TimeOnly(0, 1)));
+        await _dbContext.SaveChangesAsync();
+
+        var use = await Aggregation().GetHomeUseAsync(_userId, From, To);
+
+        use.KilowattHours.Should().Be(10);
+        Letters(use.Counted).Should().Be("M");
+    }
+
+    [Fact]
     public async Task HomeUse_WithNothingMeasured_HasNoFigure()
     {
         await ArrangeAsync("M*", "M", "M", string.Empty);
