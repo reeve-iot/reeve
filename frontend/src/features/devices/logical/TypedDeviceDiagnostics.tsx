@@ -33,8 +33,8 @@ function freshnessHelp(device: TypedDeviceDetail): string {
   const category = normalizeDeviceCategory(device.deviceType)
   if (category === DeviceCategory.SmokeCoDetector || category === DeviceCategory.GasDetector) {
     return device.freshnessTtlSecondsOverride != null
-      ? 'Set for this device: it is shown as unavailable after a day without a report. Enter 0 to remove the window, as you should for a detector that reports less often than once a day.'
-      : 'Without a window, Reeve never judges this detector by silence. With one, it is shown as unavailable after a day without a report, so do not set it for a detector that reports less often than once a day.'
+      ? 'Set for this device: it is shown as unavailable after a day without a report. Enter 86400, one day, so it does not read as not reporting any sooner, or 0 to remove the window, as you should for a detector that reports only once a day or less.'
+      : 'Without a window, Reeve never judges this detector by silence. To watch it, enter 86400, one day: it is then shown as unavailable after a day without a report, so do not set it for a detector that reports only once a day or less.'
   }
   if (device.freshnessTtlSecondsOverride != null) return 'Set for this device. Enter 0 to go back to the default for its type.'
   return device.freshnessTtlSecondsEffective

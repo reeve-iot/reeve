@@ -1012,7 +1012,7 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
 
     await openDiagnosticsBlock(/^Labels and metadata/)
     await screen.findByTestId('freshness-ttl-input')
-    expect(screen.queryByText(/reports less often than once a day/) !== null).toBe(warned)
+    expect(screen.queryByText(/reports only once a day or less/) !== null).toBe(warned)
   })
 
   it('sends nothing for the window when the operator never touched the field', async () => {
