@@ -206,6 +206,123 @@ public sealed class MoveToRoomListTests
     }
 
     [Fact]
+    public async Task A_device_a_completed_list_lacks_is_read_into_it_after_the_move()
+    {
+        var api = Api();
+        api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([]);
+        var list = TestLists.For(api, new FakeDeviceUpdatesClient());
+        await list.GetAsync();
+        api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
+            [InLiving() with { RoomId = Kitchen, RoomName = "Kitchen" }]);
+
+        await MoveToKitchenAsync(api, list);
+
+        list.Current.Find(Lamp)!.Summary.RoomId.Should().Be(Kitchen);
+    }
+
+    [Fact]
+    public async Task A_fetch_sent_before_the_device_joined_is_followed_by_another()
+    {
+        var api = Api();
+        api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([]);
+        var list = TestLists.For(api, new FakeDeviceUpdatesClient());
+        await list.GetAsync();
+        var older = new TaskCompletionSource<IReadOnlyCollection<TypedDeviceSummaryResponse>>();
+        api.DevicesHandler = _ => older.Task;
+        var fetch = list.RefreshAsync();
+        await MoveToKitchenAsync(api, list);
+        var again = new TaskCompletionSource();
+        list.Changed += _ =>
+        {
+            if (list.Current.Find(Lamp) is not null)
+            {
+                again.TrySetResult();
+            }
+        };
+        api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([InLiving()]);
+
+        older.SetResult([]);
+        await fetch;
+        await again.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        list.Current.Find(Lamp).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task No_list_is_asked_for_when_the_move_ends_after_sign_out()
+    {
+        var api = Api();
+        var lists = 0;
+        api.DevicesHandler = _ =>
+        {
+            lists++;
+            return Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([]);
+        };
+        var read = new TaskCompletionSource<TypedDeviceDetailResponse>();
+        api.DeviceHandler = (_, _) => read.Task;
+        var list = TestLists.For(api, new FakeDeviceUpdatesClient());
+        await list.GetAsync();
+        await MoveToKitchenAsync(api, list);
+
+        list.Forget();
+        read.SetResult(InKitchen());
+
+        lists.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_room_the_tabs_have_not_loaded_keeps_the_device_in_a_section_without_loading_again()
+    {
+        var api = Api();
+        var roomReads = 0;
+        api.RoomsHandler = _ =>
+        {
+            roomReads++;
+            return Task.FromResult<IReadOnlyCollection<RoomResponse>>([TestData.CreateRoom(Living, "Living room", 1)]);
+        };
+        var updates = new FakeDeviceUpdatesClient();
+        var list = TestLists.For(api, updates);
+        var devices = new HomeViewModel(api, list, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
+        await devices.RefreshAsync(CancellationToken.None);
+        var home = new HomeDashboardViewModel(api, list, new FakeOfflineCacheStore(), updates, new FakeFavouritesService(), new FakeNavigator(), new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(), new ViewModeService(api));
+        await home.InitializeAsync();
+        var readsBefore = roomReads;
+
+        api.DeviceHandler = (_, _) => Task.FromResult(InKitchen());
+        await list.ReadDeviceAsync(Lamp);
+
+        var sections = DeviceSectioning.Project(devices.VisibleDevices, devices.Rooms, DateTimeOffset.UtcNow, Kitchen);
+        sections.Should().ContainSingle().Which.Header.Should().Be("Kitchen");
+        sections[0].Tiles.Should().ContainSingle();
+        home.Rooms.Single(row => row.RoomId == Kitchen).OnLabel.Should().Be("1 light on");
+        roomReads.Should().Be(readsBefore);
+    }
+
+    [Fact]
+    public async Task No_room_as_the_target_empties_the_sheet_room_and_puts_the_device_under_not_in_a_room()
+    {
+        var api = Api();
+        api.DeviceHandler = (_, _) => Task.FromResult(InKitchen() with { RoomId = Living, RoomName = "Living room" });
+        var updates = new FakeDeviceUpdatesClient();
+        var list = TestLists.For(api, updates);
+        var devices = new HomeViewModel(api, list, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
+        await devices.RefreshAsync(CancellationToken.None);
+        using var sheet = new DeviceDetailViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        await sheet.LoadAsync(Lamp);
+        api.DeviceHandler = (_, _) => Task.FromResult(InKitchen() with { RoomId = null, RoomName = null });
+        var picker = sheet.RoomPickerFor(sheet.Device!, list);
+        await picker.LoadRoomsAsync();
+
+        await picker.MoveToCommand.ExecuteAsync(picker.Rooms.Single(room => room.Id is null));
+
+        sheet.Header!.RoomValue.Should().Be("Not in a room");
+        sheet.Header.RestOfRoomText.Should().BeEmpty();
+        var section = DeviceSectioning.Project(devices.VisibleDevices, devices.Rooms, DateTimeOffset.UtcNow)
+            .Single(candidate => candidate.Tiles.Count > 0);
+        section.Header.Should().Be(DeviceSectioning.NotInARoom);
+    }
+
+    [Fact]
     public async Task Home_recounts_its_rooms_after_a_move()
     {
         var api = Api();

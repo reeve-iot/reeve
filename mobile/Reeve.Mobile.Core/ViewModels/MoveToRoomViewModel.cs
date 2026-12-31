@@ -120,7 +120,21 @@ public partial class MoveToRoomViewModel : ObservableObject
         catch
         {
         }
+
+        try
+        {
+            for (var attempt = 0; attempt < 2 && IsMissingFromList(movedDeviceId); attempt++)
+            {
+                await deviceList.RefreshAsync().ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+        }
     }
+
+    private bool IsMissingFromList(Guid movedDeviceId) =>
+        deviceList.Current is DeviceListSnapshot.Answered answered && answered.Find(movedDeviceId) is null;
 
     private void ApplySelection(Guid? roomId)
     {
