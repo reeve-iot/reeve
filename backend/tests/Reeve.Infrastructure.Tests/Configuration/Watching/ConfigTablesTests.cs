@@ -75,7 +75,7 @@ public sealed class ConfigTablesTests
         { "UPDATE automation.workflows AS w SET current_version_id = @version WHERE w.id = @id", [ConfigGroup.Workflows, ConfigGroup.References] },
         { "UPDATE automation.workflows SET execution_timeout_seconds = @timeout", [ConfigGroup.Workflows, ConfigGroup.References] },
         { "UPDATE automation.workflows SET retry_policy_json = @policy", [ConfigGroup.Workflows, ConfigGroup.References] },
-        { "UPDATE automation.workflows SET name = @name, revision = revision + 1", [ConfigGroup.Workflows] },
+        { "UPDATE automation.workflows SET name = @name, revision = revision + 1", [ConfigGroup.Workflows, ConfigGroup.References] },
         { "UPDATE automation.workflows SET revision = revision + 1", [] },
         { "UPDATE automation.scenes SET \"Name\" = @name", [ConfigGroup.Matter, ConfigGroup.References] },
         { "UPDATE automation.scenes SET \"IsEnabled\" = @enabled", [ConfigGroup.Matter] },

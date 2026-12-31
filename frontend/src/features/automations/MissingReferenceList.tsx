@@ -59,6 +59,7 @@ interface MissingReferenceListProps {
 export function MissingReferenceList({ references, triggerIds, inputLabels = {}, workflowId }: MissingReferenceListProps) {
   const inWorkflow = references.some((reference) => reference.location.startsWith('workflow:') && !reference.calledWorkflowId)
   const calledIds = references.flatMap((reference) => reference.calledWorkflowId ?? [])
+  const onlyCalled = calledIds.length === references.length
   const blocksOf = useStoredBlocks(inWorkflow ? [workflowId, ...calledIds] : calledIds)
   return (
     <Alert severity="warning" data-testid="automation-missing-references">
@@ -88,16 +89,20 @@ export function MissingReferenceList({ references, triggerIds, inputLabels = {},
           )
         })}
       </Box>
-      A trigger among them never fires, and a run that needs one fails. Point the trigger or input at something that exists
-      {inWorkflow ? (
+      {onlyCalled ? 'A run that needs one fails. Edit the called workflow.' : (
         <>
-          , or{' '}
-          <Link component={RouterLink} to={findingEditorRoute({ objectType: 'workflow', objectId: workflowId })} underline="always">
-            edit the workflow
-          </Link>
-          .
+          A trigger among them never fires, and a run that needs one fails. Point the trigger or input at something that exists
+          {inWorkflow ? (
+            <>
+              {calledIds.length > 0 ? ', ' : ', or '}
+              <Link component={RouterLink} to={findingEditorRoute({ objectType: 'workflow', objectId: workflowId })} underline="always">
+                edit the workflow
+              </Link>
+            </>
+          ) : null}
+          {calledIds.length > 0 ? ', or edit the called workflow.' : '.'}
         </>
-      ) : '.'}
+      )}
     </Alert>
   )
 }

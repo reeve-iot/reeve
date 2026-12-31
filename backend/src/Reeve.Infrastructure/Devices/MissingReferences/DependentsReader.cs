@@ -59,7 +59,10 @@ public sealed class DependentsReader(ReeveDbContext db, WorkflowDbContext workfl
         var naming = await MissingReferenceReader.AutomationsNamingAsync(workflowDb, automations, kind, targetId, cancellationToken).ConfigureAwait(false);
         var dependents = automations
             .Where(automation => naming.Contains(automation.Id) || (kind == MissingReferenceKind.Workflow && automation.WorkflowId == targetId))
-            .Select(automation => new DependentResponse(AutomationDependent, automation.Id, automation.Name))
+            .Select(automation => new DependentResponse(AutomationDependent, automation.Id, automation.Name)
+            {
+                BlocksDeletion = kind == MissingReferenceKind.Workflow && automation.WorkflowId == targetId,
+            })
             .ToList();
         var workflows = await MissingReferenceReader.WorkflowsNamingAsync(workflowDb, userId, kind, targetId, cancellationToken).ConfigureAwait(false);
         dependents.AddRange(workflows.Select(workflow => new DependentResponse(WorkflowDependent, workflow.Id, workflow.Name)));

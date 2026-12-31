@@ -1109,7 +1109,8 @@ Before a scene, workflow or geofence is deleted, its dialog lists what stops wor
 (`GET /api/scenes/{id}/dependents`, `/api/workflows/{id}/dependents`, `/api/geofences/{id}/dependents`): your automations
 and published workflows that name it, directly or through a called workflow, and for a scene the shared dashboards and
 your own dashboards with a tile for it. Automations and workflows are listed only with the right to manage automations,
-and those of other users are not listed. The list does not block the deletion.
+and those of other users are not listed. The list does not block the deletion. A workflow that an automation runs directly cannot be deleted, and its dialog lists
+such automations under **Used by**.
 
 The automation summary reports `BrokenTriggerCount` (triggers), `MissingReferenceCount` (distinct places),
 `MissingInputCount` and `MissingBlockCount` (the inputs and workflow blocks among them). Every dashboard response
@@ -1251,7 +1252,7 @@ the automation. Demo automations the reseed rebuilt resume once no missing devic
 The `device-follow-ups` step also raises and clears the alerts about devices, missing references, automations disabled
 for a reason that is gone, a missing home location, a missing C# Script plugin and called workflows with their own run
 policy. It has no period. It runs after a restart, a minute after a run that failed, when a finished collapse could not
-clear its alert, and after a change of what it judges: a device, a helper, a geofence, an automation or its triggers, the current
+clear its alert, and after a change of what it judges: a device, a helper, a geofence, an automation or its triggers, the name, current
 version or run policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
 or the home. Device reports, helper values, runs and health changes do not run it. A change made directly in the
 database, past Reeve, is seen with the next change made through Reeve or after a restart. An alert that cannot be

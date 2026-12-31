@@ -424,6 +424,7 @@ export const dependentResponseSchema = z.object({
   kind: z.string(),
   id: guidSchema,
   name: z.string(),
+  blocksDeletion: z.boolean().default(false),
 })
 export type DependentResponse = z.infer<typeof dependentResponseSchema>
 

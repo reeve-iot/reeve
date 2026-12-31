@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import AlertTitle from '@mui/material/AlertTitle'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
+import type { DependentResponse } from '../contracts/generated/automations'
 import { apiClient } from '../lib/api'
 import { queryKeys } from '../lib/queryKeys'
 
@@ -32,18 +34,33 @@ export function Dependents({ object, id }: { object: keyof typeof SOURCES; id: s
   if (query.data === undefined) {
     return <Typography variant="body2" sx={{ mt: 2 }}>Checking what uses this…</Typography>
   }
-  if (query.data.length === 0) return null
+  const blocking = query.data.filter((dependent) => dependent.blocksDeletion)
+  const breaking = query.data.filter((dependent) => !dependent.blocksDeletion)
 
   return (
+    <>
+      {blocking.length > 0 ? (
+        <DependentList title="Used by" dependents={blocking}>
+          A workflow that an automation runs directly cannot be deleted.
+        </DependentList>
+      ) : null}
+      {breaking.length > 0 ? <DependentList title="Deleting it breaks" dependents={breaking} /> : null}
+    </>
+  )
+}
+
+function DependentList({ title, dependents, children }: { title: string; dependents: readonly DependentResponse[]; children?: ReactNode }) {
+  return (
     <Alert severity="warning" role="note" sx={{ mt: 2 }}>
-      <AlertTitle>Deleting it breaks</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <Box component="ul" sx={{ m: 0, pl: 2.5, maxHeight: 200, overflowY: 'auto' }}>
-        {query.data.map((dependent) => (
+        {dependents.map((dependent) => (
           <li key={`${dependent.kind}:${dependent.id}`}>
             {KIND_LABELS[dependent.kind] ?? dependent.kind} “{dependent.name}”
           </li>
         ))}
       </Box>
+      {children}
     </Alert>
   )
 }

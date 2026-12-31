@@ -98,6 +98,26 @@ describe('ScenesPage', () => {
     expect(await screen.findByRole('button', { name: /new scene/i })).toBeInTheDocument()
   })
 
+  it('still deletes a scene when what uses it cannot be read', async () => {
+    const deleted: string[] = []
+    server.use(
+      http.get('/api/scenes/:id/dependents', () => new HttpResponse(null, { status: 500 })),
+      http.delete('/api/scenes/:id', ({ params }) => {
+        deleted.push(String(params.id))
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp(<ScenesPage />)
+    await user.click(await screen.findByRole('button', { name: 'Delete Good Morning' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete scene' })
+
+    expect(await within(dialog).findByText('What uses this could not be checked.')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(deleted).toHaveLength(1))
+  })
+
   describe('permissions', () => {
     const RUNNER = buildUser(['rooms.view', 'devices.view', 'devices.control', 'scenes.control'], ['Family Member'])
 

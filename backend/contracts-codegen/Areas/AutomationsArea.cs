@@ -42,6 +42,7 @@ internal sealed class AutomationsArea : ContractArea
             .Member<PortAnalysis>(nameof(PortAnalysis.State)).Constants(typeof(PortAnalysisStates))
             .Member<PortAnalysis>(nameof(PortAnalysis.Expression)).Default(null, LeftOutWhenNull)
             .Member<PortAnalysis>(nameof(PortAnalysis.Projection)).Default(null, LeftOutWhenNull);
+        area.Member<DependentResponse>(nameof(DependentResponse.BlocksDeletion)).Default(false, MayBeAbsent);
         area.Member<MissingReferenceResponse>(nameof(MissingReferenceResponse.CalledWorkflowId)).Default(null, MayBeAbsent)
             .Member<MissingReferenceResponse>(nameof(MissingReferenceResponse.CalledWorkflowName)).Default(null, MayBeAbsent);
         area.Member<WorkflowSummaryResponse>(nameof(WorkflowSummaryResponse.ImportWarningsJson)).Optional(MayBeAbsent)

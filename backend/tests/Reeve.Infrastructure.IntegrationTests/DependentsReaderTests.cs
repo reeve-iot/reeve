@@ -96,6 +96,19 @@ public sealed class DependentsReaderTests
     }
 
     [Fact]
+    public async Task Only_an_automation_that_runs_the_workflow_directly_blocks_its_deletion()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var home = await SeedAsync(db);
+
+        var bound = await Reader(db, Everything).OfWorkflowAsync(home.Owner, home.Calling, CancellationToken.None);
+        var called = await Reader(db, Everything).OfWorkflowAsync(home.Owner, home.Activating, CancellationToken.None);
+
+        bound.Should().ContainSingle().Which.BlocksDeletion.Should().BeTrue();
+        called.Should().HaveCount(2).And.OnlyContain(item => !item.BlocksDeletion);
+    }
+
+    [Fact]
     public async Task A_zone_lists_only_the_automations_of_the_asking_user()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
