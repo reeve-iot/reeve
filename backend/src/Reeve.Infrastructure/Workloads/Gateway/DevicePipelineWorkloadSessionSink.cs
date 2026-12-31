@@ -29,7 +29,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
     private readonly Dictionary<Guid, HashSet<string>> unclaimedDataKindWarned = new();
     private readonly HashSet<Guid> unclaimedDataKindSuppressed = new();
     private readonly HashSet<Guid> overlongDataKindWarned = new();
-    private readonly object unclaimedDataKindGate = new();
+    private readonly Lock unclaimedDataKindGate = new();
     internal int UnclaimedDataKindWarningCount
     {
         get { lock (unclaimedDataKindGate) return unclaimedDataKindWarned.Values.Sum(kinds => kinds.Count); }
@@ -103,7 +103,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         if (!IsOwnerRunning(target.Value.ModuleInstanceId))
         {
             session.SnapshotGoesTo(null);
-            await WarnOwnerNotRunningAsync(instanceId, target.Value.ModuleInstanceId, "snapshot", cancellationToken).ConfigureAwait(false);
+            WarnOwnerNotRunning(instanceId, target.Value.ModuleInstanceId, "snapshot");
             return;
         }
 
@@ -155,7 +155,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
         if (!IsOwnerRunning(target.Value.ModuleInstanceId))
         {
-            await WarnOwnerNotRunningAsync(instanceId, target.Value.ModuleInstanceId, "state", cancellationToken).ConfigureAwait(false);
+            WarnOwnerNotRunning(instanceId, target.Value.ModuleInstanceId, "state");
             return;
         }
 
@@ -178,7 +178,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
         if (!IsOwnerRunning(target.Value.ModuleInstanceId))
         {
-            await WarnOwnerNotRunningAsync(instanceId, target.Value.ModuleInstanceId, "discovery", cancellationToken).ConfigureAwait(false);
+            WarnOwnerNotRunning(instanceId, target.Value.ModuleInstanceId, "discovery");
             return;
         }
 
@@ -189,7 +189,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
     private bool IsOwnerRunning(Guid pluginInstanceId)
         => router.IsInstanceLoaded(pluginInstanceId);
 
-    private async ValueTask WarnOwnerNotRunningAsync(Guid instanceId, Guid pluginInstanceId, string what, CancellationToken cancellationToken)
+    private void WarnOwnerNotRunning(Guid instanceId, Guid pluginInstanceId, string what)
     {
         if (!ownerStoppedWarned.TryAdd((instanceId, what), 0))
         {
@@ -222,7 +222,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         var frameIngestor = router.ResolveDataFrameIngestor(target.Value.ModuleInstanceId);
         if (frameIngestor is null)
         {
-            await WarnUnclaimedDataKindOnceAsync(instanceId, target.Value.ModuleInstanceId, dataKind, cancellationToken).ConfigureAwait(false);
+            WarnUnclaimedDataKindOnce(instanceId, dataKind);
             return;
         }
 
@@ -245,7 +245,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask WarnUnclaimedDataKindOnceAsync(Guid instanceId, Guid pluginInstanceId, string dataKind, CancellationToken cancellationToken)
+    private void WarnUnclaimedDataKindOnce(Guid instanceId, string dataKind)
     {
         if (dataKind.Length > MaxUnclaimedDataKindLength)
         {

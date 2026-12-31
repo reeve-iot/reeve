@@ -554,8 +554,7 @@ public sealed class StepUpServiceTests
                 backupCodeService,
                 webAuthnService,
                 DeploymentCapabilities.All,
-                LoginAttemptGates.InMemory(clock),
-                NullLogger<TotpService>.Instance);
+                LoginAttemptGates.InMemory(clock));
 
             var signInMethodReader = Substitute.For<ISignInMethodReader>();
             signInMethodReader.ReadAsync(userId, Arg.Any<CancellationToken>())

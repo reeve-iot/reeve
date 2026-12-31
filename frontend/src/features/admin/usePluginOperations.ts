@@ -9,7 +9,7 @@ const OPEN_REFRESH_MS = 3000
 export const PLUGIN_OPERATION_RUNNING_TITLE = 'An install, update or removal of this plugin is running.'
 
 export function isPluginOperationOpen(operation: PluginOperation | undefined): boolean {
-  return operation !== undefined && operation.finishedUtc === null
+  return operation?.finishedUtc === null
 }
 
 export function usePluginOperations(enabled: boolean): (pluginTypeId: string | null) => PluginOperation | undefined {

@@ -13,6 +13,8 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.IntegrationsView)]
 public sealed class ApplicationsController(IWorkloadApplicationService applications) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+
     /// <summary>The application types this build can deploy.</summary>
     [HttpGet("types")]
     [ProducesResponseType<IReadOnlyList<ApplicationTypeDto>>(StatusCodes.Status200OK)]
@@ -56,7 +58,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
         string typeId, [FromBody] ApplicationDeployRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         var deployed = await applications.DeployAsync(userId, typeId, request, cancellationToken);
         return CreatedAtAction(nameof(Get), new { id = deployed.Id }, deployed);
@@ -88,7 +90,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
         Guid id, [FromBody] ApplicationUpdateRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         return Ok(await applications.UpdateAsync(userId, id, request, cancellationToken));
     }
@@ -103,7 +105,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
         Guid id, [FromBody] ApplicationEnabledRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         return Ok(await applications.SetEnabledAsync(userId, id, request.Enabled, cancellationToken));
     }
@@ -118,7 +120,7 @@ public sealed class ApplicationsController(IWorkloadApplicationService applicati
     public async Task<ActionResult> Remove(Guid id, [FromQuery] bool purgeData, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
 
         await applications.RemoveAsync(userId, id, purgeData, cancellationToken);
         return NoContent();

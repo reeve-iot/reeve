@@ -93,35 +93,36 @@ internal sealed partial class PoolInstanceReconciler(
         Task? changed = null;
         Task? connection = null;
         Task? settle = null;
-        var settling = false;
-        var periodic = false;
+        var due = DueRound.Pass;
         try
         {
             while (true)
             {
                 connection ??= roster.NextConnectionAsync(stoppingToken);
-                await (settling ? SettleAsync(stoppingToken) : periodic ? KeepAsync(stoppingToken) : PassAsync(stoppingToken)).ConfigureAwait(false);
+                await RunDueAsync(due, stoppingToken).ConfigureAwait(false);
                 tick ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
                 changed ??= signal.WaitAsync(stoppingToken);
                 settle ??= Settling ? Task.Delay(SettleInterval, clock, stoppingToken) : null;
                 var first = await Task.WhenAny(settle is null ? [tick, changed, connection] : [tick, changed, connection, settle]).ConfigureAwait(false);
                 await first.ConfigureAwait(false);
-                settling = first == settle;
-                periodic = first == tick && !changed.IsCompleted && !connection.IsCompleted;
-                if (settling)
+                if (first == settle)
                 {
+                    due = DueRound.Settle;
                     settle = null;
                 }
                 else if (first == tick)
                 {
+                    due = DueAfterTick(changed, connection);
                     tick = null;
                 }
                 else if (first == changed)
                 {
+                    due = DueRound.Pass;
                     changed = null;
                 }
                 else
                 {
+                    due = DueRound.Pass;
                     connection = null;
                 }
             }
@@ -130,6 +131,23 @@ internal sealed partial class PoolInstanceReconciler(
         {
         }
     }
+
+    private enum DueRound
+    {
+        Pass,
+        Keep,
+        Settle,
+    }
+
+    private Task RunDueAsync(DueRound due, CancellationToken cancellationToken) => due switch
+    {
+        DueRound.Settle => SettleAsync(cancellationToken),
+        DueRound.Keep => KeepAsync(cancellationToken),
+        _ => PassAsync(cancellationToken),
+    };
+
+    private static DueRound DueAfterTick(Task changed, Task connection) =>
+        changed.IsCompleted || connection.IsCompleted ? DueRound.Pass : DueRound.Keep;
 
     private async Task ApplyAsync(ConnectedPool pool, Func<string, CancellationToken, Task<PoolApplied>> ask, CancellationToken cancellationToken)
     {

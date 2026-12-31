@@ -1159,6 +1159,32 @@ public sealed class PluginMeterForwarderTests
         rig.Forwarder.Stopped.IsCompleted.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Disposing_while_a_report_is_in_flight_ends_the_forwarder_without_reporting_a_failure()
+    {
+        var rig = new Rig(answer: false);
+        rig.Meter().CreateCounter<int>("c").Add(1);
+        await rig.TickAsync();
+
+        await rig.DisposeAsync();
+
+        rig.Forwarder.Stopped.IsCompletedSuccessfully.Should().BeTrue();
+        rig.Logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_caller_that_is_disposed_ends_the_forwarder_without_reporting_a_failure()
+    {
+        await using var rig = new Rig();
+        rig.Caller.Script(MetricsTargets.Report, _ => throw new ObjectDisposedException("session"));
+        rig.Meter().CreateCounter<int>("c").Add(1);
+
+        await rig.TickAsync();
+        await rig.Forwarder.Stopped.WaitAsync(HangGuard);
+
+        rig.Logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().BeEmpty();
+    }
+
     private sealed class FreshText
     {
         public override string ToString() => new('x', 8);

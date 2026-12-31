@@ -22,17 +22,7 @@ internal static class PluginGrantValidation
             if (!requestedCodes.Contains(code))
                 throw new ArgumentException($"Permission '{code}' is not requested by this plugin and cannot be granted.");
 
-        var requestedTypes = new HashSet<string>(
-            PluginDeviceTypeScope.FromNames(requested.DeviceTypeNames).ToNames(), StringComparer.Ordinal);
-        foreach (var name in desiredDeviceTypes ?? Array.Empty<string>())
-            if (!PluginDeviceTypeScope.TryParseName(name, out _))
-                throw new ArgumentException($"Device type '{name}' is not a device type and cannot be granted.");
-
-        var desiredTypes = PluginDeviceTypeScope.FromNames(desiredDeviceTypes ?? Array.Empty<string>()).ToNames();
-        if (requestedTypes.Count > 0)
-            foreach (var t in desiredTypes)
-                if (!requestedTypes.Contains(t))
-                    throw new ArgumentException($"Device type '{t}' is not requested by this plugin and cannot be granted.");
+        var desiredTypes = GrantableDeviceTypes(requested, desiredDeviceTypes);
 
         var requestedHosts = new HashSet<string>(requested.Hosts, StringComparer.OrdinalIgnoreCase);
         foreach (var h in desiredHosts ?? Array.Empty<string>())
@@ -58,5 +48,24 @@ internal static class PluginGrantValidation
             (desiredCodes ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToList(),
             desiredTypes.Distinct(StringComparer.Ordinal).ToList(),
             grantedHosts);
+    }
+
+    private static IEnumerable<string> GrantableDeviceTypes(
+        PluginManifestPermissions requested,
+        IReadOnlyList<string>? desiredDeviceTypes)
+    {
+        var requestedTypes = new HashSet<string>(
+            PluginDeviceTypeScope.FromNames(requested.DeviceTypeNames).ToNames(), StringComparer.Ordinal);
+        foreach (var name in desiredDeviceTypes ?? Array.Empty<string>())
+            if (!PluginDeviceTypeScope.TryParseName(name, out _))
+                throw new ArgumentException($"Device type '{name}' is not a device type and cannot be granted.");
+
+        var desiredTypes = PluginDeviceTypeScope.FromNames(desiredDeviceTypes ?? Array.Empty<string>()).ToNames();
+        if (requestedTypes.Count > 0)
+            foreach (var t in desiredTypes)
+                if (!requestedTypes.Contains(t))
+                    throw new ArgumentException($"Device type '{t}' is not requested by this plugin and cannot be granted.");
+
+        return desiredTypes;
     }
 }
