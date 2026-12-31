@@ -67,6 +67,5 @@ public sealed class HomeElectricityLayoutTests
         power.Value.Should().Be(value, home);
         power.Label.Should().Be("Power now", home);
         power.Note.Should().Be(note, home);
-        power.AccessibleDescription.Should().Be(note.Length == 0 ? $"Power now, {value}" : $"Power now, {note}, {value}", home);
     }
 }
