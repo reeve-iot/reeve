@@ -152,6 +152,31 @@ public sealed partial class DemoContentBuilderTests
         ],
         [], true);
 
+    [Theory]
+    [InlineData(false, "Whole house")]
+    [InlineData(true, "Own meter")]
+    public async Task BuildAsync_marks_the_demo_energy_meter_only_in_a_home_without_an_electricity_meter(bool hasOwnMeter, string expected)
+    {
+        var name = $"{nameof(BuildAsync_marks_the_demo_energy_meter_only_in_a_home_without_an_electricity_meter)}_{hasOwnMeter}";
+        using var dbContext = TestDbContextFactory.Create(name, ensureCreated: false);
+        await TestDbContextFactory.MigrateEveryChainAsync(dbContext);
+        var (target, inventory, rooms) = await SeedInventoryAsync(dbContext);
+        if (hasOwnMeter)
+        {
+            dbContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Own meter", Reeve.Domain.Entities.UtilityType.Electricity,
+                inventory["utility-energy-meter"], "sensor.energy", "watt_hour", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, null, true, null, Now));
+            await dbContext.SaveChangesAsync();
+        }
+
+        await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
+        await CreateBuilder(dbContext).BuildAsync(target, inventory, rooms, CancellationToken.None);
+
+        var meter = (await dbContext.UtilityMeters.AsNoTracking().ToListAsync()).Should().ContainSingle().Which;
+        meter.Name.Should().Be(expected);
+        meter.SourceDeviceId.Should().Be(inventory["utility-energy-meter"]);
+        meter.MeasuresWholeSupply.Should().Be(!hasOwnMeter);
+    }
+
     [Fact]
     public async Task BuildAsync_seeds_no_workflow_that_holds_the_script_block_and_publishes_every_one_without_it_registered()
     {
