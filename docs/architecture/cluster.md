@@ -1090,9 +1090,9 @@ a grant is staged or a device setup is unfinished, and holds the workload update
 the stored trusted keys. The work itself still reads and locks the tables. A raise that repeats an alert with the same
 content changes nothing a group reads and causes no reload. The look-up of the deployed Matter bridge, a plugin's
 command to its workload and its question whether that workload is connected read `Deployments` too, and fall back to the
-tables for a workload row the state does not know yet. Screens and the actions
-of a person read the tables. The session-outage pass judges from the state and reads the tables once more before it
-marks a device offline.
+tables for a workload row the state does not know yet. The fresh/stale label of a device and the wait for the adapters
+after a start read `Deployments` without a second look at the tables. Other screens and the actions of a person read the
+tables. The session-outage pass judges from the state and reads the tables once more before it marks a device offline.
 
 **References.** The `References` group holds what the [device
 follow-ups](../reference/automation-and-workflows.md#device-follow-ups) judge and no other group holds: the current
