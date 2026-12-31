@@ -6,6 +6,7 @@ using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.BabyMonitor;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Configuration;
@@ -109,14 +110,34 @@ public sealed class BabyMonitorSessionServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_heartbeat_whose_access_check_fails_renews_the_session_and_logs_a_warning()
+    public async Task A_heartbeat_before_the_configuration_is_loaded_renews_the_session_and_logs_a_warning()
     {
-        access.CheckAsync(user, profile, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database unavailable"));
+        NotLoaded();
         Room.HeartbeatAsync(session, user).Returns(new BabyMonitorRoomView { At = Now });
 
         (await Service().HeartbeatAsync(user, profile, session)).ServerTimeUtc.Should().Be(Now);
 
         log.Warnings.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Before_the_configuration_is_loaded_every_other_call_fails_without_asking_the_room()
+    {
+        NotLoaded();
+        var service = Service();
+
+        foreach (var call in new Func<Task>[]
+        {
+            () => service.StartAsync(user, profile, new BabyMonitorStartSessionRequest("phone")),
+            () => service.GetStateAsync(user, profile),
+            () => service.AcknowledgeAsync(user, profile, Guid.NewGuid()),
+            () => service.RequestTestAlertAsync(user, profile, session),
+        })
+        {
+            await call.Should().ThrowAsync<ConfigurationNotLoadedException>();
+        }
+
+        Room.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -166,7 +187,10 @@ public sealed class BabyMonitorSessionServiceTests : IDisposable
     }
 
     private void Access(BabyMonitorUseVerdict verdict) =>
-        access.CheckAsync(user, profile, Arg.Any<CancellationToken>()).Returns(new BabyMonitorUseResult(verdict, null, null));
+        access.CheckAsync(user, profile, Arg.Any<CancellationToken>()).Returns(verdict);
+
+    private void NotLoaded() =>
+        access.CheckAsync(user, profile, Arg.Any<CancellationToken>()).ThrowsAsync(new ConfigurationNotLoadedException("BabyMonitor"));
 
     private BabyMonitorSessionService Service(bool enabled = true) =>
         new(db, Substitute.For<IAuthorizationService>(), null!, Substitute.For<ISystemClock>(), access, cluster,

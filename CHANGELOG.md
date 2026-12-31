@@ -22,6 +22,11 @@ Added:
 
 Changed:
 
+- **Creating automations needs a token without a device filter.** A personal access token limited to some devices can
+  still run them, but gets 403 when it creates, changes, imports, switches on or debugs automations, workflows or
+  helpers, or installs a blueprint.
+- **The baby monitor checks access and the camera from memory.** The access check of a listening phone and the camera
+  check of a watched room no longer query the database, and a database outage no longer skips the access check.
 - **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
   which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
   A scene and a command cost the database less. A backend that is killed loses up to the last second of the command log.
@@ -133,6 +138,26 @@ Changed:
 
 Fixed:
 
+- **A withdrawn widget or blueprint version is no longer offered as an update.** When a resource index marks a version
+  as yanked, Reeve asks for confirmation before it installs that version, and labels an installation that runs it. A
+  widget or blueprint of the same name from another repository is not affected.
+- **A combined smoke and carbon monoxide detector no longer reads "Clear" while carbon monoxide is detected.** A
+  detection now leads on the tile, never beside the word "Normal", and a critical alarm state raises the alarm on the
+  device's card and in the room's safety summary.
+- **The phone shows the readings you chose for a tile**, on tiles, favourites and the favourites widget, not only in the
+  browser.
+- **A media player has its power switch on the browser tile**, as on the phone.
+- **The Basic tile settings no longer offer per-channel values that could not be saved**, such as the brightness of one
+  channel.
+- **The phone no longer shows a scene controller as unavailable** when it has never reported a state, as the browser does.
+- **Installed widgets survive changes to their source.** Refreshing or removing a resource index no longer uninstalls
+  widgets, and a widget repository with installed widgets can no longer be deleted.
+- **A gateway token is not rotated during an update on any route.** The admin route
+  `POST api/admin/workloads/instances/{instanceId}/tokens/rotate` answers 409 with the id of the update, as rotating
+  from the workload page does.
+- **A taken name is no longer a server error.** Renaming a scene or a role to a name that is in use, or importing a
+  bundle with a scene whose name is in use, answers 409 and says so. Other requests that collide with a unique value or with related data answer 409 instead of 500, and the
+  server log names the database constraint.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,

@@ -85,6 +85,7 @@ public sealed class ScenesController(ISceneService sceneService) : ReeveControll
     [ProducesResponseType<SceneResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<SceneResponse>> UpdateScene(Guid id, [FromBody] UpdateSceneRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))

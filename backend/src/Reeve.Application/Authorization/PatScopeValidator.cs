@@ -25,6 +25,10 @@ public sealed record PatScopeValidationResult(
 
 public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPatScopeValidator
 {
+    private static readonly HashSet<string> AuthoringPermissions = new(
+        [PermissionCodes.AutomationsManage, PermissionCodes.HelpersManage, PermissionCodes.BlueprintsInstall],
+        StringComparer.OrdinalIgnoreCase);
+
     private readonly IPatScopeDeviceLookup deviceLookup = deviceLookup;
 
     public async Task<PatScopeValidationResult> ValidateAsync(
@@ -37,8 +41,21 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
 
         ValidatePermissions(candidate, userPermissions, errors, warnings);
         await ValidateDevicesAsync(candidate, errors, cancellationToken);
+        WarnAboutAuthoring(candidate, warnings);
 
         return new PatScopeValidationResult(errors, warnings);
+    }
+
+    private static void WarnAboutAuthoring(PatScope candidate, List<string> warnings)
+    {
+        if (candidate.Devices.Mode != PatDeviceFilterMode.All
+            && (candidate.Permissions.IsWildcard
+                || candidate.Permissions.Codes.Any(code => AuthoringPermissions.Contains(code))))
+        {
+            warnings.Add(
+                "A token limited to some devices cannot create, change, switch on or debug automations, " +
+                "workflows or helpers; it can still run automations.");
+        }
     }
 
     private static void ValidatePermissions(

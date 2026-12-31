@@ -1,8 +1,12 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BabyMonitor;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
 
 namespace Reeve.Infrastructure.IntegrationTests.BabyMonitor;
 
@@ -84,9 +88,40 @@ public sealed class BabyMonitorCameraReaderTests
         result[allDisabledId].OperatorStopped.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task A_change_of_the_source_or_the_plugin_is_read_from_the_new_state_and_a_state_not_loaded_is_refused()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var now = DateTimeOffset.UtcNow;
+        var cameraId = Guid.NewGuid();
+        var camera = AddTwoOfflineSources(db, cameraId, "failover", now);
+        var first = camera.Sources.OrderBy(source => source.Priority).First();
+        var second = camera.Sources.Single(source => source.Id != first.Id);
+        camera.RecordSourceHealth(first.Id, SourceHealth.Online, now);
+        camera.RecordSourceHealth(second.Id, SourceHealth.Online, now);
+        await db.SaveChangesAsync();
+        var views = await BabyMonitorViews.LoadAsync(db);
+        var cache = new DeviceIngestViewCache(
+            ScopeFactoryForTests.Handing(db), new TestClock(now), new FakeClusterBus(), new DeviceIngestViewPending(), views.Devices);
+        var reader = new BabyMonitorCameraReader(views.Devices, views.Plugins, cache);
+        var before = (await reader.ReadAsync(cameraId, CancellationToken.None)).Route!;
+
+        camera.RecordSourceHealth(camera.ActiveSourceId!.Value, SourceHealth.Offline, now);
+        await db.SaveChangesAsync();
+        cache.Invalidate([cameraId]);
+        var after = await reader.ReadAsync(cameraId, CancellationToken.None);
+
+        after.Available.Should().BeTrue();
+        after.Route!.ExternalId.Should().NotBe(before.ExternalId);
+        views.Plugins.Publish(instances: PluginInstanceState.Build([(after.Route.PluginInstanceId, "camera", false, 2)], null));
+        (await reader.ReadAsync(cameraId, CancellationToken.None)).OperatorStopped.Should().BeTrue();
+        views.Plugins.Unload();
+        await reader.Invoking(it => it.ReadAsync(cameraId, CancellationToken.None)).Should().ThrowAsync<ConfigurationNotLoadedException>();
+    }
+
     private static async Task<IReadOnlyDictionary<Guid, BabyMonitorCameraReading>> ReadAsync(ReeveDbContext db, params Guid[] cameras)
     {
-        var reader = new BabyMonitorCameraReader(ScopeFactoryForTests.Handing(db));
+        var reader = (await BabyMonitorViews.LoadAsync(db)).CameraReader(db, new TestClock(DateTimeOffset.UtcNow));
         var readings = new Dictionary<Guid, BabyMonitorCameraReading>();
         foreach (var camera in cameras)
         {

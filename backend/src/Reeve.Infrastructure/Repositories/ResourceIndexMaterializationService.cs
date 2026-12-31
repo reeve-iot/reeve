@@ -5,6 +5,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Widgets;
 
 namespace Reeve.Infrastructure.Repositories;
 
@@ -48,15 +49,24 @@ internal sealed class ResourceIndexMaterializationService(
         await MaterializeBlueprintsAsync(index, entries, indexHost, desiredBlueprintUrls, blueprintRepoIds, warnings, cancellationToken);
 
         var desiredWidgetUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await MaterializeWidgetsAsync(index, entries, indexHost, desiredWidgetUrls, widgetRepoIds, warnings, cancellationToken);
+        var unmappedYankedWidgetIds = new HashSet<string>(StringComparer.Ordinal);
+        await MaterializeWidgetsAsync(index, entries, indexHost, desiredWidgetUrls, unmappedYankedWidgetIds, widgetRepoIds, warnings, cancellationToken);
 
         AddUnsupportedResourceTypeWarnings(entries, warnings);
 
         await ReapPluginsAsync(index, desiredPluginSlugs, unmappedYankedPluginIds, pluginRepoIds, cancellationToken);
-        var removedSnapshots = await ReapBlueprintsAsync(index, desiredBlueprintUrls, cancellationToken);
-        await ReapWidgetsAsync(index, desiredWidgetUrls, cancellationToken);
+        var unmappedYankedBlueprintIds = entries
+            .Where(e => e.ResourceType == "blueprint" && e.Yanked && BuildBlueprintRepoUrl(e, indexHost) is null)
+            .Select(e => e.ResourceId)
+            .ToList();
+        var removedSnapshots = await ReapBlueprintsAsync(
+            index, desiredBlueprintUrls, unmappedYankedBlueprintIds, blueprintRepoIds, cancellationToken);
+        await using var transaction = await WidgetRepositoryRemoval.BeginAsync(db, cancellationToken);
+        await ReapWidgetsAsync(index, desiredWidgetUrls, unmappedYankedWidgetIds, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
         await Reeve.Infrastructure.Blueprints.BlueprintRepositoryRemoval.DeleteSnapshotsAsync(objectStorageProvider, removedSnapshots, logger);
 
         if (warnings.Count > 0)
@@ -132,6 +142,7 @@ internal sealed class ResourceIndexMaterializationService(
         List<ResourceIndexEntry> entries,
         string? indexHost,
         HashSet<string> desiredWidgetUrls,
+        HashSet<string> unmappedYankedWidgetIds,
         List<Guid> widgetRepoIds,
         List<string> warnings,
         CancellationToken cancellationToken)
@@ -140,7 +151,8 @@ internal sealed class ResourceIndexMaterializationService(
         {
             if (!TryMapWidget(entry, indexHost, out var url, out var provider, out var displayName, out var mapWarn))
             {
-                if (mapWarn != null) warnings.Add(mapWarn);
+                if (entry.Yanked) unmappedYankedWidgetIds.Add(entry.ResourceId);
+                if (mapWarn != null && !(entry.Yanked && string.IsNullOrWhiteSpace(entry.Source))) warnings.Add(mapWarn);
                 continue;
             }
             if (!IsWidgetHostAllowed(url, provider, out var hostWarn))
@@ -223,13 +235,12 @@ internal sealed class ResourceIndexMaterializationService(
             if (r.OwnerIndexAdopted) r.SetOwnerIndex(null);
             else removedSnapshots.AddRange(await Reeve.Infrastructure.Blueprints.BlueprintRepositoryRemoval.StageAsync(db, r, cancellationToken));
         }
+        await using var transaction = await WidgetRepositoryRemoval.BeginAsync(db, cancellationToken);
         var widgets = await db.WidgetRepositories.Where(r => r.OwnerIndexId == indexId).ToListAsync(cancellationToken);
-        foreach (var r in widgets)
-        {
-            if (r.OwnerIndexAdopted) r.SetOwnerIndex(null);
-            else db.WidgetRepositories.Remove(r);
-        }
+        await ReleaseWidgetsAsync(widgets, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
         await Reeve.Infrastructure.Blueprints.BlueprintRepositoryRemoval.DeleteSnapshotsAsync(objectStorageProvider, removedSnapshots, logger);
     }
 
@@ -389,13 +400,20 @@ internal sealed class ResourceIndexMaterializationService(
         }
     }
 
-    private async Task<IReadOnlyList<string>> ReapBlueprintsAsync(ResourceIndex index, HashSet<string> desiredUrls, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> ReapBlueprintsAsync(ResourceIndex index, HashSet<string> desiredUrls,
+        IReadOnlyCollection<string> yankedIds, List<Guid> touched, CancellationToken cancellationToken)
     {
         var owned = await db.BlueprintRepositories.Where(r => r.OwnerIndexId == index.Id).ToListAsync(cancellationToken);
         var removedSnapshots = new List<string>();
         foreach (var repo in owned)
         {
             if (desiredUrls.Contains(repo.Url)) continue;
+            if (!repo.OwnerIndexAdopted && await db.BlueprintCacheEntries
+                    .AnyAsync(e => e.RepositoryId == repo.Id && yankedIds.Contains(e.BlueprintId), cancellationToken))
+            {
+                touched.Add(repo.Id);
+                continue;
+            }
             if (repo.OwnerIndexAdopted) repo.SetOwnerIndex(null);
             else removedSnapshots.AddRange(await Reeve.Infrastructure.Blueprints.BlueprintRepositoryRemoval.StageAsync(db, repo, cancellationToken));
         }
@@ -432,18 +450,28 @@ internal sealed class ResourceIndexMaterializationService(
         }
     }
 
-    private async Task ReapWidgetsAsync(ResourceIndex index, HashSet<string> desiredUrls, CancellationToken cancellationToken)
+    private async Task ReapWidgetsAsync(ResourceIndex index, HashSet<string> desiredUrls, HashSet<string> yankedIds,
+        CancellationToken cancellationToken)
     {
         var owned = await db.WidgetRepositories.Where(r => r.OwnerIndexId == index.Id).ToListAsync(cancellationToken);
-        foreach (var repo in owned)
+        var unlisted = owned
+            .Where(r => !desiredUrls.Contains(r.Url) && !(!r.OwnerIndexAdopted && yankedIds.Contains(r.Name)))
+            .ToList();
+        await ReleaseWidgetsAsync(unlisted, cancellationToken);
+    }
+
+    private async Task ReleaseWidgetsAsync(IReadOnlyCollection<WidgetRepository> repositories, CancellationToken cancellationToken)
+    {
+        var installed = await WidgetRepositoryRemoval.LockAndReadInstalledAsync(
+            db, repositories.Select(r => r.Id).ToList(), cancellationToken);
+        foreach (var repo in repositories)
         {
-            if (desiredUrls.Contains(repo.Url)) continue;
-            if (repo.OwnerIndexAdopted) repo.SetOwnerIndex(null);
+            if (repo.OwnerIndexAdopted || installed.Contains(repo.Id)) repo.SetOwnerIndex(null);
             else db.WidgetRepositories.Remove(repo);
         }
     }
 
-    private static bool TryMapWidget(ResourceIndexEntry entry, string? indexHost, out string url,
+    internal static bool TryMapWidget(ResourceIndexEntry entry, string? indexHost, out string url,
         out WidgetRepositoryProvider provider, out string displayName, out string? warning)
     {
         url = string.Empty;
@@ -508,7 +536,7 @@ internal sealed class ResourceIndexMaterializationService(
         return null;
     }
 
-    private static string? BuildBlueprintRepoUrl(ResourceIndexEntry entry, string? indexHost)
+    internal static string? BuildBlueprintRepoUrl(ResourceIndexEntry entry, string? indexHost)
     {
         var repo = entry.Repo?.Trim();
         if (string.IsNullOrWhiteSpace(repo)) return null;
@@ -526,6 +554,6 @@ internal sealed class ResourceIndexMaterializationService(
         return name.Length > 200 ? name[..200] : name;
     }
 
-    private static string? TryGetHost(string? url)
+    internal static string? TryGetHost(string? url)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : null;
 }

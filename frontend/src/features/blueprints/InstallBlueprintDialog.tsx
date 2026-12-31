@@ -34,12 +34,14 @@ import { WorkflowSaveAnswerSummary } from '../automations/WorkflowSaveAnswerSumm
 import { DroppedSecretsNotice } from '../automations/DroppedSecretsNotice'
 import { useIsCapabilityOn } from '../auth/authStore'
 import { findingEditorRoute } from '../alerts/findingLinks'
+import { useYankedConfirm } from '../ui/useYankedConfirm'
 
 interface Props {
   repoId: string
   blueprintId: string
   blueprintName: string
   blueprintVersion: string
+  yanked?: boolean
   hasCSharpScriptNodes: boolean
   holdsCSharpScript: boolean
   trustLevel: BlueprintTrustLevel
@@ -66,6 +68,7 @@ export function InstallBlueprintDialog({
   blueprintId,
   blueprintName,
   blueprintVersion,
+  yanked = false,
   hasCSharpScriptNodes,
   holdsCSharpScript,
   trustLevel,
@@ -118,6 +121,8 @@ export function InstallBlueprintDialog({
   const decimalGuard = useDecimalGuard()
   const requiredInputsBound = areBindingsComplete(inputs, bindings)
   const canInstall = (!showScriptWarning || scriptApproved) && requiredInputsBound && !decimalGuard.blocked && !scriptingSwitchedOff
+
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   if (installed) {
     return (
@@ -234,12 +239,13 @@ export function InstallBlueprintDialog({
         <Button onClick={onClose} disabled={installMutation.isPending}>Cancel</Button>
         <Button
           variant="contained"
-          onClick={() => installMutation.mutate()}
+          onClick={() => confirmIfYanked(yanked, blueprintVersion, () => installMutation.mutate())}
           disabled={!canInstall || installMutation.isPending}
         >
           {installMutation.isPending ? 'Installing…' : 'Install'}
         </Button>
       </DialogActions>
+      {yankedConfirm}
     </Dialog>
   )
 }

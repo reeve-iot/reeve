@@ -1202,6 +1202,29 @@ public sealed class HomeDashboardViewModelTests
     }
 
     [Fact]
+    public async Task AFavouriteRow_reads_the_chosen_number_it_has_no_big_field_for()
+    {
+        var sensor = Light(Guid.NewGuid(), on: true, LivingRoomId, "Living room") with
+        {
+            DeviceType = "sensor",
+            AvailabilityDescriptor = new CapabilityAvailabilityDescriptor(
+                DeviceType.Sensor,
+                [new("sensor.humidity", CapabilityKind.Number, false, "Humidity", Unit: "percent_relative_humidity")]),
+            CanonicalState = new Dictionary<string, CanonicalCapabilityStateValue?>
+            {
+                ["sensor.humidity"] = new(CapabilityKind.Number, Number: 55),
+            },
+            BasicTilePreferences = new BasicTilePreferencesDto(
+                "auto", BasicTileStateLineDto.FromKeys(["sensor.humidity"]), BasicTileVisibility.Auto),
+        };
+        var (_, _, vm) = FavouriteHome(sensor);
+
+        await vm.InitializeAsync();
+
+        vm.Favourites.Single().StatusLine.Should().StartWith("Humidity 55");
+    }
+
+    [Fact]
     public async Task AFavouriteSwitchInFlight_doesNotBlockTheSwitchOfAnotherRow()
     {
         var first = Guid.NewGuid();

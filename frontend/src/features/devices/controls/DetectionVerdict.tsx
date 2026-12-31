@@ -6,19 +6,22 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import HelpOutlinedIcon from '@mui/icons-material/HelpOutlined'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { toneTint } from '../../ui/tone'
-import { UNKNOWN_DETECTION_LABEL, type Detection } from '../detection'
+import { UNKNOWN_DETECTION_LABEL, type Detection, type Verdict } from '../detection'
 
 const LOOK = {
   detected: { Icon: WarningAmberIcon, iconColor: 'error.main', textColor: 'errorText', tone: 'error' },
+  warning: { Icon: WarningAmberIcon, iconColor: 'warning.main', textColor: 'warningText', tone: 'warning' },
   clear: { Icon: CheckCircleIcon, iconColor: 'success.main', textColor: 'successText', tone: 'success' },
   unknown: { Icon: HelpOutlinedIcon, iconColor: 'text.secondary', textColor: 'textSecondary', tone: null },
   undeclared: { Icon: null, iconColor: 'text.secondary', textColor: 'textSecondary', tone: null },
-} as const satisfies Record<Detection, unknown>
+} as const satisfies Record<Verdict, unknown>
 
-function verdictLabel(detection: Detection, alarmLabel: string): string | null {
+function verdictLabel(detection: Verdict, alarmLabel: string): string | null {
   switch (detection) {
     case 'detected':
       return alarmLabel
+    case 'warning':
+      return 'Warning'
     case 'clear':
       return 'Safe'
     case 'unknown':
@@ -29,7 +32,7 @@ function verdictLabel(detection: Detection, alarmLabel: string): string | null {
 }
 
 interface DetectionVerdictProps {
-  detection: Detection
+  detection: Verdict
   alarmLabel: string
   children?: ReactNode
 }
