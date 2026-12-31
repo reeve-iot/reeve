@@ -558,7 +558,7 @@ Media plane symptoms (MediaMTX, the remux, switched-off transports, STUN) are in
 | An automation refuses to delete | An automation binds it, a blueprint installation references it, or a run is still pending, running, sleeping or waiting | Unbind, uninstall, or wait for the run to finish |
 | Estimated utility cost differs from the invoice | Sampling gaps, counter resets, rounding, billing-day alignment, unmetered devices and provider surcharges all diverge | Read the figure as an estimate; the provider's invoice is the exact amount |
 | The home's electricity is called approximate, or is higher than the bill | No meter is marked as measuring the whole supply, so every device is added up, a main meter on top of the plugs behind it | Edit the meter that measures everything and turn on **Measures the whole supply** |
-| The home's electricity is called incomplete | A marked meter gives no reading for that figure, or it reports no power, so the meters behind it are counted instead, if there are any | Bring its device back |
+| The home's electricity is called incomplete | A marked meter gives no reading for that figure, or it reports no power, so the meters behind it are counted instead, if there are any. A meter that reports only energy leaves **Current draw** incomplete; **Used today** is not affected | Bring its device back |
 
 ## Signing in, permissions and network access
 
