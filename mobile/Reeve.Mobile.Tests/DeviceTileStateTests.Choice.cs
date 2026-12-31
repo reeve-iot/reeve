@@ -148,6 +148,68 @@ public sealed partial class DeviceTileStateTests
         Tile(Choosing(thermostat, "climate.mode")).StatusLine.Should().Be("Heat");
     }
 
+    private static TypedDeviceSummaryResponse SmokeCo(bool smoke, bool co, string? alarm)
+    {
+        var capabilities = new List<CapabilityAvailability>
+        {
+            new("smokecodetector.smokeDetected", CapabilityKind.Toggle, false, "Smoke detected"),
+            new("smokecodetector.coDetected", CapabilityKind.Toggle, false, "CO detected"),
+            NumberCap("smokecodetector.batteryLevel", "Battery", "percent"),
+        };
+        var state = new List<(string, CanonicalCapabilityStateValue?)>
+        {
+            ("smokecodetector.smokeDetected", Toggle(smoke)),
+            ("smokecodetector.coDetected", Toggle(co)),
+            ("smokecodetector.batteryLevel", Number(90)),
+        };
+        if (alarm is not null)
+        {
+            capabilities.Add(EnumCap("smokecodetector.alarmState", "Alarm state"));
+            state.Add(("smokecodetector.alarmState", Token(alarm)));
+        }
+
+        return Device("smokecodetector", DeviceType.SmokeCoDetector, [.. capabilities], [.. state]);
+    }
+
+    [Theory]
+    [InlineData(false, true, null, "CO")]
+    [InlineData(false, true, "normal", "CO")]
+    [InlineData(false, false, "critical", "Critical")]
+    [InlineData(true, true, null, "Smoke · CO")]
+    [InlineData(true, false, "critical", "Smoke · Critical")]
+    [InlineData(false, false, null, "Clear")]
+    public void A_smoke_and_co_detector_leads_with_its_alarm(bool smoke, bool co, string? alarm, string line)
+    {
+        var plain = Tile(SmokeCo(smoke, co, alarm));
+        var chosen = Tile(Choosing(SmokeCo(smoke, co, alarm), "smokecodetector.batteryLevel"));
+
+        plain.StatusLine.Should().Be(line);
+        plain.CompactLine.Should().Be(line);
+        chosen.Hero.Should().Be($"90{Nb}%");
+        chosen.StatusLine.Should().Be(line);
+        chosen.CompactLine.Should().Be($"{line} · Battery 90{Nb}%");
+    }
+
+    [Fact]
+    public void A_true_detection_is_not_hidden_by_a_false_one_or_a_reading()
+    {
+        var sensor = Device(
+            "sensor", DeviceType.Sensor,
+            [
+                NumberCap("sensor.temperature", "Temperature", "celsius"),
+                NumberCap("sensor.humidity", "Humidity", "percent_relative_humidity"),
+                new("sensor.motionDetected", CapabilityKind.Toggle, false, "Motion"),
+                new("sensor.tamperDetected", CapabilityKind.Toggle, false, "Tamper"),
+            ],
+            [
+                ("sensor.temperature", Number(21)), ("sensor.humidity", Number(55)),
+                ("sensor.motionDetected", Toggle(false)), ("sensor.tamperDetected", Toggle(true)),
+            ]);
+
+        Tile(sensor).StatusLine.Should().Be("Tampered");
+        Tile(Choosing(sensor, "sensor.humidity")).CompactLine.Should().Be($"Tamper · Humidity 55{Nb}%");
+    }
+
     [Fact]
     public void The_sheet_header_does_not_follow_the_reading_choice_of_the_tile()
     {

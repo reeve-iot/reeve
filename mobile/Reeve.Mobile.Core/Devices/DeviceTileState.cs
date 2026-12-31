@@ -105,7 +105,9 @@ public sealed partial record DeviceTileState(
             ["freezeDetected"] = ("Freezing", ClearWord),
             ["vibrationDetected"] = ("Vibration", "Still"),
             ["tamperDetected"] = ("Tampered", "Intact"),
-            ["gasDetected"] = ("Gas detected", ClearWord),
+            ["gasDetected"] = ("Gas", ClearWord),
+            ["smokeDetected"] = ("Smoke", ClearWord),
+            ["coDetected"] = ("CO", ClearWord),
         };
 
     public static DeviceTileState From(TypedDeviceSummaryResponse s, DateTimeOffset nowUtc, bool honoursReadingChoice = true)
@@ -496,7 +498,8 @@ public sealed partial record DeviceTileState(
             moisture = SoilMoisture.IsSoilMoisture(heroCap.Key) ? SoilMoisture.Classify(reading) : null;
         }
 
-        var state = StateToken(s, category)
+        var state = AlarmLead(s, category, DetectionWords)?.Text
+            ?? StateToken(s, category)
             ?? SecondReading(s, measures.Skip(1).FirstOrDefault())
             ?? DetectionWord(s)
             ?? SecondReading(s, numbers.FirstOrDefault(IsDiagnostic))

@@ -64,7 +64,7 @@ public sealed partial record DeviceTileState
         bool hasNumberField,
         string? heatingState)
     {
-        var lead = LeadWord(s, category, on);
+        var lead = AlarmLead(s, category, StateToggleWords) ?? LeadWord(s, category, on);
         var spoken = chosen
             .Where(cap => lead?.Keys.Contains(cap.Key) != true)
             .Select(cap => (Cap: cap, Text: Speak(s, cap)))
@@ -138,31 +138,11 @@ public sealed partial record DeviceTileState
 
     private static string Leaf(string key) => key[(key.LastIndexOf('.') + 1)..];
 
-    private static Lead? StateToggleLead(TypedDeviceSummaryResponse s)
-    {
-        foreach (var cap in s.AvailabilityDescriptor?.Capabilities.Where(c => c.Kind == CapabilityKind.Toggle) ?? [])
-        {
-            var name = Leaf(cap.Key);
-            if (!StateToggleWords.ContainsKey(name) && !name.EndsWith("Detected", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (ReadToggle(s, cap.Key) is not bool flag)
-            {
-                continue;
-            }
-
-            var words = StateToggleWords.TryGetValue(name, out var known) ? known : (True: "Detected", False: ClearWord);
-            var text = flag ? words.True : words.False;
-            if (text.Length > 0)
-            {
-                return new Lead(text, cap.Key);
-            }
-        }
-
-        return null;
-    }
+    private static Lead? StateToggleLead(TypedDeviceSummaryResponse s) =>
+        StateToggles(s, StateToggleWords)
+            .OrderByDescending(toggle => toggle.On)
+            .Select(toggle => new Lead(toggle.Text, toggle.Key))
+            .FirstOrDefault();
 
     private static string TokenWord(string key, string token) =>
         key == "evcharger.state" && EvChargerStateWords.TryGetValue(token, out var word)
