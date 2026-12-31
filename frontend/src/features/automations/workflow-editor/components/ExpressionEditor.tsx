@@ -8,6 +8,16 @@ export interface ExpressionAutocompleteNode {
   readonly type?: string
   readonly children?: readonly ExpressionAutocompleteNode[] | null
   readonly description?: string | null
+  readonly label?: string | null
+  readonly reference?: string | null
+}
+
+export interface InsertableValue {
+  readonly key: string
+  readonly label: string
+  readonly read: string
+  readonly hint?: string | null
+  readonly disabled?: boolean
 }
 
 export interface ExpressionEditorProps {
@@ -22,6 +32,7 @@ export interface ExpressionEditorProps {
   upstream?: readonly UpstreamNode[]
   compileFindings?: readonly string[]
   scopeVariables?: readonly string[]
+  insertables?: readonly InsertableValue[]
 }
 
 export interface PreviewOutcome {
@@ -69,6 +80,33 @@ function withUpstream(
 }
 
 const previousRead = (nodeId: string, output: string) => '${previous.' + nodeId + '.' + output + '}'
+
+const upstreamValues = (upstream: readonly UpstreamNode[]): InsertableValue[] =>
+  upstream.flatMap((node) => node.outputs.map((output) => ({
+    key: `${node.id}-${output.name}`,
+    label: `${node.label} → ${output.name}`,
+    read: previousRead(node.id, output.name),
+    hint: node.referenceable
+      ? (output.type ?? null)
+      : "This block's id cannot be read by an expression: add the block again to read it",
+    disabled: !node.referenceable,
+  })))
+
+const segmentOf = (node: ExpressionAutocompleteNode) => node.reference ?? node.name
+
+const shownName = (node: ExpressionAutocompleteNode) => node.label ?? node.name
+
+const findSegment = (level: readonly ExpressionAutocompleteNode[], segment: string) =>
+  level.find((n) => n.name === segment || n.reference === segment)
+
+function writtenPath(schema: readonly ExpressionAutocompleteNode[], segments: readonly string[]): string[] {
+  let level = schema
+  return segments.map((segment) => {
+    const node = findSegment(level, segment)
+    level = node?.children ?? []
+    return node ? segmentOf(node) : segment
+  })
+}
 
 const CLOCK_PLACEHOLDER = '${now.localhour} >= 22'
 const READABLE_OUTPUT_NAME = /^[\p{L}\p{Nd}_]+$/u
@@ -118,12 +156,12 @@ function resolveSuggestions(
   const partial = segments.at(-1)!
   let level: readonly ExpressionAutocompleteNode[] = schema
   for (let i = 0; i < segments.length - 1; i++) {
-    const exact = level.find((n) => n.name === segments[i])
+    const exact = findSegment(level, segments[i]!)
     if (!exact?.children) return { open: false, prefix: dotted, matches: [] }
     level = exact.children
   }
   const matches = level.filter((n) =>
-    partial.length === 0 || n.name.startsWith(partial),
+    shownName(n).startsWith(partial) || n.name.startsWith(partial),
   )
   return { open: matches.length > 0, prefix: dotted, matches: [...matches] }
 }
@@ -140,6 +178,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
   upstream,
   compileFindings,
   scopeVariables = NO_SCOPE_VARIABLES,
+  insertables,
 }) => {
   const [preview, setPreview] = useState<PreviewOutcome | null>(null)
   const [pending, setPending] = useState(false)
@@ -153,6 +192,7 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
   const runOnly = upstream !== undefined && preview !== null && previewStandsInForRunValue(value, preview, scopeVariables)
   const runHint = runOnly ? previousReadProblem(value, upstream) : null
   const placeholder = useMemo(() => expressionPlaceholder(upstream), [upstream])
+  const values = useMemo(() => insertables ?? (upstream && upstreamValues(upstream)), [insertables, upstream])
 
   const placeCaret = (caret: number) => {
     inputRef.current?.focus()
@@ -218,16 +258,15 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
     const open = value.lastIndexOf('${')
     if (open < 0) return
     const dotted = value.slice(open + 2)
-    const segments = dotted.split('.')
-    segments[segments.length - 1] = suggestion.name
+    const typed = dotted.split('.').slice(0, -1)
+    const segments = [...writtenPath(effectiveSchema ?? [], typed), segmentOf(suggestion)]
     const head = value.slice(0, open + 2)
     const next = head + segments.join('.')
     writeAndPlaceCaret(next, next.length)
   }
 
-  const insertRead = (nodeId: string, output: string) => {
+  const insertRead = (read: string) => {
     setInsertAnchor(null)
-    const read = previousRead(nodeId, output)
     const start = inputRef.current?.selectionStart ?? value.length
     const end = inputRef.current?.selectionEnd ?? start
     writeAndPlaceCaret(value.slice(0, start) + read + value.slice(end), start + read.length)
@@ -256,32 +295,27 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
         placeholder={placeholder}
       />
 
-      {upstream && (
+      {values && (
         <Box>
           <Button
             size="small"
-            disabled={disabled || upstream.length === 0}
+            disabled={disabled || values.length === 0}
             onClick={(e) => setInsertAnchor(e.currentTarget)}
             data-testid="expression-insert-value"
           >
             Insert value
           </Button>
           <Menu anchorEl={insertAnchor} open={insertAnchor !== null} onClose={() => setInsertAnchor(null)}>
-            {upstream.flatMap((node) => node.outputs.map((output) => (
+            {values.map((value) => (
               <MenuItem
-                key={`${node.id}.${output.name}`}
-                disabled={!node.referenceable}
-                onClick={() => insertRead(node.id, output.name)}
-                data-testid={`expression-insert-${node.id}-${output.name}`}
+                key={value.key}
+                disabled={value.disabled}
+                onClick={() => insertRead(value.read)}
+                data-testid={`expression-insert-${value.key}`}
               >
-                <ListItemText
-                  primary={`${node.label} → ${output.name}`}
-                  secondary={node.referenceable
-                    ? (output.type ?? null)
-                    : "This block's id cannot be read by an expression: add the block again to read it"}
-                />
+                <ListItemText primary={value.label} secondary={value.hint} />
               </MenuItem>
-            )))}
+            ))}
           </Menu>
         </Box>
       )}
@@ -295,12 +329,12 @@ export const ExpressionEditor: React.FC<ExpressionEditorProps> = ({
           <List dense disablePadding>
             {suggestions.matches.map((m) => (
               <ListItemButton
-                key={m.name}
+                key={segmentOf(m)}
                 onClick={() => applySuggestion(m)}
                 data-testid={`expression-autocomplete-item-${m.name}`}
               >
                 <ListItemText
-                  primary={m.name}
+                  primary={shownName(m)}
                   secondary={
                     m.description
                       ? `${m.type ?? 'namespace'} — ${m.description}`
