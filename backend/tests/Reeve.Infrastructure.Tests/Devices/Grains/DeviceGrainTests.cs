@@ -5,6 +5,7 @@ using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Tests.Devices.Grains;
 
+[Collection(GrainResponseTimeLimitCollection.Name)]
 public sealed class DeviceGrainTests : IAsyncLifetime
 {
     private const string Temperature = "thermostat.currentTemperature";
@@ -28,6 +29,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
         var run = new WaitingRun(Guid.NewGuid(), Temperature, 1, Guid.NewGuid());
         await cluster.Grain(device).AttachAsync(run);
         var moving = await ReportAsync(Report(21) with { TakenBy = cluster.Second });
+        await cluster.ArrivedOnSecondAsync(device);
 
         var carried = await cluster.Grain(device).ReadAsync([source]);
         var next = await ReportAsync(Report(22));
@@ -49,6 +51,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
         await cluster.Grain(device).FinishedAsync(finished);
         cluster.Time.Advance(TimeSpan.FromMilliseconds(1500));
         await ReportAsync(Report(21) with { TakenBy = cluster.Second });
+        await cluster.ArrivedOnSecondAsync(device);
 
         var carried = await cluster.Grain(device).ReadAsync([]);
         cluster.Time.Advance(TimeSpan.FromMilliseconds(500));
@@ -141,6 +144,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
         await cluster.FirstStore.Reached.WaitAsync(TestContext.Current.CancellationToken);
 
         cluster.Time.Advance(DeviceGrain.MigrationStoreWait);
+        await cluster.ArrivedOnSecondAsync(device);
         var next = await ReportAsync(Report(22));
 
         next.StateVersion.Should().Be(moving.StateVersion + 1);
@@ -171,6 +175,7 @@ public sealed class DeviceGrainTests : IAsyncLifetime
     public async Task A_state_the_old_replica_could_not_store_is_written_in_full_by_the_new_one_when_the_value_repeats()
     {
         await ReportAsync(Report(21) with { TakenBy = cluster.Second });
+        await cluster.ArrivedOnSecondAsync(device);
         await ReportAsync(Report(21));
         (await cluster.HostOfAsync(device)).Should().Be(cluster.Second);
         cluster.SecondStore.Hold();

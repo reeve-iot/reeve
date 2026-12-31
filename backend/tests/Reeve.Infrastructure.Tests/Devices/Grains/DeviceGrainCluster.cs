@@ -13,6 +13,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
 using Orleans.Hosting;
+using Orleans.Metadata;
 using Orleans.Runtime;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.BackendCluster;
@@ -44,6 +45,8 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
 
     public GrainLogs Logs { get; } = new();
 
+    private GrainArrivals SecondArrivals { get; } = new();
+
     public UnreachableStateStore FirstStore { get; } = new();
 
     public UnreachableStateStore SecondStore { get; } = new();
@@ -55,12 +58,17 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
     public static async Task<DeviceGrainCluster> StartAsync()
     {
         var cluster = new DeviceGrainCluster();
-        var (firstSiloPort, firstGatewayPort) = (FreePort(), FreePort());
-        await cluster.AddSiloAsync(cluster.FirstStore, firstSiloPort, firstGatewayPort, null);
-        await cluster.AddSiloAsync(cluster.SecondStore, FreePort(), FreePort(), new IPEndPoint(IPAddress.Loopback, firstSiloPort));
+        var first = FreePortPair();
+        await cluster.AddSiloAsync(cluster.FirstStore, new GrainArrivals(), first, null);
+        await cluster.AddSiloAsync(
+            cluster.SecondStore, cluster.SecondArrivals, FreePortPair(), new IPEndPoint(IPAddress.Loopback, first.Silo));
         await cluster.BothKnownAsync();
+        await cluster.WarmUpAsync();
         return cluster;
     }
+
+    public Task ArrivedOnSecondAsync(Guid deviceId) =>
+        SecondArrivals.Of(Grain(deviceId).GetGrainId()).WaitAsync(Guard);
 
     public IDeviceGrain Grain(Guid deviceId) =>
         silos[0].Services.GetRequiredService<IGrainFactory>().GetGrain<IDeviceGrain>(deviceId);
@@ -95,20 +103,24 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
 
     private static SiloAddress AddressOf(IHost silo) => silo.Services.GetRequiredService<ILocalSiloDetails>().SiloAddress;
 
-    private static int FreePort()
+    private static (int Silo, int Gateway) FreePortPair()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var first = new TcpListener(IPAddress.Loopback, 0);
+        using var second = new TcpListener(IPAddress.Loopback, 0);
+        first.Start();
+        second.Start();
+        return (((IPEndPoint)first.LocalEndpoint).Port, ((IPEndPoint)second.LocalEndpoint).Port);
     }
 
-    private async Task AddSiloAsync(UnreachableStateStore store, int siloPort, int gatewayPort, IPEndPoint? primary)
+    private async Task AddSiloAsync(
+        UnreachableStateStore store, GrainArrivals arrivals, (int Silo, int Gateway) ports, IPEndPoint? primary)
     {
         var written = new ServiceCollection();
         written.AddDbContext<ReeveDbContext>(options => options
             .UseNpgsql("Host=127.0.0.1;Port=1;Database=none;Username=none")
             .AddInterceptors(store));
         var writtenServices = written.BuildServiceProvider();
+        BuildModel(writtenServices);
 
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton<ILoggerFactory>(Logs);
@@ -117,10 +129,31 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
         builder.Services.AddSingleton(Substitute.For<IMachineRunStore>());
         builder.Services.AddSingleton(_ => new DeviceStateWriter(
             writtenServices.GetRequiredService<IServiceScopeFactory>(), Time, NullLogger<DeviceStateWriter>.Instance));
-        builder.UseOrleans(orleans => orleans.UseLocalhostClustering(siloPort, gatewayPort, primary, Cluster, Cluster));
+        builder.Services.AddSingleton<IConfigureGrainContextProvider>(arrivals);
+        builder.UseOrleans(orleans => orleans.UseLocalhostClustering(ports.Silo, ports.Gateway, primary, Cluster, Cluster));
         var silo = builder.Build();
         await silo.StartAsync();
         silos.Add(silo);
+    }
+
+    private static void BuildModel(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        _ = scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Model;
+    }
+
+    private async Task WarmUpAsync()
+    {
+        BuildModel(main);
+        foreach (var silo in silos)
+        {
+            var deviceId = (await AddDeviceAsync()).DeviceId;
+            await silo.Services.GetRequiredService<IGrainFactory>().GetGrain<IDeviceGrain>(deviceId)
+                .ReadAsync([]).WaitAsync(Guard);
+            var other = silos.Single(candidate => candidate != silo);
+            await other.Services.GetRequiredService<IGrainFactory>().GetGrain<IDeviceGrain>(deviceId)
+                .ReadAsync([]).WaitAsync(Guard);
+        }
     }
 
     private async Task BothKnownAsync()
@@ -143,6 +176,30 @@ internal sealed class DeviceGrainCluster : IAsyncDisposable
             }
         }
     }
+}
+
+internal sealed class GrainArrivals : IConfigureGrainContextProvider, IConfigureGrainContext
+{
+    private readonly ConcurrentDictionary<GrainId, TaskCompletionSource> arrivals = new();
+
+    public Task Of(GrainId grain) => Arrival(grain).Task;
+
+    public bool TryGetConfigurator(GrainType grainType, GrainProperties properties, out IConfigureGrainContext configurator)
+    {
+        configurator = this;
+        return grainType == GrainType.Create("device");
+    }
+
+    public void Configure(IGrainContext context) =>
+        context.ObservableLifecycle.Subscribe(
+            nameof(GrainArrivals), GrainLifecycleStage.Last, _ =>
+            {
+                Arrival(context.GrainId).TrySetResult();
+                return Task.CompletedTask;
+            });
+
+    private TaskCompletionSource Arrival(GrainId grain) =>
+        arrivals.GetOrAdd(grain, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
 internal sealed class UnreachableStateStore : DbCommandInterceptor, IDbConnectionInterceptor
