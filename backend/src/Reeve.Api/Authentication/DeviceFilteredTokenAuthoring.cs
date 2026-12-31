@@ -24,7 +24,7 @@ public static class DeviceFilteredTokenAuthoring
 {
     public const string Sentence =
         "A personal access token limited to some devices cannot create, change, switch on or debug automations, "
-        + "workflows or helpers; use a token without a device filter.";
+        + "workflows or helpers, or install blueprints; use a token without a device filter.";
 
     public static bool Refuses(System.Security.Claims.ClaimsPrincipal principal) =>
         !TokenPrincipalScope.AllowsAllDevices(principal);
