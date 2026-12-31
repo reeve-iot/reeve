@@ -172,8 +172,7 @@ Open **Admin, Matter Bridge, Overview**, tick **Enable Matter bridge** and fill 
 | Field | Required | What to enter |
 |---|---|---|
 | Instance ID | yes | `matter-bridge-1` by default. A label for the bridge in the backend's logs. The sidecar's session is bound to the installation's single bridge integration, not to this label (see [Stricter separation](#stricter-separation)) |
-| Fabric label | no | A label written into the fabric metadata, such as `Home` |
-| Vendor ID, Product ID | yes | The Matter attestation identity. The test chain uses `0xFFF1` and `0x8001`. Change the vendor id only for the Google console step or with production attestation |
+| Vendor ID, Product ID | read only | The Matter attestation identity as the bridge last reported it. It comes from the application's parameters **Vendor ID** (`vendorId`) and **Product ID** (`productId`): change them under **Admin, Matter Bridge, Overview**, in **Settings** on the **Deployment** card, and choose **Save parameters**. Before the bridge is deployed, the same two fields are among its deployment settings |
 | Expose Coordinators by default | no | Off by default. A Coordinator device can also be opted in on the Devices tab |
 
 Save. The **Bridge health** card shows the sidecar link only; a deployed bridge that has never been
@@ -236,8 +235,10 @@ bridged devices per bridge.
 registered in a free Google Home Developer Console project:
 
 1. In the [Google Home Developer Console](https://console.home.google.com/) create or open a project.
-2. Add a Matter integration and register vendor id `0xFFF1` and product id `0x8001`. If the console
-   assigns another test vendor id, set it under **Overview, Vendor ID** and save.
+2. Add a Matter integration and register vendor id `0xFFF1` and product id `0x8001`, the defaults of the
+   application. If the console assigns another test vendor id, change the application parameter **Vendor ID**
+   (`vendorId`): **Admin, Matter Bridge, Overview**, **Settings** on the **Deployment** card, **Save parameters**.
+   Once the bridge is running again, the Overview tab shows the number it reports.
 3. Commission with a Google account that is a member of that project; test vendor ids are limited to a
    few accounts.
 4. Google Home app, +, Set up device, Matter device, scan the QR.

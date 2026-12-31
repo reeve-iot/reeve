@@ -74,9 +74,6 @@ const STATUS: MatterBridgeStatusResponse = {
     enabled: true,
     instanceId: 'reeve-bridge',
     bridgeIdentityId: '00000000-0000-0000-0000-0000000000aa',
-    vendorId: 0xfff1,
-    productId: 0x8000,
-    fabricLabel: 'Reeve',
     exposeCoordinators: false,
   },
   healthStatus: 'ConfiguredNotChecked',
@@ -163,6 +160,27 @@ describe('MatterBridgeOverviewPage', () => {
     expect(screen.getByTestId('preflight-link-owner')).toHaveTextContent('fail')
     expect(screen.getByLabelText('Instance ID')).toHaveValue('reeve-bridge')
     expect(screen.queryByLabelText('Broker password')).not.toBeInTheDocument()
+  })
+
+  it('shows the vendor and product ids the bridge reported, without a way to edit them', async () => {
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue({
+      ...STATUS,
+      commissioning: { ...STATUS.commissioning!, vendorId: 0xfff2, productId: 0xab },
+    })
+    wrap(<MatterBridgeOverviewPage />)
+
+    await waitFor(() => expect(screen.getByLabelText('Vendor ID')).toHaveValue('0xFFF2'))
+    expect(screen.getByLabelText('Vendor ID')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Product ID')).toHaveValue('0x00AB')
+    expect(screen.getByLabelText('Product ID')).toHaveAttribute('readonly')
+  })
+
+  it('says the ids are not reported yet while the bridge has sent none', async () => {
+    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue({ ...STATUS, commissioning: null })
+    wrap(<MatterBridgeOverviewPage />)
+
+    await waitFor(() => expect(screen.getByLabelText('Vendor ID')).toHaveValue('Not reported yet'))
+    expect(screen.getByLabelText('Product ID')).toHaveValue('Not reported yet')
   })
 
   it('labels an enabled bridge nothing has checked as Configured (not checked)', async () => {

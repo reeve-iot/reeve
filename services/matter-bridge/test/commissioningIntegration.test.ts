@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import "@matter/nodejs";
 import { Environment } from "@matter/main";
+import { QrPairingCodeCodec } from "@matter/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MatterServer } from "../src/matter/MatterServer.js";
@@ -83,6 +84,50 @@ maybe("MatterServer commissioning accessors — real 0.17.3 API (no network star
     expect(state.vendorId).toBe(server.identity.vendorId);
     expect(state.qrCodePayload).toBeUndefined();
     expect(controller.currentFabricList().fabrics).toEqual([]);
+  });
+});
+
+maybe("MatterServer vendor and product ids — real node, kept storage", () => {
+  it("puts the configured ids in the pairing code and the reported state, and the new ones after a restart", async () => {
+    const env = Environment.default;
+    const storageDir = mkdtempSync(join(tmpdir(), "mb-ids-"));
+    env.vars.set("storage.path", storageDir);
+    const announcedWith = async (vendorId: string, productId: string) => {
+      const config = loadConfig({
+        REEVE_GATEWAY_URL: "wss://x/ws/workloads/matter-bridge-1", REEVE_WORKLOAD_TOKEN: "rwt_test",
+        MATTER_BRIDGE_PORT: "0",
+        MATTER_BRIDGE_UNIQUE_ID: "reeve-bridge-ids",
+        MATTER_BRIDGE_VENDOR_ID: vendorId,
+        MATTER_BRIDGE_PRODUCT_ID: productId,
+      });
+      const server = await MatterServer.create({ config, environment: env });
+      try {
+        const [payload] = QrPairingCodeCodec.decode(server.pairingCodes().qrPairingCode);
+        const reported = new CommissioningController({
+          server,
+          sinks: { emitCommissioningState: () => {}, emitFabricList: () => {}, emitFabricEvent: () => {} },
+        }).currentCommissioningState();
+        return {
+          paired: [payload?.vendorId, payload?.productId],
+          reported: [reported.vendorId, reported.productId],
+        };
+      } finally {
+        await server.close();
+      }
+    };
+
+    try {
+      expect(await announcedWith("0xFFF2", "0x8005")).toEqual({
+        paired: [0xfff2, 0x8005],
+        reported: [0xfff2, 0x8005],
+      });
+      expect(await announcedWith("0xFFF3", "0x8006")).toEqual({
+        paired: [0xfff3, 0x8006],
+        reported: [0xfff3, 0x8006],
+      });
+    } finally {
+      rmSync(storageDir, { recursive: true, force: true });
+    }
   });
 });
 

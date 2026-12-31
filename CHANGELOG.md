@@ -224,6 +224,12 @@ Fixed:
 - **An automation says when its scene, called workflow or geofence was removed.** It looked healthy, but its runs failed,
   did not start or were never triggered. The automation now names what is gone, and System status shows the same alert
   as for a removed helper.
+- **The Vendor ID, Product ID and Fabric label on the Matter bridge page never took effect.** They were saved, but the
+  bridge did not receive them. The fields are gone, and the page shows the Vendor ID and Product ID the bridge reports.
+  If you typed a number there, for example for Google Home, set **Vendor ID** and **Product ID** under **Admin, Matter
+  Bridge, Overview**, in **Settings** on the **Deployment** card
+  ([how](docs/operations/matter-bridge.md#step-4-commission-each-ecosystem)). Reload a browser tab opened before the
+  upgrade to use the page.
 
 Upgrading from 1.7.4:
 

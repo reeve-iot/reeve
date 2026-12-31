@@ -134,7 +134,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         DenyPermission(h.Authz);
 
         await FluentActions.Awaiting(() => h.Service.GetStatusAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
-        await FluentActions.Awaiting(() => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(false, null, null, null, null, null, false))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(false, null, null, false))).Should().ThrowAsync<UnauthorizedAccessException>();
         await FluentActions.Awaiting(() => h.Service.GetIdentityAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
         await FluentActions.Awaiting(() => h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(Guid.NewGuid()))).Should().ThrowAsync<UnauthorizedAccessException>();
         await FluentActions.Awaiting(() => h.Service.GetDevicesAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -166,7 +166,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         var admin = SeedAdmin(h.Db);
         Func<Task> act = write switch
         {
-            "configuration" => () => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(true, null, null, null, null, null, false)),
+            "configuration" => () => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(true, null, null, false)),
             "identity" => () => h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id)),
             "commissioning window" => () => h.Service.OpenCommissioningWindowAsync(actorUserId),
             "fabric removal" => () => h.Service.RemoveFabricAsync(actorUserId, 2),
@@ -202,13 +202,11 @@ public sealed class MatterBridgeIntegrationServiceTests
         var admin = SeedAdmin(h.Db);
 
         var status = await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            Enabled: true, InstanceId: "bridge-x", BridgeIdentityId: null, VendorId: 0xFFF2, ProductId: 0x8002,
-            FabricLabel: "Home", ExposeCoordinators: false));
+            Enabled: true, InstanceId: "bridge-x", BridgeIdentityId: null, ExposeCoordinators: false));
 
         status.Config.Enabled.Should().BeTrue();
         status.Config.BridgeIdentityId.Should().Be(admin.Id, "enabling with no identity defaults to the primary admin");
         status.Config.InstanceId.Should().Be("bridge-x");
-        status.Config.VendorId.Should().Be(0xFFF2);
 
         var row = await h.Db.IntegrationStatuses.SingleAsync(s => s.Kind == IntegrationKind.MatterBridge);
         row.HealthStatus.Should().Be(IntegrationHealthStatus.ConfiguredNotChecked);
@@ -222,7 +220,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         var admin = SeedAdmin(h.Db);
 
         await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            true, null, null, null, null, null, false));
+            true, null, null, false));
         await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
         var status = await h.Service.GetStatusAsync(actorUserId);
 
@@ -242,7 +240,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         SeedAdmin(h.Db);
 
         var saved = await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            true, null, null, null, null, null, false));
+            true, null, null, false));
         var read = await h.Service.GetStatusAsync(actorUserId);
 
         foreach (var status in new[] { saved, read })
@@ -258,10 +256,10 @@ public sealed class MatterBridgeIntegrationServiceTests
         var h = Build();
         SeedAdmin(h.Db);
         await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            true, null, null, null, null, null, false));
+            true, null, null, false));
 
         var status = await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            false, null, null, null, null, null, false));
+            false, null, null, false));
 
         status.HealthStatus.Should().Be(nameof(IntegrationHealthStatus.NotConfigured));
         status.LastSuccessfulCheckAtUtc.Should().BeNull();
@@ -273,7 +271,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         var h = Build();
 
         var act = () => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            true, null, null, null, null, null, false));
+            true, null, null, false));
 
         await act.Should().ThrowAsync<IntegrationConfigurationException>().WithMessage("*identity*");
     }
@@ -933,8 +931,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         var h = Build();
         var admin = SeedAdmin(h.Db);
         await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            Enabled: true, InstanceId: "bridge-x", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
-            FabricLabel: null, ExposeCoordinators: false));
+            Enabled: true, InstanceId: "bridge-x", BridgeIdentityId: admin.Id, ExposeCoordinators: false));
 
         var status = await h.Service.GetStatusAsync(actorUserId);
 
@@ -974,8 +971,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         h.Sessions.Location = location;
         h.Host.LinkRunning.Returns(linkRunning);
         await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
-            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
-            FabricLabel: null, ExposeCoordinators: false));
+            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, ExposeCoordinators: false));
 
         var item = (await h.Service.GetStatusAsync(actorUserId)).Preflight.Single(p => p.Key == "link-owner");
 
@@ -1119,7 +1115,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         PermissionHolder.Grant(h.Authz, PermissionCodes.IntegrationsView);
         Func<Task>[] writes =
         [
-            () => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(false, null, null, null, null, null, false)),
+            () => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(false, null, null, false)),
             () => h.Service.GetIdentityAsync(actorUserId),
             () => h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(Guid.NewGuid())),
             () => h.Service.SetDeviceExposureAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeDeviceExposureRequest(true)),
@@ -1189,6 +1185,51 @@ public sealed class MatterBridgeIntegrationServiceTests
         var status = await h.Service.GetStatusAsync(actorUserId);
 
         status.Commissioning!.Commissioned.Should().BeTrue("the live link is fresher than any cache");
+    }
+
+    [Fact]
+    public async Task Status_carries_the_vendor_and_product_ids_the_bridge_reported()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+        h.Host.LastCommissioningState.Returns(new MatterBridgeCommissioningState(
+            Commissioned: false, WindowOpen: false, VendorId: 0xFFF2, ProductId: 0x8005));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Commissioning!.VendorId.Should().Be(0xFFF2);
+        status.Commissioning.ProductId.Should().Be(0x8005);
+    }
+
+    [Fact]
+    public async Task A_stored_configuration_with_ids_and_a_label_is_still_read_and_saved()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+        await h.Store.SaveValueAsync(
+            MatterBridgeWellKnownIds.SettingsKey,
+            "config",
+            new
+            {
+                Enabled = true,
+                InstanceId = "stored-bridge",
+                BridgeIdentityId = admin.Id,
+                VendorId = 0xFFF2,
+                ProductId = 0x8005,
+                FabricLabel = "Home",
+                ExposeCoordinators = true,
+            },
+            DateTimeOffset.UtcNow,
+            CancellationToken.None);
+
+        var read = await h.Service.GetStatusAsync(actorUserId);
+        var saved = await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            true, null, null, true));
+
+        foreach (var status in new[] { read, saved })
+        {
+            status.Config.Should().Be(new MatterBridgeConfigResponse(true, "stored-bridge", admin.Id, true));
+        }
     }
 
     [Fact]

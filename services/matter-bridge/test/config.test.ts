@@ -194,3 +194,17 @@ describe("loadConfig — MATTER_BRIDGE_MEDIA_PORT", () => {
     );
   });
 });
+
+describe("loadConfig — MATTER_BRIDGE_VENDOR_ID and MATTER_BRIDGE_PRODUCT_ID", () => {
+  it("takes the hexadecimal numbers the application hands to the container", () => {
+    const cfg = loadConfig({
+      REEVE_GATEWAY_URL: gatewayUrl,
+      REEVE_WORKLOAD_TOKEN: "rwt_test",
+      MATTER_BRIDGE_VENDOR_ID: "0xFFF2",
+      MATTER_BRIDGE_PRODUCT_ID: "0x8005",
+    });
+
+    expect(cfg.vendorId).toBe(0xfff2);
+    expect(cfg.productId).toBe(0x8005);
+  });
+});
