@@ -22,6 +22,9 @@ Added:
 
 Changed:
 
+- **Creating automations needs a token without a device filter.** A personal access token limited to some devices can
+  still run them, but gets 403 when it creates, changes, imports, switches on or debugs automations, workflows or
+  helpers, or installs a blueprint.
 - **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
   which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
   A scene and a command cost the database less. A backend that is killed loses up to the last second of the command log.
