@@ -483,7 +483,7 @@ written as telemetry.
   label ([constraints](constraints.md#reachability-is-read-from-availability-not-from-the-freshness-label)).
 - **A pushed state follows the same rules as a read.** The [state messages](../reference/signalr.md#device-state-and-device-definition)
   take the label from the time the source was last heard and "silent" from its last state report, never from the time
-  the device claims for its reading. They differ from a read in four ways:
+  the device claims for its reading. They differ from a read in five ways:
   - Only a switch of the active source asks about the adapter session. A read can answer "stale" for a lost session
     without any message.
   - After a switch, or a new declaration of the active source, the capture time is the time of that change, because
@@ -492,6 +492,8 @@ written as telemetry.
     label "unknown".
   - A location source sends a message only when the presence changes, so a repeated location report moves the
     last-heard time in reads only. It ends a silence through the message below.
+  - The message about a silence gives the last state report as the last-heard time. After a changed capability
+    declaration, the label on an open client can therefore step back until its next read.
 - **A silence is pushed.** A silent device sends nothing, so one [home singleton](constraints.md#exactly-one-in-the-home-is-a-home-singleton)
   watches the devices that can go silent and sends the state message of the active source when the answer changes,
   within a minute. Reports do not call it: each pass walks a list in memory and asks a device only when its day can have
