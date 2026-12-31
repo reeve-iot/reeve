@@ -28,7 +28,8 @@ Changed:
   automation starts by itself once nothing holds it**, also right after you save the repair or rename it, and after a
   removed device or changed inputs, which never started again by themselves before. Switch off the ones that must not.
   Switching during a hold is accepted; the API no longer answers `409` `automation.blocked.device-model`. The API adds
-  `isSwitchedOn` and `holds`, and `isEnabled` still says whether the automation runs now.
+  `isSwitchedOn` and `holds`, and `isEnabled` still says whether the automation runs now. In the web app the switch shows
+  your choice, each hold is listed beside it, and nothing has to be enabled after a repair.
   **Right after the upgrade**, automations whose cause has already ended start. Review the list of switched-off
   automations: an earlier release switched some of them off itself and they cannot be told apart. The upgrade has a
   database migration, for which every replica has to be stopped.

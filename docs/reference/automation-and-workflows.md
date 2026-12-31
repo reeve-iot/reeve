@@ -1183,7 +1183,8 @@ required values that are missing keep the hold.
 In the API, `isSwitchedOn` is the switch, `holds` lists the holds (`reason`, `detail`, `placedAtUtc`) and `isEnabled`
 says whether the automation runs now. `PUT /api/automations/{id}/enabled` sets the switch only.
 `modelDisabled`, `disabledReason` and `disabledDetail` are derived from the holds, and `repairable` is always false.
-The web app shows a held automation as disabled, with the reason of its first hold.
+In the web app the switch on the list and in the edit form shows `isSwitchedOn` and can be changed during a hold. Each
+hold is listed beside it with its reason and detail, and a switched-on held automation is marked `On hold`.
 
 ## Automation and workflow folders
 
