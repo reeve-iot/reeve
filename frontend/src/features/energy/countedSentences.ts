@@ -25,7 +25,7 @@ function joinNames(devices: readonly NamedDevice[], conjunction: 'and' | 'or'): 
 
 function noReading(silent: readonly NamedDevice[]): string {
   const several = new Set(silent.map((device) => device.deviceName)).size > 1
-  return `${joinNames(silent, 'and')} ${several ? 'give' : 'gives'} no reading.`
+  return `${joinNames(silent, 'and')} ${several ? 'give' : 'gives'} no reading for this figure.`
 }
 
 const EVERY_DEVICE = 'This adds up every device that measures electricity, so it is approximate.'

@@ -71,9 +71,9 @@ export const HOME_LAYOUTS = [
     drawingNow: 'Drawing now',
   }),
   layout('a silent marked meter', 'MWF', 'W', 'SubMeters', 'M', '', {
-    energy: 'House meter gives no reading. The result is incomplete.',
+    energy: 'House meter gives no reading for this figure. The result is incomplete.',
     advice: null,
-    shortfall: 'House meter gives no reading. The result is incomplete.',
+    shortfall: 'House meter gives no reading for this figure. The result is incomplete.',
     drawingNow: 'Drawing now, incomplete',
   }),
 ] as const

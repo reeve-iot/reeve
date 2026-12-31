@@ -441,7 +441,7 @@ describe('BasicEnergyOverview', () => {
 
       expect(
         await screen.findByText(
-          'Cellar and Garage give no reading. This adds up every device that measures electricity, so it is approximate.',
+          'Cellar and Garage give no reading for this figure. This adds up every device that measures electricity, so it is approximate.',
         ),
       ).toBeInTheDocument()
       expect(screen.getByText(APPROXIMATE)).toBeInTheDocument()
