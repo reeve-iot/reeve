@@ -31,6 +31,8 @@ internal sealed partial class DeviceGrain(
 
     private const string CarriedState = "device";
 
+    internal static readonly TimeSpan MigrationStoreWait = TimeSpan.FromSeconds(1);
+
     private readonly Dictionary<Guid, Source> sources = [];
     private readonly Dictionary<Guid, WaitingRun> waiting = [];
     private readonly List<(AcceptedDeviceCommand Command, long ArrivedAt)> commands = [];
@@ -51,8 +53,18 @@ internal sealed partial class DeviceGrain(
         }
     }
 
-    public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
-        StoreHeldAsync(cancellationToken);
+    public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
+    {
+        if (reason.ReasonCode != DeactivationReasonCode.Migrating)
+        {
+            await StoreHeldAsync(cancellationToken);
+            return;
+        }
+
+        using var elapsed = new CancellationTokenSource(MigrationStoreWait, clock.Time);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, elapsed.Token);
+        await StoreHeldAsync(bounded.Token);
+    }
 
     public void OnDehydrate(IDehydrationContext dehydrationContext)
     {
@@ -172,7 +184,7 @@ internal sealed partial class DeviceGrain(
     {
         try
         {
-            await writer.FlushAsync(cancellationToken);
+            await writer.FlushAsync(cancellationToken).WaitAsync(cancellationToken);
         }
         catch (Exception exception)
         {

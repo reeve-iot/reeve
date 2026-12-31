@@ -213,6 +213,28 @@ public sealed class DeviceGrainMoveTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_grain_moves_although_the_old_replica_cannot_finish_storing_and_the_new_one_stores_a_repeat()
+    {
+        var source = await OnTheFirstAsync(null);
+        var leaving = writes[First.Name];
+        leaving.Hold();
+        var moving = await ReportAsync(Second, Active(source, 20));
+        await leaving.Reached.WaitAsync(Generous);
+
+        time.Advance(DeviceGrain.MigrationStoreWait);
+        await LivesOnAsync(Second);
+        var repeated = await ReportAsync(Second, Active(source, 20));
+        time.Advance(Window);
+        await Second.Main.GetRequiredService<DeviceStateWriter>().Writing.WaitAsync(Generous);
+
+        repeated.StateVersion.Should().Be(moving.StateVersion + 1);
+        var stored = (await DeviceRows.ReadAsync(ConnectionString, source))!;
+        stored.Version.Should().Be(repeated.StateVersion);
+        DeviceRows.TemperatureOf(stored.TypedJson!).Should().Be(20);
+        leaving.Release();
+    }
+
+    [Fact]
     public async Task A_report_that_names_a_replica_that_has_gone_leaves_the_grain_where_it_is()
     {
         var source = await OnTheFirstAsync(null);

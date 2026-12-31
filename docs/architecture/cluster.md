@@ -579,9 +579,10 @@ source's lock for half a minute. A reset that takes longer still finishes on the
   calls both, described below.
 - **`Reset`** has the replica's writer store everything it holds and deactivates the grain, also when that write fails.
 - **The end of an activation**, by a reset, a move or the stop of its replica, waits until the writer has stored
-  everything it holds, so another replica reads the last state. When that write fails, a warning names the device. An
-  activation that reads the database then answers the stored state until the device reports again; a move takes the held
-  state with it.
+  everything it holds, so another replica reads the last state. A move waits at most one second, so that a database
+  which does not answer keeps no grain from moving. When the states are not stored by the end, a warning names the
+  device. An activation that reads the database then answers the stored state until the device reports again; a move
+  takes the held state with it.
 
 #### The grain follows the active source
 
@@ -593,7 +594,8 @@ named replica is not active in the backend cluster, the grain stays, and the nex
 The move takes the activation's memory with it: every source with its version and state, the waiting runs, and the
 accepted and finished commands with their age, so that none lives longer for the move. Reports that wait on the grain go
 with it. The grain reads neither the database nor the run store on the new replica. A source whose last state the old
-replica could not store is stored in full with its next report, also when that report repeats the value. When the move
+replica has not stored is stored in full with its next report, also when that report repeats the value. The old
+replica's writer keeps that state and goes on trying; the database refuses it once a newer version is stored. When the move
 itself fails, the activation ends, and the next call activates the grain from the database, as after a lost replica.
 
 #### Waiting runs
