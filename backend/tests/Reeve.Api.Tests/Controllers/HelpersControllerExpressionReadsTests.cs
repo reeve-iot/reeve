@@ -78,7 +78,59 @@ public sealed class HelpersControllerExpressionReadsTests
         }
 
         answers[0].Should().BeOfType<HelperErrorResponse>().And.Be(answers[1]);
-        service.ReceivedCalls().Should().OnlyContain(call => call.GetMethodInfo().Name == nameof(IHelperService.ReadsOfExpressionAsync));
+        service.ReceivedCalls().Select(call => call.GetMethodInfo().Name).Distinct().Should().BeSubsetOf(
+            [nameof(IHelperService.ReadsOfExpressionAsync), nameof(IHelperService.GetAsync)]);
         preview.ReceivedCalls().Should().BeEmpty();
+    }
+
+    private static readonly Guid HelperId = Guid.Parse("77777777-0000-0000-0000-000000000002");
+
+    private void Stored(string body, bool deviceExists)
+    {
+        service.GetAsync(HelperId, Arg.Any<CancellationToken>()).Returns(new HelperDto(
+            HelperId, "ExpressionDerived", "a", "A", "null", "{}", null, default, default, body));
+        service.ReadsOfExpressionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Reads(deviceExists));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_helper_whose_stored_expression_is_sent_unchanged_can_be_renamed_and_the_text_is_not_written(bool deviceExists)
+    {
+        Stored(Body, deviceExists);
+
+        var answer = await Controller().Update(HelperId, new UpdateHelperRequest("Renamed", "{}", $" {Body}\n"), CancellationToken.None);
+
+        answer.Result.Should().BeOfType<OkObjectResult>();
+        await service.Received(1).UpdateAsync(
+            HelperId,
+            Arg.Is<HelperUpdateInput>(input => input.DisplayName == "Renamed" && input.ExpressionBody == null),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_result_type_sent_with_the_unchanged_expression_is_checked_and_refused_alike()
+    {
+        var answers = new List<object?>();
+        foreach (var exists in new[] { true, false })
+        {
+            Stored(Body, exists);
+            answers.Add(Refusal(await Controller().Update(
+                HelperId, new UpdateHelperRequest("A", "{}", Body, ResultType: "Boolean"), CancellationToken.None)));
+        }
+
+        answers[0].Should().BeOfType<HelperErrorResponse>().And.Be(answers[1]);
+        await service.DidNotReceiveWithAnyArgs().UpdateAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task A_changed_expression_that_reads_an_id_leading_nowhere_is_refused()
+    {
+        Stored("${device.abc.sensor.temperature}", deviceExists: false);
+
+        var answer = await Controller().Update(HelperId, new UpdateHelperRequest("A", "{}", Body), CancellationToken.None);
+
+        answer.Result.Should().BeOfType<BadRequestObjectResult>();
+        await service.DidNotReceiveWithAnyArgs().UpdateAsync(default, default!, default);
     }
 }

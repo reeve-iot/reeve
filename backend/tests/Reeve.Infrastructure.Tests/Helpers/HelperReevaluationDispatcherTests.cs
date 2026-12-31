@@ -382,6 +382,25 @@ public sealed class HelperReevaluationDispatcherTests
     }
 
     [Fact]
+    public async Task A_device_report_requests_the_helpers_reading_the_device_by_id()
+    {
+        var deviceId = Guid.NewGuid();
+        var helperId = Guid.NewGuid();
+        var registry = new HelperGraphTestState();
+        registry.SetDependencies(helperId, [$"device:{deviceId:N}:temperature"]);
+        registry.Name(deviceId, "kitchen");
+        var requests = new RecordingHelperRequests();
+        var stateFeed = new StubStateFeed();
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
+        await dispatcher.StartAsync(CancellationToken.None);
+
+        await stateFeed.PublishAsync(new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow), CancellationToken.None);
+
+        requests.Requested.Should().Equal(helperId);
+        await dispatcher.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task A_changed_helper_requests_the_helpers_reading_it_by_id()
     {
         var changedHelperId = Guid.NewGuid();
