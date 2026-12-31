@@ -1,8 +1,8 @@
 using Android.Appwidget;
 using Android.Content;
-using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Android;
+using Reeve.Mobile.Core.Devices;
 
 namespace Reeve.Mobile.Platforms.Android;
 
@@ -11,6 +11,7 @@ public sealed class AndroidWidgetUpdater : IWidgetUpdater, IDisposable
     private readonly Context context;
     private readonly Action<string> log;
     private readonly IDeviceUpdatesClient? deviceUpdates;
+    private readonly DeviceList? deviceList;
 
     private readonly SemaphoreSlim renderGate = new(1, 1);
 
@@ -21,23 +22,24 @@ public sealed class AndroidWidgetUpdater : IWidgetUpdater, IDisposable
     public AndroidWidgetUpdater(
         Context? context = null,
         Action<string>? log = null,
-        IDeviceUpdatesClient? deviceUpdates = null)
+        IDeviceUpdatesClient? deviceUpdates = null,
+        DeviceList? deviceList = null)
     {
         this.context = context ?? global::Android.App.Application.Context;
         this.log = log ?? (message => System.Diagnostics.Debug.WriteLine($"AndroidWidgetUpdater: {message}"));
         this.deviceUpdates = deviceUpdates;
+        this.deviceList = deviceList;
         this.pushRefresh = new PushRefreshCoalescer(RefreshAsync, this.log);
 
-        if (deviceUpdates is null)
+        if (deviceList is not null)
         {
-            return;
+            deviceList.Changed += OnListChanged;
         }
 
-        deviceUpdates.DeviceStateChanged += OnDeviceStateChanged;
-        deviceUpdates.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
-        deviceUpdates.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
-
-        deviceUpdates.ListRefreshDue += RequestPushRefresh;
+        if (deviceUpdates is not null)
+        {
+            deviceUpdates.ListRefreshDue += RequestPushRefresh;
+        }
     }
 
     public async Task RefreshAsync()
@@ -93,20 +95,24 @@ public sealed class AndroidWidgetUpdater : IWidgetUpdater, IDisposable
 
         disposed = true;
 
+        if (deviceList is not null)
+        {
+            deviceList.Changed -= OnListChanged;
+        }
+
         if (deviceUpdates is not null)
         {
-            deviceUpdates.DeviceStateChanged -= OnDeviceStateChanged;
-            deviceUpdates.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
-            deviceUpdates.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
             deviceUpdates.ListRefreshDue -= RequestPushRefresh;
         }
     }
 
-    private void OnDeviceStateChanged(DeviceStateChangedEvent _) => RequestPushRefresh();
-
-    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent _) => RequestPushRefresh();
-
-    private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent _) => RequestPushRefresh();
+    private void OnListChanged(DeviceListChange change)
+    {
+        if (change is DeviceListChange.DevicePatched)
+        {
+            RequestPushRefresh();
+        }
+    }
 
     private void RequestPushRefresh()
     {

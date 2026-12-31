@@ -158,6 +158,7 @@ There are three scene slots (one tile per manifest-declared component), numbered
 
 ### Device stream, background delivery and location
 
+- One `DeviceList` per process holds the device list. Home, Devices, the controls panel, shortcuts and the favourites widget read it and never fetch or patch a list themselves. It makes one request at a time and serves the held answer for 15 minutes while no message can have been missed, or for one minute without a stream. It does not start the hub or hold the stream.
 - One loop in `DeviceUpdatesClient` holds the device hub connection and never gives up. SignalR's automatic reconnect stays off, so nothing else opens a connection. Every reason to try now (foreground, network, a screen) goes through the loop's one wake signal.
 - The server mutes the device stream while the app is hidden and unheld, and the client retries unmuting on a timer. Automation notifications arrive either way, and `AutomationNotificationPresenter` reads the ones missed while disconnected. After a mute, reconnect or restart, raise "frames may have been missed" so screens reload, but not for a first connection made at the first try.
 - "Notify me when the app is closed" is opt-in and off by default. The hub stays up in the background only when the preference reads true or a baby-monitor session is live. An unreadable preference hangs up.
@@ -169,8 +170,8 @@ Device sheets mirror the web rules and share projections with the tiles, so the 
 
 - A capability that has not reported shows a dash, never off or zero.
 - A number row uses the descriptor's domain. Without one it uses a unit-based fallback for known units only, and otherwise free numeric entry. Widen the range to include the current reading.
-- A state frame carries values only. A null canonical projection in it means "this frame does not say", never "cleared"; when canonical state is present it replaces the old state wholesale. A read older than the cached capture changes nothing.
-- The definition (device type and descriptor, with channel names and critical flags) comes from a read or from `deviceDefinitionChanged`, which is complete: a null descriptor clears the cached one. A read that started before the message does not undo it on the device sheet or in the system controls. A list read already under way when the message arrives can undo it until the next refresh. Widgets re-read. A server that does not send the message leaves the definition to the next read.
+- A state frame carries values only. A null canonical projection in it means "this frame does not say", never "cleared"; when canonical state is present it replaces the old state wholesale.
+- The definition (device type and descriptor, with channel names and critical flags) comes from a read or from `deviceDefinitionChanged`, which is complete: a null descriptor clears the cached one. A read that started before the message does not undo it, on the device sheet or in the device list. A server that does not send the message leaves the definition to the next read.
 - A critical capability is actuated only by a discrete confirmed action. The first press arms "Confirm?" for 4 seconds on the capability and exact value, and the confirming press must match both. Drags never actuate until release.
 - The camera PTZ pad sends pan and tilt as one canonical command, aims inside the descriptor's domain, and offers a centre only if both axes declare a domain. Rising tilt aims the lens up.
 - Numeric entry is text, because MAUI formats with the current culture and parses invariant, so "1,5" would become 15.

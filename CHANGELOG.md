@@ -133,6 +133,9 @@ Changed:
 
 Fixed:
 
+- **A device change that arrives while the Android app loads its device list is no longer lost.** Home, Devices, the
+  controls panel, shortcuts and the favourites widget now share one list, so the app also asks the server for it less
+  often.
 - **The alert `configuration.not_loaded` stays while any replica cannot load the group.** A replica that loaded it closed
   the alert of one that could not, which kept working with old settings, for `Access` with old rights. The alert now
   names the replicas, can take 30 seconds longer to appear, and closes once every replica has answered and none has the

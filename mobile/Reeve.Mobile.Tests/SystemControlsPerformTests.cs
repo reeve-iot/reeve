@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Android;
+using Reeve.Mobile.Core.Devices;
 using static Reeve.Mobile.Tests.SystemControlsFeedFixtures;
 
 namespace Reeve.Mobile.Tests;
@@ -219,7 +220,10 @@ public sealed class SystemControlsPerformTests
                 return accept(id, command, token);
             };
 
-            Feed = new SystemControlsFeed(Api, Session, new FakeDeviceUpdatesClient(), Clock.Now)
+            var updates = new FakeDeviceUpdatesClient();
+            var list = new DeviceList(
+                Api, Session, updates, new FakeMainThreadDispatcher(), new ClockTimeProvider(Clock.Now));
+            Feed = new SystemControlsFeed(Api, Session, updates, list, Clock.Now)
             {
                 CommandSettleWait = () => Settled.Task,
             };

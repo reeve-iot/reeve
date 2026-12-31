@@ -31,6 +31,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
     private readonly IReeveApiClient apiClient;
     private readonly ISessionService sessionService;
     private readonly IDeviceUpdatesClient updatesClient;
+    private readonly DeviceList deviceList;
     private readonly Func<DateTimeOffset> clock;
     private readonly TimeSpan stalenessDeadline;
     private readonly TimeSpan rereadTimeout;
@@ -39,11 +40,6 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
     private readonly object gate = new();
 
-    private readonly Dictionary<Guid, TypedDeviceSummaryResponse> devicesById = [];
-
-    private readonly Dictionary<Guid, LiveFieldTickets> ticketsById = [];
-    private long lastTicket;
-
     private readonly Dictionary<Guid, bool> commandReadOwedByDevice = [];
     private readonly Dictionary<Guid, long> settleGenerations = [];
     private long lastSettleGeneration;
@@ -51,6 +47,8 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         new(StringComparer.OrdinalIgnoreCase);
     private readonly List<SystemControlSubscription> subscriptions = [];
     private readonly Dictionary<SystemControlSubscription, HashSet<string>> liveControlsBySubscription = [];
+    private readonly Dictionary<SystemControlSubscription, int> pendingSnapshots = [];
+    private long shownAnswer;
     private readonly Dictionary<(string ControlId, string CapabilityKey), Task<bool>> inFlightCriticality = [];
 
     private readonly List<CancellationTokenSource> inFlightSnapshotLoads = [];
@@ -70,6 +68,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         IReeveApiClient apiClient,
         ISessionService sessionService,
         IDeviceUpdatesClient updatesClient,
+        DeviceList deviceList,
         Func<DateTimeOffset>? clock = null,
         TimeSpan? criticalityStalenessDeadline = null,
         TimeSpan? criticalityRereadTimeout = null,
@@ -79,6 +78,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         this.apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         this.sessionService = sessionService ?? throw new ArgumentNullException(nameof(sessionService));
         this.updatesClient = updatesClient ?? throw new ArgumentNullException(nameof(updatesClient));
+        this.deviceList = deviceList ?? throw new ArgumentNullException(nameof(deviceList));
         this.clock = clock ?? (() => DateTimeOffset.UtcNow);
         this.stalenessDeadline = criticalityStalenessDeadline ?? CriticalityStalenessDeadline;
         this.rereadTimeout = criticalityRereadTimeout ?? CriticalityRereadTimeout;
@@ -125,13 +125,10 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         return SystemControlResponse.Ok;
     }
 
-    private TypedDeviceSummaryResponse? HeldDevice(Guid deviceId)
-    {
-        lock (gate)
-        {
-            return devicesById.GetValueOrDefault(deviceId);
-        }
-    }
+    private TypedDeviceSummaryResponse? HeldDevice(Guid deviceId) =>
+        sessionService.IsAuthenticated && deviceList.Current is DeviceListSnapshot.Answered answered
+            ? answered.Find(deviceId)?.Summary
+            : null;
 
     private async Task<TypedDeviceSummaryResponse?> ReadDeviceAsync(Guid deviceId, CancellationToken cancellationToken)
     {
@@ -149,10 +146,8 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
 
         var epoch = BeginAuthenticatedLoad();
-        var ticket = NextTicket();
 
-        var detail = await apiClient.GetDeviceAsync(deviceId, load.Token).ConfigureAwait(false);
-        var read = detail.ToSummary();
+        var entry = await deviceList.ReadDeviceAsync(deviceId, load.Token).ConfigureAwait(false);
         lock (gate)
         {
             if (!MayPublish(epoch))
@@ -160,10 +155,10 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
                 return null;
             }
 
-            PostToSubscribers(PublishRead(read, ticket, clock()).Retirements);
+            PostToSubscribers(PublishEntry(entry).Retirements);
         }
 
-        return read;
+        return entry.Summary;
     }
 
     public void RereadAfterCommand(Guid deviceId)
@@ -251,28 +246,14 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
     private async Task ReadAfterCommandAsync(Guid deviceId)
     {
         var load = new CancellationTokenSource(snapshotTimeout);
-        int epoch;
-        long ticket;
         lock (gate)
         {
             inFlightSnapshotLoads.Add(load);
-            epoch = sessionEpoch;
-            ticket = ++lastTicket;
         }
 
         try
         {
-            var detail = await apiClient.GetDeviceAsync(deviceId, load.Token).ConfigureAwait(false);
-            lock (gate)
-            {
-                if (!MayPublish(epoch) || !devicesById.TryGetValue(deviceId, out var cached))
-                {
-                    return;
-                }
-
-                var result = PublishMergedRead(cached, detail.ToSummary(), ticket, clock());
-                PostToSubscribers([.. result.Projection, .. result.Retirements]);
-            }
+            await deviceList.ReadDeviceAsync(deviceId, load.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -289,84 +270,52 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
     }
 
-    private DeviceProjectionResult PublishMergedRead(
-        TypedDeviceSummaryResponse cached,
-        TypedDeviceSummaryResponse read,
-        long ticket,
-        DateTimeOffset readAt)
+    private DeviceProjectionResult PublishEntry(ListedDevice entry)
     {
-        var tickets = TicketsFor(read.Id);
-        var merged = read;
-        if (tickets.State > ticket)
+        var deviceId = entry.Summary.Id;
+        if (!TryProjectSafely(entry.Summary, houseName, out var descriptors))
         {
-            merged = merged with
-            {
-                CanonicalState = cached.CanonicalState,
-                CapturedAtUtc = cached.CapturedAtUtc,
-                LastSeenAtUtc = cached.LastSeenAtUtc,
-                Freshness = cached.Freshness,
-            };
-        }
-        else
-        {
-            tickets.State = ticket;
+            return new DeviceProjectionResult(PublishedForDevice(deviceId), [], ProjectionSucceeded: false);
         }
 
-        if (tickets.Availability > ticket)
-        {
-            merged = merged with { Availability = cached.Availability };
-        }
-        else
-        {
-            tickets.Availability = ticket;
-        }
-
-        var descriptorFromRead = tickets.Descriptor <= ticket;
-        if (descriptorFromRead)
-        {
-            tickets.Descriptor = ticket;
-        }
-        else
-        {
-            merged = merged with { DeviceType = cached.DeviceType, AvailabilityDescriptor = cached.AvailabilityDescriptor };
-        }
-
-        if (!TryProjectSafely(merged, houseName, out var descriptors))
-        {
-            return new DeviceProjectionResult(PublishedForDevice(read.Id), [], ProjectionSucceeded: false);
-        }
-
-        devicesById[read.Id] = merged;
         foreach (var descriptor in descriptors)
         {
-            var readStamp = descriptorFromRead
-                ? readAt
-                : published.TryGetValue(descriptor.ControlId, out var previous) ? previous.DescriptorReadAtUtc : DateTimeOffset.MinValue;
-            published[descriptor.ControlId] = new PublishedSystemControl(descriptor, readStamp);
+            published[descriptor.ControlId] = new PublishedSystemControl(descriptor, entry.DescriptorReadAtUtc);
         }
 
-        return new DeviceProjectionResult(descriptors, RetireMissingControls(read.Id, descriptors));
+        return new DeviceProjectionResult(descriptors, RetireMissingControls(deviceId, descriptors));
     }
 
-    private DeviceProjectionResult PublishRead(TypedDeviceSummaryResponse read, long ticket, DateTimeOffset readAt)
+    private DeviceProjectionResult[] PublishAnswer(DeviceListSnapshot.Answered answered) =>
+        answered.Devices.Select(PublishEntry).ToArray();
+
+    private static List<SystemControlDescriptor> FrameFor(
+        SystemControlSubscription subscription,
+        IReadOnlyCollection<DeviceProjectionResult> results) =>
+        WithUnresolvedControls(
+            subscription,
+            results
+                .SelectMany(result => result.Projection.Concat(result.Retirements))
+                .Where(descriptor => subscription.Wants(descriptor.ControlId))
+                .ToList());
+
+    private DeviceProjectionResult[] ShowAnswer(
+        DeviceListSnapshot.Answered answered,
+        SystemControlSubscription? except)
     {
-        if (devicesById.TryGetValue(read.Id, out var cached))
+        shownAnswer = answered.AnswerNumber;
+        var results = PublishAnswer(answered);
+        foreach (var subscription in subscriptions)
         {
-            return PublishMergedRead(cached, read, ticket, readAt);
+            if (!ReferenceEquals(subscription, except)
+                && !pendingSnapshots.ContainsKey(subscription)
+                && subscription.ControlIds.Count > 0)
+            {
+                subscription.Post(FrameFor(subscription, results));
+            }
         }
 
-        if (!TryProjectSafely(read, houseName, out var descriptors))
-        {
-            return new DeviceProjectionResult([], [], ProjectionSucceeded: false);
-        }
-
-        RememberRead(read, ticket);
-        foreach (var descriptor in descriptors)
-        {
-            published[descriptor.ControlId] = new PublishedSystemControl(descriptor, readAt);
-        }
-
-        return new DeviceProjectionResult(descriptors, RetireMissingControls(read.Id, descriptors));
+        return results;
     }
 
     private SystemControlDescriptor[] RetireMissingControls(
@@ -406,39 +355,6 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         .Select(entry => entry.Value.Descriptor)
         .ToArray();
 
-    private void RememberRead(TypedDeviceSummaryResponse device, long ticket)
-    {
-        devicesById[device.Id] = device;
-        ticketsById[device.Id] = new LiveFieldTickets { State = ticket, Availability = ticket, Descriptor = ticket };
-    }
-
-    private LiveFieldTickets TicketsFor(Guid deviceId)
-    {
-        if (!ticketsById.TryGetValue(deviceId, out var tickets))
-        {
-            tickets = new LiveFieldTickets();
-            ticketsById[deviceId] = tickets;
-        }
-
-        return tickets;
-    }
-
-    private enum PushedField
-    {
-        State,
-        Availability,
-        Definition,
-    }
-
-    private sealed class LiveFieldTickets
-    {
-        public long State { get; set; }
-
-        public long Availability { get; set; }
-
-        public long Descriptor { get; set; }
-    }
-
     public async Task<IReadOnlyList<SystemControlDescriptor>> LoadAllAsync(
         CancellationToken cancellationToken = default)
     {
@@ -456,13 +372,9 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
 
         var epoch = BeginAuthenticatedLoad();
-        var ticket = NextTicket();
 
-        var devices = await apiClient.GetDevicesAsync(load.Token).ConfigureAwait(false);
+        var answered = await deviceList.GetAsync(load.Token).ConfigureAwait(false);
         var house = await TryReadHouseNameAsync(load.Token).ConfigureAwait(false);
-
-        var descriptors = new List<SystemControlDescriptor>();
-        var readAt = clock();
 
         lock (gate)
         {
@@ -472,20 +384,10 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
             }
 
             houseName = house;
-            devicesById.Clear();
-            ticketsById.Clear();
-            foreach (var device in devices)
-            {
-                RememberRead(device, ticket);
-                foreach (var descriptor in ProjectSafely(device, house))
-                {
-                    published[descriptor.ControlId] = new PublishedSystemControl(descriptor, readAt);
-                    descriptors.Add(descriptor);
-                }
-            }
+            var results = PublishAnswer(deviceList.Current as DeviceListSnapshot.Answered ?? answered);
+            PostToSubscribers(results.SelectMany(result => result.Retirements).ToArray());
+            return results.Where(result => result.ProjectionSucceeded).SelectMany(result => result.Projection).ToArray();
         }
-
-        return descriptors;
     }
 
 
@@ -513,7 +415,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
             AttachHandlers();
         }
 
-        subscription.Enqueue(() => EmitInitialAsync(subscription));
+        EnqueueSnapshot(subscription);
         return subscription;
     }
 
@@ -522,7 +424,49 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         Action<IReadOnlyList<SystemControlDescriptor>> onNext,
         Action<Exception> onError) => Subscribe(controlIds, onNext, onError);
 
-    private async Task EmitInitialAsync(SystemControlSubscription subscription)
+    private void EnqueueSnapshot(SystemControlSubscription subscription)
+    {
+        lock (gate)
+        {
+            pendingSnapshots[subscription] = pendingSnapshots.GetValueOrDefault(subscription) + 1;
+        }
+
+        subscription.Enqueue(async () =>
+        {
+            var owed = true;
+            void Settle()
+            {
+                lock (gate)
+                {
+                    if (!owed)
+                    {
+                        return;
+                    }
+
+                    owed = false;
+                    if (pendingSnapshots.GetValueOrDefault(subscription) > 1)
+                    {
+                        pendingSnapshots[subscription]--;
+                    }
+                    else
+                    {
+                        pendingSnapshots.Remove(subscription);
+                    }
+                }
+            }
+
+            try
+            {
+                await EmitInitialAsync(subscription, Settle).ConfigureAwait(false);
+            }
+            finally
+            {
+                Settle();
+            }
+        });
+    }
+
+    private async Task EmitInitialAsync(SystemControlSubscription subscription, Action settle)
     {
         var load = new CancellationTokenSource(snapshotTimeout);
         lock (gate)
@@ -550,43 +494,33 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
             await EnsureStartedAsync().WaitAsync(load.Token).ConfigureAwait(false);
 
-            var ticket = NextTicket();
-            var devices = await apiClient.GetDevicesAsync(load.Token).ConfigureAwait(false);
+            var answered = await deviceList.GetAsync(load.Token).ConfigureAwait(false);
             var house = await TryReadHouseNameAsync(load.Token).ConfigureAwait(false);
-            var readAt = clock();
 
-            var matching = new List<SystemControlDescriptor>();
-            var invalidated = false;
+            List<SystemControlDescriptor>? frame = null;
             lock (gate)
             {
-                if (!MayPublish(loadEpoch))
-                {
-                    invalidated = true;
-                }
-                else
+                if (MayPublish(loadEpoch))
                 {
                     houseName = house;
-                    var retirements = new List<SystemControlDescriptor>();
-                    foreach (var device in devices)
+                    var latest = deviceList.Current as DeviceListSnapshot.Answered ?? answered;
+                    DeviceProjectionResult[] results;
+                    if (latest.AnswerNumber > shownAnswer)
                     {
-                        var result = PublishRead(device, ticket, readAt);
-                        retirements.AddRange(result.Retirements);
-                        matching.AddRange(result.Projection.Where(d => subscription.Wants(d.ControlId)));
-                        matching.AddRange(result.Retirements.Where(d => subscription.Wants(d.ControlId)));
+                        results = ShowAnswer(latest, subscription);
+                    }
+                    else
+                    {
+                        results = PublishAnswer(latest);
+                        PostToSubscribers(results.SelectMany(result => result.Retirements).ToArray(), subscription);
                     }
 
-                    PostToSubscribers(retirements, subscription);
+                    frame = FrameFor(subscription, results);
+                    settle();
                 }
             }
 
-            if (invalidated)
-            {
-                subscription.DeliverNow(SubscriptionPlaceholders(subscription));
-            }
-            else
-            {
-                subscription.DeliverNow(WithUnresolvedControls(subscription, matching));
-            }
+            subscription.DeliverNow(frame ?? (IReadOnlyList<SystemControlDescriptor>)SubscriptionPlaceholders(subscription));
         }
         catch (Exception ex)
         {
@@ -613,14 +547,6 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
             }
 
             load.Dispose();
-        }
-    }
-
-    private long NextTicket()
-    {
-        lock (gate)
-        {
-            return ++lastTicket;
         }
     }
 
@@ -663,81 +589,55 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
     }
 
 
-    private void OnDeviceStateChanged(DeviceStateChangedEvent e) =>
-        OnDeviceEvent(e.DeviceId, cached => DeviceSummaryPatch.Apply(cached, e), PushedField.State);
-
-    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent e) =>
-        OnDeviceEvent(e.DeviceId, cached => DeviceSummaryPatch.Apply(cached, e), PushedField.Definition);
-
-    private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e) =>
-        OnDeviceEvent(e.DeviceId, cached => DeviceSummaryPatch.Apply(cached, e), PushedField.Availability);
-
-    private void OnDeviceEvent(
-        Guid deviceId,
-        Func<TypedDeviceSummaryResponse, TypedDeviceSummaryResponse> patch,
-        PushedField pushed)
+    private void OnListChanged(DeviceListChange change)
     {
-        SystemControlDescriptor[] descriptors;
+        switch (change)
+        {
+            case DeviceListChange.DevicePatched patched:
+                PublishPatched(patched.DeviceId);
+                break;
+            case DeviceListChange.Replaced:
+                PublishReplaced();
+                break;
+        }
+    }
 
+    private void PublishPatched(Guid deviceId)
+    {
         try
         {
             lock (gate)
             {
-                if (signedOut || !sessionService.IsAuthenticated)
+                if (disposed || signedOut || !sessionService.IsAuthenticated
+                    || deviceList.Current is not DeviceListSnapshot.Answered answered
+                    || answered.Find(deviceId) is not { } entry)
                 {
                     return;
                 }
 
-                if (!devicesById.TryGetValue(deviceId, out var cached))
+                var result = PublishEntry(entry);
+                if (result.ProjectionSucceeded)
                 {
-                    return;
+                    PostToSubscribers([.. result.Projection, .. result.Retirements]);
                 }
-
-                var updated = patch(cached);
-                if (!TryProjectSafely(updated, houseName, out var currentDescriptors))
-                {
-                    return;
-                }
-
-                devicesById[deviceId] = updated;
-                var tickets = TicketsFor(deviceId);
-                var ticket = ++lastTicket;
-                switch (pushed)
-                {
-                    case PushedField.State:
-                        tickets.State = ticket;
-                        break;
-                    case PushedField.Availability:
-                        tickets.Availability = ticket;
-                        break;
-                    case PushedField.Definition:
-                        tickets.Descriptor = ticket;
-                        break;
-                }
-
-                var retirements = RetireMissingControls(deviceId, currentDescriptors);
-                descriptors = currentDescriptors.Concat(retirements).ToArray();
-
-                var readAt = clock();
-                foreach (var descriptor in currentDescriptors)
-                {
-                    var readStamp = readAt;
-                    if (pushed != PushedField.Definition)
-                    {
-                        readStamp = published.TryGetValue(descriptor.ControlId, out var previous)
-                            ? previous.DescriptorReadAtUtc
-                            : DateTimeOffset.MinValue;
-                    }
-
-                    published[descriptor.ControlId] = new PublishedSystemControl(descriptor, readStamp);
-                }
-
-                PostToSubscribers(descriptors);
             }
         }
         catch (Exception ex)
         {
             log($"SystemControlsFeed: dropped a push for {deviceId} — {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private void PublishReplaced()
+    {
+        lock (gate)
+        {
+            if (!disposed && !signedOut && sessionService.IsAuthenticated
+                && deviceList.Current is DeviceListSnapshot.Answered answered
+                && answered.AnswerNumber > shownAnswer)
+            {
+                ShowAnswer(answered, except: null);
+            }
         }
     }
 
@@ -860,18 +760,16 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
 
         int epoch;
-        long ticket;
         lock (gate)
         {
             epoch = sessionEpoch;
-            ticket = ++lastTicket;
         }
 
         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         readCts.CancelAfter(rereadTimeout);
         using var timeoutCts = new CancellationTokenSource();
 
-        var readTask = apiClient.GetDeviceAsync(deviceId, readCts.Token);
+        var readTask = deviceList.ReadDeviceAsync(deviceId, readCts.Token);
         var timeoutTask = Task.Delay(rereadTimeout, timeoutCts.Token);
 
         try
@@ -894,8 +792,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
             await timeoutCts.CancelAsync().ConfigureAwait(false);
         }
 
-        var detail = await readTask.ConfigureAwait(false);
-        var summary = detail.ToSummary();
+        var read = await readTask.ConfigureAwait(false);
         DeviceProjectionResult result;
 
         lock (gate)
@@ -905,8 +802,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
                 return true;
             }
 
-            var readAt = clock();
-            result = PublishRead(summary, ticket, readAt);
+            result = PublishEntry(read);
             PostToSubscribers(result.Retirements);
         }
 
@@ -949,10 +845,10 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
             {
                 controls.Clear();
             }
-            devicesById.Clear();
-            ticketsById.Clear();
             houseName = null;
         }
+
+        deviceList.Forget();
 
         foreach (var load in loads)
         {
@@ -992,7 +888,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
         foreach (var subscription in live)
         {
-            subscription.Enqueue(() => EmitInitialAsync(subscription));
+            EnqueueSnapshot(subscription);
         }
 
         return Task.CompletedTask;
@@ -1140,11 +1036,6 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
     }
 
-    private IReadOnlyList<SystemControlDescriptor> ProjectSafely(TypedDeviceSummaryResponse device, string? house)
-    {
-        return TryProjectSafely(device, house, out var descriptors) ? descriptors : [];
-    }
-
     private bool TryProjectSafely(
         TypedDeviceSummaryResponse device,
         string? house,
@@ -1172,9 +1063,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
 
         handlersAttached = true;
-        updatesClient.DeviceStateChanged += OnDeviceStateChanged;
-        updatesClient.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
-        updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
+        deviceList.Changed += OnListChanged;
         updatesClient.Resynchronised += OnResynchronised;
         streamHold = updatesClient.HoldDeviceStream();
     }
@@ -1187,9 +1076,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
 
         handlersAttached = false;
-        updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
-        updatesClient.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
-        updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
+        deviceList.Changed -= OnListChanged;
         updatesClient.Resynchronised -= OnResynchronised;
         streamHold?.Dispose();
         streamHold = null;
@@ -1212,7 +1099,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
 
         foreach (var subscription in live)
         {
-            subscription.Enqueue(() => EmitInitialAsync(subscription));
+            EnqueueSnapshot(subscription);
         }
     }
 
@@ -1222,6 +1109,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         {
             subscriptions.Remove(subscription);
             liveControlsBySubscription.Remove(subscription);
+            pendingSnapshots.Remove(subscription);
             if (subscriptions.Count == 0)
             {
                 DetachHandlers();

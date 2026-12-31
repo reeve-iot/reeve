@@ -6,6 +6,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Android;
+using Reeve.Mobile.Core.Devices;
 using Reeve.Mobile.Core.Navigation;
 using Reeve.Mobile.Core.Services;
 using static Reeve.Mobile.Tests.SystemControlsFeedFixtures;
@@ -509,6 +510,7 @@ public sealed class SystemControlsFeedTests
         h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), State(("light.isOn", Toggle(false))), pushedAt));
         await first.DrainAsync();
         first.Dispose();
+        h.Updates.ReplaceStream();
 
         served = Light(isOn: false, powerIsCritical: true, capturedAtUtc: StoredStamp(pushedAt)) with { Availability = "offline" };
         using var reopened = h.Subscribe(LightId.ToString());
@@ -655,17 +657,17 @@ public sealed class SystemControlsFeedTests
     }
 
     [Fact]
-    public async Task Disposing_the_last_subscription_unsubscribes_every_hub_handler()
+    public async Task Disposing_the_last_subscription_releases_the_list_and_the_stream()
     {
         using var h = new Harness(Light());
         var subscription = h.Subscribe(LightId.ToString());
         await subscription.DrainAsync();
 
-        HubHandlerCount(h.Updates).Should().BeGreaterThan(0, "a guard that starts at zero proves nothing");
+        FeedAttachments(h).Should().BeGreaterThan(0, "a guard that starts at zero proves nothing");
 
         subscription.Dispose();
 
-        HubHandlerCount(h.Updates).Should().Be(0);
+        FeedAttachments(h).Should().Be(0);
 
         h.Feed.TryGetPublished(LightId.ToString(), out var before).Should().BeTrue();
         h.Updates.RaiseDeviceStateChanged(StateEvent(
@@ -673,6 +675,60 @@ public sealed class SystemControlsFeedTests
             State(("light.isOn", Toggle(false)))));
         h.Feed.TryGetPublished(LightId.ToString(), out var after).Should().BeTrue();
         after.Should().Be(before);
+    }
+
+    [Fact]
+    public async Task Opening_the_panel_over_a_current_list_makes_no_request()
+    {
+        using var h = new Harness(Light());
+        await h.List.GetAsync();
+
+        using var subscription = h.Subscribe(LightId.ToString());
+        await subscription.DrainAsync();
+
+        h.DeviceListReads.Should().Be(1);
+        h.Sink.LastBatch.Single().ControlId.Should().Be(LightId.ToString());
+        h.Sink.LastBatch.Single().IsOn.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Two_subscriptions_share_one_request()
+    {
+        using var h = new Harness(Light());
+        var release = new TaskCompletionSource<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = 0;
+        h.Api.DevicesHandler = _ =>
+        {
+            Interlocked.Increment(ref requests);
+            return release.Task;
+        };
+
+        using var first = h.Subscribe(LightId.ToString());
+        var secondSink = new RecordingControlsSink();
+        using var second = h.Feed.Subscribe([LightId.ToString()], secondSink.OnNext, secondSink.OnError);
+        release.SetResult([Light()]);
+        await first.DrainAsync();
+        await second.DrainAsync();
+
+        requests.Should().Be(1);
+        h.Sink.BatchCount.Should().Be(1);
+        secondSink.BatchCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_resync_then_a_list_refresh_make_one_request()
+    {
+        using var h = new Harness(Light());
+        using var subscription = h.Subscribe(LightId.ToString());
+        await subscription.DrainAsync();
+        var reads = h.DeviceListReads;
+
+        h.Updates.RaiseResynchronised();
+        await h.List.GetAsync();
+        await subscription.DrainAsync();
+
+        h.DeviceListReads.Should().Be(reads + 1);
     }
 
     [Fact]
@@ -711,7 +767,7 @@ public sealed class SystemControlsFeedTests
             0,
             "MayPublish must test `disposed` too: a load that SPANS a dispose satisfies the latch, the epoch and " +
             "IsAuthenticated, so without that term it refills the published snapshot of a disposed feed");
-        SnapshotSize(h.Feed, "devicesById").Should().Be(0, "the same write refills the device cache behind it");
+        h.List.Current.Devices.Should().BeEmpty("the read the feed abandoned must not fill the list either");
 
         h.Feed.TryGetPublished(LightId.ToString(), out _).Should().BeFalse(
             "TryGetPublished backs the action path — a disposed feed must not keep answering with device names, " +
@@ -1318,6 +1374,7 @@ public sealed class SystemControlsFeedTests
         await second.DrainAsync();
 
         h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([OneGangOutlet(2)]);
+        h.Updates.ReplaceStream();
         using var third = h.Subscribe(GangControlId(OutletId, 2));
         await third.DrainAsync();
         await first.DrainAsync();
@@ -1541,6 +1598,7 @@ public sealed class SystemControlsFeedTests
 
         var brokenSink = new RecordingControlsSink();
         h.Api.DevicesHandler = _ => throw new InvalidOperationException("the catalogue contract is broken");
+        h.Updates.ReplaceStream();
         using var broken = h.Feed.Subscribe([LightId.ToString()], brokenSink.OnNext, brokenSink.OnError);
         await broken.DrainAsync();
 
@@ -1585,13 +1643,13 @@ public sealed class SystemControlsFeedTests
 
         using var subscription = h.Subscribe(LightId.ToString());
         await entered.Task;
-        HubHandlerCount(h.Updates).Should().BeGreaterThan(0, "a guard that starts at zero proves nothing");
+        FeedAttachments(h).Should().BeGreaterThan(0, "a guard that starts at zero proves nothing");
 
         negotiate.SetResult();
         await subscription.DrainAsync();
 
         h.Sink.Errors.Should().ContainSingle().Which.Should().BeOfType<InvalidOperationException>();
-        HubHandlerCount(h.Updates).Should().Be(
+        FeedAttachments(h).Should().Be(
             0,
             "SystemUI never cancels an errored provider, so a subscription that does not detach ITSELF leaves the " +
             "feed's handlers on the app-wide IDeviceUpdatesClient singleton — re-projecting for a panel nobody is " +
@@ -1623,7 +1681,7 @@ public sealed class SystemControlsFeedTests
             });
 
         await entered.Task;
-        HubHandlerCount(h.Updates).Should().BeGreaterThan(0, "a guard that starts at zero proves nothing");
+        FeedAttachments(h).Should().BeGreaterThan(0, "a guard that starts at zero proves nothing");
         negotiate.SetResult();
 
         await onErrorRan.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1631,8 +1689,8 @@ public sealed class SystemControlsFeedTests
 
         drainWasDoneWhenHandedBack.Should().BeFalse(
             "the drain was taken while the subscription still held the hub handlers, so reporting it done there " +
-            "is what lets a caller read HubHandlerCount before the feed has let go");
-        HubHandlerCount(h.Updates).Should().Be(0, "the awaited drain must mean the teardown has finished");
+            "is what lets a caller read the attachments before the feed has let go");
+        FeedAttachments(h).Should().Be(0, "the awaited drain must mean the teardown has finished");
     }
 
     [Fact]
@@ -1652,7 +1710,7 @@ public sealed class SystemControlsFeedTests
         preDrain.IsCompleted.Should().BeFalse("the barrier sits behind a load the StartBlocker is holding");
 
         bool drainWasDoneWhenTheHandlersCameOff = true;
-        h.Updates.DeviceStateChangedHandlerRemoved = () =>
+        h.Updates.HoldReleased = () =>
             drainWasDoneWhenTheHandlersCameOff = preDrain.IsCompleted;
 
         negotiate.SetResult();
@@ -1660,7 +1718,7 @@ public sealed class SystemControlsFeedTests
 
         drainWasDoneWhenTheHandlersCameOff.Should().BeFalse(
             "releasing the barrier before onDisposed lets its awaiter read the hub handlers as still attached");
-        HubHandlerCount(h.Updates).Should().Be(0, "the feed must have let go by the time the barrier completes");
+        FeedAttachments(h).Should().Be(0, "the feed must have let go by the time the barrier completes");
     }
 
     private static bool SignedOutLatch(SystemControlsFeed feed)
@@ -1685,16 +1743,14 @@ public sealed class SystemControlsFeedTests
         return ((System.Collections.ICollection)field!.GetValue(feed)!).Count;
     }
 
-    private static int HubHandlerCount(FakeDeviceUpdatesClient client) =>
-        new[] { "deviceStateChanged", "DeviceDefinitionChanged", "DeviceAvailabilityChanged", "DeviceCommandStatusChanged" }
-            .Select(name => typeof(FakeDeviceUpdatesClient)
-                .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic))
-            .Select(field =>
-            {
-                field.Should().NotBeNull("the event's backing field must be findable for this guard");
-                return field!.GetValue(client) as Delegate;
-            })
-            .Sum(handler => handler?.GetInvocationList().Length ?? 0);
+    private static int FeedAttachments(Harness h)
+    {
+        var changed = typeof(DeviceList).GetField("Changed", BindingFlags.Instance | BindingFlags.NonPublic);
+        changed.Should().NotBeNull("the event's backing field must be findable for this guard");
+        return ((changed!.GetValue(h.List) as Delegate)?.GetInvocationList().Length ?? 0)
+            + h.Updates.ResynchronisedSubscriberCount
+            + h.Updates.ActiveHolds;
+    }
 
     private sealed class Harness : IDisposable
     {
@@ -1731,10 +1787,13 @@ public sealed class SystemControlsFeedTests
                 return Task.FromResult(NextDetail ?? AsDetail(devices.First(d => d.Id == id)));
             };
 
+            List = new DeviceList(
+                Api, Session, Updates, new FakeMainThreadDispatcher(), new ClockTimeProvider(Clock.Now));
             Feed = new SystemControlsFeed(
                 Api,
                 Session,
                 Updates,
+                List,
                 Clock.Now,
                 criticalityStalenessDeadline: TimeSpan.FromMinutes(15),
                 criticalityRereadTimeout: rereadTimeout,
@@ -1756,6 +1815,8 @@ public sealed class SystemControlsFeedTests
         public RecordingControlsSink Sink { get; } = new();
 
         public SystemControlsFeed Feed { get; }
+
+        public DeviceList List { get; }
 
         public TypedDeviceDetailResponse? NextDetail { get; set; }
 

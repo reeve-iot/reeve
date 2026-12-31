@@ -19,7 +19,7 @@ public sealed class ReeveShortcutPublisher : IShortcutPublisher, IBabyMonitorSho
     private readonly IFavouritesChangeSignal? favouritesChangeSignal;
     private readonly ISessionService? sessionService;
     private readonly IFavouritesService? favouritesService;
-    private readonly IReeveApiClient? apiClient;
+    private readonly DeviceList? deviceList;
     private readonly DynamicShortcutCoalescer coalescer;
     private readonly Action<string> log;
     private bool disposed;
@@ -36,7 +36,7 @@ public sealed class ReeveShortcutPublisher : IShortcutPublisher, IBabyMonitorSho
         IFavouritesChangeSignal? favouritesChangeSignal = null,
         ISessionService? sessionService = null,
         IFavouritesService? favouritesService = null,
-        IReeveApiClient? apiClient = null,
+        DeviceList? deviceList = null,
         Context? context = null,
         TimeSpan? coalescingWindow = null,
         Action<string>? log = null)
@@ -46,7 +46,7 @@ public sealed class ReeveShortcutPublisher : IShortcutPublisher, IBabyMonitorSho
         this.favouritesChangeSignal = favouritesChangeSignal ?? Resolve<IFavouritesChangeSignal>();
         this.sessionService = sessionService ?? Resolve<ISessionService>();
         this.favouritesService = favouritesService ?? Resolve<IFavouritesService>();
-        this.apiClient = apiClient ?? Resolve<IReeveApiClient>();
+        this.deviceList = deviceList ?? Resolve<DeviceList>();
 
         coalescer = new DynamicShortcutCoalescer(BuildPlanAsync, ApplyPlanAsync, coalescingWindow);
 
@@ -176,18 +176,18 @@ public sealed class ReeveShortcutPublisher : IShortcutPublisher, IBabyMonitorSho
 
     private async Task<IReadOnlyList<ShortcutEntry>?> ResolveVisibleShortcutsAsync()
     {
-        if (apiClient is null)
+        if (deviceList is null)
         {
-            log("ReeveShortcutPublisher: no API client — pinned shortcuts can be re-enabled but not restored.");
+            log("ReeveShortcutPublisher: no device list — pinned shortcuts can be re-enabled but not restored.");
             return null;
         }
 
         try
         {
             using var resolveTimeout = new CancellationTokenSource(ResolveVisibleShortcutsTimeout);
-            var devices = await apiClient.GetDevicesAsync(resolveTimeout.Token).ConfigureAwait(false);
+            var held = await deviceList.GetAsync(resolveTimeout.Token).ConfigureAwait(false);
 
-            return devices
+            return held.Summaries
                 .SelectMany(ToCandidates)
                 .Select(candidate => new ShortcutEntry(
                     candidate.DeviceId,
@@ -346,9 +346,9 @@ public sealed class ReeveShortcutPublisher : IShortcutPublisher, IBabyMonitorSho
 
     private async Task<DynamicShortcutPlan> BuildPlanAsync(CancellationToken ct)
     {
-        if (favouritesService is null || apiClient is null)
+        if (favouritesService is null || deviceList is null)
         {
-            log("ReeveShortcutPublisher: cannot build a shortcut plan — favourites or API client unavailable.");
+            log("ReeveShortcutPublisher: cannot build a shortcut plan — favourites or device list unavailable.");
             return DynamicShortcutPlan.Empty;
         }
 
@@ -362,8 +362,8 @@ public sealed class ReeveShortcutPublisher : IShortcutPublisher, IBabyMonitorSho
         planEpoch = epoch;
 
         var favourites = await favouritesService.GetAsync(ct).ConfigureAwait(false);
-        var devices = await apiClient.GetDevicesAsync(ct).ConfigureAwait(false);
-        var candidates = devices.SelectMany(ToCandidates).ToArray();
+        var held = await deviceList.GetAsync(ct).ConfigureAwait(false);
+        var candidates = held.Summaries.SelectMany(ToCandidates).ToArray();
 
         RestoreOutstandingPinnedCopies(candidates, epoch);
 

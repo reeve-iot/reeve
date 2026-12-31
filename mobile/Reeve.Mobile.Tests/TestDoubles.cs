@@ -1565,19 +1565,9 @@ internal static class DeviceHubReplacement
 
 internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
 {
-    private Action<DeviceStateChangedEvent>? deviceStateChanged;
+    public Action? HoldReleased { get; set; }
 
-    public Action? DeviceStateChangedHandlerRemoved { get; set; }
-
-    public event Action<DeviceStateChangedEvent>? DeviceStateChanged
-    {
-        add => deviceStateChanged += value;
-        remove
-        {
-            deviceStateChanged -= value;
-            DeviceStateChangedHandlerRemoved?.Invoke();
-        }
-    }
+    public event Action<DeviceStateChangedEvent>? DeviceStateChanged;
 
     public event Action<DeviceDefinitionChangedEvent>? DeviceDefinitionChanged;
     public event Action<DeviceAvailabilityChangedEvent>? DeviceAvailabilityChanged;
@@ -1635,6 +1625,7 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
             {
                 released = true;
                 owner.ActiveHolds--;
+                owner.HoldReleased?.Invoke();
             }
         }
     }
@@ -1690,7 +1681,7 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
         IsConnected = false;
     }
 
-    public void RaiseDeviceStateChanged(DeviceStateChangedEvent e) => deviceStateChanged?.Invoke(e);
+    public void RaiseDeviceStateChanged(DeviceStateChangedEvent e) => DeviceStateChanged?.Invoke(e);
     public void RaiseDeviceDefinitionChanged(DeviceDefinitionChangedEvent e) => DeviceDefinitionChanged?.Invoke(e);
     public void RaiseDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e) => DeviceAvailabilityChanged?.Invoke(e);
     public void RaiseDeviceCommandStatusChanged(DeviceCommandStatusChangedEvent e) => DeviceCommandStatusChanged?.Invoke(e);
@@ -1706,6 +1697,11 @@ internal static class TestLists
 {
     public static DeviceList For(IReeveApiClient apiClient, IDeviceUpdatesClient updatesClient) =>
         new(apiClient, new FakeSessionService(), updatesClient, new FakeMainThreadDispatcher(), TimeProvider.System);
+}
+
+internal sealed class ClockTimeProvider(Func<DateTimeOffset> now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now();
 }
 
 internal static class TestData
