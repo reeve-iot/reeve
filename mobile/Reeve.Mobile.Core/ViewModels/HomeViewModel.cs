@@ -110,8 +110,8 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
 
     public BatchObservableCollection<TypedDeviceSummaryResponse> VisibleDevices { get; } = [];
 
-    public IReadOnlyList<TypedDeviceSummaryResponse> AllDevices =>
-        Visible(deviceList.Current.Summaries).OrderBy(device => device.RoomName)
+    public IReadOnlyList<TypedDeviceSummaryResponse> AllDevices() =>
+        Visible(deviceList.Current.Summaries()).OrderBy(device => device.RoomName)
             .ThenBy(device => device.FriendlyName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -202,7 +202,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     {
         shown = true;
         shownAnswer = deviceList.Current is DeviceListSnapshot.Answered answered ? answered.AnswerNumber : 0;
-        var devices = AllDevices;
+        var devices = AllDevices();
         var roomOptions = roomsForbidden
             ? BuildRoomOptionsFromDevices(devices)
             : Rooms.Select(room => new SelectableOption(room.Id.ToString(), $"{room.Name} ({devices.Count(device => device.RoomId == room.Id)})"));
@@ -311,73 +311,13 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
                 throw;
             }
 
-            IReadOnlyCollection<RoomResponse> rooms;
-            var forbidden = false;
-            try
-            {
-                rooms = await roomsTask;
-            }
-            catch (ApiException apiException) when (apiException.StatusCode == (int)HttpStatusCode.Forbidden)
-            {
-                rooms = [];
-                forbidden = true;
-            }
-
+            var (rooms, forbidden) = await ReadRoomsAsync(roomsTask);
             listMode = await viewModeTask;
-            awaitingList = false;
-            roomsForbidden = forbidden;
-            Rooms = rooms as IReadOnlyList<RoomResponse> ?? rooms.ToArray();
-
-            IsUsingOfflineData = false;
-            ShowList();
-            StatusMessage = $"Loaded {AllDevices.Count} devices from the server.";
-            if (deviceList.Current is DeviceListSnapshot.Answered current)
-            {
-                var devices = current.Summaries;
-                await offlineCacheStore.SaveDashboardAsync(new DashboardSnapshot(rooms, devices, DateTimeOffset.UtcNow), cancellationToken);
-                await offlineCacheStore.PruneDeviceCacheAsync(devices.Select(device => device.Id).ToArray(), cancellationToken);
-            }
-
-            await ResumePendingOnboardingAsync(cancellationToken);
+            await ShowServerListAsync(rooms, forbidden, cancellationToken);
         }
         catch (Exception exception)
         {
-            await ObserveAsync(viewModeTask);
-            if (viewModeTask.IsCompletedSuccessfully)
-            {
-                listMode = viewModeTask.Result;
-            }
-
-            var cached = await offlineCacheStore.LoadDashboardAsync(cancellationToken);
-            awaitingList = false;
-            if (cached is not null)
-            {
-                deviceList.OfferSaved(cached.Devices);
-            }
-
-            var held = deviceList.Current;
-            if (cached is null && (devicesRead || held is DeviceListSnapshot.Empty))
-            {
-                shown = true;
-                VisibleDevices.Clear();
-                StatusMessage = exception.Message;
-            }
-            else
-            {
-                if (cached is not null)
-                {
-                    roomsForbidden = false;
-                    Rooms = cached.Rooms as IReadOnlyList<RoomResponse> ?? cached.Rooms.ToArray();
-                }
-
-                IsUsingOfflineData = true;
-                ShowList();
-                var asOf = held is DeviceListSnapshot.Answered answered ? answered.FetchedAt : cached?.CapturedAtUtc;
-                if (asOf is { } time)
-                {
-                    StatusMessage = $"Showing cached data from {time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.";
-                }
-            }
+            await ShowFallbackAsync(exception, viewModeTask, devicesRead, cancellationToken);
         }
         finally
         {
@@ -386,6 +326,92 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
             LoadOwedRefresh();
         }
     }
+
+    private static async Task<(IReadOnlyCollection<RoomResponse> Rooms, bool Forbidden)> ReadRoomsAsync(
+        Task<IReadOnlyCollection<RoomResponse>> roomsTask)
+    {
+        try
+        {
+            return (await roomsTask, false);
+        }
+        catch (ApiException apiException) when (apiException.StatusCode == (int)HttpStatusCode.Forbidden)
+        {
+            return ([], true);
+        }
+    }
+
+    private async Task ShowServerListAsync(
+        IReadOnlyCollection<RoomResponse> rooms,
+        bool forbidden,
+        CancellationToken cancellationToken)
+    {
+        awaitingList = false;
+        roomsForbidden = forbidden;
+        Rooms = AsList(rooms);
+
+        IsUsingOfflineData = false;
+        ShowList();
+        StatusMessage = $"Loaded {AllDevices().Count} devices from the server.";
+        if (deviceList.Current is DeviceListSnapshot.Answered current)
+        {
+            var devices = current.Summaries();
+            await offlineCacheStore.SaveDashboardAsync(new DashboardSnapshot(rooms, devices, DateTimeOffset.UtcNow), cancellationToken);
+            await offlineCacheStore.PruneDeviceCacheAsync(devices.Select(device => device.Id).ToArray(), cancellationToken);
+        }
+
+        await ResumePendingOnboardingAsync(cancellationToken);
+    }
+
+    private async Task ShowFallbackAsync(
+        Exception exception,
+        Task<ViewMode> viewModeTask,
+        bool devicesRead,
+        CancellationToken cancellationToken)
+    {
+        await ObserveAsync(viewModeTask);
+        if (viewModeTask.IsCompletedSuccessfully)
+        {
+            listMode = viewModeTask.Result;
+        }
+
+        var cached = await offlineCacheStore.LoadDashboardAsync(cancellationToken);
+        awaitingList = false;
+        if (cached is not null)
+        {
+            deviceList.OfferSaved(cached.Devices);
+        }
+
+        var held = deviceList.Current;
+        if (cached is null && (devicesRead || held is DeviceListSnapshot.Empty))
+        {
+            shown = true;
+            VisibleDevices.Clear();
+            StatusMessage = exception.Message;
+            return;
+        }
+
+        ShowHeldList(held, cached);
+    }
+
+    private void ShowHeldList(DeviceListSnapshot held, DashboardSnapshot? cached)
+    {
+        if (cached is not null)
+        {
+            roomsForbidden = false;
+            Rooms = AsList(cached.Rooms);
+        }
+
+        IsUsingOfflineData = true;
+        ShowList();
+        var asOf = held is DeviceListSnapshot.Answered answered ? answered.FetchedAt : cached?.CapturedAtUtc;
+        if (asOf is { } time)
+        {
+            StatusMessage = $"Showing cached data from {time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.";
+        }
+    }
+
+    private static IReadOnlyList<RoomResponse> AsList(IReadOnlyCollection<RoomResponse> rooms) =>
+        rooms as IReadOnlyList<RoomResponse> ?? rooms.ToArray();
 
     [RelayCommand]
     private Task OpenDeviceAsync(TypedDeviceSummaryResponse? device)
@@ -427,7 +453,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
 
     private void ApplyFilters()
     {
-        var devices = AllDevices;
+        var devices = AllDevices();
         var filtered = devices.Where(PassesFilter).ToArray();
         VisibleDevices.Clear();
         VisibleDevices.AddRange(filtered);

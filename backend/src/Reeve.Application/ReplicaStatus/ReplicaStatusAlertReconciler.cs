@@ -33,6 +33,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private const string ConfigurationNotLoaded = "configuration.not_loaded";
     private const string GroupParameter = "group";
     private const string ReplicaParameter = "replica";
+    private const string ReplicasParameter = "replicas";
     private const string ReasonParameter = "reason";
     private const string FeatureParameter = "feature";
     private const string ManagedConfigurationDocs = "docs/operations/managed-configuration.md";
@@ -236,7 +237,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     ["instance"] = existing[group.Key],
-                    ["replicas"] = string.Join(", ", replicas),
+                    [ReplicasParameter] = string.Join(", ", replicas),
                     [ReasonParameter] = reason,
                 }),
                 new PluginFaultAlertMetadata(replicas, group.First().Fault.PluginTypeId), ApplicationJsonContext.Default.PluginFaultAlertMetadata);
@@ -286,7 +287,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     {
                         ["pool"] = poolId,
                         ["active"] = degraded.Active.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["replicas"] = degraded.Replicas.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        [ReplicasParameter] = degraded.Replicas.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     }) + evidence.StartingTexts.GetValueOrDefault(poolId),
                     new PoolDegradedAlertMetadata(poolId, degraded.Active, degraded.Replicas, degraded.Since), ApplicationJsonContext.Default.PoolDegradedAlertMetadata);
             }
@@ -304,7 +305,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     ["id"] = group.Key,
-                    ["replicas"] = string.Join(", ", replicas),
+                    [ReplicasParameter] = string.Join(", ", replicas),
                     [ReasonParameter] = reason,
                 }),
                 new ReplicasAlertMetadata(replicas), ApplicationJsonContext.Default.ReplicasAlertMetadata);
@@ -380,7 +381,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     [GroupParameter] = group.Key,
-                    ["replicas"] = string.Join(", ", replicas),
+                    [ReplicasParameter] = string.Join(", ", replicas),
                 }),
                 new ReplicasAlertMetadata(replicas), ApplicationJsonContext.Default.ReplicasAlertMetadata,
                 severity: group.Key is nameof(ConfigGroup.Access) or nameof(ConfigGroup.Plugins) ? IssueSeverity.Critical : IssueSeverity.Warning);

@@ -110,7 +110,7 @@ public sealed class DeviceListTests
         rig.Requests[1].Answer(Device(First) with { FriendlyName = "Renamed" });
         await fetch;
 
-        rig.List.Current.Summaries.Should().ContainSingle().Which.FriendlyName.Should().Be("Renamed");
+        rig.List.Current.Summaries().Should().ContainSingle().Which.FriendlyName.Should().Be("Renamed");
     }
 
     [Fact]
@@ -255,6 +255,22 @@ public sealed class DeviceListTests
     }
 
     [Fact]
+    public async Task Cancelling_and_signing_out_after_a_fetch_ended_leave_its_answer_alone()
+    {
+        var rig = new Rig();
+        using var leaving = new CancellationTokenSource();
+        var read = rig.List.GetAsync(leaving.Token);
+        rig.Requests[0].Answer(Device(First));
+        var answered = await read;
+
+        await leaving.CancelAsync();
+        await rig.Session.LogoutAsync();
+
+        (await read).Should().BeSameAs(answered);
+        rig.List.Current.Devices.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Without_a_stream_the_answer_serves_for_one_minute()
     {
         var rig = new Rig();
@@ -344,7 +360,7 @@ public sealed class DeviceListTests
 
         rig.List.OfferSaved([Device(Second)]);
 
-        rig.List.Current.Summaries.Should().ContainSingle().Which.Id.Should().Be(First);
+        rig.List.Current.Summaries().Should().ContainSingle().Which.Id.Should().Be(First);
     }
 
     [Theory]

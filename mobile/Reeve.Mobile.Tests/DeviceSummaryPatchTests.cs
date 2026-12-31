@@ -158,12 +158,12 @@ public sealed class DeviceSummaryPatchTests
         var vm = new HomeViewModel(api, TestLists.For(api, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
         await vm.InitializeAsync();
 
-        vm.AllDevices.Should().ContainSingle();
+        vm.AllDevices().Should().ContainSingle();
 
         updates.RaiseDeviceStateChanged(
             StateEvent(outlet, canonicalState: BothOff(), capturedAtUtc: Pushed));
 
-        var merged = vm.AllDevices.Single();
+        var merged = vm.AllDevices().Single();
         merged.CapturedAtUtc.Should().Be(Pushed, "the push was applied");
         merged.AvailabilityDescriptor.Should().NotBeNull(
             "a push must not blank the descriptor, which would drop the gang list AND disable the " +
@@ -181,12 +181,12 @@ public sealed class DeviceSummaryPatchTests
         api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([outlet]);
         using var vm = new HomeViewModel(api, TestLists.For(api, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(api));
         await vm.InitializeAsync();
-        TileToggle.Build(vm.AllDevices.Single()).Should().NotBeNull();
+        TileToggle.Build(vm.AllDevices().Single()).Should().NotBeNull();
 
         updates.RaiseDeviceDefinitionChanged(DefinitionEvent(TwoGangOutlet(channelsAreCritical: true)));
 
-        TileToggle.Build(vm.AllDevices.Single()).Should().BeNull();
-        vm.AllDevices.Single().AvailabilityDescriptor!.Capabilities.Single().IsCritical.Should().BeTrue();
+        TileToggle.Build(vm.AllDevices().Single()).Should().BeNull();
+        vm.AllDevices().Single().AvailabilityDescriptor!.Capabilities.Single().IsCritical.Should().BeTrue();
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public sealed class DeviceSummaryPatchTests
         updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(Guid.NewGuid(), outlet.DeviceType, null, []));
 
         dashboard.Favourites.Should().ContainSingle().Which.Tile.GangCount.Should().Be(2);
-        devices.AllDevices.Should().ContainSingle().Which.AvailabilityDescriptor.Should().BeSameAs(outlet.AvailabilityDescriptor);
+        devices.AllDevices().Should().ContainSingle().Which.AvailabilityDescriptor.Should().BeSameAs(outlet.AvailabilityDescriptor);
     }
 
     [Fact]

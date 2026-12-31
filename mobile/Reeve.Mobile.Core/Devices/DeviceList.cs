@@ -215,6 +215,7 @@ public sealed class DeviceList : IDisposable
 
     private async Task RunAsync(Fetch fetch)
     {
+        using var owned = fetch;
         DeviceListSnapshot.Answered? answered = null;
         Exception? failure = null;
         try
@@ -244,7 +245,6 @@ public sealed class DeviceList : IDisposable
             failure = fetch.TimedOut ? new TimeoutException("The server did not answer in time.", ex) : ex;
         }
 
-        fetch.StopClock();
         lock (gate)
         {
             if (ReferenceEquals(running, fetch))
@@ -391,21 +391,25 @@ public sealed class DeviceList : IDisposable
 
     private sealed record LoggedChange(long Number, Guid DeviceId, Func<ListedDevice, ListedDevice> Apply);
 
-    private sealed class Fetch
+    private sealed class Fetch : IDisposable
     {
         private readonly CancellationTokenSource cancellation = new();
         private readonly CancellationTokenSource limit;
         private readonly CancellationTokenSource limited;
         private readonly TaskCompletionSource<DeviceListSnapshot.Answered> answer =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly CancellationToken abandonment;
+        private readonly Lock ending = new();
+        private bool ended;
 
         public Fetch(SessionKey? key, long number, object? stream, TimeProvider timeProvider)
         {
             Key = key;
             Number = number;
             Stream = stream;
+            abandonment = cancellation.Token;
             limit = new CancellationTokenSource(FetchLimit, timeProvider);
-            limited = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token, limit.Token);
+            limited = CancellationTokenSource.CreateLinkedTokenSource(abandonment, limit.Token);
             Cancellation = limited.Token;
         }
 
@@ -423,12 +427,6 @@ public sealed class DeviceList : IDisposable
 
         public Task<DeviceListSnapshot.Answered> Answer => answer.Task;
 
-        public void StopClock()
-        {
-            limited.Dispose();
-            limit.Dispose();
-        }
-
         public void Succeed(DeviceListSnapshot.Answered answered) => answer.TrySetResult(answered);
 
         public void Fail(Exception failure)
@@ -441,8 +439,26 @@ public sealed class DeviceList : IDisposable
 
         public void Abandon()
         {
-            cancellation.Cancel();
-            answer.TrySetCanceled(cancellation.Token);
+            lock (ending)
+            {
+                if (!ended)
+                {
+                    cancellation.Cancel();
+                }
+            }
+
+            answer.TrySetCanceled(abandonment);
+        }
+
+        public void Dispose()
+        {
+            lock (ending)
+            {
+                ended = true;
+                limited.Dispose();
+                limit.Dispose();
+                cancellation.Dispose();
+            }
         }
     }
 }

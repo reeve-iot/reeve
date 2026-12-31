@@ -144,7 +144,7 @@ public sealed class BasicVisibilityTests
         await sut.InitializeAsync();
 
         sut.ViewMode.Should().Be(ViewMode.Basic);
-        sut.AllDevices.Should().ContainSingle().Which.Id.Should().Be(light.Id);
+        sut.AllDevices().Should().ContainSingle().Which.Id.Should().Be(light.Id);
         sut.VisibleDevices.Should().ContainSingle().Which.Id.Should().Be(light.Id);
         sut.RoomOptions.Select(o => o.Label).Should().Contain("Salon (1)", "the chip counts what the list shows");
     }
@@ -173,7 +173,7 @@ public sealed class BasicVisibilityTests
         sut.SearchText = "zigbee_router";
         await sut.RefreshAsync(CancellationToken.None);
 
-        sut.AllDevices.Should().NotContain(d => d.Id == hub.Id);
+        sut.AllDevices().Should().NotContain(d => d.Id == hub.Id);
         sut.VisibleDevices.Should().BeEmpty();
     }
 

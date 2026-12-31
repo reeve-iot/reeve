@@ -350,7 +350,7 @@ type SourceFrame = Pick<
   'deviceId' | 'deviceSourceId' | 'capturedAtUtc' | 'lastSeenAtUtc' | 'freshness'
 > & {
   state?: DeviceSourceStateChangedEvent['state']
-  canonicalState?: DeviceSourceStateChangedEvent['canonicalState']
+  canonicalState?: Exclude<DeviceSourceStateChangedEvent['canonicalState'], undefined>
   deviceType?: string
 }
 

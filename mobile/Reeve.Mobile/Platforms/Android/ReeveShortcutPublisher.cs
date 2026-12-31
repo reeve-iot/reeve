@@ -187,7 +187,7 @@ public sealed class ReeveShortcutPublisher : IShortcutPublisher, IBabyMonitorSho
             using var resolveTimeout = new CancellationTokenSource(ResolveVisibleShortcutsTimeout);
             var held = await deviceList.GetAsync(resolveTimeout.Token).ConfigureAwait(false);
 
-            return held.Summaries
+            return held.Summaries()
                 .SelectMany(ToCandidates)
                 .Select(candidate => new ShortcutEntry(
                     candidate.DeviceId,
@@ -363,7 +363,7 @@ public sealed class ReeveShortcutPublisher : IShortcutPublisher, IBabyMonitorSho
 
         var favourites = await favouritesService.GetAsync(ct).ConfigureAwait(false);
         var held = await deviceList.GetAsync(ct).ConfigureAwait(false);
-        var candidates = held.Summaries.SelectMany(ToCandidates).ToArray();
+        var candidates = held.Summaries().SelectMany(ToCandidates).ToArray();
 
         RestoreOutstandingPinnedCopies(candidates, epoch);
 

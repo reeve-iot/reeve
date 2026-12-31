@@ -89,6 +89,20 @@ function scriptHolderNoticeFor(
     : null
 }
 
+function groupedWorkflowsOf<TFolder extends { id: string }>(
+  workflows: WorkflowSummaryResponse[],
+  folders: TFolder[],
+  filterFolderId: string | null,
+): Array<{ folder: TFolder; workflows: WorkflowSummaryResponse[] }> {
+  const filteredFolders = filterFolderId
+    ? folders.filter(f => f.id === filterFolderId)
+    : folders
+  return filteredFolders.map(folder => ({
+    folder,
+    workflows: workflows.filter(w => folderIdOfMetadata(w.hostMetadata) === folder.id),
+  })).filter(g => g.workflows.length > 0)
+}
+
 function ungroupedWorkflowsOf(
   workflows: WorkflowSummaryResponse[],
   folders: Array<{ id: string }>,
@@ -369,15 +383,7 @@ export function WorkflowsPage() {
   const workflows = workflowsQuery.data ?? []
   const folders = foldersQuery.data ?? []
 
-  const filteredFolders = filterFolderId
-    ? folders.filter(f => f.id === filterFolderId)
-    : folders
-
-  const groupedWorkflows = filteredFolders.map(folder => ({
-    folder,
-    workflows: workflows.filter(w => folderIdOfMetadata(w.hostMetadata) === folder.id)
-  })).filter(g => g.workflows.length > 0)
-
+  const groupedWorkflows = groupedWorkflowsOf(workflows, folders, filterFolderId)
   const ungroupedWorkflows = ungroupedWorkflowsOf(workflows, folders, filterFolderId, () => foldersQuery.isSuccess)
 
   return (

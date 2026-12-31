@@ -187,7 +187,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
     }
 
-    private IReadOnlyList<TypedDeviceSummaryResponse> Devices => deviceList.Current.Summaries;
+    private IReadOnlyList<TypedDeviceSummaryResponse> Devices => deviceList.Current.Summaries();
 
     [ObservableProperty]
     public partial string Greeting { get; set; } = string.Empty;
@@ -344,7 +344,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             if (deviceList.Current is DeviceListSnapshot.Answered current)
             {
                 await offlineCacheStore.SaveDashboardAsync(
-                    new DashboardSnapshot(rooms, current.Summaries, capturedAtUtc), cancellationToken);
+                    new DashboardSnapshot(rooms, current.Summaries(), capturedAtUtc), cancellationToken);
             }
         }
         finally

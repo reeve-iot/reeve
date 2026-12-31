@@ -414,7 +414,7 @@ internal static class FavouritesWidgetSnapshotSource
             {
                 var answered = await deviceList.GetAsync(cancellationToken).ConfigureAwait(false);
                 var latest = deviceList.Current as DeviceListSnapshot.Answered ?? answered;
-                devices = latest.Summaries;
+                devices = latest.Summaries();
                 if (Resolve<IDeviceUpdatesClient>()?.UnbrokenStream is null)
                 {
                     heldAsOf = latest.FetchedAt;
@@ -449,7 +449,7 @@ internal static class FavouritesWidgetSnapshotSource
     {
         if (deviceList.Current is not DeviceListSnapshot.Empty)
         {
-            return deviceList.Current.Summaries;
+            return deviceList.Current.Summaries();
         }
 
         var saved = await LoadCachedDevicesAsync(cancellationToken).ConfigureAwait(false);

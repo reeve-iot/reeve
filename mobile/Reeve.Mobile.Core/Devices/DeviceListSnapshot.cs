@@ -11,7 +11,7 @@ public abstract record DeviceListSnapshot
 
     public ImmutableArray<ListedDevice> Devices { get; init; }
 
-    public IReadOnlyList<TypedDeviceSummaryResponse> Summaries => [.. Devices.Select(device => device.Summary)];
+    public IReadOnlyList<TypedDeviceSummaryResponse> Summaries() => [.. Devices.Select(device => device.Summary)];
 
     public ListedDevice? Find(Guid deviceId) => Devices.FirstOrDefault(device => device.Summary.Id == deviceId);
 

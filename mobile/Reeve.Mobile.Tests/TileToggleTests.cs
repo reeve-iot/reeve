@@ -354,7 +354,7 @@ public sealed class TileToggleTests
         await sut.ToggleDeviceAsync(Id);
 
         sent.Should().ContainSingle().Which.Values.Single().BoolValue.Should().BeTrue();
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeTrue();
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeTrue();
         sut.ToggleNotice.Should().BeEmpty();
     }
 
@@ -366,7 +366,7 @@ public sealed class TileToggleTests
 
         await sut.ToggleDeviceAsync(Id);
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse();
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse();
         sut.ToggleNotice.Should().Be("The server is busy.");
         sut.HasToggleNotice.Should().BeTrue();
     }
@@ -380,7 +380,7 @@ public sealed class TileToggleTests
         var act = () => sut.ToggleDeviceAsync(Id);
 
         await act.Should().NotThrowAsync();
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse();
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse();
         sut.ToggleNotice.Should().Be("Could not switch Device.");
     }
 
@@ -393,7 +393,7 @@ public sealed class TileToggleTests
         var act = () => sut.ToggleDeviceAsync(Id);
 
         await act.Should().NotThrowAsync();
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse();
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse();
         sut.HasToggleNotice.Should().BeTrue();
     }
 
@@ -408,7 +408,7 @@ public sealed class TileToggleTests
 
         await sut.ToggleDeviceAsync(Id);
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse();
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse();
         sut.ToggleNotice.Should().Be("Could not switch Device.");
     }
 
@@ -423,7 +423,7 @@ public sealed class TileToggleTests
 
         await sut.ToggleDeviceAsync(Id);
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse();
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse();
         sut.ToggleNotice.Should().Be("Could not switch Device.");
     }
 
@@ -447,7 +447,7 @@ public sealed class TileToggleTests
         release.SetResult();
         await tap;
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse();
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse();
     }
 
     [Fact]
@@ -472,7 +472,7 @@ public sealed class TileToggleTests
         release.SetResult();
         await tap;
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeTrue("the push is newer than the echo");
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeTrue("the push is newer than the echo");
     }
 
     [Fact]
@@ -487,7 +487,7 @@ public sealed class TileToggleTests
 
         await sut.ToggleDeviceAsync(Id);
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse("the device never acted, so the echo is corrected");
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse("the device never acted, so the echo is corrected");
     }
 
     [Fact]
@@ -502,7 +502,7 @@ public sealed class TileToggleTests
 
         await sut.ToggleDeviceAsync(Id);
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeTrue();
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeTrue();
     }
 
     [Fact]
@@ -556,7 +556,7 @@ public sealed class TileToggleTests
         readRelease.SetResult();
         await tap;
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeTrue("the push landed after the read started");
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeTrue("the push landed after the read started");
     }
 
     [Fact]
@@ -586,7 +586,7 @@ public sealed class TileToggleTests
         readRelease.SetResult();
         await first;
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeTrue("the stale first read must not overwrite the last tap");
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeTrue("the stale first read must not overwrite the last tap");
     }
 
     [Fact]
@@ -613,7 +613,7 @@ public sealed class TileToggleTests
         release2.SetResult();
         await tap2;
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse("both commands were refused");
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse("both commands were refused");
     }
 
     [Fact]
@@ -637,11 +637,11 @@ public sealed class TileToggleTests
         var tap2 = sut.ToggleDeviceAsync(Id);
         release2.SetResult();
         await tap2;
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeTrue("the first tap is still pending");
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeTrue("the first tap is still pending");
         release1.SetResult();
         await tap1;
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeFalse("both commands were refused");
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeFalse("both commands were refused");
     }
 
     [Fact]
@@ -670,7 +670,7 @@ public sealed class TileToggleTests
         release2.SetResult();
         await tap2;
 
-        StateOf(sut.AllDevices.Single(), "light.isOn").Should().BeTrue("only the refused second tap goes back");
+        StateOf(sut.AllDevices().Single(), "light.isOn").Should().BeTrue("only the refused second tap goes back");
     }
 
     [Fact]

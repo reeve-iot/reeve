@@ -23,7 +23,6 @@ internal sealed class BlueprintInstallationUpdater(
     {
         var change = await LoadAsync(userId, installationId, approveScripts, "blueprint-update", cancellationToken);
         var installation = change.Installation;
-        var gated = change.Gated;
 
         var inputs = await CarryBindingsAsync(change, homeId, supplied: null, cancellationToken);
 

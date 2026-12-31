@@ -82,6 +82,6 @@ public sealed class DependentsReader(ReeveDbContext db, WorkflowDbContext workfl
             .Select(dashboard => new DependentResponse(DashboardDependent, dashboard.Id, dashboard.Name));
     }
 
-    private static IReadOnlyList<DependentResponse> Ordered(IEnumerable<DependentResponse> dependents) =>
+    private static List<DependentResponse> Ordered(IEnumerable<DependentResponse> dependents) =>
         dependents.OrderBy(item => item.Kind, StringComparer.Ordinal).ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToList();
 }
