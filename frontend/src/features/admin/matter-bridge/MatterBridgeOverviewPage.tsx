@@ -24,6 +24,8 @@ import { MatterBridgeShell } from './shared'
 import { MatterBridgeDeploymentCard } from './MatterBridgeDeployment'
 import { preflightTone, toneToChipColor } from './format'
 
+const STATUS_REFRESH_MS = 5_000
+
 interface ConfigDraft {
   enabled: boolean
   instanceId: string
@@ -78,6 +80,7 @@ export function MatterBridgeOverviewPage() {
   const statusQuery = useQuery({
     queryKey: queryKeys.matterBridge.status,
     queryFn: ({ signal }) => apiClient.matterBridge.getStatus(signal),
+    refetchInterval: STATUS_REFRESH_MS,
   })
 
   const [draft, setDraft] = useState<ConfigDraft | null>(null)
@@ -301,7 +304,8 @@ export function MatterBridgeOverviewPage() {
                   </Grid>
                   <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 0.5 }}>
                     As the bridge last reported them. To change them, edit Vendor ID and Product ID in the settings of
-                    the Deployment card above.
+                    the Deployment card above. Changing one means pairing every ecosystem again, so do it before
+                    pairing the others.
                   </Typography>
                 </Box>
 

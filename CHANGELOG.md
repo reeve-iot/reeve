@@ -228,8 +228,8 @@ Fixed:
   bridge did not receive them. The fields are gone, and the page shows the Vendor ID and Product ID the bridge reports.
   If you typed a number there, for example for Google Home, set **Vendor ID** and **Product ID** under **Admin, Matter
   Bridge, Overview**, in **Settings** on the **Deployment** card
-  ([how](docs/operations/matter-bridge.md#step-4-commission-each-ecosystem)). Reload a browser tab opened before the
-  upgrade to use the page.
+  ([how](docs/operations/matter-bridge.md#step-4-commission-each-ecosystem)). Changing it means pairing every ecosystem
+  again, so do it before pairing the others. Reload a browser tab opened before the upgrade to use the page.
 
 Upgrading from 1.7.4:
 

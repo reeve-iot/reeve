@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -173,6 +173,28 @@ describe('MatterBridgeOverviewPage', () => {
     expect(screen.getByLabelText('Vendor ID')).toHaveAttribute('readonly')
     expect(screen.getByLabelText('Product ID')).toHaveValue('0x00AB')
     expect(screen.getByLabelText('Product ID')).toHaveAttribute('readonly')
+  })
+
+  it('shows the new ids once a later status answer carries them', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(apiClient.matterBridge, 'getStatus')
+        .mockResolvedValueOnce(STATUS)
+        .mockResolvedValue({
+          ...STATUS,
+          commissioning: { ...STATUS.commissioning!, vendorId: 0xfff2, productId: 0x8005 },
+        })
+      wrap(<MatterBridgeOverviewPage />)
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(screen.getByLabelText('Vendor ID')).toHaveValue('0xFFF1')
+
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+
+      expect(screen.getByLabelText('Vendor ID')).toHaveValue('0xFFF2')
+      expect(screen.getByLabelText('Product ID')).toHaveValue('0x8005')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says the ids are not reported yet while the bridge has sent none', async () => {

@@ -55,7 +55,7 @@ const ECOSYSTEM_GUIDES: EcosystemGuide[] = [
     hub: 'Requires a Nest hub/speaker as the Matter controller.',
     steps: [
       'In a Google Home Developer Console project, register the Vendor ID and Product ID shown on Overview.',
-      'For another test VID, change Vendor ID in the settings of the Deployment card on Overview and save.',
+      'For another test VID, change Vendor ID in the settings of the Deployment card on Overview and save. Changing it means pairing every ecosystem again, so do it before pairing the others.',
       'Google Home app → + → Set up device → Matter device → scan the QR.',
       'Test VIDs are limited to a few accounts — see the Google Home Developer console.',
     ],

@@ -172,7 +172,7 @@ Open **Admin, Matter Bridge, Overview**, tick **Enable Matter bridge** and fill 
 | Field | Required | What to enter |
 |---|---|---|
 | Instance ID | yes | `matter-bridge-1` by default. A label for the bridge in the backend's logs. The sidecar's session is bound to the installation's single bridge integration, not to this label (see [Stricter separation](#stricter-separation)) |
-| Vendor ID, Product ID | read only | The Matter attestation identity as the bridge last reported it. It comes from the application's parameters **Vendor ID** (`vendorId`) and **Product ID** (`productId`): change them under **Admin, Matter Bridge, Overview**, in **Settings** on the **Deployment** card, and choose **Save parameters**. Before the bridge is deployed, the same two fields are among its deployment settings |
+| Vendor ID, Product ID | read only | The Matter attestation identity as the bridge last reported it. It comes from the application's parameters **Vendor ID** (`vendorId`) and **Product ID** (`productId`), written with the `0x` prefix, such as `0xFFF2`: change them under **Admin, Matter Bridge, Overview**, in **Settings** on the **Deployment** card, and choose **Save parameters**. Before the bridge is deployed, the same two fields are among its deployment settings |
 | Expose Coordinators by default | no | Off by default. A Coordinator device can also be opted in on the Devices tab |
 
 Save. The **Bridge health** card shows the sidecar link only; a deployed bridge that has never been
@@ -238,6 +238,8 @@ registered in a free Google Home Developer Console project:
 2. Add a Matter integration and register vendor id `0xFFF1` and product id `0x8001`, the defaults of the
    application. If the console assigns another test vendor id, change the application parameter **Vendor ID**
    (`vendorId`): **Admin, Matter Bridge, Overview**, **Settings** on the **Deployment** card, **Save parameters**.
+   Write it with the `0x` prefix, such as `0xFFF2`. Changing it means pairing every ecosystem again, so do it before
+   pairing the others.
    Once the bridge is running again, the Overview tab shows the number it reports.
 3. Commission with a Google account that is a member of that project; test vendor ids are limited to a
    few accounts.
@@ -510,7 +512,7 @@ discover the bridge until they pass. Deployment checklist items are guidance the
 
 **Uncertified accessory prompt.** Expected with the test vendor id. Tap **Add Anyway** on Apple.
 
-**Google Home refuses to commission.** Register `0xFFF1` and `0x8001` in a Google Home Developer Console
+**Google Home refuses to commission.** Register the ids shown on Overview in a Google Home Developer Console
 project and commission with that account ([Step 4](#step-4-commission-each-ecosystem)).
 
 **Fabric limit reached.** Apple uses two slots and Alexa takes about 50 devices. Remove an unused fabric on
