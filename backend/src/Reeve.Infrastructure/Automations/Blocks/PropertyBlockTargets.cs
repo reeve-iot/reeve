@@ -122,6 +122,10 @@ internal static class PropertyBlockTargets
                 throw NotFound(target.DeviceId);
             throw;
         }
+        catch (DeviceNotFoundException)
+        {
+            throw NotFound(target.DeviceId);
+        }
 
         return string.Equals(result.Status, CommandExecutionStatus.Failed.ToString(), StringComparison.OrdinalIgnoreCase)
             ? throw new InvalidOperationException($"Failed to set property '{target.Key}': {result.FailureReason}")

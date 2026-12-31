@@ -174,11 +174,45 @@ public sealed class DeviceFactsReadTests(LiveDeviceWorld world) : IClassFixture<
         using var views = world.IngestViews(services);
         await views.GetAsync(lamp.DeviceId, CancellationToken.None);
         var warmed = DeviceReads(log).Count;
+        await SetLightOnAsync(lamp, userId, views, deviceService);
+
+        sent.Should().Equal(lamp.First.ExternalId);
+        (DeviceReads(log).Count - warmed).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Setting_a_property_of_a_device_deleted_on_another_replica_fails_as_not_found()
+    {
+        var lamp = await SeedAsync();
+        var userId = await world.SeedMemberAsync();
+        await using var database = world.Database();
+        var (manager, sent) = Plugins(lamp);
+        await using var services = world.Services(world.States);
+        using var views = world.IngestViews(services);
+        await views.GetAsync(lamp.DeviceId, CancellationToken.None);
+        await using (var elsewhere = world.Database())
+        {
+            var device = await elsewhere.LogicalDevices
+                .Include(entity => entity.Sources)
+                .ThenInclude(source => source.CurrentState)
+                .SingleAsync(entity => entity.Id == lamp.DeviceId);
+            elsewhere.DeviceSources.RemoveRange(device.Sources);
+            elsewhere.LogicalDevices.Remove(device);
+            await elsewhere.SaveChangesAsync();
+        }
+
+        var act = () => SetLightOnAsync(lamp, userId, views, world.DeviceService(database, manager, world.States));
+
+        (await act.Should().ThrowAsync<DeviceTargetException>()).Which.Code.Should().Be(WorkflowDeviceTargetCodes.DeviceNotFound);
+        sent.Should().BeEmpty();
+    }
+
+    private static Task SetLightOnAsync(Lamp lamp, Guid userId, DeviceIngestViewCache views, IDeviceService deviceService)
+    {
         var provider = Substitute.For<IServiceProvider>();
         provider.GetService(typeof(DeviceIngestViewCache)).Returns(views);
         provider.GetService(typeof(IDeviceService)).Returns(deviceService);
-
-        await new SetPropertyBlock().ExecuteAsync(
+        return new SetPropertyBlock().ExecuteAsync(
             new Dictionary<string, object?> { ["Target"] = new PropertyRef(lamp.DeviceId, "light.isOn"), ["Value"] = true },
             new WorkflowBlockContext
             {
@@ -189,9 +223,6 @@ public sealed class DeviceFactsReadTests(LiveDeviceWorld world) : IClassFixture<
                 Types = new Dictionary<string, ClosedPortType>(),
             },
             CancellationToken.None);
-
-        sent.Should().Equal(lamp.First.ExternalId);
-        (DeviceReads(log).Count - warmed).Should().Be(1);
     }
 
     private static object Comparable(DeviceFacts facts) => new
