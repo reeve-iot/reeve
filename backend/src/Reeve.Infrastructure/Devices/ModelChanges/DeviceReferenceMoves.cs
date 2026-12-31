@@ -53,8 +53,29 @@ internal static class DeviceReferenceMoves
                         cancellationToken).ConfigureAwait(false);
     }
 
+    public static async Task<IReadOnlyList<CollapseHelperRef>> MoveAttachedHelpersAsync(ReeveDbContext db, Guid fromDeviceId,
+        Guid toDeviceId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var (move, stay) = await ChooseAttachedAsync(db, fromDeviceId, toDeviceId, cancellationToken).ConfigureAwait(false);
+        await LockHelpersAsync(db, move, cancellationToken).ConfigureAwait(false);
+        await ReattachAsync(db, move, fromDeviceId, toDeviceId, now, cancellationToken).ConfigureAwait(false);
+        return stay;
+    }
+
     public static async Task<IReadOnlyList<CollapseHelperRef>> MoveHelpersAsync(ReeveDbContext db, Guid fromDeviceId, Guid toDeviceId,
         DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var (move, stay) = await ChooseAttachedAsync(db, fromDeviceId, toDeviceId, cancellationToken).ConfigureAwait(false);
+        var readers = await ReadersByIdAsync(db, fromDeviceId, cancellationToken).ConfigureAwait(false);
+        await LockHelpersAsync(db, move.Union(readers).ToArray(), cancellationToken).ConfigureAwait(false);
+        await ReattachAsync(db, move, fromDeviceId, toDeviceId, now, cancellationToken).ConfigureAwait(false);
+        foreach (var helperId in readers)
+            await RewriteDeviceIdAsync(db, helperId, fromDeviceId, toDeviceId, now, cancellationToken).ConfigureAwait(false);
+        return stay;
+    }
+
+    private static async Task<(IReadOnlyList<Guid> Move, IReadOnlyList<CollapseHelperRef> Stay)> ChooseAttachedAsync(ReeveDbContext db,
+        Guid fromDeviceId, Guid toDeviceId, CancellationToken cancellationToken)
     {
         var onTarget = (await db.Helpers.AsNoTracking().Where(helper => helper.AttachedToLogicalDeviceId == toDeviceId).Select(helper => helper.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
@@ -62,25 +83,26 @@ internal static class DeviceReferenceMoves
             .Select(helper => new { helper.Id, helper.Name }).ToListAsync(cancellationToken).ConfigureAwait(false))
             .Select(helper => new CollapseHelperRef(helper.Id, helper.Name)).ToList();
         var (move, stay) = CollapseHelperMoves.Choose(attached, onTarget);
-        var ids = move.Select(helper => helper.Id).ToList();
-        var readers = await ReadersByIdAsync(db, fromDeviceId, cancellationToken).ConfigureAwait(false);
-        var locked = ids.Union(readers).ToArray();
-        if (locked.Length > 0)
-        {
-            await db.Database.ExecuteSqlAsync(
-                $"""SELECT 1 FROM automation.helpers WHERE "Id" = ANY({locked}) ORDER BY "Id" FOR NO KEY UPDATE""",
-                cancellationToken).ConfigureAwait(false);
-        }
-        if (ids.Count > 0)
-        {
-            await db.Helpers.Where(helper => ids.Contains(helper.Id) && helper.AttachedToLogicalDeviceId == fromDeviceId)
-                .ExecuteUpdateAsync(update => update.SetProperty(helper => helper.AttachedToLogicalDeviceId, toDeviceId)
-                    .SetProperty(helper => helper.UpdatedAtUtc, now), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        foreach (var helperId in readers)
-            await RewriteDeviceIdAsync(db, helperId, fromDeviceId, toDeviceId, now, cancellationToken).ConfigureAwait(false);
-        return stay;
+        return (move.Select(helper => helper.Id).ToList(), stay);
+    }
+
+    private static async Task LockHelpersAsync(ReeveDbContext db, IReadOnlyList<Guid> helperIds, CancellationToken cancellationToken)
+    {
+        if (helperIds.Count == 0) return;
+        var locked = helperIds.ToArray();
+        await db.Database.ExecuteSqlAsync(
+            $"""SELECT 1 FROM automation.helpers WHERE "Id" = ANY({locked}) ORDER BY "Id" FOR NO KEY UPDATE""",
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ReattachAsync(ReeveDbContext db, IReadOnlyList<Guid> helperIds, Guid fromDeviceId, Guid toDeviceId,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (helperIds.Count == 0) return;
+        await db.Helpers.Where(helper => helperIds.Contains(helper.Id) && helper.AttachedToLogicalDeviceId == fromDeviceId)
+            .ExecuteUpdateAsync(update => update.SetProperty(helper => helper.AttachedToLogicalDeviceId, toDeviceId)
+                .SetProperty(helper => helper.UpdatedAtUtc, now), cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static async Task<IReadOnlyList<Guid>> ReadersByIdAsync(ReeveDbContext db, Guid deviceId, CancellationToken cancellationToken)

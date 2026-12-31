@@ -295,9 +295,6 @@ public sealed class DeviceModelGateCollapseTests
         strip.RoomId.Should().Be(rig.Room);
         JsonSerializer.Deserialize<string[]>(strip.CriticalCapabilityKeysJson!).Should().Equal("outlet.channels[1].isOn");
         (await db.Helpers.AsNoTracking().SingleAsync(item => item.Id == rig.Helper)).AttachedToLogicalDeviceId.Should().Be(rig.StripDevice);
-        var reading = await db.ReadExpressionAsync(rig.Reader);
-        reading.Body.Should().Be($"${{device.{rig.StripDevice:N}.light.isOn}}");
-        reading.Keys.Should().Equal($"device:{rig.StripDevice:N}:light:isOn");
         (await db.DeviceAccessTimeWindows.AsNoTracking().SingleAsync(row => row.UserId == rig.User && row.LogicalDeviceId == rig.StripDevice))
             .DayOfWeek.Should().Be(DayOfWeek.Monday);
         var mine = JsonNode.Parse((await db.UserDashboards.AsNoTracking().SingleAsync(item => item.Id == rig.UserDashboard)).DefinitionJson)!;
@@ -322,6 +319,22 @@ public sealed class DeviceModelGateCollapseTests
         var model = await db.DeviceModelEvents.AsNoTracking().SingleAsync(item => item.DeviceId == rig.StripDevice && item.Origin == "collapse");
         model.SourceId.Should().Be(rig.StripSource.Id);
         (await db.DeviceModelJobs.CountAsync(job => job.DeviceId == rig.StripDevice && job.ModelEventId == model.Id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Collapse_keeps_the_replaced_devices_id_in_a_helper_expression_and_moves_the_attached_helper()
+    {
+        var name = $"collapse-expression-{Guid.NewGuid():N}";
+        var rig = await SeedAsync(name);
+        await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
+
+        await Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(),
+            Request(rig, name), null, CancellationToken.None);
+
+        var reading = await db.ReadExpressionAsync(rig.Reader);
+        reading.Body.Should().Be($"${{device.{rig.PlugB:N}.light.isOn}}");
+        reading.Keys.Should().Equal($"device:{rig.PlugB:N}:light:isOn");
+        (await db.Helpers.AsNoTracking().SingleAsync(item => item.Id == rig.Helper)).AttachedToLogicalDeviceId.Should().Be(rig.StripDevice);
     }
 
     [Fact]

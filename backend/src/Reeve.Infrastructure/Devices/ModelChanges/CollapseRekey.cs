@@ -189,7 +189,7 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
 
         await MoveLabelsAsync(plan, oldId, newId, cancellationToken).ConfigureAwait(false);
 
-        var stayHelpers = await DeviceReferenceMoves.MoveHelpersAsync(db, oldId, newId, now, cancellationToken).ConfigureAwait(false);
+        var stayHelpers = await DeviceReferenceMoves.MoveAttachedHelpersAsync(db, oldId, newId, now, cancellationToken).ConfigureAwait(false);
         foreach (var helper in stayHelpers) state.Ignored.Add($"helper '{helper.Name}' ({helper.Id}) stays on retired device {oldId}: the new device already has a helper of that name.");
 
         await MoveExposureAsync(oldId, newId, now, state, cancellationToken).ConfigureAwait(false);

@@ -161,11 +161,12 @@ hexadecimal digits without hyphens: `${device.<device id>.sensor.temperature}`, 
 an id first and then as a name. A one-segment helper path is looked up as a name first and then as an id.
 
 A reference by id survives a rename and a second device of the same name, and it can name a device whose name cannot be
-written. When devices are merged, or a device is replaced by a new one because its sources were collapsed or its type
-changed, Reeve writes the new device's id into the stored expressions. It does not do so for a device that you replace
-with another one of the same name yourself: point such a helper at the new device by hand. References by name are stored
-as you wrote them and are never rewritten. After several devices are joined into one, check by hand the helpers that
-read them by id.
+written. When devices are merged, or a device is replaced by a new one because its type changed, Reeve writes the new
+device's id into the stored expressions. It does not do so after a [source collapse](devices.md#collapsing-sources),
+because the property keys change: the id still leads to the retired device, and the alert
+[names the helpers](#references-that-cannot-be-found) to edit. Nor does it do so for a device that you replace with
+another one of the same name yourself: point such a helper at the new device by hand. References by name are stored as
+you wrote them and are never rewritten.
 
 A save is refused when the expression reads a device you cannot view, by name or by id, and in the same words when an id
 leads to nothing. An update that sends the stored expression unchanged, and no result type, is not checked.
@@ -173,9 +174,9 @@ leads to nothing. An update that sends the stored expression unchanged, and no r
 ### References that cannot be found
 
 A name has to lead to exactly one device or helper, and an id to one that still exists. A name stops leading to one
-after a rename, by a person or by the source, when a second device of the same name appears, or after a merge or a
-removal. An id stops only when its device or helper is removed. A capability that the device no longer has raises no
-alert. The helper keeps its last value, and automations go on acting on it.
+after a rename, by a person or by the source, when a second device of the same name appears, or after a merge, a
+collapse or a removal. An id stops only when its device or helper is removed, or when a collapse retires the device. A
+capability that the device no longer has raises no alert. The helper keeps its last value, and automations go on acting on it.
 
 The alert `helper.reference_unresolved` names the helper and each reference that cannot be found, and says when more than
 one device or helper matches. For a reference by id it gives the last name of the device, if Reeve still knows it. It is
