@@ -100,4 +100,6 @@ public static class PermissionCodes
     public static readonly IReadOnlyList<string> IntegrationViewers = [IntegrationsView, IntegrationsManage];
 
     public static readonly IReadOnlyList<string> HelperReaders = [HelpersManage, DashboardsView];
+
+    public static readonly IReadOnlyList<string> DeviceReaders = [DevicesView, DevicesControl];
 }

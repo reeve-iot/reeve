@@ -11,6 +11,9 @@ public sealed record AdminConnectionScope(IReadOnlySet<string>? Ceiling, bool Al
     public IReadOnlySet<string> Clamp(IReadOnlySet<string> codes) =>
         Ceiling is null ? codes : codes.Where(Ceiling.Contains).ToHashSet(StringComparer.Ordinal);
 
+    public bool MayReadAttachedHelpers(IReadOnlyCollection<string> codes) =>
+        Ceiling is null || (AllowsSubjectGroup && codes.Any(PermissionCodes.DeviceReaders.Contains));
+
     public bool MaySeeSubjectAlerts(IReadOnlyCollection<string> codes, IReadOnlySet<string> groupViewPermissions) =>
         AllowsSubjectGroup && (Ceiling is null ? codes.Any(groupViewPermissions.Contains) : groupViewPermissions.All(codes.Contains));
 }
@@ -32,15 +35,18 @@ public sealed class AdminConnectionRegistry(ILogger<AdminConnectionRegistry>? lo
     public static IReadOnlyCollection<string> RealtimePermissionCodes { get; } =
         AlertAccess.RealtimePermissionCodes.Union(PermissionCodes.HelperReaders, StringComparer.Ordinal).ToArray();
 
+    public static IReadOnlyCollection<string> RecheckedPermissionCodes { get; } =
+        RealtimePermissionCodes.Union(PermissionCodes.DeviceReaders, StringComparer.Ordinal).ToArray();
+
     public static IReadOnlyList<string> GroupsFor(Guid userId, IReadOnlyCollection<string> codes, AdminConnectionScope? scope = null)
     {
-        var groups = codes.Order(StringComparer.Ordinal).Select(AdminHubGroups.Permission).ToList();
+        var groups = codes.Where(RealtimePermissionCodes.Contains).Order(StringComparer.Ordinal).Select(AdminHubGroups.Permission).ToList();
         var effective = scope ?? AdminConnectionScope.Session;
         if (codes.Any(PermissionCodes.IntegrationViewers.Contains)) groups.Add(AdminHubGroups.IntegrationViewers);
         if (codes.Any(PermissionCodes.HelperReaders.Contains))
         {
             groups.Add(AdminHubGroups.HelperReaders);
-            if (effective.AllowsSubjectGroup) groups.Add(AdminHubGroups.HelperReader(userId));
+            if (effective.MayReadAttachedHelpers(codes)) groups.Add(AdminHubGroups.HelperReader(userId));
         }
         if (effective.MaySeeSubjectAlerts(codes, UserGroupViewPermissions)) groups.Add(AdminHubGroups.User(userId));
         if (effective.MaySeeSubjectAlerts(codes, SceneUserGroupViewPermissions)) groups.Add(AdminHubGroups.SceneUser(userId));

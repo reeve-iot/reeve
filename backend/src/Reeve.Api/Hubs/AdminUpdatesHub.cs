@@ -48,10 +48,10 @@ public sealed class AdminUpdatesHub : Hub
         var user = Context.User;
         if (user is not null && Guid.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var userId))
         {
-            var held = AdminConnectionRegistry.RealtimePermissionCodes
+            var held = AdminConnectionRegistry.RecheckedPermissionCodes
                 .Where(code => user.HasClaim(AuthenticationConstants.PermissionsClaim, code))
                 .ToHashSet(StringComparer.Ordinal);
-            if (held.Count > 0)
+            if (held.Overlaps(AdminConnectionRegistry.RealtimePermissionCodes))
             {
                 var connectionId = Context.ConnectionId;
                 var scope = ScopeOf(user, held);

@@ -213,11 +213,52 @@ public sealed class AdminUpdatesHubTests
         var userId = Guid.NewGuid();
         var (hub, groups) = Build(new AdminConnectionRegistry(), userId,
             TokenClaims(new PatScope(PatPermissionFilter.Wildcard, new PatDeviceFilter { Mode = PatDeviceFilterMode.Devices, DeviceIds = [Guid.NewGuid()] })),
-            PermissionCodes.DashboardsView);
+            PermissionCodes.DashboardsView, PermissionCodes.DevicesView);
 
         await hub.OnConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
         JoinedGroups(groups).Should().Contain(AdminHubGroups.HelperReaders).And.NotContain(AdminHubGroups.HelperReader(userId));
+    }
+
+    [Fact]
+    public async Task A_token_without_a_device_view_permission_joins_the_helper_readers_but_never_the_helper_group_of_its_owner()
+    {
+        var userId = Guid.NewGuid();
+        var registry = new AdminConnectionRegistry();
+        var (hub, groups) = Build(registry, userId, TokenClaims(), PermissionCodes.DashboardsView);
+
+        await hub.OnConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await registry.RecheckAsync(_ => new HashSet<string> { PermissionCodes.DashboardsView, PermissionCodes.DevicesView }).WaitAsync(TimeSpan.FromSeconds(5));
+
+        JoinedGroups(groups).Should().BeEquivalentTo(
+            [AdminHubGroups.Permission(PermissionCodes.DashboardsView), AdminHubGroups.HelperReaders]);
+    }
+
+    [Theory]
+    [InlineData(PermissionCodes.DevicesView)]
+    [InlineData(PermissionCodes.DevicesControl)]
+    public async Task A_token_that_may_view_devices_joins_both_helper_groups_and_no_device_permission_group(string deviceCode)
+    {
+        var userId = Guid.NewGuid();
+        var (hub, groups) = Build(new AdminConnectionRegistry(), userId, TokenClaims(), PermissionCodes.DashboardsView, deviceCode);
+
+        await hub.OnConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        JoinedGroups(groups).Should().BeEquivalentTo(
+            [AdminHubGroups.Permission(PermissionCodes.DashboardsView), AdminHubGroups.HelperReaders, AdminHubGroups.HelperReader(userId)]);
+    }
+
+    [Fact]
+    public async Task A_token_connection_leaves_the_helper_group_of_its_owner_when_no_device_view_permission_of_the_token_remains()
+    {
+        var userId = Guid.NewGuid();
+        var registry = new AdminConnectionRegistry();
+        var (hub, groups) = Build(registry, userId, TokenClaims(), PermissionCodes.DashboardsView, PermissionCodes.DevicesView);
+        await hub.OnConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        await registry.RecheckAsync(_ => new HashSet<string> { PermissionCodes.DashboardsView, PermissionCodes.DevicesControl }).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Removed(groups).Should().BeEquivalentTo([AdminHubGroups.HelperReader(userId)]);
     }
 
     [Fact]
