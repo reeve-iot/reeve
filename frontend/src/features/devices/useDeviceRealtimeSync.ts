@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { QueryKey } from '@tanstack/react-query'
 import { HubConnectionState, LogLevel } from '@microsoft/signalr'
-import type { DeviceStateChangedEvent } from '../../contracts/deviceContracts'
+import type { DeviceDefinitionChangedEvent, DeviceStateChangedEvent } from '../../contracts/deviceContracts'
 import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import type {
   DeviceAvailabilityChangedEvent,
@@ -464,7 +464,6 @@ export function useDeviceRealtimeSync() {
           freshness: event.freshness,
           silent: event.silent ?? device.silent,
           deviceType: event.deviceType ?? device.deviceType,
-          availabilityDescriptor: event.availabilityDescriptor ?? device.availabilityDescriptor,
           canonicalState: event.canonicalState ?? device.canonicalState,
         }),
         event.capturedAtUtc,
@@ -491,7 +490,6 @@ export function useDeviceRealtimeSync() {
           lastSeenAtUtc: event.lastSeenAtUtc,
           freshness: event.freshness,
           deviceType: event.deviceType ?? current.deviceType,
-          availabilityDescriptor: event.availabilityDescriptor ?? current.availabilityDescriptor,
           canonicalState: event.canonicalState ?? current.canonicalState,
         }
         return next
@@ -509,8 +507,6 @@ export function useDeviceRealtimeSync() {
             lastSeenAtUtc: event.lastSeenAtUtc ?? source.lastSeenAtUtc,
             freshness: event.freshness,
             deviceType: event.deviceType ?? source.deviceType,
-            availabilityDescriptor:
-              event.sourceAvailabilityDescriptor ?? source.availabilityDescriptor,
             canonicalState: event.sourceCanonicalState ?? source.canonicalState,
           }),
           event.capturedAtUtc,
@@ -536,11 +532,31 @@ export function useDeviceRealtimeSync() {
               lastSeenAtUtc: event.lastSeenAtUtc ?? current.lastSeenAtUtc,
               freshness: event.freshness,
               deviceType: event.deviceType ?? current.deviceType,
-              availabilityDescriptor:
-                event.sourceAvailabilityDescriptor ?? current.availabilityDescriptor,
               canonicalState: event.sourceCanonicalState ?? current.canonicalState,
             }
           },
+        )
+      }
+    })
+
+    connection.on('deviceDefinitionChanged', (event: DeviceDefinitionChangedEvent) => {
+      const define = <T extends TypedDeviceSummary | PhysicalDeviceSummaryResponse>(
+        current: T,
+        definition: Pick<DeviceDefinitionChangedEvent, 'deviceType' | 'availabilityDescriptor'>,
+      ): T => ({
+        ...current,
+        deviceType: definition.deviceType,
+        availabilityDescriptor: definition.availabilityDescriptor ?? null,
+      })
+      const acceptedByList = updateDeviceList(event.deviceId, (device) => define(device, event))
+      noteAcceptedDevicePushForDetail(event.deviceId, null, acceptedByList)
+      patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) =>
+        current ? define(current, event) : current,
+      )
+      for (const source of event.sources) {
+        updatePhysicalDeviceList(source.deviceSourceId, (entry) => define(entry, source))
+        patchCache<PhysicalDeviceDetailResponse>(queryKeys.physicalDevice(source.deviceSourceId), (current) =>
+          current ? define(current, source) : current,
         )
       }
     })
