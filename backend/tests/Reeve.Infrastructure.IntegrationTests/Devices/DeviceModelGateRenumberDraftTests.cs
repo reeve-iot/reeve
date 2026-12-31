@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Automations;
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Locks;
 using Reeve.Infrastructure.IntegrationTests.Plugins;
 using Reeve.Infrastructure.Persistence;
@@ -216,8 +217,8 @@ public sealed class DeviceModelGateRenumberDraftTests
         findings.Should().Contain(item => item.ObjectId == rig.Drafted && item.Code == DeviceModelFindingCodes.ChannelRenumbered);
         findings.Should().Contain(item => item.ObjectId == rig.PublishedOnly && item.Code == DeviceModelFindingCodes.ChannelRenumbered);
         findings.Should().NotBeEmpty().And.OnlyContain(item => item.ObjectId != rig.Unrelated);
-        var automation = await check.Automations.AsNoTracking().SingleAsync(item => item.Id == rig.Automation);
-        automation.ModelDisabledAtUtc.Should().NotBeNull("the workflow it runs stays broken until a repaired version is published");
+        (await check.StoredAutomationAsync(rig.Automation)).HeldFor().Should().Equal([AutomationDisabledReasons.DeviceModel],
+            "the workflow it runs stays broken until a repaired version is published");
     }
 
     [Fact]

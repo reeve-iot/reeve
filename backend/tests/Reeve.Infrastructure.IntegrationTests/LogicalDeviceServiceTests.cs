@@ -14,6 +14,7 @@ using Reeve.Contracts.Common;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
 
@@ -53,6 +54,15 @@ public sealed class LogicalDeviceServiceTests
             _currentUserAccessor,
             _authorizationService,
             deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer());
+    }
+
+    private async Task SweepHoldsAsync(string dbName)
+    {
+        using var db = TestDbContextFactory.Create(dbName, ensureFresh: false);
+        await new Reeve.Infrastructure.Devices.ModelFindings.AutomationHoldSweep(db,
+            Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
+            new FakeConfigView<Reeve.Infrastructure.Devices.Reconciling.DeviceState>(Reeve.Infrastructure.Devices.Reconciling.DeviceState.Load([])),
+            _clock).RunAsync(CancellationToken.None);
     }
 
     [Fact]
@@ -857,9 +867,9 @@ public sealed class LogicalDeviceServiceTests
     }
 
     [Fact]
-    public async Task RemoveAsync_clears_the_model_disable_of_an_automation_the_device_findings_blocked()
+    public async Task RemoveAsync_lets_the_next_sweep_lift_the_hold_the_device_findings_caused()
     {
-        var dbName = nameof(RemoveAsync_clears_the_model_disable_of_an_automation_the_device_findings_blocked);
+        var dbName = nameof(RemoveAsync_lets_the_next_sweep_lift_the_hold_the_device_findings_caused);
         using var dbContext = TestDbContextFactory.Create(dbName);
         var service = CreateService(dbContext);
         var userId = Guid.NewGuid();
@@ -867,8 +877,8 @@ public sealed class LogicalDeviceServiceTests
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, _now, null);
         await dbContext.SeedWorkflowAsync(workflow);
         var automation = new Automation(Guid.NewGuid(), "Auto", null, workflow.Id, null, true, false, userId, _now);
-        automation.DisableForDeviceModel(_now);
         dbContext.Automations.Add(automation);
+        dbContext.AutomationHolds.Add(new AutomationHold(automation.Id, AutomationDisabledReasons.DeviceModel, "Missing", _now));
         var id = Guid.NewGuid();
         dbContext.LogicalDevices.Add(new LogicalDevice(id, "Light", "Bulb", null, CreateSource("ext-1"), _now));
         await dbContext.SaveChangesAsync();
@@ -878,15 +888,16 @@ public sealed class LogicalDeviceServiceTests
 
         await service.RemoveAsync(id);
 
+        await SweepHoldsAsync(dbName);
+
         using var freshContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        var stored = await freshContext.Automations.AsNoTracking().SingleAsync(a => a.Id == automation.Id);
-        stored.ModelDisabledAtUtc.Should().BeNull();
+        AutomationRun.RunsNow(await freshContext.StoredAutomationAsync(automation.Id)).Should().BeTrue();
     }
 
     [Fact]
-    public async Task RemoveAsync_of_a_retired_device_clears_the_model_disable_its_replaced_finding_caused()
+    public async Task RemoveAsync_of_a_retired_device_lets_the_next_sweep_lift_the_hold_its_replaced_finding_caused()
     {
-        var dbName = nameof(RemoveAsync_of_a_retired_device_clears_the_model_disable_its_replaced_finding_caused);
+        var dbName = nameof(RemoveAsync_of_a_retired_device_lets_the_next_sweep_lift_the_hold_its_replaced_finding_caused);
         using var dbContext = TestDbContextFactory.Create(dbName);
         var service = CreateService(dbContext);
         var userId = Guid.NewGuid();
@@ -894,8 +905,8 @@ public sealed class LogicalDeviceServiceTests
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, _now, null);
         await dbContext.SeedWorkflowAsync(workflow);
         var automation = new Automation(Guid.NewGuid(), "Auto", null, workflow.Id, null, true, false, userId, _now);
-        automation.DisableForDeviceModel(_now);
         dbContext.Automations.Add(automation);
+        dbContext.AutomationHolds.Add(new AutomationHold(automation.Id, AutomationDisabledReasons.DeviceModel, "Missing", _now));
         var source = CreateSource("retired-source", "Light");
         var retired = new LogicalDevice(Guid.NewGuid(), "Light", "Retired", null, source, _now);
         var replacement = LogicalDevice.RehomeSource(retired, source.Id, "Switch", null, Guid.NewGuid(), _now.AddTicks(1)).Target;
@@ -909,8 +920,10 @@ public sealed class LogicalDeviceServiceTests
 
         await service.RemoveAsync(retired.Id);
 
+        await SweepHoldsAsync(dbName);
+
         using var freshContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
-        (await freshContext.Automations.AsNoTracking().SingleAsync(a => a.Id == automation.Id)).ModelDisabledAtUtc.Should().BeNull();
+        AutomationRun.RunsNow(await freshContext.StoredAutomationAsync(automation.Id)).Should().BeTrue();
         (await freshContext.DeviceModelFindings.AsNoTracking().AnyAsync(f => f.DeviceId == retired.Id)).Should().BeFalse();
     }
 

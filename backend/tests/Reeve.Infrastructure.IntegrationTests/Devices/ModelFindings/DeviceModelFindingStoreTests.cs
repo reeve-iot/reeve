@@ -52,8 +52,9 @@ public sealed class DeviceModelFindingStoreTests
         retirement!.ReplacementExists.Should().BeTrue();
         (await db.DeviceModelFindings.SingleAsync(finding => finding.DeviceId == device.Id && finding.ClearedAtUtc == null)).Code
             .Should().Be("device.replaced");
-        automation.IsEnabled.Should().BeFalse();
-        automation.ModelDisabledAtUtc.Should().Be(Now.AddMinutes(2));
+        var held = await db.StoredAutomationAsync(automation.Id);
+        held.IsEnabled.Should().BeTrue();
+        held.Holds.Should().ContainSingle().Which.PlacedAtUtc.Should().Be(Now.AddMinutes(2));
 
         var returned = LogicalDevice.RehomeSource(rehome.Target, source.Id, "Light", rehome.From, Guid.NewGuid(), Now.AddMinutes(4));
         await db.SaveChangesAsync();
@@ -65,8 +66,7 @@ public sealed class DeviceModelFindingStoreTests
         returned.Target.Should().BeSameAs(device);
         device.IsRetired.Should().BeFalse();
         (await db.DeviceModelFindings.CountAsync(finding => finding.DeviceId == device.Id && finding.ClearedAtUtc == null)).Should().Be(0);
-        automation.IsEnabled.Should().BeFalse();
-        automation.ModelDisabledAtUtc.Should().BeNull();
+        AutomationRun.RunsNow(await db.StoredAutomationAsync(automation.Id)).Should().BeTrue();
     }
 
     [Fact]
@@ -204,9 +204,9 @@ public sealed class DeviceModelFindingStoreTests
     }
 
     [Fact]
-    public async Task Error_findings_disable_automations_and_clearing_never_reenables_them()
+    public async Task Error_findings_hold_a_switched_off_automation_and_clearing_never_switches_it_on()
     {
-        var dbName = $"{nameof(Error_findings_disable_automations_and_clearing_never_reenables_them)}-{Guid.NewGuid():N}";
+        var dbName = $"{nameof(Error_findings_hold_a_switched_off_automation_and_clearing_never_switches_it_on)}-{Guid.NewGuid():N}";
         await using var db = await TestDbContextFactory.CreateAsync(dbName);
         var device = MakeDevice(Guid.NewGuid());
         db.SeedPluginInstance(device.Sources.Single().PluginInstanceId);
@@ -226,11 +226,16 @@ public sealed class DeviceModelFindingStoreTests
         await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(
             new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey> { evaluatedReference }, [proposal], ScanScope.References)),
             null, Now, HoldSettling.PlaceAndLift, CancellationToken.None);
-        automation.IsEnabled.Should().BeFalse();
-        automation.EnabledBeforeModelDisable.Should().BeFalse();
-        automation.ModelDisabledAtUtc.Should().Be(Now);
+        var held = await db.StoredAutomationAsync(automation.Id);
+        held.IsEnabled.Should().BeFalse();
+        held.Holds.Should().ContainSingle().Which.PlacedAtUtc.Should().Be(Now);
 
+        await store.ReconcileDeviceAsync(device.Id, (_, _) => Task.FromResult(
+            new DeviceModelFindingEvaluation(new HashSet<DeviceModelReferenceKey>(), [], ScanScope.Complete)),
+            null, Now.AddMinutes(1), HoldSettling.PlaceAndLift, CancellationToken.None);
 
+        var released = await db.StoredAutomationAsync(automation.Id);
+        (released.IsEnabled, released.Holds.Count).Should().Be((false, 0));
     }
 
     [Fact]
@@ -341,7 +346,7 @@ public sealed class DeviceModelFindingStoreTests
         finding.Message.Should().Be("Moved to 5.");
         finding.ModelEventId.Should().Be(firstEventId);
         finding.Severity.Should().Be(FindingSeverity.Error);
-        automation.IsEnabled.Should().BeFalse();
+        (await db.StoredAutomationAsync(automation.Id)).HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Application.Devices.ModelFindings;
@@ -25,21 +26,21 @@ public sealed class DeviceModelReportToAutomationTests
     private sealed record Seeded(string Name, Guid DeviceId, Guid SourceId, Guid AutomationId, Guid? SecondSourceId = null);
 
     [Fact]
-    public async Task A_report_that_drops_a_capability_disables_the_automation_using_it_once_its_job_ran()
+    public async Task A_report_that_drops_a_capability_holds_the_automation_using_it_once_its_job_ran()
     {
-        var seeded = await SeedAsync(nameof(A_report_that_drops_a_capability_disables_the_automation_using_it_once_its_job_ran),
+        var seeded = await SeedAsync(nameof(A_report_that_drops_a_capability_holds_the_automation_using_it_once_its_job_ran),
             "light.brightness");
 
         await ReportAsync(seeded, Descriptor(DeviceType.Light, "light.isOn"));
         await using (var before = Open(seeded))
-            (await before.Automations.AsNoTracking().SingleAsync(item => item.Id == seeded.AutomationId)).ModelDisabledAtUtc
-                .Should().BeNull("the report only queued the scan");
+            (await before.StoredAutomationAsync(seeded.AutomationId)).Holds
+                .Should().BeEmpty("the report only queued the scan");
         await DrainJobsAsync(seeded);
 
         await using var db = Open(seeded);
-        var automation = await db.Automations.AsNoTracking().SingleAsync(item => item.Id == seeded.AutomationId);
-        automation.IsEnabled.Should().BeFalse();
-        automation.ModelDisabledAtUtc.Should().NotBeNull();
+        var automation = await db.StoredAutomationAsync(seeded.AutomationId);
+        automation.IsEnabled.Should().BeTrue();
+        automation.HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
         var open = await db.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync();
         open.Should().ContainSingle();
         open[0].DeviceId.Should().Be(seeded.DeviceId);
@@ -63,7 +64,7 @@ public sealed class DeviceModelReportToAutomationTests
             (await retired.LogicalDevices.AsNoTracking().SingleAsync(item => item.Id == seeded.DeviceId)).RetiredAtUtc.Should().NotBeNull();
             (await retired.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync())
                 .Should().ContainSingle(item => item.Code == "device.replaced" && item.DeviceId == seeded.DeviceId);
-            (await retired.Automations.AsNoTracking().SingleAsync(item => item.Id == seeded.AutomationId)).ModelDisabledAtUtc.Should().NotBeNull();
+            (await retired.StoredAutomationAsync(seeded.AutomationId)).HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
         }
 
         await ReportAsync(seeded, Descriptor(DeviceType.Light, "light.isOn"));
@@ -72,15 +73,14 @@ public sealed class DeviceModelReportToAutomationTests
         await using var db = Open(seeded);
         (await db.LogicalDevices.AsNoTracking().SingleAsync(item => item.Id == seeded.DeviceId)).RetiredAtUtc.Should().BeNull();
         (await db.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync()).Should().BeEmpty();
-        var released = await db.Automations.AsNoTracking().SingleAsync(item => item.Id == seeded.AutomationId);
-        released.ModelDisabledAtUtc.Should().BeNull();
-        released.IsEnabled.Should().BeTrue("the scan cleared the last error of an automation the model switched off");
+        AutomationRun.RunsNow(await db.StoredAutomationAsync(seeded.AutomationId))
+            .Should().BeTrue("the scan cleared the last error of the held automation");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_settle_row_turns_a_passthrough_warning_no_source_resolves_into_an_error_and_disables_the_automation(bool twoSources)
+    public async Task A_settle_row_turns_a_passthrough_warning_no_source_resolves_into_an_error_and_holds_the_automation(bool twoSources)
     {
         var seeded = await SeedAsync($"settle-{twoSources}", "light.brightness", storedKeys: ["light.isOn"],
             secondSourceKeys: twoSources ? ["light.isOn"] : null);
@@ -91,7 +91,7 @@ public sealed class DeviceModelReportToAutomationTests
         {
             (await warned.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync())
                 .Should().ContainSingle().Which.Severity.Should().Be(FindingSeverity.Warning);
-            (await warned.Automations.AsNoTracking().SingleAsync()).ModelDisabledAtUtc.Should().BeNull("a warning disables nothing");
+            (await warned.StoredAutomationAsync(seeded.AutomationId)).Holds.Should().BeEmpty("a warning holds nothing");
         }
 
         await EnqueueAsync(seeded, store => store.EnqueueSettleAsync(seeded.DeviceId, CancellationToken.None));
@@ -101,9 +101,9 @@ public sealed class DeviceModelReportToAutomationTests
         var open = await db.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync();
         open.Should().ContainSingle().Which.Should().Match<DeviceModelFinding>(item =>
             item.Severity == FindingSeverity.Error && item.ObjectId == seeded.AutomationId && item.Code == "device.capability.missing");
-        var automation = await db.Automations.AsNoTracking().SingleAsync();
-        automation.IsEnabled.Should().BeFalse();
-        automation.ModelDisabledAtUtc.Should().NotBeNull();
+        var automation = await db.StoredAutomationAsync(seeded.AutomationId);
+        automation.IsEnabled.Should().BeTrue();
+        automation.HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
         (await db.DeviceModelJobs.AsNoTracking().ToListAsync()).Should().NotBeEmpty().And.OnlyContain(item => item.State == DeviceModelJobStates.Done);
     }
 
@@ -121,9 +121,7 @@ public sealed class DeviceModelReportToAutomationTests
 
         await using var db = Open(seeded);
         (await db.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null).ToListAsync()).Should().BeEmpty();
-        var automation = await db.Automations.AsNoTracking().SingleAsync();
-        automation.IsEnabled.Should().BeTrue();
-        automation.ModelDisabledAtUtc.Should().BeNull();
+        AutomationRun.RunsNow(await db.StoredAutomationAsync(seeded.AutomationId)).Should().BeTrue();
     }
 
     private static async Task EnqueueAsync(Seeded seeded, Func<EfDeviceModelJobStore, Task> enqueue)

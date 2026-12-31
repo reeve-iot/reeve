@@ -8,6 +8,7 @@ using NSubstitute;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Locks;
 using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Devices.ModelChanges;
@@ -795,14 +796,14 @@ public sealed class DeviceModelGateCollapseTests
                 unrelated = "hello" }), true, false, rig.User, Now, null);
         var disabled = new Automation(Guid.NewGuid(), "Disabled by the model", null, publishedOnly.Id, JsonSerializer.Serialize(new { target = new { deviceId = rig.PlugA.ToString("D"), key = "light.isOn" } }), true, false,
             rig.User, Now, null);
-        disabled.DisableForDeviceModel(Now.AddMinutes(1));
         seed.Automations.AddRange(bound, disabled);
+        seed.AutomationHolds.Add(new AutomationHold(disabled.Id, AutomationDisabledReasons.DeviceModel, null, Now.AddMinutes(1)));
         await seed.SaveChangesAsync();
         return new CriticalSites(bound.Id, disabled.Id, drafted.Id, publishedOnly.Id, published);
     }
 
     [Fact]
-    public async Task Collapse_moves_property_bindings_and_leaves_a_model_disabled_automations_resume_marker_alone()
+    public async Task Collapse_moves_property_bindings_and_leaves_the_hold_of_a_held_automation_alone()
     {
         var name = $"collapse-bindings-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
@@ -817,9 +818,10 @@ public sealed class DeviceModelGateCollapseTests
         bound["target"]!.ToJsonString().Should().Be(Target(rig.StripDevice, "outlet.channels[2].isOn"));
         bound["note"]!.GetValue<string>().Should().Be($"{rig.PlugB}:light.isOn", "a text parameter is not a device reference");
         bound["unrelated"]!.GetValue<string>().Should().Be("hello");
-        var disabled = await db.Automations.AsNoTracking().SingleAsync(item => item.Id == sites.DisabledAutomation);
+        var disabled = await db.StoredAutomationAsync(sites.DisabledAutomation);
         disabled.InputParametersJson.Should().Contain(Target(rig.StripDevice, "outlet.channels[1].isOn")).And.NotContain(rig.PlugA.ToString());
-        (disabled.IsEnabled, disabled.ModelResumeEligible, disabled.DisabledReason).Should().Be((false, true, AutomationDisabledReasons.DeviceModel));
+        disabled.IsEnabled.Should().BeTrue();
+        disabled.HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
     }
 
     [Fact]

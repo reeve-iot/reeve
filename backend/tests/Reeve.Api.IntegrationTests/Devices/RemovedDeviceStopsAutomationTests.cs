@@ -51,7 +51,7 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
         deviceId = await factory.CreateDeviceWithPluginInstanceAsync(ExternalId, "Hall lamp", instanceId);
         automationId = await CreateAutomationThatSwitchesTheDeviceAsync();
         await SettleAsync();
-        (await AutomationAsync()).IsEnabled.Should().BeTrue();
+        (await RunsAsync()).Should().BeTrue();
     }
 
     public ValueTask DisposeAsync()
@@ -72,10 +72,9 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
     {
         await RemoveAsync(removal);
 
-        await Waits.UntilAsync(async () => !(await AutomationAsync()).IsEnabled, "the automation of the removed device stops");
-        var stopped = await AutomationAsync();
-        stopped.DisabledReason.Should().Be(AutomationDisabledReasons.DeviceRemoved);
-        stopped.DisabledDetail.Should().Be("Device 'Hall lamp' was removed.");
+        await Waits.UntilAsync(() => HeldForTheRemovedDeviceAsync(), "the automation of the removed device is held");
+        (await RunsAsync()).Should().BeFalse();
+        (await AutomationAsync()).IsEnabled.Should().BeTrue("only a person changes the switch");
     }
 
     [Theory]
@@ -119,9 +118,7 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
         await RunFollowUpsAsync();
 
         ReeveApiFactory.ReadDeviceName(factory.Services, deviceId).Should().Be("Hall lamp");
-        var running = await AutomationAsync();
-        running.IsEnabled.Should().BeTrue();
-        running.DisabledReason.Should().BeNull();
+        (await RunsAsync()).Should().BeTrue();
     }
 
     private async Task RemoveAsync(Removal removal)
