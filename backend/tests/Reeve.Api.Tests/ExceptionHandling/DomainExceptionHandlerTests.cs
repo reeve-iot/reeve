@@ -129,15 +129,6 @@ public sealed class DomainExceptionHandlerTests
         httpContext.Response.StatusCode.Should().Be(StatusCodes.Status409Conflict);
     }
 
-    [Fact]
-    public async Task TryHandleAsync_maps_a_device_model_block_to_409_with_its_error_code()
-    {
-        var (context, body) = await HandleRawAsync(new AutomationBlockedByDeviceModelException(Guid.NewGuid()));
-
-        context.Response.StatusCode.Should().Be(StatusCodes.Status409Conflict);
-        body.GetProperty("errorCode").GetString().Should().Be("automation.blocked.device-model");
-    }
-
     [Theory]
     [MemberData(nameof(WidgetUpdateRefusals))]
     public async Task A_refused_widget_update_answers_409_with_its_reason_code(WidgetUpdateRefusedException refusal)

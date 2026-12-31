@@ -13,7 +13,6 @@ public sealed class ColumnDefaultsTests
     {
         { typeof(PluginInstance), nameof(PluginInstance.ConfigRevision), 0L },
         { typeof(LogicalDevice), nameof(LogicalDevice.IsFriendlyNameUserSet), false },
-        { typeof(Automation), nameof(Automation.ModelResumeEligible), false },
         { typeof(DeviceSource), nameof(DeviceSource.OfflineByHost), false },
         { typeof(PluginRepositoryRelease), nameof(PluginRepositoryRelease.YankedForAllVersions), false },
         { typeof(LogicalDevice), nameof(LogicalDevice.ExcludeFromAverageTemperature), false },

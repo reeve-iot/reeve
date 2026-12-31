@@ -103,18 +103,18 @@ public sealed class DeviceModelFindingStoreTests
     }
 
     [Fact]
-    public async Task Stale_disabled_automation_alerts_are_those_of_a_deleted_or_reasonless_automation_that_are_still_active()
+    public async Task Stale_disabled_automation_alerts_are_those_of_a_deleted_or_unheld_automation_that_are_still_active()
     {
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Stale_disabled_automation_alerts_are_those_of_a_deleted_or_reasonless_automation_that_are_still_active)}-{Guid.NewGuid():N}");
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Stale_disabled_automation_alerts_are_those_of_a_deleted_or_unheld_automation_that_are_still_active)}-{Guid.NewGuid():N}");
         var creatorId = Guid.NewGuid();
         await db.SeedUserAsync(creatorId);
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "Alert workflow", null, "{}", null, null, true, creatorId, Now);
         await db.SeedWorkflowAsync(workflow);
         var reasonless = new Automation(Guid.NewGuid(), "Re-enabled", null, workflow.Id, null, true, true, creatorId, Now);
         var stillDisabled = new Automation(Guid.NewGuid(), "Still disabled", null, workflow.Id, null, true, true, creatorId, Now);
-        stillDisabled.DisableForWorkflowInputs(Now, null);
         var clearedAlertAutomation = new Automation(Guid.NewGuid(), "Cleared alert", null, workflow.Id, null, true, true, creatorId, Now);
         db.Automations.AddRange(reasonless, stillDisabled, clearedAlertAutomation);
+        db.AutomationHolds.Add(new AutomationHold(stillDisabled.Id, AutomationDisabledReasons.WorkflowInputsChanged, null, Now));
         await db.SaveChangesAsync();
         var deleted = Guid.NewGuid();
         var registry = new Reeve.Infrastructure.Alerts.EfAlertRegistry(db, Substitute.For<Reeve.Application.Alerts.IAlertChangeNotifier>());

@@ -163,9 +163,9 @@ public sealed class AutomationClosureBlockingTests
     }
 
     [Fact]
-    public async Task The_count_the_query_and_the_enable_refusal_all_see_an_error_on_a_workflow_in_the_closure()
+    public async Task The_count_the_query_and_the_switch_all_see_an_error_on_a_workflow_in_the_closure()
     {
-        await using var stage = await ArrangeAsync(nameof(The_count_the_query_and_the_enable_refusal_all_see_an_error_on_a_workflow_in_the_closure));
+        await using var stage = await ArrangeAsync(nameof(The_count_the_query_and_the_switch_all_see_an_error_on_a_workflow_in_the_closure));
         var chain = await ChainAsync(stage);
         await RaiseAsync(stage, chain.Grandchild);
         Guid[] ids = [chain.OfParent.Id, chain.OfChild.Id, chain.Unrelated.Id];
@@ -178,8 +178,8 @@ public sealed class AutomationClosureBlockingTests
         counts.GetValueOrDefault(chain.OfChild.Id).Should().Be(1);
         counts.Should().NotContainKey(chain.Unrelated.Id);
         queried.Should().BeEquivalentTo(counts);
-        (await AutomationModelBlock.IsBlockedAsync(stage.Db, chain.OfParent.Id, CancellationToken.None)).Should().BeTrue();
-        await enable.Should().ThrowAsync<AutomationBlockedByDeviceModelException>();
+        var switched = await enable();
+        (switched.IsSwitchedOn, switched.IsEnabled).Should().Be((true, false));
         AutomationRun.RunsNow(await StoredAsync(stage, chain.OfParent)).Should().BeFalse();
     }
 
@@ -195,7 +195,7 @@ public sealed class AutomationClosureBlockingTests
         cleared.Changes.OfType<HoldChange.Resumed>().Select(item => item.AutomationId).Should().BeEquivalentTo([chain.OfParent.Id, chain.OfChild.Id]);
         var stored = await StoredAsync(stage, chain.OfParent);
         (AutomationRun.RunsNow(stored), stored.Holds.Count).Should().Be((true, 0));
-        (await AutomationModelBlock.IsBlockedAsync(stage.Db, chain.OfParent.Id, CancellationToken.None)).Should().BeFalse();
+        (await AutomationModelBlock.CountAsync(stage.Db, [chain.OfParent.Id], CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
@@ -237,7 +237,7 @@ public sealed class AutomationClosureBlockingTests
 
         result.Changes.Should().BeEmpty();
         AutomationRun.RunsNow(await StoredAsync(stage, automation)).Should().BeTrue();
-        (await AutomationModelBlock.IsBlockedAsync(stage.Db, automation.Id, CancellationToken.None)).Should().BeFalse();
+        (await AutomationModelBlock.CountAsync(stage.Db, [automation.Id], CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed class AutomationClosureBlockingTests
 
         await RaiseAsync(stage, ids[depth]);
 
-        (await AutomationModelBlock.IsBlockedAsync(stage.Db, automation.Id, CancellationToken.None)).Should().Be(blocks);
+        (await AutomationModelBlock.CountAsync(stage.Db, [automation.Id], CancellationToken.None)).ContainsKey(automation.Id).Should().Be(blocks);
         AutomationRun.RunsNow(await StoredAsync(stage, automation)).Should().Be(!blocks);
     }
 
@@ -312,7 +312,7 @@ public sealed class AutomationClosureBlockingTests
 
         var stored = await StoredAsync(stage, automation);
         stored.Holds.Select(hold => hold.Reason).Should().Equal(AutomationDisabledReasons.DeviceModel);
-        (await AutomationModelBlock.IsBlockedAsync(stage.Db, automation.Id, CancellationToken.None)).Should().BeTrue();
+        (await AutomationModelBlock.CountAsync(stage.Db, [automation.Id], CancellationToken.None)).Should().NotBeEmpty();
         await alerts.Received(1).AutomationHoldsChangedAsync(
             Arg.Is<IReadOnlyCollection<HoldChange>>(list => list.OfType<HoldChange.Stopped>().Select(item => item.AutomationId).SequenceEqual(new[] { automation.Id })),
             null, Arg.Any<CancellationToken>());

@@ -342,9 +342,9 @@ public sealed class ModelFindingSaveScanTests
     }
 
     [Fact]
-    public async Task One_blocking_predicate_gives_the_same_answer_to_the_scan_the_enable_gate_create_update_and_the_counts()
+    public async Task One_blocking_predicate_gives_the_same_answer_to_the_scan_the_switch_create_update_and_the_counts()
     {
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(One_blocking_predicate_gives_the_same_answer_to_the_scan_the_enable_gate_create_update_and_the_counts)}-{Guid.NewGuid():N}");
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(One_blocking_predicate_gives_the_same_answer_to_the_scan_the_switch_create_update_and_the_counts)}-{Guid.NewGuid():N}");
         var userId = Guid.NewGuid();
         await db.SeedUserAsync(userId);
         var device = await SeedDeviceAsync(db, "light.isOn");
@@ -374,9 +374,8 @@ public sealed class ModelFindingSaveScanTests
 
         foreach (var (id, answer) in expected)
         {
-            var enable = () => service.SetEnabledAsync(userId, id, true);
-            if (answer.Blocked) await enable.Should().ThrowAsync<AutomationBlockedByDeviceModelException>();
-            else (await enable()).IsEnabled.Should().BeTrue();
+            var switched = await service.SetEnabledAsync(userId, id, true);
+            (switched.IsSwitchedOn, switched.IsEnabled).Should().Be((true, !answer.Blocked));
         }
 
         foreach (var automation in await db.Automations.ToListAsync()) automation.SetEnabled(true, Now);
@@ -399,9 +398,9 @@ public sealed class ModelFindingSaveScanTests
     }
 
     [Fact]
-    public async Task An_enable_waits_for_a_scan_holding_the_automation_row_and_then_sees_its_error()
+    public async Task A_switch_on_waits_for_a_scan_holding_the_automation_row_and_then_reports_its_hold()
     {
-        var dbName = $"{nameof(An_enable_waits_for_a_scan_holding_the_automation_row_and_then_sees_its_error)}-{Guid.NewGuid():N}";
+        var dbName = $"{nameof(A_switch_on_waits_for_a_scan_holding_the_automation_row_and_then_reports_its_hold)}-{Guid.NewGuid():N}";
         await using var seed = await TestDbContextFactory.CreateAsync(dbName);
         var userId = Guid.NewGuid();
         await seed.SeedUserAsync(userId);
@@ -411,6 +410,7 @@ public sealed class ModelFindingSaveScanTests
         await using var enableDb = await TestDbContextFactory.CreateAsync(dbName, ensureFresh: false, ensureCreated: false);
         await using var scan = await scanDb.Database.BeginTransactionAsync();
         scanDb.DeviceModelFindings.Add(Finding(device, "automation", automation.Id, FindingSeverity.Error, "uncommitted"));
+        scanDb.AutomationHolds.Add(new AutomationHold(automation.Id, AutomationDisabledReasons.DeviceModel, "Missing", Now));
         await scanDb.SaveChangesAsync();
         await AutomationModelBlock.LockAsync(scanDb, [automation.Id], CancellationToken.None);
 
@@ -418,9 +418,9 @@ public sealed class ModelFindingSaveScanTests
 
         (await Task.WhenAny(enable, Task.Delay(TimeSpan.FromMilliseconds(500)))).Should().NotBeSameAs(enable, "the enable queues on the row the scan holds");
         await scan.CommitAsync();
-        var act = async () => await enable;
-        await act.Should().ThrowAsync<AutomationBlockedByDeviceModelException>();
-        (await seed.Automations.AsNoTracking().SingleAsync(item => item.Id == automation.Id)).IsEnabled.Should().BeFalse();
+        var switched = await enable;
+        (switched.IsSwitchedOn, switched.IsEnabled).Should().Be((true, false));
+        switched.Holds.Should().ContainSingle().Which.Reason.Should().Be(AutomationDisabledReasons.DeviceModel);
     }
 
     [Fact]

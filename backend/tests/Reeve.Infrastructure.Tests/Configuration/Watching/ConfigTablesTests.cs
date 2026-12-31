@@ -84,7 +84,6 @@ public sealed class ConfigTablesTests
         { "UPDATE dashboard.shared_dashboards SET \"DefinitionJson\" = @json, \"UpdatedAtUtc\" = @at", [ConfigGroup.References] },
         { "UPDATE dashboard.shared_dashboards SET \"Name\" = @name", [ConfigGroup.References] },
         { "UPDATE dashboard.shared_dashboards SET \"IsDefault\" = @default", [] },
-        { "UPDATE automation.automations SET \"DisabledReason\" = @reason", [ConfigGroup.References] },
         { "INSERT INTO automation.automation_holds (automation_id, reason, placed_at) VALUES (@a, @b, @c) ON CONFLICT (automation_id, reason) DO UPDATE SET detail = EXCLUDED.detail", [ConfigGroup.Automations, ConfigGroup.References] },
         { "DELETE FROM automation.automation_holds AS h WHERE h.automation_id = @id", [ConfigGroup.Automations, ConfigGroup.References] },
         { "UPDATE automation.automation_holds SET detail = @detail", [] },

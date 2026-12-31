@@ -529,8 +529,14 @@ public sealed class WorkflowServiceTests
         return await gate.AdmitRunAsync(fire, await gate.LoadAsync(automationId, CancellationToken.None), CancellationToken.None);
     }
 
-    private static async Task<bool> IsEnabledAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId) =>
-        await db.Automations.AsNoTracking().Where(a => a.Id == automationId).Select(a => a.IsEnabled).SingleAsync();
+    private static Task<bool> RunsAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId) =>
+        db.Automations.AsNoTracking().Where(AutomationRun.Rule).AnyAsync(a => a.Id == automationId);
+
+    private static async Task HoldForDeviceModelAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId)
+    {
+        db.AutomationHolds.Add(new AutomationHold(automationId, AutomationDisabledReasons.DeviceModel, null, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
+    }
 
     [Fact]
     public async Task Publishing_an_edit_inside_a_node_leaves_the_bound_automation_enabled_and_firing()
@@ -548,7 +554,7 @@ public sealed class WorkflowServiceTests
 
         SameJson(published.DefinitionJson, NotifyDefinitionV2).Should().BeTrue();
         cascade.Should().BeNull();
-        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+        (await RunsAsync(db, automationId)).Should().BeTrue();
         (await AdmittedAsync(db, automationId, triggerId)).Should().NotBeNull();
     }
 
@@ -570,76 +576,65 @@ public sealed class WorkflowServiceTests
         cascade.Should().NotBeNull();
         cascade!.DisabledAutomations.Should().ContainSingle()
             .Which.Should().Match<DisabledAutomationInfo>(info => info.AutomationId == brokenId && info.Reason.Contains("'Target level' is now required"));
-        (await IsEnabledAsync(db, brokenId)).Should().BeFalse();
+        (await RunsAsync(db, brokenId)).Should().BeFalse();
         (await AdmittedAsync(db, brokenId, brokenTriggerId)).Should().BeNull();
-        (await IsEnabledAsync(db, fineId)).Should().BeTrue();
+        (await RunsAsync(db, fineId)).Should().BeTrue();
         (await AdmittedAsync(db, fineId, fineTriggerId)).Should().NotBeNull();
     }
 
     [Fact]
-    public async Task Publishing_a_breaking_change_ends_the_resume_of_a_model_disabled_automation_and_leaves_it_off()
+    public async Task A_publish_that_breaks_the_inputs_of_a_held_automation_adds_a_hold_and_leaves_the_switch_alone()
     {
-        var db = TestDbContextFactory.Create(nameof(Publishing_a_breaking_change_ends_the_resume_of_a_model_disabled_automation_and_leaves_it_off));
+        var db = TestDbContextFactory.Create(nameof(A_publish_that_breaks_the_inputs_of_a_held_automation_adds_a_hold_and_leaves_the_switch_alone));
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
         await db.SeedWorkflowAsync(workflow);
-        var (brokenId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
-        var (fineId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Attic heat", "{\"Room\":\"attic\",\"Target\":21}");
-        foreach (var automation in await db.Automations.Where(a => a.WorkflowId == workflow.Id).ToListAsync())
-            automation.DisableForDeviceModel(_now);
-        await db.SaveChangesAsync();
+        var (heldId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        await HoldForDeviceModelAsync(db, heldId);
         var service = CreateServiceWithNotifyBlock(db);
 
         var (_, cascade, _, _, _, _) = await service.UpdateWorkflowAsync(userId, workflow.Id,
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
 
-        cascade.Should().BeNull("the automation was already off, so the publish switched nothing off");
-        var stored = await db.Automations.AsNoTracking().Where(a => a.WorkflowId == workflow.Id).ToDictionaryAsync(a => a.Id);
-        stored[brokenId].ModelResumeEligible.Should().BeFalse();
-        stored[brokenId].IsEnabled.Should().BeFalse();
-        stored[brokenId].DisabledReason.Should().Be(AutomationDisabledReasons.DeviceModel);
-        stored[brokenId].ModelDisabledAtUtc.Should().NotBeNull();
-        stored[fineId].ModelResumeEligible.Should().BeTrue("its inputs still fit the published workflow");
+        cascade!.DisabledAutomations.Should().ContainSingle().Which.AutomationId.Should().Be(heldId);
+        var stored = await db.Automations.AsNoTracking().Include(a => a.Holds).SingleAsync(a => a.Id == heldId);
+        stored.IsEnabled.Should().BeTrue("only a person turns the switch");
+        stored.Holds.Select(hold => hold.Reason).Should()
+            .BeEquivalentTo(AutomationDisabledReasons.DeviceModel, AutomationDisabledReasons.WorkflowInputsChanged);
     }
 
     [Fact]
-    public async Task A_resume_that_commits_while_the_cascade_waits_leaves_the_broken_automation_disabled()
+    public async Task A_switch_off_that_commits_while_the_cascade_waits_stays_off_and_the_hold_is_placed()
     {
-        var name = nameof(A_resume_that_commits_while_the_cascade_waits_leaves_the_broken_automation_disabled);
+        var name = nameof(A_switch_off_that_commits_while_the_cascade_waits_stays_off_and_the_hold_is_placed);
         var db = TestDbContextFactory.Create(name);
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
         await db.SeedWorkflowAsync(workflow);
         var (brokenId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
-        var automation = await db.Automations.SingleAsync(a => a.Id == brokenId);
-        automation.DisableForDeviceModel(_now);
-        await db.SaveChangesAsync();
         var service = CreateServiceWithNotifyBlock(db);
-        await using var resume = await Automations.AutomationLockProbe.HoldAsync(name, brokenId);
+        await using var operatorWrite = await Automations.AutomationLockProbe.HoldAsync(name, brokenId);
 
         var publish = service.UpdateWorkflowAsync(userId, workflow.Id,
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
         await Automations.AutomationLockProbe.WaitUntilWaitingOnALockAsync(name, publish);
-        publish.IsCompleted.Should().BeFalse("the cascade read the automation as model-disabled and now waits for its row");
-        await resume.Context.Database.ExecuteSqlRawAsync(
-            "UPDATE automation.automations SET \"IsEnabled\" = true, \"ModelResumeEligible\" = false, \"DisabledReason\" = NULL, \"ModelDisabledAtUtc\" = NULL, \"EnabledBeforeModelDisable\" = NULL WHERE \"Id\" = {0}", brokenId);
-        await resume.ReleaseAsync();
+        publish.IsCompleted.Should().BeFalse("the cascade waits for the automation row");
+        await operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"IsEnabled\" = false WHERE \"Id\" = {0}", brokenId);
+        await operatorWrite.ReleaseAsync();
         var (_, cascade, _, _, _, _) = await publish;
 
-        cascade.Should().NotBeNull();
-        cascade!.DisabledAutomations.Should().ContainSingle().Which.AutomationId.Should().Be(brokenId);
-        var stored = await db.Automations.AsNoTracking().SingleAsync(a => a.Id == brokenId);
+        cascade.Should().BeNull("the automation was off, so the publish stopped nothing");
+        var stored = await db.Automations.AsNoTracking().Include(a => a.Holds).SingleAsync(a => a.Id == brokenId);
         stored.IsEnabled.Should().BeFalse();
-        stored.DisabledReason.Should().Be(AutomationDisabledReasons.WorkflowInputsChanged);
-        stored.ModelResumeEligible.Should().BeFalse();
+        stored.Holds.Should().ContainSingle().Which.Reason.Should().Be(AutomationDisabledReasons.WorkflowInputsChanged);
     }
 
     [Fact]
-    public async Task An_enable_that_commits_while_the_cascade_waits_leaves_the_broken_automation_disabled_by_the_publish()
+    public async Task A_switch_on_that_commits_while_the_cascade_waits_stays_on_and_the_automation_is_held()
     {
-        var name = nameof(An_enable_that_commits_while_the_cascade_waits_leaves_the_broken_automation_disabled_by_the_publish);
+        var name = nameof(A_switch_on_that_commits_while_the_cascade_waits_stays_on_and_the_automation_is_held);
         var db = TestDbContextFactory.Create(name);
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
@@ -661,9 +656,9 @@ public sealed class WorkflowServiceTests
 
         cascade.Should().NotBeNull();
         cascade!.DisabledAutomations.Should().ContainSingle().Which.AutomationId.Should().Be(brokenId);
-        var stored = await db.Automations.AsNoTracking().SingleAsync(a => a.Id == brokenId);
-        stored.IsEnabled.Should().BeFalse();
-        stored.DisabledReason.Should().Be(AutomationDisabledReasons.WorkflowInputsChanged);
+        var stored = await db.Automations.AsNoTracking().Include(a => a.Holds).SingleAsync(a => a.Id == brokenId);
+        stored.IsEnabled.Should().BeTrue();
+        stored.Holds.Should().ContainSingle().Which.Reason.Should().Be(AutomationDisabledReasons.WorkflowInputsChanged);
     }
 
     [Fact]
@@ -745,7 +740,7 @@ public sealed class WorkflowServiceTests
         var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
             Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
         await WorkflowPublishModelRescanner.RescanAsync(db, revalidator, workflow.Id, [], CancellationToken.None);
-        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automationId)).Should().BeFalse();
+        (await RunsAsync(db, automationId)).Should().BeFalse();
         (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeTrue();
         var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
             WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator, alerts,
@@ -753,7 +748,7 @@ public sealed class WorkflowServiceTests
 
         await service.UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
 
-        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automationId)).Should().BeTrue();
+        (await RunsAsync(db, automationId)).Should().BeTrue();
         (await db.AuditEntries.CountAsync(entry => entry.EventType == "automation.resumed")).Should().Be(1);
         (await db.AlertRows.AsNoTracking().SingleAsync(row => row.Kind == "automation.disabled")).Active.Should().BeFalse();
     }
@@ -779,7 +774,150 @@ public sealed class WorkflowServiceTests
                 && ((Reeve.Application.Devices.ModelFindings.HoldChange.Stopped)items.Single()).Holds.Single().Reason == AutomationDisabledReasons.WorkflowInputsChanged
                 && ((Reeve.Application.Devices.ModelFindings.HoldChange.Stopped)items.Single()).Holds.Single().Detail!.Contains("Target level")),
             workflow.Id, Arg.Any<CancellationToken>());
-        (await db.Automations.AsNoTracking().SingleAsync(a => a.Id == brokenId)).DisabledDetail.Should().Contain("Target level");
+        (await db.AutomationHolds.AsNoTracking().SingleAsync(hold => hold.AutomationId == brokenId)).Detail.Should().Contain("Target level");
+    }
+
+    private sealed record InputsStage(Reeve.Infrastructure.Persistence.ReeveDbContext Db, Guid UserId, Guid WorkflowId, Guid AutomationId,
+        WorkflowService Workflows, AutomationService Automations, IDeviceModelAlerts Alerts);
+
+    private const string Hall = "{\"Room\":\"hall\"}";
+
+    private const string RoomTargetAndNoteParameters =
+        "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"String\",\"isRequired\":true},"
+        + "{\"name\":\"Target\",\"displayName\":\"Target level\",\"type\":\"Number\",\"isRequired\":true},"
+        + "{\"name\":\"Note\",\"displayName\":\"Note\",\"type\":\"String\",\"isRequired\":false}]";
+
+    private async Task<InputsStage> HeldForInputsAsync(string name)
+    {
+        var db = TestDbContextFactory.Create(name);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", Hall);
+        var alerts = Substitute.For<IDeviceModelAlerts>();
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new WorkflowReferenceSource(db, db.WorkflowStore())], _clock,
+            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, alerts);
+        var workflows = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, Substitute.For<IAuditWriter>(), revalidator, alerts,
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), DeploymentCapabilities.All);
+        var automations = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
+            new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: alerts,
+            auditWriter: Substitute.For<IAuditWriter>(), machineRuns: Substitute.For<IMachineRunStore>());
+        await workflows.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+        (await RunsAsync(db, automationId)).Should().BeFalse();
+        return new InputsStage(db, userId, workflow.Id, automationId, workflows, automations, alerts);
+    }
+
+    private static Task<AutomationHold> InputsHoldAsync(InputsStage stage) =>
+        stage.Db.AutomationHolds.AsNoTracking().SingleAsync(hold => hold.AutomationId == stage.AutomationId
+            && hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged);
+
+    private static Task<int> ResumedAsync(InputsStage stage) =>
+        stage.Db.AuditEntries.CountAsync(entry => entry.EventType == "automation.resumed");
+
+    [Fact]
+    public async Task A_rename_a_host_rewrite_and_a_later_publish_keep_the_inputs_hold_and_what_it_compares_with()
+    {
+        var stage = await HeldForInputsAsync(nameof(A_rename_a_host_rewrite_and_a_later_publish_keep_the_inputs_hold_and_what_it_compares_with));
+        var baseline = (await InputsHoldAsync(stage)).InputsBaselineJson;
+        baseline.Should().Contain("Room").And.NotContain("Target");
+
+        await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Renamed", null, stage.WorkflowId, Hall));
+        var tracked = await stage.Db.Automations.SingleAsync(a => a.Id == stage.AutomationId);
+        tracked.RewriteInputsForHost(Hall, _now);
+        await stage.Db.SaveChangesAsync();
+        await stage.Workflows.UpdateWorkflowAsync(stage.UserId, stage.WorkflowId,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV2, RoomTargetAndNoteParameters, null, AutoPublish: true));
+
+        (await InputsHoldAsync(stage)).InputsBaselineJson.Should().Be(baseline);
+        (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeFalse();
+        (await ResumedAsync(stage)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Editing_the_inputs_drops_what_the_hold_compares_with_and_keeps_it_while_a_value_is_missing()
+    {
+        var stage = await HeldForInputsAsync(nameof(Editing_the_inputs_drops_what_the_hold_compares_with_and_keeps_it_while_a_value_is_missing));
+
+        await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, "{\"Room\":\"attic\"}"));
+        await stage.Workflows.UpdateWorkflowAsync(stage.UserId, stage.WorkflowId,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomTargetAndNoteParameters, null, AutoPublish: true));
+
+        (await InputsHoldAsync(stage)).InputsBaselineJson.Should().BeNull();
+        (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Publishing_the_old_inputs_back_starts_the_held_automation()
+    {
+        var stage = await HeldForInputsAsync(nameof(Publishing_the_old_inputs_back_starts_the_held_automation));
+
+        await stage.Workflows.UpdateWorkflowAsync(stage.UserId, stage.WorkflowId,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomParameter, null, AutoPublish: true));
+
+        (await RunsAsync(stage.Db, stage.AutomationId)).Should().BeTrue();
+        (await ResumedAsync(stage)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Saving_inputs_that_fit_starts_the_held_automation()
+    {
+        var stage = await HeldForInputsAsync(nameof(Saving_inputs_that_fit_starts_the_held_automation));
+
+        var saved = await stage.Automations.UpdateAutomationAsync(stage.UserId, stage.AutomationId,
+            new UpdateAutomationRequest("Hall heat", null, stage.WorkflowId, "{\"Room\":\"hall\",\"Target\":21}"));
+
+        saved.IsEnabled.Should().BeTrue();
+        saved.Holds.Should().BeEmpty();
+        (await ResumedAsync(stage)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_held_automation_is_reported_as_not_running_with_its_switch_and_its_holds()
+    {
+        var stage = await HeldForInputsAsync(nameof(A_held_automation_is_reported_as_not_running_with_its_switch_and_its_holds));
+        await HoldForDeviceModelAsync(stage.Db, stage.AutomationId);
+
+        var single = await stage.Automations.GetAutomationAsync(stage.UserId, stage.AutomationId);
+        var listed = (await stage.Automations.GetAutomationsAsync(stage.UserId)).Single();
+
+        foreach (var (isEnabled, isSwitchedOn, holds, modelDisabled, reason) in new[]
+                 {
+                     (single.IsEnabled, single.IsSwitchedOn, single.Holds, single.ModelDisabled, single.DisabledReason),
+                     (listed.IsEnabled, listed.IsSwitchedOn, listed.Holds, listed.ModelDisabled, listed.DisabledReason),
+                 })
+        {
+            isEnabled.Should().BeFalse();
+            isSwitchedOn.Should().BeTrue();
+            holds.Select(hold => hold.Reason).Should()
+                .Equal(AutomationDisabledReasons.DeviceModel, AutomationDisabledReasons.WorkflowInputsChanged);
+            modelDisabled.Should().BeTrue();
+            reason.Should().Be(AutomationDisabledReasons.DeviceModel);
+        }
+
+        single.Repairable.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_switch_is_accepted_during_a_hold_and_closes_the_alert_only_when_it_goes_off(bool isEnabled)
+    {
+        var stage = await HeldForInputsAsync(nameof(The_switch_is_accepted_during_a_hold_and_closes_the_alert_only_when_it_goes_off) + isEnabled);
+        stage.Alerts.ClearReceivedCalls();
+
+        var response = await stage.Automations.SetEnabledAsync(stage.UserId, stage.AutomationId, isEnabled);
+
+        response.IsSwitchedOn.Should().Be(isEnabled);
+        response.IsEnabled.Should().BeFalse();
+        response.Holds.Should().ContainSingle();
+        await stage.Alerts.Received(isEnabled ? 0 : 1)
+            .AutomationDisabledClearedAsync(stage.AutomationId, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+        (await InputsHoldAsync(stage)).Should().NotBeNull();
     }
 
     [Fact]
@@ -797,11 +935,11 @@ public sealed class WorkflowServiceTests
             new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: false));
 
         cascade.Should().BeNull();
-        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+        (await RunsAsync(db, automationId)).Should().BeTrue();
 
         await service.PublishWorkflowAsync(userId, workflow.Id);
 
-        (await IsEnabledAsync(db, automationId)).Should().BeFalse();
+        (await RunsAsync(db, automationId)).Should().BeFalse();
     }
 
     [Fact]
@@ -821,7 +959,7 @@ public sealed class WorkflowServiceTests
             new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
 
         cascade.Should().BeNull();
-        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+        (await RunsAsync(db, automationId)).Should().BeTrue();
     }
 
     [Fact]
@@ -840,7 +978,7 @@ public sealed class WorkflowServiceTests
         var published = await service.PublishWorkflowAsync(userId, workflow.Id);
 
         SameJson(published.DefinitionJson, NotifyDefinitionV2).Should().BeTrue();
-        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+        (await RunsAsync(db, automationId)).Should().BeTrue();
     }
 
     [Fact]
@@ -1431,7 +1569,7 @@ public sealed class WorkflowServiceTests
 
         await service.RollbackWorkflowAsync(userId, workflow.Id, 1);
 
-        (await IsEnabledAsync(db, automationId)).Should().BeFalse();
+        (await RunsAsync(db, automationId)).Should().BeFalse();
     }
 
     [Fact]
@@ -1449,7 +1587,7 @@ public sealed class WorkflowServiceTests
 
         await service.RollbackWorkflowAsync(userId, workflow.Id, 1);
 
-        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+        (await RunsAsync(db, automationId)).Should().BeTrue();
     }
 
     [Fact]

@@ -330,8 +330,6 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
                 $"INSERT INTO automation.automation_holds (automation_id, reason, placed_at) VALUES ({automation.Id}, {AutomationDisabledReasons.DeviceRemoved}, {later})")))
             .Automations.Single().StoppedForRemovedDevice.Should().BeTrue();
         (await ChangedAsync(() => db.AutomationHolds.ExecuteDeleteAsync())).Automations.Single().StoppedForRemovedDevice.Should().BeFalse();
-        automation.DisableForRemovedDevice(later, "Device was removed.");
-        (await ChangedAsync(() => db.SaveChangesAsync())).Automations.Single().StoppedForRemovedDevice.Should().BeTrue();
         finding.Reraise(FindingSeverity.Warning, "missing", null);
         (await ChangedAsync(() => db.SaveChangesAsync())).Findings.Single().Severity.Should().Be(FindingSeverity.Warning);
         finding.Clear(later);

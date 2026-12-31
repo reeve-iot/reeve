@@ -368,21 +368,8 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
 
         await revalidator.RevalidateDeviceAsync(DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
         automation.IsEnabled.Should().BeFalse();
-        automation.EnabledBeforeModelDisable.Should().BeFalse();
         await revalidator.RevalidateObjectAsync("automation", automation.Id, [], CancellationToken.None);
         automation.IsEnabled.Should().BeFalse();
-    }
-
-    [Fact]
-    public Task Operator_disabled_automation_stays_disabled_and_clearing_does_not_reenable_it()
-    {
-        var automation = MakeAutomation(isEnabled: false);
-        automation.DisableForDeviceModel(Now);
-        automation.IsEnabled.Should().BeFalse();
-        automation.EnabledBeforeModelDisable.Should().BeFalse();
-        automation.ClearModelDisable();
-        automation.IsEnabled.Should().BeFalse();
-        return Task.CompletedTask;
     }
 }
 
