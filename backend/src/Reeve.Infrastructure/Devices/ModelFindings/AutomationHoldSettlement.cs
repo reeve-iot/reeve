@@ -21,7 +21,7 @@ public static class AutomationHoldSettlement
 
     internal abstract record HoldVerdict
     {
-        internal sealed record Held(string? Detail) : HoldVerdict;
+        internal sealed record Held(string? Detail, string? BaselineInputs = null) : HoldVerdict;
 
         internal sealed record Free : HoldVerdict;
     }
@@ -32,19 +32,24 @@ public static class AutomationHoldSettlement
 
     internal static int RankOf(string reason) => Array.IndexOf(ReasonOrder, reason);
 
-    internal sealed record HoldPlan(Automation Automation, IReadOnlyList<AutomationHoldFact> Place, IReadOnlyList<string> Lift)
+    internal sealed record HoldPlacement(string Reason, string? Detail, string? BaselineInputs)
+    {
+        public AutomationHoldFact Fact => new(Reason, Detail);
+    }
+
+    internal sealed record HoldPlan(Automation Automation, IReadOnlyList<HoldPlacement> Place, IReadOnlyList<string> Lift)
     {
         public bool HasWork => Place.Count > 0 || Lift.Count > 0;
 
         public IReadOnlyList<AutomationHoldFact> HoldsAfter() => Automation.Holds
             .Select(hold => new AutomationHoldFact(hold.Reason, hold.Detail))
             .Where(hold => !Lift.Contains(hold.Reason) && Place.All(placed => placed.Reason != hold.Reason))
-            .Concat(Place)
+            .Concat(Place.Select(placed => placed.Fact))
             .OrderBy(hold => RankOf(hold.Reason))
             .ToArray();
 
         public AutomationHoldFact? NewHoldOf(string reason) =>
-            Automation.Holds.Any(hold => hold.Reason == reason) ? null : Place.SingleOrDefault(hold => hold.Reason == reason);
+            Automation.Holds.Any(hold => hold.Reason == reason) ? null : Place.SingleOrDefault(hold => hold.Reason == reason)?.Fact;
     }
 
     internal static async Task<IReadOnlyList<HoldChange>> SettleLockingClosureAsync(ReeveDbContext db,
@@ -98,7 +103,7 @@ public static class AutomationHoldSettlement
         var plans = (await PlanAsync(db, automationIds, settling, cancellationToken, closures, nameOf, publish).ConfigureAwait(false))
             .Where(plan => plan.HasWork).ToArray();
         foreach (var plan in plans)
-            await WriteAsync(db, plan, publish?.PreviousInputs, now, cancellationToken).ConfigureAwait(false);
+            await WriteAsync(db, plan, now, cancellationToken).ConfigureAwait(false);
         var runningAfter = await RunningAsync(db, automationIds, cancellationToken).ConfigureAwait(false);
         var changes = plans.Select(plan => ChangeOf(plan, runningBefore, runningAfter, now)).OfType<HoldChange>().ToArray();
         await NoteRunChangesAsync(db, changes, now, cancellationToken).ConfigureAwait(false);
@@ -124,9 +129,9 @@ public static class AutomationHoldSettlement
             await workflowDb.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken).ConfigureAwait(false);
         var misses = (await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, automations, cancellationToken).ConfigureAwait(false))
             .SelectMany(group => group).Where(miss => miss.Kind == MissingReferenceKind.Device).ToLookup(miss => miss.ObjectId);
-        var inputsHeld = automations.Where(automation => Stored(automation, AutomationDisabledReasons.WorkflowInputsChanged) is not null
-                || automation.WorkflowId == publish?.WorkflowId)
-            .Select(automation => automation.WorkflowId).Distinct().ToArray();
+        bool JudgesInputs(Automation automation) => Stored(automation, AutomationDisabledReasons.WorkflowInputsChanged) is not null
+            || automation.WorkflowId == publish?.WorkflowId;
+        var inputsHeld = automations.Where(JudgesInputs).Select(automation => automation.WorkflowId).Distinct().ToArray();
         var declared = inputsHeld.Length == 0
             ? []
             : await workflowDb.Workflows.Where(workflow => inputsHeld.Contains(workflow.Id))
@@ -143,10 +148,10 @@ public static class AutomationHoldSettlement
                     : new HoldVerdict.Free(),
                 [AutomationDisabledReasons.DeviceRemoved] = JudgeRemovedDevice(automation, misses[automation.Id], nameOf),
             };
-            var inputs = Stored(automation, AutomationDisabledReasons.WorkflowInputsChanged);
-            if (inputs is not null || automation.WorkflowId == publish?.WorkflowId)
+            if (JudgesInputs(automation))
                 verdicts[AutomationDisabledReasons.WorkflowInputsChanged] = JudgeInputs(
-                    inputs is null ? publish?.PreviousInputs : inputs.InputsBaselineJson,
+                    Stored(automation, AutomationDisabledReasons.WorkflowInputsChanged),
+                    automation.WorkflowId == publish?.WorkflowId ? publish : null,
                     declared.GetValueOrDefault(automation.WorkflowId), automation.InputParametersJson);
             return PlanOf(automation, verdicts, settling);
         }).ToArray();
@@ -166,22 +171,33 @@ public static class AutomationHoldSettlement
         return new HoldVerdict.Held(nameOf is null ? null : RemovedDeviceStopPlan.Detail(devices, nameOf));
     }
 
-    private static HoldVerdict JudgeInputs(string? baselineInputs, string? declaredInputs, string? automationInputs) =>
+    private static HoldVerdict JudgeInputs(AutomationHold? stored, InputsPublish? publish, string? declaredInputs,
+        string? automationInputs)
+    {
+        var verdict = JudgeInputsAgainst(stored is null ? publish?.PreviousInputs : stored.InputsBaselineJson,
+            declaredInputs, automationInputs);
+        return (verdict, stored, publish) is (HoldVerdict.Free, { InputsBaselineJson: null }, { } published)
+            ? JudgeInputsAgainst(published.PreviousInputs, declaredInputs, automationInputs)
+            : verdict;
+    }
+
+    private static HoldVerdict JudgeInputsAgainst(string? baselineInputs, string? declaredInputs, string? automationInputs) =>
         WorkflowInputSignatureChange.Between(baselineInputs, declaredInputs).BreakageFor(automationInputs) is { } breakage
-            ? new HoldVerdict.Held(breakage)
+            ? new HoldVerdict.Held(breakage, baselineInputs)
             : new HoldVerdict.Free();
 
     private static HoldPlan PlanOf(Automation automation, Dictionary<string, HoldVerdict> verdicts, HoldSettling settling)
     {
-        var place = new List<AutomationHoldFact>();
+        var place = new List<HoldPlacement>();
         var lift = new List<string>();
         foreach (var (reason, verdict) in verdicts.OrderBy(item => RankOf(item.Key)))
         {
             var stored = Stored(automation, reason);
             switch (verdict)
             {
-                case HoldVerdict.Held held when stored is null || stored.Detail != AutomationHold.BoundDetail(held.Detail):
-                    place.Add(new AutomationHoldFact(reason, AutomationHold.BoundDetail(held.Detail)));
+                case HoldVerdict.Held held when stored is null || stored.Detail != AutomationHold.BoundDetail(held.Detail)
+                                                              || stored.InputsBaselineJson != held.BaselineInputs:
+                    place.Add(new HoldPlacement(reason, AutomationHold.BoundDetail(held.Detail), held.BaselineInputs));
                     break;
                 case HoldVerdict.Free when stored is not null && settling == HoldSettling.PlaceAndLift:
                     lift.Add(reason);
@@ -197,18 +213,17 @@ public static class AutomationHoldSettlement
         (await db.Automations.AsNoTracking().Where(AutomationRun.Rule).Where(automation => automationIds.Contains(automation.Id))
             .Select(automation => automation.Id).ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
 
-    private static async Task WriteAsync(ReeveDbContext db, HoldPlan plan, string? previousInputs, DateTimeOffset now,
-        CancellationToken cancellationToken)
+    private static async Task WriteAsync(ReeveDbContext db, HoldPlan plan, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var automationId = plan.Automation.Id;
         foreach (var hold in plan.Place)
         {
-            var baseline = hold.Reason == AutomationDisabledReasons.WorkflowInputsChanged ? previousInputs : null;
             await db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO automation.automation_holds (automation_id, reason, detail, placed_at, inputs_baseline_json)
-                VALUES ({automationId}, {hold.Reason}, CAST({hold.Detail} AS text), {now}, CAST({baseline} AS text))
-                ON CONFLICT (automation_id, reason) DO UPDATE SET detail = EXCLUDED.detail
+                VALUES ({automationId}, {hold.Reason}, CAST({hold.Detail} AS text), {now}, CAST({hold.BaselineInputs} AS text))
+                ON CONFLICT (automation_id, reason) DO UPDATE
+                SET detail = EXCLUDED.detail, inputs_baseline_json = EXCLUDED.inputs_baseline_json
                 """, cancellationToken).ConfigureAwait(false);
         }
 
