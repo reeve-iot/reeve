@@ -81,6 +81,24 @@ status event is the exception: its `requestedBy` depends on
 name and once without. A device no override names reaches the default audience, so a device created a moment ago is delivered. One nobody may see
 sends nothing, and so does a replica that has not loaded the `access` state: the push is skipped, not queued.
 
+## Device state and device definition
+
+A device's values and its definition are separate messages.
+
+- `deviceStateChanged` carries values: the canonical and raw state of the device and of the reporting source
+  (`deviceSourceId`), the capture and last-report times, freshness and the device type. It carries no capability
+  descriptor, so a client keeps the one it has.
+- `deviceDefinitionChanged` carries the definition: `deviceType`, the device's `availabilityDescriptor` (the active
+  source's, with channel names and critical flags applied) and `sources`, one entry per source with its
+  `deviceSourceId`, `deviceType` and own `availabilityDescriptor`. It equals what the REST reads answer, it is complete
+  (a null descriptor means there is none) and it has no capture time.
+
+The definition is sent after the change is stored: when capabilities are declared with a difference, the active source
+switches, sources are merged, or a channel name or a critical capability is edited. A declaration that changes nothing
+sends none. The definition goes out before the values mapped with it, except when a report itself switches the active
+source: that report's values go first. A switch made without a report also sends the new source's values. A message
+that cannot be sent is logged and not repeated; the client gets the definition with its next read of the device.
+
 ## Client rules
 
 - **On a reconnect or a restart after a drop, invalidate the device-detail queries currently in the cache at

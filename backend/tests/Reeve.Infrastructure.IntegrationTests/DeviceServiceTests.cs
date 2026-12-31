@@ -671,6 +671,8 @@ public sealed class DeviceServiceTests
             return Task.CompletedTask;
         }
 
+        public Task NotifyDeviceDefinitionChangedAsync(DeviceDefinitionChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task NotifyDeviceAvailabilityChangedAsync(DeviceAvailabilityChangedEvent payload, CancellationToken cancellationToken = default)
         {
             AvailabilityChanges.Add(payload);

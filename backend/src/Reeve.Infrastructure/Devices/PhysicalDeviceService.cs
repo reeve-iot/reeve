@@ -159,8 +159,7 @@ public sealed class PhysicalDeviceService(
         var (pluginTypeId, pluginDisplayName) = ResolvePlugin(source, pluginsById);
 
         var canonical = CanonicalDeviceStateReader.Read(source);
-        var descriptor = ChannelLabelOverrides.Apply(
-            DeviceProjection.DeserializeAvailabilityDescriptor(source.CurrentState?.CapabilityDescriptorJson), source.ChannelLabels);
+        var descriptor = DeviceDescriptors.Of(source);
 
         return new PhysicalDeviceSummaryResponse(
             source.Id,
@@ -201,8 +200,7 @@ public sealed class PhysicalDeviceService(
         var (pluginTypeId, pluginDisplayName) = ResolvePlugin(source, pluginsById);
 
         var canonical = CanonicalDeviceStateReader.Read(source);
-        var descriptor = ChannelLabelOverrides.Apply(
-            DeviceProjection.DeserializeAvailabilityDescriptor(source.CurrentState?.CapabilityDescriptorJson), source.ChannelLabels);
+        var descriptor = DeviceDescriptors.Of(source);
 
         return new PhysicalDeviceDetailResponse(
             source.Id,

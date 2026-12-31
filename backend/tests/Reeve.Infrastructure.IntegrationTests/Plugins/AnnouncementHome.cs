@@ -169,7 +169,7 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
             Substitute.For<ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
             new FakeLiveDeviceStates(),
-            new RecordingSourceSwitches()));
+            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer()));
     }
 
     public async Task RecordOutageAsync(Guid instanceId)

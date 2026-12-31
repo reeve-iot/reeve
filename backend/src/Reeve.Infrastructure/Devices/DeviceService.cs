@@ -1477,11 +1477,7 @@ public sealed class DeviceService(
         var (pluginTypeId, pluginDisplayName) = ResolvePlugin(device, pluginsById);
 
         var canonical = CanonicalDeviceStateReader.Read(device);
-        var descriptor = CriticalCapabilityOverrides.Apply(
-            ChannelLabelOverrides.Apply(
-                DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson),
-                device.ChannelLabels),
-            device.CriticalCapabilityKeysJson);
+        var descriptor = DeviceDescriptors.Of(device);
 
         return new TypedDeviceSummaryResponse(
             device.Id,
@@ -1526,11 +1522,7 @@ public sealed class DeviceService(
         var (pluginTypeId, pluginDisplayName) = ResolvePlugin(device, pluginsById);
 
         var canonical = CanonicalDeviceStateReader.Read(device);
-        var descriptor = CriticalCapabilityOverrides.Apply(
-            ChannelLabelOverrides.Apply(
-                DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson),
-                device.ChannelLabels),
-            device.CriticalCapabilityKeysJson);
+        var descriptor = DeviceDescriptors.Of(device);
 
         return new TypedDeviceDetailResponse(
             device.Id,

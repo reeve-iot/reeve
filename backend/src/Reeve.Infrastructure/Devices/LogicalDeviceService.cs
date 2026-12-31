@@ -45,6 +45,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         IWorkflowDraftRewriter drafts,
         ILiveDeviceStates liveStates,
         IActiveSourceSwitches switches,
+        IDeviceDefinitionAnnouncer definitions,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
         this.dbContext = dbContext;
@@ -53,6 +54,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.clock = clock;
         this.liveStates = liveStates;
         this.switches = switches;
+        this.definitions = definitions;
         this.notifier = notifier;
         this.logger = logger;
         this.currentUserAccessor = currentUserAccessor;
@@ -69,6 +71,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly ISystemClock clock;
     private readonly ILiveDeviceStates liveStates;
     private readonly IActiveSourceSwitches switches;
+    private readonly IDeviceDefinitionAnnouncer definitions;
     private readonly ILogicalDeviceRealtimeNotifier notifier;
     private readonly ILogger<LogicalDeviceService> logger;
     private readonly ICurrentUserAccessor currentUserAccessor;
@@ -340,7 +343,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         await transaction.CommitAsync(cancellationToken);
         LogMergeOutcome(sourceLogicalDeviceId, targetId, repointed);
         if (attachRecorded) modelJobSignal.Pulse();
-        await AnnounceSwitchAsync(target, previousActiveSourceId);
+        await AnnounceMergedAsync(target, previousActiveSourceId);
         await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
 
         await NotifyChangedAsync(await GetDtoByIdAsync(targetId, cancellationToken), cancellationToken);
@@ -856,6 +859,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             $"Channel names of physical device '{sourceId}' updated.",
             System.Text.Json.JsonSerializer.Serialize(new { sourceId, channelNames }), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await definitions.AnnounceAsync([logicalDeviceId], CancellationToken.None);
 
         await NotifyChangedAsync(await GetDtoByIdAsync(logicalDeviceId, cancellationToken), cancellationToken);
     }
@@ -995,6 +999,11 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             logger.LogWarning(ex, "Failed to send LogicalDeviceRemoved notification for {LogicalDeviceId}", id);
         }
     }
+
+    private Task AnnounceMergedAsync(LogicalDevice target, Guid? previousActiveSourceId) =>
+        ActiveSourceSelection.Switched(previousActiveSourceId, target.ActiveSourceId)
+            ? switches.AnnounceAsync([target.Id])
+            : definitions.AnnounceAsync([target.Id]);
 
     private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId) =>
         ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId)

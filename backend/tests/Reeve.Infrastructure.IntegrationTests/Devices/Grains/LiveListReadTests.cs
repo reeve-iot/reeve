@@ -85,28 +85,6 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
     }
 
     [Fact]
-    public async Task The_household_push_shows_a_row_only_the_writer_has()
-    {
-        var device = await SeedAsync();
-        var userId = await world.SeedMemberAsync(SeedIds.AdministratorRoleId);
-        world.Offer(device, TestLamps.Light(brightness: 70), 100);
-        var pushed = new List<DeviceStateChangedEvent>();
-        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(pushed.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        await using var database = world.Database();
-        var accessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new HouseholdService(
-            database, world.Authorization(database), world.Clock, Options.Create(new BabyMonitorOptions()),
-            TestSessionLoss.None(), HomeConfigs.Over(database), TestDeviceAccess.SessionCaller(), world.States, notifier);
-
-        await service.UpdateDeviceMetadataAsync(userId, device.DeviceId, new UpdateDeviceMetadataRequest(
-            device.Name, CriticalCapabilities: new Dictionary<string, bool> { ["light.brightness"] = true }));
-
-        pushed.Should().ContainSingle().Which.CanonicalState!["light.brightness"]!.Number.Should().Be(70);
-    }
-
-    [Fact]
     public async Task The_logical_device_list_shows_when_a_row_only_the_writer_has_was_seen()
     {
         var device = await SeedAsync();
@@ -130,7 +108,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches());
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer());
 
         var page = await service.ListAsync(new LogicalDeviceListFilter());
 
@@ -276,7 +254,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches());
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer());
     }
 
     private sealed class FlushBeforeSave(DeviceStateWriter writer) : SaveChangesInterceptor

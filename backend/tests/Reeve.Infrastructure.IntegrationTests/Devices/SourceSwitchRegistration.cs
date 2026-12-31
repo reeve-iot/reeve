@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
@@ -18,11 +19,15 @@ internal static class SourceSwitchRegistration
         this IServiceCollection services,
         InfrastructureTypedDeviceStateFeed? typedFeed = null,
         HelperGraphs? graphs = null,
-        IHelperEvaluationRequests? helpers = null) =>
-        services.AddSingleton<IActiveSourceSwitches>(provider => new ActiveSourceSwitches(
+        IHelperEvaluationRequests? helpers = null)
+    {
+        services.TryAddScoped(_ => TestSessionLoss.None());
+        services.TryAddSingleton<IDeviceDefinitionAnnouncer, DeviceDefinitionAnnouncer>();
+        return services.AddSingleton<IActiveSourceSwitches>(provider => new ActiveSourceSwitches(
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<ILiveDeviceStates>(),
             typedFeed ?? new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
+            provider.GetRequiredService<IDeviceDefinitionAnnouncer>(),
             graphs ?? new HelperGraphTestState().Graphs,
             helpers ?? new NoOpHelperEvaluationRequests(),
             TestHelperMetrics.Create(),
@@ -30,4 +35,5 @@ internal static class SourceSwitchRegistration
             Options.Create(new AutomationFreshnessOptions()),
             Options.Create(new TelemetryIngestOptions()),
             NullLogger<ActiveSourceSwitches>.Instance));
+    }
 }

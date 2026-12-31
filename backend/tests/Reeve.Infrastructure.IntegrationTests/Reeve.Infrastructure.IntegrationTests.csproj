@@ -103,6 +103,7 @@
     <Compile Include="..\Shared\SettableConfigView.cs" Link="Shared\SettableConfigView.cs" />
     <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
     <Compile Include="..\Shared\RecordingSourceSwitches.cs" Link="Shared\RecordingSourceSwitches.cs" />
+    <Compile Include="..\Shared\RecordingDefinitionAnnouncer.cs" Link="Shared\RecordingDefinitionAnnouncer.cs" />
     <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />
     <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />
     <Compile Include="..\Shared\TestPluginInstanceManagers.cs" Link="Shared\TestPluginInstanceManagers.cs" />

@@ -18,7 +18,6 @@ public sealed record DeviceStateChangedEvent(
     DateTimeOffset LastSeenAtUtc,
     string Freshness,
     string DeviceType = "Unknown",
-    CapabilityAvailabilityDescriptor? AvailabilityDescriptor = null,
     IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? CanonicalState = null)
 {
     /// <summary>Which physical device produced this state.</summary>
@@ -27,18 +26,28 @@ public sealed record DeviceStateChangedEvent(
     /// <summary>Same meaning as <c>TypedDeviceSummaryResponse.Silent</c>. Null means the frame does not say.</summary>
     public bool? Silent { get; init; }
 
-    /// <summary>The <b>reporting</b> source's descriptor (named by <see cref="DeviceSourceId"/>), not the active
-    /// source. Null means "no value this frame" — never fall back to <see cref="AvailabilityDescriptor"/>.</summary>
-    public CapabilityAvailabilityDescriptor? SourceAvailabilityDescriptor { get; init; }
-
-    /// <summary>The <b>reporting</b> source's canonical values, keyed against <see cref="SourceAvailabilityDescriptor"/>.
-    /// Same "null means no value this frame, never fall back to <see cref="CanonicalState"/>" rule.</summary>
+    /// <summary>The <b>reporting</b> source's canonical values (the source named by <see cref="DeviceSourceId"/>), keyed
+    /// against that source's descriptor in <see cref="DeviceDefinitionChangedEvent.Sources"/>. Null means "no value this
+    /// frame" — never fall back to <see cref="CanonicalState"/>.</summary>
     public IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? SourceCanonicalState { get; init; }
 
     /// <summary>The <b>reporting</b> source's raw payload. Equals <see cref="State"/> on a state-update publish,
     /// but not on a descriptor-re-declaration publish — read this one so both paths look the same to consumers.</summary>
     public JsonElement? SourceState { get; init; }
 }
+
+/// <summary>The definition of a device and of each of its sources, sent when it changes. It is complete: a null descriptor
+/// means the device or the source has none.</summary>
+public sealed record DeviceDefinitionChangedEvent(
+    Guid DeviceId,
+    string DeviceType,
+    CapabilityAvailabilityDescriptor? AvailabilityDescriptor,
+    IReadOnlyList<DeviceSourceDefinition> Sources);
+
+public sealed record DeviceSourceDefinition(
+    Guid DeviceSourceId,
+    string DeviceType,
+    CapabilityAvailabilityDescriptor? AvailabilityDescriptor);
 
 public sealed record DeviceAvailabilityChangedEvent(
     Guid DeviceId,

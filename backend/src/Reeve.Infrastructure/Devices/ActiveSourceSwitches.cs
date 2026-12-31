@@ -5,6 +5,8 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
@@ -27,6 +29,7 @@ public sealed partial class ActiveSourceSwitches(
     IServiceScopeFactory scopes,
     ILiveDeviceStates liveStates,
     InfrastructureTypedDeviceStateFeed typedFeed,
+    IDeviceDefinitionAnnouncer definitions,
     HelperGraphs graphs,
     IHelperEvaluationRequests helpers,
     HelperMetrics metrics,
@@ -57,7 +60,9 @@ public sealed partial class ActiveSourceSwitches(
                 .AsSplitQuery()
                 .Where(device => logicalDeviceIds.Contains(device.Id))
                 .ToListAsync();
-            await Task.WhenAll(devices.Select(device => AnnounceAsync(notifier, device, publishState)));
+            await definitions.AnnounceAsync(logicalDeviceIds);
+            var values = publishState ? await ValueChannelAsync(scope.ServiceProvider, devices) : null;
+            await Task.WhenAll(devices.Select(device => AnnounceAsync(notifier, device, values)));
         }
         catch (Exception exception)
         {
@@ -65,7 +70,13 @@ public sealed partial class ActiveSourceSwitches(
         }
     }
 
-    private async Task AnnounceAsync(ILogicalDeviceRealtimeNotifier notifier, LogicalDevice device, bool publishState)
+    private static async Task<ValueChannel> ValueChannelAsync(IServiceProvider services, IReadOnlyCollection<LogicalDevice> devices) =>
+        new(
+            services.GetRequiredService<IDeviceRealtimeNotifier>(),
+            await services.GetRequiredService<SessionLossReader>().ReadLostAsync(
+                devices.Select(device => device.PluginInstanceId).OfType<Guid>(), CancellationToken.None));
+
+    private async Task AnnounceAsync(ILogicalDeviceRealtimeNotifier notifier, LogicalDevice device, ValueChannel? values)
     {
         await AttemptAsync(device.Id, () => notifier.NotifyActiveSourceChangedAsync(
             new LogicalDeviceActiveSourceChangedEvent(device.Id, device.ActiveSourceId), CancellationToken.None));
@@ -74,18 +85,21 @@ public sealed partial class ActiveSourceSwitches(
             return;
         }
 
-        if (publishState)
+        if (values is not null)
         {
-            await AttemptAsync(device.Id, () => PublishAsync(device));
+            await AttemptAsync(device.Id, () => PublishAsync(values, device));
         }
 
         await RequestHelpersAsync(device);
     }
 
-    private async Task PublishAsync(LogicalDevice device)
+    private async Task PublishAsync(ValueChannel values, LogicalDevice device)
     {
         var reading = await liveStates.ShowLiveAsync(device, CancellationToken.None);
-        if (CanonicalLiveStateProjection.From(device) is not { } projection)
+        var projection = CanonicalLiveStateProjection.From(device);
+        await AttemptAsync(device.Id, () => values.Notifier.NotifyDeviceStateChangedAsync(
+            ValuesOf(device, projection?.State, values.LostInstances), CancellationToken.None));
+        if (projection is null)
         {
             return;
         }
@@ -97,6 +111,33 @@ public sealed partial class ActiveSourceSwitches(
             snapshot, projection.State,
             new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(projection.SourceId, projection.Version, reading.WaitingRuns),
             CancellationToken.None);
+    }
+
+    private DeviceStateChangedEvent ValuesOf(
+        LogicalDevice device,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? canonicalState,
+        IReadOnlySet<Guid> lostInstances)
+    {
+        var now = clock.UtcNow;
+        var lastSeen = device.CurrentState?.LastSeenAtUtc;
+        var raw = device.CurrentState?.RawPayloadJson?.RootElement.Clone();
+        var sessionLost = device.PluginInstanceId is { } instanceId && lostInstances.Contains(instanceId);
+        return new DeviceStateChangedEvent(
+            device.Id,
+            raw,
+            now,
+            lastSeen ?? now,
+            DeviceFreshnessLabel.Compute(
+                device.Availability, lastSeen, now,
+                DeviceFreshnessLabel.ResolveTtl(device.DeviceType, freshness.Value, device.FreshnessTtlSecondsOverride), sessionLost),
+            device.DeviceType,
+            canonicalState)
+        {
+            DeviceSourceId = device.ActiveSourceId,
+            Silent = DeviceFreshnessLabel.IsSilent(device.DeviceType, lastSeen, now, freshness.Value),
+            SourceCanonicalState = canonicalState,
+            SourceState = raw,
+        };
     }
 
     private async Task RequestHelpersAsync(LogicalDevice device)
@@ -136,6 +177,8 @@ public sealed partial class ActiveSourceSwitches(
             LogPartlyAnnounced(logger, exception, logicalDeviceId);
         }
     }
+
+    private sealed record ValueChannel(IDeviceRealtimeNotifier Notifier, IReadOnlySet<Guid> LostInstances);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The active source changed on {DeviceCount} devices, but nothing was told about it. Helpers and waiting runs see the new source at its next report.")]
     private static partial void LogNotAnnounced(ILogger logger, Exception exception, int deviceCount);

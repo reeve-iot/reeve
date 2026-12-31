@@ -29,7 +29,7 @@ public sealed class ConcurrencyConflictTests
             nameof(Concurrency_RoomCreate_DuplicateName_ThrowsDuplicateResourceException));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var authService = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
-        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates());
+        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
         var userId = Guid.NewGuid();
 
         dbContext.Rooms.Add(new Room(Guid.NewGuid(), SeedIds.HomeId, "Duplicate Room", 1, null, clock.UtcNow));
@@ -48,7 +48,7 @@ public sealed class ConcurrencyConflictTests
             nameof(Concurrency_RoomCreate_DuplicateMessage_DoesNotLeakSqlOrConstraintName));
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var authService = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
-        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates());
+        var service = new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
 
         dbContext.Rooms.Add(new Room(Guid.NewGuid(), SeedIds.HomeId, "My Room", 1, null, clock.UtcNow));
         await dbContext.SaveChangesAsync();
@@ -74,8 +74,8 @@ public sealed class ConcurrencyConflictTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var authService1 = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
         var authService2 = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
-        var svc1 = new HouseholdService(db1, authService1, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(db1), TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates());
-        var svc2 = new HouseholdService(db2, authService2, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(db2), TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates());
+        var svc1 = new HouseholdService(db1, authService1, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db1), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
+        var svc2 = new HouseholdService(db2, authService2, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(db2), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
         var userId = Guid.NewGuid();
 
         var t1 = svc1.CreateRoomAsync(userId, new CreateRoomRequest("Race Room", 1, null));

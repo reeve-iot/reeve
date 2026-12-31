@@ -3,8 +3,6 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Reeve.Application;
-using Reeve.Application.Devices;
-using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Configuration;
 using Reeve.Application.Household;
 using Reeve.Infrastructure.Household.Reconciling;
@@ -20,7 +18,6 @@ using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Devices.Grains;
 
 namespace Reeve.Infrastructure.Household;
 
@@ -29,19 +26,14 @@ public sealed class HouseholdService(
     IAuthorizationService authorizationService,
     ISystemClock systemClock,
     IOptions<BabyMonitorOptions> babyMonitorOptions,
-    SessionLossReader sessionLoss,
     IFeatureConfig<HomeConfig> homeConfig,
     ICurrentUserAccessor currentUserAccessor,
-    ILiveDeviceStates liveStates,
-    IDeviceRealtimeNotifier? realtimeNotifier = null,
-    IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IHouseholdService
+    IDeviceDefinitionAnnouncer definitions) : IHouseholdService
 {
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly IAuthorizationService authorizationService = authorizationService;
     private readonly ISystemClock systemClock = systemClock;
     private readonly bool babyMonitorEnabled = babyMonitorOptions.Value.Enabled;
-    private readonly IDeviceRealtimeNotifier? realtimeNotifier = realtimeNotifier;
-    private readonly AutomationFreshnessOptions freshnessOptions = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
 
     public async Task<IReadOnlyCollection<RoomResponse>> GetRoomsAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
@@ -183,9 +175,9 @@ public sealed class HouseholdService(
 
         if (labelTransaction is not null) await labelTransaction.CommitAsync(cancellationToken);
 
-        if (criticalKeysChanged)
+        if (editsLabels || criticalKeysChanged)
         {
-            await NotifyCriticalCapabilityChangeAsync(device, cancellationToken);
+            await definitions.AnnounceAsync([deviceId], CancellationToken.None);
         }
 
         return BuildDeviceMetadataResponse(device);
@@ -299,60 +291,6 @@ public sealed class HouseholdService(
                 && !await authorizationService.IsDeviceWithinPatScopeAsync(principal, deviceId, cancellationToken)))
         {
             throw new Reeve.Application.Devices.DeviceNotFoundException(deviceId);
-        }
-    }
-
-    private async Task NotifyCriticalCapabilityChangeAsync(LogicalDevice device, CancellationToken cancellationToken)
-    {
-        if (realtimeNotifier is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var unwritten = liveStates.Unwritten();
-            var projection = await dbContext.LogicalDevices
-                .AsNoTracking()
-                .Include(entity => entity.Sources)
-                .ThenInclude(source => source.CurrentState)
-                .SingleOrDefaultAsync(entity => entity.Id == device.Id, cancellationToken);
-            if (projection is not null)
-            {
-                unwritten.ShowOn([projection]);
-            }
-
-            var currentState = projection?.CurrentState;
-            var descriptor = CriticalCapabilityOverrides.Apply(
-                ChannelLabelOverrides.Apply(
-                    DeviceProjection.DeserializeAvailabilityDescriptor(currentState?.CapabilityDescriptorJson),
-                    device.ChannelLabels),
-                device.CriticalCapabilityKeysJson);
-
-            var now = systemClock.UtcNow;
-            var availability = projection?.Availability ?? DeviceAvailability.Unknown;
-            var lastSeen = currentState?.LastSeenAtUtc;
-            var sessionLost = projection?.PluginInstanceId is { } pluginInstanceId
-                && (await sessionLoss.ReadLostAsync([pluginInstanceId], cancellationToken)).Contains(pluginInstanceId);
-
-            var canonicalState = projection is null ? null : CanonicalDeviceStateReader.Read(projection);
-            await realtimeNotifier.NotifyDeviceStateChangedAsync(
-                new DeviceStateChangedEvent(
-                    device.Id,
-                    currentState?.RawPayloadJson?.RootElement,
-                    currentState?.CapturedAtUtc ?? now,
-                    lastSeen ?? now,
-                    DeviceFreshnessLabel.Compute(availability, lastSeen, now, DeviceFreshnessLabel.ResolveTtl(device.DeviceType, this.freshnessOptions, device.FreshnessTtlSecondsOverride), sessionLost),
-                    device.DeviceType,
-                    AvailabilityDescriptor: descriptor,
-                    CanonicalState: canonicalState is null ? null : CanonicalDeviceStateMap.Build(canonicalState, descriptor))
-                {
-                    Silent = DeviceFreshnessLabel.IsSilent(device.DeviceType, lastSeen, now, this.freshnessOptions),
-                },
-                cancellationToken);
-        }
-        catch (Exception)
-        {
         }
     }
 

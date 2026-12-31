@@ -176,6 +176,7 @@ public static partial class ServiceCollectionExtensions
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelJobStore, Reeve.Infrastructure.Devices.ModelChanges.EfDeviceModelJobStore>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<Reeve.Infrastructure.Plugins.DeviceIngestViewPending>();
+        services.TryAddSingleton<IDeviceDefinitionAnnouncer, DeviceDefinitionAnnouncer>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceModelGate, Reeve.Infrastructure.Devices.ModelChanges.DeviceModelGate>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceRehomeAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceRehomeAnnouncer>();
         services.AddScoped<Reeve.Application.Devices.ModelChanges.IDeviceExposureAnnouncer, Reeve.Infrastructure.Devices.ModelChanges.DeviceExposureAnnouncer>();

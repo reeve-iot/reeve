@@ -40,7 +40,8 @@ public sealed class LogicalDeviceServiceTests
 
     private LogicalDeviceService CreateService(ReeveDbContext dbContext, ILogicalDeviceRealtimeNotifier? notifier = null,
         Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts? deviceAlerts = null,
-        Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null)
+        Reeve.Application.Devices.ModelChanges.IDeviceModelGate? modelGate = null,
+        RecordingDefinitionAnnouncer? definitions = null)
     {
         return new LogicalDeviceService(
             dbContext,
@@ -51,7 +52,7 @@ public sealed class LogicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             _currentUserAccessor,
             _authorizationService,
-            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches());
+            deviceAlerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer());
     }
 
     [Fact]
@@ -162,7 +163,8 @@ public sealed class LogicalDeviceServiceTests
     public async Task MergeAsync_merges_sources_and_deletes_source_aggregate()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(MergeAsync_merges_sources_and_deletes_source_aggregate));
-        var service = CreateService(dbContext);
+        var definitions = new RecordingDefinitionAnnouncer();
+        var service = CreateService(dbContext, definitions: definitions);
 
         var targetId = Guid.NewGuid();
         var sourceId = Guid.NewGuid();
@@ -176,6 +178,7 @@ public sealed class LogicalDeviceServiceTests
         var returnedId = await service.MergeAsync(targetId, sourceId);
 
         returnedId.Should().Be(targetId);
+        definitions.Announced.Should().Equal(targetId);
         var reloadedTarget = await dbContext.LogicalDevices.Include(d => d.Sources).SingleAsync(d => d.Id == targetId);
         reloadedTarget.Sources.Should().HaveCount(2);
         reloadedTarget.Sources.Should().Contain(s => s.ExternalId == "ext-2");

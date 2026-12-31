@@ -144,7 +144,7 @@ public sealed class DeviceModelGate(
         var typeAssigned = diff.Deltas.Any(delta => delta.Kind == DescriptorDeltaKind.DeviceTypeAssigned)
             && matched.DeviceType != DeviceType.Unknown;
         var (eventId, deltas, renumbered) = await PrepareRenumberAsync(snapshot, path, diff, replaced.Count, cancellationToken).ConfigureAwait(false);
-        await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
+        var descriptorPersisted = await PersistDescriptorAsync(snapshot.Source, rawStoredJson, matched, path, cancellationToken).ConfigureAwait(false);
         await RecordPathAsync(snapshot, path, origin, stored, matched, diff, eventId, deltas, renumbered, annotation, cancellationToken)
             .ConfigureAwait(false);
 
@@ -166,7 +166,11 @@ public sealed class DeviceModelGate(
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         if (path.Kind is ModelChangePathKind.Structural or ModelChangePathKind.Passthrough || collapsed is not null || settleQueued) signal.Pulse();
         if (announcement is not null) await exposureAnnouncer.AnnounceAsync(announcement, CancellationToken.None).ConfigureAwait(false);
-        return new(path.Kind, eventId, matched, path.ChangedKeys) { Collapse = collapsed };
+        return new(path.Kind, eventId, matched, path.ChangedKeys)
+        {
+            DefinitionChanged = descriptorPersisted || collapsed is not null,
+            Collapse = collapsed,
+        };
     }
 
     private async Task LockDevicesAsync(Guid deviceId, Guid? candidateId, IReadOnlyList<CollapseResolvedSource> replaced,
@@ -266,11 +270,12 @@ public sealed class DeviceModelGate(
         return stillCandidate ? candidateId : null;
     }
 
-    private async Task PersistDescriptorAsync(Guid sourceId, JsonDocument? rawStoredJson, CapabilityAvailabilityDescriptor matched,
+    private async Task<bool> PersistDescriptorAsync(Guid sourceId, JsonDocument? rawStoredJson, CapabilityAvailabilityDescriptor matched,
         ModelChangePathResult path, CancellationToken cancellationToken)
     {
-        if (SelectDescriptorForPersistence(rawStoredJson, matched, path) is not { } descriptorToPersist) return;
+        if (SelectDescriptorForPersistence(rawStoredJson, matched, path) is not { } descriptorToPersist) return false;
         await UpsertDescriptorAsync(sourceId, descriptorToPersist, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private async Task RecordPathAsync(GateSnapshot snapshot, ModelChangePathResult path, ModelChangeOrigin origin,
@@ -488,6 +493,7 @@ public sealed class DeviceModelGate(
         var changed = diff.Deltas.Where(delta => delta.Key is not null).Select(delta => delta.Key!).ToHashSet(StringComparer.Ordinal);
         return new DeviceModelGateResult(ModelChangePathKind.Structural, eventId, descriptor, changed)
         {
+            DefinitionChanged = true,
             Rehome = new DeviceModelRehomeResult(oldDeviceId, result.Target.Id, result.TargetCreated, old.IsRetired)
             {
                 OldPreviousAvailability = oldPreviousAvailability,

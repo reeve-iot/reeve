@@ -24,10 +24,12 @@ public sealed class CollapseJobHandlerTests
     private readonly IPluginIssueRegistryFactory registries = Substitute.For<IPluginIssueRegistryFactory>();
     private readonly IPluginIssueRegistry issues = Substitute.For<IPluginIssueRegistry>();
 
+    private readonly RecordingDefinitionAnnouncer definitions = new();
+
     private CollapseJobHandler Handler()
     {
         registries.Create(Request.PluginInstanceId).Returns(issues);
-        return new CollapseJobHandler(gate, runtime, registries, new RecordingSourceSwitches(), NullLogger<CollapseJobHandler>.Instance);
+        return new CollapseJobHandler(gate, runtime, registries, new RecordingSourceSwitches(), definitions, NullLogger<CollapseJobHandler>.Instance);
     }
 
     private static DeviceModelJob Job(string? options = null) => new(Guid.NewGuid(), DeviceModelJobKinds.Collapse, Source, Target,
@@ -48,6 +50,18 @@ public sealed class CollapseJobHandlerTests
         await gate.Received(1).ApplyDeferredCollapseAsync(Source, Arg.Is<CollapseRequest>(request => request.ReplacedSourceIds.SequenceEqual(Request.ReplacedSourceIds)),
             Arg.Any<CancellationToken>());
         await runtime.Received(1).NotifyRehomedAsync(oldDevice, Arg.Any<Guid>(), cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_definition_of_the_device_that_took_over_the_labels_and_critical_keys_is_announced()
+    {
+        var newDevice = Guid.NewGuid();
+        gate.ApplyDeferredCollapseAsync(Source, Arg.Any<CollapseRequest>(), Arg.Any<CancellationToken>()).Returns(
+            new DeviceModelCollapseResult(newDevice, Guid.NewGuid(), [Guid.NewGuid()], [], [], []));
+
+        await Handler().HandleAsync(Job(), CancellationToken.None);
+
+        definitions.Announced.Should().Equal(newDevice);
     }
 
     [Fact]
