@@ -24,12 +24,13 @@ public sealed partial record DeviceTileState
         var detected = StateToggles(s, words)
             .Where(toggle => toggle.On && Leaf(toggle.Key) is not ("isOn" or "isOpen"))
             .OrderBy(toggle => Array.IndexOf(HazardOrder, Leaf(toggle.Key)) is var rank && rank < 0 ? HazardOrder.Length : rank)
-            .Select(toggle => (toggle.Key, toggle.Text));
-        var raised = AlarmStateKeys
+            .Select(toggle => (toggle.Key, toggle.Text))
+            .ToList();
+        var states = AlarmStateKeys
             .Select(key => (Key: key, Token: ReadToken(s, key)))
-            .Where(alarm => alarm.Token is not null && alarm.Token != NormalAlarmState)
+            .Where(alarm => alarm.Token is not null && (detected.Count > 0 || alarm.Token != NormalAlarmState))
             .Select(alarm => (alarm.Key, Text: CanonicalValueFormatter.Token(alarm.Token, NoValue)));
-        var parts = detected.Concat(raised).ToList();
+        var parts = detected.Concat(states).ToList();
 
         return parts.Count == 0
             ? null

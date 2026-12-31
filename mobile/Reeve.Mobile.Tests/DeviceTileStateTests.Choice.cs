@@ -173,7 +173,7 @@ public sealed partial class DeviceTileStateTests
 
     [Theory]
     [InlineData(false, true, null, "CO")]
-    [InlineData(false, true, "normal", "CO")]
+    [InlineData(false, true, "normal", "CO · Normal")]
     [InlineData(false, false, "critical", "Critical")]
     [InlineData(true, true, null, "Smoke · CO")]
     [InlineData(true, false, "critical", "Smoke · Critical")]
@@ -207,6 +207,7 @@ public sealed partial class DeviceTileStateTests
             ]);
 
         Tile(sensor).StatusLine.Should().Be("Tampered");
+        Tile(Choosing(sensor, "sensor.motionDetected")).StatusLine.Should().Be("Tamper · Clear");
         Tile(Choosing(sensor, "sensor.humidity")).CompactLine.Should().Be($"Tamper · Humidity 55{Nb}%");
     }
 
