@@ -90,7 +90,7 @@ describe('mergeUpdateGrant', () => {
   it('carries the current grant forward and adds only the chosen asks (deduped)', () => {
     const merged = mergeUpdateGrant(
       { grantedCodes: ['devices.read'], grantedDeviceTypes: ['Climate'], grantedHosts: [] },
-      { grantedCodes: ['cache', 'devices.read'], grantedDeviceTypes: ['Lock'], grantedHosts: [], },
+      { grantedCodes: ['cache', 'devices.read'], grantedDeviceTypes: ['Lock'], grantedHosts: [] },
     )
     expect(merged.grantedCodes.sort()).toEqual(['cache', 'devices.read'])
     expect(merged.grantedDeviceTypes.sort()).toEqual(['Climate', 'Lock'])

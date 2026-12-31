@@ -27,7 +27,7 @@ internal sealed class WorkflowDebugSession(Guid id, Guid workflowId, Guid ownerU
     private bool orphaned;
     private bool killRequested;
 
-    public DateTimeOffset CreatedAt { get; } = createdAt;
+    private DateTimeOffset CreatedAt { get; } = createdAt;
 
     public Guid WorkflowId => workflowId;
 

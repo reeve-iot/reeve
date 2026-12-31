@@ -1,4 +1,5 @@
 import type { RequestedPermission } from '../../contracts/generated/plugins'
+import type { UpdateAsksDelta } from './pluginUpdateDiff'
 
 const ANY_HOST = '*'
 
@@ -25,7 +26,7 @@ export function additionalUpdateAsks(
   current: GrantSelection,
   installed: RequestedSets,
   allDeviceTypesGranted = false,
-): LatestRequests {
+): UpdateAsksDelta {
   const { grantedCodes: currentGrantedCodes, grantedDeviceTypes: currentGrantedDeviceTypes, grantedHosts: currentGrantedHosts } = current
   const grantedCodes = new Set(currentGrantedCodes)
   const grantedTypes = new Set(currentGrantedDeviceTypes)

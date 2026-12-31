@@ -184,12 +184,12 @@ function renderBlockingReason(stepValidity: WizardStepValidity, isLast: boolean)
 }
 
 function grantSeedOf(
-  updated: ReturnType<typeof instanceOf>,
+  isUpdate: boolean,
   permissions: ReturnType<typeof manifestRequestedPermissions>,
   deviceTypes: string[],
   hosts: string[],
 ) {
-  if (updated !== null) return { codes: [], deviceTypes: [], hosts: [] }
+  if (isUpdate) return { codes: [], deviceTypes: [], hosts: [] }
   return { codes: permissions.map((r) => r.code), deviceTypes, hosts }
 }
 
@@ -508,7 +508,7 @@ export function WorkloadInstallWizard({
       retainedRestore: {},
     })
     setStepValidity({ canAdvance: false })
-    const seededGrant = grantSeedOf(targetInstance, requested, requestedTypes, requestedHosts)
+    const seededGrant = grantSeedOf(isUpdate, requested, requestedTypes, requestedHosts)
     setGrantedCodes(seededGrant.codes)
     setGrantedTypes(seededGrant.deviceTypes)
     setGrantedHosts(seededGrant.hosts)

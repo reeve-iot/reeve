@@ -30,7 +30,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 {
     private const string MessageColumn = "message";
     private const string UpdatedAtUtcColumn = "updated_at_utc";
-    private const string HypertableRetention = "90 days";
     private const string BlueprintsSchema = "blueprints";
     private const string UtilitySchema = "utility";
     private const string TelemetrySchema = "telemetry";
@@ -1622,7 +1621,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasIndex(entity => new { entity.WebhookId, entity.Timestamp }).IsDescending(false, true);
             builder.IsHypertable(entity => entity.Timestamp)
                 .WithMigrateData(true)
-                .WithRetentionPolicy(dropAfter: HypertableRetention);
+                .WithRetentionPolicy(dropAfter: "90 days");
         });
     }
 
@@ -1722,7 +1721,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                     order => order.ByAscending(entity => entity.RecordedAtUtc),
                     order => order.ByAscending(entity => entity.Id))
                 .WithCompressionPolicy(after: "14 days")
-                .WithRetentionPolicy(dropAfter: HypertableRetention);
+                .WithRetentionPolicy(dropAfter: "90 days");
         });
 
         modelBuilder.Entity<DeviceStateEvent>(builder =>
@@ -1738,7 +1737,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasIndex(entity => new { entity.LogicalDeviceId, entity.OccurredAtUtc });
             builder.IsHypertable(entity => entity.OccurredAtUtc)
                 .WithMigrateData(true)
-                .WithRetentionPolicy(dropAfter: HypertableRetention);
+                .WithRetentionPolicy(dropAfter: "90 days");
         });
 
         modelBuilder.Entity<DeviceEventLog>(builder =>
@@ -1769,7 +1768,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .HasFilter($"\"EventType\" <> '{DeviceEventTypeTokens.DialRotated}'");
             builder.IsHypertable(entity => entity.OccurredAtUtc)
                 .WithMigrateData(true)
-                .WithRetentionPolicy(dropAfter: HypertableRetention);
+                .WithRetentionPolicy(dropAfter: "90 days");
         });
 
         modelBuilder.Entity<MediaPlaneViewerNegotiation>(builder =>
