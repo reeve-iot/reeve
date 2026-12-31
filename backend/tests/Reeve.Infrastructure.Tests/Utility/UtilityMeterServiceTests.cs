@@ -548,6 +548,32 @@ public sealed class UtilityMeterServiceTests : IDisposable
         result.Use.Readings.Should().Equal(new CountedReading(house, "House meter", "sensor.energy"));
     }
 
+    [Theory]
+    [InlineData(null, 48, false)]
+    [InlineData(60, 2, false)]
+    [InlineData(60, 48, true)]
+    public async Task A_detector_meter_is_left_out_of_the_draw_when_the_device_list_calls_it_silent(int? ownWindowSeconds, int hoursUnheard, bool silent)
+    {
+        var (house, kettle) = AddHouseMeterWithAKettleBehind();
+        _deviceService.GetTypedDevicesBulkAsync(default, default!, default).ReturnsForAnyArgs(
+        [
+            Reporting(house, "Online", "sensor.power", 900) with
+            {
+                DeviceType = DeviceTypes.GasDetector,
+                LastSeenAtUtc = _clock.UtcNow.AddHours(-hoursUnheard),
+                FreshnessTtlSecondsOverride = ownWindowSeconds,
+            },
+            Reporting(kettle, "Online", "outlet.power.power", 40),
+        ]);
+
+        var draw = (await _service.GetMainMeterDevicesAsync(_userId)).Draw!;
+
+        draw.Basis.Should().Be(silent ? HomeElectricityBasis.SubMeters : HomeElectricityBasis.MainMeters);
+        draw.Readings.Should().Equal(silent
+            ? new CountedReading(kettle, "Kettle", "outlet.power.power")
+            : new CountedReading(house, "House meter", "sensor.power"));
+    }
+
     [Fact]
     public async Task A_hidden_main_meter_is_neither_counted_nor_named()
     {

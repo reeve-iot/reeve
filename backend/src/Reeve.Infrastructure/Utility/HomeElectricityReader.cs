@@ -115,7 +115,7 @@ internal sealed class HomeElectricityReader(
 
     private bool IsUnavailable(TypedDeviceDetailResponse device, DateTimeOffset now) =>
         device.CanonicalState is null
-        || DeviceFreshnessLabel.IsSilent(device.DeviceType, device.LastSeenAtUtc, now, freshness)
+        || DeviceFreshnessLabel.IsSilent(device.DeviceType, device.FreshnessTtlSecondsOverride, device.LastSeenAtUtc, now, freshness)
         || string.Equals(device.Availability, nameof(DeviceAvailability.Offline), StringComparison.OrdinalIgnoreCase)
         || string.Equals(device.Availability, nameof(DeviceAvailability.Orphaned), StringComparison.OrdinalIgnoreCase);
 
