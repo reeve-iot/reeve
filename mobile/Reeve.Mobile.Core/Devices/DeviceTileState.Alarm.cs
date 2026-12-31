@@ -29,13 +29,22 @@ public sealed partial record DeviceTileState
         var states = AlarmStateKeys
             .Select(key => (Key: key, Token: ReadToken(s, key)))
             .Where(alarm => alarm.Token is not null && (detected.Count > 0 || alarm.Token != NormalAlarmState))
-            .Select(alarm => (alarm.Key, Text: CanonicalValueFormatter.Token(alarm.Token, NoValue)));
+            .Select(alarm => (alarm.Key, Text: alarm.Token == NormalAlarmState
+                ? string.Empty
+                : CanonicalValueFormatter.Token(alarm.Token, NoValue)));
         var parts = detected.Concat(states).ToList();
 
         return parts.Count == 0
             ? null
-            : new Lead(string.Join(ClauseSeparator, parts.Select(part => part.Text)), [.. parts.Select(part => part.Key)]);
+            : new Lead(
+                string.Join(ClauseSeparator, parts.Select(part => part.Text).Where(text => text.Length > 0)),
+                [.. parts.Select(part => part.Key)]);
     }
+
+    private static bool IsHazardDetected(TypedDeviceSummaryResponse s, DeviceCategory category) =>
+        category is DeviceCategory.SmokeCoDetector or DeviceCategory.GasDetector or DeviceCategory.Sensor
+        && StateToggles(s, StateToggleWords).Any(toggle =>
+            toggle.On && (HazardOrder.Contains(Leaf(toggle.Key)) || Leaf(toggle.Key) == "leakDetected"));
 
     private static IEnumerable<(string Key, string Text, bool On)> StateToggles(
         TypedDeviceSummaryResponse s,

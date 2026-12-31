@@ -65,8 +65,10 @@ public sealed partial record DeviceTileState
         string? heatingState)
     {
         var lead = AlarmLead(s, category, StateToggleWords) ?? LeadWord(s, category, on);
+        var hazard = IsHazardDetected(s, category);
         var spoken = chosen
             .Where(cap => lead?.Keys.Contains(cap.Key) != true)
+            .Where(cap => !hazard || cap.Kind != CapabilityKind.Toggle || ReadToggle(s, cap.Key) != false)
             .Select(cap => (Cap: cap, Text: Speak(s, cap)))
             .Where(reading => reading.Text is not null && !string.Equals(reading.Text, lead?.Text, StringComparison.OrdinalIgnoreCase))
             .ToList();

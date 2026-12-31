@@ -173,7 +173,8 @@ public sealed partial class DeviceTileStateTests
 
     [Theory]
     [InlineData(false, true, null, "CO")]
-    [InlineData(false, true, "normal", "CO · Normal")]
+    [InlineData(false, true, "normal", "CO")]
+    [InlineData(false, true, "warning", "CO · Warning")]
     [InlineData(false, false, "critical", "Critical")]
     [InlineData(true, true, null, "Smoke · CO")]
     [InlineData(true, false, "critical", "Smoke · Critical")]
@@ -188,6 +189,34 @@ public sealed partial class DeviceTileStateTests
         chosen.Hero.Should().Be($"90{Nb}%");
         chosen.StatusLine.Should().Be(line);
         chosen.CompactLine.Should().Be($"{line} · Battery 90{Nb}%");
+    }
+
+    [Theory]
+    [InlineData(true, "normal", "CO")]
+    [InlineData(true, "critical", "CO · Critical")]
+    [InlineData(false, "normal", "Normal")]
+    public void A_chosen_alarm_state_is_not_called_normal_beside_a_detection(bool co, string alarm, string line)
+    {
+        var tile = Tile(Choosing(SmokeCo(false, co, alarm), "smokecodetector.alarmState"));
+
+        tile.StatusLine.Should().Be(line);
+        tile.CompactLine.Should().Be(line);
+    }
+
+    [Theory]
+    [InlineData("sensor.tamperDetected")]
+    [InlineData("sensor.batteryLow")]
+    public void A_chosen_false_reading_is_not_said_beside_a_leak(string chosen)
+    {
+        var sensor = Device(
+            "sensor", DeviceType.Sensor,
+            [
+                new("sensor.leakDetected", CapabilityKind.Toggle, false, "Leak"),
+                new(chosen, CapabilityKind.Toggle, false, "Chosen"),
+            ],
+            [("sensor.leakDetected", Toggle(true)), (chosen, Toggle(false))]);
+
+        Tile(Choosing(sensor, chosen)).CompactLine.Should().Be("Wet");
     }
 
     [Fact]
