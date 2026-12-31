@@ -218,7 +218,7 @@ public sealed class DeviceCommandPatScopeTests
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(dbContext, authorizationService, accessor),
             ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
 
         return (service, plugin, accessor, user, deviceId);
     }

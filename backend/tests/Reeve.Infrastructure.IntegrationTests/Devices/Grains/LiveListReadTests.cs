@@ -18,6 +18,7 @@ using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Household;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 
@@ -108,7 +109,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer());
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database));
 
         var page = await service.ListAsync(new LogicalDeviceListFilter());
 
@@ -254,7 +255,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer());
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database));
     }
 
     private sealed class FlushBeforeSave(DeviceStateWriter writer) : SaveChangesInterceptor
@@ -288,7 +289,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             var physical = new PhysicalDeviceService(
                 database, world.Clock, accessor, authorization,
                 TestAccessContexts.Create(database, authorization, accessor),
-                plugins, TestSessionLoss.None(), world.States);
+                plugins, TestSessionLoss.None(), world.States, PluginViews.Over(database));
             var rows = await physical.GetPhysicalDevicesAsync(userId);
             return rows.Single(row => row.DeviceSourceId == device.SourceId).CanonicalState!["light.brightness"]!.Number;
         }

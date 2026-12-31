@@ -114,7 +114,8 @@ public sealed class DeviceServiceHiddenDeviceReadTests : IDisposable
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: NullLogger<DeviceService>.Instance,
             sessionLoss: new SessionLossReader(presence, NullLogger<SessionLossReader>.Instance),
-            liveStates: new FakeLiveDeviceStates());
+            liveStates: new FakeLiveDeviceStates(),
+            pluginConfig: PluginViews.Over(db));
     }
 
     private async Task SeedViewerAsync()

@@ -60,6 +60,18 @@ public sealed class ConfigChangeInterceptorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_rename_of_a_plugin_instance_is_announced_to_the_plugin_configuration()
+    {
+        await using var db = Open();
+        var instance = await db.PluginInstances.SingleAsync(row => row.Id == pluginInstanceId);
+
+        instance.UpdateDisplayName("Shelf", Moment.AddDays(1));
+        await db.SaveChangesAsync();
+
+        changes.Taken().Select(change => change.Group).Should().Contain(ConfigGroup.Plugins);
+    }
+
+    [Fact]
     public async Task A_save_of_an_unwatched_property_is_not_announced()
     {
         await using var db = Open();

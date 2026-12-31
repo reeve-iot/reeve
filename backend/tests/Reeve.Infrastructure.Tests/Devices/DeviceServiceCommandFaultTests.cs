@@ -81,7 +81,8 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: _logger,
             sessionLoss: TestSessionLoss.None(),
-            liveStates: _liveStates);
+            liveStates: _liveStates,
+            pluginConfig: PluginViews.Over(_db));
     }
 
     private async Task SeedControllableDeviceAsync()

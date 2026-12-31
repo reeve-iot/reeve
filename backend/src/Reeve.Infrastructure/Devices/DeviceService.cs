@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Application.Generations;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +46,7 @@ public sealed class DeviceService(
     ILogger<DeviceService> logger,
     SessionLossReader sessionLoss,
     ILiveDeviceStates liveStates,
+    IConfigView<PluginConfig> pluginConfig,
     ReeveReadDbContext? readDbContext = null,
     Microsoft.Extensions.Options.IOptions<Reeve.Infrastructure.Configuration.AutomationFreshnessOptions>? freshnessOptions = null) : IDeviceService, Reeve.PluginAbstractions.Devices.IDeviceService, IPrivilegedDeviceCommandDispatcher, ICommandAssignmentPreflight, ISourceTargetedCommandDispatcher
 {
@@ -1255,7 +1258,7 @@ public sealed class DeviceService(
             .ToListAsync(cancellationToken);
         unwritten.ShowOn(devices);
 
-        var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
+        var plugins = pluginConfig.Current;
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);
 
         var principal = currentUserAccessor.Principal;
@@ -1277,7 +1280,7 @@ public sealed class DeviceService(
         var lastRotations = await LoadLastRotationsAsync(visibleDevices.Select(item => item.Device), now, cancellationToken);
         var lostInstances = await ReadLostInstancesAsync(visibleDevices.Select(item => item.Device), cancellationToken);
         return visibleDevices.Select(item => WithReplacement(
-            MapTypedSummary(item.Device, item.Access, now, freshness, pluginsById, subjectsByDevice, lastPresses, lastRotations, lostInstances), item.Device, replacements)).ToArray();
+            MapTypedSummary(item.Device, item.Access, now, freshness, plugins, subjectsByDevice, lastPresses, lastRotations, lostInstances), item.Device, replacements)).ToArray();
     }
 
     private async Task<IReadOnlyDictionary<Guid, DeviceLastEventResponse>> LoadLastPressesAsync(
@@ -1361,11 +1364,11 @@ public sealed class DeviceService(
         var reading = await liveStates.ShowLiveAsync(device, cancellationToken);
         var recentCommands = CommandLogResponses.Of(commandLogEntries, reading.FinishedCommands ?? [], accessContext.Senders);
 
-        var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
+        var plugins = pluginConfig.Current;
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);
         var replacements = await ReadReplacementsAsync([device], accessContext, now, cancellationToken);
         var lostInstances = await ReadLostInstancesAsync([device], cancellationToken);
-        var detail = MapTypedDetail(device, recentCommands, access, now, freshness, pluginsById, subjectsByDevice, lostInstances);
+        var detail = MapTypedDetail(device, recentCommands, access, now, freshness, plugins, subjectsByDevice, lostInstances);
         return WithReplacement(detail, device, replacements);
     }
 
@@ -1392,7 +1395,7 @@ public sealed class DeviceService(
             .ToListAsync(cancellationToken);
         unwritten.ShowOn(devices);
 
-        var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
+        var plugins = pluginConfig.Current;
         var subjectsByDevice = await LoadLocationSubjectsAsync(cancellationToken);
 
         var visibleDevices = devices
@@ -1406,7 +1409,7 @@ public sealed class DeviceService(
         {
             var logs = CommandLogResponses.Of(
                 logsByDevice.TryGetValue(item.Device.Id, out var deviceLogs) ? deviceLogs : [], [], accessContext.Senders);
-            var detail = MapTypedDetail(item.Device, logs, item.Access, now, freshness, pluginsById, subjectsByDevice, lostInstances);
+            var detail = MapTypedDetail(item.Device, logs, item.Access, now, freshness, plugins, subjectsByDevice, lostInstances);
             return WithReplacement(detail, item.Device, replacements);
         }).ToArray();
     }
@@ -1433,15 +1436,8 @@ public sealed class DeviceService(
             .ToDictionary(group => group.Key, group => group.OrderByDescending(e => e.CreatedAtUtc).ToList());
     }
 
-    private static (string? TypeId, string? DisplayName) ResolvePlugin(
-        LogicalDevice device, IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById)
-    {
-        if (device.PluginInstanceId is { } pid && pluginsById.TryGetValue(pid, out var pa))
-        {
-            return (pa.TypeId, pa.Name);
-        }
-        return (null, null);
-    }
+    private static (string? TypeId, string? DisplayName) ResolvePlugin(LogicalDevice device, PluginConfig plugins) =>
+        device.PluginInstanceId is { } instanceId ? plugins.AttributionOf(instanceId) : (null, null);
 
     private async Task<IReadOnlyDictionary<Guid, DeviceLocationSubject>> LoadLocationSubjectsAsync(CancellationToken ct)
     {
@@ -1458,26 +1454,17 @@ public sealed class DeviceService(
         LogicalDevice device, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice)
         => subjectsByDevice.TryGetValue(device.Id, out var subject) ? subject : null;
 
-    private async Task<IReadOnlyDictionary<Guid, (string TypeId, string Name)>> LoadPluginAttributionAsync(CancellationToken ct)
-    {
-        var rows = await dbContext.PluginInstances
-            .AsNoTracking()
-            .Select(p => new { p.Id, p.PluginTypeId, p.DisplayName })
-            .ToListAsync(ct);
-        return rows.ToDictionary(r => r.Id, r => (r.PluginTypeId, r.DisplayName));
-    }
-
     private Task<IReadOnlySet<Guid>> ReadLostInstancesAsync(IEnumerable<LogicalDevice> devices, CancellationToken ct)
         => sessionLoss.ReadLostAsync(devices.Select(device => device.PluginInstanceId).OfType<Guid>(), ct);
 
     private static bool IsSessionLost(LogicalDevice device, IReadOnlySet<Guid> lostInstances)
         => device.PluginInstanceId is { } pluginInstanceId && lostInstances.Contains(pluginInstanceId);
 
-    private static TypedDeviceSummaryResponse MapTypedSummary(LogicalDevice device, EffectiveDeviceAccessResponse access, DateTimeOffset now, Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness, IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice, IReadOnlyDictionary<Guid, DeviceLastEventResponse> lastEvents, IReadOnlyDictionary<Guid, DeviceLastRotationResponse> lastRotations, IReadOnlySet<Guid> lostInstances)
+    private static TypedDeviceSummaryResponse MapTypedSummary(LogicalDevice device, EffectiveDeviceAccessResponse access, DateTimeOffset now, Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness, PluginConfig plugins, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice, IReadOnlyDictionary<Guid, DeviceLastEventResponse> lastEvents, IReadOnlyDictionary<Guid, DeviceLastRotationResponse> lastRotations, IReadOnlySet<Guid> lostInstances)
     {
         var lastSeen = device.CurrentState?.LastSeenAtUtc;
         var captured = device.CurrentState?.CapturedAtUtc;
-        var (pluginTypeId, pluginDisplayName) = ResolvePlugin(device, pluginsById);
+        var (pluginTypeId, pluginDisplayName) = ResolvePlugin(device, plugins);
 
         var canonical = CanonicalDeviceStateReader.Read(device);
         var descriptor = DeviceDescriptors.Of(device);
@@ -1518,11 +1505,11 @@ public sealed class DeviceService(
         };
     }
 
-    private static TypedDeviceDetailResponse MapTypedDetail(LogicalDevice device, IReadOnlyCollection<DeviceCommandLogResponse> recentCommands, EffectiveDeviceAccessResponse access, DateTimeOffset now, Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness, IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice, IReadOnlySet<Guid> lostInstances)
+    private static TypedDeviceDetailResponse MapTypedDetail(LogicalDevice device, IReadOnlyCollection<DeviceCommandLogResponse> recentCommands, EffectiveDeviceAccessResponse access, DateTimeOffset now, Reeve.Infrastructure.Configuration.AutomationFreshnessOptions freshness, PluginConfig plugins, IReadOnlyDictionary<Guid, DeviceLocationSubject> subjectsByDevice, IReadOnlySet<Guid> lostInstances)
     {
         var lastSeen = device.CurrentState?.LastSeenAtUtc;
         var captured = device.CurrentState?.CapturedAtUtc;
-        var (pluginTypeId, pluginDisplayName) = ResolvePlugin(device, pluginsById);
+        var (pluginTypeId, pluginDisplayName) = ResolvePlugin(device, plugins);
 
         var canonical = CanonicalDeviceStateReader.Read(device);
         var descriptor = DeviceDescriptors.Of(device);

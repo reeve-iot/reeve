@@ -678,7 +678,7 @@ public sealed class SceneActivationCanonicalCommandTests
                     accessContexts: new DeviceAccessContextProvider(accessView, deviceAuthz, deviceAccessor, homeConfig,
                         Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceAccessContextProvider>.Instance),
                     ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(scopedContext));
             });
             services.AddScoped<IDeviceService>(sp => sp.GetRequiredService<DeviceService>());
             services.AddScoped<IPrivilegedDeviceCommandDispatcher>(sp => sp.GetRequiredService<DeviceService>());
