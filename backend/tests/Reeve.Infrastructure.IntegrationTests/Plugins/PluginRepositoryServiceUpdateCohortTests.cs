@@ -368,17 +368,18 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         db.ChangeTracker.Clear();
     }
 
-    private PluginRepositoryService Service(ReeveDbContext db, IWorkloadUpdateInitiator initiator,
+    internal static PluginRepositoryService Service(ReeveDbContext db, IWorkloadUpdateInitiator initiator,
         IDeploymentConsentStore consent,
         IWorkloadInstanceRepository? rows = null, IWorkloadRequirementsService? requirements = null,
         Reeve.Application.Repositories.IOciArtifactClient? ociClient = null,
         Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator? attachmentEvaluator = null,
         Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService? attachmentEnumeration = null,
-        bool approver = false)
+        bool approver = false,
+        System.Net.Http.IHttpClientFactory? httpFactory = null)
     {
         var pluginOptions = Options.Create(new PluginsOptions());
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["registry.example"] }));
-        var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
+        httpFactory ??= Substitute.For<System.Net.Http.IHttpClientFactory>();
         var authz = Substitute.For<IAuthorizationService>();
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
