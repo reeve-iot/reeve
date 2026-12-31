@@ -121,7 +121,7 @@ internal sealed partial class InstanceLifecycle(
             var pulled = await BoundAsync(token => specs.PullAsync(instanceId, build, description, token)).ConfigureAwait(true) switch
             {
                 InstanceSpecResult.Spec issued => issued,
-                InstanceSpecResult.Refused refused => throw new StartRefused(refused.Fault),
+                InstanceSpecResult.Refused refused => throw new StartRefusedException(refused.Fault),
                 var other => throw new InvalidOperationException($"The spec result {other.GetType().Name} is not a known case."),
             };
             var spec = pulled.Create;
@@ -176,7 +176,7 @@ internal sealed partial class InstanceLifecycle(
             return exception.Code switch
             {
                 PluginCallCodes.TypeNotFound => new TypeDescription.NotExported(new DescribeRefusal(exception.Code, exception.Message)),
-                _ => throw new StartRefused(new Fault(InstanceFaults.NotStartable, exception.Message, exception.Data)),
+                _ => throw new StartRefusedException(new Fault(InstanceFaults.NotStartable, exception.Message, exception.Data)),
             };
         }
     }
@@ -205,7 +205,7 @@ internal sealed partial class InstanceLifecycle(
 
     private async Task<InstanceState.Failed?> DisposeLiveAsync()
     {
-        if (live is not { } running)
+        if (live is null)
         {
             return null;
         }
@@ -298,7 +298,7 @@ internal sealed partial class InstanceLifecycle(
 
     private static Fault FaultOf(Exception exception) => exception switch
     {
-        StartRefused refused => refused.Fault,
+        StartRefusedException refused => refused.Fault,
         PoolCallException call => new Fault(call.Code, call.Message, call.Data),
         TimeoutException => new Fault(InstanceFaults.LifecycleTimeout, $"A lifecycle step of the instance did not finish within {SupervisorTimings.StepBudget}.", NoData),
         _ => new Fault(InstanceFaults.StartFailed, $"Starting the instance failed: {exception.GetType().Name}.", NoData),
@@ -333,7 +333,7 @@ internal sealed partial class InstanceLifecycle(
 
     private sealed record Live(InstanceBuild Build, InstanceCapabilities Capabilities, InstanceHealth Health, long Incarnation);
 
-    private sealed class StartRefused(Fault fault) : Exception(fault.Message)
+    private sealed class StartRefusedException(Fault fault) : Exception(fault.Message)
     {
         public Fault Fault { get; } = fault;
     }

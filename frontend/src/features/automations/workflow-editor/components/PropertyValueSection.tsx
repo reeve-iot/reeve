@@ -42,7 +42,7 @@ export function PropertyValueSection({ node, contextScope }: { node: WorkflowNod
   const canvasPath = canvasStack.map((frame) => ({ nodeId: frame.parentNodeId, branchName: frame.subCanvasName }))
   const analysed = indexDraftAnalysis(analysis)
   const term = literalWriteTerm(DECLARED_TERM, undefined, node.typeArguments ?? {})
-    ?? literalWriteTerm(DECLARED_TERM, analysed.port(canvasPath, node.id, 'inputs', VALUE_INPUT), undefined)
+    ?? literalWriteTerm(DECLARED_TERM, analysed.port(canvasPath, node.id, 'inputs', VALUE_INPUT))
   const value = node.configuration[VALUE_INPUT]
   const targetIsWired = incoming.some((e) => {
     const mapping = e.mappings[TARGET_INPUT]

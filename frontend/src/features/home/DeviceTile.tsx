@@ -26,6 +26,7 @@ import { formatOpenEnumLabel } from '../../lib/enumLabel'
 import { UNAVAILABLE_LABEL, useBasicUnavailable } from '../devices/basic/basicAvailability'
 import { COMMAND_FAILURE_COPY } from '../devices/basic/commandFailureCopy'
 import { OFF_LABEL, ON_LABEL } from '../devices/basic/deviceStateWords'
+import { isAbnormalAlarmState, isAlarmStateKey } from '../devices/detection'
 import { DeviceCategory, getCategoryIcon, normalizeDeviceCategory, presentedCategory } from '../devices/deviceCategory'
 import { devicePushEpoch } from '../devices/devicePushEpoch'
 import {
@@ -67,6 +68,8 @@ export interface DeviceTileProps {
   onOpen: (device: TypedDeviceSummary) => void
 }
 
+type PendingValue = number | boolean | null
+
 interface TileCommand {
   commandId: number
   values: DeviceCommandValue[]
@@ -86,8 +89,8 @@ interface ControlSlotContext {
   grouped: ReturnType<typeof groupedPowerGangs>
   groupedOn: boolean
   groupedUnreported: boolean
-  pending: number | boolean | null
-  setPending: (value: number | boolean | null) => void
+  pending: PendingValue
+  setPending: (value: PendingValue) => void
   actionDisabled: boolean
   switchSx: object | undefined
   handleToggle: (next: boolean) => void
@@ -207,7 +210,7 @@ function settleTileCommand(
     superseded: boolean
     previousEntry: TypedDeviceSummary | undefined
     isLatest: boolean
-    setPending: (value: number | boolean | null) => void
+    setPending: (value: PendingValue) => void
   },
 ) {
   rollbackFailedCommand(queryClient, deviceId, outcome.error, outcome.superseded, outcome.previousEntry)
@@ -354,7 +357,7 @@ function settleConfirmation(
   confirmed: boolean,
   fire: () => void,
   unchangedSinceAsked: boolean,
-  setPending: (value: number | boolean | null) => void,
+  setPending: (value: PendingValue) => void,
 ) {
   if (confirmed) fire()
   else if (unchangedSinceAsked) setPending(null)
@@ -374,7 +377,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   const canControl = device.effectiveAccess.canControl
   const commandDeviceType = resolveCommandDeviceType(device.deviceType)
 
-  const [pending, setPending] = useState<number | boolean | null>(null)
+  const [pending, setPending] = useState<PendingValue>(null)
 
   const latestCommandRef = useRef(0)
 
@@ -774,15 +777,64 @@ function withoutSpentTimeLeft(entries: CapabilityModelEntry[]): CapabilityModelE
   return hasTimeLeft(entries) ? entries : entries.filter((entry) => entry.key !== APPLIANCE_REMAINING_KEY)
 }
 
-function describeToggleStateWord(entries: CapabilityModelEntry[]): { key: string; text: string } | null {
-  for (const entry of entries) {
-    if (entry.kind !== CapabilityKind.Toggle) continue
-    if (isChannelGang(entry.key)) continue
-    if (!isStateToggleName(capabilityName(entry.key))) continue
+interface StatePart {
+  key: string
+  text: string
+}
+
+function stateToggleParts(entries: CapabilityModelEntry[]): (StatePart & { on: boolean })[] {
+  return entries.flatMap((entry) => {
+    if (entry.kind !== CapabilityKind.Toggle || isChannelGang(entry.key)) return []
+    if (!isStateToggleName(capabilityName(entry.key))) return []
     const text = stateToggleText(entry)
-    if (text !== null && text !== '') return { key: entry.key, text }
+    return text === null || text === '' ? [] : [{ key: entry.key, text, on: currentToggle(entry) === true }]
+  })
+}
+
+function describeToggleStateWord(entries: CapabilityModelEntry[]): StatePart | null {
+  const parts = stateToggleParts(entries)
+  return parts.find((part) => part.on) ?? parts[0] ?? null
+}
+
+const HAZARD_ORDER = ['smokeDetected', 'coDetected', 'gasDetected']
+const HAZARDS: ReadonlySet<string> = new Set([...HAZARD_ORDER, 'leakDetected'])
+
+function hazardRank(key: string): number {
+  const rank = HAZARD_ORDER.indexOf(capabilityName(key))
+  return rank < 0 ? HAZARD_ORDER.length : rank
+}
+
+function alarmStateParts(entries: CapabilityModelEntry[]): (StatePart & { abnormal: boolean })[] {
+  return entries.flatMap((entry) => {
+    if (!isAlarmStateKey(entry.key) || entry.value?.kind !== CapabilityKind.Enum) return []
+    const token = entry.value.text
+    return token == null || token === ''
+      ? []
+      : [{ key: entry.key, text: formatCanonicalToken(token), abnormal: isAbnormalAlarmState(token) }]
+  })
+}
+
+function describeAlarm(
+  entries: CapabilityModelEntry[],
+  category: ReturnType<typeof normalizeDeviceCategory>,
+): StatePart[] {
+  if (
+    category !== DeviceCategory.SmokeCoDetector &&
+    category !== DeviceCategory.GasDetector &&
+    category !== DeviceCategory.Sensor
+  ) {
+    return []
   }
-  return null
+  const detected = stateToggleParts(entries)
+    .filter((part) => part.on && !['isOn', 'isOpen'].includes(capabilityName(part.key)))
+    .sort((a, b) => hazardRank(a.key) - hazardRank(b.key))
+  const states = alarmStateParts(entries)
+  if (detected.length === 0) return states.filter((state) => state.abnormal)
+  return [...detected, ...states.map((state) => (state.abnormal ? state : { key: state.key, text: '' }))]
+}
+
+function withoutFalseToggles(entries: CapabilityModelEntry[]): CapabilityModelEntry[] {
+  return entries.filter((entry) => entry.kind !== CapabilityKind.Toggle || currentToggle(entry) !== false)
 }
 
 function describePrimaryToggleWord(
@@ -838,7 +890,7 @@ function describeChosenState(
   chosenKeys: readonly string[],
   primaryReadingKey: string | null,
 ): string {
-  const parts = lead.map((part) => part.text)
+  const parts = lead.map((part) => part.text).filter((text) => text !== '')
   const spokenFor = new Set<string>(lead.map((part) => part.key))
   for (const key of chosenKeys) {
     if (spokenFor.has(key)) continue
@@ -874,10 +926,12 @@ function speakNamed(entry: CapabilityModelEntry, primaryReadingKey: string | nul
 }
 
 function leadStateParts(
+  alarm: StatePart[],
   word: { key: string; text: string } | null,
   token: { key: string; text: string } | null,
   cover: { key: string; text: string }[],
 ): { key: string; text: string }[] {
+  if (alarm.length > 0) return alarm
   if (word !== null) return [word]
   if (token !== null) return [token]
   return cover
@@ -910,43 +964,33 @@ function describeState(
   climate: ClimateActivity | null,
   lastPress: string | undefined,
 ): string {
-  const parts: string[] = []
-  const spokenFor = new Set<string>()
-
   const entries = category === DeviceCategory.Appliance ? withoutSpentTimeLeft(allEntries) : allEntries
   const token = describeStateToken(entries, headline.stateTokenKeys)
   const word = leadingStateWord(entries, primary, category, token)
   const cover = category === DeviceCategory.Cover ? describeCoverLine(entries, headline.positionKey) : []
+  const alarm = describeAlarm(entries, category)
   if (headline.chosenReadingKeys !== null) {
-    const lead = leadStateParts(word, token, cover)
-    return describeChosenState(entries, lead, headline.chosenReadingKeys, headline.primaryReadingKey)
+    const lead = leadStateParts(alarm, word, token, cover)
+    const hazard = alarm.some((part) => HAZARDS.has(capabilityName(part.key)))
+    const choosable = hazard ? withoutFalseToggles(entries) : entries
+    return describeChosenState(choosable, lead, headline.chosenReadingKeys, headline.primaryReadingKey)
   }
 
-  const special = describeSpecialState(entries, category, climate, lastPress)
+  const special = alarm.length > 0 ? null : describeSpecialState(entries, category, climate, lastPress)
   if (special !== null) return special
 
-  for (const spoken of [word, token]) {
-    if (spoken !== null) {
-      parts.push(spoken.text)
-      spokenFor.add(spoken.key)
-    }
-  }
-
-  for (const part of cover) {
-    if (parts.length >= 2) break
-    parts.push(part.text)
-    spokenFor.add(part.key)
-  }
+  const spoken = alarm.length > 0 ? alarm : [word, token].filter((phrase) => phrase !== null)
+  const phrases = [...spoken, ...cover.slice(0, 2 - spoken.length)]
+  const parts = phrases.map((phrase) => phrase.text).filter((text) => text !== '')
+  const spokenFor = new Set(phrases.map((phrase) => phrase.key))
 
   if (category === DeviceCategory.Appliance) {
-    for (const channelPart of describeApplianceChannels(entries)) {
-      if (parts.length >= 2) break
-      parts.push(channelPart)
-    }
+    parts.push(...describeApplianceChannels(entries).slice(0, 2 - parts.length))
   }
 
   if (parts.length < 2) {
-    const reading = speakFirst(entries, headline.readingKeys, primary, spokenFor, headline.primaryReadingKey)
+    const readable = alarm.length > 0 ? withoutFalseToggles(entries) : entries
+    const reading = speakFirst(readable, headline.readingKeys, primary, spokenFor, headline.primaryReadingKey)
     if (reading !== null) parts.push(reading)
   }
 

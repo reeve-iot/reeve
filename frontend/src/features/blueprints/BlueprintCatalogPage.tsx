@@ -23,6 +23,7 @@ import ExtensionOutlinedIcon from '@mui/icons-material/ExtensionOutlined'
 import { Link as RouterLink } from 'react-router-dom'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
+import { YankedChips } from '../ui/YankedChips'
 import { BindingErrorBanner } from './BindingErrorBanner'
 import { BlueprintDetailDialog } from './BlueprintDetailDialog'
 import { PageHeader } from '../../components/PageHeader'
@@ -217,6 +218,7 @@ export function BlueprintCatalogPage() {
                     color="info"
                   />
                 )}
+                <YankedChips {...bp} />
                 {bp.isTampered && (
                   <Chip
                     icon={<WarningAmberIcon />}

@@ -44,18 +44,7 @@ public sealed class DemoContentPreflight(
     {
         if (await VirtualDevicesRelease.FindInstanceAsync(dbContext, cancellationToken) is { } instance)
         {
-            var workloads = await workloadsDbContext.WorkloadInstances
-                .AsNoTracking()
-                .Where(workload => workload.GroupInstanceId == instance.Id)
-                .ToListAsync(cancellationToken);
-            if (workloads.Count == 0)
-            {
-                return NotReady("The Virtual Devices plugin is installed, but its simulator workload has not been created yet.");
-            }
-
-            return VirtualDevicesRelease.DescribeUnhealthyWorkloads(workloads) is { } unhealthy
-                ? NotReady($"The Virtual Devices plugin is installed, but its simulator is not healthy: {unhealthy}.")
-                : new DemoContentPreflightResponse(Ready: true);
+            return await JudgeInstanceAsync(instance.Id, cancellationToken).ConfigureAwait(false);
         }
 
         var administratorId = await VirtualDevicesRelease.FindInstallingAdministratorAsync(dbContext, cancellationToken);
@@ -80,6 +69,30 @@ public sealed class DemoContentPreflight(
             return NotReady("The official plugin index is not configured, so the virtual-devices plugin cannot be installed.");
         }
 
+        return await JudgeLatestAsync(administratorId, officialIndexId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<DemoContentPreflightResponse> JudgeInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
+    {
+        var workloads = await workloadsDbContext.WorkloadInstances
+            .AsNoTracking()
+            .Where(workload => workload.GroupInstanceId == instanceId)
+            .ToListAsync(cancellationToken);
+        if (workloads.Count == 0)
+        {
+            return NotReady("The Virtual Devices plugin is installed, but its simulator workload has not been created yet.");
+        }
+
+        return VirtualDevicesRelease.DescribeUnhealthyWorkloads(workloads) is { } unhealthy
+            ? NotReady($"The Virtual Devices plugin is installed, but its simulator is not healthy: {unhealthy}.")
+            : new DemoContentPreflightResponse(Ready: true);
+    }
+
+    private async Task<DemoContentPreflightResponse> JudgeLatestAsync(
+        Guid administratorId,
+        Guid officialIndexId,
+        CancellationToken cancellationToken)
+    {
         var latest = await FindLatestAsync(officialIndexId, cancellationToken);
         if (latest.RepositoryId is null)
         {

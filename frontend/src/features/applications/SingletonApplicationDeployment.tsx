@@ -18,7 +18,7 @@ import { hasPermission, useCanManageIntegrations, useIsCapabilityOn, usePermissi
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
-import { declaresVolumes } from '../workloads/deployment/workloadParameters'
+import { declaresVolumes, formValuesOf } from '../workloads/deployment/workloadParameters'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
 import { WorkloadRetainedRestore } from '../workloads/wizard/WorkloadRetainedRestore'
 import {
@@ -148,7 +148,7 @@ function RetainedReadError({ app, error, onRetry }: { app: SingletonApplication;
 
 function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationType }) {
   const invalidate = useInvalidateApplications(app.statusKey)
-  const { subject, testId, formTestId } = app.labels
+  const { subject, formTestId } = app.labels
   const permissions = usePermissions()
   const canApprove = hasPermission('workloads.approve', permissions)
   const privilegedInstallOn = useIsCapabilityOn('privilegedInstall')
@@ -216,11 +216,7 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
     setReview(null)
   }
 
-  const currentValues = useMemo(() => {
-    const values: Record<string, string> = {}
-    for (const [name, value] of Object.entries(chosen)) values[name] = value ?? ''
-    return values
-  }, [chosen])
+  const currentValues = useMemo(() => formValuesOf(chosen), [chosen])
 
   if (review === null) {
     return (
@@ -231,66 +227,177 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
           </Typography>
           {app.notDeployed}
         </Box>
-        {baselineQuery.isLoading || retainedQuery.isLoading ? (
-          <CircularProgress size={24} />
-        ) : baselineQuery.error ? (
-          <Alert
-            severity="error"
-            role="alert"
-            data-testid={`${testId}-baseline-error`}
-            action={
-              <Button color="inherit" size="small" onClick={() => void baselineQuery.refetch()}>
-                Retry
-              </Button>
-            }
-          >
-            {errorMessage(baselineQuery.error, `What the ${subject} needs could not be read.`)}
-          </Alert>
-        ) : retainedQuery.isLoadingError ? (
-          retainedReadError
-        ) : (
-          <>
-            {retainedVolumes.length > 0 ? (
-              <WorkloadRetainedRestore
-                moduleId={type.typeId}
-                owner="application"
-                state={{ retainedRestore }}
-                patch={(next) => {
-                  setRetainedRestore(next.retainedRestore)
-                  setUndecidedOnSubmit(false)
-                }}
-                disabled={previewMutation.isPending}
-              />
-            ) : null}
-            <WorkloadParameterEditForm
-              manifestJson={manifestJson}
-              workloadId={app.workloadId}
-              currentValues={currentValues}
-              canApprove
-              onSubmit={reviewDeployment}
-              submitting={previewMutation.isPending}
-              testIdSuffix={`${formTestId}-deploy`}
-              reservedParameters={reservedParameters}
-              submitLabel="Review deployment"
-              feedback={
-                retainedReadError ??
-                (undecidedOnSubmit ? (
-                  <Alert severity="warning" role="alert">
-                    {undecidedMessage}
-                  </Alert>
-                ) : previewMutation.error ? (
-                  <Alert severity="error" role="alert">
-                    {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
-                  </Alert>
-                ) : null)
-              }
+        <DeployFormBody
+          app={app}
+          loading={baselineQuery.isLoading || retainedQuery.isLoading}
+          baselineError={baselineQuery.error}
+          onRetryBaseline={() => void baselineQuery.refetch()}
+          retainedLoadFailed={retainedQuery.isLoadingError}
+          retainedReadError={retainedReadError}
+        >
+          {retainedVolumes.length > 0 ? (
+            <WorkloadRetainedRestore
+              moduleId={type.typeId}
+              owner="application"
+              state={{ retainedRestore }}
+              patch={(next) => {
+                setRetainedRestore(next.retainedRestore)
+                setUndecidedOnSubmit(false)
+              }}
+              disabled={previewMutation.isPending}
             />
-          </>
-        )}
+          ) : null}
+          <WorkloadParameterEditForm
+            manifestJson={manifestJson}
+            workloadId={app.workloadId}
+            currentValues={currentValues}
+            canApprove
+            onSubmit={reviewDeployment}
+            submitting={previewMutation.isPending}
+            testIdSuffix={`${formTestId}-deploy`}
+            reservedParameters={reservedParameters}
+            submitLabel="Review deployment"
+            feedback={
+              retainedReadError ??
+              deploymentFormFeedback(undecidedOnSubmit ? undecidedMessage : null, previewMutation.error)
+            }
+          />
+        </DeployFormBody>
       </Stack>
     )
   }
 
+  return (
+    <DeploymentReview
+      app={app}
+      review={review}
+      canApprove={canApprove}
+      privilegedInstallOn={privilegedInstallOn}
+      operationsOn={operationsOn}
+      undecided={undecided}
+      undecidedMessage={undecidedMessage}
+      retainedVolumes={retainedVolumes}
+      retainedReadFailed={retainedQuery.isError}
+      retainedReadError={retainedReadError}
+      deployError={deployMutation.error}
+      deploying={deployMutation.isPending}
+      onBack={back}
+      onDeploy={() => deployMutation.mutate(review)}
+    />
+  )
+}
+
+function DeployFormBody({
+  app,
+  loading,
+  baselineError,
+  onRetryBaseline,
+  retainedLoadFailed,
+  retainedReadError,
+  children,
+}: {
+  app: SingletonApplication
+  loading: boolean
+  baselineError: unknown
+  onRetryBaseline: () => void
+  retainedLoadFailed: boolean
+  retainedReadError: ReactNode
+  children: ReactNode
+}) {
+  if (loading) return <CircularProgress size={24} />
+  if (baselineError) {
+    return (
+      <Alert
+        severity="error"
+        role="alert"
+        data-testid={`${app.labels.testId}-baseline-error`}
+        action={
+          <Button color="inherit" size="small" onClick={onRetryBaseline}>
+            Retry
+          </Button>
+        }
+      >
+        {errorMessage(baselineError, `What the ${app.labels.subject} needs could not be read.`)}
+      </Alert>
+    )
+  }
+  if (retainedLoadFailed) return retainedReadError
+  return <>{children}</>
+}
+
+function deploymentFormFeedback(undecidedMessage: string | null, previewError: unknown): ReactNode {
+  if (undecidedMessage !== null) {
+    return (
+      <Alert severity="warning" role="alert">
+        {undecidedMessage}
+      </Alert>
+    )
+  }
+  if (previewError) {
+    return (
+      <Alert severity="error" role="alert">
+        {errorMessage(previewError, 'The deployment could not be reviewed.')}
+      </Alert>
+    )
+  }
+  return null
+}
+
+function RestoreStatus({
+  app,
+  undecided,
+  undecidedMessage,
+  keptVolumes,
+  restored,
+}: {
+  app: SingletonApplication
+  undecided: boolean
+  undecidedMessage: string
+  keptVolumes: number
+  restored: readonly RetainedVolumeSummary[]
+}) {
+  if (undecided) {
+    return (
+      <Alert severity="warning" role="alert" data-testid={`${app.labels.testId}-restore-undecided`}>
+        {undecidedMessage} Go back to choose.
+      </Alert>
+    )
+  }
+  return keptVolumes > 0 || restored.length > 0 ? <RestoreReview app={app} restored={restored} /> : null
+}
+
+function DeploymentReview({
+  app,
+  review,
+  canApprove,
+  privilegedInstallOn,
+  operationsOn,
+  undecided,
+  undecidedMessage,
+  retainedVolumes,
+  retainedReadFailed,
+  retainedReadError,
+  deployError,
+  deploying,
+  onBack,
+  onDeploy,
+}: {
+  app: SingletonApplication
+  review: Review
+  canApprove: boolean
+  privilegedInstallOn: boolean
+  operationsOn: boolean
+  undecided: boolean
+  undecidedMessage: string
+  retainedVolumes: readonly RetainedVolumeSummary[]
+  retainedReadFailed: boolean
+  retainedReadError: ReactNode
+  deployError: unknown
+  deploying: boolean
+  onBack: () => void
+  onDeploy: () => void
+}) {
+  const { subject, testId } = app.labels
   const { preview } = review
   const privilegedBlocked = preview.requiresPrivilegedInstall && !privilegedInstallOn
   const deployable = preview.consent.ok && preview.requirementsFingerprint !== null
@@ -308,13 +415,13 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
         </Alert>
       )}
       {retainedReadError}
-      {undecided ? (
-        <Alert severity="warning" role="alert" data-testid={`${testId}-restore-undecided`}>
-          {undecidedMessage} Go back to choose.
-        </Alert>
-      ) : retainedVolumes.length > 0 || review.restored.length > 0 ? (
-        <RestoreReview app={app} restored={review.restored} />
-      ) : null}
+      <RestoreStatus
+        app={app}
+        undecided={undecided}
+        undecidedMessage={undecidedMessage}
+        keptVolumes={retainedVolumes.length}
+        restored={review.restored}
+      />
       {deployable && privilegedBlocked ? (
         <Stack spacing={1}>
           <Typography variant="body2">
@@ -323,31 +430,31 @@ function Deploy({ app, type }: { app: SingletonApplication; type: ApplicationTyp
           {operationsOn ? <CapabilitySwitchedOffNotice /> : null}
         </Stack>
       ) : null}
-      {deployMutation.error ? (
+      {deployError ? (
         <Alert severity="error" role="alert" data-testid={`${testId}-deploy-error`}>
-          {errorMessage(deployMutation.error, `The ${subject} could not be deployed.`)}
+          {errorMessage(deployError, `The ${subject} could not be deployed.`)}
         </Alert>
       ) : null}
       <Stack direction="row" spacing={1}>
-        <Button onClick={back} disabled={deployMutation.isPending}>
+        <Button onClick={onBack} disabled={deploying}>
           Back
         </Button>
         <Button
           variant="contained"
-          onClick={() => deployMutation.mutate(review)}
+          onClick={onDeploy}
           disabled={
             !operationsOn ||
             !deployable ||
             !canApprove ||
             privilegedBlocked ||
             undecided ||
-            retainedQuery.isError ||
-            deployMutation.isPending
+            retainedReadFailed ||
+            deploying
           }
           title={operationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
           data-testid={`${testId}-deploy`}
         >
-          {deployMutation.isPending ? 'Deploying…' : `Deploy the ${subject}`}
+          {deploying ? 'Deploying…' : `Deploy the ${subject}`}
         </Button>
       </Stack>
     </Stack>

@@ -9,6 +9,7 @@ export interface InstalledWidgetOption {
   repositoryName: string
   widgetId: string
   installedVersion: string
+  installedYanked: boolean
   installedUtc: string
   dashboardReferenceCount: number
   displayName: string
@@ -35,6 +36,7 @@ export function useInstalledWidgetOptions() {
       repositoryName: installation.repositoryName,
       widgetId: installation.widgetId,
       installedVersion: installation.installedVersion,
+      installedYanked: installation.installedYanked,
       installedUtc: String(installation.installedUtc),
       dashboardReferenceCount: installation.dashboardReferenceCount,
       displayName: entry?.name ?? installation.widgetId,

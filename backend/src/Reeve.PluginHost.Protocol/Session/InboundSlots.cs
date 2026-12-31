@@ -7,7 +7,7 @@ public sealed class InboundSlots(int limit, int maxNames = InboundSlots.MaxCalle
     private const string Unnamed = "";
 
     private readonly Dictionary<string, int> inFlight = [];
-    private readonly object sync = new();
+    private readonly Lock sync = new();
 
     public int Tracked
     {

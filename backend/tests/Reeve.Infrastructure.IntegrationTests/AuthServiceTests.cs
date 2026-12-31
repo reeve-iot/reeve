@@ -450,15 +450,7 @@ public sealed class AuthServiceTests
         {
             AuthenticatedUser = new OidcAuthenticatedUser("subject-456", "new-user@example.com", true, "New User", "new-user", "Authentik")
         };
-        var authService = new AuthService(dbContext, passwordHasher, new PasswordPolicyValidator(), tokenService, clock, new Reeve.Tests.Shared.OidcConfigFromStore(Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance)), Options.Create(new JwtOptions
-        {
-            Issuer = "Reeve.Tests",
-            Audience = "Reeve.Tests.Clients",
-            SigningKey = "test-signing-key-change-before-production-1234567890",
-            AccessTokenLifetimeMinutes = 15,
-            RefreshTokenLifetimeDays = 30,
-            BootstrapChangeTokenLifetimeMinutes = 10
-        }), Options.Create(new OidcOptions
+        var authService = new AuthService(dbContext, passwordHasher, new PasswordPolicyValidator(), tokenService, clock, new Reeve.Tests.Shared.OidcConfigFromStore(Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance)), Options.Create(new OidcOptions
         {
             StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
             CallbackBaseUrl = "http://localhost:5000"
@@ -1511,15 +1503,7 @@ public sealed class AuthServiceTests
 
         public AuthService CreateAuthService(bool administratorPasswordSignIn = false, LoginLockoutOptions? lockout = null, Reeve.Application.Configuration.IOidcSettingsReader? oidcReader = null, ITotpService? totpService = null)
         {
-            return new AuthService(DbContext, PasswordHasher, new PasswordPolicyValidator(), TokenService, Clock, oidcReader ?? new Reeve.Tests.Shared.OidcConfigFromStore(StoreOf(DbContext)), Options.Create(new JwtOptions
-            {
-                Issuer = "Reeve.Tests",
-                Audience = "Reeve.Tests.Clients",
-                SigningKey = "test-signing-key-change-before-production-1234567890",
-                AccessTokenLifetimeMinutes = 15,
-                RefreshTokenLifetimeDays = 30,
-                BootstrapChangeTokenLifetimeMinutes = 10
-            }), Options.Create(new OidcOptions
+            return new AuthService(DbContext, PasswordHasher, new PasswordPolicyValidator(), TokenService, Clock, oidcReader ?? new Reeve.Tests.Shared.OidcConfigFromStore(StoreOf(DbContext)), Options.Create(new OidcOptions
             {
                 StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234",
                 CallbackBaseUrl = "http://localhost:5000",

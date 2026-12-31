@@ -192,16 +192,16 @@ function WorkloadCause({ instance }: { instance: WorkloadInstanceDetailResponse[
 }
 
 function useReplicaChoice({ pool, replicas }: PluginPoolDetailsResponse) {
-  const [chosen, choose] = useState<string>()
+  const [chosen, setChosen] = useState<string>()
   const listed = pool.replicas > 1 ? replicas : null
   const hostNames = [...new Set(listed?.map((replica) => replica.hostName))]
-  if (chosen === undefined && hostNames.length > 0) choose(hostNames[0])
+  if (chosen === undefined && hostNames.length > 0) setChosen(hostNames[0])
   if (listed === null || chosen === undefined) return null
   const options = (hostNames.includes(chosen) ? hostNames : [...hostNames, chosen]).map((hostName) => ({
     hostName,
     gone: !listed.some((replica) => replica.hostName === hostName && replica.state !== 'Dead'),
   }))
-  return { chosen, choose, options }
+  return { chosen, choose: setChosen, options }
 }
 
 function PoolDeployment({ details, canManage }: { details: PluginPoolDetailsResponse; canManage: boolean }) {

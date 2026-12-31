@@ -190,6 +190,21 @@ public sealed class PluginFilesHostEndpointsTests
     }
 
     [Fact]
+    public async Task A_replica_whose_own_build_is_another_one_serves_the_installed_build_the_pool_asked_for()
+    {
+        await using var stored = new StoredBuild();
+        await using var rig = new FilesRig(lists: stored.Lists, builds: stored.Builds);
+        rig.Write(Entry, "another build");
+        rig.Served.Installed[FilesRig.TypeId] = stored.Artifact;
+        var digest = (await stored.Builds.OpenAsync(stored.Artifact, CancellationToken.None)).Files.Digest;
+        var pair = await rig.ConnectAsync(FilesRig.ReplicaOf(FilesRig.ExtraPool));
+
+        var listed = await FilesRig.ListAsync(pair, FilesRig.TypeId, digest);
+
+        listed.Files.Select(file => file.Path).Should().Equal(StoredBuild.Entry, StoredBuild.Dependency);
+    }
+
+    [Fact]
     public async Task An_installed_build_no_source_has_is_unreadable_and_the_pool_is_told_to_install_it_again()
     {
         await using var stored = new StoredBuild();

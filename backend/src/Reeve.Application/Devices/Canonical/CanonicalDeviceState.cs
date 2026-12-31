@@ -8,7 +8,6 @@ namespace Reeve.Application.Devices.Canonical;
 
 public sealed class CanonicalDeviceState
 {
-    private readonly Dictionary<string, IReadOnlySet<int>> declaredChannelNumbers;
     private readonly Dictionary<string, CapabilityAvailability> declaredChannelLists;
 
     internal CanonicalDeviceState(
@@ -16,13 +15,6 @@ public sealed class CanonicalDeviceState
         CapabilityAvailabilityDescriptor? descriptor = null)
     {
         Device = device;
-        declaredChannelNumbers = descriptor?.Capabilities
-                .Where(capability => capability.Kind == CapabilityKind.Channel)
-                .GroupBy(capability => capability.Key, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key,
-                group => DeclaredChannelNumbersHelper.GetDeclaredNumbers(group.First()) ?? (IReadOnlySet<int>)new HashSet<int>(),
-                StringComparer.Ordinal)
-            ?? new Dictionary<string, IReadOnlySet<int>>(StringComparer.Ordinal);
         declaredChannelLists = descriptor?.Capabilities
                 .Where(capability => capability.Kind == CapabilityKind.Channel)
                 .GroupBy(capability => capability.Key, StringComparer.Ordinal)

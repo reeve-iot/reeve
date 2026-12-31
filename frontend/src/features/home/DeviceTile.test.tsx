@@ -1132,6 +1132,29 @@ describe('no unambiguous primary control', () => {
     expect(screen.queryByLabelText(`Turn on: ${device.friendlyName}`)).not.toBeInTheDocument()
   })
 
+  it.each([
+    { name: 'a user who may control it', canControl: true, availability: 'Online', enabled: true },
+    { name: 'a view-only user', canControl: false, availability: 'Online', enabled: false },
+    { name: 'an offline player', canControl: true, availability: 'Offline', enabled: false },
+  ])('gives a media player its power switch for $name', ({ canControl, availability, enabled }) => {
+    renderTile(
+      buildDevice({
+        deviceType: 'MediaPlayer',
+        availability,
+        effectiveAccess: { deviceId: DEVICE_ID, canView: true, canControl, resolutionSource: 'RolePermissions', overrideMode: null },
+        availabilityDescriptor: {
+          deviceType: 'MediaPlayer',
+          capabilities: [toggleCap('mediaplayer.isOn', 'Power', true)],
+        },
+        canonicalState: { 'mediaplayer.isOn': toggleState(true) },
+      }),
+    )
+
+    const control = screen.getByRole('switch')
+    if (enabled) expect(control).toBeEnabled()
+    else expect(control).toBeDisabled()
+  })
+
   it('still binds the quick action to a POWER toggle spelled isOpen (a valve)', async () => {
     const user = setupUser()
     const device = buildDevice({
@@ -3832,5 +3855,130 @@ describe('a lifetime energy counter never heads a tile', () => {
     renderTile(sensorTile([readingCap('sensor.energy', 'Energy', 'watt_hour')], { 'sensor.energy': numberState(1_376_760) }))
 
     expect(screen.getByTestId('basic-device-state')).not.toHaveTextContent(/kWh|Wh/)
+  })
+})
+
+describe('DeviceTile alarms of smoke, carbon monoxide and gas detectors', () => {
+  const alarmStateCap: CapabilityAvailability = {
+    key: 'smokecodetector.alarmState',
+    kind: CapabilityKind.Enum,
+    controllable: false,
+    label: 'Alarm state',
+    isCritical: false,
+    allowedTokens: ['normal', 'warning', 'critical'],
+  }
+
+  function smokeCo(smoke: boolean, co: boolean, alarm: string | null, chosen: boolean): TypedDeviceSummary {
+    return buildDevice({
+      deviceType: 'SmokeCoDetector',
+      basicTilePreferences: chosen
+        ? { quickAction: 'auto', stateLine: ['smokecodetector.batteryLevel'], visibility: 'auto' }
+        : null,
+      availabilityDescriptor: {
+        deviceType: 'SmokeCoDetector',
+        capabilities: [
+          toggleCap('smokecodetector.smokeDetected', 'Smoke detected', false),
+          toggleCap('smokecodetector.coDetected', 'CO detected', false),
+          numberCap('smokecodetector.batteryLevel', 'Battery', 'percent'),
+          ...(alarm === null ? [] : [alarmStateCap]),
+        ],
+      },
+      canonicalState: {
+        'smokecodetector.smokeDetected': toggleState(smoke),
+        'smokecodetector.coDetected': toggleState(co),
+        'smokecodetector.batteryLevel': numberState(90),
+        ...(alarm === null ? {} : { 'smokecodetector.alarmState': { kind: CapabilityKind.Enum, text: alarm } }),
+      },
+    })
+  }
+
+  const cases = [
+    { name: 'carbon monoxide without an alarm state', smoke: false, co: true, alarm: null, line: 'CO' },
+    { name: 'carbon monoxide with a normal alarm state', smoke: false, co: true, alarm: 'normal', line: 'CO' },
+    { name: 'carbon monoxide with a warning alarm state', smoke: false, co: true, alarm: 'warning', line: 'CO · Warning' },
+    { name: 'a warning alarm state with no detection', smoke: false, co: false, alarm: 'warning', line: 'Warning' },
+    { name: 'a critical alarm state with no detection', smoke: false, co: false, alarm: 'critical', line: 'Critical' },
+    { name: 'smoke and carbon monoxide', smoke: true, co: true, alarm: null, line: 'Smoke · CO' },
+    { name: 'all clear', smoke: false, co: false, alarm: null, line: 'Clear' },
+  ]
+
+  it.each(cases)('reads $name', ({ smoke, co, alarm, line }) => {
+    renderTile(smokeCo(smoke, co, alarm, false))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe(line)
+  })
+
+  it.each(cases)('keeps $name before a chosen battery', ({ smoke, co, alarm, line }) => {
+    renderTile(smokeCo(smoke, co, alarm, true))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toMatch(new RegExp(`^${line} · Battery 90`))
+  })
+
+  it.each([
+    { co: true, alarm: 'normal', line: 'CO' },
+    { co: true, alarm: 'critical', line: 'CO · Critical' },
+    { co: false, alarm: 'normal', line: 'Clear · Normal' },
+  ])('reads a chosen $alarm alarm state with carbon monoxide $co', ({ co, alarm, line }) => {
+    const device = smokeCo(false, co, alarm, false)
+
+    renderTile({
+      ...device,
+      basicTilePreferences: { quickAction: 'auto', stateLine: ['smokecodetector.alarmState'], visibility: 'auto' },
+    })
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe(line)
+  })
+
+  function sensorWith(toggles: Record<string, boolean>, chosen: string[]): TypedDeviceSummary {
+    return buildDevice({
+      deviceType: 'Sensor',
+      basicTilePreferences: { quickAction: 'auto', stateLine: chosen, visibility: 'auto' },
+      availabilityDescriptor: {
+        deviceType: 'Sensor',
+        capabilities: Object.keys(toggles).map((key) => toggleCap(key, key, false)),
+      },
+      canonicalState: Object.fromEntries(Object.entries(toggles).map(([key, value]) => [key, toggleState(value)])),
+    })
+  }
+
+  it.each(['sensor.tamperDetected', 'sensor.batteryLow'])('does not speak a chosen false %s beside a leak', (chosen) => {
+    renderTile(sensorWith({ 'sensor.leakDetected': true, [chosen]: false }, [chosen]))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe('Wet')
+  })
+
+  it('keeps a chosen false reading beside an open contact', () => {
+    renderTile(sensorWith({ 'sensor.contactOpen': true, 'sensor.motionDetected': false }, ['sensor.motionDetected']))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe('Open · Clear')
+  })
+
+  function tamperedSensor(chosen: boolean): TypedDeviceSummary {
+    return buildDevice({
+      deviceType: 'Sensor',
+      basicTilePreferences: chosen
+        ? { quickAction: 'auto', stateLine: ['sensor.motionDetected'], visibility: 'auto' }
+        : null,
+      availabilityDescriptor: {
+        deviceType: 'Sensor',
+        capabilities: [
+          toggleCap('sensor.motionDetected', 'Motion', false),
+          toggleCap('sensor.tamperDetected', 'Tamper', false),
+        ],
+      },
+      canonicalState: { 'sensor.motionDetected': toggleState(false), 'sensor.tamperDetected': toggleState(true) },
+    })
+  }
+
+  it('names the sensor detection that is true, without the one that is false', () => {
+    renderTile(tamperedSensor(false))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe('Tamper')
+  })
+
+  it('keeps a false detection the household chose', () => {
+    renderTile(tamperedSensor(true))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe('Tamper · Clear')
   })
 })

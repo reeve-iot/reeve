@@ -345,6 +345,47 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_secret_answer_to_a_later_step_is_kept_out_of_the_stored_session_and_still_handed_to_the_plugin()
+    {
+        const string secret = "sharing-code-8472-1190";
+        var (instanceId, issueId) = SeedInstanceWithOpenIssue("isolated-plugin", "fix");
+        var secretField = new PluginConfigField("code", "Code", PluginConfigFieldType.Text, true, true, null, null);
+        var flow = FakeFlow("fix", "intro");
+        object? seenCode = null;
+        flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                switch (call.ArgAt<string>(0))
+                {
+                    case "intro":
+                        return Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.Form("enter", "Enter", [secretField])));
+                    case "enter":
+                        return Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.NextStep(ConfigFlowStep.InfoMessage("confirm", "Confirm")));
+                    default:
+                        seenCode = call.ArgAt<RepairFlowContext>(2).PriorStepAnswers["enter"]["code"];
+                        return Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Finish(new Dictionary<string, object?>()));
+                }
+            });
+        var creatingFactory = FakeFactory(flow);
+        instanceManager.GetPlugin(instanceId).Returns(creatingFactory);
+        var hostServices = Substitute.For<IPluginHostServices>();
+        services.GetRequiredService<IRepairFlowHostServicesFactory>()
+            .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
+        var dialogs = new InMemoryDialogs();
+        var orchestrator = Build(EmptyRegistry(), dialogs);
+        var userId = Guid.NewGuid();
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+        await SubmitAsync(orchestrator, userId, started.FlowId, "intro");
+
+        await orchestrator.SubmitAsync(userId, started.FlowId, "enter",
+            new Dictionary<string, object?> { ["code"] = secret }, CancellationToken.None);
+
+        dialogs.StateOf(started.FlowId).Should().NotContain(secret);
+        await SubmitAsync(orchestrator, userId, started.FlowId, "confirm");
+        seenCode.Should().Be(secret);
+    }
+
+    [Fact]
     public async Task A_repair_submit_for_a_step_other_than_the_current_one_is_refused_and_stores_nothing()
     {
         const string secret = "sharing-code-8472-1190";

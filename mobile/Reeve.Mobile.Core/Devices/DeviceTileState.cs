@@ -51,12 +51,16 @@ public sealed partial record DeviceTileState(
     bool CanToggle = false,
     bool ToggleOn = false,
     bool ToggleEnabled = false,
-    bool PictureHidden = false)
+    bool PictureHidden = false,
+    string? ChosenLine = null)
 {
+    public string CompactLine => ChosenLine ?? StatusLine;
+
     public bool WantsStill => Category == DeviceCategory.Camera && !IsOffline && !PictureHidden;
 
     private const double MinOnFill = 0.08;
 
+    private const string PercentUnit = "percent";
     private const string ClauseSeparator = " · ";
 
     private const string ClosedWord = "Closed";
@@ -102,10 +106,12 @@ public sealed partial record DeviceTileState(
             ["freezeDetected"] = ("Freezing", ClearWord),
             ["vibrationDetected"] = ("Vibration", "Still"),
             ["tamperDetected"] = ("Tampered", "Intact"),
-            ["gasDetected"] = ("Gas detected", ClearWord),
+            ["gasDetected"] = ("Gas", ClearWord),
+            ["smokeDetected"] = ("Smoke", ClearWord),
+            ["coDetected"] = ("CO", ClearWord),
         };
 
-    public static DeviceTileState From(TypedDeviceSummaryResponse s, DateTimeOffset nowUtc)
+    public static DeviceTileState From(TypedDeviceSummaryResponse s, DateTimeOffset nowUtc, bool honoursReadingChoice = true)
     {
         var category = DeviceCategories.Of(s.DeviceType);
         var presented = DeviceCategories.Presented(s);
@@ -130,6 +136,14 @@ public sealed partial record DeviceTileState(
             _ => ControlContent(s, category, on),
         };
 
+        var plan = taxonomy == DeviceTileTaxonomy.Control ? TileToggle.Resolve(s) : null;
+        var chosen = honoursReadingChoice ? ChosenReadings(s) : [];
+        if (chosen.Count > 0)
+        {
+            var hasNumberField = plan is null && category != DeviceCategory.Camera;
+            content = ChosenContent(s, category, on, chosen, hasNumberField, content.HeatingState);
+        }
+
         var tone = offline ? TileTone.None : TileTones.Resolve(presented, on.IsOn, content.HeatingState);
         var icon = DeviceCategories.IconKey(presented);
         var showTicks = on.IsSettable && taxonomy == DeviceTileTaxonomy.Control;
@@ -150,7 +164,6 @@ public sealed partial record DeviceTileState(
             visual = DeviceTileVisualState.Unassigned;
         }
 
-        var plan = taxonomy == DeviceTileTaxonomy.Control ? TileToggle.Resolve(s) : null;
         return new DeviceTileState(
             s.Id, s.FriendlyName, presented, icon, tone, taxonomy, visual,
             fill, showTicks, gangCount, on.IsOn, content.Hero, content.State,
@@ -158,7 +171,8 @@ public sealed partial record DeviceTileState(
             CanToggle: plan is not null,
             ToggleOn: plan?.IsOn ?? false,
             ToggleEnabled: plan?.IsReported ?? false,
-            PictureHidden: category == DeviceCategory.Camera && CameraPrivacyRule.HidesStill(CameraPrivacyRule.Of(s.CanonicalState)));
+            PictureHidden: category == DeviceCategory.Camera && CameraPrivacyRule.HidesStill(CameraPrivacyRule.Of(s.CanonicalState)),
+            ChosenLine: content.Line);
     }
 
     public static string OfflineLine(DateTimeOffset? since, DateTimeOffset nowUtc, bool reportsOffline = true)
@@ -208,26 +222,20 @@ public sealed partial record DeviceTileState(
         string State,
         bool Warn = false,
         SoilMoistureLevel? Moisture = null,
-        string? HeatingState = null);
+        string? HeatingState = null,
+        string? Line = null);
 
     private static Content ControlContent(TypedDeviceSummaryResponse s, DeviceCategory category, DeviceOnStateInfo on)
     {
-        var isValve = category == DeviceCategory.Valve;
-        if (!on.IsOn)
+        var state = PowerWord(category, on);
+        if (!on.IsOn || on.Gangs >= 2)
         {
-            return new Content(null, isValve ? ClosedWord : "Off");
+            return new Content(null, state);
         }
 
-        if (on.Gangs >= 2)
-        {
-            var word = on.GangsOn == on.Gangs ? (on.Gangs == 2 ? "Both on" : "All on") : $"{on.GangsOn} of {on.Gangs} on";
-            return new Content(null, word);
-        }
-
-        var state = isValve ? "Open" : "On";
         if (on.Level01 is double level)
         {
-            return new Content(null, state + ClauseSeparator + CanonicalValueFormatter.Number(level * 100.0, "percent"));
+            return new Content(null, state + ClauseSeparator + CanonicalValueFormatter.Number(level * 100.0, PercentUnit));
         }
 
         if (category == DeviceCategory.Outlet && ReadNumber(s, "outlet.power.power") is double watts)
@@ -297,7 +305,7 @@ public sealed partial record DeviceTileState(
     {
         var activity = ReadToken(s, "vacuum.activity");
         var battery = ReadNumber(s, "vacuum.batteryLevel");
-        var charge = battery is double b ? CanonicalValueFormatter.Number(b, "percent") : null;
+        var charge = battery is double b ? CanonicalValueFormatter.Number(b, PercentUnit) : null;
 
         var state = (activity, charge) switch
         {
@@ -334,7 +342,7 @@ public sealed partial record DeviceTileState(
         if (position is double p)
         {
             var reported = BinaryCoverClasses.Contains(deviceClass ?? string.Empty) ? (p > 0 ? "Open" : ClosedWord)
-                : CanonicalValueFormatter.Number(p, "percent") + " open";
+                : CanonicalValueFormatter.Number(p, PercentUnit) + " open";
             return (motion, reported);
         }
         var echoed = motion is not null ? null : state switch { "open" => "Open", "close" => ClosedWord, _ => null };
@@ -452,13 +460,13 @@ public sealed partial record DeviceTileState(
         var token = ReadToken(s, "evcharger.state");
         var word = token is null ? null : EvChargerStateWords.GetValueOrDefault(token) ?? CanonicalValueFormatter.Token(token, NoValue);
         var reading = ReadNumber(s, "evcharger.power") is double watts ? CanonicalValueFormatter.Number(watts, "watt")
-            : ReadNumber(s, "evcharger.stateOfCharge") is double charge ? CanonicalValueFormatter.Number(charge, "percent")
+            : ReadNumber(s, "evcharger.stateOfCharge") is double charge ? CanonicalValueFormatter.Number(charge, PercentUnit)
             : null;
         return (word, reading) switch
         {
             (null, null) => new Content(null, NoValue),
-            (null, _) => new Content(null, reading!),
-            (_, null) => new Content(null, word!),
+            (null, _) => new Content(null, reading),
+            (_, null) => new Content(null, word),
             _ => new Content(null, word + ClauseSeparator + reading),
         };
     }
@@ -491,7 +499,8 @@ public sealed partial record DeviceTileState(
             moisture = SoilMoisture.IsSoilMoisture(heroCap.Key) ? SoilMoisture.Classify(reading) : null;
         }
 
-        var state = StateToken(s, category)
+        var state = AlarmLead(s, category, DetectionWords)?.Text
+            ?? StateToken(s, category)
             ?? SecondReading(s, measures.Skip(1).FirstOrDefault())
             ?? DetectionWord(s)
             ?? SecondReading(s, numbers.FirstOrDefault(IsDiagnostic))

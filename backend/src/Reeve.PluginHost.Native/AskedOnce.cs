@@ -11,7 +11,8 @@ internal sealed class AskedOnce
         {
             if (last is not Task<T> { IsCompleted: false } running)
             {
-                last = running = ask();
+                running = ask();
+                last = running;
             }
 
             return running.WaitAsync(cancellationToken);

@@ -79,7 +79,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
     {
         var self = GrainFactory.GetGrain<ITypeScopeGrain>(this.GetPrimaryKeyString());
         homeEnd = CancellationTokenSource.CreateLinkedTokenSource(runtime.Homes.LostOf(open.HomeReplicaId, open.HomeIncarnation), runtime.Homes.RefusedOf(open.Binding), runtime.Scopes.EndedOf(open.Binding));
-        homeLoss = homeEnd.Token.UnsafeRegister(_ => _ = CloseEndedAsync(self, open.Binding), null);
+        homeLoss = homeEnd.Token.UnsafeRegister(state => _ = CloseEndedAsync(self, open.Binding), null);
     }
 
     private async Task CloseEndedAsync(ITypeScopeGrain self, Guid binding)
@@ -102,7 +102,7 @@ internal sealed class TypeScopeGrain(PoolEnvelopeRuntime runtime) : Grain, IType
         }
 
         opened = null;
-        homeLoss.Dispose();
+        await homeLoss.DisposeAsync().ConfigureAwait(true);
         homeEnd?.Dispose();
         homeEnd = null;
         runtime.Homes.Forget(previous.Binding);

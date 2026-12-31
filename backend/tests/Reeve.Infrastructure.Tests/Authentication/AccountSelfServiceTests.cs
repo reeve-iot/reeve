@@ -75,8 +75,7 @@ public sealed class AccountSelfServiceTests : IAsyncDisposable
             BackupCodes(capabilities),
             WebAuthn(capabilities),
             capabilities,
-            LoginAttemptGates.InMemory(Clock()),
-            NullLogger<TotpService>.Instance);
+            LoginAttemptGates.InMemory(Clock()));
 
     private AuthService Auth(IDeploymentCapabilities capabilities)
     {
@@ -94,7 +93,6 @@ public sealed class AccountSelfServiceTests : IAsyncDisposable
             new JwtTokenService(Options.Create(jwt)),
             clock,
             new Reeve.Tests.Shared.OidcConfigFromStore(Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(_dbContext, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance)),
-            Options.Create(jwt),
             Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234" }),
             new LoginAttemptGate(clock, Options.Create(new LoginLockoutOptions()), NullLogger<LoginAttemptGate>.Instance),
             Substitute.For<IOidcBackchannelClient>(),

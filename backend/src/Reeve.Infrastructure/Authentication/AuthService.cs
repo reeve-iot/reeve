@@ -31,7 +31,6 @@ public sealed class AuthService(
     ITokenService tokenService,
     ISystemClock systemClock,
     IOidcSettingsReader oidcSettings,
-    IOptions<JwtOptions> jwtOptionsAccessor,
     IOptions<OidcOptions> oidcOptionsAccessor,
     LoginAttemptGate loginAttemptGate,
     IOidcBackchannelClient oidcBackchannelClient,
@@ -57,7 +56,6 @@ public sealed class AuthService(
     private readonly ITokenService tokenService = tokenService;
     private readonly ISystemClock systemClock = systemClock;
     private readonly IOidcSettingsReader oidcSettings = oidcSettings;
-    private readonly JwtOptions jwtOptions = jwtOptionsAccessor.Value;
     private readonly OidcOptions oidcOptions = oidcOptionsAccessor.Value;
     private readonly LoginAttemptGate loginAttemptGate = loginAttemptGate;
     private readonly IOidcBackchannelClient oidcBackchannelClient = oidcBackchannelClient;

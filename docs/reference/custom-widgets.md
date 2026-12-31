@@ -115,6 +115,37 @@ uninstalls every installation, not only the ones they made. A dashboard editor (
 installed widgets to place them without that permission. What a widget reaches is still decided per viewer: the host
 bridge acts with the viewer's own session, so a bound device that viewer may not see gives the widget nothing.
 
+## Withdrawn versions
+
+A `yanked` entry of the index that owns a widget repository withdraws the version it names, or every version when it
+names none. An entry that names a source (an OCI `ref` or a release `repo`) applies to the repository at that address;
+a tag inside the `ref` does not narrow it. An entry without one applies to the repository the index created under the
+entry's id, not to a repository an administrator added before. A widget of the same id from another repository is not
+affected.
+
+- A withdrawn version is never offered as an update, neither in the gallery, the catalog and the installed page nor by
+  the update endpoints.
+- Installing it, or updating to it by hand, asks for confirmation in the browser. The server does not refuse it.
+- An installation that runs it keeps working and is labelled Yanked.
+
+Reeve keeps only the newest version of a widget and records no mark on a version: once the index entry names another
+version, the earlier one is no longer labelled.
+
+## Removing a repository
+
+An installed widget is never removed with its repository.
+
+- A repository with an installation cannot be deleted. `DELETE /api/widgets/repositories/{id}` answers 409 and names
+  the installed widgets; uninstall them first.
+- When a resource index stops listing a repository it created (the entry is removed, names another address, is invalid
+  or names a host that is not allowed), or the index itself is removed, a repository with an installation stays as a
+  repository of your own, and one without is removed.
+  An installation keeps getting updates only from the old address; to follow the new one, install from the new
+  repository, choose it on the dashboards and uninstall the old one.
+- A `yanked` entry may omit its source. The repository the index created for that widget stays with the index.
+- A repository an administrator added before an index listed it always stays. So does a kept repository the index
+  lists again: from then on it counts as added by an administrator, and keeps its trust level.
+
 ## Gallery
 
 The gallery reads the synced repository cache, not installations, so an operator sees every widget from every synced

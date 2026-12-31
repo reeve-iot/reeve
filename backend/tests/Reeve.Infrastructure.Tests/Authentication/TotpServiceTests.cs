@@ -867,8 +867,7 @@ public sealed class TotpServiceTests
                 CheapHashing.BackupCodes(DbContext, clock),
                 CreateWebAuthnService(DbContext, ConfiguredRpId),
                 DeploymentCapabilities.All,
-                LoginAttemptGates.InMemory(clock),
-                NullLogger<TotpService>.Instance);
+                LoginAttemptGates.InMemory(clock));
         }
     }
 
@@ -921,8 +920,7 @@ public sealed class TotpServiceTests
             CheapHashing.BackupCodes(dbContext, clock),
             webAuthnService ?? CreateWebAuthnService(dbContext, ConfiguredRpId),
             DeploymentCapabilities.All,
-            LoginAttemptGates.InMemory(clock),
-            NullLogger<TotpService>.Instance);
+            LoginAttemptGates.InMemory(clock));
     }
 
     private const string ConfiguredRpId = "test.example.com";

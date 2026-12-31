@@ -34,6 +34,7 @@ import {
   type AutoUpdateSubscription,
   type PluginMarketplaceDetail,
   type PluginMarketplaceInstance,
+  type PluginPermissionsResponse,
   type PluginUpdateAnomaly,
 } from '../../contracts/generated/plugins'
 import type { PluginAutoUpdateMode } from '../../contracts/pluginMarketplaceContracts'
@@ -301,6 +302,45 @@ function renderInstalledPanel(detail: PluginMarketplaceDetail, context: Installe
   )
 }
 
+function changeAccessOf(canManage: boolean, pluginInstallOn: boolean, installBlockedReason: string | undefined) {
+  const canChange = canManage && pluginInstallOn
+  const changeTitle = changeTitleOf(canManage, pluginInstallOn)
+  return { canChange, changeTitle, installTitle: canChange ? (installBlockedReason ?? changeTitle) : changeTitle }
+}
+
+function installStateOf(detail: PluginMarketplaceDetail) {
+  const notInstalled = !detail.isInstalled
+  const manifestTypeId = pluginTypeIdOf(detail.manifestJson)
+  return {
+    notInstalled,
+    switchFrom: notInstalled ? (detail.installedFrom ?? null) : null,
+    manifestTypeId,
+    installedTypeId: notInstalled ? null : manifestTypeId,
+  }
+}
+
+interface DialogRequestInputs {
+  searchParams: URLSearchParams
+  repositoryId: string
+  canInstall: boolean
+  notInstalled: boolean
+  dismissedFor: string | null
+  manualInstallFor: string | null
+  installSessionFor: string | null
+}
+
+function dialogRequestsOf(inputs: DialogRequestInputs) {
+  const { searchParams, repositoryId, canInstall, notInstalled } = inputs
+  const autoInstall = isAutoInstallRequested(searchParams, canInstall && notInstalled, inputs.dismissedFor !== repositoryId)
+  const updateRequested = searchParams.get('update') === '1'
+  return {
+    autoInstall,
+    installOpen: inputs.manualInstallFor === repositoryId || autoInstall || inputs.installSessionFor === repositoryId,
+    autoUpdate: updateRequested && canInstall && !notInstalled,
+    dropUpdateRequest: updateRequested && notInstalled,
+  }
+}
+
 export function PluginMarketplaceDetailPage() {
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
@@ -308,11 +348,9 @@ export function PluginMarketplaceDetailPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
-  const canChange = canManage && pluginInstallOn
   const poolList = usePluginPoolList(canManage)
+  const { canChange, changeTitle, installTitle } = changeAccessOf(canManage, pluginInstallOn, poolList.installBlockedReason)
   const canInstall = canChange && !poolList.installBlocked
-  const changeTitle = changeTitleOf(canManage, pluginInstallOn)
-  const installTitle = canChange ? (poolList.installBlockedReason ?? changeTitle) : changeTitle
   const canViewRuns = permissions.includes('audit.view')
   const canView = useCanViewIntegrations()
   const operationOf = usePluginOperations(canView)
@@ -343,25 +381,27 @@ export function PluginMarketplaceDetailPage() {
   const detail = detailQuery.data
   if (guard || !detail) return guard
 
-  const notInstalled = !detail.isInstalled
-  const switchFrom = notInstalled ? (detail.installedFrom ?? null) : null
-  const manifestTypeId = pluginTypeIdOf(detail.manifestJson)
-  const installedTypeId = notInstalled ? null : manifestTypeId
+  const { notInstalled, switchFrom, manifestTypeId, installedTypeId } = installStateOf(detail)
   const operation = operationOf(manifestTypeId)
   const operationRunning = isPluginOperationOpen(operation)
   const operationTitle = operationRunning ? PLUGIN_OPERATION_RUNNING_TITLE : undefined
   const hasInstances = detail.installedInstances.length > 0
-  const autoInstall = isAutoInstallRequested(searchParams, canInstall && notInstalled, dismissedFor !== repositoryId)
+  const { autoInstall, installOpen, autoUpdate, dropUpdateRequest } = dialogRequestsOf({
+    searchParams,
+    repositoryId,
+    canInstall,
+    notInstalled,
+    dismissedFor,
+    manualInstallFor,
+    installSessionFor,
+  })
   if (autoInstall && installSessionFor !== repositoryId) {
     setInstallSessionFor(repositoryId)
   }
-  const installOpen = manualInstallFor === repositoryId || autoInstall || installSessionFor === repositoryId
-
-  const autoUpdate = searchParams.get('update') === '1' && canInstall && !notInstalled
   if (autoUpdate && updateSessionFor !== repositoryId) {
     setUpdateSessionFor(repositoryId)
   }
-  if (searchParams.get('update') === '1' && notInstalled) {
+  if (dropUpdateRequest) {
     removeSearchParam(searchParams, setSearchParams, 'update')
   }
   const firstInstanceId = detail.installedInstances[0]?.pluginInstanceId ?? null
@@ -674,6 +714,115 @@ function renderUpdateOutcomeAlerts(props: UpdateOutcomeAlertsProps) {
   )
 }
 
+interface PendingApprovalProps {
+  pendingVersion: string
+  pendingAnomalies: PluginUpdateAnomaly[]
+  holdCuredByUpgrade: boolean
+  hostHold: boolean
+  deviceTypeHold: string | null
+  pythonHold: string | null
+  configFields: ReturnType<typeof usePluginConfigFields>
+  approvalNotice: string | null
+  canManage: boolean
+  approvalBusy: boolean
+  operationRunning: boolean
+  operationTitle: string | undefined
+  approving: boolean
+  rejecting: boolean
+  approveError: Error | null
+  rejectError: Error | null
+  onApprove: () => void
+  onReject: () => void
+}
+
+function renderPendingApproval(props: PendingApprovalProps) {
+  const { pendingVersion, pendingAnomalies, holdCuredByUpgrade, hostHold, deviceTypeHold, pythonHold, configFields } = props
+  const { approvalNotice, canManage, approvalBusy, operationRunning, operationTitle } = props
+  const { approving, rejecting, approveError, rejectError, onApprove, onReject } = props
+  return (
+    <>
+      <Divider sx={{ my: 1.5 }} />
+      <Alert severity="warning" variant="outlined" sx={{ mb: 1 }} data-testid="pending-approval-alert">
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          Update to v{pendingVersion} is on hold
+        </Typography>
+        <Typography variant="caption" color="textSecondary">
+          {hostHold
+            ? hostHoldText(holdCuredByUpgrade)
+            : deviceTypeHold ?? pythonHold ?? 'Anomalies were detected that require operator approval.'}
+        </Typography>
+        {pendingAnomalies.length > 0 && (
+          <List dense disablePadding sx={{ mt: 0.5 }}>
+            {pendingAnomalies.map((a) => {
+              const label = ANOMALY_CODE_LABELS[a.code] ?? a.code
+              return (
+                <ListItem key={a.code} disableGutters sx={{ flexDirection: 'column', alignItems: 'flex-start', gap: 0.25 }}>
+                  <Chip
+                    label={label}
+                    size="small"
+                    color={a.severity === 'critical' ? 'error' : 'warning'}
+                    variant="outlined"
+                  />
+                  <PluginAnomalyValueChange anomaly={a} configFields={configFields} />
+                </ListItem>
+              )
+            })}
+          </List>
+        )}
+        {pythonHold && <Link component={RouterLink} to="/app/admin/plugin-pools">Open the Pools tab</Link>}
+      </Alert>
+      {approvalNotice && (
+        <Typography variant="caption" color="successText" sx={{ display: 'block', mb: 0.5 }}>{approvalNotice}</Typography>
+      )}
+      <Stack direction="row" spacing={1}>
+        <Button
+          size="small"
+          variant="contained"
+          color="success"
+          disabled={!canManage || approvalBusy || operationRunning || hostHold || deviceTypeHold !== null || pythonHold !== null}
+          onClick={onApprove}
+          title={operationTitle}
+          data-testid="pending-approval-approve-btn"
+        >
+          {approving ? 'Approving...' : 'Approve'}
+        </Button>
+        <Button
+          size="small"
+          variant="outlined"
+          color="error"
+          disabled={!canManage || approvalBusy}
+          onClick={onReject}
+          data-testid="pending-approval-reject-btn"
+        >
+          {rejecting ? 'Rejecting...' : 'Reject'}
+        </Button>
+      </Stack>
+      {approveError && (
+        <Alert severity="error" sx={{ mt: 1 }}>{approveError.message}</Alert>
+      )}
+      {rejectError && (
+        <Alert severity="error" sx={{ mt: 1 }}>{rejectError.message}</Alert>
+      )}
+    </>
+  )
+}
+
+function grantStateOf(data: PluginPermissionsResponse | undefined) {
+  return {
+    currentGrant: {
+      grantedCodes: (data?.permissions ?? []).filter((p) => p.granted).map((p) => p.code),
+      grantedDeviceTypes: data?.deviceTypesGranted ?? [],
+      grantedHosts: data?.allHostsGranted ? ['*'] : (data?.hostsGranted ?? []),
+    },
+    allDeviceTypesGranted: data?.allDeviceTypesGranted === true,
+    installed: {
+      codes: (data?.permissions ?? []).filter((p) => p.requested).map((p) => p.code),
+      deviceTypes: data?.deviceTypesRequested ?? [],
+      hosts: data?.hostsRequested ?? [],
+    },
+  }
+}
+
 export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, autoUpdateMode, installedVersion, canManage, updateBlockedTitle, operationRunning = false, latestVersion, latestManifest, latestManifestJson, deploymentBearing = false, autoOpenUpdate = false, onUpdateDialogClosed }: InstalledInstanceRowProps) {
   const initialMode = (autoUpdateMode ?? 'None') as PluginAutoUpdateMode
   const [mode, setMode] = useState<PluginAutoUpdateMode>(initialMode)
@@ -802,23 +951,16 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     enabled: canManage && updateAvailable,
     retry: false,
   })
-  const currentGrantedCodes = (permissionsQuery.data?.permissions ?? []).filter((p) => p.granted).map((p) => p.code)
-  const currentGrantedTypes = permissionsQuery.data?.deviceTypesGranted ?? []
-  const currentGrantedHosts = permissionsQuery.data?.allHostsGranted ? ['*'] : (permissionsQuery.data?.hostsGranted ?? [])
-  const allDeviceTypesGranted = permissionsQuery.data?.allDeviceTypesGranted === true
+  const { currentGrant, allDeviceTypesGranted, installed } = grantStateOf(permissionsQuery.data)
   const grantUnreadable = permissionsQuery.isError
   const additionalAsks = additionalUpdateAsks(
-    manifestRequestedPermissions(latestManifest),
-    manifestRequestedDeviceTypes(latestManifest),
-    manifestRequestedHosts(latestManifest),
-    currentGrantedCodes,
-    currentGrantedTypes,
-    currentGrantedHosts,
     {
-      codes: (permissionsQuery.data?.permissions ?? []).filter((p) => p.requested).map((p) => p.code),
-      deviceTypes: permissionsQuery.data?.deviceTypesRequested ?? [],
-      hosts: permissionsQuery.data?.hostsRequested ?? [],
+      permissions: manifestRequestedPermissions(latestManifest),
+      deviceTypes: manifestRequestedDeviceTypes(latestManifest),
+      hosts: manifestRequestedHosts(latestManifest),
     },
+    currentGrant,
+    installed,
     allDeviceTypesGranted,
   )
   const latestReqCodes = manifestRequestedPermissions(latestManifest).map((p) => p.code)
@@ -826,13 +968,9 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
   const latestReqHosts = manifestRequestedHosts(latestManifest)
   const applyUpdate = (chosen: { grantedCodes: string[]; grantedDeviceTypes: string[]; grantedHosts: string[] }) => {
     const merged = mergeUpdateGrant(
-      currentGrantedCodes,
-      currentGrantedTypes,
-      currentGrantedHosts,
+      currentGrant,
       chosen,
-      latestReqCodes,
-      latestReqTypes,
-      latestReqHosts,
+      { codes: latestReqCodes, deviceTypes: latestReqTypes, hosts: latestReqHosts },
       allDeviceTypesGranted,
     )
     lastGrantRef.current = merged
@@ -1032,78 +1170,33 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
         }}
       />
 
-      {hasPending && (
-        <>
-          <Divider sx={{ my: 1.5 }} />
-          <Alert severity="warning" variant="outlined" sx={{ mb: 1 }} data-testid="pending-approval-alert">
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              Update to v{pendingVersion} is on hold
-            </Typography>
-            <Typography variant="caption" color="textSecondary">
-              {hostHold
-                ? hostHoldText(subscription?.pendingApprovalHoldCuredByUpgrade === true)
-                : deviceTypeHold ?? pythonHold ?? 'Anomalies were detected that require operator approval.'}
-            </Typography>
-            {pendingAnomalies.length > 0 && (
-              <List dense disablePadding sx={{ mt: 0.5 }}>
-                {pendingAnomalies.map((a) => {
-                  const label = ANOMALY_CODE_LABELS[a.code] ?? a.code
-                  return (
-                    <ListItem key={a.code} disableGutters sx={{ flexDirection: 'column', alignItems: 'flex-start', gap: 0.25 }}>
-                      <Chip
-                        label={label}
-                        size="small"
-                        color={a.severity === 'critical' ? 'error' : 'warning'}
-                        variant="outlined"
-                      />
-                      <PluginAnomalyValueChange anomaly={a} configFields={configFields} />
-                    </ListItem>
-                  )
-                })}
-              </List>
-            )}
-            {pythonHold && <Link component={RouterLink} to="/app/admin/plugin-pools">Open the Pools tab</Link>}
-          </Alert>
-          {approvalNotice && (
-            <Typography variant="caption" color="successText" sx={{ display: 'block', mb: 0.5 }}>{approvalNotice}</Typography>
-          )}
-          <Stack direction="row" spacing={1}>
-            <Button
-              size="small"
-              variant="contained"
-              color="success"
-              disabled={!canManage || approvalBusy || operationRunning || hostHold || deviceTypeHold !== null || pythonHold !== null}
-              onClick={() => {
-                if (deploymentBearing && instance) {
-                  setReviewContext({ pluginInstanceId: instance.pluginInstanceId, toVersion: pendingVersion, observeOnly: false })
-                } else {
-                  approveMutation.mutate(pendingVersion)
-                }
-              }}
-              title={operationTitle}
-              data-testid="pending-approval-approve-btn"
-            >
-              {approveMutation.isPending ? 'Approving...' : 'Approve'}
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              color="error"
-              disabled={!canManage || approvalBusy}
-              onClick={() => rejectMutation.mutate(pendingVersion)}
-              data-testid="pending-approval-reject-btn"
-            >
-              {rejectMutation.isPending ? 'Rejecting...' : 'Reject'}
-            </Button>
-          </Stack>
-          {approveMutation.error && (
-            <Alert severity="error" sx={{ mt: 1 }}>{(approveMutation.error as Error).message}</Alert>
-          )}
-          {rejectMutation.error && (
-            <Alert severity="error" sx={{ mt: 1 }}>{(rejectMutation.error as Error).message}</Alert>
-          )}
-        </>
-      )}
+      {hasPending &&
+        renderPendingApproval({
+          pendingVersion,
+          pendingAnomalies,
+          holdCuredByUpgrade: subscription?.pendingApprovalHoldCuredByUpgrade === true,
+          hostHold,
+          deviceTypeHold,
+          pythonHold,
+          configFields,
+          approvalNotice,
+          canManage,
+          approvalBusy,
+          operationRunning,
+          operationTitle,
+          approving: approveMutation.isPending,
+          rejecting: rejectMutation.isPending,
+          approveError: approveMutation.error,
+          rejectError: rejectMutation.error,
+          onApprove: () => {
+            if (deploymentBearing && instance) {
+              setReviewContext({ pluginInstanceId: instance.pluginInstanceId, toVersion: pendingVersion, observeOnly: false })
+            } else {
+              approveMutation.mutate(pendingVersion)
+            }
+          },
+          onReject: () => rejectMutation.mutate(pendingVersion),
+        })}
 
       {deploymentBearing && instance && reviewContext !== null && (
         <WorkloadUpdateFlowDialog

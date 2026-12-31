@@ -263,7 +263,9 @@ internal sealed partial class FrameLink(Stream stream, ILinkReceiver receiver, T
     private void Serve(LinkHeader header, ReadOnlyMemory<byte> payload)
     {
         var call = new LinkCall(ContextOf(header), payload, header.Options?.ToCallOptions() ?? default);
-        if (Interlocked.Increment(ref served) <= limits.Calls & Interlocked.Add(ref servedBytes, payload.Length) <= limits.CallBytes)
+        var withinCalls = Interlocked.Increment(ref served) <= limits.Calls;
+        var withinBytes = Interlocked.Add(ref servedBytes, payload.Length) <= limits.CallBytes;
+        if (withinCalls && withinBytes)
         {
             _ = ServeAsync(header.Id, call);
         }

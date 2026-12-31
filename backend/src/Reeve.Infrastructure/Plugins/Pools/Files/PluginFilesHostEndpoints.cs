@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins.Builds;
@@ -98,40 +99,71 @@ internal sealed partial class PluginFilesHostEndpoints(IPluginBuilds builds, Fun
         }
 
         PluginFilesUnreadableException? unreadable = null;
-        foreach (var build in current)
+        await foreach (var build in CandidatesAsync(current, pluginTypeId, replicaId, cancellationToken).ConfigureAwait(false))
         {
-            if (await OpenedAsync(build).ConfigureAwait(false) is { } list)
+            switch (await OpenedAsync(build, digest, held, cancellationToken).ConfigureAwait(false))
             {
-                return list;
+                case OpenedBuild.Matching matching:
+                    return matching.Files;
+                case OpenedBuild.Unreadable failed:
+                    unreadable = failed.Failure;
+                    break;
             }
-        }
-
-        if (await served().InstalledAsync(pluginTypeId, replicaId, cancellationToken).ConfigureAwait(false) is { } installed
-            && await OpenedAsync(installed).ConfigureAwait(false) is { } fetched)
-        {
-            return fetched;
         }
 
         throw unreadable is null ? Refused(replicaId) : PluginFileFailures.UnreadableForPool(unreadable);
+    }
 
-        async Task<PluginFileList?> OpenedAsync(PluginBuildRef build)
+    private async IAsyncEnumerable<PluginBuildRef> CandidatesAsync(
+        IEnumerable<PluginBuildRef> current,
+        string pluginTypeId,
+        PoolReplicaId replicaId,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        foreach (var build in current)
         {
-            try
-            {
-                var list = (await builds.OpenAsync(build, cancellationToken).ConfigureAwait(false)).Files;
-                if (build is PluginBuildRef.InDirectory)
-                {
-                    held[build] = list;
-                }
-
-                return list.Digest == digest ? list : null;
-            }
-            catch (PluginFilesUnreadableException exception)
-            {
-                unreadable = exception;
-                return null;
-            }
+            yield return build;
         }
+
+        if (await served().InstalledAsync(pluginTypeId, replicaId, cancellationToken).ConfigureAwait(false) is { } installed)
+        {
+            yield return installed;
+        }
+    }
+
+    private async Task<OpenedBuild> OpenedAsync(
+        PluginBuildRef build,
+        string digest,
+        ConcurrentDictionary<PluginBuildRef, PluginFileList> held,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var list = (await builds.OpenAsync(build, cancellationToken).ConfigureAwait(false)).Files;
+            if (build is PluginBuildRef.InDirectory)
+            {
+                held[build] = list;
+            }
+
+            return list.Digest == digest ? new OpenedBuild.Matching(list) : new OpenedBuild.Different();
+        }
+        catch (PluginFilesUnreadableException exception)
+        {
+            return new OpenedBuild.Unreadable(exception);
+        }
+    }
+
+    private abstract record OpenedBuild
+    {
+        private OpenedBuild()
+        {
+        }
+
+        public sealed record Matching(PluginFileList Files) : OpenedBuild;
+
+        public sealed record Different : OpenedBuild;
+
+        public sealed record Unreadable(PluginFilesUnreadableException Failure) : OpenedBuild;
     }
 
     private PoolCallException Refused(PoolReplicaId replicaId)

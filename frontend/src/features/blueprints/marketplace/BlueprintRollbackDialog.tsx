@@ -1,3 +1,5 @@
+import { useYankedConfirm } from '../../ui/useYankedConfirm'
+import Chip from '@mui/material/Chip'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
@@ -81,6 +83,13 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
       return b.installedAtUtc.localeCompare(a.installedAtUtc)
     })
 
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
+  const rollback = () => {
+    if (!selectedVersion) return
+    const yanked = priorVersions.some((v) => v.version === selectedVersion && v.yanked)
+    confirmIfYanked(yanked, selectedVersion, () => rollbackMutation.mutate(selectedVersion))
+  }
+
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>Rollback: {installed.blueprintName}</DialogTitle>
@@ -120,6 +129,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
                           : undefined
                       }
                     />
+                    {v.yanked && <Chip label="Yanked" size="small" color="warning" />}
                   </ListItemButton>
                 ))}
               </List>
@@ -156,7 +166,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
         <Button
           variant="contained"
           color="warning"
-          onClick={() => selectedVersion && rollbackMutation.mutate(selectedVersion)}
+          onClick={rollback}
           disabled={!canRollback || rollbackMutation.isPending}
           startIcon={rollbackMutation.isPending ? <CircularProgress size={16} /> : null}
         >
@@ -165,6 +175,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
         </>
         )}
       </DialogActions>
+      {yankedConfirm}
     </Dialog>
   )
 }

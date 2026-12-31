@@ -264,9 +264,9 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
         }
 
         var onboardingResult = new OnboardingResult(
-            new NetworkLocation(request.NetworkLocation!.IpAddress, request.NetworkLocation.Port),
+            new NetworkLocation(request.NetworkLocation.IpAddress, request.NetworkLocation.Port),
             request.Passcode,
-            new DeviceDescriptor(request.DeviceDescriptor!.VendorId, request.DeviceDescriptor.ProductId, request.DeviceDescriptor.DeviceType));
+            new DeviceDescriptor(request.DeviceDescriptor.VendorId, request.DeviceDescriptor.ProductId, request.DeviceDescriptor.DeviceType));
 
         var (context, contextFailure) = await ObtainContextAsync(session, caller, provider, ct).ConfigureAwait(false);
         if (contextFailure is not null)

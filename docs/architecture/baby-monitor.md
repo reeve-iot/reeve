@@ -81,8 +81,8 @@ token's device scope cannot be re-checked when the room sends.
 The room sends to all active members of the profile, in parallel and with two seconds for each, and does not check their
 access to the camera while sending: a check that hangs could silence an alarm. Access is checked when a session starts and at
 every heartbeat, and a heartbeat without access ends the session. A phone without a session for the profile ignores its
-messages, so a member who loses access hears nothing after the next heartbeat. When the check itself cannot run, the
-heartbeat renews the session.
+messages, so a member who loses access hears nothing after the next heartbeat. The check reads the configuration held in
+memory; on a replica that has not loaded it yet, the heartbeat renews the session.
 
 ### Only a newly added member must be active
 

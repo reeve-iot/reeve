@@ -1038,7 +1038,9 @@ the version (`code` `plugin-uninstalled`) or the version holds a script block no
 `script-plugin-missing`). A session no run binds after a 202 ends `Cancelled` too.
 
 The realtime hub is `/hubs/workflow-debug`, gated on automation management, with per-method checks requiring session
-ownership or household management. Server events: `Paused`, `Resumed`, `Completed`, `SnapshotCaptured`. Client
+ownership or household management. A personal access token with a device filter cannot create or run a debug session
+or connect to the hub, and cannot create, change or switch on automations and workflows
+([personal access tokens](../architecture/security/authorization.md#personal-access-tokens)). Server events: `Paused`, `Resumed`, `Completed`, `SnapshotCaptured`. Client
 methods: `JoinDebugSession`, `LeaveDebugSession`, `Step`, `StepInto`, `StepOver`, `Resume`, `Kill`, `SetBreakpoints`.
 
 ## Sharing and import

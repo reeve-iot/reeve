@@ -239,7 +239,7 @@ internal sealed partial class PoolObserverRegistrar(
 
     private async Task UnregisterAsync(string poolId, IClusterClient client)
     {
-        if (published.TryGetValue(poolId, out var registered) && ReferenceEquals(registered.Client, client))
+        if (published.TryGetValue(poolId, out var current) && ReferenceEquals(current.Client, client))
         {
             await UnregisterFromAsync(poolId, client, replica.ReplicaId).ConfigureAwait(false);
         }
