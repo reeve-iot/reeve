@@ -58,6 +58,10 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
     return own.find((i) => i.installedVersion !== detail?.version) ?? own[0]
   }, [installationsQuery.data, repoId, blueprintId, detail?.version])
 
+  const outdated = installation && detail && installation.installedVersion !== detail.version
+    ? installation
+    : null
+
   const showUpdateScriptApproval =
     needsScriptApproval(detail?.trustLevel, detail?.hasCSharpScriptNodes) || updateAskedScriptNodes !== null
 
@@ -131,37 +135,35 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
                   This blueprint contains custom script nodes. Review carefully before installing.
                 </Alert>
               )}
-              {detail.updateAvailable && (
+              {outdated && (
                 <Alert
                   severity="info"
                   icon={<UpdateIcon />}
                   action={
-                    installation ? (
-                      <Button
-                        size="small"
-                        onClick={() => updateMutation.mutate()}
-                        disabled={
-                          updateMutation.isPending
-                          || (showUpdateScriptApproval && !updateScriptApproved)
-                          || (updateDraftDiscardAsked && !updateDraftDiscardConfirmed)
-                        }
-                      >
-                        {updateMutation.isPending ? 'Updating…' : 'Update'}
-                      </Button>
-                    ) : null
+                    <Button
+                      size="small"
+                      onClick={() => updateMutation.mutate()}
+                      disabled={
+                        updateMutation.isPending
+                        || (showUpdateScriptApproval && !updateScriptApproved)
+                        || (updateDraftDiscardAsked && !updateDraftDiscardConfirmed)
+                      }
+                    >
+                      {updateMutation.isPending ? 'Updating…' : 'Update'}
+                    </Button>
                   }
                 >
-                  An update is available. Installed: {detail.installedVersion}
+                  An update is available. Installed: {outdated.installedVersion}
                 </Alert>
               )}
               {updateAskedScriptNodes && <ScriptApprovalAskedNotice nodeIds={updateAskedScriptNodes} />}
-              {detail.updateAvailable && installation && showUpdateScriptApproval && (
+              {outdated && showUpdateScriptApproval && (
                 <ScriptApprovalCheckbox
                   checked={updateScriptApproved}
                   onChange={setUpdateScriptApproved}
                 />
               )}
-              {detail.updateAvailable && installation && updateDraftDiscardAsked && (
+              {outdated && updateDraftDiscardAsked && (
                 <DraftDiscardConfirm
                   action="update"
                   checked={updateDraftDiscardConfirmed}

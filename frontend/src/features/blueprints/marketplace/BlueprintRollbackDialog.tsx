@@ -117,9 +117,11 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
       if (asked && installation) {
         const names = new Set(asked.map((input) => input.name))
         const inputs = [...askedInputs.filter((input) => !names.has(input.name)), ...asked]
+        const stored = parseBindings(installation.inputBindingsJson)
         setAskedInputs(inputs)
         setInputValues({
-          ...initialBindings(inputs, parseBindings(installation.inputBindingsJson)),
+          ...stored,
+          ...initialBindings(inputs, stored),
           ...inputValues,
         })
       }

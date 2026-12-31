@@ -145,6 +145,60 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
     }
 
     [Fact]
+    public async Task Rollback_answers_409_describing_the_missing_input_and_succeeds_once_it_is_sent()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var (repoId, _) = await SeedRepoWithCacheEntries(("needs-bp", "1.0.0", "Needs Blueprint"));
+        var installed = await client.PostAsJsonAsync(
+            $"/api/blueprints/{repoId}/needs-bp/install-with-inputs",
+            new InstallBlueprintWithInputsRequest("1.0.0", null, null, null));
+        installed.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var content = JsonSerializer.Serialize(new
+        {
+            schemaVersion = "1",
+            exportedAtUtc = "2026-05-01T00:00:00+00:00",
+            name = "Needs Blueprint",
+            description = (string?)null,
+            definitionJson = SeededWorkflow.OneBlock,
+            inputs = new object[]
+            {
+                new { name = "pause", label = "Pause", required = false, selector = new { type = "number" } },
+                new { name = "delay", label = "Delay", required = true, selector = new { type = "number" } },
+            },
+        });
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            var stored = new BlueprintInstall(
+                Guid.NewGuid(), repoId, "needs-bp", "0.5.0", factory.Clock.UtcNow, TestAuthHandler.UserId);
+            db.BlueprintInstalls.Add(stored);
+            await db.SaveChangesAsync();
+            await scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>().ForCore("blueprint-marketplace")
+                .PutBytesAsync(
+                    stored.ObjectStorageKey,
+                    JsonSerializer.SerializeToUtf8Bytes(new { ContentSnapshotJson = content, InputBindingsJson = "{}" }),
+                    options: null);
+        }
+
+        var url = $"/api/blueprints/marketplace/{repoId}/needs-bp/rollback";
+        var refused = await client.PostAsJsonAsync(url, new BlueprintRollbackRequest("0.5.0"));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("errorCode").GetString().Should().Be("rollback_inputs_required");
+        using var inputs = JsonDocument.Parse(problem.RootElement.GetProperty("inputsSchemaJson").GetString()!);
+        inputs.RootElement.EnumerateArray().Select(i => i.GetProperty("name").GetString())
+            .Should().Equal("delay");
+
+        var accepted = await client.PostAsJsonAsync(url, new BlueprintRollbackRequest(
+            "0.5.0", InputBindings: new Dictionary<string, object?> { ["delay"] = 5 }));
+
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await accepted.Content.ReadFromJsonAsync<BlueprintRollbackResponse>())!.ToVersion.Should().Be("0.5.0");
+    }
+
+    [Fact]
     public async Task Rollback_Returns_400_When_ContentSnapshot_Missing_Or_Corrupt()
     {
         await factory.SeedHouseholdMemberAsync();

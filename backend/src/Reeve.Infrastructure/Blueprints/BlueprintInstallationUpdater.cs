@@ -45,7 +45,7 @@ internal sealed class BlueprintInstallationUpdater(
 
         await auditWriter.WriteAsync(
             new AuditEntry(userId, "blueprint.installation.updated", BlueprintAuditEntities.Installation, installation.Id, auditMeta),
-            cancellationToken);
+            CancellationToken.None);
 
         await history.PruneAsync(rerendered.HistoryRow, installation);
 
@@ -82,7 +82,7 @@ internal sealed class BlueprintInstallationUpdater(
                 droppedInputs.Count > 0
                     ? (object)new { installation.BlueprintId, version, previousVersion, droppedInputs }
                     : new { installation.BlueprintId, version, previousVersion }),
-            cancellationToken);
+            CancellationToken.None);
 
         await history.PruneAsync(rerendered.HistoryRow, installation);
 

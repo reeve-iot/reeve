@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../../lib/queryClient'
 import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/apiErrors'
+import { CapabilityKind } from '../../../contracts/capabilityAvailability'
 import { blueprintInstallationsFixture, blueprintsFixture, installedBlueprintsFixture } from '../../../test/fixtures'
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
@@ -221,6 +222,50 @@ describe('BlueprintRollbackDialog', () => {
         installedWithHistory.repositoryId,
         installedWithHistory.blueprintSlug,
         { version: '2.0.0', installationId: kitchen.id, inputBindings: { delay: 5 } },
+        undefined,
+        undefined,
+      )
+    })
+  })
+
+  it('asks for a capability on its own against the device the installation already has', async () => {
+    const deviceId = '55555555-5555-4555-8555-555555555555'
+    vi.spyOn(apiClient.blueprints, 'listInstallations').mockResolvedValue([
+      { ...kitchen, inputBindingsJson: JSON.stringify({ socket: deviceId }) },
+    ])
+    vi.spyOn(apiClient.devices, 'getTypedDevice').mockResolvedValue({
+      id: deviceId,
+      availabilityDescriptor: {
+        capabilities: [{ key: 'outlet.channels', kind: CapabilityKind.Channel, controllable: true, label: 'Channels' }],
+      },
+    } as unknown as Awaited<ReturnType<typeof apiClient.devices.getTypedDevice>>)
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([priorVersion('2.0.0')])
+    const capability = {
+      name: 'cap',
+      label: 'Socket capability',
+      required: true,
+      selector: { type: 'capability', deviceInputName: 'socket' },
+    }
+    const rollback = vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint')
+      .mockRejectedValueOnce(new ApiError('needs values', 409, 'rollback_inputs_required', {
+        inputsSchemaJson: JSON.stringify([capability]),
+      }))
+      .mockResolvedValue(rollbackAnswer())
+    const user = setupUser()
+
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
+    await user.click(await screen.findByText('2.0.0'))
+    await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
+    await user.click(await screen.findByRole('combobox', { name: /socket capability/i }))
+    await user.click(await screen.findByRole('option', { name: 'Channels' }))
+    await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
+
+    await waitFor(() => {
+      expect(rollback).toHaveBeenLastCalledWith(
+        installedWithHistory.repositoryId,
+        installedWithHistory.blueprintSlug,
+        { version: '2.0.0', installationId: kitchen.id, inputBindings: { cap: 'outlet.channels' } },
         undefined,
         undefined,
       )
