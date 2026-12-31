@@ -1273,7 +1273,6 @@ public sealed class SessionSurfaceCoordinatorTests
 
         public DeviceSheetTarget SheetTarget { get; } = new();
 
-
         public RecordingSignedOutControlsPublisher ControlsPublisher { get; } = new();
 
         public FakeOfflineCacheStore OfflineCache { get; } = new();

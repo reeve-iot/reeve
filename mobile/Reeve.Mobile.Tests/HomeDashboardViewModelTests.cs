@@ -1372,7 +1372,6 @@ internal sealed class FakeFavouritesService : IFavouritesService, IFavouritesCha
     public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 
     public List<Guid> Current { get; set; } = [];
-    public IReadOnlyList<Guid>? LastSet { get; private set; }
 
     public Task<IReadOnlyList<Guid>> GetAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<Guid>>(Current.ToList());
