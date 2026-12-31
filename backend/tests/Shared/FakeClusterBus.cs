@@ -20,6 +20,10 @@ internal sealed class FakeClusterBus : IClusterBus, Reeve.Workloads.Abstractions
         return Task.CompletedTask;
     }
 
+    public Task PublishToAsync<T>(
+        IReadOnlyCollection<string> replicaIds, string channel, T payload, CancellationToken cancellationToken = default) =>
+        PublishAsync(channel, payload, cancellationToken);
+
     public IDisposable Subscribe<T>(
         string channel,
         Func<T, CancellationToken, Task> handler,

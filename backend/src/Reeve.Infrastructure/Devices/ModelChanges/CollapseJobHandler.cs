@@ -13,6 +13,7 @@ public sealed partial class CollapseJobHandler(
     IPluginDeviceRuntimeService runtime,
     IPluginIssueRegistryFactory registries,
     IActiveSourceSwitches switches,
+    IDeviceDefinitionAnnouncer definitions,
     ILogger<CollapseJobHandler> logger) : IDeviceModelCollapseHandler
 {
     public async Task<Guid?> HandleAsync(DeviceModelJob job, CancellationToken cancellationToken)
@@ -37,6 +38,7 @@ public sealed partial class CollapseJobHandler(
             await DeviceReportRejectionAlerts.ClearStoredAsync(registries.Create(request.PluginInstanceId), removed.ExternalId, logger, cancellationToken).ConfigureAwait(false);
         foreach (var oldDeviceId in collapsed.OldDeviceIds)
             await AnnounceAsync(() => runtime.NotifyRehomedAsync(oldDeviceId, collapsed.NewDeviceId, cancellationToken: cancellationToken), oldDeviceId).ConfigureAwait(false);
+        await definitions.AnnounceAsync([collapsed.NewDeviceId], CancellationToken.None).ConfigureAwait(false);
         await switches.AnnounceAsync(collapsed.OldDeviceIds).ConfigureAwait(false);
         return collapsed.EventId;
     }

@@ -752,6 +752,8 @@ public sealed class SceneActivationCanonicalCommandTests
     private sealed class NoOpNotifier : IDeviceRealtimeNotifier
     {
         public Task NotifyDeviceStateChangedAsync(DeviceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NotifyDeviceDefinitionChangedAsync(DeviceDefinitionChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task NotifyDeviceAvailabilityChangedAsync(DeviceAvailabilityChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyDeviceCommandStatusChangedAsync(DeviceCommandStatusChangedEvent payload, Guid? requestedByUserId, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NotifyDeviceEventOccurredAsync(Reeve.Contracts.DeviceEventOccurredEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;

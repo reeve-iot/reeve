@@ -43,6 +43,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(captured.Add), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         var provider = CreateProvider(db, clock, notifier);
+        var definitions = Devices.DeviceDefinitions.Capture(notifier);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -67,8 +68,9 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         statePush.CanonicalState["light.colorTemperature"]!.Number.Should().Be(4000, "the pushed value is canonical kelvin");
         statePush.CanonicalState.Should().ContainKey("light.brightness");
         statePush.CanonicalState["light.brightness"].Should().BeNull("brightness is present (descriptor) but has no value while off");
-        statePush.AvailabilityDescriptor.Should().NotBeNull("the descriptor is delivered alongside the canonical state");
-        statePush.AvailabilityDescriptor!.DeviceType.Should().Be(DeviceType.Light);
+        var definition = definitions.Should().ContainSingle(e => e.DeviceId == deviceId).Subject;
+        definition.AvailabilityDescriptor.Should().NotBeNull("the descriptor is delivered beside the canonical state");
+        definition.AvailabilityDescriptor!.DeviceType.Should().Be(DeviceType.Light);
     }
 
     [Fact]
@@ -846,6 +848,7 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(captured.Add), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         var provider = CreateProvider(db, clock, notifier);
+        var definitions = Devices.DeviceDefinitions.Capture(notifier);
 
         var instanceId = Guid.NewGuid();
         db.SeedPluginInstance(instanceId);
@@ -870,10 +873,10 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
         await sink.DeviceStateChangedAsync("outlet-gang", outlet, """{"state_l1":"ON","state_l2":"OFF"}""", CancellationToken.None);
         await sink.WaitForSinkFlushAsync();
 
-        var statePush = captured.Should().ContainSingle(e => e.DeviceId == deviceId && e.CanonicalState != null).Subject;
-        var labels = statePush.AvailabilityDescriptor!.Capabilities.Single(c => c.Key == "outlet.channels").ChannelLabels!;
+        captured.Should().ContainSingle(e => e.DeviceId == deviceId && e.CanonicalState != null);
+        var labels = definitions.Should().ContainSingle(e => e.DeviceId == deviceId).Subject.AvailabilityDescriptor!.Capabilities.Single(c => c.Key == "outlet.channels").ChannelLabels!;
         labels.Single(l => l.Index == 0).Label.Should().Be("Kitchen Plug",
-            "the state push's outbound descriptor must carry the operator's per-gang friendly name");
+            "the outbound descriptor must carry the operator's per-gang friendly name");
         labels.Single(l => l.Index == 1).Label.Should().Be("Right", "an un-overridden gang keeps the driver label");
     }
 

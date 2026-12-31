@@ -833,8 +833,8 @@ by hand is such a change.
 Change-only telemetry is judged against the values the receiving replica remembers. Every state the device grain accepts
 raises the version of its source, and ingest passes that version to `TelemetryLastValues.Observe`, which drops the values
 of the source when the version does not follow the last one seen. A path that raises the version without observing it
-costs one extra row, and so does a new activation of the grain; a path that stores telemetry without raising it would
-leave another replica skipping a changed value.
+costs one extra row, and so does a new activation of the grain that reads the database; a path that stores telemetry
+without raising it would leave another replica skipping a changed value.
 
 ## Host composition
 
@@ -1006,7 +1006,7 @@ Rate limits are not shared. The named policies, the failed-login gate and the wo
 
 ### A request to another replica goes through a port
 
-A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync are asked through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it".
+A replica's report, its log lines, its stop, the Matter bridge's pairing actions and its resync, and whether it has clients of a hub, are asked or told through `IReplicaRequests`, which names one replica and answers `Answered`, `Gone` or `NoAnswer`. A caller treats `Gone` as "not a replica any more" and `NoAnswer` as "it may have done it".
 
 ### Every process has one replica id
 

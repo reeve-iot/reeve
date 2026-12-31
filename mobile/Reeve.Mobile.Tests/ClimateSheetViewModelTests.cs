@@ -140,7 +140,7 @@ public sealed class ClimateSheetViewModelTests
         var pushed = ClimateFixtures.AirConditioner(mode: "heat", running: "heat", target: 22);
 
         updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            sut.Device!.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Climate", pushed.AvailabilityDescriptor, pushed.CanonicalState));
+            sut.Device!.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Climate", pushed.CanonicalState));
 
         sut.Climate.Setpoint!.Value.Should().Be(22);
         sut.Climate.Badge.Should().Be("Heating");
@@ -296,8 +296,9 @@ public sealed class ClimateSheetViewModelTests
         sut.OpenFullControlsCommand.Execute(null);
         var pushed = ClimateFixtures.AirConditioner(critical: [ClimateKeys.Mode], mode: "heat", running: "heat", target: 22);
 
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(sut.Device!.Id, "Climate", pushed.AvailabilityDescriptor, []));
         updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            sut.Device!.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Climate", pushed.AvailabilityDescriptor, pushed.CanonicalState));
+            sut.Device!.Id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Fresh", "Climate", pushed.CanonicalState));
 
         sut.SheetKind.Should().Be(DeviceSheetKind.Control);
         sut.IsFullControlsOpen.Should().BeTrue();

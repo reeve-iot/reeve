@@ -34,6 +34,7 @@ public sealed class AndroidWidgetUpdater : IWidgetUpdater, IDisposable
         }
 
         deviceUpdates.DeviceStateChanged += OnDeviceStateChanged;
+        deviceUpdates.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
         deviceUpdates.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
 
         deviceUpdates.ListRefreshDue += RequestPushRefresh;
@@ -95,12 +96,15 @@ public sealed class AndroidWidgetUpdater : IWidgetUpdater, IDisposable
         if (deviceUpdates is not null)
         {
             deviceUpdates.DeviceStateChanged -= OnDeviceStateChanged;
+            deviceUpdates.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
             deviceUpdates.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
             deviceUpdates.ListRefreshDue -= RequestPushRefresh;
         }
     }
 
     private void OnDeviceStateChanged(DeviceStateChangedEvent _) => RequestPushRefresh();
+
+    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent _) => RequestPushRefresh();
 
     private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent _) => RequestPushRefresh();
 

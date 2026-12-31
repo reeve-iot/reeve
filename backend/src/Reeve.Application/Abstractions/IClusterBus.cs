@@ -49,6 +49,9 @@ public interface IClusterBus
 {
     Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default);
 
+    Task PublishToAsync<T>(
+        IReadOnlyCollection<string> replicaIds, string channel, T payload, CancellationToken cancellationToken = default);
+
     IDisposable Subscribe<T>(
         string channel,
         Func<T, CancellationToken, Task> handler,

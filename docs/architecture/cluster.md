@@ -549,18 +549,19 @@ ships a migration, an empty one if it needs no other.
 typed state, the captured and the observed instant and the state version. It also holds the workflow runs that wait on a
 property of the device, the commands the device accepted in the last two seconds and the newest 20 commands that
 finished in the last ten seconds ([the command log](data.md#the-command-log)). It prefers the replica of its first
-caller (`[PreferLocalPlacement]`) and calls no other grain. It stays there (`[KeepAlive]`) until a reset or the stop of its
-replica, however seldom the device reports: a new activation raises the state version, and the next reading of every
-series would then be stored although it repeats the last one.
+caller (`[PreferLocalPlacement]`) and calls no other grain. It stays there (`[KeepAlive]`), however seldom the device
+reports, until a reset, the stop of its replica or [a move to the replica that takes the reports of the active
+source](#the-grain-follows-the-active-source): an activation that reads the database raises the state version, and the
+next reading of every series would then be stored although it repeats the last one.
 
 A call to the grain gives up after 2 s, so a replica that died does not hold a command answer, a change to a device or a
 source's lock for half a minute. A reset that takes longer still finishes on the grain; only the caller stops waiting.
 
-- **Activation** reads the sources of the device and their stored state in one query. Then it rebuilds the waiting runs
-  from the wait index of the run store: one lookup by the device id and, only when a run waits on the device, one by the
-  keys of the catalogue properties and of the declared channel members, with the owners of the runs found. A run whose
-  property is not declared any more is named in a warning and ends at its timeout. The grain reads no commands back, so
-  an activation starts without them.
+- **Activation**, unless [the grain has moved here](#the-grain-follows-the-active-source), reads the sources of the
+  device and their stored state in one query. Then it rebuilds the waiting runs from the wait index of the run store: one
+  lookup by the device id and, only when a run waits on the device, one by the keys of the catalogue properties and of
+  the declared channel members, with the owners of the runs found. A run whose property is not declared any more is named
+  in a warning and ends at its timeout. The grain reads no commands back, so such an activation starts without them.
 - **`Report`** takes several reports in order and answers each: accepted, with the new version, the typed state it
   replaced and the runs that wait on a property it carries; older than the held state; or not a source of this device. A
   report is older only when both instants are known and its own is the earlier one. For a source it does not know, the
@@ -568,18 +569,34 @@ source's lock for half a minute. A reset that takes longer still finishes on the
 - **`Read`** takes the sources the caller expects and answers the held state of each source, the accepted commands, the
   waiting runs and the finished commands.
   When one of the named sources is unknown to the grain, it reads the sources of the device once more, as `Report` does.
-- **The state version** goes up by one with each accepted report. An activation, and a source learned later, continue at
-  the stored version plus 2^20. A version therefore does not go back when a replica is lost with states it had not
-  stored, which matters to the [plugin pools](plugins.md) and the Matter bridge: they drop a state whose version is not
-  above the last they saw. The versions repeat only when two activations follow each other and no state of the device
-  was stored between them.
+- **The state version** goes up by one with each accepted report, and a move keeps it. An activation that reads the
+  database, and a source learned later, continue at the stored version plus 2^20. A version therefore does not go back
+  when a replica is lost with states it had not stored, which matters to the [plugin pools](plugins.md) and the Matter
+  bridge: they drop a state whose version is not above the last they saw. The versions repeat only when two such
+  activations follow each other and no state of the device was stored between them.
 - **`Attach` and `Detach`** name a run and its wait sequence. A later wait of the run replaces an earlier one, and a
   detach removes only the wait it names. `Attach` answers with the held state. [The run grain](#the-workflow-run-grain)
   calls both, described below.
 - **`Reset`** has the replica's writer store everything it holds and deactivates the grain, also when that write fails.
-- **The end of an activation**, by a reset or by the stop of its replica, waits until the writer has stored everything it
-  holds, so the next activation on another replica reads the last state. When that write fails, a warning names the device,
-  and the next activation answers the stored state until the device reports again.
+- **The end of an activation**, by a reset, a move or the stop of its replica, waits until the writer has stored
+  everything it holds, so another replica reads the last state. A move waits at most one second, so that a database
+  which does not answer keeps no grain from moving. When the states are not stored by the end, a warning names the
+  device. An activation that reads the database then answers the stored state until the device reports again; a move
+  takes the held state with it.
+
+#### The grain follows the active source
+
+A report of the device's active source names the replica that took it, unless that replica is stopping. When the grain
+accepts such a report on another replica, it answers it and then moves to that replica (`MigrateOnIdle`). A report of
+another source, a refused report and a location report, which a phone may send to any replica, move nothing. When the
+named replica is not active in the backend cluster, the grain stays, and the next report tries again.
+
+The move takes the activation's memory with it: every source with its version and state, the waiting runs, and the
+accepted and finished commands with their age, so that none lives longer for the move. Reports that wait on the grain go
+with it. The grain reads neither the database nor the run store on the new replica. A source whose last state the old
+replica has not stored is stored in full with its next report, also when that report repeats the value. The old
+replica's writer keeps that state and goes on trying; the database refuses it once a newer version is stored. When the move
+itself fails, the activation ends, and the next call activates the grain from the database, as after a lost replica.
 
 #### Waiting runs
 
@@ -619,10 +636,10 @@ the row it loaded, and a condition or a helper sees no value.
 
 #### Who reports to the grain
 
-The event sink of a plugin instance and `LocationService`, which reports the presence of a phone. Nothing else writes
-the state columns of the current-state row or, but for the last-seen time, its row of last-report times. The device
-model gate writes the descriptor and the last-seen time, with one statement that also creates both rows, without a state
-and with version 0.
+The event sink of a plugin instance, which marks the reports of the active source, and `LocationService`, which reports
+the presence of a phone. Nothing else writes the state columns of the current-state row or, but for the last-seen time,
+its row of last-report times. The device model gate writes the descriptor and the last-seen time, with one statement
+that also creates both rows, without a state and with version 0.
 
 The sink takes a batch in three steps. It prepares every update, health included, sends one report per device to all
 grains of the batch in parallel, and then derives telemetry, state events and pushes from the answers. It holds the locks
@@ -879,9 +896,9 @@ did not finish reads as interrupted, and a person or the demo mode starts it aga
 ## The hint bus
 
 `IClusterBus` carries every cross-replica hint over the [backend cluster](#the-backend-cluster). Each silo runs one grain
-service, the replica link, and a publish sends the message to the link of every other active silo. A publish never
-reaches the publishing replica, never fails a caller and does not wait for the replicas. Before the silo is active, on a
-single replica and in a composition without a silo it sends nothing.
+service, the replica link, and a publish sends the message to the link of every other active silo, or of the replicas
+it names. A publish never reaches the publishing replica, never fails a caller and does not wait for the replicas.
+Before the silo is active, on a single replica and in a composition without a silo it sends nothing.
 
 - **Order.** The messages of one sender reach a subscriber in the order they were published. The sender keeps a queue per
   replica and sends the next message once that replica has taken the previous one, because Orleans does not keep the
@@ -906,12 +923,35 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Device ingest view changed | Each replica drops all its views on a reconcile |
 | Pool membership changed | Each replica drops its copies on a reconcile |
 | Storage state changed | Each replica's reload on a reconcile |
-| Live update of a hub (`hub_relay`) | The client's refetch after a reconnect, and the next push |
+| Live update of a hub (`hub_relay`, [only to replicas with clients](#a-live-update-goes-only-to-replicas-with-clients)) | The client's refetch after a reconnect, and the next push |
 
 Channel names are wire names. They are append-only and never renamed outside a
 release with a migration ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-release-with-a-migration)), or
 replicas of two builds silently drop each other's hints. A message is the payload as JSON, and its changes
 [stay additive](constraints.md#a-message-between-replicas-stays-additive).
+
+### A live update goes only to replicas with clients
+
+A relay names the process that sent it: the replica id and the start of the process. Nothing else is exchanged while
+nothing happens. A replica counts the connections of each hub and, when a relay reaches a hub that has none, asks the
+sender to stop (`HubAudienceChanged`, a [request between replicas](#requests-between-replicas)). A sender relays a hub
+to every active replica that has not asked it to stop, and with no such replica it neither serialises nor publishes. A
+replica that has said nothing is listening: one that joined, one that restarted and one of a build that knows no such
+request.
+
+- **A client arrives at a replica without one.** The replica tells every sender it asked to stop that it has clients,
+  and a connection waits for the answers before the handshake is answered, at most 2 s. After that it goes on with a
+  warning that names the replicas that did not answer, and each of them is told again every second until it answers,
+  leaves the cluster or the last client goes.
+- **The last client leaves.** Nobody is told. The next relay leads to a stop.
+- **A stop gets lost.** The relays go on, and the next one asks again.
+- **A stop arrives late.** Each statement carries a revision that rises whenever the hub gets its first client or loses
+  its last one, and a sender keeps the newest. A statement also names the process it is meant for, and another process
+  ignores it.
+- **A replica leaves the cluster.** Both sides forget it.
+
+A replica of a build without this is never asked to stop, because its relays name no sender, and it never asks, so it
+gets every relay.
 
 ### One grain per adapter knows which replica holds its session
 
@@ -946,9 +986,9 @@ the adapter may have carried the command out. The workloads side is in [workload
 
 ### A button press for the Matter bridge is a bus message the link de-duplicates
 
-A button press seen by a replica the Matter bridge is not connected to is published on its own channel,
-`matter_bridge_button_press`. The link keeps the last 10 s of fire keys and admits a press once. A press is at-most-once
-on this transport.
+A button press of an exposed device seen by a replica the Matter bridge is not connected to is published on its own
+channel, `matter_bridge_button_press`. The link keeps the last 10 s of fire keys and admits a press once. A press is
+at-most-once on this transport.
 
 ## Configuration writes
 
@@ -1079,7 +1119,8 @@ A request to another replica goes through `IReplicaRequests`, a call between the
 [backend cluster](#the-backend-cluster) that names one replica
 ([constraint](constraints.md#a-request-to-another-replica-goes-through-a-port)). A replica's report, its log lines, its stop
 ([logs and restart](#logs-and-restart-ask-one-named-replica)) and the Matter bridge's pairing actions and resync, which go to
-the replica the bridge is connected to, are asked this way.
+the replica the bridge is connected to, are asked this way. So does a replica say whether it has
+[clients of a hub](#a-live-update-goes-only-to-replicas-with-clients).
 
 **No request is a durable command.** Opening a Matter
 pairing window, rotating its code and removing a fabric need their answer now, and a replay after the fact is wrong.

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Placement;
 using Orleans.Runtime;
+using Orleans.Runtime.Placement;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Core.Hosting;
@@ -17,7 +18,8 @@ internal sealed partial class DeviceGrain(
     IApplicationClock clock,
     DeviceStateWriter writer,
     IMachineRunStore runs,
-    ILogger<DeviceGrain> logger) : Grain, IDeviceGrain
+    ISiloStatusOracle silos,
+    ILogger<DeviceGrain> logger) : Grain, IDeviceGrain, IGrainMigrationParticipant
 {
     internal const long VersionLeap = 1L << 20;
 
@@ -27,13 +29,23 @@ internal sealed partial class DeviceGrain(
 
     private const int FinishedCommandsHeld = 20;
 
+    private const string CarriedState = "device";
+
+    internal static readonly TimeSpan MigrationStoreWait = TimeSpan.FromSeconds(1);
+
     private readonly Dictionary<Guid, Source> sources = [];
     private readonly Dictionary<Guid, WaitingRun> waiting = [];
     private readonly List<(AcceptedDeviceCommand Command, long ArrivedAt)> commands = [];
     private readonly List<(FinishedDeviceCommand Command, long ArrivedAt)> finished = [];
+    private bool rehydrated;
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
+        if (rehydrated)
+        {
+            return;
+        }
+
         await LearnSourcesAsync(cancellationToken);
         foreach (var run in await StoredWaitingRuns.ReadAsync(runs, scopes, this.GetPrimaryKey(), logger, cancellationToken))
         {
@@ -41,8 +53,53 @@ internal sealed partial class DeviceGrain(
         }
     }
 
-    public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken) =>
-        StoreHeldAsync(cancellationToken);
+    public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
+    {
+        if (reason.ReasonCode != DeactivationReasonCode.Migrating)
+        {
+            await StoreHeldAsync(cancellationToken);
+            return;
+        }
+
+        using var elapsed = new CancellationTokenSource(MigrationStoreWait, clock.Time);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, elapsed.Token);
+        await StoreHeldAsync(bounded.Token);
+    }
+
+    public void OnDehydrate(IDehydrationContext dehydrationContext)
+    {
+        var deviceId = this.GetPrimaryKey();
+        var unwritten = writer.Unwritten();
+        dehydrationContext.TryAddValue(CarriedState, new DeviceGrainState(
+            [.. sources.Select(source => new CarriedSource(
+                source.Key, source.Value.Version, source.Value.State,
+                source.Value.Unstored || unwritten.TryGet(source.Key, deviceId, out _)))],
+            [.. waiting.Values],
+            [.. commands.Select(held => new CarriedCommand(held.Command, clock.Time.GetElapsedTime(held.ArrivedAt)))],
+            [.. finished.Select(held => new CarriedFinishedCommand(held.Command, clock.Time.GetElapsedTime(held.ArrivedAt)))]));
+    }
+
+    public void OnRehydrate(IRehydrationContext rehydrationContext)
+    {
+        if (!rehydrationContext.TryGetValue(CarriedState, out DeviceGrainState? carried))
+        {
+            return;
+        }
+
+        foreach (var source in carried.Sources)
+        {
+            sources[source.SourceId] = new Source(source.Version, source.State, source.Unstored);
+        }
+
+        foreach (var run in carried.Waiting)
+        {
+            waiting[run.ExecutionId] = run;
+        }
+
+        commands.AddRange(carried.Commands.Select(held => (held.Command, ArrivalOf(held.Age))));
+        finished.AddRange(carried.Finished.Select(held => (held.Command, ArrivalOf(held.Age))));
+        rehydrated = true;
+    }
 
     public async Task<DeviceReportAnswer[]> ReportAsync(DeviceReport[] reports)
     {
@@ -59,6 +116,7 @@ internal sealed partial class DeviceGrain(
                 : new DeviceReportAnswer.NotMySource();
         }
 
+        FollowTaker(reports, answers);
         return answers;
     }
 
@@ -126,7 +184,7 @@ internal sealed partial class DeviceGrain(
     {
         try
         {
-            await writer.FlushAsync(cancellationToken);
+            await writer.FlushAsync(cancellationToken).WaitAsync(cancellationToken);
         }
         catch (Exception exception)
         {
@@ -138,6 +196,31 @@ internal sealed partial class DeviceGrain(
             }
         }
     }
+
+    private void FollowTaker(DeviceReport[] reports, DeviceReportAnswer[] answers)
+    {
+        var taker = reports.Zip(answers)
+            .Where(pair => pair.Second is DeviceReportAnswer.Accepted)
+            .Select(pair => pair.First.TakenBy)
+            .LastOrDefault(silo => silo is not null);
+        if (taker is null || taker.Equals(silos.SiloAddress) || silos.GetApproximateSiloStatus(taker) != SiloStatus.Active)
+        {
+            return;
+        }
+
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, taker);
+        try
+        {
+            MigrateOnIdle();
+        }
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
+    }
+
+    private long ArrivalOf(TimeSpan age) =>
+        clock.Time.GetTimestamp() - (long)(age.TotalSeconds * clock.Time.TimestampFrequency);
 
     private DeviceReportAnswer Take(DeviceReport report, Source source)
     {
@@ -157,7 +240,7 @@ internal sealed partial class DeviceGrain(
             new DeviceStateRow(
                 report.SourceId, this.GetPrimaryKey(), report.RawPayloadJson, report.TypedStateJson,
                 report.CapturedAtUtc, report.ObservedAtUtc, version),
-            changed);
+            changed || source.Unstored);
         return new DeviceReportAnswer.Accepted(
             version,
             held?.TypedStateJson,
@@ -209,8 +292,8 @@ internal sealed partial class DeviceGrain(
 
     private static string? TextOf(JsonDocument? document) => document?.RootElement.GetRawText();
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The states of device {DeviceId} could not be stored before its grain ended; the next one starts from the stored ones.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The states of device {DeviceId} could not be stored before its grain ended.")]
     private static partial void LogEndsWithoutStore(ILogger logger, Exception exception, Guid deviceId);
 
-    private sealed record Source(long Version, HeldSourceState? State);
+    private sealed record Source(long Version, HeldSourceState? State, bool Unstored = false);
 }

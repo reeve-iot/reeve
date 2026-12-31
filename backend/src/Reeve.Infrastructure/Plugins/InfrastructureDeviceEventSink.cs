@@ -544,6 +544,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             : discovery.RedescribeJobId is { } jobId
             ? await gate.ApplyRedescribeAsync(registration.DeviceSourceId, descriptor, jobId, cancellationToken).ConfigureAwait(false)
             : await gate.ApplyAsync(registration.DeviceSourceId, discovery.Origin, descriptor, cancellationToken).ConfigureAwait(false);
+        QueueDefinition(discovery.Services, applied.Rehome?.TargetDeviceId ?? registration.LogicalDeviceId, applied);
         if (applied.Collapse is { } collapsed)
         {
             discovery.Services.GetRequiredService<TelemetryLastValues>().Forget(collapsed.RemovedSources.Select(removed => removed.SourceId));
@@ -705,6 +706,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 return;
             }
             var effectiveResolution = logicalResolution;
+            QueueDefinition(scope.ServiceProvider, applied.Rehome?.TargetDeviceId ?? logicalResolution.LogicalDeviceId, applied);
             if (applied.Rehome is { } rehome)
             {
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
@@ -721,6 +723,13 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
     }
 
+    private void QueueDefinition(IServiceProvider services, Guid logicalDeviceId, DeviceModelGateResult applied)
+    {
+        if (!applied.DefinitionChanged) return;
+        var definitions = services.GetRequiredService<IDeviceDefinitionAnnouncer>();
+        DeferLogicalDevicePush(cancellationToken => definitions.AnnounceAsync([logicalDeviceId], cancellationToken));
+    }
+
     private async Task PublishCapabilityDescriptorAsync(
         ReeveDbContext dbContext,
         ILiveDeviceStates liveStates,
@@ -734,7 +743,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             .AsNoTracking()
             .Include(d => d.Sources)
             .ThenInclude(s => s.CurrentState)
-            .Include(d => d.ChannelLabels)
             .SingleOrDefaultAsync(d => d.Id == resolution.LogicalDeviceId, cancellationToken);
         if (logicalDevice == null) return;
         await liveStates.ShowLiveAsync(logicalDevice, cancellationToken);
@@ -764,14 +772,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 reportingLastSeen ?? now,
                 ComputeFreshness(logicalDevice.Availability, now, logicalDevice.CurrentState?.LastSeenAtUtc, DeviceFreshnessLabel.ResolveTtl(logicalDevice.DeviceType, freshness, logicalDevice.FreshnessTtlSecondsOverride)),
                 logicalDevice.DeviceType,
-                AvailabilityDescriptor: CriticalCapabilityOverrides.Apply(
-                    ChannelLabelOverrides.Apply(logicalDescriptor, logicalDevice.ChannelLabels),
-                    logicalDevice.CriticalCapabilityKeysJson),
                 CanonicalState: canonicalStateMap)
             {
                 DeviceSourceId = resolution.DeviceSourceId,
                 Silent = DeviceFreshnessLabel.IsSilent(logicalDevice.DeviceType, reportingLastSeen ?? now, now, freshness),
-                SourceAvailabilityDescriptor = descriptor,
                 SourceCanonicalState = reportingCanonicalStateMap,
                 SourceState = reportingSourceState,
             }),
@@ -1322,12 +1326,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             now,
             ComputeStatePushFreshness(device.Availability, now, update.CanonicalState?.LastUpdateUtc, DeviceFreshnessLabel.ResolveTtl(device.DeviceType, freshness, device.FreshnessTtlSecondsOverride), telemetryIngest.SourceTimeWindow),
             device.DeviceType,
-            AvailabilityDescriptor: device.OutboundActiveDescriptor,
             CanonicalState: applied.CanonicalStateMap)
         {
             DeviceSourceId = applied.Resolution.DeviceSourceId,
             Silent = false,
-            SourceAvailabilityDescriptor = applied.ReportingDescriptor,
             SourceCanonicalState = applied.ReportingCanonicalStateMap,
             SourceState = applied.Storable.StateElement,
         };

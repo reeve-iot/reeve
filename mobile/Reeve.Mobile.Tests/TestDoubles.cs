@@ -1579,6 +1579,7 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
         }
     }
 
+    public event Action<DeviceDefinitionChangedEvent>? DeviceDefinitionChanged;
     public event Action<DeviceAvailabilityChangedEvent>? DeviceAvailabilityChanged;
     public event Action<DeviceCommandStatusChangedEvent>? DeviceCommandStatusChanged;
     public event Action<AutomationNotificationEvent>? AutomationNotificationReceived;
@@ -1682,6 +1683,7 @@ internal sealed class FakeDeviceUpdatesClient : IDeviceUpdatesClient
     }
 
     public void RaiseDeviceStateChanged(DeviceStateChangedEvent e) => deviceStateChanged?.Invoke(e);
+    public void RaiseDeviceDefinitionChanged(DeviceDefinitionChangedEvent e) => DeviceDefinitionChanged?.Invoke(e);
     public void RaiseDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e) => DeviceAvailabilityChanged?.Invoke(e);
     public void RaiseDeviceCommandStatusChanged(DeviceCommandStatusChangedEvent e) => DeviceCommandStatusChanged?.Invoke(e);
 

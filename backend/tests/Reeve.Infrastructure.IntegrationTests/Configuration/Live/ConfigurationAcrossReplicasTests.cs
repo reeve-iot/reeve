@@ -263,6 +263,10 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) =>
             bus.PublishAsync(channel, payload, cancellationToken);
 
+        public Task PublishToAsync<T>(
+            IReadOnlyCollection<string> replicaIds, string channel, T payload, CancellationToken cancellationToken = default) =>
+            bus.PublishToAsync(replicaIds, channel, payload, cancellationToken);
+
         public IDisposable Subscribe<T>(
             string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null) =>
             bus.Subscribe(channel, handler, onReconcile is null ? null : async ct =>

@@ -6,6 +6,7 @@ using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -56,7 +57,11 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal IBackendCluster Backend => cluster.Silos[0].Main.GetRequiredService<IBackendCluster>();
 
-    internal GrainDeviceStates States => new(Backend, Writer);
+    internal GrainDeviceStates States => new(Backend, Writer, Replicas, Lifetime);
+
+    internal BackendReplicas Replicas => cluster.Silos[0].Replicas;
+
+    internal IHostApplicationLifetime Lifetime => cluster.Silos[0].Main.GetRequiredService<IHostApplicationLifetime>();
 
     internal CommandLogWriter CommandLog => commandLog ??= TestCommandLogs.Over(() => Options([]).Options);
 

@@ -660,13 +660,19 @@ public sealed class PhysicalDeviceServiceTests
             capabilityDescriptorJson: JsonSerializer.SerializeToDocument(descriptor, Reeve.Contracts.Devices.Canonical.CapabilityDescriptorSerialization.Options)));
         await dbContext.SaveChangesAsync();
 
-        var logicalDevices = CreateWriteService(dbContext);
+        var notifier = Substitute.For<Reeve.Application.Devices.IDeviceRealtimeNotifier>();
+        var definitions = Devices.DeviceDefinitions.Capture(notifier);
+        var logicalDevices = CreateIsolatedWriteService(dbContext, Devices.DeviceDefinitions.Announcer(dbContext, notifier));
         await logicalDevices.RenameSourceChannelsAsync(source.Id, new Dictionary<string, string?>
         {
             ["outlet.channels[1].isOn"] = "Lamp",
             ["outlet.channels[2].isOn"] = "Heater",
         });
         await logicalDevices.RenameSourceChannelsAsync(source.Id, new Dictionary<string, string?> { ["outlet.channels[2].isOn"] = null });
+
+        definitions.Should().HaveCount(2);
+        using var restContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
+        await Devices.DeviceDefinitions.ShouldEqualRestAsync(definitions[^1], restContext, _clock);
 
         using var freshContext = TestDbContextFactory.Create(dbName, ensureFresh: false);
         var persisted = await freshContext.DeviceSources.AsNoTracking().SingleAsync(s => s.Id == source.Id);
@@ -770,7 +776,9 @@ public sealed class PhysicalDeviceServiceTests
             _plugins, TestSessionLoss.None(), new FakeLiveDeviceStates());
     }
 
-    private LogicalDeviceService CreateIsolatedWriteService(ReeveDbContext dbContext)
+    private LogicalDeviceService CreateIsolatedWriteService(
+        ReeveDbContext dbContext,
+        Reeve.Infrastructure.Devices.IDeviceDefinitionAnnouncer? definitions = null)
     {
         var currentUser = Substitute.For<ICurrentUserAccessor>();
         currentUser.UserId.Returns(_userId);
@@ -791,7 +799,7 @@ public sealed class PhysicalDeviceServiceTests
             NullLogger<LogicalDeviceService>.Instance,
             currentUser,
             authorization,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches());
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), new RecordingSourceSwitches(), definitions ?? new RecordingDefinitionAnnouncer());
     }
 
     private LogicalDeviceService CreateWriteService(
@@ -808,7 +816,7 @@ public sealed class PhysicalDeviceServiceTests
             _authorizationService,
             NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), _sourceRemovals,
             new NoWorkflowDraftRewrites(),
-            new FakeLiveDeviceStates(), new RecordingSourceSwitches());
+            new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer());
 
     private sealed class RecordedSql : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {

@@ -156,7 +156,6 @@ internal static class SystemControlsFeedFixtures
 
     public static DeviceStateChangedEvent StateEvent(
         TypedDeviceSummaryResponse device,
-        CapabilityAvailabilityDescriptor? descriptor,
         IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? canonicalState = null,
         DateTimeOffset? capturedAtUtc = null) =>
         new(
@@ -166,8 +165,10 @@ internal static class SystemControlsFeedFixtures
             LastSeenAtUtc: capturedAtUtc ?? DateTimeOffset.UnixEpoch,
             Freshness: "fresh",
             DeviceType: device.DeviceType,
-            AvailabilityDescriptor: descriptor,
             CanonicalState: canonicalState ?? device.CanonicalState);
+
+    public static DeviceDefinitionChangedEvent DefinitionEvent(TypedDeviceSummaryResponse device) =>
+        new(device.Id, device.DeviceType, device.AvailabilityDescriptor, []);
 }
 
 internal sealed class TestClock

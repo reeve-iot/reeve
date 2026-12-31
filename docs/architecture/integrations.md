@@ -254,7 +254,7 @@ way, through their own ecosystem. How the bridge works is in [Matter bridge](../
 is in [the operator guide](../operations/matter-bridge.md).
 
 Its backend half, the bridge link, runs on the replica that holds the bridge's session. The other replicas publish the
-state changes and button presses they see to it, and ask it to run a pairing action.
+state changes and button presses of exposed devices to it, and ask it to run a pairing action.
 
 ## Notes on single protocols
 

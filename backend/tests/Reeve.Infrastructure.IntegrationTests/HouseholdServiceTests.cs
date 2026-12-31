@@ -16,6 +16,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Household;
+using Reeve.Infrastructure.IntegrationTests.Devices;
 using Reeve.Infrastructure.IntegrationTests.Automations;
 using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
@@ -34,20 +35,19 @@ public sealed class HouseholdServiceTests
         ICurrentUserAccessor? caller = null)
     {
         authService ??= Substitute.For<IAuthorizationService>().SeeingEveryDevice();
-        return new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), caller ?? TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates());
+        return new HouseholdService(dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), caller ?? TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
     }
 
     private static HouseholdService CreateServiceWithNotifier(
         ReeveDbContext dbContext,
         TestClock clock,
         IDeviceRealtimeNotifier notifier,
-        IAuthorizationService? authService = null,
-        AutomationFreshnessOptions? freshness = null)
+        IAuthorizationService? authService = null)
     {
         authService ??= Substitute.For<IAuthorizationService>().SeeingEveryDevice();
         return new HouseholdService(
-            dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates(), notifier,
-            freshness is null ? null : Options.Create(freshness));
+            dbContext, authService, clock, Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext),
+            TestDeviceAccess.SessionCaller(), DeviceDefinitions.Announcer(dbContext, notifier));
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class HouseholdServiceTests
         changes.ClearReceivedCalls();
         var service = new HouseholdService(
             dbContext, Substitute.For<IAuthorizationService>(), new TestClock(DateTimeOffset.UtcNow),
-            Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates());
+            Options.Create(new BabyMonitorOptions()), HomeConfigs.Over(dbContext), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
 
         await service.UpdateHomeSettingsAsync(Guid.NewGuid(), new UpdateHomeSettingsRequest("Europe/Warsaw", 52.2, 21.0, 150));
         await service.UpdateHomeLocationAsync(Guid.NewGuid(), new UpdateHomeLocationRequest(40.7, -74.0, 80));
@@ -80,7 +80,7 @@ public sealed class HouseholdServiceTests
             .Returns((IReadOnlyCollection<string>)[Reeve.Domain.Permissions.PermissionCodes.HomeManage]);
         var service = new HouseholdService(
             dbContext, authorization, new TestClock(DateTimeOffset.UtcNow),
-            Options.Create(new BabyMonitorOptions()), TestSessionLoss.None(), HomeConfigs.Managed(declared), TestDeviceAccess.SessionCaller(), new FakeLiveDeviceStates());
+            Options.Create(new BabyMonitorOptions()), HomeConfigs.Managed(declared), TestDeviceAccess.SessionCaller(), new RecordingDefinitionAnnouncer());
 
         var home = await service.GetHomeAsync(Guid.NewGuid());
         var settings = () => service.UpdateHomeSettingsAsync(Guid.NewGuid(), new UpdateHomeSettingsRequest("Europe/Warsaw", 1, 2, 150));
@@ -967,14 +967,10 @@ public sealed class HouseholdServiceTests
 
     private const string SensorReadingKey = "sensor.soilMoisture";
 
-    private static (IDeviceRealtimeNotifier Notifier, List<DeviceStateChangedEvent> Pushed) CreateCapturingNotifier()
+    private static (IDeviceRealtimeNotifier Notifier, List<DeviceDefinitionChangedEvent> Pushed) CreateCapturingNotifier()
     {
-        var pushed = new List<DeviceStateChangedEvent>();
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
-        notifier
-            .NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(pushed.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        return (notifier, pushed);
+        return (notifier, DeviceDefinitions.Capture(notifier));
     }
 
     [Fact]
@@ -995,11 +991,43 @@ public sealed class HouseholdServiceTests
         var pushedEvent = pushed[0];
         pushedEvent.DeviceId.Should().Be(device.Id);
         pushedEvent.DeviceType.Should().Be("Outlet");
+        await pushedEvent.ShouldEqualRestAsync(dbContext, clock);
         pushedEvent.AvailabilityDescriptor.Should().NotBeNull();
         pushedEvent.AvailabilityDescriptor!.Capabilities.Single(c => c.Key == CriticalToggleKey).IsCritical
             .Should().BeTrue("the flagged capability must arrive at SystemUI already overlaid");
         pushedEvent.AvailabilityDescriptor.Capabilities.Single(c => c.Key == CriticalMeterKey).IsCritical
             .Should().BeFalse("only the flagged key flips");
+    }
+
+    [Fact]
+    public async Task UpdateDeviceMetadataAsync_naming_a_channel_announces_the_definition_REST_answers()
+    {
+        var dbName = nameof(UpdateDeviceMetadataAsync_naming_a_channel_announces_the_definition_REST_answers);
+        using var dbContext = TestDbContextFactory.Create(dbName);
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
+        var (notifier, pushed) = CreateCapturingNotifier();
+        var service = CreateServiceWithNotifier(dbContext, clock, notifier);
+        var device = AddGangDevice(dbContext, clock);
+        var descriptor = new CapabilityAvailabilityDescriptor(
+            Reeve.Contracts.Devices.Canonical.DeviceType.Switch,
+            [new CapabilityAvailability("switch.channels", CapabilityKind.Channel, false, "Channels",
+                ChannelLabels: [new ChannelLabel(1, "Channel 1")])]);
+        dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(
+            device.Sources.Single().Id,
+            JsonDocument.Parse("{}"),
+            clock.UtcNow,
+            clock.UtcNow,
+            typedStateJson: null,
+            capabilityDescriptorJson: JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options)));
+        await dbContext.SaveChangesAsync();
+
+        await service.UpdateDeviceMetadataAsync(Guid.NewGuid(), device.Id,
+            new UpdateDeviceMetadataRequest("Gang Device", new Dictionary<string, string?> { ["switch.channels[1].isOn"] = "Kettle" }));
+
+        var definition = pushed.Should().ContainSingle().Subject;
+        definition.AvailabilityDescriptor!.Capabilities.Single().ChannelLabels
+            .Should().ContainSingle().Which.Label.Should().Be("Kettle");
+        await definition.ShouldEqualRestAsync(dbContext, clock);
     }
 
     [Fact]
@@ -1076,7 +1104,7 @@ public sealed class HouseholdServiceTests
         var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
         notifier
-            .NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>())
+            .NotifyDeviceDefinitionChangedAsync(Arg.Any<DeviceDefinitionChangedEvent>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("SignalR hub is down"));
         var service = CreateServiceWithNotifier(dbContext, clock, notifier);
         var device = AddDescriptorDevice(dbContext, clock);
@@ -1087,7 +1115,7 @@ public sealed class HouseholdServiceTests
 
         result.CriticalCapabilities.Should().BeEquivalentTo([CriticalToggleKey]);
         result.FriendlyName.Should().Be("Renamed Device");
-        await notifier.Received(1).NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
+        await notifier.Received(1).NotifyDeviceDefinitionChangedAsync(Arg.Any<DeviceDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
 
         using var fresh = TestDbContextFactory.Create(dbName, ensureFresh: false);
         var persisted = fresh.LogicalDevices.Single(d => d.Id == device.Id);
@@ -1224,44 +1252,6 @@ public sealed class HouseholdServiceTests
     }
 
     [Fact]
-    public async Task A_realtime_push_labels_a_sensor_by_the_configured_window_not_a_built_in_one()
-    {
-        var dbName = nameof(A_realtime_push_labels_a_sensor_by_the_configured_window_not_a_built_in_one);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
-        var (notifier, pushed) = CreateCapturingNotifier();
-        var service = CreateServiceWithNotifier(
-            dbContext, clock, notifier, freshness: new AutomationFreshnessOptions { SensorLabelTtlSeconds = 60 });
-        var device = AddSensorReportedSecondsAgo(dbContext, clock, reportedSecondsAgo: 300);
-        await dbContext.SaveChangesAsync();
-
-        await service.UpdateDeviceMetadataAsync(Guid.NewGuid(), device.Id,
-            new UpdateDeviceMetadataRequest("Soil Probe", null, new Dictionary<string, bool> { [SensorReadingKey] = true }));
-
-        pushed.Should().ContainSingle();
-        pushed[0].Freshness.Should().Be("stale");
-    }
-
-    [Fact]
-    public async Task A_realtime_push_calls_a_sensor_fresh_when_the_configured_window_covers_its_age()
-    {
-        var dbName = nameof(A_realtime_push_calls_a_sensor_fresh_when_the_configured_window_covers_its_age);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
-        var (notifier, pushed) = CreateCapturingNotifier();
-        var service = CreateServiceWithNotifier(
-            dbContext, clock, notifier, freshness: new AutomationFreshnessOptions { SensorLabelTtlSeconds = 1200 });
-        var device = AddSensorReportedSecondsAgo(dbContext, clock, reportedSecondsAgo: 600);
-        await dbContext.SaveChangesAsync();
-
-        await service.UpdateDeviceMetadataAsync(Guid.NewGuid(), device.Id,
-            new UpdateDeviceMetadataRequest("Soil Probe", null, new Dictionary<string, bool> { [SensorReadingKey] = true }));
-
-        pushed.Should().ContainSingle();
-        pushed[0].Freshness.Should().Be("fresh");
-    }
-
-    [Fact]
     public async Task Saving_a_per_device_freshness_window_stores_it_and_echoes_it_back()
     {
         var dbName = nameof(Saving_a_per_device_freshness_window_stores_it_and_echoes_it_back);
@@ -1278,27 +1268,6 @@ public sealed class HouseholdServiceTests
         response.FreshnessTtlSecondsOverride.Should().Be(2400);
         dbContext.LogicalDevices.Single(d => d.Id == device.Id)
             .FreshnessTtlSecondsOverride.Should().Be(2400);
-    }
-
-    [Fact]
-    public async Task A_saved_window_then_decides_the_pushed_freshness_label()
-    {
-        var dbName = nameof(A_saved_window_then_decides_the_pushed_freshness_label);
-        using var dbContext = TestDbContextFactory.Create(dbName);
-        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
-        var (notifier, pushed) = CreateCapturingNotifier();
-        var service = CreateServiceWithNotifier(dbContext, clock, notifier);
-        var device = AddSensorReportedSecondsAgo(dbContext, clock, reportedSecondsAgo: 300);
-        await dbContext.SaveChangesAsync();
-
-        await service.UpdateDeviceMetadataAsync(Guid.NewGuid(), device.Id,
-            new UpdateDeviceMetadataRequest("Soil Probe", null, new Dictionary<string, bool> { [SensorReadingKey] = true })
-            {
-                FreshnessTtlSecondsOverride = 60,
-            });
-
-        pushed.Should().ContainSingle();
-        pushed[0].Freshness.Should().Be("stale", "300 s is outside the 60 s the operator chose for THIS device");
     }
 
     [Fact]

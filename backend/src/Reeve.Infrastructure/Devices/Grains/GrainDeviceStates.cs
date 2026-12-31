@@ -1,8 +1,11 @@
+using Microsoft.Extensions.Hosting;
 using Reeve.Infrastructure.BackendCluster;
 
 namespace Reeve.Infrastructure.Devices.Grains;
 
-internal sealed class GrainDeviceStates(IBackendCluster cluster, DeviceStateWriter writer) : ILiveDeviceStates
+internal sealed class GrainDeviceStates(
+    IBackendCluster cluster, DeviceStateWriter writer, BackendReplicas replicas, IHostApplicationLifetime lifetime)
+    : ILiveDeviceStates
 {
     public async Task<IReadOnlyDictionary<Guid, DeviceReading>> ReadAsync(
         IReadOnlyCollection<AskedDevice> devices, CancellationToken cancellationToken)
@@ -15,7 +18,7 @@ internal sealed class GrainDeviceStates(IBackendCluster cluster, DeviceStateWrit
 
     public async Task<IReadOnlyList<DeviceReportAnswer>> ReportAsync(
         Guid logicalDeviceId, IReadOnlyList<DeviceReport> reports, CancellationToken cancellationToken) =>
-        await Grain(logicalDeviceId).ReportAsync([.. reports]).WaitAsync(cancellationToken);
+        await Grain(logicalDeviceId).ReportAsync([.. reports.Select(Stamped)]).WaitAsync(cancellationToken);
 
     public UnwrittenDeviceStates Unwritten() => writer.Unwritten();
 
@@ -33,6 +36,11 @@ internal sealed class GrainDeviceStates(IBackendCluster cluster, DeviceStateWrit
 
     public Task ResetAsync(IReadOnlyCollection<Guid> logicalDeviceIds) =>
         Task.WhenAll(logicalDeviceIds.Select(id => Grain(id).ResetAsync()));
+
+    private DeviceReport Stamped(DeviceReport report) =>
+        report.FromActiveSource && !lifetime.ApplicationStopping.IsCancellationRequested
+            ? report with { TakenBy = replicas.Own }
+            : report;
 
     private IDeviceGrain Grain(Guid logicalDeviceId) => cluster.Grains.GetGrain<IDeviceGrain>(logicalDeviceId);
 }

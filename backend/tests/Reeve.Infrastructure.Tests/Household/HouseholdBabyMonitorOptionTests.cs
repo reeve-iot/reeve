@@ -20,7 +20,7 @@ public sealed class HouseholdBabyMonitorOptionTests
     private HouseholdService Service(bool optionEnabled) => new(
         new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options),
         _authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions { Enabled = optionEnabled }),
-        Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), HomeConfigs.Default, Substitute.For<ICurrentUserAccessor>(), new FakeLiveDeviceStates());
+        HomeConfigs.Default, Substitute.For<ICurrentUserAccessor>(), new RecordingDefinitionAnnouncer());
 
     [Theory]
     [InlineData(true, false)]

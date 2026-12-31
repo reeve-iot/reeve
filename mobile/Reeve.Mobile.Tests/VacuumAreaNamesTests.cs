@@ -125,9 +125,9 @@ public sealed class VacuumAreaNamesTests
         await sut.LoadAsync(id);
 
         var pushed = Vacuum(id, ["11001"], current: "11001");
+        updates.RaiseDeviceDefinitionChanged(new DeviceDefinitionChangedEvent(id, "Vacuum", pushed.AvailabilityDescriptor, []));
         updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(
-            id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Live", "Vacuum",
-            pushed.AvailabilityDescriptor, pushed.CanonicalState));
+            id, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Live", "Vacuum", pushed.CanonicalState));
 
         sut.ReadingRows.OfType<ReadingControlRow>().Single(row => row.Key == Selected).ValueDisplay.Should().Be("Salon");
         sut.ReadingRows.OfType<ReadingControlRow>().Single(row => row.Key == Current).ValueDisplay.Should().Be("Salon");

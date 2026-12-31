@@ -13,6 +13,8 @@ public sealed partial class RelayHubLifetimeManager<THub> : DefaultHubLifetimeMa
 
     private readonly IClusterBus bus;
     private readonly IBackendReplicas replicas;
+    private readonly HubPeers peers;
+    private readonly HubAudience<THub> audience;
     private readonly JsonSerializerOptions payloadOptions;
     private readonly ILogger<RelayHubLifetimeManager<THub>> logger;
     private readonly IDisposable subscription;
@@ -20,6 +22,8 @@ public sealed partial class RelayHubLifetimeManager<THub> : DefaultHubLifetimeMa
     public RelayHubLifetimeManager(
         IClusterBus bus,
         IBackendReplicas replicas,
+        HubPeers peers,
+        HubAudience<THub> audience,
         IOptions<JsonHubProtocolOptions> protocol,
         ILogger<DefaultHubLifetimeManager<THub>> connectionsLogger,
         ILogger<RelayHubLifetimeManager<THub>> logger)
@@ -27,6 +31,8 @@ public sealed partial class RelayHubLifetimeManager<THub> : DefaultHubLifetimeMa
     {
         this.bus = bus;
         this.replicas = replicas;
+        this.peers = peers;
+        this.audience = audience;
         this.logger = logger;
         payloadOptions = protocol.Value.PayloadSerializerOptions;
         subscription = bus.Subscribe<HubRelayMessage>(ClusterChannels.HubRelay, DeliverAsync);
@@ -67,7 +73,8 @@ public sealed partial class RelayHubLifetimeManager<THub> : DefaultHubLifetimeMa
     private async Task RelayAsync(
         HubRelayScope scope, IReadOnlyList<string> targets, IReadOnlyList<string> excludedConnectionIds, string methodName, object?[] args)
     {
-        if (replicas.Active.Count < 2 || (scope != HubRelayScope.All && targets.Count == 0))
+        var listening = peers.Listening(HubName);
+        if (listening.Count == 0 || (scope != HubRelayScope.All && targets.Count == 0))
         {
             return;
         }
@@ -76,9 +83,12 @@ public sealed partial class RelayHubLifetimeManager<THub> : DefaultHubLifetimeMa
         {
             var arguments = Array.ConvertAll(
                 args, argument => JsonSerializer.SerializeToElement(argument, argument?.GetType() ?? typeof(object), payloadOptions));
-            await bus.PublishAsync(
+            var self = replicas.Self;
+            await bus.PublishToAsync(
+                listening,
                 ClusterChannels.HubRelay,
-                new HubRelayMessage(HubName, scope, targets, excludedConnectionIds, methodName, arguments),
+                new HubRelayMessage(
+                    HubName, scope, targets, excludedConnectionIds, methodName, arguments, self.ReplicaId, self.StartedAt),
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -92,6 +102,11 @@ public sealed partial class RelayHubLifetimeManager<THub> : DefaultHubLifetimeMa
         if (!string.Equals(message.Hub, HubName, StringComparison.Ordinal))
         {
             return Task.CompletedTask;
+        }
+
+        if (message.Sender() is { } sender)
+        {
+            audience.RelayedBy(sender);
         }
 
         object?[] args = [.. message.Arguments];

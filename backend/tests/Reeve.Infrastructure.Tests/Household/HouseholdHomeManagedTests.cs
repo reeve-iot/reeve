@@ -23,7 +23,7 @@ public sealed class HouseholdHomeManagedTests
     private HouseholdService Service(IFeatureConfig<HomeConfig> homeConfig) => new(
         new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(NeverOpened).Options),
         _authorization, Substitute.For<ISystemClock>(), Options.Create(new BabyMonitorOptions()),
-        Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), homeConfig, Substitute.For<ICurrentUserAccessor>(), new FakeLiveDeviceStates());
+        homeConfig, Substitute.For<ICurrentUserAccessor>(), new RecordingDefinitionAnnouncer());
 
     [Fact]
     public async Task Changing_the_settings_of_a_managed_home_is_refused()

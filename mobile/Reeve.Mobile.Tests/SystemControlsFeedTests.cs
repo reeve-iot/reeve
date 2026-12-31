@@ -195,7 +195,6 @@ public sealed class SystemControlsFeedTests
             Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([Light(isOn: false)]);
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(isOn: false),
-            Light(isOn: false).AvailabilityDescriptor,
             State(("light.isOn", Toggle(false)), ("light.brightness", Number(40)))));
         await flaky.DrainAsync();
 
@@ -241,7 +240,6 @@ public sealed class SystemControlsFeedTests
 
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(),
-            Light(isOn: false).AvailabilityDescriptor,
             State(("light.isOn", Toggle(false)), ("light.brightness", Number(40)))));
         await subscription.DrainAsync();
 
@@ -302,7 +300,6 @@ public sealed class SystemControlsFeedTests
         h.Sink.Entered = entered;
         h.Sink.Hold = gate.Task;
 
-        var descriptor = Light().AvailabilityDescriptor;
         var pushing = Task.Run(() => Parallel.For(0, Pushes, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
         {
             if (Interlocked.Increment(ref started) == 2)
@@ -312,7 +309,6 @@ public sealed class SystemControlsFeedTests
 
             h.Updates.RaiseDeviceStateChanged(StateEvent(
                 Light(),
-                descriptor,
                 State(("light.isOn", Toggle(i % 2 == 0)), ("light.brightness", Number(40)))));
         }));
 
@@ -347,7 +343,7 @@ public sealed class SystemControlsFeedTests
         h.Sink.Entered = entered;
         h.Sink.Hold = hold.Task;
 
-        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), Light().AvailabilityDescriptor));
+        h.Updates.RaiseDeviceStateChanged(StateEvent(Light()));
 
         var reached = await Task.WhenAny(entered.Task, Task.Delay(TimeSpan.FromSeconds(10)));
         reached.Should().BeSameAs(
@@ -371,7 +367,7 @@ public sealed class SystemControlsFeedTests
         subscription.Dispose();
         subscription.IsCancelled.Should().BeTrue();
 
-        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), Light().AvailabilityDescriptor));
+        h.Updates.RaiseDeviceStateChanged(StateEvent(Light()));
         await subscription.DrainAsync();
 
         h.Sink.BatchCount.Should().Be(delivered);
@@ -469,7 +465,7 @@ public sealed class SystemControlsFeedTests
         await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         h.Updates.RaiseDeviceStateChanged(StateEvent(
-            Light(), Light().AvailabilityDescriptor, State(("light.isOn", Toggle(false))), Start.AddSeconds(5)));
+            Light(), State(("light.isOn", Toggle(false))), Start.AddSeconds(5)));
         onTheWire.SetResult(AsDetail(Light(isOn: true, capturedAtUtc: Start.AddSeconds(1))));
         await subscription.DrainAsync();
 
@@ -489,7 +485,7 @@ public sealed class SystemControlsFeedTests
         h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([served]);
         using var subscription = h.Subscribe(LightId.ToString());
         await subscription.DrainAsync();
-        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), null, State(("light.isOn", Toggle(false))), pushedAt));
+        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), State(("light.isOn", Toggle(false))), pushedAt));
         await subscription.DrainAsync();
 
         served = Light(isOn: false, powerIsCritical: true, capturedAtUtc: StoredStamp(pushedAt)) with { Availability = "offline" };
@@ -510,7 +506,7 @@ public sealed class SystemControlsFeedTests
         h.Api.DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([served]);
         var first = h.Subscribe(LightId.ToString());
         await first.DrainAsync();
-        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), null, State(("light.isOn", Toggle(false))), pushedAt));
+        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), State(("light.isOn", Toggle(false))), pushedAt));
         await first.DrainAsync();
         first.Dispose();
 
@@ -529,7 +525,7 @@ public sealed class SystemControlsFeedTests
         h.Feed.CommandSettleWait = () => new TaskCompletionSource().Task;
         using var subscription = h.Subscribe(LightId.ToString());
         await subscription.DrainAsync();
-        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), null, State(("light.isOn", Toggle(false))), Start.AddSeconds(5)));
+        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), State(("light.isOn", Toggle(false))), Start.AddSeconds(5)));
         await subscription.DrainAsync();
 
         h.Api.DeviceHandler = (_, _) => Task.FromResult(
@@ -565,7 +561,7 @@ public sealed class SystemControlsFeedTests
 
         h.Sink.BatchCount.Should().Be(batches, "the command succeeded; only the follow-up read failed");
         h.Sink.Errors.Should().BeEmpty();
-        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), null, State(("light.isOn", Toggle(true))), Start.AddSeconds(1)));
+        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), State(("light.isOn", Toggle(true))), Start.AddSeconds(1)));
         await subscription.DrainAsync();
         h.Sink.LastBatch.Single().IsOn.Should().BeTrue("the subscription is still live");
     }
@@ -588,7 +584,7 @@ public sealed class SystemControlsFeedTests
         var decision = h.Feed.IsCriticalAsync(LightId.ToString(), "light.isOn");
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), null, State(("light.isOn", Toggle(true))), Start.AddSeconds(1)));
+        h.Updates.RaiseDeviceStateChanged(StateEvent(Light(), State(("light.isOn", Toggle(true))), Start.AddSeconds(1)));
         release.SetResult(AsDetail(Light(isOn: false, powerIsCritical: true, capturedAtUtc: Start.AddSeconds(2))));
 
         (await decision).Should().BeTrue("the read's descriptor is the newest the phone has");
@@ -674,7 +670,6 @@ public sealed class SystemControlsFeedTests
         h.Feed.TryGetPublished(LightId.ToString(), out var before).Should().BeTrue();
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(),
-            Light().AvailabilityDescriptor,
             State(("light.isOn", Toggle(false)))));
         h.Feed.TryGetPublished(LightId.ToString(), out var after).Should().BeTrue();
         after.Should().Be(before);
@@ -760,7 +755,6 @@ public sealed class SystemControlsFeedTests
 
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             TwoGangOutlet(),
-            descriptor: null,
             canonicalState: State(
                 ("outlet.channels[1].isOn", Toggle(false)),
                 ("outlet.channels[2].isOn", Toggle(false)))));
@@ -790,7 +784,7 @@ public sealed class SystemControlsFeedTests
             DeviceType.Light,
             [Cap("light.isOn", CapabilityKind.Toggle)],
             [("light.isOn", Toggle(true))]);
-        h.Updates.RaiseDeviceStateChanged(StateEvent(stranger, stranger.AvailabilityDescriptor));
+        h.Updates.RaiseDeviceStateChanged(StateEvent(stranger));
         await subscription.DrainAsync();
 
         h.Sink.BatchCount.Should().Be(delivered);
@@ -888,7 +882,48 @@ public sealed class SystemControlsFeedTests
     }
 
     [Fact]
-    public async Task A_pushed_descriptor_whose_IsCritical_differs_from_the_cache_wins()
+    public async Task A_definition_that_makes_a_capability_critical_challenges_the_next_action()
+    {
+        using var h = new Harness(Light(powerIsCritical: false));
+        using var subscription = h.Subscribe(LightId.ToString());
+        await subscription.DrainAsync();
+
+        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(Light(powerIsCritical: true)));
+        await subscription.DrainAsync();
+        h.Updates.RaiseDeviceStateChanged(StateEvent(Light()));
+        await subscription.DrainAsync();
+
+        (await h.Feed.PerformAsync(LightId.ToString(), SystemControlActionRequest.ForBoolean(null, false)))
+            .Should().Be(SystemControlResponse.ChallengeAck);
+        h.DeviceReads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_criticality_re_read_that_left_before_a_definition_does_not_clear_the_critical_flag()
+    {
+        using var h = new Harness(Light(powerIsCritical: false));
+        using var subscription = h.Subscribe(LightId.ToString());
+        await subscription.DrainAsync();
+        h.Clock.Advance(TimeSpan.FromMinutes(16));
+        var onTheWire = new TaskCompletionSource<TypedDeviceDetailResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Api.DeviceHandler = (_, _) =>
+        {
+            readStarted.TrySetResult();
+            return onTheWire.Task;
+        };
+
+        var answer = h.Feed.IsCriticalAsync(LightId.ToString(), "light.isOn");
+        await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(Light(powerIsCritical: true)));
+        onTheWire.SetResult(AsDetail(Light(powerIsCritical: false)));
+
+        (await answer).Should().BeTrue();
+        (await h.Feed.IsCriticalAsync(LightId.ToString(), "light.isOn")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_pushed_definition_whose_IsCritical_differs_from_the_cache_wins()
     {
         using var h = new Harness(Light(powerIsCritical: false));
         using var subscription = h.Subscribe(LightId.ToString());
@@ -896,8 +931,7 @@ public sealed class SystemControlsFeedTests
 
         (await h.Feed.IsCriticalAsync(LightId.ToString(), "light.isOn")).Should().BeFalse();
 
-        h.Updates.RaiseDeviceStateChanged(StateEvent(
-            Light(), Light(powerIsCritical: true).AvailabilityDescriptor));
+        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(Light(powerIsCritical: true)));
         await subscription.DrainAsync();
 
         h.Sink.LastBatch[0].AuthRequired.Should().BeTrue("criticality overrides the per-type false");
@@ -939,7 +973,7 @@ public sealed class SystemControlsFeedTests
     }
 
     [Fact]
-    public async Task A_state_push_with_no_descriptor_updates_IsOn_but_leaves_the_read_clock_where_it_was()
+    public async Task A_state_push_updates_IsOn_but_leaves_the_read_clock_where_it_was()
     {
         using var h = new Harness(Light(isOn: true, powerIsCritical: false));
         using var subscription = h.Subscribe(LightId.ToString());
@@ -950,7 +984,6 @@ public sealed class SystemControlsFeedTests
 
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(),
-            descriptor: null,
             State(("light.isOn", Toggle(false)), ("light.brightness", Number(40)))));
         await subscription.DrainAsync();
 
@@ -958,7 +991,7 @@ public sealed class SystemControlsFeedTests
         h.Feed.TryGetPublishedRead(LightId.ToString(), out var entry).Should().BeTrue();
         entry!.DescriptorReadAtUtc.Should().Be(
             Start,
-            "a null AvailabilityDescriptor means the push carried no criticality at all — re-stamping off it " +
+            "a state push carries no criticality at all — re-stamping off it " +
             "would let any device that reports every thirty seconds hold the deadline open forever");
 
         h.Clock.Advance(TimeSpan.FromMinutes(2));
@@ -1105,7 +1138,6 @@ public sealed class SystemControlsFeedTests
 
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(),
-            Light().AvailabilityDescriptor,
             State(("light.isOn", Toggle(false)))));
         await subscription.DrainAsync();
 
@@ -1130,9 +1162,9 @@ public sealed class SystemControlsFeedTests
         h.Session.IsAuthenticated = false;
         h.Clock.Advance(TimeSpan.FromMinutes(1));
 
+        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(Light(isOn: false, powerIsCritical: true)));
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(isOn: false, powerIsCritical: true),
-            Light(isOn: false, powerIsCritical: true).AvailabilityDescriptor,
             State(("light.isOn", Toggle(false)), ("light.brightness", Number(40)))));
         await subscription.DrainAsync();
 
@@ -1153,7 +1185,7 @@ public sealed class SystemControlsFeedTests
     }
 
     [Fact]
-    public async Task A_descriptor_less_push_does_not_mint_channel_controls_from_state_keys()
+    public async Task A_state_push_does_not_mint_channel_controls_from_state_keys()
     {
         using var h = new Harness(UnlabelledSwitch(channelsAreCritical: false, 1));
         using var subscription = h.Subscribe(GangControlId(SwitchId, 1), GangControlId(SwitchId, 2));
@@ -1162,7 +1194,6 @@ public sealed class SystemControlsFeedTests
         var initialBatchCount = h.Sink.BatchCount;
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             UnlabelledSwitch(channelsAreCritical: false, 1, 2),
-            descriptor: null,
             canonicalState: State(("switch.channels[1].isOn", Toggle(true)), ("switch.channels[2].isOn", Toggle(false)))));
         await subscription.DrainAsync();
 
@@ -1180,7 +1211,7 @@ public sealed class SystemControlsFeedTests
         await subscription.DrainAsync();
 
         var remaining = OneGangOutlet(2);
-        h.Updates.RaiseDeviceStateChanged(StateEvent(remaining, remaining.AvailabilityDescriptor));
+        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(remaining));
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Should().ContainSingle(d =>
@@ -1200,7 +1231,7 @@ public sealed class SystemControlsFeedTests
         await subscription.DrainAsync();
 
         var remaining = OneGangOutlet(2);
-        h.Updates.RaiseDeviceStateChanged(StateEvent(remaining, remaining.AvailabilityDescriptor));
+        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(remaining));
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Should().ContainSingle(d => d.ControlId == kept && d.TemplateKind != SystemControlTemplateKind.None);
@@ -1216,11 +1247,11 @@ public sealed class SystemControlsFeedTests
         await subscription.DrainAsync();
 
         var withoutGang = OneGangOutlet(2);
-        h.Updates.RaiseDeviceStateChanged(StateEvent(withoutGang, withoutGang.AvailabilityDescriptor));
+        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(withoutGang));
         await subscription.DrainAsync();
 
         var restored = TwoGangOutlet();
-        h.Updates.RaiseDeviceStateChanged(StateEvent(restored, restored.AvailabilityDescriptor));
+        h.Updates.RaiseDeviceDefinitionChanged(DefinitionEvent(restored));
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Should().ContainSingle(d => d.ControlId == gang && d.TemplateKind != SystemControlTemplateKind.None);
@@ -1462,7 +1493,6 @@ public sealed class SystemControlsFeedTests
 
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(isOn: false),
-            Light(isOn: false).AvailabilityDescriptor,
             State(("light.isOn", Toggle(false)), ("light.brightness", Number(40)))));
         await subscription.DrainAsync();
 
@@ -1524,7 +1554,6 @@ public sealed class SystemControlsFeedTests
             Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>([Light(isOn: false)]);
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             Light(isOn: false),
-            Light(isOn: false).AvailabilityDescriptor,
             State(("light.isOn", Toggle(false)), ("light.brightness", Number(40)))));
         await healthy.DrainAsync();
 
@@ -1657,7 +1686,7 @@ public sealed class SystemControlsFeedTests
     }
 
     private static int HubHandlerCount(FakeDeviceUpdatesClient client) =>
-        new[] { "deviceStateChanged", "DeviceAvailabilityChanged", "DeviceCommandStatusChanged" }
+        new[] { "deviceStateChanged", "DeviceDefinitionChanged", "DeviceAvailabilityChanged", "DeviceCommandStatusChanged" }
             .Select(name => typeof(FakeDeviceUpdatesClient)
                 .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic))
             .Select(field =>

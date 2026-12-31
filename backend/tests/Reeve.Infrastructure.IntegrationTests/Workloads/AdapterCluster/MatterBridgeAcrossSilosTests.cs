@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -79,9 +80,21 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
         await cluster.EverySiloFindsAsync(bridgeId, second);
         await LinkRunsOnlyOnAsync(second, bridge);
 
-        await ReportSwitchedOnAsync(first);
+        var forwarded = new ConcurrentQueue<Guid>();
+        using var observed = second.Main.GetRequiredService<IClusterBus>().Subscribe<MatterBridgeLiveState>(
+            ClusterChannels.MatterBridgeLiveState,
+            (message, _) =>
+            {
+                forwarded.Enqueue(message.LogicalDeviceId);
+                return Task.CompletedTask;
+            });
+
+        await ReportSwitchedOnAsync(first, Guid.NewGuid());
+        await ReportSwitchedOnAsync(first, deviceId);
         await Spin.UntilAsync(() => StatesOf(bridge).Count > 0, Generous, "the state change did not reach the bridge");
         StatesOf(bridge).Should().Equal((deviceId.ToString(), true));
+        await Spin.UntilAsync(() => !forwarded.IsEmpty, Generous, "the state change did not cross the bus");
+        forwarded.Should().Equal(deviceId);
 
         (await OpenPairingWindowAsync(first))!.QrCodePayload.Should().Be(PairingCode);
     }
@@ -117,11 +130,11 @@ public sealed class MatterBridgeAcrossSilosTests : IAsyncLifetime
             Generous,
             $"the link does not run on {holder.Name} alone");
 
-    private Task ReportSwitchedOnAsync(ClusterSilo silo) =>
+    private static Task ReportSwitchedOnAsync(ClusterSilo silo, Guid reported) =>
         silo.Main.GetRequiredService<InfrastructureTypedDeviceStateFeed>().PublishAsync(
-            new TypedDeviceSnapshot(deviceId, "source", nameof(DeviceType.Light), true, new Dictionary<string, JsonElement>(), DateTimeOffset.UtcNow),
+            new TypedDeviceSnapshot(reported, "source", nameof(DeviceType.Light), true, new Dictionary<string, JsonElement>(), DateTimeOffset.UtcNow),
             new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = new(CapabilityKind.Toggle, Toggle: true) },
-            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(deviceId, 1, []),
+            new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(reported, 1, []),
             CancellationToken.None);
 
     private async Task<MatterBridgeCommissioningStateResponse?> OpenPairingWindowAsync(ClusterSilo silo)

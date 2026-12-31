@@ -6,6 +6,7 @@ import { queryKeys } from '../../lib/queryKeys'
 import { subscribeToDeviceModelFindings } from '../../lib/deviceFindingsEvents'
 import { useAuthStore } from '../auth/authStore'
 import { useDeviceRealtimeSync } from './useDeviceRealtimeSync'
+import { devicePushEpoch } from './devicePushEpoch'
 
 type TestDevice = { id: string; deviceType?: string }
 
@@ -182,7 +183,7 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
     'light.brightness': null,
   }
 
-  it('merges availabilityDescriptor + canonicalState into the cached typed-devices list entry', async () => {
+  it('merges canonicalState into the cached typed-devices list entry', async () => {
     queryClient.setQueryData(queryKeys.typedDevices, [
       { id: 'dev-1', deviceType: 'Light', capturedAtUtc: null },
     ])
@@ -200,14 +201,12 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
         lastSeenAtUtc: '2026-06-04T10:00:00Z',
         freshness: 'fresh',
         deviceType: 'Light',
-        availabilityDescriptor: descriptor,
         canonicalState,
       })
     })
 
     const list = queryClient.getQueryData(queryKeys.typedDevices) as Array<Record<string, unknown>>
     const merged = list.find((d) => d.id === 'dev-1')!
-    expect(merged.availabilityDescriptor).toEqual(descriptor)
     expect(merged.canonicalState).toEqual(canonicalState)
 
     unmount()
@@ -232,14 +231,12 @@ describe('useDeviceRealtimeSync — canonical state merge', () => {
         lastSeenAtUtc: '2026-06-04T10:00:00Z',
         freshness: 'fresh',
         deviceType: 'Light',
-        availabilityDescriptor: descriptor,
         canonicalState,
       })
     })
 
     const detail = queryClient.getQueryData(queryKeys.typedDevice('dev-2')) as Record<string, unknown>
     expect(detail.canonicalState).toEqual(canonicalState)
-    expect(detail.availabilityDescriptor).toEqual(descriptor)
 
     unmount()
   })
@@ -837,7 +834,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     unmount()
   })
 
-  it('deviceStateChanged from a non-active source never writes the active source descriptor/state onto it', async () => {
+  it('deviceStateChanged from a non-active source never writes the device values onto it', async () => {
     const activeDescriptor = {
       deviceType: 'Light',
       capabilities: [
@@ -893,10 +890,8 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
         deviceId: LOGICAL_ID,
         deviceSourceId: SOURCE_B,
         state: { state: 'ON', color_temp: 250 },
-        availabilityDescriptor: activeDescriptor,
         canonicalState: activeCanonicalState,
         sourceState: { state: 'OFF' },
-        sourceAvailabilityDescriptor: standbyDescriptor,
         sourceCanonicalState: standbyCanonicalState,
         capturedAtUtc: '2026-08-17T12:00:00Z',
         lastSeenAtUtc: '2026-08-17T12:00:00Z',
@@ -923,10 +918,8 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
     const typedRow = (queryClient.getQueryData(queryKeys.typedDevices) as Array<Record<string, unknown>>).find(
       (d) => d.id === LOGICAL_ID,
     )!
-    expect(typedRow.availabilityDescriptor).toEqual(activeDescriptor)
     expect(typedRow.canonicalState).toEqual(activeCanonicalState)
     const typedDetail = queryClient.getQueryData(queryKeys.typedDevice(LOGICAL_ID)) as Record<string, unknown>
-    expect(typedDetail.availabilityDescriptor).toEqual(activeDescriptor)
     expect(typedDetail.canonicalState).toEqual(activeCanonicalState)
     expect(typedDetail.state).toEqual({ state: 'ON', color_temp: 250 })
 
@@ -939,14 +932,6 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
       capabilities: [{ key: 'light.isOn', kind: 'Toggle', controllable: true, label: 'On' }],
     }
     const ownCanonicalState = { 'light.isOn': { kind: 'Toggle', boolean: false } }
-    const foreignDescriptor = {
-      deviceType: 'Light',
-      capabilities: [
-        { key: 'light.isOn', kind: 'Toggle', controllable: true, label: 'On' },
-        { key: 'light.colorTemperature', kind: 'Number', controllable: true, label: 'Color temperature' },
-      ],
-    }
-
     queryClient.setQueryData(queryKeys.physicalDevices, [
       physicalSummary({ availabilityDescriptor: ownDescriptor, canonicalState: ownCanonicalState }),
     ])
@@ -967,7 +952,6 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
         deviceId: LOGICAL_ID,
         deviceSourceId: SOURCE_A,
         state: { state: 'ON', color_temp: 250 },
-        availabilityDescriptor: foreignDescriptor,
         canonicalState: { 'light.colorTemperature': { kind: 'Number', number: 4000 } },
         capturedAtUtc: '2026-08-17T12:00:00Z',
         lastSeenAtUtc: '2026-08-17T12:30:00Z',
@@ -1241,7 +1225,7 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
 
   it('an availability push leaves the state-capture time, so a later push of the same frame still lands', async () => {
     const captured = '2026-08-17T10:00:00Z'
-    const criticalDescriptor = { deviceType: 'Light', capabilities: [{ key: 'light.isOn', isCritical: true }] }
+    const canonicalState = { 'light.isOn': { kind: 'Toggle', boolean: true } }
     queryClient.setQueryData(queryKeys.typedDevices, [{ id: LOGICAL_ID, capturedAtUtc: captured, availability: 'Online' }])
     queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
       id: LOGICAL_ID,
@@ -1268,17 +1252,195 @@ describe('useDeviceRealtimeSync — physical-layer realtime', () => {
         lastSeenAtUtc: captured,
         freshness: 'fresh',
         deviceType: 'Light',
-        availabilityDescriptor: criticalDescriptor,
+        canonicalState,
       })
     })
 
     const listed = readList(queryKeys.typedDevices)![0]
     expect(listed.availability).toBe('Offline')
     expect(listed.capturedAtUtc).toBe(captured)
-    expect(listed.availabilityDescriptor).toEqual(criticalDescriptor)
+    expect(listed.canonicalState).toEqual(canonicalState)
     const detail = readEntry(queryKeys.typedDevice(LOGICAL_ID))!
     expect(detail.availability).toBe('Offline')
-    expect(detail.availabilityDescriptor).toEqual(criticalDescriptor)
+    expect(detail.canonicalState).toEqual(canonicalState)
+
+    unmount()
+  })
+
+  it('an availability push stamped with the instant of the state push before it makes the device available', async () => {
+    const instant = '2026-08-17T10:05:00Z'
+    queryClient.setQueryData(queryKeys.typedDevices, [
+      { id: LOGICAL_ID, capturedAtUtc: '2026-08-17T10:00:00Z', availability: 'Offline' },
+    ])
+    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+      id: LOGICAL_ID,
+      capturedAtUtc: '2026-08-17T10:00:00Z',
+      availability: 'Offline',
+      recentCommands: [],
+    })
+
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+
+    act(() => {
+      getHandler('deviceStateChanged')!({
+        deviceId: LOGICAL_ID,
+        state: {},
+        capturedAtUtc: instant,
+        lastSeenAtUtc: instant,
+        freshness: 'fresh',
+        deviceType: 'Light',
+      })
+    })
+    act(() => {
+      getHandler('deviceAvailabilityChanged')!({
+        deviceId: LOGICAL_ID,
+        availability: 'Online',
+        updatedAtUtc: instant,
+      })
+    })
+
+    expect(readList(queryKeys.typedDevices)![0].availability).toBe('Online')
+    expect(readEntry(queryKeys.typedDevice(LOGICAL_ID))!.availability).toBe('Online')
+
+    unmount()
+  })
+
+  const describing = (...keys: string[]) => ({
+    deviceType: 'Light',
+    capabilities: keys.map((key) => ({ key, kind: 'Toggle', controllable: true, label: key })),
+  })
+
+  function seedDefinedDevice(descriptor: unknown) {
+    queryClient.setQueryData(queryKeys.typedDevices, [
+      { id: LOGICAL_ID, deviceType: 'Light', capturedAtUtc: '2026-08-17T10:00:00Z', availabilityDescriptor: descriptor },
+    ])
+    queryClient.setQueryData(queryKeys.typedDevice(LOGICAL_ID), {
+      id: LOGICAL_ID,
+      deviceType: 'Light',
+      capturedAtUtc: '2026-08-17T10:00:00Z',
+      availabilityDescriptor: descriptor,
+      recentCommands: [],
+    })
+    queryClient.setQueryData(queryKeys.physicalDevices, [
+      physicalSummary({ availabilityDescriptor: descriptor }),
+      physicalSummary({ deviceSourceId: SOURCE_B, isActiveSource: false, availabilityDescriptor: descriptor }),
+    ])
+    queryClient.setQueryData(queryKeys.physicalDevice(SOURCE_A), physicalSummary({ availabilityDescriptor: descriptor }))
+    queryClient.setQueryData(
+      queryKeys.physicalDevice(SOURCE_B),
+      physicalSummary({ deviceSourceId: SOURCE_B, availabilityDescriptor: descriptor }),
+    )
+  }
+
+  function definedDevice() {
+    const list = readList(queryKeys.physicalDevices)!
+    return {
+      typedRow: readList(queryKeys.typedDevices)![0],
+      typedDetail: readEntry(queryKeys.typedDevice(LOGICAL_ID))!,
+      rowA: list.find((entry) => entry.deviceSourceId === SOURCE_A)!,
+      rowB: list.find((entry) => entry.deviceSourceId === SOURCE_B)!,
+      detailA: readEntry(queryKeys.physicalDevice(SOURCE_A))!,
+      detailB: readEntry(queryKeys.physicalDevice(SOURCE_B))!,
+    }
+  }
+
+  it('deviceStateChanged leaves every cached descriptor alone', async () => {
+    const cached = describing('light.isOn')
+    seedDefinedDevice(cached)
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+
+    act(() => {
+      getHandler('deviceStateChanged')!({
+        deviceId: LOGICAL_ID,
+        deviceSourceId: SOURCE_A,
+        state: {},
+        capturedAtUtc: '2026-08-17T12:00:00Z',
+        lastSeenAtUtc: '2026-08-17T12:00:00Z',
+        freshness: 'fresh',
+        deviceType: 'Light',
+      })
+    })
+
+    for (const entry of Object.values(definedDevice())) expect(entry.availabilityDescriptor).toEqual(cached)
+
+    unmount()
+  })
+
+  it('deviceDefinitionChanged gives the device and each source their own definition, whatever their capture time', async () => {
+    seedDefinedDevice(describing('light.isOn'))
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+    const epoch = devicePushEpoch(LOGICAL_ID)
+    const active = describing('light.isOn', 'light.brightness')
+    const standby = describing('light.colorTemperature')
+
+    act(() => {
+      getHandler('deviceDefinitionChanged')!({
+        deviceId: LOGICAL_ID,
+        deviceType: 'Switch',
+        availabilityDescriptor: active,
+        sources: [
+          { deviceSourceId: SOURCE_A, deviceType: 'Switch', availabilityDescriptor: active },
+          { deviceSourceId: SOURCE_B, deviceType: 'Outlet', availabilityDescriptor: standby },
+        ],
+      })
+    })
+
+    const { typedRow, typedDetail, rowA, rowB, detailA, detailB } = definedDevice()
+    for (const entry of [typedRow, typedDetail, rowA, detailA]) {
+      expect(entry).toMatchObject({ deviceType: 'Switch', availabilityDescriptor: active })
+    }
+    for (const entry of [rowB, detailB]) {
+      expect(entry).toMatchObject({ deviceType: 'Outlet', availabilityDescriptor: standby })
+    }
+    expect(typedRow.capturedAtUtc).toBe('2026-08-17T10:00:00Z')
+    expect(devicePushEpoch(LOGICAL_ID)).toBeGreaterThan(epoch)
+
+    unmount()
+  })
+
+  it('deviceDefinitionChanged with a null descriptor clears the cached one', async () => {
+    seedDefinedDevice(describing('light.isOn'))
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+
+    act(() => {
+      getHandler('deviceDefinitionChanged')!({
+        deviceId: LOGICAL_ID,
+        deviceType: 'Light',
+        availabilityDescriptor: null,
+        sources: [
+          { deviceSourceId: SOURCE_A, deviceType: 'Light', availabilityDescriptor: null },
+          { deviceSourceId: SOURCE_B, deviceType: 'Light' },
+        ],
+      })
+    })
+
+    for (const entry of Object.values(definedDevice())) expect(entry.availabilityDescriptor).toBeNull()
+
+    unmount()
+  })
+
+  it('deviceDefinitionChanged ignores a source the cache does not hold', async () => {
+    const cached = describing('light.isOn')
+    seedDefinedDevice(cached)
+    const rows = readList(queryKeys.physicalDevices)
+    const { unmount } = renderHook(() => useDeviceRealtimeSync())
+    await act(async () => { await flushAsync() })
+
+    act(() => {
+      getHandler('deviceDefinitionChanged')!({
+        deviceId: LOGICAL_ID,
+        deviceType: 'Light',
+        availabilityDescriptor: cached,
+        sources: [{ deviceSourceId: SOURCE_C, deviceType: 'Light', availabilityDescriptor: describing('light.brightness') }],
+      })
+    })
+
+    expect(readList(queryKeys.physicalDevices)).toBe(rows)
+    expect(readEntry(queryKeys.physicalDevice(SOURCE_C))).toBeUndefined()
 
     unmount()
   })
@@ -1608,6 +1770,25 @@ describe('useDeviceRealtimeSync — a push that lands while a detail fetch is in
     })
 
     expect((queryClient.getQueryData(key) as typeof off).state).toEqual({ on: true })
+    expect(held.queryFn).toHaveBeenCalledTimes(1)
+    held.finish()
+  })
+
+  it('keeps a pushed definition when the response in flight was read before it', async () => {
+    const key = queryKeys.typedDevice('dev-race')
+    const before = { deviceType: 'Light', capabilities: [] }
+    const after = { deviceType: 'Light', capabilities: [{ key: 'light.isOn', kind: 'Toggle', controllable: true, label: 'On' }] }
+    const held = await holdFetchOpen(key, { ...off, availabilityDescriptor: before })
+
+    act(() => handlerFor('deviceDefinitionChanged')({
+      deviceId: 'dev-race', deviceType: 'Light', availabilityDescriptor: after, sources: [],
+    }))
+    await act(async () => {
+      held.response.resolve({ ...off, availabilityDescriptor: before })
+      await waitForFetchToSettle(key)
+    })
+
+    expect((queryClient.getQueryData(key) as { availabilityDescriptor: unknown }).availabilityDescriptor).toEqual(after)
     expect(held.queryFn).toHaveBeenCalledTimes(1)
     held.finish()
   })

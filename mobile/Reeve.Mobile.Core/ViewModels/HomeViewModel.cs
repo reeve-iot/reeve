@@ -41,6 +41,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
         CategoryOptions.Add(new SelectableOption(null, "All categories"));
 
         updatesClient.DeviceStateChanged += OnDeviceStateChanged;
+        updatesClient.DeviceDefinitionChanged += OnDeviceDefinitionChanged;
         updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
         updatesClient.ListRefreshDue += OnListRefreshDue;
     }
@@ -48,6 +49,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     public void Dispose()
     {
         updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
+        updatesClient.DeviceDefinitionChanged -= OnDeviceDefinitionChanged;
         updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
         updatesClient.ListRefreshDue -= OnListRefreshDue;
     }
@@ -132,6 +134,15 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     }
 
     private void OnDeviceStateChanged(DeviceStateChangedEvent e)
+    {
+        var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
+        if (device is not null)
+        {
+            UpdateDevice(DeviceSummaryPatch.Apply(device, e));
+        }
+    }
+
+    private void OnDeviceDefinitionChanged(DeviceDefinitionChangedEvent e)
     {
         var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
         if (device is not null)

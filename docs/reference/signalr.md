@@ -81,6 +81,24 @@ status event is the exception: its `requestedBy` depends on
 name and once without. A device no override names reaches the default audience, so a device created a moment ago is delivered. One nobody may see
 sends nothing, and so does a replica that has not loaded the `access` state: the push is skipped, not queued.
 
+## Device state and device definition
+
+A device's values and its definition are separate messages.
+
+- `deviceStateChanged` carries values: the canonical and raw state of the device and of the reporting source
+  (`deviceSourceId`), the capture and last-report times, freshness and the device type. It carries no capability
+  descriptor, so a client keeps the one it has.
+- `deviceDefinitionChanged` carries the definition: `deviceType`, the device's `availabilityDescriptor` (the active
+  source's, with channel names and critical flags applied) and `sources`, one entry per source with its
+  `deviceSourceId`, `deviceType` and own `availabilityDescriptor`. It equals what the REST reads answer, it is complete
+  (a null descriptor means there is none) and it has no capture time.
+
+The definition is sent after the change is stored: when capabilities are declared with a difference, the active source
+switches, sources are merged, or a channel name or a critical capability is edited. A declaration that changes nothing
+sends none. The definition goes out before the values mapped with it, except when a report itself switches the active
+source: that report's values go first. A switch made without a report also sends the new source's values. A message
+that cannot be sent is logged and not repeated; the client gets the definition with its next read of the device.
+
 ## Client rules
 
 - **On a reconnect or a restart after a drop, invalidate the device-detail queries currently in the cache at
@@ -126,8 +144,13 @@ See [operations: observability](../operations/observability.md) for the full ins
 ## Delivery mechanics
 
 - **One relay between replicas.** A send to a group, a user or everyone goes to the connections of the sending replica
-  and then once over the cluster bus. Every other replica hands it to its own connections, with the same JSON. With one
-  replica nothing leaves the process. Groups are local to each replica, so joining one needs no message.
+  and then once over the cluster bus. Every replica that receives it hands it to its own connections, with the same
+  JSON. With one replica nothing leaves the process. Groups are local to each replica, so joining one needs no message.
+- **Only replicas with clients get the relay.** A replica without a client of a hub tells each sender to stop relaying
+  that hub to it, and tells them to resume when a client arrives, before it answers the client's handshake. A client
+  that has connected therefore gets the updates sent after that. When a replica does not answer within 2 s, the
+  handshake goes on, the log names that replica, and the client may miss its updates until it answers
+  ([details](../architecture/cluster.md#a-live-update-goes-only-to-replicas-with-clients)).
 - **A lost relay is not sent again.** A client that reconnects reads everything again, and a missed push is corrected by
   the next one or the next refetch. Automation notifications reach the user's backgrounded phones the same way.
 - The `notification` frame announces a message the server has already stored. Its `id` is the one `GET /api/notifications`

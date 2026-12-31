@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -5,6 +6,8 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Helpers;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
@@ -27,6 +30,7 @@ public sealed partial class ActiveSourceSwitches(
     IServiceScopeFactory scopes,
     ILiveDeviceStates liveStates,
     InfrastructureTypedDeviceStateFeed typedFeed,
+    IDeviceDefinitionAnnouncer definitions,
     HelperGraphs graphs,
     IHelperEvaluationRequests helpers,
     HelperMetrics metrics,
@@ -51,13 +55,17 @@ public sealed partial class ActiveSourceSwitches(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            var notifier = scope.ServiceProvider.GetRequiredService<ILogicalDeviceRealtimeNotifier>();
             var devices = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().LogicalDevices.AsNoTracking()
                 .Include(device => device.Sources).ThenInclude(source => source.CurrentState)
                 .AsSplitQuery()
                 .Where(device => logicalDeviceIds.Contains(device.Id))
                 .ToListAsync();
-            await Task.WhenAll(devices.Select(device => AnnounceAsync(notifier, device, publishState)));
+            var shown = publishState ? await ShowAsync(devices) : [];
+            var clients = TellClientsAsync(scope.ServiceProvider, devices, shown);
+            var automations = Task.WhenAll(devices
+                .Where(device => device.ActiveSourceId is not null)
+                .Select(device => TellAutomationsAsync(device, shown.GetValueOrDefault(device.Id))));
+            await Task.WhenAll(clients, automations);
         }
         catch (Exception exception)
         {
@@ -65,38 +73,100 @@ public sealed partial class ActiveSourceSwitches(
         }
     }
 
-    private async Task AnnounceAsync(ILogicalDeviceRealtimeNotifier notifier, LogicalDevice device, bool publishState)
+    private async Task<Dictionary<Guid, ShownSource>> ShowAsync(IReadOnlyCollection<LogicalDevice> devices)
     {
-        await AttemptAsync(device.Id, () => notifier.NotifyActiveSourceChangedAsync(
-            new LogicalDeviceActiveSourceChangedEvent(device.Id, device.ActiveSourceId), CancellationToken.None));
-        if (device.ActiveSourceId is null)
-        {
-            return;
-        }
+        var shown = new ConcurrentDictionary<Guid, ShownSource>();
+        await Task.WhenAll(devices
+            .Where(device => device.ActiveSourceId is not null)
+            .Select(device => AttemptAsync(device.Id, async () =>
+            {
+                var reading = await liveStates.ShowLiveAsync(device, CancellationToken.None);
+                shown[device.Id] = new ShownSource(reading, CanonicalLiveStateProjection.From(device));
+            })));
+        return new Dictionary<Guid, ShownSource>(shown);
+    }
 
-        if (publishState)
+    private async Task TellClientsAsync(
+        IServiceProvider services, IReadOnlyCollection<LogicalDevice> devices, IReadOnlyDictionary<Guid, ShownSource> shown)
+    {
+        try
         {
-            await AttemptAsync(device.Id, () => PublishAsync(device));
+            await definitions.AnnounceAsync([.. devices.Select(device => device.Id)]);
+            var switches = services.GetRequiredService<ILogicalDeviceRealtimeNotifier>();
+            await Task.WhenAll(devices.Select(device => AttemptAsync(device.Id, () => switches.NotifyActiveSourceChangedAsync(
+                new LogicalDeviceActiveSourceChangedEvent(device.Id, device.ActiveSourceId), CancellationToken.None))));
+            if (shown.Count == 0)
+            {
+                return;
+            }
+
+            var lostInstances = await services.GetRequiredService<SessionLossReader>().ReadLostAsync(
+                devices.Select(device => device.PluginInstanceId).OfType<Guid>(), CancellationToken.None);
+            var values = services.GetRequiredService<IDeviceRealtimeNotifier>();
+            var current = await NotOvertakenAsync([.. devices.Where(device => shown.ContainsKey(device.Id))]);
+            await Task.WhenAll(current
+                .Select(device => AttemptAsync(device.Id, () => values.NotifyDeviceStateChangedAsync(
+                    ValuesOf(device, shown[device.Id].Projection?.State, lostInstances), CancellationToken.None))));
+        }
+        catch (Exception exception)
+        {
+            LogClientsNotTold(logger, exception, devices.Count);
+        }
+    }
+
+    private async Task<IEnumerable<LogicalDevice>> NotOvertakenAsync(IReadOnlyCollection<LogicalDevice> devices)
+    {
+        var readings = await liveStates.ReadAsync([.. devices.Select(device => device.AsAsked())], CancellationToken.None);
+        return devices.Where(device => !readings[device.Id].Sources.Any(source =>
+            source.SourceId == device.ActiveSourceId && source.StateVersion > (device.CurrentState?.StateVersion ?? 0)));
+    }
+
+    private async Task TellAutomationsAsync(LogicalDevice device, ShownSource? shown)
+    {
+        if (shown?.Projection is { } projection)
+        {
+            await AttemptAsync(device.Id, () => FeedAsync(device, projection, shown.Reading));
         }
 
         await RequestHelpersAsync(device);
     }
 
-    private async Task PublishAsync(LogicalDevice device)
+    private Task FeedAsync(LogicalDevice device, CanonicalLiveStateProjection projection, DeviceReading reading)
     {
-        var reading = await liveStates.ShowLiveAsync(device, CancellationToken.None);
-        if (CanonicalLiveStateProjection.From(device) is not { } projection)
-        {
-            return;
-        }
-
         var snapshot = TypedDeviceSnapshots.Build(
             device.Id, device.SourceId, device.DeviceType, device.Availability, projection.CanonicalState, clock.UtcNow,
             DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson));
-        await typedFeed.PublishAsync(
+        return typedFeed.PublishAsync(
             snapshot, projection.State,
             new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(projection.SourceId, projection.Version, reading.WaitingRuns),
             CancellationToken.None);
+    }
+
+    private DeviceStateChangedEvent ValuesOf(
+        LogicalDevice device,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? canonicalState,
+        IReadOnlySet<Guid> lostInstances)
+    {
+        var now = clock.UtcNow;
+        var lastSeen = device.CurrentState?.LastSeenAtUtc;
+        var raw = device.CurrentState?.RawPayloadJson?.RootElement.Clone();
+        var sessionLost = device.PluginInstanceId is { } instanceId && lostInstances.Contains(instanceId);
+        return new DeviceStateChangedEvent(
+            device.Id,
+            raw,
+            device.UpdatedAtUtc,
+            lastSeen ?? now,
+            DeviceFreshnessLabel.Compute(
+                device.Availability, lastSeen, now,
+                DeviceFreshnessLabel.ResolveTtl(device.DeviceType, freshness.Value, device.FreshnessTtlSecondsOverride), sessionLost),
+            device.DeviceType,
+            canonicalState)
+        {
+            DeviceSourceId = device.ActiveSourceId,
+            Silent = DeviceFreshnessLabel.IsSilent(device.DeviceType, lastSeen, now, freshness.Value),
+            SourceCanonicalState = canonicalState,
+            SourceState = raw,
+        };
     }
 
     private async Task RequestHelpersAsync(LogicalDevice device)
@@ -137,8 +207,13 @@ public sealed partial class ActiveSourceSwitches(
         }
     }
 
+    private sealed record ShownSource(DeviceReading Reading, CanonicalLiveStateProjection? Projection);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The active source changed on {DeviceCount} devices, but nothing was told about it. Helpers and waiting runs see the new source at its next report.")]
     private static partial void LogNotAnnounced(ILogger logger, Exception exception, int deviceCount);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The active source changed on {DeviceCount} devices, but the clients were not told all of it. They see it at their next read of the device.")]
+    private static partial void LogClientsNotTold(ILogger logger, Exception exception, int deviceCount);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The active source of logical device {LogicalDeviceId} changed, but not everything was told about it. What was missed sees the new source at its next report.")]
     private static partial void LogPartlyAnnounced(ILogger logger, Exception exception, Guid logicalDeviceId);

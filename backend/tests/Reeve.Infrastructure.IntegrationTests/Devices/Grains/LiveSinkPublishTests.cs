@@ -164,7 +164,7 @@ public sealed class LiveSinkPublishTests(LiveDeviceWorld world) : IClassFixture<
             TestLamps.Light(brightness: 10), TestLamps.Descriptor(), pluginInstanceId: silent.PluginInstanceId);
         var cluster = Substitute.For<IBackendCluster>();
         cluster.Grains.Returns(_ => throw new InvalidOperationException("no grain answers"));
-        var states = new OneSilentDevice(world.States, new GrainDeviceStates(cluster, world.Writer), silent.DeviceId);
+        var states = new OneSilentDevice(world.States, new GrainDeviceStates(cluster, world.Writer, world.Replicas, world.Lifetime), silent.DeviceId);
         var notifier = Substitute.For<IDeviceRealtimeNotifier>();
         await using var provider = Services(notifier, states);
         var sinkTime = new WatchedTime();

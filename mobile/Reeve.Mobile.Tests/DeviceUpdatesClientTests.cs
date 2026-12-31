@@ -132,16 +132,20 @@ public sealed class DeviceUpdatesClientTests
         DeviceAvailabilityChangedEvent? availability = null;
         DeviceCommandStatusChangedEvent? command = null;
         client.DeviceStateChanged += e => state = e;
+        DeviceDefinitionChangedEvent? definition = null;
+        client.DeviceDefinitionChanged += e => definition = e;
         client.DeviceAvailabilityChanged += e => availability = e;
         client.DeviceCommandStatusChanged += e => command = e;
 
         await client.StartAsync();
         var deviceId = Guid.NewGuid();
         conn.Raise("deviceStateChanged", SampleStateEvent(deviceId));
+        conn.Raise("deviceDefinitionChanged", new DeviceDefinitionChangedEvent(deviceId, "Light", null, []));
         conn.Raise("deviceAvailabilityChanged", new DeviceAvailabilityChangedEvent(deviceId, "Online", DateTimeOffset.UtcNow));
         conn.Raise("deviceCommandStatusChanged", new DeviceCommandStatusChangedEvent(deviceId, Guid.NewGuid(), "light.isOn", "Completed", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
 
         Assert.Equal(deviceId, state?.DeviceId);
+        Assert.Equal(deviceId, definition?.DeviceId);
         Assert.Equal("Online", availability?.Availability);
         Assert.Equal("Completed", command?.Status);
     }

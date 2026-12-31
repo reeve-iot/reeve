@@ -12,11 +12,22 @@ public static class DeviceSummaryPatch
         return cached with
         {
             CanonicalState = e.CanonicalState ?? cached.CanonicalState,
-            AvailabilityDescriptor = e.AvailabilityDescriptor ?? cached.AvailabilityDescriptor,
             CapturedAtUtc = e.CapturedAtUtc,
             LastSeenAtUtc = e.LastSeenAtUtc,
             Freshness = e.Freshness,
             Silent = e.Silent ?? cached.Silent,
+        };
+    }
+
+    public static TypedDeviceSummaryResponse Apply(TypedDeviceSummaryResponse cached, DeviceDefinitionChangedEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(cached);
+        ArgumentNullException.ThrowIfNull(e);
+
+        return cached with
+        {
+            DeviceType = e.DeviceType,
+            AvailabilityDescriptor = e.AvailabilityDescriptor,
         };
     }
 

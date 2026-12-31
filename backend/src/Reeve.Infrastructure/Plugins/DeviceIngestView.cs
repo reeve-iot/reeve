@@ -58,7 +58,7 @@ internal sealed class DeviceIngestView
     public CapabilityAvailabilityDescriptor? OutboundDescriptorOf(Guid sourceId) =>
         sourceId == ActiveSourceId
             ? OutboundActiveDescriptor
-            : Outbound(DescriptorOf(sourceId), ChannelLabels, CriticalCapabilityKeysJson);
+            : DeviceDescriptors.WithDeviceOverrides(DescriptorOf(sourceId), ChannelLabels, CriticalCapabilityKeysJson);
 
     public static async Task<DeviceIngestView?> LoadAsync(
         ReeveDbContext dbContext,
@@ -130,7 +130,7 @@ internal sealed class DeviceIngestView
                 FreshnessTtlSecondsOverride = row.FreshnessTtlSecondsOverride,
                 Sources = sources,
                 ActiveSource = activeSource,
-                OutboundActiveDescriptor = Outbound(activeSource?.Descriptor, row.ChannelLabels, row.CriticalCapabilityKeysJson),
+                OutboundActiveDescriptor = DeviceDescriptors.WithDeviceOverrides(activeSource?.Descriptor, row.ChannelLabels, row.CriticalCapabilityKeysJson),
                 ChannelLabels = row.ChannelLabels,
                 CriticalCapabilityKeysJson = row.CriticalCapabilityKeysJson,
             });
@@ -138,12 +138,6 @@ internal sealed class DeviceIngestView
 
         return views;
     }
-
-    private static CapabilityAvailabilityDescriptor? Outbound(
-        CapabilityAvailabilityDescriptor? descriptor,
-        IReadOnlyCollection<DeviceChannelLabel> channelLabels,
-        string? criticalCapabilityKeysJson) =>
-        CriticalCapabilityOverrides.Apply(ChannelLabelOverrides.Apply(descriptor, channelLabels), criticalCapabilityKeysJson);
 }
 
 internal sealed class DeviceIngestBatch(DeviceIngestViewCache shared)

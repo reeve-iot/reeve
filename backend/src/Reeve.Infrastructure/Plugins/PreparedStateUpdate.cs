@@ -50,5 +50,6 @@ internal sealed record PreparedStateUpdate(IngestedState State, bool PredatesOff
             State.Update.CapturedAtUtc,
             OrderingInstant,
             State.FromActiveSource && State.CanonicalStateMap is { } map ? PropertyWakes.WakingProperties(map) : [],
-            State.Update.SourceObservedAtUtc);
+            State.Update.SourceObservedAtUtc,
+            State.FromActiveSource);
 }

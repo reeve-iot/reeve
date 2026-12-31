@@ -91,7 +91,7 @@ public sealed class SignalRDeviceRealtimeNotifierGroupRoutingTests : IDisposable
     }
 
     [Fact]
-    public async Task Availability_command_and_event_channels_all_route_through_the_user_groups()
+    public async Task Availability_definition_command_and_event_channels_all_route_through_the_user_groups()
     {
         var deviceId = Guid.NewGuid();
         var userId = Guid.NewGuid();
@@ -102,15 +102,17 @@ public sealed class SignalRDeviceRealtimeNotifierGroupRoutingTests : IDisposable
 
         await notifier.NotifyDeviceAvailabilityChangedAsync(
             new DeviceAvailabilityChangedEvent(deviceId, "Online", DateTimeOffset.UtcNow));
+        await notifier.NotifyDeviceDefinitionChangedAsync(new DeviceDefinitionChangedEvent(deviceId, "Light", null, []));
         await notifier.NotifyDeviceCommandStatusChangedAsync(
             new DeviceCommandStatusChangedEvent(deviceId, Guid.NewGuid(), "turn_on", "Completed", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow),
             Guid.NewGuid());
         await notifier.NotifyDeviceEventOccurredAsync(
             new DeviceEventOccurredEvent(deviceId, "button.singleClick", new DeviceEventPayload(ButtonIndex: 0), DateTimeOffset.UtcNow));
 
-        groupSends.Should().HaveCount(3).And.OnlyContain(groups => groups.SequenceEqual(new[] { DeviceViewers.GroupName(userId) }));
+        groupSends.Should().HaveCount(4).And.OnlyContain(groups => groups.SequenceEqual(new[] { DeviceViewers.GroupName(userId) }));
         clients.DidNotReceive().Client(Arg.Any<string>());
-        await proxy.ReceivedWithAnyArgs(3).SendCoreAsync(default!, default!, default);
+        await proxy.Received(1).SendCoreAsync(DeviceUpdatesHub.DeviceDefinitionChangedMethod, Arg.Any<object?[]>(), Arg.Any<CancellationToken>());
+        await proxy.ReceivedWithAnyArgs(4).SendCoreAsync(default!, default!, default);
     }
 
     [Fact]

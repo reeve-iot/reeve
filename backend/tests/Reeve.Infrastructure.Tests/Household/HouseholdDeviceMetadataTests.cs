@@ -21,7 +21,7 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
     private static readonly DateTimeOffset Created = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private readonly IAuthorizationService _authorization = Substitute.For<IAuthorizationService>();
     private readonly ISystemClock _clock = Substitute.For<ISystemClock>();
-    private readonly IDeviceRealtimeNotifier _notifier = Substitute.For<IDeviceRealtimeNotifier>();
+    private readonly RecordingDefinitionAnnouncer _definitions = new();
     private readonly ReeveDbContext _dbContext = new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
@@ -35,10 +35,9 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _dbContext.DisposeAsync();
 
-    private HouseholdService Service(bool withNotifier = true) => new(
+    private HouseholdService Service() => new(
         _dbContext, _authorization, _clock, Options.Create(new BabyMonitorOptions()),
-        Reeve.Infrastructure.Tests.Devices.TestSessionLoss.None(), HomeConfigs.Over(_dbContext),
-        Substitute.For<ICurrentUserAccessor>(), new FakeLiveDeviceStates(), realtimeNotifier: withNotifier ? _notifier : null);
+        HomeConfigs.Over(_dbContext), Substitute.For<ICurrentUserAccessor>(), _definitions);
 
     private async Task<LogicalDevice> SeedDeviceAsync()
     {
@@ -118,20 +117,17 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_critical_change_succeeds_whether_or_not_a_realtime_notifier_is_present()
+    public async Task A_critical_change_announces_the_definition_and_a_rename_alone_does_not()
     {
         var device = await SeedDeviceAsync();
-        var request = new UpdateDeviceMetadataRequest(
-            "Lamp", CriticalCapabilities: new Dictionary<string, bool> { ["power"] = true });
 
-        var withoutNotifier = await Service(withNotifier: false).UpdateDeviceMetadataAsync(ActorId, device.Id, request);
-        var withNotifier = await Service().UpdateDeviceMetadataAsync(
-            ActorId, device.Id, request with { CriticalCapabilities = new Dictionary<string, bool> { ["brightness"] = true } });
+        await Service().UpdateDeviceMetadataAsync(ActorId, device.Id, new UpdateDeviceMetadataRequest("Renamed"));
+        var afterRename = _definitions.Announced.ToArray();
+        await Service().UpdateDeviceMetadataAsync(ActorId, device.Id, new UpdateDeviceMetadataRequest(
+            "Renamed", CriticalCapabilities: new Dictionary<string, bool> { ["power"] = true }));
 
-        withoutNotifier.CriticalCapabilities.Should().Equal("power");
-        withNotifier.CriticalCapabilities.Should().Equal("brightness", "power");
-        await _notifier.Received(1).NotifyDeviceStateChangedAsync(
-            Arg.Is<DeviceStateChangedEvent>(e => e.DeviceId == device.Id), Arg.Any<CancellationToken>());
+        afterRename.Should().BeEmpty();
+        _definitions.Announced.Should().Equal(device.Id);
     }
 
     [Fact]

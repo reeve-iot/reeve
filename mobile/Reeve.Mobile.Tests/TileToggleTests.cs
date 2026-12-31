@@ -468,7 +468,7 @@ public sealed class TileToggleTests
 
         var tap = sut.ToggleDeviceAsync(Id);
         var pushed = new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = On(true) };
-        updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(Id, null, Now.AddSeconds(1), Now.AddSeconds(1), "fresh", "Light", null, pushed));
+        updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(Id, null, Now.AddSeconds(1), Now.AddSeconds(1), "fresh", "Light", pushed));
         release.SetResult();
         await tap;
 
@@ -552,7 +552,7 @@ public sealed class TileToggleTests
 
         var tap = sut.ToggleDeviceAsync(Id);
         var pushed = new Dictionary<string, CanonicalCapabilityStateValue?> { ["light.isOn"] = On(true) };
-        updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(Id, null, Now.AddSeconds(9), Now.AddSeconds(9), "fresh", "Light", null, pushed));
+        updates.RaiseDeviceStateChanged(new DeviceStateChangedEvent(Id, null, Now.AddSeconds(9), Now.AddSeconds(9), "fresh", "Light", pushed));
         readRelease.SetResult();
         await tap;
 
