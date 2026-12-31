@@ -22,11 +22,18 @@ Added:
 
 Changed:
 
-- **The Energy page says what it counted.** A sentence under the figures names the main meter's device, says that the
-  result is incomplete or approximate, and advises attaching the plugs to a meter that stands alone beside them. The
-  server now decides what to add up, for the browser and the Android app alike. An app of this release shows no power
-  figure on an older server.
-- **Used today keeps counting by the main meter outside your access window.** Before, the main meter and the plugs
+- **If you use the Utilities widget, it can show another number after the upgrade when your home has one meter for
+  everything with no other meter set behind it, meters for only some of your devices, or a second meter, such as one for
+  a garage, beside the house meter.** To set it right, switch the menu to Advanced, open **Energy > Utility meters**,
+  edit each meter that measures everything, such as the house meter and the garage meter, and turn on **Measures the
+  whole supply**. Meters that already had other meters behind them are marked for you. The widget, the Energy page, the
+  Start page, the tariff preview and the Android app now count the same way: the marked meters, or, while none is marked,
+  every device that measures electricity, which they call approximate. A main meter that is not marked is then counted on
+  top of its plugs. The upgrade adds this setting: a database migration, for which every replica has to be stopped.
+- **The Energy page says what it counted.** A sentence under the figures names the marked meters, or says that the
+  result is incomplete or approximate, and while no meter is marked it advises marking one. The server now decides what
+  to add up, for the browser and the Android app alike. An app of this release shows no power figure on an older server.
+- **Used today keeps counting by the marked meter outside your access window.** Before, the main meter and the plugs
   behind it were added up together then.
 - **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
   which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
@@ -139,6 +146,8 @@ Changed:
 
 Fixed:
 
+- **A token limited to some devices no longer reads other devices' figures in the Utilities widget and the tariff
+  preview.**
 - **The coverage of a main meter counts three levels of meters once.** A plug behind a sub-distribution meter was added
   to it again. A sub-meter without a reading, or left out of calculations, is replaced by the meters behind it.
 - **A car charger's energy is counted once on the Energy page.** A charger that reports both the session and its total
