@@ -171,7 +171,7 @@ Where a device gives no name, the screen says so in English from `lib/fallbackNa
 - Room order comes from the household's room list. If that read fails (it needs a permission a resident may not hold), fall back to the device list's order.
 - Devices with no room, or a room with no readable name, go to a trailing "Other" section.
 - A failed favourites read renders an alert with in-place retry.
-- A favourite star is disabled until a preferences baseline has loaded. The list is replaced wholesale, so an empty array would erase every favourite.
+- A favourite star is disabled until the preferences have loaded, because without them it cannot tell whether a click adds or removes.
 - While any favourites write is in flight, every star disables. Its accessible name does not change, and there is no spinner or optimistic label.
 - Scope an empty-state message to the window the data covers. A 24-hour query cannot say "Nothing has changed yet".
 
@@ -213,9 +213,10 @@ The query client uses a 30 s stale time and a 60 s collection time. Keep the col
 
 ### Preferences and favourites
 
-- The preferences endpoint replaces the custom-properties bag wholesale whenever the field is present. Merge onto a loaded baseline. If the baseline cannot load, keep the change optimistic and defer the write. Never send a single-key payload.
-- Favourites is one wholesale-replaced list under one shared lock. Every writer takes the shared mutation key and serialisation scope. View-mode persistence and onboarding dismissal are writers too.
-- A favourite control blocks (guard plus scope). A preference writer serialises only and reads its payload after its turn comes.
+- The preferences `PUT` merges custom properties by top-level key. A writer sends only its own key and no favourites. A failed view-mode write keeps the change optimistic and is sent again when the preferences load.
+- A star adds or removes its own device and never sends the list. Every preferences writer, view-mode persistence and onboarding dismissal included, takes the shared mutation key and serialisation scope.
+- A writer puts only the part it changed from the answer into the cache, so an answer does not undo a later optimistic change of another writer.
+- A favourite control blocks (guard plus scope). A preference writer serialises only.
 - Do not narrow the server-side favourites read. It must mirror what is stored.
 
 ### The workflow editor

@@ -879,8 +879,8 @@ describe('assembled drawer', () => {
 
   it('toggles the favourite through the shared preferences mutation', async () => {
     const user = setupUser()
-    const updateMyPreferences = vi
-      .spyOn(apiClient.users, 'updateMyPreferences')
+    const addMyFavourite = vi
+      .spyOn(apiClient.users, 'addMyFavourite')
       .mockResolvedValue({ favoriteDeviceIds: [DEVICE_ID], customProperties: {} } as never)
 
     renderDrawer(<BasicDeviceDrawer device={DEVICE} onClose={vi.fn()} />)
@@ -889,10 +889,8 @@ describe('assembled drawer', () => {
     const star = await within(dialog).findByRole('button', { name: /^Add to favourites/ })
     await user.click(star)
 
-    await waitFor(() => expect(updateMyPreferences).toHaveBeenCalledTimes(1))
-    expect(updateMyPreferences.mock.calls[0][0]).toMatchObject({
-      favoriteDeviceIds: expect.arrayContaining([DEVICE_ID]),
-    })
+    await waitFor(() => expect(addMyFavourite).toHaveBeenCalledTimes(1))
+    expect(addMyFavourite).toHaveBeenCalledWith(DEVICE_ID)
   })
 
   it('keeps the favourite affordance out of the way of the close control', async () => {

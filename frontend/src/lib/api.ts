@@ -902,6 +902,22 @@ export const apiClient = {
         },
         userPreferencesResponseSchema,
       ),
+    addMyFavourite: (deviceId: string) =>
+      apiRequest(
+        {
+          method: 'PUT',
+          url: `/api/users/me/preferences/favorites/${deviceId}`,
+        },
+        userPreferencesResponseSchema,
+      ),
+    removeMyFavourite: (deviceId: string) =>
+      apiRequest(
+        {
+          method: 'DELETE',
+          url: `/api/users/me/preferences/favorites/${deviceId}`,
+        },
+        userPreferencesResponseSchema,
+      ),
     getOnboardingStatus: (signal?: AbortSignal) =>
       apiRequest(
         {

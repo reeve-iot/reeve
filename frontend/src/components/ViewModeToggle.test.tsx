@@ -302,7 +302,7 @@ describe('ViewModeToggle', () => {
   })
 
   describe('switching', () => {
-    it('operator switches to Advanced and it persists (updateMyPreferences merged customProperties)', async () => {
+    it('operator switches to Advanced and it persists (updateMyPreferences with the viewMode key)', async () => {
       const { write } = stubPreferences()
       const user = setupUser()
 
@@ -317,10 +317,7 @@ describe('ViewModeToggle', () => {
       expect(storage.getItem('reeve.viewMode')).toBe('advanced')
 
       await waitFor(() =>
-        expect(write).toHaveBeenCalledWith({
-          favoriteDeviceIds: [],
-          customProperties: { onboarding: { checklistDismissed: true }, viewMode: 'advanced' },
-        }),
+        expect(write).toHaveBeenCalledWith({ customProperties: { viewMode: 'advanced' } }),
       )
     })
 

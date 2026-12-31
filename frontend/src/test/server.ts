@@ -237,16 +237,25 @@ export function createDefaultHandlers() {
     http.get('/api/users/me/preferences', () => HttpResponse.json(state.userPreferences)),
     http.put('/api/users/me/preferences', async ({ request }) => {
       const body = (await request.json()) as { favoriteDeviceIds?: string[]; customProperties?: Record<string, unknown> }
-      if (body.favoriteDeviceIds === undefined) {
-        return HttpResponse.json(
-          { errors: { FavoriteDeviceIds: ['The FavoriteDeviceIds field is required.'] } },
-          { status: 400 },
-        )
+      if (body.favoriteDeviceIds != null) {
+        state.userPreferences.favoriteDeviceIds = [...new Set(body.favoriteDeviceIds)]
       }
-      state.userPreferences.favoriteDeviceIds = [...new Set(body.favoriteDeviceIds)]
-      if (body.customProperties !== undefined) {
-        state.userPreferences.customProperties = { ...body.customProperties }
+      state.userPreferences.customProperties = {
+        ...state.userPreferences.customProperties,
+        ...body.customProperties,
       }
+      return HttpResponse.json(state.userPreferences)
+    }),
+    http.put('/api/users/me/preferences/favorites/:deviceId', ({ params }) => {
+      state.userPreferences.favoriteDeviceIds = [
+        ...new Set([...state.userPreferences.favoriteDeviceIds, String(params.deviceId)]),
+      ]
+      return HttpResponse.json(state.userPreferences)
+    }),
+    http.delete('/api/users/me/preferences/favorites/:deviceId', ({ params }) => {
+      state.userPreferences.favoriteDeviceIds = state.userPreferences.favoriteDeviceIds.filter(
+        (id) => id !== params.deviceId,
+      )
       return HttpResponse.json(state.userPreferences)
     }),
 
