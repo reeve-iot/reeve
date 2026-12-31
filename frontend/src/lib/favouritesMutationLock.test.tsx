@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FavouriteStar } from '../components/FavouriteStar'
-import type { UpdateUserPreferencesRequest, UserPreferencesResponse } from '../contracts/generated/dashboards'
+import type { UserPreferencesResponse } from '../contracts/generated/dashboards'
 import { useAuthStore } from '../features/auth/authStore'
 import { NextStepsChecklistCard } from '../features/dashboard/components/NextStepsChecklistCard'
 import type { NavigationGroup, NavigationItem } from '../features/layout/pluginNav'
@@ -105,9 +105,6 @@ function ModeAndStar() {
 const modeToggle = () => screen.getByRole('button', { name: 'Przełącz na zaawansowany' })
 const star = () => screen.getByRole('button', { name: new RegExp(`favourites: ${DEVICE_NAME}$`) })
 
-const bagWrites = (calls: [UpdateUserPreferencesRequest][]) =>
-  calls.map(([payload]) => payload).filter((payload) => payload.customProperties !== undefined)
-
 describe('favourites mutation lock', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createMemoryStorage())
@@ -129,6 +126,7 @@ describe('favourites mutation lock', () => {
       const write = vi
         .spyOn(apiClient.users, 'updateMyPreferences')
         .mockReturnValue(pendingWrite.promise)
+      const add = vi.spyOn(apiClient.users, 'addMyFavourite')
       const user = setupUser()
 
       render(
@@ -144,7 +142,7 @@ describe('favourites mutation lock', () => {
 
       expect(star()).toBeDisabled()
       fireEvent.click(star())
-      expect(write).toHaveBeenCalledTimes(1)
+      expect(add).not.toHaveBeenCalled()
 
       await act(async () => {
         pendingWrite.resolve(prefs([OTHER_FAVOURITE], { viewMode: 'advanced' }))
@@ -175,7 +173,7 @@ describe('favourites mutation lock', () => {
 
       await user.click(modeToggle())
       await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
-      expect(write.mock.calls[0][0].favoriteDeviceIds).toEqual([OTHER_FAVOURITE])
+      expect(write.mock.calls[0][0]).toEqual({ customProperties: { viewMode: 'advanced' } })
 
       stored = prefs([OTHER_FAVOURITE, DEVICE_ID])
       await act(async () => {
@@ -204,12 +202,10 @@ describe('favourites mutation lock', () => {
         prefs([OTHER_FAVOURITE]),
       )
       const starWrite = deferred<UserPreferencesResponse>()
+      const add = vi.spyOn(apiClient.users, 'addMyFavourite').mockReturnValue(starWrite.promise)
       const write = vi
         .spyOn(apiClient.users, 'updateMyPreferences')
-        .mockImplementationOnce(() => starWrite.promise)
-        .mockImplementation(async (request) =>
-          prefs([...request.favoriteDeviceIds], { ...(request.customProperties ?? {}) }),
-        )
+        .mockResolvedValue(prefs([OTHER_FAVOURITE], { viewMode: 'advanced' }))
       const user = setupUser()
 
       render(
@@ -220,11 +216,10 @@ describe('favourites mutation lock', () => {
       await waitFor(() => expect(star()).toBeEnabled())
 
       await user.click(star())
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
-      expect(write.mock.calls[0][0].favoriteDeviceIds).toEqual([OTHER_FAVOURITE, DEVICE_ID])
+      await waitFor(() => expect(add).toHaveBeenCalledWith(DEVICE_ID))
 
       await user.click(modeToggle())
-      expect(write).toHaveBeenCalledTimes(1)
+      expect(write).not.toHaveBeenCalled()
 
       await act(async () => {
         starWrite.reject(new Error('preferences write rejected'))
@@ -234,11 +229,8 @@ describe('favourites mutation lock', () => {
       await waitFor(() =>
         expect(star()).toHaveAccessibleName(`Add to favourites: ${DEVICE_NAME}`),
       )
-      await waitFor(() => expect(bagWrites(write.mock.calls)).toHaveLength(1))
-      const viewModeWrite = bagWrites(write.mock.calls)[0]
-      expect(viewModeWrite.customProperties).toMatchObject({ viewMode: 'advanced' })
-      expect(viewModeWrite.favoriteDeviceIds).toEqual([OTHER_FAVOURITE])
-      expect(viewModeWrite.favoriteDeviceIds).not.toContain(DEVICE_ID)
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+      expect(write.mock.calls[0][0]).toEqual({ customProperties: { viewMode: 'advanced' } })
     })
   })
 
@@ -251,6 +243,7 @@ describe('favourites mutation lock', () => {
       const write = vi
         .spyOn(apiClient.users, 'updateMyPreferences')
         .mockReturnValue(pendingWrite.promise)
+      const add = vi.spyOn(apiClient.users, 'addMyFavourite')
       const user = setupUser()
 
       render(
@@ -271,7 +264,7 @@ describe('favourites mutation lock', () => {
 
       expect(star()).toBeDisabled()
       fireEvent.click(star())
-      expect(write).toHaveBeenCalledTimes(1)
+      expect(add).not.toHaveBeenCalled()
 
       await act(async () => {
         pendingWrite.resolve(prefs([OTHER_FAVOURITE], { 'onboarding.checklistDismissed': true }))
@@ -280,17 +273,15 @@ describe('favourites mutation lock', () => {
       await waitFor(() => expect(star()).toBeEnabled())
     })
 
-    it('holds the Dismiss write until the favourites write settles, then sends the rolled-back list', async () => {
+    it('holds the Dismiss write until the favourites write settles, then sends only its own key', async () => {
       vi.spyOn(apiClient.users, 'getMyPreferences').mockImplementation(async () =>
         prefs([OTHER_FAVOURITE]),
       )
       const starWrite = deferred<UserPreferencesResponse>()
+      const add = vi.spyOn(apiClient.users, 'addMyFavourite').mockReturnValue(starWrite.promise)
       const write = vi
         .spyOn(apiClient.users, 'updateMyPreferences')
-        .mockImplementationOnce(() => starWrite.promise)
-        .mockImplementation(async (request) =>
-          prefs([...request.favoriteDeviceIds], { ...(request.customProperties ?? {}) }),
-        )
+        .mockResolvedValue(prefs([OTHER_FAVOURITE], { 'onboarding.checklistDismissed': true }))
       const user = setupUser()
 
       render(
@@ -304,11 +295,10 @@ describe('favourites mutation lock', () => {
       await waitFor(() => expect(star()).toBeEnabled())
 
       await user.click(star())
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
-      expect(write.mock.calls[0][0].favoriteDeviceIds).toEqual([OTHER_FAVOURITE, DEVICE_ID])
+      await waitFor(() => expect(add).toHaveBeenCalledWith(DEVICE_ID))
 
       await user.click(screen.getByRole('button', { name: 'Dismiss' }))
-      expect(write).toHaveBeenCalledTimes(1)
+      expect(write).not.toHaveBeenCalled()
 
       await act(async () => {
         starWrite.reject(new Error('preferences write rejected'))
@@ -318,13 +308,45 @@ describe('favourites mutation lock', () => {
       await waitFor(() =>
         expect(star()).toHaveAccessibleName(`Add to favourites: ${DEVICE_NAME}`),
       )
-      await waitFor(() => expect(bagWrites(write.mock.calls)).toHaveLength(1))
-      const dismissWrite = bagWrites(write.mock.calls)[0]
-      expect(dismissWrite.customProperties).toMatchObject({
-        'onboarding.checklistDismissed': true,
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+      expect(write.mock.calls[0][0]).toEqual({
+        customProperties: { 'onboarding.checklistDismissed': true },
       })
-      expect(dismissWrite.favoriteDeviceIds).toEqual([OTHER_FAVOURITE])
-      expect(dismissWrite.favoriteDeviceIds).not.toContain(DEVICE_ID)
+    })
+
+    it('keeps the card dismissed when the answer of an earlier star write arrives', async () => {
+      const read = vi.spyOn(apiClient.users, 'getMyPreferences')
+      read.mockImplementationOnce(async () => prefs([OTHER_FAVOURITE]))
+      read.mockImplementation(() => new Promise<UserPreferencesResponse>(() => {}))
+      const starWrite = deferred<UserPreferencesResponse>()
+      vi.spyOn(apiClient.users, 'addMyFavourite').mockReturnValue(starWrite.promise)
+      const dismissWrite = deferred<UserPreferencesResponse>()
+      const write = vi
+        .spyOn(apiClient.users, 'updateMyPreferences')
+        .mockReturnValue(dismissWrite.promise)
+      const user = setupUser()
+
+      render(
+        <QueryClientProvider client={createClient()}>
+          <MemoryRouter>
+            <NextStepsChecklistCard />
+            <FavouriteStar deviceId={DEVICE_ID} deviceName={DEVICE_NAME} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await waitFor(() => expect(star()).toBeEnabled())
+
+      await user.click(star())
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+
+      await act(async () => {
+        starWrite.resolve(prefs([OTHER_FAVOURITE, DEVICE_ID]))
+        await yieldMacrotask()
+      })
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+
+      expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+      expect(star()).toHaveAccessibleName(`Remove from favourites: ${DEVICE_NAME}`)
     })
   })
 

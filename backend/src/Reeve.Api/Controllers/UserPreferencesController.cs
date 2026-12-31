@@ -50,4 +50,28 @@ public sealed class UserPreferencesController(IUserPreferencesService preference
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));
         }
     }
+
+    [HttpPut("favorites/{deviceId:guid}")]
+    [ProducesResponseType<UserPreferencesResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<UserPreferencesResponse>> AddFavorite(Guid deviceId, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+        {
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+        }
+
+        return Ok(await preferencesService.AddFavoriteAsync(userId, deviceId, cancellationToken));
+    }
+
+    [HttpDelete("favorites/{deviceId:guid}")]
+    [ProducesResponseType<UserPreferencesResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<UserPreferencesResponse>> RemoveFavorite(Guid deviceId, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+        {
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+        }
+
+        return Ok(await preferencesService.RemoveFavoriteAsync(userId, deviceId, cancellationToken));
+    }
 }

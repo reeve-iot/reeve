@@ -97,10 +97,13 @@ function stubPreferences(favoriteDeviceIds: string[]) {
   const read = vi
     .spyOn(apiClient.users, 'getMyPreferences')
     .mockImplementation(async () => prefs(favoriteDeviceIds))
-  const write = vi
-    .spyOn(apiClient.users, 'updateMyPreferences')
-    .mockImplementation(async (request) => prefs([...request.favoriteDeviceIds]))
-  return { read, write }
+  const add = vi
+    .spyOn(apiClient.users, 'addMyFavourite')
+    .mockImplementation(async (id) => prefs([...favoriteDeviceIds, id]))
+  const remove = vi
+    .spyOn(apiClient.users, 'removeMyFavourite')
+    .mockImplementation(async (id) => prefs(favoriteDeviceIds.filter((other) => other !== id)))
+  return { read, add, remove }
 }
 
 const star = () => screen.getByRole('button', { name: /favourites/i })
@@ -125,45 +128,37 @@ describe('FavouriteStar', () => {
   })
 
   describe('toggling', () => {
-    it('adds the device to the existing favourites and keeps every other favourite', async () => {
-      const { write } = stubPreferences([OTHER_FAVOURITE_A, OTHER_FAVOURITE_B])
+    it('adds only its own device', async () => {
+      const { add, remove } = stubPreferences([OTHER_FAVOURITE_A, OTHER_FAVOURITE_B])
       const user = setupUser()
 
       renderStar()
 
       await user.click(await addStar())
 
-      await waitFor(() =>
-        expect(write).toHaveBeenCalledWith({
-          favoriteDeviceIds: [OTHER_FAVOURITE_A, OTHER_FAVOURITE_B, DEVICE_ID],
-        }),
-      )
-      expect(write).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(add).toHaveBeenCalledWith(DEVICE_ID))
+      expect(add).toHaveBeenCalledTimes(1)
+      expect(remove).not.toHaveBeenCalled()
     })
 
-    it('removes the device from the existing favourites and keeps every other favourite', async () => {
-      const { write } = stubPreferences([OTHER_FAVOURITE_A, DEVICE_ID, OTHER_FAVOURITE_B])
+    it('removes only its own device', async () => {
+      const { add, remove } = stubPreferences([OTHER_FAVOURITE_A, DEVICE_ID, OTHER_FAVOURITE_B])
       const user = setupUser()
 
       renderStar()
 
       await user.click(await removeStar())
 
-      await waitFor(() =>
-        expect(write).toHaveBeenCalledWith({
-          favoriteDeviceIds: [OTHER_FAVOURITE_A, OTHER_FAVOURITE_B],
-        }),
-      )
-      const payload = write.mock.calls[0][0]
-      expect(payload.favoriteDeviceIds).toHaveLength(2)
-      expect(payload.favoriteDeviceIds).not.toHaveLength(0)
+      await waitFor(() => expect(remove).toHaveBeenCalledWith(DEVICE_ID))
+      expect(remove).toHaveBeenCalledTimes(1)
+      expect(add).not.toHaveBeenCalled()
     })
 
     it('reflects the removal optimistically, before the server responds', async () => {
       stubPreferences([OTHER_FAVOURITE_A, DEVICE_ID, OTHER_FAVOURITE_B])
       let settleWrite: (value: UserPreferencesResponse) => void = () => {}
       const write = vi
-        .spyOn(apiClient.users, 'updateMyPreferences')
+        .spyOn(apiClient.users, 'removeMyFavourite')
         .mockImplementation(
           () =>
             new Promise<UserPreferencesResponse>((resolve) => {
@@ -189,7 +184,7 @@ describe('FavouriteStar', () => {
       read.mockImplementationOnce(async () => prefs([OTHER_FAVOURITE_A, DEVICE_ID]))
       read.mockImplementation(() => new Promise<UserPreferencesResponse>(() => {}))
       const write = vi
-        .spyOn(apiClient.users, 'updateMyPreferences')
+        .spyOn(apiClient.users, 'removeMyFavourite')
         .mockRejectedValue(new Error('preferences write rejected'))
       const user = setupUser()
 
@@ -206,7 +201,7 @@ describe('FavouriteStar', () => {
       read.mockImplementationOnce(async () => prefs([OTHER_FAVOURITE_A, DEVICE_ID]))
       read.mockImplementation(() => new Promise<UserPreferencesResponse>(() => {}))
       const write = vi
-        .spyOn(apiClient.users, 'updateMyPreferences')
+        .spyOn(apiClient.users, 'removeMyFavourite')
         .mockRejectedValue(new Error('preferences write rejected'))
       const user = setupUser()
 
@@ -231,7 +226,7 @@ describe('FavouriteStar', () => {
     it('disables a SIBLING star while another star’s write is in flight', async () => {
       stubPreferences([OTHER_FAVOURITE_A])
       let settleWrite: (value: UserPreferencesResponse) => void = () => {}
-      const write = vi.spyOn(apiClient.users, 'updateMyPreferences').mockImplementation(
+      const add = vi.spyOn(apiClient.users, 'addMyFavourite').mockImplementation(
         () =>
           new Promise<UserPreferencesResponse>((resolve) => {
             settleWrite = resolve
@@ -243,7 +238,7 @@ describe('FavouriteStar', () => {
       await waitFor(() => expect(starFor(SECOND_DEVICE_NAME)).toBeEnabled())
 
       await user.click(starFor(DEVICE_NAME))
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(add).toHaveBeenCalledTimes(1))
 
       expect(starFor(DEVICE_NAME)).toBeDisabled()
       expect(starFor(SECOND_DEVICE_NAME)).toBeDisabled()
@@ -252,12 +247,10 @@ describe('FavouriteStar', () => {
       await waitFor(() => expect(starFor(SECOND_DEVICE_NAME)).toBeEnabled())
     })
 
-    it('cannot let a sibling re-commit a write the user saw FAIL', async () => {
-      vi.spyOn(apiClient.users, 'getMyPreferences').mockImplementation(async () =>
-        prefs([OTHER_FAVOURITE_A]),
-      )
+    it('refuses a sibling click while a write that then FAILS is in flight', async () => {
+      stubPreferences([OTHER_FAVOURITE_A])
       let rejectWrite: (reason: Error) => void = () => {}
-      const write = vi.spyOn(apiClient.users, 'updateMyPreferences').mockImplementation(
+      const add = vi.spyOn(apiClient.users, 'addMyFavourite').mockImplementation(
         () =>
           new Promise<UserPreferencesResponse>((_resolve, reject) => {
             rejectWrite = reject
@@ -269,28 +262,22 @@ describe('FavouriteStar', () => {
       await waitFor(() => expect(starFor(DEVICE_NAME)).toBeEnabled())
 
       await user.click(starFor(DEVICE_NAME))
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
-      expect(write).toHaveBeenCalledWith({
-        favoriteDeviceIds: [OTHER_FAVOURITE_A, DEVICE_ID],
-      })
+      await waitFor(() => expect(add).toHaveBeenCalledWith(DEVICE_ID))
 
       fireEvent.click(starFor(SECOND_DEVICE_NAME))
-      expect(write).toHaveBeenCalledTimes(1)
+      expect(add).toHaveBeenCalledTimes(1)
 
       rejectWrite(new Error('preferences write rejected'))
 
       await waitFor(() =>
         expect(starFor(DEVICE_NAME)).toHaveAccessibleName(`Add to favourites: ${DEVICE_NAME}`),
       )
-      expect(write).toHaveBeenCalledTimes(1)
-      for (const [payload] of write.mock.calls.slice(1)) {
-        expect(payload.favoriteDeviceIds).not.toContain(DEVICE_ID)
-      }
+      expect(add).toHaveBeenCalledTimes(1)
     })
 
     it('does not let the duplicate tile of the SAME device write twice in one tick', async () => {
       stubPreferences([OTHER_FAVOURITE_A])
-      const write = vi.spyOn(apiClient.users, 'updateMyPreferences').mockImplementation(
+      const add = vi.spyOn(apiClient.users, 'addMyFavourite').mockImplementation(
         () =>
           new Promise<UserPreferencesResponse>(() => {
           }),
@@ -307,23 +294,18 @@ describe('FavouriteStar', () => {
         roomTile.click()
       })
 
-      expect(write).toHaveBeenCalledTimes(1)
-      expect(write).toHaveBeenCalledWith({ favoriteDeviceIds: [OTHER_FAVOURITE_A, DEVICE_ID] })
+      expect(add).toHaveBeenCalledTimes(1)
+      expect(add).toHaveBeenCalledWith(DEVICE_ID)
       await waitFor(() => expect(starFor(FAVOURITES_TILE_NAME)).toBeDisabled())
       expect(starFor(ROOM_TILE_NAME)).toBeDisabled()
     })
 
-    it('computes a later write from the SETTLED list, never from an unacknowledged one', async () => {
-      let storedFavourites = [OTHER_FAVOURITE_A]
-      vi.spyOn(apiClient.users, 'getMyPreferences').mockImplementation(async () =>
-        prefs([...storedFavourites]),
-      )
-      let settleWrite: (value: UserPreferencesResponse) => void = () => {}
-      const write = vi.spyOn(apiClient.users, 'updateMyPreferences').mockImplementation(
-        () =>
-          new Promise<UserPreferencesResponse>((resolve) => {
-            settleWrite = resolve
-          }),
+    it('shows the answered list once the write settles', async () => {
+      const read = vi.spyOn(apiClient.users, 'getMyPreferences')
+      read.mockImplementationOnce(async () => prefs([OTHER_FAVOURITE_A]))
+      read.mockImplementation(() => new Promise<UserPreferencesResponse>(() => {}))
+      vi.spyOn(apiClient.users, 'addMyFavourite').mockResolvedValue(
+        prefs([OTHER_FAVOURITE_A, SECOND_DEVICE_ID, DEVICE_ID]),
       )
       const user = setupUser()
 
@@ -331,51 +313,12 @@ describe('FavouriteStar', () => {
       await waitFor(() => expect(starFor(DEVICE_NAME)).toBeEnabled())
 
       await user.click(starFor(DEVICE_NAME))
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
 
-      fireEvent.click(starFor(SECOND_DEVICE_NAME))
-      expect(write).toHaveBeenCalledTimes(1)
-
-      storedFavourites = [OTHER_FAVOURITE_A, DEVICE_ID]
-      settleWrite(prefs([...storedFavourites]))
-      await waitFor(() => expect(starFor(SECOND_DEVICE_NAME)).toBeEnabled())
-
-      await user.click(starFor(SECOND_DEVICE_NAME))
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(2))
-
-      expect(write.mock.calls[1][0]).toEqual({
-        favoriteDeviceIds: [OTHER_FAVOURITE_A, DEVICE_ID, SECOND_DEVICE_ID],
-      })
-      expect(write.mock.calls[1][0].favoriteDeviceIds).toContain(DEVICE_ID)
-    })
-  })
-
-  describe('never sends customProperties', () => {
-    it('sends a payload whose only key is favoriteDeviceIds', async () => {
-      const { write } = stubPreferences([OTHER_FAVOURITE_A, OTHER_FAVOURITE_B])
-      const user = setupUser()
-
-      renderStar()
-
-      await user.click(await addStar())
-
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
-      const payload = write.mock.calls[0][0]
-      expect(Object.keys(payload)).toEqual(['favoriteDeviceIds'])
-      expect('customProperties' in payload).toBe(false)
-      expect(payload.customProperties).toBeUndefined()
-    })
-
-    it('reuses the existing preferences endpoint and cache — no other API call', async () => {
-      const { read, write } = stubPreferences([OTHER_FAVOURITE_A, OTHER_FAVOURITE_B])
-      const user = setupUser()
-
-      renderStar()
-
-      await user.click(await addStar())
-
-      await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
-      expect(read).toHaveBeenCalled()
+      await waitFor(() =>
+        expect(starFor(SECOND_DEVICE_NAME)).toHaveAccessibleName(
+          `Remove from favourites: ${SECOND_DEVICE_NAME}`,
+        ),
+      )
     })
   })
 
@@ -384,7 +327,7 @@ describe('FavouriteStar', () => {
       vi.spyOn(apiClient.users, 'getMyPreferences').mockImplementation(
         () => new Promise<UserPreferencesResponse>(() => {}),
       )
-      const write = vi.spyOn(apiClient.users, 'updateMyPreferences')
+      const write = vi.spyOn(apiClient.users, 'addMyFavourite')
 
       renderStar()
 
@@ -398,7 +341,7 @@ describe('FavouriteStar', () => {
       const read = vi
         .spyOn(apiClient.users, 'getMyPreferences')
         .mockRejectedValue(new Error('preferences read failed'))
-      const write = vi.spyOn(apiClient.users, 'updateMyPreferences')
+      const write = vi.spyOn(apiClient.users, 'addMyFavourite')
 
       renderStar()
 
@@ -452,7 +395,7 @@ describe('FavouriteStar', () => {
     })
 
     it('is operable from the keyboard alone', async () => {
-      const { write } = stubPreferences([OTHER_FAVOURITE_A, OTHER_FAVOURITE_B])
+      const { add } = stubPreferences([OTHER_FAVOURITE_A, OTHER_FAVOURITE_B])
       const user = setupUser()
 
       renderStar()
@@ -462,11 +405,7 @@ describe('FavouriteStar', () => {
       expect(star()).toHaveFocus()
       await user.keyboard('{Enter}')
 
-      await waitFor(() =>
-        expect(write).toHaveBeenCalledWith({
-          favoriteDeviceIds: [OTHER_FAVOURITE_A, OTHER_FAVOURITE_B, DEVICE_ID],
-        }),
-      )
+      await waitFor(() => expect(add).toHaveBeenCalledWith(DEVICE_ID))
     })
 
     it('surfaces no technical field — no device id, no freshness token', async () => {

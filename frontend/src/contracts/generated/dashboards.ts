@@ -411,7 +411,7 @@ export const updateUserDashboardRequestSchema = z.object({
 export type UpdateUserDashboardRequest = z.infer<typeof updateUserDashboardRequestSchema>
 
 export const updateUserPreferencesRequestSchema = z.object({
-  favoriteDeviceIds: z.array(guidSchema),
+  favoriteDeviceIds: z.array(guidSchema).nullable().optional(),
   customProperties: z.record(z.string(), z.unknown()).nullable().optional(),
 })
 export type UpdateUserPreferencesRequest = z.infer<typeof updateUserPreferencesRequestSchema>

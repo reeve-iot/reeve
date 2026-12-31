@@ -714,7 +714,7 @@ FROM core.alert_delivery_outbox WHERE state = 'Failed' ORDER BY completed_at_utc
 | A room shows only a heading and a "show all" button | The household exceeded the tile-mount budget for one screen | Tap it. Nothing is lost, only unmounted |
 | The Basic/Advanced toggle is not visible | The account holds no permission-restricted advanced destination and no in-page advanced capability | It is not a setting; it requires a permission grant |
 | Switching to Basic navigates away from the page being viewed | That destination has no place in Basic | Re-open it by address, or switch back |
-| A favourite star is greyed out, or a tap does nothing | Preferences have not loaded, or another favourites or preference write is in flight | Wait a moment and retry. The list is replaced wholesale, so writes are serialised |
+| A favourite star is greyed out, or a tap does nothing | Preferences have not loaded, or another favourites or preference write is in flight | Wait a moment and retry. Preference writes run one at a time |
 | The whole application returns to the login page mid-session | An unauthorised response tore down the session and every cached query | Sign in again; nothing local is corrupt |
 | Every visible tile refetches after a network blip | The real-time connection reconnected and re-validated the visible devices | Expected |
 | A command fails with "the device is not responding" | A timeout or gateway failure. The command may or may not have been applied | Look at the device before you repeat the command |
