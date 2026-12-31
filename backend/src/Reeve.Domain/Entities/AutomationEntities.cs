@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Reeve.Contracts;
 
 namespace Reeve.Domain.Entities;
 
@@ -79,11 +80,11 @@ public enum AutomationTriggerMatchMode
 
 public static class AutomationDisabledReasons
 {
-    public const string DeviceModel = "device model";
+    public const string DeviceModel = AutomationHoldReasons.DeviceModel;
 
-    public const string WorkflowInputsChanged = "workflow inputs changed";
+    public const string WorkflowInputsChanged = AutomationHoldReasons.WorkflowInputsChanged;
 
-    public const string DeviceRemoved = "device removed";
+    public const string DeviceRemoved = AutomationHoldReasons.DeviceRemoved;
 
     public static string Describe(string? reason) => reason switch
     {

@@ -89,6 +89,8 @@ internal sealed class AutomationsArea : ContractArea
             .Request<UpdateAutomationFolderRequest>()
             .Request<SetEnabledRequest>()
             .Request<SetDebugModeRequest>();
+        area.Member<AutomationHoldResponse>(nameof(AutomationHoldResponse.Reason)).Constants(typeof(AutomationHoldReasons));
+
         area.Member<AutomationTriggerResponse>(nameof(AutomationTriggerResponse.HasMissingDeviceReference)).Default(false, MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.BrokenTriggerCount)).Default(0, MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.TriggerMatchMode)).Default("Any", MayBeAbsent)

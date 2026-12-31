@@ -16,8 +16,11 @@ export const automationFolderResponseSchema = z.object({
 })
 export type AutomationFolderResponse = z.infer<typeof automationFolderResponseSchema>
 
+export const automationHoldReasonsSchema = z.enum(['device model', 'workflow inputs changed', 'device removed'])
+export type AutomationHoldReasons = z.infer<typeof automationHoldReasonsSchema>
+
 export const automationHoldResponseSchema = z.object({
-  reason: z.string(),
+  reason: automationHoldReasonsSchema,
   detail: z.string().nullable(),
   placedAtUtc: z.iso.datetime({ offset: true }),
 })

@@ -9,6 +9,13 @@ namespace Reeve.Contracts;
 public sealed record ExecuteDebugSessionRequest(
     [UnboundedText("free-form JSON payload")] string? InputParametersJson);
 
+public static class AutomationHoldReasons
+{
+    public const string DeviceModel = "device model";
+    public const string WorkflowInputsChanged = "workflow inputs changed";
+    public const string DeviceRemoved = "device removed";
+}
+
 /// <summary>One reason the system stops an automation.</summary>
 public sealed record AutomationHoldResponse(string Reason, string? Detail, DateTimeOffset PlacedAtUtc);
 
