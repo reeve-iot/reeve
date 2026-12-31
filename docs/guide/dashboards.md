@@ -59,8 +59,9 @@ the sensor does not answer, and keeps showing a leak or gas that was detected. O
 again, its card is empty or says that there are no readings.
 
 A smoke or gas detector whose battery died can still count as answering, because by default Reeve does not watch how
-long these have been quiet: some report only when they alarm. If yours reports at least once a day, give the device a
-freshness window on its page, and it counts as not answering after a day without a report. Test detectors by hand as
+long these have been quiet: some report only when they alarm. If yours reports several times a day, enter 86400 (one
+day, in seconds) as the freshness window on the device's page, and it counts as not answering after a day without a
+report. A smaller number also marks it "Not reporting" that much sooner after each report. Test detectors by hand as
 their maker advises.
 
 ## Share a dashboard with the household

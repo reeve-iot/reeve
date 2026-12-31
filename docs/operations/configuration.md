@@ -838,7 +838,7 @@ under a session lock in PostgreSQL, so one replica performs it at a time.
 | `Automations:Freshness:StaleTtlSeconds` | `120` | A state change older than this may not fire automations, nor may the change of a helper computed from it |
 | `Automations:Freshness:SensorLabelTtlSeconds` | `1800` | When a sensor that reports on a cadence reads stale in the interface and its source health decays |
 | `Automations:Freshness:PresenceLabelTtlSeconds` | `900` | The same for a presence reporter. Every other device type has no silence window and is judged by its driver's availability |
-| `Automations:Freshness:SilentAfterSeconds` | `86400` | After this, a sensor's or presence reporter's last value is not shown as current |
+| `Automations:Freshness:SilentAfterSeconds` | `86400` | After this, the last value of a sensor or presence reporter, or a smoke, carbon monoxide or gas detector with its own window, is not shown as current |
 | `CameraMotion:PtzQuietSeconds` | `10` | How long after the last pan-tilt-zoom signal a camera's new motion is masked, whatever source reports it. 0 turns the window off. 0-120. Chart: `cameraMotion.ptzQuietSeconds`; Compose: `CAMERAMOTION__PTZQUIETSECONDS` |
 | `Helpers:MaxHelpers` | `500` | Per-installation cap; beyond it creation answers `helper_limit_reached` |
 | `Helpers:WorkerMaxParallel` | `4` | Helper evaluations running at once on a replica |
