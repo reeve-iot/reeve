@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Automations;
@@ -67,6 +68,7 @@ public sealed class BlueprintsController(IBlueprintRepositoryService blueprintSe
 
     /// <summary>Install with typed input bindings.</summary>
     [HttpPost("{repoId:guid}/{blueprintId}/install-with-inputs")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.BlueprintsInstall)]
     [ProducesResponseType<InstallBlueprintResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

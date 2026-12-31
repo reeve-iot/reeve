@@ -51,8 +51,11 @@ public sealed partial record DeviceTileState(
     bool CanToggle = false,
     bool ToggleOn = false,
     bool ToggleEnabled = false,
-    bool PictureHidden = false)
+    bool PictureHidden = false,
+    string? ChosenLine = null)
 {
+    public string CompactLine => ChosenLine ?? StatusLine;
+
     public bool WantsStill => Category == DeviceCategory.Camera && !IsOffline && !PictureHidden;
 
     private const double MinOnFill = 0.08;
@@ -103,10 +106,12 @@ public sealed partial record DeviceTileState(
             ["freezeDetected"] = ("Freezing", ClearWord),
             ["vibrationDetected"] = ("Vibration", "Still"),
             ["tamperDetected"] = ("Tampered", "Intact"),
-            ["gasDetected"] = ("Gas detected", ClearWord),
+            ["gasDetected"] = ("Gas", ClearWord),
+            ["smokeDetected"] = ("Smoke", ClearWord),
+            ["coDetected"] = ("CO", ClearWord),
         };
 
-    public static DeviceTileState From(TypedDeviceSummaryResponse s, DateTimeOffset nowUtc)
+    public static DeviceTileState From(TypedDeviceSummaryResponse s, DateTimeOffset nowUtc, bool honoursReadingChoice = true)
     {
         var category = DeviceCategories.Of(s.DeviceType);
         var presented = DeviceCategories.Presented(s);
@@ -131,6 +136,14 @@ public sealed partial record DeviceTileState(
             _ => ControlContent(s, category, on),
         };
 
+        var plan = taxonomy == DeviceTileTaxonomy.Control ? TileToggle.Resolve(s) : null;
+        var chosen = honoursReadingChoice ? ChosenReadings(s) : [];
+        if (chosen.Count > 0)
+        {
+            var hasNumberField = plan is null && category != DeviceCategory.Camera;
+            content = ChosenContent(s, category, on, chosen, hasNumberField, content.HeatingState);
+        }
+
         var tone = offline ? TileTone.None : TileTones.Resolve(presented, on.IsOn, content.HeatingState);
         var icon = DeviceCategories.IconKey(presented);
         var showTicks = on.IsSettable && taxonomy == DeviceTileTaxonomy.Control;
@@ -151,7 +164,6 @@ public sealed partial record DeviceTileState(
             visual = DeviceTileVisualState.Unassigned;
         }
 
-        var plan = taxonomy == DeviceTileTaxonomy.Control ? TileToggle.Resolve(s) : null;
         return new DeviceTileState(
             s.Id, s.FriendlyName, presented, icon, tone, taxonomy, visual,
             fill, showTicks, gangCount, on.IsOn, content.Hero, content.State,
@@ -159,7 +171,8 @@ public sealed partial record DeviceTileState(
             CanToggle: plan is not null,
             ToggleOn: plan?.IsOn ?? false,
             ToggleEnabled: plan?.IsReported ?? false,
-            PictureHidden: category == DeviceCategory.Camera && CameraPrivacyRule.HidesStill(CameraPrivacyRule.Of(s.CanonicalState)));
+            PictureHidden: category == DeviceCategory.Camera && CameraPrivacyRule.HidesStill(CameraPrivacyRule.Of(s.CanonicalState)),
+            ChosenLine: content.Line);
     }
 
     public static string OfflineLine(DateTimeOffset? since, DateTimeOffset nowUtc, bool reportsOffline = true)
@@ -209,23 +222,17 @@ public sealed partial record DeviceTileState(
         string State,
         bool Warn = false,
         SoilMoistureLevel? Moisture = null,
-        string? HeatingState = null);
+        string? HeatingState = null,
+        string? Line = null);
 
     private static Content ControlContent(TypedDeviceSummaryResponse s, DeviceCategory category, DeviceOnStateInfo on)
     {
-        var isValve = category == DeviceCategory.Valve;
-        if (!on.IsOn)
+        var state = PowerWord(category, on);
+        if (!on.IsOn || on.Gangs >= 2)
         {
-            return new Content(null, isValve ? ClosedWord : "Off");
+            return new Content(null, state);
         }
 
-        if (on.Gangs >= 2)
-        {
-            var word = on.GangsOn == on.Gangs ? (on.Gangs == 2 ? "Both on" : "All on") : $"{on.GangsOn} of {on.Gangs} on";
-            return new Content(null, word);
-        }
-
-        var state = isValve ? "Open" : "On";
         if (on.Level01 is double level)
         {
             return new Content(null, state + ClauseSeparator + CanonicalValueFormatter.Number(level * 100.0, PercentUnit));
@@ -492,7 +499,8 @@ public sealed partial record DeviceTileState(
             moisture = SoilMoisture.IsSoilMoisture(heroCap.Key) ? SoilMoisture.Classify(reading) : null;
         }
 
-        var state = StateToken(s, category)
+        var state = AlarmLead(s, category, DetectionWords)?.Text
+            ?? StateToken(s, category)
             ?? SecondReading(s, measures.Skip(1).FirstOrDefault())
             ?? DetectionWord(s)
             ?? SecondReading(s, numbers.FirstOrDefault(IsDiagnostic))

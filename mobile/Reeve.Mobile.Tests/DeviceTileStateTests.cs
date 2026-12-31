@@ -1090,6 +1090,20 @@ public sealed partial class DeviceTileStateTests
         DeviceReachability.IsUnreachable(camera with { Availability = "Offline" }).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("SceneController")]
+    [InlineData(" scenecontroller ")]
+    public void A_scene_controller_that_never_reported_a_state_is_not_unavailable(string deviceType)
+    {
+        var controller = Device("scenecontroller", DeviceType.SceneController, [], []) with { DeviceType = deviceType, CanonicalState = null };
+
+        DeviceReachability.IsUnreachable(controller).Should().BeFalse();
+        Tile(controller).IsOffline.Should().BeFalse();
+        DeviceReachability.IsUnreachable(controller with { Availability = "Offline" }).Should().BeTrue();
+        DeviceReachability.IsUnreachable(controller with { Availability = "Orphaned" }).Should().BeTrue();
+        DeviceReachability.IsUnreachable(controller with { Silent = true }).Should().BeTrue();
+    }
+
     [Fact]
     public void A_device_that_declares_no_capability_is_unavailable_but_a_camera_is_not()
     {

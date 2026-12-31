@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
+using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Api.Http;
 
@@ -34,10 +35,11 @@ public sealed class AdminWorkloadTokensController(IWorkloadTokenService tokenSer
     [ProducesResponseType<WorkloadTokenRotateResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<WorkloadCommandConflictResponse>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<WorkloadTokenRotateResponse>> Rotate(Guid instanceId, CancellationToken cancellationToken)
     {
         var result = await tokenService.RotateAsync(instanceId, CurrentUserId, cancellationToken: cancellationToken);
-        return Ok(new WorkloadTokenRotateResponse(result.RawToken, result.Token));
+        return WorkloadTokenRotationResponses.From(instanceId, result);
     }
 
     /// <summary>Revokes all active tokens for the instance. Idempotent — returns 200 with empty

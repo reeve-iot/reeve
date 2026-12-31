@@ -374,4 +374,35 @@ public sealed class PatScopeValidatorTests
         scope.Should().NotBeNull();
         errors.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(PermissionCodes.AutomationsManage, true)]
+    [InlineData(PermissionCodes.HelpersManage, true)]
+    [InlineData(PermissionCodes.BlueprintsInstall, true)]
+    [InlineData(PermissionCodes.DevicesControl, false)]
+    public async Task Validate_warns_that_a_device_filtered_token_cannot_author(string permission, bool warned)
+    {
+        var validator = CreateValidator();
+        var scope = new PatScope(
+            PatPermissionFilter.Explicit([permission]),
+            new PatDeviceFilter { Mode = PatDeviceFilterMode.Devices, DeviceIds = [Guid.NewGuid()] });
+
+        var result = await validator.ValidateAsync(scope, AllUserPermissions);
+
+        result.IsValid.Should().BeTrue();
+        result.Warnings.Should().HaveCount(warned ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task Validate_warns_a_device_filtered_token_with_every_permission()
+    {
+        var validator = CreateValidator();
+        var scope = new PatScope(
+            PatPermissionFilter.Wildcard,
+            new PatDeviceFilter { Mode = PatDeviceFilterMode.Groups, GroupIds = [Guid.NewGuid()] });
+
+        var result = await validator.ValidateAsync(scope, AllUserPermissions);
+
+        result.Warnings.Should().ContainSingle().Which.Should().Contain("cannot create");
+    }
 }

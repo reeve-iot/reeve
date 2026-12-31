@@ -89,7 +89,7 @@ internal sealed class CameraWebRtcSocketResult(
             {
                 Status = status,
                 Detail = opening.Detail ?? "The camera is not negotiating right now",
-            },
+            }.WithRequestContext(response.HttpContext),
             options: null,
             contentType: "application/problem+json",
             cancellationToken);

@@ -112,6 +112,7 @@ export function BlueprintDetailPage() {
       {detail && (
         <Stack spacing={3}>
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+            {detail.yanked && <Chip label="Yanked" size="small" color="warning" />}
             {detail.category && <Chip label={detail.category} size="small" color="primary" variant="outlined" />}
             {detail.tags.map((t) => <Chip key={t} label={t} size="small" variant="outlined" />)}
           </Stack>

@@ -60,7 +60,9 @@ public sealed record BlueprintSummaryDto(
     string? Description,
     bool IsTampered,
     string? InstalledVersion,
-    bool UpdateAvailable);
+    bool UpdateAvailable,
+    bool Yanked = false,
+    bool InstalledYanked = false);
 
 public sealed record BlueprintDetailsDto(
     string BlueprintId,
@@ -79,7 +81,9 @@ public sealed record BlueprintDetailsDto(
     string? ContentJson,
     bool HasCSharpScriptNodes,
     IReadOnlyCollection<string> ScriptNodeIds,
-    string? InputsSchemaJson = null);
+    string? InputsSchemaJson = null,
+    bool Yanked = false,
+    bool InstalledYanked = false);
 
 public sealed record InstallBlueprintWithInputsRequest(
     [StringLength(256)] [NoControlCharacters] string Version,
@@ -200,7 +204,8 @@ public sealed record BlueprintMarketplaceDetailDto(
     DateTimeOffset LastUpdatedUtc,
     string? SourceDeepLinkUrl,
     string? ContentJson,
-    string? InputsSchemaJson);
+    string? InputsSchemaJson,
+    bool Yanked = false);
 
 /// <summary>The cached release version plus the history of installed versions, for rollback.</summary>
 public sealed record BlueprintVersionDto(
@@ -208,7 +213,8 @@ public sealed record BlueprintVersionDto(
     DateTimeOffset? InstalledAtUtc,
     bool IsCurrentCached,
     bool IsInstalled,
-    bool IsSoftDeleted);
+    bool IsSoftDeleted,
+    bool Yanked = false);
 
 /// <summary>Request body for a blueprint rollback.</summary>
 public sealed record BlueprintRollbackRequest([StringLength(256)] [NoControlCharacters] string Version);
@@ -254,4 +260,5 @@ public sealed record InstalledBlueprintDto(
     DateTimeOffset InstalledAtUtc,
     Guid InstalledByUserId,
     int PriorVersionCount,
-    bool LeftCatalogue);
+    bool LeftCatalogue,
+    bool InstalledYanked = false);

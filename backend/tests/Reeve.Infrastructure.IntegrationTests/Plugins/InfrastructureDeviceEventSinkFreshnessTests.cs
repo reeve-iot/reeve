@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
@@ -295,6 +296,7 @@ public sealed class InfrastructureDeviceEventSinkFreshnessTests
         services.AddScoped(sp => new ReeveDbContext(
             new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
         services.AddSingleton<ISystemClock>(clock);
+        services.AddSingleton<TimeProvider>(new FakeTimeProvider(clock.UtcNow));
         services.AddSingleton(notifier);
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
