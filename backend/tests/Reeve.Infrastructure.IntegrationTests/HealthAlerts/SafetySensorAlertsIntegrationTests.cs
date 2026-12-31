@@ -31,6 +31,7 @@ public sealed class SafetySensorAlertsIntegrationTests
     private static readonly DateTimeOffset T0 = new(2026, 11, 1, 10, 0, 0, TimeSpan.Zero);
 
     private readonly CommandCounter commands = new();
+    private readonly DeviceIngestViewPending pending = new();
     private readonly TestClock clock = new(T0);
     private readonly FakeConfigView<DeviceState> devices = new();
     private readonly FakeConfigView<OpenAlertState> openAlerts = new();
@@ -54,7 +55,7 @@ public sealed class SafetySensorAlertsIntegrationTests
                 await using var context = Counted(name);
                 return await DeviceIngestView.LoadAsync(context, id, ct);
             },
-            clock, new FakeClusterBus(), new DeviceIngestViewPending(), devices);
+            clock, new FakeClusterBus(), pending, devices);
         var alerts = new SafetySensorAlerts(devices, openAlerts, plugins, views, clock);
         await using var alertDb = Counted(name);
         var registry = new EfAlertRegistry(alertDb, Substitute.For<IAlertChangeNotifier>());
@@ -88,8 +89,12 @@ public sealed class SafetySensorAlertsIntegrationTests
         renamed.Message.Should().Contain("(Kitchen)");
         renamed.Occurrence.Should().Be(occurrence);
 
-        sensor.RecordSourceHealth(sourceId, SourceHealth.Online, clock.UtcNow);
-        await seed.SaveChangesAsync();
+        await using (var db = TestDbContextFactory.Create(name, ensureFresh: false))
+        {
+            var returned = await db.LogicalDevices.Include(device => device.Sources).SingleAsync(device => device.Id == sensor.Id);
+            returned.RecordSourceHealth(sourceId, SourceHealth.Online, clock.UtcNow);
+            await db.SaveChangesAsync();
+        }
         views.Invalidate([sensor.Id]);
         await PassAsync();
 
@@ -111,7 +116,12 @@ public sealed class SafetySensorAlertsIntegrationTests
 
     private async Task OutageAsync(string name, Guid instanceId, DeviceIngestViewCache views)
     {
-        await using var db = TestDbContextFactory.Create(name, ensureFresh: false);
+        await using var db = TestDbContextFactory.Create(name, ensureFresh: false, interceptors:
+        [
+            new DeviceIngestViewInvalidationInterceptor(
+                pending, () => views, () => new FakeLiveDeviceStates(),
+                NullLogger<DeviceIngestViewInvalidationInterceptor>.Instance),
+        ]);
         var signal = Substitute.For<IDeviceModelJobSignal>();
         var outage = new PluginInstanceOutage(
             db, GateTestKit.Gate(db, new EfDeviceModelJobStore(db, signal, TimeProvider.System), signal), clock,
