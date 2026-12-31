@@ -29,7 +29,7 @@ import { queryKeys } from '../../lib/queryKeys'
 import { useHasAnyPermission, useIsFeatureManaged } from '../auth/authStore'
 import { featureKeys } from '../../contracts/featureKeys'
 import { LazyLocationPicker } from '../location/LazyLocationPicker'
-import type { DemoContentSeedStatusResponse, OnboardingStatusResponse } from '../../contracts/generated/ops'
+import type { DemoContentPreflightResponse, DemoContentSeedStatusResponse, OnboardingStatusResponse } from '../../contracts/generated/ops'
 import { ReeveMark } from '../../components/ReeveMark'
 import { PoolBlockerNotice } from './PoolBlockerNotice'
 import { WORKLOAD_SETTINGS_PATH } from '../workloads/workloadSettingsPath'
@@ -109,6 +109,61 @@ async function saveHomeLocation(
       onToast?.('Setup complete, but saving your location failed. You can set it again later.')
     }
   }
+}
+
+function DemoPreflightNotices({
+  preflight,
+  forbidden,
+  failed,
+  submitting,
+  onOpenPools,
+  onOpenWorkloadSettings,
+}: {
+  preflight: DemoContentPreflightResponse | undefined
+  forbidden: boolean
+  failed: boolean
+  submitting: boolean
+  onOpenPools: () => void
+  onOpenWorkloadSettings: () => void
+}) {
+  const blocked = preflight?.ready === false
+
+  return (
+    <>
+      {blocked && preflight?.blocker ? (
+        <PoolBlockerNotice preflight={preflight} disabled={submitting} onOpenPools={onOpenPools} />
+      ) : null}
+
+      {blocked && !preflight?.blocker ? (
+        <Alert
+          severity="warning"
+          data-testid="demo-preflight-blocked"
+          action={
+            <Button color="inherit" size="small" onClick={onOpenWorkloadSettings} disabled={submitting}>
+              Open workload settings
+            </Button>
+          }
+        >
+          Demo content cannot be deployed yet. {preflight?.reason ?? ''} Opening the workload
+          settings finishes setup without demo content; you can add it later from System → Home settings.
+        </Alert>
+      ) : null}
+
+      {forbidden ? (
+        <Alert severity="info" data-testid="demo-preflight-forbidden">
+          Your account cannot add demo content: that needs the permission to manage the home. An
+          administrator can add it later from System → Home settings.
+        </Alert>
+      ) : null}
+
+      {failed && !forbidden && !blocked ? (
+        <Alert severity="info" data-testid="demo-preflight-unknown">
+          Could not check whether demo content can be deployed. If it cannot, the reason is shown once
+          setup finishes.
+        </Alert>
+      ) : null}
+    </>
+  )
 }
 
 export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoStarted }: OnboardingWizardProps) {
@@ -481,47 +536,14 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
                 </CardActionArea>
               </Card>
 
-              {demoBlocked && demoPreflight.data?.blocker ? (
-                <PoolBlockerNotice
-                  preflight={demoPreflight.data}
-                  disabled={submitting}
-                  onOpenPools={() => handleComplete(false, PLUGIN_POOLS_PATH)}
-                />
-              ) : null}
-
-              {demoBlocked && !demoPreflight.data?.blocker ? (
-                <Alert
-                  severity="warning"
-                  data-testid="demo-preflight-blocked"
-                  action={
-                    <Button
-                      color="inherit"
-                      size="small"
-                      onClick={() => handleComplete(false, WORKLOAD_SETTINGS_PATH)}
-                      disabled={submitting}
-                    >
-                      Open workload settings
-                    </Button>
-                  }
-                >
-                  Demo content cannot be deployed yet. {demoPreflight.data?.reason ?? ''} Opening the workload
-                  settings finishes setup without demo content; you can add it later from System → Home settings.
-                </Alert>
-              ) : null}
-
-              {demoForbidden ? (
-                <Alert severity="info" data-testid="demo-preflight-forbidden">
-                  Your account cannot add demo content: that needs the permission to manage the home. An
-                  administrator can add it later from System → Home settings.
-                </Alert>
-              ) : null}
-
-              {demoPreflight.isError && !demoForbidden && !demoBlocked ? (
-                <Alert severity="info" data-testid="demo-preflight-unknown">
-                  Could not check whether demo content can be deployed. If it cannot, the reason is shown once
-                  setup finishes.
-                </Alert>
-              ) : null}
+              <DemoPreflightNotices
+                preflight={demoPreflight.data}
+                forbidden={demoForbidden}
+                failed={demoPreflight.isError}
+                submitting={submitting}
+                onOpenPools={() => handleComplete(false, PLUGIN_POOLS_PATH)}
+                onOpenWorkloadSettings={() => handleComplete(false, WORKLOAD_SETTINGS_PATH)}
+              />
 
               <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
                 <CardActionArea

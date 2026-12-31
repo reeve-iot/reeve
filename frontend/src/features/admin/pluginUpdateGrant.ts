@@ -8,22 +8,25 @@ export interface GrantSelection {
   grantedHosts: string[]
 }
 
-export interface InstalledRequests {
+export interface RequestedSets {
   codes: string[]
   deviceTypes: string[]
   hosts: string[]
 }
 
+export interface LatestRequests {
+  permissions: RequestedPermission[]
+  deviceTypes: string[]
+  hosts: string[]
+}
+
 export function additionalUpdateAsks(
-  latestRequestedPermissions: RequestedPermission[],
-  latestRequestedDeviceTypes: string[],
-  latestRequestedHosts: string[],
-  currentGrantedCodes: string[],
-  currentGrantedDeviceTypes: string[],
-  currentGrantedHosts: string[],
-  installed: InstalledRequests,
+  latest: LatestRequests,
+  current: GrantSelection,
+  installed: RequestedSets,
   allDeviceTypesGranted = false,
-): { permissions: RequestedPermission[]; deviceTypes: string[]; hosts: string[] } {
+): LatestRequests {
+  const { grantedCodes: currentGrantedCodes, grantedDeviceTypes: currentGrantedDeviceTypes, grantedHosts: currentGrantedHosts } = current
   const grantedCodes = new Set(currentGrantedCodes)
   const grantedTypes = new Set(currentGrantedDeviceTypes)
   const grantedHostsLower = new Set(currentGrantedHosts.map((h) => h.toLowerCase()))
@@ -32,15 +35,15 @@ export function additionalUpdateAsks(
   const installedHostsLower = new Set(installed.hosts.map((h) => h.toLowerCase()))
   const allHostsGranted = currentGrantedHosts.includes(ANY_HOST)
   return {
-    permissions: latestRequestedPermissions.filter(
+    permissions: latest.permissions.filter(
       (p) => !grantedCodes.has(p.code) && (p.required || !installedCodes.has(p.code)),
     ),
     deviceTypes: allDeviceTypesGranted
       ? []
-      : latestRequestedDeviceTypes.filter((t) => !grantedTypes.has(t) && !installedTypes.has(t)),
+      : latest.deviceTypes.filter((t) => !grantedTypes.has(t) && !installedTypes.has(t)),
     hosts: allHostsGranted
       ? []
-      : latestRequestedHosts.filter(
+      : latest.hosts.filter(
           (h) => !grantedHostsLower.has(h.toLowerCase()) && !installedHostsLower.has(h.toLowerCase()),
         ),
   }
@@ -59,15 +62,15 @@ export function declinedOptionalPermissions(
 }
 
 export function mergeUpdateGrant(
-  currentGrantedCodes: string[],
-  currentGrantedDeviceTypes: string[],
-  currentGrantedHosts: string[],
+  current: GrantSelection,
   chosen: GrantSelection,
-  latestRequestedCodes?: string[],
-  latestRequestedDeviceTypes?: string[],
-  latestRequestedHosts?: string[],
+  latestRequested?: RequestedSets,
   allDeviceTypesGranted = false,
 ): GrantSelection {
+  const { grantedCodes: currentGrantedCodes, grantedDeviceTypes: currentGrantedDeviceTypes, grantedHosts: currentGrantedHosts } = current
+  const latestRequestedCodes = latestRequested?.codes
+  const latestRequestedDeviceTypes = latestRequested?.deviceTypes
+  const latestRequestedHosts = latestRequested?.hosts
   const mergedCodes = Array.from(new Set([...currentGrantedCodes, ...chosen.grantedCodes]))
   const mergedTypes = Array.from(new Set([
     ...currentGrantedDeviceTypes,

@@ -22,6 +22,7 @@ import { hasPermission, useIsCapabilityOn, usePermissions } from '../auth/authSt
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { WorkloadParameterEditForm } from '../workloads/deployment/WorkloadParameterEditForm'
+import { formValuesOf } from '../workloads/deployment/workloadParameters'
 import { WorkloadConsentPanel } from '../workloads/wizard/WorkloadConsentPanel'
 import { errorMessage } from '../workloads/deployment/deploymentErrors'
 import { workloadQueryKeys } from '../workloads/queryKeys'
@@ -167,11 +168,7 @@ function DeployPoolSteps({
     onSuccess: onDeployed,
   })
 
-  const currentValues = useMemo(() => {
-    const values: Record<string, string> = {}
-    for (const [key, value] of Object.entries(chosen)) values[key] = value ?? ''
-    return values
-  }, [chosen])
+  const currentValues = useMemo(() => formValuesOf(chosen), [chosen])
 
   const submitSettings = (parameters: Record<string, string | null>) => {
     if (id.trim() === '' || replicas === null) setAdvancedOpen(true)
@@ -262,30 +259,13 @@ function DeployPoolSteps({
                 </AccordionDetails>
               </Accordion>
             ) : settings}
-            {baselineQuery.isLoading ? <CircularProgress size={24} /> : null}
-            {baselineQuery.error ? (
-              <Alert
-                severity="error"
-                role="alert"
-                action={
-                  <Button color="inherit" size="small" onClick={() => void baselineQuery.refetch()}>
-                    Retry
-                  </Button>
-                }
-              >
-                {errorMessage(baselineQuery.error, 'What a pool needs could not be read.')}
-              </Alert>
-            ) : null}
-            {missingIdentity ? (
-              <Alert severity="error" role="alert">
-                The pool needs an id and a name.
-              </Alert>
-            ) : null}
-            {previewMutation.error ? (
-              <Alert severity="error" role="alert">
-                {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
-              </Alert>
-            ) : null}
+            {renderSettingsStatus({
+              loading: baselineQuery.isLoading,
+              baselineError: baselineQuery.error,
+              onRetry: () => void baselineQuery.refetch(),
+              missingIdentity,
+              previewError: previewMutation.error,
+            })}
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -305,6 +285,73 @@ function DeployPoolSteps({
     )
   }
 
+  return renderPoolReview({
+    poolId: id.trim(),
+    review,
+    canApprove,
+    privilegedInstallOn,
+    deployError: deployMutation.error,
+    deploying: deployMutation.isPending,
+    onBack: () => {
+      deployMutation.reset()
+      setReview(null)
+    },
+    onDeploy: () => deployMutation.mutate(review),
+  })
+}
+
+interface SettingsStatusProps {
+  loading: boolean
+  baselineError: unknown
+  onRetry: () => void
+  missingIdentity: boolean
+  previewError: unknown
+}
+
+function renderSettingsStatus({ loading, baselineError, onRetry, missingIdentity, previewError }: SettingsStatusProps) {
+  return (
+    <>
+      {loading ? <CircularProgress size={24} /> : null}
+      {baselineError ? (
+        <Alert
+          severity="error"
+          role="alert"
+          action={
+            <Button color="inherit" size="small" onClick={onRetry}>
+              Retry
+            </Button>
+          }
+        >
+          {errorMessage(baselineError, 'What a pool needs could not be read.')}
+        </Alert>
+      ) : null}
+      {missingIdentity ? (
+        <Alert severity="error" role="alert">
+          The pool needs an id and a name.
+        </Alert>
+      ) : null}
+      {previewError ? (
+        <Alert severity="error" role="alert">
+          {errorMessage(previewError, 'The deployment could not be reviewed.')}
+        </Alert>
+      ) : null}
+    </>
+  )
+}
+
+interface PoolReviewProps {
+  poolId: string
+  review: Review
+  canApprove: boolean
+  privilegedInstallOn: boolean
+  deployError: unknown
+  deploying: boolean
+  onBack: () => void
+  onDeploy: () => void
+}
+
+function renderPoolReview(props: PoolReviewProps) {
+  const { poolId, review, canApprove, privilegedInstallOn, deployError, deploying, onBack, onDeploy } = props
   const { preview } = review
   const privilegedBlocked = preview.requiresPrivilegedInstall && !privilegedInstallOn
   const deployable = preview.consent.ok && preview.requirementsFingerprint !== null
@@ -314,7 +361,7 @@ function DeployPoolSteps({
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }} data-testid="pool-deploy-review">
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-            Review what the pool {id.trim()} needs
+            Review what the pool {poolId} needs
           </Typography>
           {deployable ? (
             <WorkloadConsentPanel preview={preview.consent} userHasApprove={canApprove} />
@@ -331,30 +378,27 @@ function DeployPoolSteps({
               <CapabilitySwitchedOffNotice />
             </Stack>
           ) : null}
-          {deployMutation.error ? (
+          {deployError ? (
             <Alert severity="error" role="alert" data-testid="pool-deploy-error">
-              {errorMessage(deployMutation.error, 'The pool could not be deployed.')}
+              {errorMessage(deployError, 'The pool could not be deployed.')}
             </Alert>
           ) : null}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button
-          onClick={() => {
-            deployMutation.reset()
-            setReview(null)
-          }}
-          disabled={deployMutation.isPending}
+          onClick={onBack}
+          disabled={deploying}
         >
           Back
         </Button>
         <Button
           variant="contained"
-          onClick={() => deployMutation.mutate(review)}
-          disabled={!deployable || !canApprove || privilegedBlocked || deployMutation.isPending}
+          onClick={onDeploy}
+          disabled={!deployable || !canApprove || privilegedBlocked || deploying}
           data-testid="pool-deploy"
         >
-          {deployMutation.isPending ? 'Deploying…' : 'Deploy the pool'}
+          {deploying ? 'Deploying…' : 'Deploy the pool'}
         </Button>
       </DialogActions>
     </>

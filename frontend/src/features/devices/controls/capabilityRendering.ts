@@ -229,7 +229,7 @@ export function buildChannelMemberViews(
   entry: CapabilityModelEntry | undefined,
   canonicalState: Record<string, CanonicalCapabilityStateValue | null> | null | undefined,
 ): ChannelMemberView[] {
-  if (entry === undefined || entry.kind !== CapabilityKind.Channel) return []
+  if (entry?.kind !== CapabilityKind.Channel) return []
   const capability: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.Channel }> = {
     key: entry.key,
     kind: CapabilityKind.Channel,

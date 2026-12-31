@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -179,6 +179,95 @@ function renderBlockingReason(stepValidity: WizardStepValidity, isLast: boolean)
         {stepValidity.blockingReason}
       </Typography>
     )}
+    </>
+  )
+}
+
+function grantSeedOf(
+  updated: ReturnType<typeof instanceOf>,
+  permissions: ReturnType<typeof manifestRequestedPermissions>,
+  deviceTypes: string[],
+  hosts: string[],
+) {
+  if (updated !== null) return { codes: [], deviceTypes: [], hosts: [] }
+  return { codes: permissions.map((r) => r.code), deviceTypes, hosts }
+}
+
+function deployInstallStateOf(run: {
+  installedInstanceId: string | null
+  installCommitted: boolean
+  isUpdate: boolean
+  createsFirstInstance: boolean
+  deployBusy: boolean
+  errorMessage: string | null
+}): WorkloadDeployInstallState {
+  const { installedInstanceId, deployBusy, errorMessage } = run
+  const deployWithoutInstance = run.installCommitted && !run.isUpdate && !run.createsFirstInstance
+  return {
+    phase: deployPhaseOf(Boolean(installedInstanceId) || deployWithoutInstance, deployBusy, errorMessage),
+    moduleInstanceId: installedInstanceId,
+    errorMessage,
+  }
+}
+
+function renderGrantUnreadable(retryGrant: () => void) {
+  return (
+    <Stack spacing={2} sx={{ py: 3 }} data-testid="update-grant-unreadable">
+      <Alert severity="error">
+        The plugin's current permissions could not be read, so this update cannot be confirmed without losing them. Retry.
+      </Alert>
+      <Box>
+        <Button variant="outlined" onClick={retryGrant}>Retry</Button>
+      </Box>
+    </Stack>
+  )
+}
+
+function renderUpdateDiffGate() {
+  return (
+    <Stack spacing={2} sx={{ py: 3 }} data-testid="update-diff-loading">
+      <Typography variant="body2" color="textSecondary">
+        Checking what this update changes…
+      </Typography>
+      <LinearProgress />
+    </Stack>
+  )
+}
+
+interface WizardBodyProps {
+  grantUnreadable: boolean
+  retryGrant: () => void
+  diffPending: boolean
+  placement: ReturnType<typeof usePoolPlacement>
+  placementLocked: boolean
+  steps: WorkloadWizardStepId[]
+  activeStepIndex: number
+  stepValidity: WizardStepValidity
+  isLast: boolean
+  renderStep: () => ReactNode
+}
+
+function renderWizardBody(props: WizardBodyProps) {
+  const { grantUnreadable, retryGrant, diffPending, placement, placementLocked } = props
+  const { steps, activeStepIndex, stepValidity, isLast, renderStep } = props
+  if (grantUnreadable) return renderGrantUnreadable(retryGrant)
+  if (diffPending) return renderUpdateDiffGate()
+  return (
+    <>
+      {placement.applies && (placement.needsChoice || placement.placedPoolId !== null) && (
+        <Box sx={{ pt: 1, pb: 2 }}>
+          <PoolPicker placement={placement} disabled={placementLocked} />
+        </Box>
+      )}
+      <Stepper activeStep={activeStepIndex} sx={{ pt: 1, pb: 3 }}>
+        {steps.map((id) => (
+          <Step key={id}>
+            <StepLabel>{STEP_LABELS[id]}</StepLabel>
+          </Step>
+        ))}
+      </Stepper>
+      {renderStep()}
+      {renderBlockingReason(stepValidity, isLast)}
     </>
   )
 }
@@ -419,9 +508,10 @@ export function WorkloadInstallWizard({
       retainedRestore: {},
     })
     setStepValidity({ canAdvance: false })
-    setGrantedCodes(isUpdate ? [] : requested.map((r) => r.code))
-    setGrantedTypes(isUpdate ? [] : requestedTypes)
-    setGrantedHosts(isUpdate ? [] : requestedHosts)
+    const seededGrant = grantSeedOf(targetInstance, requested, requestedTypes, requestedHosts)
+    setGrantedCodes(seededGrant.codes)
+    setGrantedTypes(seededGrant.deviceTypes)
+    setGrantedHosts(seededGrant.hosts)
     setConfig(getInitialConfig(configFields))
     setConfigDirty(false)
     setRevealConfigErrors(false)
@@ -486,13 +576,9 @@ export function WorkloadInstallWizard({
     const identity = installIdentity()
     const grant = isUpdate
       ? mergeUpdateGrant(
-          currentGrant.grantedCodes,
-          currentGrant.grantedDeviceTypes,
-          currentGrant.grantedHosts,
+          currentGrant,
           { grantedCodes, grantedDeviceTypes: grantedTypes, grantedHosts },
-          requested.map((r) => r.code),
-          requestedTypes,
-          requestedHosts,
+          { codes: requested.map((r) => r.code), deviceTypes: requestedTypes, hosts: requestedHosts },
           allDeviceTypesGranted,
         )
       : { grantedCodes, grantedDeviceTypes: grantedTypes, grantedHosts }
@@ -617,13 +703,14 @@ export function WorkloadInstallWizard({
 
   const installErrorMessage = installErrorMessageOf(installMutation.error, pendingAnomalies)
 
-  const deployWithoutInstance = installCommitted && !isUpdate && !createsFirstInstance
-
-  const deployInstallState: WorkloadDeployInstallState = {
-    phase: deployPhaseOf(Boolean(installedInstanceId) || deployWithoutInstance, deployBusy, installErrorMessage),
-    moduleInstanceId: installedInstanceId,
+  const deployInstallState = deployInstallStateOf({
+    installedInstanceId,
+    installCommitted,
+    isUpdate,
+    createsFirstInstance,
+    deployBusy,
     errorMessage: installErrorMessage,
-  }
+  })
 
   const stepProps = {
     target: workloadTarget,
@@ -654,30 +741,6 @@ export function WorkloadInstallWizard({
             Loading the current configuration…
           </Typography>
         )}
-      </Stack>
-    )
-  }
-
-  function renderGrantUnreadable() {
-    return (
-      <Stack spacing={2} sx={{ py: 3 }} data-testid="update-grant-unreadable">
-        <Alert severity="error">
-          The plugin's current permissions could not be read, so this update cannot be confirmed without losing them. Retry.
-        </Alert>
-        <Box>
-          <Button variant="outlined" onClick={retryGrant}>Retry</Button>
-        </Box>
-      </Stack>
-    )
-  }
-
-  function renderUpdateDiffGate() {
-    return (
-      <Stack spacing={2} sx={{ py: 3 }} data-testid="update-diff-loading">
-        <Typography variant="body2" color="textSecondary">
-          Checking what this update changes…
-        </Typography>
-        <LinearProgress />
       </Stack>
     )
   }
@@ -863,24 +926,18 @@ export function WorkloadInstallWizard({
         <DialogTitle>{title ?? 'Install plugin from release'}</DialogTitle>
         <DialogContent>
           {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
-          {grantUnreadable ? renderGrantUnreadable() : diffPending ? renderUpdateDiffGate() : (
-            <>
-              {placement.applies && (placement.needsChoice || placement.placedPoolId !== null) && (
-                <Box sx={{ pt: 1, pb: 2 }}>
-                  <PoolPicker placement={placement} disabled={deployBusy || installCommitted} />
-                </Box>
-              )}
-              <Stepper activeStep={activeStepIndex} sx={{ pt: 1, pb: 3 }}>
-                {steps.map((id) => (
-                  <Step key={id}>
-                    <StepLabel>{STEP_LABELS[id]}</StepLabel>
-                  </Step>
-                ))}
-              </Stepper>
-              {renderStep()}
-              {renderBlockingReason(stepValidity, isLast)}
-            </>
-          )}
+          {renderWizardBody({
+            grantUnreadable,
+            retryGrant,
+            diffPending,
+            placement,
+            placementLocked: deployBusy || installCommitted,
+            steps,
+            activeStepIndex,
+            stepValidity,
+            isLast,
+            renderStep,
+          })}
         </DialogContent>
         {renderWizardActions({
           installCommitted,

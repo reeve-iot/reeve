@@ -74,7 +74,7 @@ function LiveGate({ label, onShow }: { label: string; onShow: () => void }) {
   )
 }
 
-function DeviceCameraStream({ entry }: CameraStreamProps) {
+function DeviceCameraStream({ entry }: { entry: CameraEntry }) {
   if (!entry.deviceId) return <CameraEmpty text="No camera device selected" />
   return <CameraPreview deviceId={entry.deviceId} label={entry.label || 'Camera'} />
 }
@@ -88,7 +88,7 @@ function CameraStream({ entry, startLive = false }: CameraStreamProps) {
   return <UrlCameraStream entry={entry} />
 }
 
-function UrlCameraStream({ entry }: CameraStreamProps) {
+function UrlCameraStream({ entry }: { entry: CameraEntry }) {
   const [error, setError] = useState(false)
   const [version, setVersion] = useState(0)
   const videoRef = useRef<HTMLVideoElement>(null)
