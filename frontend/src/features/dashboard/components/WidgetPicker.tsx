@@ -64,7 +64,8 @@ export const WidgetPicker: React.FC<WidgetPickerProps> = ({ open, onClose, conta
     queryFn: () => apiClient.rooms.list(),
   })
   const { data: helpers } = useQuery({
-    queryKey: queryKeys.helpers(null),    ...helperQueryOptions,
+    queryKey: queryKeys.helpers(null),
+    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
   })
 

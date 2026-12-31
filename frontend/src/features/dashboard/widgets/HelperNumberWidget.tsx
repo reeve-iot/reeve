@@ -27,7 +27,8 @@ export function HelperNumberWidget({ widget }: Props) {
   useHelperRealtime()
 
   const { data: helper, isLoading, error } = useQuery({
-    queryKey: queryKeys.helper(widget.helperId),    ...helperQueryOptions,
+    queryKey: queryKeys.helper(widget.helperId),
+    ...helperQueryOptions,
     queryFn: () => apiClient.helpers.get(widget.helperId),
     enabled: !!widget.helperId,
   })

@@ -11,7 +11,11 @@ import { buildUser } from '../../test/fixtures'
 import { render } from '../../test/render'
 import { useAuthStore } from '../auth/authStore'
 import { HelperBooleanWidget } from '../dashboard/widgets/HelperBooleanWidget'
+import { HelperCounterWidget } from '../dashboard/widgets/HelperCounterWidget'
+import { HelperNumberWidget } from '../dashboard/widgets/HelperNumberWidget'
 import { helperQueryOptions, useHelperRealtime } from './helperRealtime'
+import { HelpersPage } from './HelpersPage'
+import { LinkedHelpersSection } from './LinkedHelpersSection'
 
 type MockConn = { on: ReturnType<typeof vi.fn>; onreconnected: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }
 
@@ -55,6 +59,58 @@ const push = (payload: unknown) => {
 
 const signIn = (permissions: string[]) =>
   useAuthStore.setState({ status: 'authenticated', user: buildUser(permissions) })
+
+const showsText = async (value: string) => {
+  expect(await screen.findByText(value)).toBeInTheDocument()
+}
+
+const showsSwitch = async (value: string) => {
+  const toggle = await screen.findByRole('switch')
+  await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(value === 'true'))
+}
+
+const screens: {
+  name: string
+  type: Helper['type']
+  before: string
+  after: string
+  ui: React.ReactElement
+  shows: (value: string) => Promise<void>
+}[] = [
+  { name: 'the helpers page', type: 'Number', before: '41', after: '42', ui: <HelpersPage />, shows: showsText },
+  {
+    name: 'the linked helpers of a device',
+    type: 'Number',
+    before: '41',
+    after: '42',
+    ui: <LinkedHelpersSection deviceId="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" deviceName="Kitchen Light" />,
+    shows: showsText,
+  },
+  {
+    name: 'the boolean widget',
+    type: 'Boolean',
+    before: 'false',
+    after: 'true',
+    ui: <HelperBooleanWidget widget={{ type: 'helperBoolean', helperId: HELPER_ID }} />,
+    shows: showsSwitch,
+  },
+  {
+    name: 'the number widget',
+    type: 'Number',
+    before: '41',
+    after: '42',
+    ui: <HelperNumberWidget widget={{ type: 'helperNumber', helperId: HELPER_ID }} />,
+    shows: showsText,
+  },
+  {
+    name: 'the counter widget',
+    type: 'Counter',
+    before: '41',
+    after: '42',
+    ui: <HelperCounterWidget widget={{ type: 'helperCounter', helperId: HELPER_ID }} />,
+    shows: showsText,
+  },
+]
 
 const settle = () => act(async () => { await Promise.resolve() })
 
@@ -251,15 +307,19 @@ describe('helper realtime', () => {
     unmount()
   })
 
-  it('shows a pushed value on an open dashboard widget', async () => {
-    const get = vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(helper)
-    render(<HelperBooleanWidget widget={{ type: 'helperBoolean', helperId: HELPER_ID }} />)
-    const toggle = await screen.findByRole('switch')
+  it.each(screens)('shows a pushed value on $name without a read', async ({ type, before, after, ui, shows }) => {
+    const shown = { ...helper, type, valueJson: before }
+    const get = vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(shown)
+    const list = vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([shown])
+    render(ui)
+    await shows(before)
     get.mockClear()
+    list.mockClear()
 
-    push(pushed(11, 'true'))
+    push(pushed(11, after))
 
-    await waitFor(() => expect(toggle).toBeChecked())
+    await shows(after)
     expect(get).not.toHaveBeenCalled()
+    expect(list).not.toHaveBeenCalled()
   })
 })

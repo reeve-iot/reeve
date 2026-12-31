@@ -1084,7 +1084,8 @@ export function WidgetConfigDialog({ open, widget, onClose, onSave, removedDevic
   })
 
   const { data: helpers } = useQuery({
-    queryKey: queryKeys.helpers(null),    ...helperQueryOptions,
+    queryKey: queryKeys.helpers(null),
+    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
     enabled: draft?.type === 'helperBoolean' || draft?.type === 'helperNumber' || draft?.type === 'helperCounter',
   })

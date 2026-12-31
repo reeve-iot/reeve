@@ -245,6 +245,7 @@ One teardown function clears the query cache, the view-mode cache and store, the
 The realtime client is the consumer of the device hub. See [signalr.md](../reference/signalr.md).
 
 - Every hub that has to stay up reconnects with `IMMEDIATE_RECONNECT` and, when that attempt fails, through `createRestartLoop` (every 5 to 6 s, at once on `online`, without end). Do not write a second loop.
+- Every query of helpers spreads `helperQueryOptions`. Without it an older read can bring an old value back over a pushed one.
 - `realtimeConnectionStore` holds whether the device hub is connected and until when the screen was up to date. `ConnectionLine` in the shell reads it.
 - The client probes the session endpoint before every restart and when a reconnect begins, so an expired session is torn down. It skips the probe before the first connection.
 - It invokes no hub method. The connection receives every device its user may see, and a push is applied only to what the cache holds.
