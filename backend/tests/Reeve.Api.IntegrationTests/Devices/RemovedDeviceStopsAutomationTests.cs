@@ -133,10 +133,25 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
         (await RunsAsync()).Should().BeTrue();
     }
 
-    private Task RepairAsync() =>
-        SucceedAsync(client.PutAsJsonAsync($"api/workflows/{workflowId}", new UpdateWorkflowRequest("Hall light", null,
-            """{"nodes":[{"id":"in","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""",
-            null, null, AutoPublish: true)));
+    private async Task RepairAsync()
+    {
+        var replacement = await factory.CreateDeviceWithPluginInstanceAsync("0x03", "Desk lamp",
+            await factory.CreateStoppedPluginInstanceAsync(PluginType, "Second Zigbee"));
+        await SettleAsync();
+        using var response = await client.PutAsJsonAsync($"api/workflows/{workflowId}",
+            new UpdateWorkflowRequest("Hall light", null, SwitchingOn(replacement), null, null, AutoPublish: true));
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(body);
+        (await response.Content.ReadFromJsonAsync<UpdateWorkflowResponse>())!.VersionPublished.Should().BeTrue(body);
+    }
+
+    private static string SwitchingOn(Guid device) => $$$"""
+        {"nodes":[{"id":"in","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},
+        {"id":"set","blockTypeId":"SetProperty","position":{"x":1,"y":1},"configuration":{},"typeArguments":{"T":"Boolean"}}],
+        "edges":[{"id":"e","sourceNodeId":"in","targetNodeId":"set","mappings":{
+        "Target":{"type":"literal","literalValue":{"deviceId":"{{{device}}}","key":"light.isOn"}},
+        "Value":{"type":"literal","literalValue":true} } }]}
+        """;
 
     private async Task<bool> HeldAsync()
     {
@@ -178,14 +193,7 @@ public sealed class RemovedDeviceStopsAutomationTests(ReeveApiFactory factory) :
 
     private async Task<Guid> CreateAutomationThatSwitchesTheDeviceAsync()
     {
-        var definition = $$$"""
-            {"nodes":[{"id":"in","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},
-            {"id":"set","blockTypeId":"SetProperty","position":{"x":1,"y":1},"configuration":{},"typeArguments":{"T":"Boolean"}}],
-            "edges":[{"id":"e","sourceNodeId":"in","targetNodeId":"set","mappings":{
-            "Target":{"type":"literal","literalValue":{"deviceId":"{{{deviceId}}}","key":"light.isOn"}},
-            "Value":{"type":"literal","literalValue":true} } }]}
-            """;
-        var workflow = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Hall light", null, definition, null, null));
+        var workflow = await client.PostAsJsonAsync("api/workflows", new CreateWorkflowRequest("Hall light", null, SwitchingOn(deviceId), null, null));
         workflow.StatusCode.Should().Be(HttpStatusCode.Created, await workflow.Content.ReadAsStringAsync());
         workflowId = (await workflow.Content.ReadCreatedWorkflowAsync()).Id;
         var automation = await client.PostAsJsonAsync("api/automations", new CreateAutomationRequest(
