@@ -133,7 +133,11 @@ const HEADLINES: Readonly<Record<DeviceCategoryKey, CategoryHeadline>> = {
     readings: ['waterheater.currentTemperature', 'waterheater.targetTemperature'],
   },
   [DeviceCategory.Vacuum]: { action: [], stateTokens: ['vacuum.activity'], readings: [] },
-  [DeviceCategory.MediaPlayer]: { action: [], stateTokens: ['mediaplayer.state'], readings: [] },
+  [DeviceCategory.MediaPlayer]: {
+    action: ['mediaplayer.isOn'],
+    stateTokens: ['mediaplayer.state'],
+    readings: [],
+  },
   [DeviceCategory.AlarmControlPanel]: {
     action: [],
     stateTokens: ['alarmcontrolpanel.state'],

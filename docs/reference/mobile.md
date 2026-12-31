@@ -273,7 +273,7 @@ A tile is drawn from its state alone: a 40 dp icon chip for the category, the na
 
 The tile switch follows the web tile's quick action. It shows when the household's quick action resolves to a non-critical on/off the user may control, the device is reachable and the page gave the tile a command.
 
-- `auto` picks the category's first controllable action (light, fan, valve, siren, humidifier, water heater, or the only gang of a switch or outlet). A device with several gangs gets one grouped switch only when two or more are controllable. `none` draws no switch. A chosen key drives only that key, if it still qualifies.
+- `auto` picks the category's first controllable action (light, fan, air purifier, valve, siren, humidifier, water heater, media player, EV charger, or the only gang of a switch or outlet). A device with several gangs gets one grouped switch only when two or more are controllable. `none` draws no switch. A chosen key drives only that key, if it still qualifies.
 - The switch shows, and a tap inverts, the keys it drives and no others. It is disabled until the device has reported that on/off.
 - A tap shows the result at once. A refusal, failure or timeout puts the tile back, even after an availability push, and the Devices page says so under the search field in the error tone. The device is re-read unless a newer tap or push has landed.
 - A device with a critical on/off keeps its switch in the sheet, where the confirmation lives.

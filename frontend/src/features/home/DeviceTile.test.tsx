@@ -1132,6 +1132,29 @@ describe('no unambiguous primary control', () => {
     expect(screen.queryByLabelText(`Turn on: ${device.friendlyName}`)).not.toBeInTheDocument()
   })
 
+  it.each([
+    { name: 'a user who may control it', canControl: true, availability: 'Online', enabled: true },
+    { name: 'a view-only user', canControl: false, availability: 'Online', enabled: false },
+    { name: 'an offline player', canControl: true, availability: 'Offline', enabled: false },
+  ])('gives a media player its power switch for $name', ({ canControl, availability, enabled }) => {
+    renderTile(
+      buildDevice({
+        deviceType: 'MediaPlayer',
+        availability,
+        effectiveAccess: { deviceId: DEVICE_ID, canView: true, canControl, resolutionSource: 'RolePermissions', overrideMode: null },
+        availabilityDescriptor: {
+          deviceType: 'MediaPlayer',
+          capabilities: [toggleCap('mediaplayer.isOn', 'Power', true)],
+        },
+        canonicalState: { 'mediaplayer.isOn': toggleState(true) },
+      }),
+    )
+
+    const control = screen.getByRole('switch')
+    if (enabled) expect(control).toBeEnabled()
+    else expect(control).toBeDisabled()
+  })
+
   it('still binds the quick action to a POWER toggle spelled isOpen (a valve)', async () => {
     const user = setupUser()
     const device = buildDevice({
