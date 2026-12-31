@@ -521,6 +521,10 @@ export function useDeviceRealtimeSync() {
         event.capturedAtUtc,
       )
       noteAcceptedDevicePushForDetail(event.deviceId, event.capturedAtUtc, acceptedByList)
+      const silent = event.silent
+      if (!acceptedByList && typeof silent === 'boolean') {
+        updateDeviceList(event.deviceId, (device) => ({ ...device, silent }))
+      }
 
       patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
         if (!current) {
