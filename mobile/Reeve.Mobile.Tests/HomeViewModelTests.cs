@@ -32,7 +32,7 @@ public sealed class HomeViewModelTests
         var kitchenId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
         var livingId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
         var filter = new DevicesFilterState { PendingRoomId = kitchenId };
-        var sut = new HomeViewModel(TwoRoomApi(kitchenId, livingId), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()), null, filter);
+        var sut = new HomeViewModel(TwoRoomApi(kitchenId, livingId), TestLists.For(TwoRoomApi(kitchenId, livingId), new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()), null, filter);
 
         await sut.InitializeAsync();
 
@@ -47,7 +47,7 @@ public sealed class HomeViewModelTests
         var kitchenId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
         var livingId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
         var filter = new DevicesFilterState { PendingRoomId = kitchenId };
-        var sut = new HomeViewModel(TwoRoomApi(kitchenId, livingId), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()), null, filter);
+        var sut = new HomeViewModel(TwoRoomApi(kitchenId, livingId), TestLists.For(TwoRoomApi(kitchenId, livingId), new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()), null, filter);
         var activation = (IHostTabActivation)sut;
 
         await sut.InitializeAsync();
@@ -67,7 +67,7 @@ public sealed class HomeViewModelTests
         var kitchenId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
         var livingId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
         var filter = new DevicesFilterState();
-        var sut = new HomeViewModel(TwoRoomApi(kitchenId, livingId), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()), null, filter);
+        var sut = new HomeViewModel(TwoRoomApi(kitchenId, livingId), TestLists.For(TwoRoomApi(kitchenId, livingId), new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()), null, filter);
 
         await sut.InitializeAsync();
         sut.SelectedRoomId = livingId.ToString();
@@ -87,7 +87,7 @@ public sealed class HomeViewModelTests
             DevicesHandler = _ => Task.FromResult<IReadOnlyCollection<TypedDeviceSummaryResponse>>(
                 [TestData.CreateTypedDeviceSummary(deviceId, null, null, null, null)]),
         };
-        var sut = new HomeViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, updates), new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
         await sut.RefreshAsync(CancellationToken.None);
         sut.VisibleDevices.Should().ContainSingle();
 
@@ -118,7 +118,7 @@ public sealed class HomeViewModelTests
         };
         var cache = new FakeOfflineCacheStore();
         cache.Devices[staleId] = new DeviceSnapshot(staleId, TestData.CreateDeviceDetail(staleId), TestData.CreateHistory(staleId), DateTimeOffset.UtcNow);
-        var sut = new HomeViewModel(apiClient, cache, new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, new FakeDeviceUpdatesClient()), cache, new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
 
         await sut.RefreshAsync(CancellationToken.None);
 
@@ -145,7 +145,7 @@ public sealed class HomeViewModelTests
             ])
         };
 
-        var sut = new HomeViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
         await sut.RefreshAsync(CancellationToken.None);
         sut.SelectedRoomId = livingRoomId.ToString();
         sut.SearchText = "Device";
@@ -167,10 +167,11 @@ public sealed class HomeViewModelTests
         };
         var apiClient = new FakeReeveApiClient
         {
-            RoomsHandler = _ => throw new InvalidOperationException("offline")
+            RoomsHandler = _ => throw new InvalidOperationException("offline"),
+            DevicesHandler = _ => throw new InvalidOperationException("offline")
         };
 
-        var sut = new HomeViewModel(apiClient, cache, new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, new FakeDeviceUpdatesClient()), cache, new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
         await sut.RefreshAsync(CancellationToken.None);
 
         sut.IsUsingOfflineData.Should().BeTrue();
@@ -198,7 +199,7 @@ public sealed class HomeViewModelTests
             }
         };
 
-        var sut = new HomeViewModel(apiClient, new FakeOfflineCacheStore(), navigator, new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), navigator, new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
         await sut.InitializeAsync();
         await sut.InitializeAsync();
         await sut.OpenDeviceCommand.ExecuteAsync(device);
@@ -217,7 +218,7 @@ public sealed class HomeViewModelTests
             RoomsHandler = _ => throw new InvalidOperationException("offline")
         };
 
-        var sut = new HomeViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
         await sut.RefreshAsync(CancellationToken.None);
 
         sut.IsUsingOfflineData.Should().BeFalse();
@@ -245,7 +246,7 @@ public sealed class HomeViewModelTests
             },
         };
 
-        var sut = new HomeViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
         await sut.RefreshAsync(CancellationToken.None);
 
         roomsCalls.Should().Be(1);
@@ -267,7 +268,7 @@ public sealed class HomeViewModelTests
             ]),
         };
 
-        var sut = new HomeViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
         await sut.RefreshAsync(CancellationToken.None);
 
         sut.IsUsingOfflineData.Should().BeFalse("a rooms 403 must not fall back to offline cache");
@@ -287,7 +288,7 @@ public sealed class HomeViewModelTests
                 [TestData.CreateTypedDeviceSummary(Guid.NewGuid(), null, null, null, null)]),
         };
 
-        var sut = new HomeViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
+        var sut = new HomeViewModel(apiClient, TestLists.For(apiClient, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient));
         await sut.RefreshAsync(CancellationToken.None);
 
         sut.IsUsingOfflineData.Should().BeFalse();
@@ -299,7 +300,7 @@ public sealed class HomeViewModelTests
     public async Task AddDevice_opens_the_pairing_screen()
     {
         var navigator = new FakeNavigator();
-        var sut = new HomeViewModel(new FakeReeveApiClient(), new FakeOfflineCacheStore(), navigator, new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()));
+        var sut = new HomeViewModel(new FakeReeveApiClient(), TestLists.For(new FakeReeveApiClient(), new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), navigator, new FakeDeviceUpdatesClient(), new ViewModeService(new FakeReeveApiClient()));
 
         await sut.AddDeviceCommand.ExecuteAsync(null);
 

@@ -139,7 +139,7 @@ public sealed class BasicVisibilityTests
     {
         var light = Typed("Light");
         var api = Household(null, light, Typed("Coordinator"), Typed("Phone"));
-        var sut = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        var sut = new HomeViewModel(api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
 
         await sut.InitializeAsync();
 
@@ -153,7 +153,7 @@ public sealed class BasicVisibilityTests
     public async Task The_devices_list_in_advanced_leaves_out_the_coordinator_and_counts_the_room_without_it()
     {
         var api = Household("advanced", Typed("Light"), Typed("Coordinator"), Typed("Phone"));
-        var sut = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        var sut = new HomeViewModel(api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
 
         await sut.InitializeAsync();
 
@@ -167,7 +167,7 @@ public sealed class BasicVisibilityTests
     {
         var hub = Typed("Coordinator") with { FriendlyName = "zigbee_router_slzb" };
         var api = Household("advanced", Typed("Light"), hub);
-        var sut = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        var sut = new HomeViewModel(api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
         await sut.InitializeAsync();
 
         sut.SearchText = "zigbee_router";
@@ -184,7 +184,7 @@ public sealed class BasicVisibilityTests
         var hiddenLight = Typed("Light", BasicTileVisibility.Hidden);
         var plainLight = Typed("Light");
         var api = Household(null, shownCoordinator, hiddenLight, plainLight);
-        var sut = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        var sut = new HomeViewModel(api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
 
         await sut.InitializeAsync();
 
@@ -204,7 +204,7 @@ public sealed class BasicVisibilityTests
             MyPreferencesHandler = _ => throw new InvalidOperationException("offline"),
             DevicesHandler = _ => throw new InvalidOperationException("offline"),
         };
-        var sut = new HomeViewModel(api, cache, new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
+        var sut = new HomeViewModel(api, TestLists.For(api, new FakeDeviceUpdatesClient()), cache, new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(api));
 
         await sut.InitializeAsync();
 
@@ -213,7 +213,7 @@ public sealed class BasicVisibilityTests
     }
 
     private static HomeDashboardViewModel Dashboard(FakeReeveApiClient api, params Guid[] favourites) => new(
-        api, new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), new FakeFavouritesService { Current = favourites.ToList() }, new FakeNavigator(),
+        api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), new FakeFavouritesService { Current = favourites.ToList() }, new FakeNavigator(),
         new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(),
         new ViewModeService(api), new FakeApiConfigurationStore(), () => Now);
 
@@ -250,7 +250,7 @@ public sealed class BasicVisibilityTests
         var viewMode = new ViewModeService(api);
         var favourites = new FavouritesService(api, viewMode);
         var sut = new HomeDashboardViewModel(
-            api, new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), favourites, new FakeNavigator(),
+            api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), favourites, new FakeNavigator(),
             new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(),
             viewMode,
             new FakeApiConfigurationStore(), () => Now, null, null, null);
@@ -278,7 +278,7 @@ public sealed class BasicVisibilityTests
         };
         var viewMode = new ViewModeService(api);
         var sut = new HomeDashboardViewModel(
-            api, new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), new FavouritesService(api, viewMode), new FakeNavigator(),
+            api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeDeviceUpdatesClient(), new FavouritesService(api, viewMode), new FakeNavigator(),
             new ScriptedBabyMonitorApiClient(TimeProvider.System), new RecordingBabyMonitorSessions(), new FakeBabyMonitorShortcut(),
             viewMode,
             new FakeApiConfigurationStore(), () => Now, null, null, null);
@@ -333,7 +333,7 @@ public sealed class BasicVisibilityTests
     {
         IViewModeService shared = new ViewModeService(Household("advanced", Typed("Light")));
         var api = Household("advanced", Typed("Light"), Typed("Coordinator"));
-        var devices = new HomeViewModel(api, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), shared, null, null);
+        var devices = new HomeViewModel(api, TestLists.For(api, new FakeDeviceUpdatesClient()), new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), shared, null, null);
 
         await devices.InitializeAsync();
 

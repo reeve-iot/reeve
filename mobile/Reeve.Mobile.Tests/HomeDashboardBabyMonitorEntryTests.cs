@@ -34,7 +34,7 @@ public sealed class HomeDashboardBabyMonitorEntryTests
                 [.. Enumerable.Range(0, count).Select(n => new BabyMonitorMyProfileResponse(Guid.NewGuid(), $"Room {n}", Guid.NewGuid(), "Cam", false, false))]);
 
         public HomeDashboardViewModel Build() => new(
-            Api, Cache, Updates, Favourites, Navigator, MonitorApi, Sessions, Shortcut, new ViewModeService(Api), ApiConfig, () => Instant, null, null, Session);
+            Api, TestLists.For(Api, Updates), Cache, Updates, Favourites, Navigator, MonitorApi, Sessions, Shortcut, new ViewModeService(Api), ApiConfig, () => Instant, null, null, Session);
     }
 
     private static MonitorSessionView Live()

@@ -86,6 +86,9 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
 
     public bool IsInterrupted => interrupted;
 
+    public object? UnbrokenStream =>
+        !disposed && stream is { Connection.State: HubConnectionState.Connected } current ? current.Unbroken : null;
+
     private bool StreamWanted => appVisible || Volatile.Read(ref streamHolds) > 0;
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -422,10 +425,12 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
 
     private async Task SendStreamStateAsync(StreamState state, bool wanted)
     {
+        state.Unbroken = null;
         try
         {
             await state.Connection.InvokeAsync(SetDeviceStreamMethod, wanted, CancellationToken.None).ConfigureAwait(false);
             state.Server = wanted ? ServerStream.Flowing : ServerStream.Muted;
+            state.Unbroken = wanted ? new object() : null;
             if (!wanted)
             {
                 state.ResyncOwed = true;
@@ -551,6 +556,14 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
 
     private sealed class StreamState(IDeviceHubConnection connection)
     {
+        private volatile object? unbroken = new();
+
+        public object? Unbroken
+        {
+            get => unbroken;
+            set => unbroken = value;
+        }
+
         public IDeviceHubConnection Connection { get; } = connection;
 
         public ServerStream Server { get; set; }

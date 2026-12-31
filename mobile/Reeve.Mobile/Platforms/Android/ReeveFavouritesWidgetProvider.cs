@@ -381,7 +381,7 @@ internal static class FavouritesWidgetSnapshotSource
         }
 
         var favouritesService = Resolve<IFavouritesService>();
-        var apiClient = Resolve<IReeveApiClient>();
+        var deviceList = Resolve<DeviceList>();
 
         var favourites = Array.Empty<Guid>() as IReadOnlyList<Guid>;
         if (favouritesService is null)
@@ -402,21 +402,28 @@ internal static class FavouritesWidgetSnapshotSource
 
         var devices = Array.Empty<TypedDeviceSummaryResponse>() as IReadOnlyList<TypedDeviceSummaryResponse>;
         var isFromOfflineCache = false;
+        DateTimeOffset? heldAsOf = null;
 
-        if (apiClient is null)
+        if (deviceList is null)
         {
-            ReeveFavouritesWidgetProvider.Log("no IReeveApiClient registered — rendering an empty grid.");
+            ReeveFavouritesWidgetProvider.Log("no DeviceList registered — rendering an empty grid.");
         }
         else
         {
             try
             {
-                devices = (await apiClient.GetDevicesAsync(cancellationToken).ConfigureAwait(false)).ToArray();
+                var answered = await deviceList.GetAsync(cancellationToken).ConfigureAwait(false);
+                var latest = deviceList.Current as DeviceListSnapshot.Answered ?? answered;
+                devices = latest.Summaries;
+                if (Resolve<IDeviceUpdatesClient>()?.UnbrokenStream is null)
+                {
+                    heldAsOf = latest.FetchedAt;
+                }
             }
             catch (Exception ex)
             {
                 ReeveFavouritesWidgetProvider.Log($"device fetch failed — {ex.GetType().Name}: {ex.Message}");
-                devices = await LoadCachedDevicesAsync(cancellationToken).ConfigureAwait(false);
+                devices = await ReadSavedDevicesAsync(deviceList, cancellationToken).ConfigureAwait(false);
                 isFromOfflineCache = true;
             }
         }
@@ -431,9 +438,23 @@ internal static class FavouritesWidgetSnapshotSource
             favourites,
             devices,
             isFromOfflineCache,
-            DateTimeOffset.UtcNow,
+            heldAsOf ?? DateTimeOffset.UtcNow,
             localZone: LocalZone(),
             viewMode: viewMode);
+    }
+
+    private static async Task<IReadOnlyList<TypedDeviceSummaryResponse>> ReadSavedDevicesAsync(
+        DeviceList deviceList,
+        CancellationToken cancellationToken)
+    {
+        if (deviceList.Current is not DeviceListSnapshot.Empty)
+        {
+            return deviceList.Current.Summaries;
+        }
+
+        var saved = await LoadCachedDevicesAsync(cancellationToken).ConfigureAwait(false);
+        deviceList.OfferSaved(saved);
+        return saved;
     }
 
     private static async Task<IReadOnlyList<TypedDeviceSummaryResponse>> LoadCachedDevicesAsync(
