@@ -142,7 +142,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
         AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, PluginRepositoryRelease release,
         DateTimeOffset attemptStartedUtc, CancellationToken cancellationToken)
     {
-        if (await WaitsAsync(pass, sub, candidate, release, cancellationToken))
+        if (await WaitsAsync(pass, sub, candidate, cancellationToken))
             return;
 
         var parkAnomalies = await DetectParkAnomaliesAsync(pass.RepositoryId, sub, candidate, cancellationToken);
@@ -177,7 +177,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
     }
 
     private async Task<bool> WaitsAsync(
-        AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, PluginRepositoryRelease release,
+        AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate,
         CancellationToken cancellationToken)
     {
         if (await activeUpdates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is not { } rolling

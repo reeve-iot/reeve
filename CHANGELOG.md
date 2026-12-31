@@ -227,6 +227,17 @@ Upgrading from 1.7.4:
 - **The values of finished runs are removed** by the first cleanup, for every run that finished more than a day ago. To
   keep them longer, set `Workflow:ExecutionHistory:ValueRetentionDays` before the new release starts.
 
+## [1.8.0-alpha.5] - 2026-12-31
+
+The fifth early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
+before 1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.5/CHANGELOG.md#unreleased)
+  lists. It has no database migration of its own since 1.8.0-alpha.4; an upgrade from an earlier release still needs every
+  replica stopped.
+- New since 1.8.0-alpha.4: replicas send each other less, live updates carry a device's values only and its definition
+  apart, and a plugin repository sync no longer rewrites the releases that did not change.
+
 ## [1.8.0-alpha.4] - 2026-12-31
 
 The fourth early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -1053,5 +1053,89 @@ describe('WorkloadParameterEditForm — saving blocked', () => {
     expect(screen.getByTestId('param-field-LOG_LEVEL')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /save/i })).toBeDisabled()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+})
+
+describe('WorkloadParameterEditForm — a manifest that arrives after the form opened', () => {
+  it('says there is nothing to edit, then submits the current values, else the defaults, else empty', async () => {
+    const onSubmit = vi.fn()
+    const manifest = JSON.stringify({
+      deployment: {
+        workloads: [
+          {
+            id: WORKLOAD_ID,
+            parameters: [
+              { name: 'LOG_LEVEL', type: 'text', displayName: 'Log level', default: 'warn' },
+              { name: 'REGION', type: 'text', displayName: 'Region', default: 'eu' },
+              { name: 'NOTE', type: 'text', displayName: 'Note' },
+            ],
+          },
+        ],
+      },
+    })
+    const form = (manifestJson: string | null) => (
+      <AppThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <WorkloadParameterEditForm
+            manifestJson={manifestJson}
+            workloadId={WORKLOAD_ID}
+            currentValues={{ LOG_LEVEL: 'info' }}
+            canApprove
+            onSubmit={onSubmit}
+          />
+        </QueryClientProvider>
+      </AppThemeProvider>
+    )
+    const view = render(form(null))
+    expect(screen.getByTestId('workload-param-none')).toHaveTextContent('No editable deployment parameters')
+
+    view.rerender(form(manifest))
+    await userEvent.click(screen.getByRole('button', { name: /save/i }))
+
+    expect(onSubmit).toHaveBeenCalledWith({ LOG_LEVEL: 'info', REGION: 'eu', NOTE: '' })
+  })
+})
+
+describe('WorkloadParameterEditForm — submitted through its form', () => {
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])('with saving blocked %s hands over the parameters %i times', (saveBlocked, times) => {
+    const onSubmit = vi.fn()
+    wrap(
+      <WorkloadParameterEditForm
+        manifestJson={MANIFEST}
+        workloadId={WORKLOAD_ID}
+        currentValues={CURRENT}
+        canApprove
+        onSubmit={onSubmit}
+        saveBlocked={saveBlocked}
+        formId="settings"
+        testIdSuffix="settings"
+      />,
+    )
+
+    fireEvent.submit(screen.getByTestId('workload-parameter-edit-form-settings'))
+
+    expect(onSubmit).toHaveBeenCalledTimes(times)
+  })
+})
+
+describe('WorkloadParameterEditForm — a network mode nobody chose', () => {
+  it('offers no attachment picker while the mode has neither a stored value nor a default', () => {
+    wrapWithQuery(
+      <WorkloadParameterEditForm
+        manifestJson={NETWORKLESS_MANIFEST}
+        workloadId={WORKLOAD_ID}
+        currentValues={{}}
+        canApprove
+        onSubmit={vi.fn()}
+        reservedParameters={[modeDescriptor({ default: null }), attachmentsDescriptor()]}
+        provider="kubernetes"
+      />,
+    )
+
+    expect(screen.getByTestId('param-field-network.mode')).toBeInTheDocument()
+    expect(screen.queryByTestId('param-field-network.attachments')).toBeNull()
   })
 })

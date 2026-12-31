@@ -21,7 +21,7 @@ export function PluginInstallDialog(props: PluginInstallDialogProps) {
   const isDeployment = useMemo(() => manifestHasDeployment(manifest), [manifest])
   const [latched, setLatched] = useState<LatchedSession | null>(null)
 
-  if (props.open && (latched === null || latched.seedKey !== props.seedKey)) {
+  if (props.open && latched?.seedKey !== props.seedKey) {
     setLatched({
       seedKey: props.seedKey,
       target: props.target,

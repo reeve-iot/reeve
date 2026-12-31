@@ -117,26 +117,16 @@ public sealed partial class ApplicationConsentEnforcer(
         var judged = 0;
         foreach (var row in rows.Where(row => row.State != WorkloadInstanceState.Terminating))
         {
-            var read = await requirements.ForParameterEditAsync(row.Id, NoValues, cancellationToken).ConfigureAwait(false);
-            if (read is not { Status: WorkloadRequirementsStatus.Found, Read: { } facts }
-                || !facts.After.TryGetValue(row.WorkloadId, out var desired))
+            var judgement = await JudgeAsync(application, type, row, cancellationToken).ConfigureAwait(false);
+            if (judgement is RowJudgement.Unread)
             {
                 continue;
             }
 
             judged++;
-            application.ConsentedProfile.Workloads.TryGetValue(row.WorkloadId, out var consented);
-            var manifest = type.Deployment.Workloads.FirstOrDefault(workload => workload.Id == row.WorkloadId);
-            var decision = WorkloadConsentGate.Evaluate(
-                desired,
-                consented,
-                neverDeployed: row.Provider is null,
-                desiredIsPrivileged: manifest is not null && WorkloadConsentGate.IsPrivileged(manifest));
-            if (decision.Kind != WorkloadConsentDecisionKind.Allowed)
+            if (judgement is RowJudgement.Uncovered uncovered)
             {
-                violations.Add(decision.Violations.Count > 0
-                    ? $"'{row.WorkloadId}': {string.Join(", ", decision.Violations)}"
-                    : $"'{row.WorkloadId}': {decision.Kind}");
+                violations.Add(uncovered.Violation);
             }
         }
 
@@ -155,6 +145,49 @@ public sealed partial class ApplicationConsentEnforcer(
         {
             LogNothingJudged(logger, application.Id, application.TypeId);
         }
+    }
+
+    private abstract record RowJudgement
+    {
+        private RowJudgement()
+        {
+        }
+
+        public sealed record Unread : RowJudgement;
+
+        public sealed record Covered : RowJudgement;
+
+        public sealed record Uncovered(string Violation) : RowJudgement;
+    }
+
+    private async Task<RowJudgement> JudgeAsync(
+        WorkloadApplication application,
+        ApplicationType type,
+        WorkloadInstance row,
+        CancellationToken cancellationToken)
+    {
+        var read = await requirements.ForParameterEditAsync(row.Id, NoValues, cancellationToken).ConfigureAwait(false);
+        if (read is not { Status: WorkloadRequirementsStatus.Found, Read: { } facts }
+            || !facts.After.TryGetValue(row.WorkloadId, out var desired))
+        {
+            return new RowJudgement.Unread();
+        }
+
+        application.ConsentedProfile.Workloads.TryGetValue(row.WorkloadId, out var consented);
+        var manifest = type.Deployment.Workloads.FirstOrDefault(workload => workload.Id == row.WorkloadId);
+        var decision = WorkloadConsentGate.Evaluate(
+            desired,
+            consented,
+            neverDeployed: row.Provider is null,
+            desiredIsPrivileged: manifest is not null && WorkloadConsentGate.IsPrivileged(manifest));
+        if (decision.Kind == WorkloadConsentDecisionKind.Allowed)
+        {
+            return new RowJudgement.Covered();
+        }
+
+        return new RowJudgement.Uncovered(decision.Violations.Count > 0
+            ? $"'{row.WorkloadId}': {string.Join(", ", decision.Violations)}"
+            : $"'{row.WorkloadId}': {decision.Kind}");
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The consent of application '{ApplicationName}' ({ApplicationId}) could not be checked, so its workloads are left as they are. It is checked again when the application is started or stopped, after an update of it and when Reeve starts.")]

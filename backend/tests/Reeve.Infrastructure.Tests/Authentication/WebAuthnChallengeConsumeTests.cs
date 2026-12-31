@@ -95,7 +95,6 @@ public sealed class WebAuthnChallengeConsumeTests
             new BackupCodeService(context, clock, DeploymentCapabilities.All),
             Substitute.For<IWebAuthnService>(),
             DeploymentCapabilities.All,
-            LoginAttemptGates.InMemory(clock),
-            NullLogger<TotpService>.Instance);
+            LoginAttemptGates.InMemory(clock));
     }
 }
