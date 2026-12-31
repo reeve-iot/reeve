@@ -11,6 +11,7 @@ using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Domain;
+using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Testing;
 
 namespace Reeve.Api.IntegrationTests;
@@ -46,6 +47,7 @@ public sealed class WorkloadTokenRotationDuringUpdateApiTests(ReeveApiFactory fa
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
         var instance = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "acme.zwave", "controller", now);
+        instance.SetProvider(KubernetesProvider.Id, now);
         instance.SetAppliedSpecHash("sha256:applied", now);
         db.Workloads().WorkloadInstances.Add(instance);
         var intent = WorkloadUpdateIntent.Create(Guid.NewGuid(), instance.GroupInstanceId, "1.0.0", "2.0.0", now);
