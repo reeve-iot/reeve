@@ -136,6 +136,9 @@ Changed:
 
 Fixed:
 
+- **A live update and a read of a device agree on whether it is stale.** A device that reported a reading with an old
+  timestamp of its own was pushed as stale and shown as fresh after a reload. Both now follow the time Reeve last heard
+  it.
 - **The alert `configuration.not_loaded` stays while any replica cannot load the group.** A replica that loaded it closed
   the alert of one that could not, which kept working with old settings, for `Access` with old rights. The alert now
   names the replicas, can take 30 seconds longer to appear, and closes once every replica has answered and none has the

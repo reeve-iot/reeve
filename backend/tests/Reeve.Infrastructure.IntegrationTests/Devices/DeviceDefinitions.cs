@@ -57,10 +57,11 @@ internal static class DeviceDefinitions
             db, clock, TestPluginInstanceManagers.Build(), Substitute.For<IDeviceRealtimeNotifier>(), TestDomainMetrics.Create(),
             TestCommandLogs.For(db), authorizationService: authorization, currentUserAccessor: accessor, accessContexts: accessContexts,
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+            logger: NullLogger<DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
         var physical = new PhysicalDeviceService(
             db, clock, accessor, authorization, accessContexts, TestPluginInstanceManagers.Build(), TestSessionLoss.None(),
-            new FakeLiveDeviceStates());
+            new FakeLiveDeviceStates(),
+            PluginViews.Over(db));
 
         var device = await devices.GetTypedDeviceAsync(user.Id, definition.DeviceId);
         definition.DeviceType.Should().Be(device.DeviceType);

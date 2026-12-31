@@ -169,7 +169,7 @@ public sealed class DeviceServiceCommandValueValidationTests : IDisposable
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
 
         return (service, plugin, deviceId);
     }

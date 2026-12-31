@@ -12,6 +12,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 
@@ -172,6 +173,6 @@ public sealed class LiveResetTests(LiveDeviceWorld world) : IClassFixture<LiveDe
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer()));
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(scope.ServiceProvider.GetRequiredService<ReeveDbContext>())));
     }
 }

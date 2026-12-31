@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Application.Generations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application;
@@ -46,9 +48,11 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         ILiveDeviceStates liveStates,
         IActiveSourceSwitches switches,
         IDeviceDefinitionAnnouncer definitions,
+        IConfigView<PluginConfig> pluginConfig,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
         this.dbContext = dbContext;
+        this.pluginConfig = pluginConfig;
         this.modelGate = modelGate;
         this.modelJobSignal = modelJobSignal;
         this.clock = clock;
@@ -66,6 +70,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     }
 
     private readonly ReeveDbContext dbContext;
+    private readonly IConfigView<PluginConfig> pluginConfig;
     private readonly IDeviceModelGate modelGate;
     private readonly IDeviceModelJobSignal modelJobSignal;
     private readonly ISystemClock clock;
@@ -93,7 +98,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         if (aggregate == null) throw new LogicalDeviceNotFoundException(id);
 
-        var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
+        var plugins = pluginConfig.Current;
         async Task<IReadOnlySet<Guid>> Viewable(IReadOnlyCollection<Guid> ids)
         {
             var visible = new HashSet<Guid>();
@@ -102,7 +107,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             return visible;
         }
         var replacements = await ReadReplacementsAsync([aggregate], Viewable, cancellationToken);
-        return WithReplacement(aggregate.ToDto(clock.UtcNow, freshness, unwritten, pluginsById), aggregate, replacements);
+        return WithReplacement(aggregate.ToDto(clock.UtcNow, freshness, unwritten, plugins), aggregate, replacements);
     }
 
     public async Task<IReadOnlyList<SourceRemovalNoticeDto>> GetRemovalNoticesAsync(Guid id, CancellationToken cancellationToken = default)
@@ -136,7 +141,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         IReadOnlyList<RemovedDeviceSource> sources, CancellationToken cancellationToken)
     {
         if (sources.Count == 0) return [];
-        var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
+        var plugins = pluginConfig.Current;
         var described = await Task.WhenAll(sources.Select(source => sourceRemovals.DescribeAsync(source, cancellationToken)));
         var notices = new List<SourceRemovalNoticeDto>();
         var seen = new HashSet<(string PluginTypeId, string Notice)>();
@@ -144,21 +149,12 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         {
             var notice = described[index];
             if (string.IsNullOrEmpty(notice)) continue;
-            var known = pluginsById.TryGetValue(sources[index].PluginInstanceId, out var plugin);
-            var pluginKey = known ? plugin.TypeId : sources[index].PluginInstanceId.ToString();
+            var (typeId, displayName) = plugins.AttributionOf(sources[index].PluginInstanceId);
+            var pluginKey = typeId ?? sources[index].PluginInstanceId.ToString();
             if (!seen.Add((pluginKey, notice))) continue;
-            notices.Add(new SourceRemovalNoticeDto(known ? plugin.Name : "", notice));
+            notices.Add(new SourceRemovalNoticeDto(displayName ?? "", notice));
         }
         return notices;
-    }
-
-    private async Task<IReadOnlyDictionary<Guid, (string TypeId, string Name)>> LoadPluginAttributionAsync(CancellationToken ct)
-    {
-        var rows = await dbContext.PluginInstances
-            .AsNoTracking()
-            .Select(p => new { p.Id, p.PluginTypeId, p.DisplayName })
-            .ToListAsync(ct);
-        return rows.ToDictionary(r => r.Id, r => (r.PluginTypeId, r.DisplayName));
     }
 
     public async Task<PagedResult<LogicalDeviceDto>> ListAsync(LogicalDeviceListFilter filter, CancellationToken cancellationToken = default)
@@ -235,10 +231,10 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             .ToListAsync(cancellationToken);
 
         var now = clock.UtcNow;
-        var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
+        var plugins = pluginConfig.Current;
         var replacements = await ReadReplacementsAsync(items, ids => Task.FromResult<IReadOnlySet<Guid>>(ids.Where(accessibleIds.Contains).ToHashSet()), cancellationToken);
         return new PagedResult<LogicalDeviceDto>(
-            items.Select(i => WithReplacement(i.ToDto(now, freshness, unwritten, pluginsById), i, replacements)).ToList(),
+            items.Select(i => WithReplacement(i.ToDto(now, freshness, unwritten, plugins), i, replacements)).ToList(),
             totalCount,
             pageIndex,
             pageSize

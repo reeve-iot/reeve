@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Application.Generations;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
@@ -22,6 +24,7 @@ public sealed class PhysicalDeviceService(
     IPluginInstanceManager plugins,
     SessionLossReader sessionLoss,
     ILiveDeviceStates liveStates,
+    IConfigView<PluginConfig> pluginConfig,
     Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IPhysicalDeviceService
 {
     private readonly AutomationFreshnessOptions freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
@@ -47,7 +50,7 @@ public sealed class PhysicalDeviceService(
         var unwritten = liveStates.Unwritten();
         var devices = await query.ToListAsync(cancellationToken);
         unwritten.ShowOn(devices);
-        var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
+        var attribution = pluginConfig.Current;
 
         var principal = currentUserAccessor.Principal;
         var scopeAllowed = principal is null
@@ -66,7 +69,7 @@ public sealed class PhysicalDeviceService(
         return visible
             .SelectMany(item => item.Device.Sources
                 .OrderBy(s => s.Priority)
-                .Select(source => MapSummary(item.Device, source, item.Access, now, freshness, pluginsById, lostInstances)))
+                .Select(source => MapSummary(item.Device, source, item.Access, now, freshness, attribution, lostInstances)))
             .OrderBy(row => row.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
     }
@@ -108,22 +111,13 @@ public sealed class PhysicalDeviceService(
             accessContext.Senders);
 
         var source = device.Sources.First(s => s.Id == deviceSourceId);
-        var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
+        var attribution = pluginConfig.Current;
         var lostInstances = await sessionLoss.ReadLostAsync([source.PluginInstanceId], cancellationToken);
 
-        return MapDetail(device, source, shownCommands, access, now, freshness, pluginsById, lostInstances) with
+        return MapDetail(device, source, shownCommands, access, now, freshness, attribution, lostInstances) with
         {
             SupportsRedescribe = plugins.GetInputPlugin(source.PluginInstanceId) is { SupportsRedescribe: true },
         };
-    }
-
-    private async Task<IReadOnlyDictionary<Guid, (string TypeId, string Name)>> LoadPluginAttributionAsync(CancellationToken cancellationToken)
-    {
-        var rows = await dbContext.PluginInstances
-            .AsNoTracking()
-            .Select(instance => new { instance.Id, instance.PluginTypeId, instance.DisplayName })
-            .ToListAsync(cancellationToken);
-        return rows.ToDictionary(row => row.Id, row => (row.PluginTypeId, row.DisplayName));
     }
 
     private static (SourceHealth Health, string Freshness, DateTimeOffset LastHeardAtUtc) PresentSource(
@@ -140,23 +134,17 @@ public sealed class PhysicalDeviceService(
         return (health, label, lastHeardAtUtc);
     }
 
-    private static (string? TypeId, string? DisplayName) ResolvePlugin(
-        DeviceSource source, IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById)
-        => pluginsById.TryGetValue(source.PluginInstanceId, out var attribution)
-            ? (attribution.TypeId, attribution.Name)
-            : (null, null);
-
     private static PhysicalDeviceSummaryResponse MapSummary(
         LogicalDevice device,
         DeviceSource source,
         EffectiveDeviceAccessResponse access,
         DateTimeOffset now,
         AutomationFreshnessOptions freshness,
-        IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById,
+        PluginConfig attribution,
         IReadOnlySet<Guid> lostInstances)
     {
         var (health, label, lastHeardAtUtc) = PresentSource(source, now, freshness, device.FreshnessTtlSecondsOverride, lostInstances);
-        var (pluginTypeId, pluginDisplayName) = ResolvePlugin(source, pluginsById);
+        var (pluginTypeId, pluginDisplayName) = attribution.AttributionOf(source.PluginInstanceId);
 
         var canonical = CanonicalDeviceStateReader.Read(source);
         var descriptor = DeviceDescriptors.Of(source);
@@ -193,11 +181,11 @@ public sealed class PhysicalDeviceService(
         EffectiveDeviceAccessResponse access,
         DateTimeOffset now,
         AutomationFreshnessOptions freshness,
-        IReadOnlyDictionary<Guid, (string TypeId, string Name)> pluginsById,
+        PluginConfig attribution,
         IReadOnlySet<Guid> lostInstances)
     {
         var (health, label, lastHeardAtUtc) = PresentSource(source, now, freshness, device.FreshnessTtlSecondsOverride, lostInstances);
-        var (pluginTypeId, pluginDisplayName) = ResolvePlugin(source, pluginsById);
+        var (pluginTypeId, pluginDisplayName) = attribution.AttributionOf(source.PluginInstanceId);
 
         var canonical = CanonicalDeviceStateReader.Read(source);
         var descriptor = DeviceDescriptors.Of(source);

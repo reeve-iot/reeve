@@ -8,6 +8,9 @@ public sealed record PluginConfig(
     PluginGrantState Grants,
     PluginPoolState Pools)
 {
+    public (string? TypeId, string? DisplayName) AttributionOf(Guid instanceId) =>
+        Instances.Rows.TryGetValue(instanceId, out var row) ? (row.PluginTypeId, row.DisplayName) : (null, null);
+
     public string? PoolOf(Guid instanceId) =>
         Instances.Rows.TryGetValue(instanceId, out var row) ? Assignments.TryPoolOf(row.PluginTypeId) : null;
 

@@ -475,6 +475,17 @@ written as telemetry.
   reads "unknown". A device that is not Offline reads stale while its source's adapter session is definitely lost. "Silent"
   (`SilentAfterSeconds`, default one day) is a separate verdict. Clients read reachability from availability, not from this
   label ([constraints](constraints.md#reachability-is-read-from-availability-not-from-the-freshness-label)).
+- **A pushed state follows the same rules as a read.** The [state messages](../reference/signalr.md#device-state-and-device-definition)
+  take the label and "silent" from the time the source was last heard, not from the time the device claims for its
+  reading. They differ from a read in four ways:
+  - Only a switch of the active source asks about the adapter session. A read can answer "stale" for a lost session
+    without any message.
+  - After a switch, or a new declaration of the active source, the capture time is the time of that change, because
+    clients order by it. A read gives the state's own time.
+  - The last-heard time of a message is never empty. A source with no state carries the time of the message, with the
+    label "unknown".
+  - A location source sends a message only when the presence changes, so a repeated location report moves the
+    last-heard time in reads only.
 - **The automation freshness gate suppresses only the side effect.** State is always persisted. A state change whose
   source-reported age exceeds `StaleTtlSeconds` (default 120; 0 disables) is dropped at the trigger seam, and so is the
   change of a helper [computed from it](automation.md#evaluation). A missing source

@@ -200,7 +200,7 @@ public sealed class PluginInstanceRefusalTests : IDisposable
 
     private static Task SettleAsync(PluginInstanceManager manager, params (Guid Id, bool Enabled)[] committed) =>
         ((IPluginInstanceRefusals)manager).SettleAsync(
-            committed.ToDictionary(row => row.Id, row => new PluginInstanceRowState(TypeId, row.Enabled, 1)), CancellationToken.None);
+            committed.ToDictionary(row => row.Id, row => new PluginInstanceRowState(TypeId, row.Enabled, 1, TypeId)), CancellationToken.None);
 
     [Fact]
     public async Task A_committed_enabled_instance_that_no_pool_can_run_stands_faulted()

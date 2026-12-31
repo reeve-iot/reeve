@@ -28,7 +28,8 @@ public static class PluginConfigGroup
         return new PluginRows(
             number,
             await db.PluginInstances.OrderBy(instance => instance.Id)
-                .Select(instance => new PluginInstanceRead(instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision))
+                .Select(instance => new PluginInstanceRead(
+                    instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision, instance.DisplayName))
                 .ToListAsync(cancellationToken).ConfigureAwait(false),
             await db.PluginPoolAssignments.OrderBy(assignment => assignment.PluginTypeId).ToListAsync(cancellationToken).ConfigureAwait(false),
             await db.PluginInstallations.OrderBy(installation => installation.Id).ToListAsync(cancellationToken).ConfigureAwait(false),
@@ -41,7 +42,8 @@ public static class PluginConfigGroup
         var built = new PluginConfig(
             rows.Number,
             PluginInstanceState.Build(
-                rows.Instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision)), previous?.Instances),
+                rows.Instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision, row.DisplayName)),
+                previous?.Instances),
             PluginPoolAssignmentState.Build(rows.Assignments, previous?.Assignments),
             PluginTypeState.Build(rows.Installations, previous?.Types),
             PluginGrantState.Build(rows.Grants, previous?.Grants),
@@ -118,7 +120,7 @@ public static class PluginConfigGroup
     }
 }
 
-internal sealed record PluginInstanceRead(Guid Id, string PluginTypeId, bool IsEnabled, long ConfigRevision);
+internal sealed record PluginInstanceRead(Guid Id, string PluginTypeId, bool IsEnabled, long ConfigRevision, string DisplayName);
 
 internal sealed record PluginRows(
     [property: JsonIgnore] long Number,

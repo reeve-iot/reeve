@@ -9,13 +9,17 @@ internal static class PoolDesiredRows
     public static async Task<DesiredInputs> ReadAsync(ReeveDbContext db, CancellationToken cancellationToken)
     {
         var instances = await db.PluginInstances.AsNoTracking()
-            .Select(instance => new { instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision, instance.DeletingSinceUtc })
+            .Select(instance => new
+            {
+                instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision, instance.DisplayName, instance.DeletingSinceUtc,
+            })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var assignments = await db.PluginPoolAssignments.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         var grants = await db.PluginGrants.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         return new DesiredInputs(
-            PluginInstanceState.Build(instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision)), null),
+            PluginInstanceState.Build(
+                instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision, row.DisplayName)), null),
             PluginPoolAssignmentState.Build(assignments, null),
             PluginTypeState.Build(installations),
             PluginGrantState.Build(grants, null))

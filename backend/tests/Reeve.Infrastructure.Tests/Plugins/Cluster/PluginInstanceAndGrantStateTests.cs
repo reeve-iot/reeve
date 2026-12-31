@@ -10,7 +10,7 @@ public sealed class PluginInstanceAndGrantStateTests
     private const string Type = "acme.driver";
 
     private static PluginInstanceState Instances(PluginInstanceState? previous, params (Guid Id, bool Enabled, long Revision)[] rows) =>
-        PluginInstanceState.Build(rows.Select(row => (row.Id, Type, row.Enabled, row.Revision)), previous);
+        PluginInstanceState.Build(rows.Select(row => (row.Id, Type, row.Enabled, row.Revision, Type)), previous);
 
     [Fact]
     public void An_unchanged_instance_keeps_the_object_of_the_previous_state_and_a_changed_one_does_not()

@@ -556,7 +556,7 @@ public sealed class PoolSupervisionClusterTests : IAsyncLifetime
         public IPooledTypeBuilds Builds { get; } = Substitute.For<IPooledTypeBuilds>();
 
         public DesiredInputs Inputs => new(
-            PluginInstanceState.Build([(id, "fixture.plugin", Enabled, ConfigRevision)], null),
+            PluginInstanceState.Build([(id, "fixture.plugin", Enabled, ConfigRevision, "Fixture")], null),
             new PluginPoolAssignmentState(new Dictionary<string, string> { ["fixture.plugin"] = EnvelopeCluster.PoolId }.ToFrozenDictionary()),
             FixedPluginConfig.Empty.Types,
             FixedPluginConfig.Empty.Grants);

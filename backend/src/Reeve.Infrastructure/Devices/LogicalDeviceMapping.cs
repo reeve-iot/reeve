@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Contracts.Devices;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
@@ -10,7 +11,7 @@ internal static class LogicalDeviceMapping
     public static LogicalDeviceDto ToDto(this LogicalDevice aggregate, DateTimeOffset now,
         AutomationFreshnessOptions freshness,
         UnwrittenDeviceStates unwritten,
-        IReadOnlyDictionary<Guid, (string TypeId, string Name)>? pluginsById = null)
+        PluginConfig? plugins = null)
     {
         return new LogicalDeviceDto(
             aggregate.Id,
@@ -19,7 +20,7 @@ internal static class LogicalDeviceMapping
             aggregate.RoomId,
             (Reeve.Contracts.Devices.FailoverPolicy)aggregate.FailoverPolicy,
             aggregate.ActiveSourceId,
-            aggregate.Sources.OrderBy(s => s.Priority).Select(s => s.ToDto(now, freshness, aggregate.Id, unwritten, aggregate.FreshnessTtlSecondsOverride, pluginsById)).ToList(),
+            aggregate.Sources.OrderBy(s => s.Priority).Select(s => s.ToDto(now, freshness, aggregate.Id, unwritten, aggregate.FreshnessTtlSecondsOverride, plugins)).ToList(),
             aggregate.UpdatedAtUtc
         )
         {
@@ -34,14 +35,9 @@ internal static class LogicalDeviceMapping
         Guid logicalDeviceId,
         UnwrittenDeviceStates unwritten,
         int? freshnessTtlOverride,
-        IReadOnlyDictionary<Guid, (string TypeId, string Name)>? pluginsById = null)
+        PluginConfig? plugins = null)
     {
-        string? pluginTypeId = null, pluginDisplayName = null;
-        if (pluginsById is not null && pluginsById.TryGetValue(source.PluginInstanceId, out var pa))
-        {
-            pluginTypeId = pa.TypeId;
-            pluginDisplayName = pa.Name;
-        }
+        var (pluginTypeId, pluginDisplayName) = plugins?.AttributionOf(source.PluginInstanceId) ?? (null, null);
         var staleTtl = DeviceFreshnessLabel.ResolveTtl(source.DeviceType, freshness, freshnessTtlOverride);
         var lastHeardAtUtc = source.CurrentState?.LastSeenAtUtc ?? source.LastSeenAtUtc;
         if (unwritten.TryGet(source.Id, logicalDeviceId, out var row) && row.CapturedAtUtc > lastHeardAtUtc)

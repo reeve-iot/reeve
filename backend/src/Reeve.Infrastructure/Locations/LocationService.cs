@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Locations;
@@ -8,6 +9,8 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Npgsql;
 using Reeve.Infrastructure.Automations.Fires;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Automations.Matching;
 using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.Persistence;
@@ -33,7 +36,8 @@ public sealed class LocationService(
     IFeatureConfig<HomeConfig> homeConfig,
     ILogger<LocationService> logger,
     ILiveDeviceStates liveStates,
-    ReeveReadDbContext? readDbContext = null) : ILocationService
+    ReeveReadDbContext? readDbContext = null,
+    IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : ILocationService
 {
     private const string PresenceKey = "presence";
 
@@ -43,6 +47,7 @@ public sealed class LocationService(
     private readonly InfrastructureDeviceStateFeed deviceStateFeed = deviceStateFeed;
     private readonly ISystemClock systemClock = systemClock;
     private readonly IFeatureConfig<HomeConfig> homeConfig = homeConfig;
+    private readonly AutomationFreshnessOptions freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
 
     private const int MaxLocationHistoryLimit = 1000;
 
@@ -181,15 +186,9 @@ public sealed class LocationService(
 
             if (!createdInThisReport)
             {
-                notifications.Add(() => realtimeNotifier.NotifyDeviceStateChangedAsync(
-                    new DeviceStateChangedEvent(
-                        logicalDevice.Id,
-                        presenceState!.Value,
-                        now,
-                        now,
-                        "fresh",
-                        logicalDevice.DeviceType),
-                    CancellationToken.None));
+                var message = DeviceStateMessage.Of(
+                    DeviceFacts.Of(logicalDevice), new SpokenState(activeSourceId, presenceState, null, now, now), now, freshness);
+                notifications.Add(() => message.SendAsync(realtimeNotifier, CancellationToken.None));
             }
 
             notifications.Add(() => deviceStateFeed.PublishAsync(

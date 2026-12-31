@@ -227,7 +227,7 @@ public sealed class DeviceServiceCameraPtzSignalTests
             currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
             ptzQuietWindow: new RecordingWindow(journal, windowFails),
-            logger: logger, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+            logger: logger, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
 
         return new World(service, deviceId, journal, logger);
     }

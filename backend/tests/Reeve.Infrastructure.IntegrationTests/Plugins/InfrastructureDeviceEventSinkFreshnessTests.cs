@@ -124,7 +124,7 @@ public sealed class InfrastructureDeviceEventSinkFreshnessTests
     }
 
     [Fact]
-    public async Task Freshness_of_a_sensor_is_stale_when_source_time_is_old_even_though_ingestion_is_new()
+    public async Task Freshness_of_a_sensor_heard_now_is_fresh_however_old_its_source_time_is()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(At);
@@ -154,8 +154,8 @@ public sealed class InfrastructureDeviceEventSinkFreshnessTests
         await sink.WaitForSinkFlushAsync();
 
         var statePush = captured.Should().ContainSingle(e => e.DeviceId == deviceId && e.CanonicalState != null).Subject;
-        statePush.Freshness.Should().Be("stale",
-            "freshness now reflects the source observed-at age (2 h old), not the brand-new ingestion time");
+        statePush.Freshness.Should().Be("fresh",
+            "the label follows the last-heard time, as the read of the same device does");
     }
 
     [Fact]

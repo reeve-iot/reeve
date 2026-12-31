@@ -22,7 +22,7 @@ internal sealed class FixedPluginConfig : IConfigView<PluginConfig>
         Value = (Value ?? Empty) with { Assignments = new PluginPoolAssignmentState(assignments.ToFrozenDictionary(row => PluginTypeState.Fold(row.Type), row => row.Pool)) };
 
     public void Hold(params (Guid Id, string Type)[] instances) =>
-        Value = (Value ?? Empty) with { Instances = new PluginInstanceState(instances.ToFrozenDictionary(row => row.Id, row => new PluginInstanceRowState(row.Type, true, 1))) };
+        Value = (Value ?? Empty) with { Instances = new PluginInstanceState(instances.ToFrozenDictionary(row => row.Id, row => new PluginInstanceRowState(row.Type, true, 1, row.Type))) };
 
     public void Install(params PluginTypeEntry[] types) =>
         Value = (Value ?? Empty) with { Types = new PluginTypeState(types.ToFrozenDictionary(entry => PluginTypeState.Fold(entry.TypeId))) };
