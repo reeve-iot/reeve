@@ -14,6 +14,7 @@ using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.IntegrationTests.Helpers;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
@@ -23,7 +24,7 @@ public sealed class DeviceModelGateCollapseTests
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     private sealed record Rig(Guid Plugin, Guid User, Guid Room, Guid StripDevice, DeviceSource StripSource, Guid PlugA, DeviceSource SourceA,
-        Guid PlugB, DeviceSource SourceB, Guid SceneId, Guid AutomationId, Guid UserDashboard, Guid SharedDashboard, Guid Helper);
+        Guid PlugB, DeviceSource SourceB, Guid SceneId, Guid AutomationId, Guid UserDashboard, Guid SharedDashboard, Guid Helper, Guid Reader);
 
     private static async Task<Rig> SeedAsync(string name, bool mergedPlugA = false, bool stripKnown = false, bool clashingHelper = false, Guid? redescribeJob = null)
     {
@@ -59,6 +60,7 @@ public sealed class DeviceModelGateCollapseTests
         seed.DeviceAccessTimeWindows.Add(new DeviceAccessTimeWindow(Guid.NewGuid(), user, plugB, DayOfWeek.Monday, new TimeOnly(8, 0), new TimeOnly(9, 0)));
         var helper = new Helper(Guid.NewGuid(), HelperType.Boolean, $"lamp_flag_{name}", "Lamp flag", "false", "{}", plugB, user, Now);
         seed.Helpers.Add(helper);
+        var reader = seed.AddExpressionHelper(user, $"${{device.{plugB:N}.light.isOn}}", Now);
         if (clashingHelper)
         {
             seed.Helpers.Add(new Helper(Guid.NewGuid(), HelperType.Boolean, helper.Name, "Lamp flag", "false", "{}", plugA, user, Now));
@@ -88,7 +90,7 @@ public sealed class DeviceModelGateCollapseTests
             JsonSerializer.Serialize(new { deviceId = plugA, canonicalCapabilityKey = "light.isOn", toValue = "true" }), true, Now));
         await seed.SaveChangesAsync();
         return new Rig(plugin, user, room, stripDevice, strip, plugA, sourceA, plugB, sourceB, scene.Id, automation.Id, userDashboard.Id,
-            sharedDashboard.Id, helper.Id);
+            sharedDashboard.Id, helper.Id, reader);
     }
 
     private static string DashboardJson(Guid first, Guid second) => JsonSerializer.Serialize(new
@@ -293,6 +295,9 @@ public sealed class DeviceModelGateCollapseTests
         strip.RoomId.Should().Be(rig.Room);
         JsonSerializer.Deserialize<string[]>(strip.CriticalCapabilityKeysJson!).Should().Equal("outlet.channels[1].isOn");
         (await db.Helpers.AsNoTracking().SingleAsync(item => item.Id == rig.Helper)).AttachedToLogicalDeviceId.Should().Be(rig.StripDevice);
+        var reading = await db.ReadExpressionAsync(rig.Reader);
+        reading.Body.Should().Be($"${{device.{rig.StripDevice:N}.light.isOn}}");
+        reading.Keys.Should().Equal($"device:{rig.StripDevice:N}:light:isOn");
         (await db.DeviceAccessTimeWindows.AsNoTracking().SingleAsync(row => row.UserId == rig.User && row.LogicalDeviceId == rig.StripDevice))
             .DayOfWeek.Should().Be(DayOfWeek.Monday);
         var mine = JsonNode.Parse((await db.UserDashboards.AsNoTracking().SingleAsync(item => item.Id == rig.UserDashboard)).DefinitionJson)!;

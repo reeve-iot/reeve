@@ -155,6 +155,8 @@ internal sealed class AutomationsArea : ContractArea
             .Request<ExpressionPreviewRequest>();
         area.Member<ExpressionContextSchemaNode>(nameof(ExpressionContextSchemaNode.Children)).Optional(MayBeAbsent)
             .Member<ExpressionContextSchemaNode>(nameof(ExpressionContextSchemaNode.Description)).Optional(MayBeAbsent)
+            .Member<ExpressionContextSchemaNode>(nameof(ExpressionContextSchemaNode.Label)).Optional(MayBeAbsent)
+            .Member<ExpressionContextSchemaNode>(nameof(ExpressionContextSchemaNode.Reference)).Optional(MayBeAbsent)
             .Member<ExpressionPreviewResponse>(nameof(ExpressionPreviewResponse.Type)).Optional(MayBeAbsent)
             .Member<ExpressionPreviewResponse>(nameof(ExpressionPreviewResponse.Error)).Optional(MayBeAbsent)
             .Member<ExpressionPreviewResponse>(nameof(ExpressionPreviewResponse.ElapsedMicroseconds)).Optional(MayBeAbsent)

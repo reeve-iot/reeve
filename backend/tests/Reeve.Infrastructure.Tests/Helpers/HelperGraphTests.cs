@@ -74,4 +74,93 @@ public sealed class HelperGraphTests
         deleted.IsCycleMember(attached).Should().BeFalse();
         deleted.IsCycleMember(other).Should().BeFalse();
     }
+
+    private static readonly Guid Owner = Guid.Parse("44444444-0000-0000-0000-000000000001");
+    private static readonly Guid Twin = Guid.Parse("44444444-0000-0000-0000-000000000002");
+    private static readonly Guid Armed = Guid.Parse("44444444-0000-0000-0000-000000000003");
+    private static readonly Guid Vacation = Guid.Parse("44444444-0000-0000-0000-000000000004");
+    private static readonly Guid Reader = Guid.Parse("44444444-0000-0000-0000-000000000005");
+
+    private static HelperGraph Home(string[] deviceNames, bool armed = true, bool vacation = true)
+    {
+        var devices = DeviceState.Load(
+            [.. deviceNames.Select((name, index) => new DeviceRow(index == 0 ? Owner : Twin, name, "Light", null, []))]);
+        List<HelperRow> helpers = [new HelperRow(Reader, "reader", null)];
+        if (armed) helpers.Add(new HelperRow(Armed, "armed", Owner));
+        if (vacation) helpers.Add(new HelperRow(Vacation, "vacation", null));
+        var reads = HelperState.Load(helpers, [(Reader, "helper:Porch:armed"), (Reader, "helper:vacation")]);
+        return HelperGraph.Build(reads, devices);
+    }
+
+    public static TheoryData<string> Losses => ["renamed", "removed or merged away", "helper of the device removed", "standalone helper removed"];
+
+    [Theory]
+    [MemberData(nameof(Losses))]
+    public void A_reader_of_a_helper_name_is_re_evaluated_when_the_name_is_lost_and_when_it_comes_back(string loss)
+    {
+        var whole = Home(["Porch"]);
+        var lost = loss switch
+        {
+            "renamed" => Home(["Veranda"]),
+            "removed or merged away" => Home([], armed: false),
+            "helper of the device removed" => Home(["Porch"], armed: false),
+            "standalone helper removed" => Home(["Porch"], vacation: false),
+            _ => throw new ArgumentOutOfRangeException(nameof(loss), loss, null),
+        };
+
+        lost.DependentsResolvingDifferentlyThanIn(whole).Should().Contain(Reader);
+        Home(["Porch"]).DependentsResolvingDifferentlyThanIn(lost).Should().Contain(Reader);
+    }
+
+    [Fact]
+    public void A_second_device_of_the_name_changes_nothing_for_a_helper_only_one_of_them_has()
+    {
+        var whole = Home(["Porch"]);
+
+        Home(["Porch", "Porch"]).DependentsResolvingDifferentlyThanIn(whole).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_reader_of_a_device_name_is_re_evaluated_when_a_twin_appears_and_when_it_leaves()
+    {
+        var reads = HelperState.Load([new HelperRow(Reader, "reader", null)], [(Reader, "device:Porch:Light:state")]);
+        HelperGraph With(params DeviceRow[] rows) => HelperGraph.Build(reads, DeviceState.Load(rows));
+        var one = With(new DeviceRow(Owner, "Porch", "Light", null, []));
+        var two = With(new DeviceRow(Owner, "Porch", "Light", null, []), new DeviceRow(Twin, "Porch", "Light", null, []));
+
+        two.DependentsResolvingDifferentlyThanIn(one).Should().Contain(Reader);
+        one.DependentsResolvingDifferentlyThanIn(two).Should().Contain(Reader);
+    }
+
+    [Fact]
+    public void A_graph_with_the_same_names_re_evaluates_nobody()
+    {
+        Home(["Porch"]).DependentsResolvingDifferentlyThanIn(Home(["Porch"])).Should().BeEmpty();
+    }
+    [Fact]
+    public void A_reader_by_device_id_follows_the_device_and_no_rename_concerns_it()
+    {
+        var reads = HelperState.Load(
+            [new HelperRow(Reader, "reader", null)], [(Reader, $"device:{Owner.ToString("N").ToUpperInvariant()}:light:isOn")]);
+        HelperGraph With(string name) => HelperGraph.Build(reads, DeviceState.Load(
+            [new DeviceRow(Owner, name, "Light", null, []), new DeviceRow(Twin, "Porch", "Light", null, [])]));
+        var before = With("Porch");
+
+        before.DependentsOfDevice(Owner).Should().BeEquivalentTo([Reader]);
+        before.DependentsOfDevice(Twin).Should().BeEmpty();
+        With("Veranda").DependentsResolvingDifferentlyThanIn(before).Should().BeEmpty();
+        With("Veranda").DependentsOfDeviceName("Porch").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_reader_by_helper_id_is_a_dependent_of_that_helper()
+    {
+        var reads = HelperState.Load(
+            [new HelperRow(Reader, "reader", null), new HelperRow(Armed, "armed", Owner)], [(Reader, $"helper:{Armed:N}")]);
+
+        var graph = HelperGraph.Build(reads, DeviceState.Load([new DeviceRow(Owner, "Porch", "Light", null, [])]));
+
+        graph.DependentsOfHelper(Armed).Should().BeEquivalentTo([Reader]);
+        graph.DependentsOfHelper(Reader).Should().BeEmpty();
+    }
 }

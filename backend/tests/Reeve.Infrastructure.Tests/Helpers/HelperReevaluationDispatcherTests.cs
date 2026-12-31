@@ -381,6 +381,50 @@ public sealed class HelperReevaluationDispatcherTests
         await dispatcher.StopAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task A_device_report_requests_the_helpers_reading_the_device_by_id()
+    {
+        var deviceId = Guid.NewGuid();
+        var helperId = Guid.NewGuid();
+        var registry = new HelperGraphTestState();
+        registry.SetDependencies(helperId, [$"device:{deviceId:N}:temperature"]);
+        registry.Name(deviceId, "kitchen");
+        var requests = new RecordingHelperRequests();
+        var stateFeed = new StubStateFeed();
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
+        await dispatcher.StartAsync(CancellationToken.None);
+
+        await stateFeed.PublishAsync(new DeviceStateSnapshot(deviceId, "src", "{}", _clock.UtcNow), CancellationToken.None);
+
+        requests.Requested.Should().Equal(helperId);
+        await dispatcher.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_changed_helper_requests_the_helpers_reading_it_by_id()
+    {
+        var changedHelperId = Guid.NewGuid();
+        var dependentId = Guid.NewGuid();
+        var registry = new HelperGraphTestState();
+        registry.SetDependencies(changedHelperId, []);
+        registry.SetDependencies(dependentId, [$"helper:{changedHelperId:N}"]);
+        var requests = new RecordingHelperRequests();
+        var stateFeed = new StubStateFeed();
+        var dispatcher = BuildDispatcher(stateFeed, registry, requests);
+        await dispatcher.StartAsync(CancellationToken.None);
+
+        await stateFeed.PublishAsync(
+            new DeviceStateSnapshot(
+                LogicalDeviceId: changedHelperId,
+                SourceId: HelperEventConstants.BuildSourceId(changedHelperId),
+                StateJson: "{\"HelperName\":\"armed\",\"AttachedToLogicalDeviceId\":null}",
+                CapturedAtUtc: _clock.UtcNow),
+            CancellationToken.None);
+
+        requests.Requested.Should().Equal(dependentId);
+        await dispatcher.StopAsync(CancellationToken.None);
+    }
+
     private static readonly DateTimeOffset FreshnessNow = new(2026, 5, 21, 10, 0, 0, TimeSpan.Zero);
     private static readonly AutomationFreshnessOptions Ttl120 = new() { StaleTtlSeconds = 120 };
 

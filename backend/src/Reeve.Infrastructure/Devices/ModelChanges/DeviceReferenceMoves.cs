@@ -1,7 +1,9 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Persistence;
+using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 
 namespace Reeve.Infrastructure.Devices.ModelChanges;
@@ -61,17 +63,59 @@ internal static class DeviceReferenceMoves
             .Select(helper => new CollapseHelperRef(helper.Id, helper.Name)).ToList();
         var (move, stay) = CollapseHelperMoves.Choose(attached, onTarget);
         var ids = move.Select(helper => helper.Id).ToList();
-        if (ids.Count > 0)
+        var readers = await ReadersByIdAsync(db, fromDeviceId, cancellationToken).ConfigureAwait(false);
+        var locked = ids.Union(readers).ToArray();
+        if (locked.Length > 0)
         {
-            var locked = ids.ToArray();
             await db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM automation.helpers WHERE "Id" = ANY({locked}) ORDER BY "Id" FOR NO KEY UPDATE""",
                 cancellationToken).ConfigureAwait(false);
+        }
+        if (ids.Count > 0)
+        {
             await db.Helpers.Where(helper => ids.Contains(helper.Id) && helper.AttachedToLogicalDeviceId == fromDeviceId)
                 .ExecuteUpdateAsync(update => update.SetProperty(helper => helper.AttachedToLogicalDeviceId, toDeviceId)
                     .SetProperty(helper => helper.UpdatedAtUtc, now), cancellationToken)
                 .ConfigureAwait(false);
         }
+        foreach (var helperId in readers)
+            await RewriteDeviceIdAsync(db, helperId, fromDeviceId, toDeviceId, now, cancellationToken).ConfigureAwait(false);
         return stay;
+    }
+
+    private static async Task<IReadOnlyList<Guid>> ReadersByIdAsync(ReeveDbContext db, Guid deviceId, CancellationToken cancellationToken)
+    {
+        var pattern = $"device%:{deviceId:N}%";
+        return await db.HelperExpressionDependencies.AsNoTracking()
+            .Where(dependency => EF.Functions.ILike(dependency.DependencyKey, pattern))
+            .Select(dependency => dependency.HelperId).Distinct().OrderBy(id => id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task RewriteDeviceIdAsync(ReeveDbContext db, Guid helperId, Guid fromDeviceId, Guid toDeviceId, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var body = await db.Helpers.AsNoTracking().Where(helper => helper.Id == helperId).Select(helper => helper.ExpressionBody)
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (body is null) return;
+
+        var rewritten = HelperExpressionIds.ReplaceDevice(body, fromDeviceId, toDeviceId);
+        await db.Helpers.Where(helper => helper.Id == helperId)
+            .ExecuteUpdateAsync(update => update.SetProperty(helper => helper.ExpressionBody, rewritten)
+                .SetProperty(helper => helper.UpdatedAtUtc, now), cancellationToken).ConfigureAwait(false);
+
+        var keys = ExpressionDependencyWalker.Instance.DependenciesFromSource(rewritten);
+        var stored = await db.HelperExpressionDependencies.AsNoTracking().Where(dependency => dependency.HelperId == helperId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var gone = stored.Where(dependency => !keys.Contains(dependency.DependencyKey)).ToList();
+        var missing = keys.Except(stored.Select(dependency => dependency.DependencyKey), StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal).ToList();
+        foreach (var (dependency, key) in gone.Zip(missing))
+            await db.HelperExpressionDependencies.Where(row => row.Id == dependency.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.DependencyKey, key), cancellationToken).ConfigureAwait(false);
+        var surplus = gone.Skip(missing.Count).Select(dependency => dependency.Id).ToList();
+        if (surplus.Count > 0)
+            await db.HelperExpressionDependencies.Where(row => surplus.Contains(row.Id))
+                .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }
 }

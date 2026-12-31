@@ -1242,9 +1242,11 @@ held after the merge commits until its rewritten draft is published.
 
 The `device-follow-ups` step first places and lifts [holds](#switch-and-holds) for every automation. It then raises and
 clears the alerts about devices, missing references, automations that are held, a missing home location, a missing C#
-Script plugin and called workflows with their own run policy. It has no period. It runs after a restart, a minute after a run that failed, when a finished collapse could not
-clear its alert, and after a change of what it judges: a device, a helper, a geofence, an automation or its triggers, the current
-version or run policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
+Script plugin, called workflows with their own run policy and
+[helpers with a reference that cannot be found](helpers.md#references-that-cannot-be-found). It has no period. It runs
+after a restart, a minute after a run that failed, when a finished collapse could not clear its alert, and after a
+change of what it judges: a device, a helper, a geofence, an automation or its triggers, the current version or run
+policy of a workflow, a scene, a shared dashboard, a finding of the device model, the installed plugins
 or the home. Device reports, helper values, runs and health changes do not run it. A change made directly in the
 database, past Reeve, is seen with the next change made through Reeve or after a restart. An alert that cannot be
 written does not stop the others; the run fails and is tried again. The alert about an automation the step has just
