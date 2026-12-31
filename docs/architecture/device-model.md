@@ -470,7 +470,10 @@ written as telemetry.
   clients with the labels come from these options (null means the built-in defaults).
 - **One label, computed once.** The fresh/stale label is computed in one place for REST and SignalR, and the physical and
   logical pages use the same last-heard instant, so their badges cannot contradict each other. Offline wins. No observation
-  reads "unknown". A device that is not Offline reads stale while its source's adapter session is definitely lost. "Silent"
+  reads "unknown". A device that is not Offline reads stale while its source's adapter session is definitely lost. That is
+  judged from the deployments the replica holds in memory and the sessions, so a read of devices does not ask the
+  database which workloads exist; while the deployments are not loaded yet the label stays, and plugins do not count as
+  ready with their adapters, so automations and interrupted runs wait. "Silent"
   (`SilentAfterSeconds`, default one day) is a separate verdict. Clients read reachability from availability, not from this
   label ([constraints](constraints.md#reachability-is-read-from-availability-not-from-the-freshness-label)).
 - **The automation freshness gate suppresses only the side effect.** State is always persisted. A state change whose

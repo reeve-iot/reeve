@@ -100,8 +100,8 @@ public sealed partial class ActiveSourceSwitches(
                 return;
             }
 
-            var lostInstances = await services.GetRequiredService<SessionLossReader>().ReadLostAsync(
-                devices.Select(device => device.PluginInstanceId).OfType<Guid>(), CancellationToken.None);
+            var lostInstances = (await services.GetRequiredService<SessionLossReader>().ReadLostAsync(
+                devices.Select(device => device.PluginInstanceId).OfType<Guid>(), CancellationToken.None)).Lost;
             var values = services.GetRequiredService<IDeviceRealtimeNotifier>();
             var current = await NotOvertakenAsync([.. devices.Where(device => shown.ContainsKey(device.Id))]);
             await Task.WhenAll(current

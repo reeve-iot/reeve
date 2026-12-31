@@ -60,8 +60,8 @@ public sealed class PhysicalDeviceService(
             .Select(device => new { Device = device, Access = DeviceAccessContextProvider.ResolveAccess(accessContext, device.Id, now) })
             .Where(item => item.Access.CanView)
             .ToArray();
-        var lostInstances = await sessionLoss.ReadLostAsync(
-            visible.SelectMany(item => item.Device.Sources).Select(source => source.PluginInstanceId), cancellationToken);
+        var lostInstances = (await sessionLoss.ReadLostAsync(
+            visible.SelectMany(item => item.Device.Sources).Select(source => source.PluginInstanceId), cancellationToken)).Lost;
 
         return visible
             .SelectMany(item => item.Device.Sources
@@ -109,7 +109,7 @@ public sealed class PhysicalDeviceService(
 
         var source = device.Sources.First(s => s.Id == deviceSourceId);
         var pluginsById = await LoadPluginAttributionAsync(cancellationToken);
-        var lostInstances = await sessionLoss.ReadLostAsync([source.PluginInstanceId], cancellationToken);
+        var lostInstances = (await sessionLoss.ReadLostAsync([source.PluginInstanceId], cancellationToken)).Lost;
 
         return MapDetail(device, source, shownCommands, access, now, freshness, pluginsById, lostInstances) with
         {

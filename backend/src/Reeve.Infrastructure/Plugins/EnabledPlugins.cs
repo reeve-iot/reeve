@@ -24,6 +24,7 @@ internal sealed class EnabledPlugins(
             .Select(row => row.Key)
             .ToArray();
         return enabled.All(instances.IsInstanceRunning)
-            && (!withAdapters || (await adapters.ReadLostAsync(enabled, cancellationToken).ConfigureAwait(false)).Count == 0);
+            && (!withAdapters || await adapters.ReadLostAsync(enabled, cancellationToken).ConfigureAwait(false)
+                is { DeploymentsLoaded: true, Lost.Count: 0 });
     }
 }

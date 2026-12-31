@@ -1464,8 +1464,8 @@ public sealed class DeviceService(
         return rows.ToDictionary(r => r.Id, r => (r.PluginTypeId, r.DisplayName));
     }
 
-    private Task<IReadOnlySet<Guid>> ReadLostInstancesAsync(IEnumerable<LogicalDevice> devices, CancellationToken ct)
-        => sessionLoss.ReadLostAsync(devices.Select(device => device.PluginInstanceId).OfType<Guid>(), ct);
+    private async Task<IReadOnlySet<Guid>> ReadLostInstancesAsync(IEnumerable<LogicalDevice> devices, CancellationToken ct)
+        => (await sessionLoss.ReadLostAsync(devices.Select(device => device.PluginInstanceId).OfType<Guid>(), ct)).Lost;
 
     private static bool IsSessionLost(LogicalDevice device, IReadOnlySet<Guid> lostInstances)
         => device.PluginInstanceId is { } pluginInstanceId && lostInstances.Contains(pluginInstanceId);
