@@ -18,7 +18,9 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Helpers;
 using Reeve.Tests.Shared;
+using CanonicalDevice = Reeve.Contracts.Devices.Canonical.CanonicalDevice;
 using LightDevice = Reeve.Contracts.Devices.Canonical.LightDevice;
+using SmokeCoDetectorDevice = Reeve.Contracts.Devices.Canonical.SmokeCoDetectorDevice;
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
 
 namespace Reeve.Infrastructure.Tests.Devices;
@@ -181,8 +183,8 @@ public sealed class ActiveSourceSwitchesTests
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var instanceId = Guid.NewGuid();
-        var main = new DeviceSource(instanceId, "lamp-main", "Light", null, Now);
-        var backup = new DeviceSource(instanceId, "lamp-backup", "Light", null, Now);
+        var main = new DeviceSource(instanceId, "lamp-main", deviceType, null, Now);
+        var backup = new DeviceSource(instanceId, "lamp-backup", deviceType, null, Now);
         var device = new LogicalDevice(Guid.NewGuid(), deviceType, "Lamp", null, main, Now);
         device.SetFreshnessTtlSecondsOverride(windowSeconds, Now);
         device.AttachSource(backup, Now);
@@ -199,7 +201,9 @@ public sealed class ActiveSourceSwitchesTests
 
     private static DeviceCurrentState StateOf(DeviceSource source)
     {
-        var state = new LightDevice(Guid.NewGuid(), source.ExternalId, "Lamp", Online: true, Now, IsOn: true, Brightness: 50);
+        CanonicalDevice state = source.DeviceType == "Light"
+            ? new LightDevice(Guid.NewGuid(), source.ExternalId, "Lamp", Online: true, Now, IsOn: true, Brightness: 50)
+            : new SmokeCoDetectorDevice(Guid.NewGuid(), source.ExternalId, "Lamp", Online: true, Now, SmokeDetected: false);
         return new DeviceCurrentState(
             source.Id, JsonDocument.Parse("{}"), Now, Now,
             JsonSerializer.SerializeToDocument(state, state.GetType(), JsonSerializerOptions.Web));
