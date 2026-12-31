@@ -304,6 +304,27 @@ public sealed class WidgetSnapshotTests
     }
 
     [Fact]
+    public void A_cell_reads_the_readings_the_household_chose()
+    {
+        var lamp = Lamp(on: true, brightnessPercent: 80) with
+        {
+            BasicTilePreferences = new Reeve.Contracts.Devices.BasicTilePreferencesDto(
+                "auto",
+                Reeve.Contracts.Devices.BasicTileStateLineDto.FromKeys(["light.brightness"]),
+                Reeve.Contracts.Devices.BasicTileVisibility.Auto),
+        };
+
+        var cell = FavouritesWidgetSnapshot.Create(
+            isAuthenticated: true,
+            favourites: [lamp.Id],
+            accessibleDevices: [lamp],
+            isFromOfflineCache: false,
+            nowUtc: JustAfter).Cells.Single();
+
+        cell.StatusLine.Should().StartWith("On · Brightness 80");
+    }
+
+    [Fact]
     public void A_dimmer_on_at_two_percent_still_renders_the_eight_percent_minimum_fill()
     {
         var snapshot = FavouritesWidgetSnapshot.Create(

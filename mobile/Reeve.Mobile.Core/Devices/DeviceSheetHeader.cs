@@ -30,7 +30,7 @@ public sealed record DeviceSheetHeader(
     public static DeviceSheetHeader From(TypedDeviceDetailResponse detail, DateTimeOffset nowUtc, bool silent = false)
     {
         ArgumentNullException.ThrowIfNull(detail);
-        var tile = DeviceTileState.From(detail.ToSummary(silent), nowUtc);
+        var tile = DeviceTileState.From(detail.ToSummary(silent), nowUtc, honoursReadingChoice: false);
         return new DeviceSheetHeader(
             detail.FriendlyName,
             detail.RoomId,

@@ -228,6 +228,12 @@ State line (without "as of"):
 | Appliance | Its programme state and the time left ("Running · 31 min left"), or "On" or "Off" from its power switch when it reports no state |
 | Sensor | Its most important reading (temperature before humidity), then the next one ("Humidity 24 %"). It speaks its battery only when nothing else can. A battery is never the hero. |
 
+**Chosen readings.** The readings a household picks for a tile (the **Basic tile** section of a device page) apply on the phone as in the browser: on tiles, favourite rows and the favourites widget. Without a choice the phone uses its own order above. A sheet header does not follow the choice.
+
+- The first chosen reading that is a number takes the hero. A tile with a switch and a camera tile have no hero, so the number joins the state line.
+- The state line starts with the state word and carries the other chosen readings in the household's order, numbers with their names. A favourite row and the widget have no hero, so their line carries every chosen reading.
+- A chosen reading the device no longer declares is skipped. When none is left, the phone's own order applies. A declared reading that has not reported shows nothing.
+
 **Offline** is one verdict, decided in one place. A device is unavailable when its server availability is Offline or Orphaned, or when it is Silent (a sensor or presence reporter quiet past `Automations:Freshness:SilentAfterSeconds`; omitted on the wire when false, and a push frame that does not say keeps the earlier value). A camera or a scene controller aside, a device that declares no capability or carries no canonical state is unavailable as well. Such a tile reads "Offline · 3 h ago" when the server says Offline or Orphaned, and "Unavailable · 3 h ago" otherwise. The time is measured from the newer of the device's last contact and capture, with no clause when neither exists. Offline is never derived from age, so a lamp quiet for days is not offline, and not from the phone's cache, which a banner announces once.
 
 **Formatting.** Tiles, the Home summary, sheets and chart axes format values the same way as the web: °C with one decimal, percent whole, degrees whole and written "°", W whole, kWh with two decimals, lux whole with grouping. Halves round away from zero, a non-breaking space precedes the symbol, and separators follow the phone's current culture.

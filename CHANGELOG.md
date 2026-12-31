@@ -133,6 +133,8 @@ Changed:
 
 Fixed:
 
+- **The phone shows the readings you chose for a tile**, on tiles, favourites and the favourites widget, not only in the
+  browser.
 - **The phone no longer shows a scene controller as unavailable** when it has never reported a state, as the browser does.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
