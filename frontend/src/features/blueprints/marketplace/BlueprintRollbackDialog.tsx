@@ -14,13 +14,15 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
-import type { BlueprintRollbackResponse } from '../../../contracts/blueprintContracts'
+import type { BlueprintInputDefinition, BlueprintInputValue, BlueprintRollbackResponse } from '../../../contracts/blueprintContracts'
 import type { InstalledBlueprint } from '../../../contracts/generated/blueprints'
 import { WorkflowSaveAnswerSummary } from '../../automations/WorkflowSaveAnswerSummary'
 import { DroppedSecretsNotice } from '../../automations/DroppedSecretsNotice'
 import { ScriptApprovalCheckbox } from '../ScriptApprovalCheckbox'
 import { DraftDiscardConfirm } from '../DraftDiscardConfirm'
-import { draftDiscardAsked } from '../blueprintInputUtils'
+import { BlueprintInputForm } from '../BlueprintInputForm'
+import { areBindingsComplete, draftDiscardAsked, initialBindings, parseBindings, rollbackInputsAsked } from '../blueprintInputUtils'
+import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
 import { Timestamp } from '../../../lib/Timestamp'
 
 interface Props {
@@ -39,6 +41,15 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
   const [rollbackError, setRollbackError] = useState<string | null>(null)
   const [scriptApproved, setScriptApproved] = useState(false)
   const [unpublished, setUnpublished] = useState<BlueprintRollbackResponse | null>(null)
+  const [askedInputs, setAskedInputs] = useState<BlueprintInputDefinition[]>([])
+  const [inputValues, setInputValues] = useState<Record<string, BlueprintInputValue>>({})
+  const decimalGuard = useDecimalGuard()
+
+  const resetAskedInputs = () => {
+    setAskedInputs([])
+    setInputValues({})
+    setRollbackError(null)
+  }
 
   const versionsQuery = useQuery({
     queryKey: queryKeys.blueprintMarketplaceVersions(installed.repositoryId, installed.blueprintSlug),
@@ -78,9 +89,11 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
     && !!selectedVersion
     && (!showScriptApproval || scriptApproved)
     && (!draftDiscardPromptShown || draftDiscardConfirmed)
+    && areBindingsComplete(askedInputs, inputValues)
+    && !decimalGuard.blocked
 
   const rollbackMutation = useMutation({
-    mutationFn: (target: { version: string; installationId: string }) =>
+    mutationFn: (target: { version: string; installationId: string; inputBindings?: Record<string, BlueprintInputValue> }) =>
       apiClient.blueprints.rollbackMarketplaceBlueprint(
         installed.repositoryId,
         installed.blueprintSlug,
@@ -100,6 +113,16 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
       else setUnpublished(res)
     },
     onError: (err: unknown) => {
+      const asked = rollbackInputsAsked(err)
+      if (asked && installation) {
+        const names = new Set(asked.map((input) => input.name))
+        const inputs = [...askedInputs.filter((input) => !names.has(input.name)), ...asked]
+        setAskedInputs(inputs)
+        setInputValues({
+          ...initialBindings(inputs, parseBindings(installation.inputBindingsJson)),
+          ...inputValues,
+        })
+      }
       if (draftDiscardAsked(err)) {
         setDraftDiscardPromptShown(true)
         setRollbackError(null)
@@ -118,6 +141,19 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
       if (!b.installedAtUtc) return -1
       return b.installedAtUtc.localeCompare(a.installedAtUtc)
     })
+    .filter((v, index, sorted) => sorted.findIndex((other) => other.version === v.version) === index)
+
+  const askedNames = new Set(askedInputs.map((input) => input.name))
+  const rollback = () => {
+    if (!installation || !selectedVersion) return
+    rollbackMutation.mutate({
+      version: selectedVersion,
+      installationId: installation.id,
+      ...(askedInputs.length > 0 && {
+        inputBindings: Object.fromEntries(Object.entries(inputValues).filter(([name]) => askedNames.has(name))),
+      }),
+    })
+  }
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
@@ -135,14 +171,18 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
                     onClick={() => {
                       setPickedInstallationId(i.id)
                       setSelectedVersion(null)
-                      setRollbackError(null)
+                      resetAskedInputs()
                       setDraftDiscardPromptShown(false)
                       setDraftDiscardConfirmed(false)
                     }}
                   >
                     <ListItemText
-                      primary={workflowName(i.workflowId) ?? <>Installed: <Timestamp value={i.installedUtc} /></>}
-                      secondary={`Version ${i.installedVersion}`}
+                      primary={workflowName(i.workflowId) ?? 'Installation'}
+                      secondary={
+                        <>
+                          <span>Version {i.installedVersion}</span> · Installed: <Timestamp value={i.installedUtc} />
+                        </>
+                      }
                     />
                   </ListItemButton>
                 ))}
@@ -178,7 +218,10 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
                   <ListItemButton
                     key={v.version}
                     selected={selectedVersion === v.version}
-                    onClick={() => setSelectedVersion(v.version)}
+                    onClick={() => {
+                      setSelectedVersion(v.version)
+                      resetAskedInputs()
+                    }}
                   >
                     <ListItemText
                       primary={v.version}
@@ -191,6 +234,14 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
                   </ListItemButton>
                 ))}
               </List>
+            </>
+          )}
+          {askedInputs.length > 0 && (
+            <>
+              <Typography variant="subtitle2">Version {selectedVersion} needs these input values:</Typography>
+              <DecimalGuardContext value={decimalGuard.registry}>
+                <BlueprintInputForm inputs={askedInputs} values={inputValues} onChange={setInputValues} />
+              </DecimalGuardContext>
             </>
           )}
           {showScriptApproval && (
@@ -227,11 +278,7 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
         <Button
           variant="contained"
           color="warning"
-          onClick={() => {
-            if (installation && selectedVersion) {
-              rollbackMutation.mutate({ version: selectedVersion, installationId: installation.id })
-            }
-          }}
+          onClick={rollback}
           disabled={!canRollback || rollbackMutation.isPending}
           startIcon={rollbackMutation.isPending ? <CircularProgress size={16} /> : null}
         >

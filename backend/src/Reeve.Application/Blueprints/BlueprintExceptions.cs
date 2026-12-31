@@ -83,14 +83,16 @@ public sealed class BlueprintRollbackInstallationRequiredException(string bluepr
 public sealed class BlueprintRollbackVersionNotFoundException(string blueprintId, string version)
     : Exception($"No prior install found for blueprint '{blueprintId}' version '{version}'.");
 
-public sealed class BlueprintRollbackRequiresNewBindingsException(
+public sealed class BlueprintRollbackInputsRequiredException(
     string blueprintId,
     string version,
-    IReadOnlyList<string> missingInputNames)
-    : Exception($"Blueprint '{blueprintId}' version '{version}' needs input values this installation does not have: {string.Join(", ", missingInputNames)}. Nothing was changed. To provide them, uninstall the blueprint and install it again.")
+    IReadOnlyList<string> inputNames,
+    string reason,
+    string inputsSchemaJson)
+    : Exception($"Blueprint '{blueprintId}' version '{version}' cannot use the input values of this installation: {reason}. Nothing was changed. Provide values for these inputs.")
 {
-    public IReadOnlyList<string> MissingInputNames { get; } = missingInputNames;
-}
+    public const string ErrorCode = "rollback_inputs_required";
 
-public sealed class BlueprintRollbackWorkflowMissingException(Guid workflowId)
-    : Exception($"Workflow {workflowId} of this installation no longer exists. Uninstall the blueprint and install it again.");
+    public IReadOnlyList<string> InputNames { get; } = inputNames;
+    public string InputsSchemaJson { get; } = inputsSchemaJson;
+}

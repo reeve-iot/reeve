@@ -25,7 +25,7 @@ internal sealed class BlueprintInstallationUpdater(
         var installation = change.Installation;
         var gated = change.Gated;
 
-        var inputs = await CarryBindingsAsync(change, homeId, cancellationToken);
+        var inputs = await CarryBindingsAsync(change, homeId, supplied: null, cancellationToken);
 
         if (inputs.Missing.Count > 0)
         {
@@ -95,12 +95,9 @@ internal sealed class BlueprintInstallationUpdater(
     {
         var installation = await FindForRollbackAsync(userId, repoId, blueprintId, request.InstallationId, cancellationToken);
         var change = await LoadStoredAsync(userId, installation, request.Version, approveScripts, cancellationToken);
-        var inputs = await CarryBindingsAsync(change, homeId, cancellationToken);
-        if (inputs.Missing.Count > 0)
-            throw new BlueprintRollbackRequiresNewBindingsException(blueprintId, request.Version, inputs.Missing);
-
+        var inputs = await CarryRollbackBindingsAsync(change, homeId, request.InputBindings, cancellationToken);
         var workflowName = await workflowRerender.NameOrNullAsync(installation.WorkflowId, cancellationToken)
-            ?? throw new BlueprintRollbackWorkflowMissingException(installation.WorkflowId);
+            ?? change.Gated.Export.Name;
 
         var fromVersion = installation.InstalledVersion;
         var rerendered = await RerenderAsync(change, inputs.Definitions, inputs.Bindings, discardDraft, cancellationToken);
@@ -180,12 +177,45 @@ internal sealed class BlueprintInstallationUpdater(
         IReadOnlyList<string> Missing,
         IReadOnlyList<string> Dropped);
 
+    private async Task<CarriedBindings> CarryRollbackBindingsAsync(
+        InstallationChange change, Guid homeId, IReadOnlyDictionary<string, object?>? supplied,
+        CancellationToken cancellationToken)
+    {
+        var blueprintId = change.Installation.BlueprintId;
+        try
+        {
+            var inputs = await CarryBindingsAsync(change, homeId, supplied, cancellationToken);
+            if (inputs.Missing.Count > 0)
+                throw InputsRequired(change, inputs.Missing, $"no value for {string.Join(", ", inputs.Missing)}");
+
+            if (homeId == Guid.Empty)
+                BlueprintBindings.EnsureSchemaValid(blueprintId, inputs.Definitions, inputs.Bindings);
+
+            return inputs;
+        }
+        catch (BlueprintInputBindingValidationException ex)
+        {
+            throw InputsRequired(
+                change,
+                ex.Errors.Select(e => e.InputName).Distinct().ToList(),
+                string.Join("; ", ex.Errors.Select(e => $"{e.InputName}: {e.ErrorCode}")));
+        }
+    }
+
+    private static BlueprintRollbackInputsRequiredException InputsRequired(
+        InstallationChange change, IReadOnlyList<string> inputNames, string reason) =>
+        new(change.Installation.BlueprintId, change.Version, inputNames, reason,
+            BlueprintMarketplaceService.BuildInputsSchemaJson(change.Installation.BlueprintId, change.Gated.ContentJson, inputNames));
+
     private async Task<CarriedBindings> CarryBindingsAsync(
-        InstallationChange change, Guid homeId, CancellationToken cancellationToken)
+        InstallationChange change, Guid homeId, IReadOnlyDictionary<string, object?>? supplied,
+        CancellationToken cancellationToken)
     {
         var installation = change.Installation;
         var definitions = BlueprintBindings.ParseInputDefinitions(installation.BlueprintId, change.Gated.ContentJson);
         var existing = BlueprintBindings.ReadStored(installation.InputBindingsJson);
+        foreach (var (name, value) in BlueprintBindings.Copy(supplied))
+            existing[name] = value;
 
         var missing = definitions
             .Where(d => d.Required && d.Default == null && !existing.ContainsKey(d.Name))

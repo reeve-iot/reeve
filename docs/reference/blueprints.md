@@ -256,9 +256,13 @@ A rollback rewrites the workflow of one installation from the copy of the chosen
 holds, with the input values stored on that installation. The workflow keeps its id and name, the installation moves to
 that version, and changes made to the workflow by hand are overwritten. The request names the installation with
 `installationId`. It may leave it out only while the caller has one installation of the blueprint; otherwise it answers
-`409`. A version that requires a value the installation does not hold answers `409` naming the inputs, a version with
-no history row answers `404`, and a row whose stored copy is missing answers `400`. In each case nothing changes.
-Versions are not pinned, so a later update or repair renders the latest version again.
+`409`. A version with no history row answers `404`, and a row whose stored copy is missing answers `400`. In each case
+nothing changes. Versions are not pinned, so a later update or repair renders the latest version again.
+
+When the chosen version requires a value the installation does not hold, or refuses a stored one, the rollback changes
+nothing and answers `409` with `errorCode` `rollback_inputs_required` and the definitions of those inputs in
+`inputsSchemaJson`, in the form of the detail endpoint's inputs schema. The dialog shows the input form for them and
+sends the values again. Values sent in `inputBindings` are merged over the stored ones and saved with the installation.
 
 When the re-render would replace a workflow that holds an unpublished draft, rollback, update and repair answer `409` with
 `errorCode` `draft_discard_required` and change nothing. The dialog says the draft would be discarded and resends
@@ -278,7 +282,7 @@ Repository administration requires the `blueprints.repositories.manage` permissi
 | POST | `/api/blueprints/repositories/{id}/sync` | Rate-limited per repository |
 | GET | `/api/blueprints` and `/api/blueprints/{repoId}/{blueprintId}` | Detail includes the typed inputs schema |
 | POST | `/api/blueprints/{repoId}/{blueprintId}/install-with-inputs` | Install with typed bindings. Answers `409` with `errorCode` `capability_switched_off` when the blueprint holds the C# script block and the deployment turned scripting off (a caller without the scripting permission gets `403` first). A privileged plugin block needs the permission and the approval but not the scripting switch, so the install dialog disables Install for the switch only when the template holds a `CSharpScript` node. |
-| POST | `/api/blueprints/marketplace/{repoId}/{slug}/rollback` | Body: `version` and `installationId`. See [installation lifecycle](#installation-lifecycle). Answers `409` with `errorCode` `draft_discard_required` over an unpublished draft unless `discardDraft=true`. |
+| POST | `/api/blueprints/marketplace/{repoId}/{slug}/rollback` | Body: `version`, `installationId` and optionally `inputBindings`. See [installation lifecycle](#installation-lifecycle). Answers `409` with `errorCode` `rollback_inputs_required` when the version needs other input values, and with `draft_discard_required` over an unpublished draft unless `discardDraft=true`. |
 | GET | `/api/blueprints/updates` | |
 | GET | `/api/blueprint-installations` and `/{id}` | |
 | POST | `/api/blueprint-installations/{id}/update`, `/repair`, `/validate-all` | `validate-all` is rate-limited per user. `update` and `repair` answer `409` with `errorCode` `capability_switched_off` for a blueprint that holds the C# script block while the deployment turned scripting off, and `409` with `errorCode` `draft_discard_required` over an unpublished draft unless `discardDraft=true`. |

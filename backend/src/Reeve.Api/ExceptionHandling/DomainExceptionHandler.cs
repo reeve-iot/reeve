@@ -419,8 +419,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             BlueprintInstallationNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             BlueprintRollbackVersionNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             BlueprintRollbackInstallationRequiredException => (StatusCodes.Status409Conflict, ConflictTitle),
-            BlueprintRollbackRequiresNewBindingsException => (StatusCodes.Status409Conflict, ConflictTitle),
-            BlueprintRollbackWorkflowMissingException => (StatusCodes.Status409Conflict, ConflictTitle),
+            BlueprintRollbackInputsRequiredException => (StatusCodes.Status409Conflict, ConflictTitle),
 
             FeatureManagedException => (StatusCodes.Status409Conflict, ConflictTitle),
             WorkloadProviderSwitchPendingException => (StatusCodes.Status409Conflict, ConflictTitle),

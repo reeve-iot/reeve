@@ -462,6 +462,13 @@ internal sealed class BlueprintMarketplaceService(
         }
     }
 
+    internal static string BuildInputsSchemaJson(string blueprintId, string contentJson, IReadOnlyCollection<string> inputNames)
+    {
+        var all = JsonNode.Parse(BuildInputsSchemaJson(blueprintId, contentJson)!)!.AsArray();
+        var named = all.Where(node => inputNames.Contains(node!["name"]!.GetValue<string>()));
+        return new JsonArray([.. named.Select(node => node!.DeepClone())]).ToJsonString();
+    }
+
     internal static string? BuildInputsSchemaJson(string blueprintId, string contentJson)
     {
         JsonNode? inputsNode;

@@ -135,7 +135,7 @@ Fixed:
 
 - **Rolling a blueprint back now changes the installed workflow.** It used to add a second workflow and leave the
   installation and its running workflow on the newer version. A rollback now rewrites the workflow of one installation,
-  overwriting changes made to it by hand. If you rolled a blueprint back before, check your workflows for that second
+  overwriting changes made to it by hand, and asks for input values that the chosen version needs. If you rolled a blueprint back before, check your workflows for that second
   copy and which version the installed one runs: nothing is repaired automatically. An API client that rolls back a
   blueprint installed more than once must send `installationId`.
 - **The event log records that a repair closed an issue.** A finished repair resolved the issue without a

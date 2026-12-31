@@ -13,6 +13,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Core.Model;
 
 namespace Reeve.Api.IntegrationTests.Blueprints;
 
@@ -155,8 +156,12 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
             db.BlueprintInstalls.Add(new BlueprintInstall(
                 Guid.NewGuid(), repoId, "gone-bp", "1.0.0",
                 factory.Clock.UtcNow, TestAuthHandler.UserId));
+            var workflow = new Workflow(
+                Guid.NewGuid(), "Gone Blueprint", null, TestAuthHandler.UserId, factory.Clock.UtcNow, null, null, null);
+            db.WorkflowStore().Workflows.Add(workflow);
+            await db.WorkflowStore().SaveChangesAsync();
             db.BlueprintInstallations.Add(new BlueprintInstallation(
-                Guid.NewGuid(), Guid.NewGuid(), repoId, "gone-bp", "1.0.0", null,
+                Guid.NewGuid(), workflow.Id, repoId, "gone-bp", "1.0.0", null,
                 factory.Clock.UtcNow, TestAuthHandler.UserId));
             await db.SaveChangesAsync();
         }

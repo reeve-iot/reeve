@@ -224,36 +224,59 @@ public sealed class BlueprintRollbackTests
     }
 
     [Fact]
-    public async Task A_rollback_of_an_installation_whose_workflow_is_gone_is_refused()
-    {
-        using var home = await Home.CreateAsync("rollback_workflow_gone");
-        var (_, installationId) = await home.InstallAsync(10);
-        await home.UpdateAsync(installationId);
-        var missing = Guid.NewGuid();
-        await home.Db.BlueprintInstallations.ExecuteUpdateAsync(set => set.SetProperty(i => i.WorkflowId, missing));
-        home.Db.ClearBoth();
-
-        var act = () => home.RollbackAsync();
-
-        await act.Should().ThrowAsync<BlueprintRollbackWorkflowMissingException>();
-        (await home.VersionOfAsync(installationId)).Should().Be("2.0.0");
-    }
-
-    [Fact]
-    public async Task A_rollback_that_needs_a_value_the_installation_lacks_names_the_input()
+    public async Task A_rollback_that_needs_a_value_the_installation_lacks_describes_the_input()
     {
         using var home = await Home.CreateAsync("rollback_missing_value");
         var (_, installationId) = await home.InstallAsync(10);
-        var content = JsonNode.Parse(Updates.BlueprintContentWithThreshold("v0-node", "0.5.0"))!;
-        content["inputs"]!.AsArray().Add(JsonNode.Parse(
-            """{"name":"delay","label":"Delay","required":true,"selector":{"type":"number"}}"""));
-        await home.RecordStoredCopyAsync("0.5.0", content.ToJsonString(), User);
+        await home.RecordStoredCopyAsync("0.5.0", ContentNeedingDelay(), User);
 
         var act = () => home.RollbackAsync("0.5.0");
 
-        (await act.Should().ThrowAsync<BlueprintRollbackRequiresNewBindingsException>())
-            .Which.MissingInputNames.Should().Equal("delay");
+        var refused = (await act.Should().ThrowAsync<BlueprintRollbackInputsRequiredException>()).Which;
+        refused.InputNames.Should().Equal("delay");
+        var described = JsonNode.Parse(refused.InputsSchemaJson)!.AsArray().Should().ContainSingle().Subject!;
+        described["name"]!.GetValue<string>().Should().Be("delay");
+        described["label"]!.GetValue<string>().Should().Be("Delay");
         (await home.VersionOfAsync(installationId)).Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task A_rollback_takes_the_missing_value_from_the_request_and_stores_it_with_the_installation()
+    {
+        using var home = await Home.CreateAsync("rollback_supplied_value");
+        var (_, installationId) = await home.InstallAsync(10);
+        await home.RecordStoredCopyAsync("0.5.0", ContentNeedingDelay(), User);
+
+        await home.RollbackAsync("0.5.0", inputBindings: Values("delay", 5));
+
+        (await home.VersionOfAsync(installationId)).Should().Be("0.5.0");
+        var stored = JsonNode.Parse(await home.BindingsOfAsync(installationId))!;
+        stored["delay"]!.GetValue<int>().Should().Be(5);
+        stored["threshold"]!.GetValue<int>().Should().Be(10);
+    }
+
+    [Fact]
+    public async Task A_rollback_asks_again_for_a_value_the_old_version_refuses()
+    {
+        using var home = await Home.CreateAsync("rollback_refused_value");
+        var (_, installationId) = await home.InstallAsync(10);
+
+        var act = () => home.RollbackAsync(inputBindings: Values("threshold", "warm"));
+
+        (await act.Should().ThrowAsync<BlueprintRollbackInputsRequiredException>())
+            .Which.InputNames.Should().Equal("threshold");
+        JsonNode.Parse(await home.BindingsOfAsync(installationId))!["threshold"]!.GetValue<int>().Should().Be(10);
+    }
+
+    private static Dictionary<string, object?> Values(string name, object value) =>
+        new() { [name] = JsonSerializer.SerializeToElement(value) };
+
+    private static string ContentNeedingDelay()
+    {
+        var content = JsonNode.Parse(Updates.BlueprintContentWithThreshold("v0-node", "0.5.0"))!;
+        content["inputs"]!.AsArray().Add(JsonNode.Parse(
+            """{"name":"delay","label":"Delay","required":true,"selector":{"type":"number"}}"""));
+        return content.ToJsonString();
     }
 
     [Fact]
@@ -373,11 +396,12 @@ public sealed class BlueprintRollbackTests
         }
 
         public async Task<BlueprintRollbackResponse> RollbackAsync(
-            string version = "1.0.0", Guid? installationId = null, bool approveScripts = false, bool discardDraft = false)
+            string version = "1.0.0", Guid? installationId = null, bool approveScripts = false, bool discardDraft = false,
+            IReadOnlyDictionary<string, object?>? inputBindings = null)
         {
             Db.ClearBoth();
             return await Service.RollbackInstallationAsync(
-                User, Guid.Empty, RepoId, Slug, new BlueprintRollbackRequest(version, installationId),
+                User, Guid.Empty, RepoId, Slug, new BlueprintRollbackRequest(version, installationId, inputBindings),
                 approveScripts, discardDraft);
         }
 
@@ -393,6 +417,13 @@ public sealed class BlueprintRollbackTests
             Db.ClearBoth();
             return await Db.BlueprintInstallations.AsNoTracking()
                 .Where(i => i.Id == installationId).Select(i => i.InstalledVersion).SingleAsync();
+        }
+
+        public async Task<string> BindingsOfAsync(Guid installationId)
+        {
+            Db.ClearBoth();
+            return await Db.BlueprintInstallations.AsNoTracking()
+                .Where(i => i.Id == installationId).Select(i => i.InputBindingsJson).SingleAsync();
         }
 
         public async Task EditByHandAsync(Guid workflowId) =>

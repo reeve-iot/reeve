@@ -211,10 +211,12 @@ public sealed record BlueprintVersionDto(
     bool IsSoftDeleted);
 
 /// <summary>Request body for a blueprint rollback. <c>InstallationId</c> names the installation to roll back; it may be
-/// left out only while the caller has one installation of the blueprint.</summary>
+/// left out only while the caller has one installation of the blueprint. <c>InputBindings</c> are values merged over the
+/// stored ones of that installation, for inputs the chosen version needs.</summary>
 public sealed record BlueprintRollbackRequest(
     [StringLength(256)] [NoControlCharacters] string Version,
-    Guid? InstallationId = null);
+    Guid? InstallationId = null,
+    IReadOnlyDictionary<string, object?>? InputBindings = null);
 
 /// <summary>Response from rollback endpoint. The publish outcome reads as the install response's does.</summary>
 public sealed record BlueprintRollbackResponse(

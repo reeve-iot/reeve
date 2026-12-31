@@ -55,7 +55,7 @@ describe('BlueprintRollbackDialog', () => {
     render(<BlueprintRollbackDialog {...defaultProps} />)
 
     expect(await screen.findByText(/rollback: temperature alert/i)).toBeInTheDocument()
-    expect(screen.getByText(/current version/i)).toBeInTheDocument()
+    expect(await screen.findByText(/current version/i)).toBeInTheDocument()
     expect(await screen.findByText('2.1.0')).toBeInTheDocument()
   })
 
@@ -195,6 +195,47 @@ describe('BlueprintRollbackDialog', () => {
         undefined,
       )
     })
+  })
+
+  it('asks for the values the version needs and resends them', async () => {
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([priorVersion('2.0.0')])
+    const delay = { name: 'delay', label: 'Delay', required: true, selector: { type: 'number' } }
+    const rollback = vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint')
+      .mockRejectedValueOnce(new ApiError('needs values', 409, 'rollback_inputs_required', {
+        inputsSchemaJson: JSON.stringify([delay]),
+      }))
+      .mockResolvedValue(rollbackAnswer())
+    const user = setupUser()
+
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
+    await user.click(await screen.findByText('2.0.0'))
+    await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
+    const field = await screen.findByLabelText(/delay/i)
+    expect(screen.getByRole('button', { name: /rollback to 2\.0\.0/i })).toBeDisabled()
+    await user.type(field, '5')
+    await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
+
+    await waitFor(() => {
+      expect(rollback).toHaveBeenLastCalledWith(
+        installedWithHistory.repositoryId,
+        installedWithHistory.blueprintSlug,
+        { version: '2.0.0', installationId: kitchen.id, inputBindings: { delay: 5 } },
+        undefined,
+        undefined,
+      )
+    })
+  })
+
+  it('lists a version installed more than once only once', async () => {
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
+      priorVersion('2.0.0'),
+      { ...priorVersion('2.0.0'), installedAtUtc: '2026-03-01T00:00:00Z' },
+    ])
+
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
+    expect(await screen.findAllByText('2.0.0')).toHaveLength(1)
   })
 
   it('asks before discarding a draft and resends with the discard', async () => {

@@ -162,6 +162,13 @@ public sealed class BlueprintMarketplaceController(
                 userId, HomeId, repoId, slug, request, approveScripts, discardDraft, cancellationToken);
             return Ok(response);
         }
+        catch (BlueprintRollbackInputsRequiredException ex)
+        {
+            var problem = CreateProblemWithCode(
+                StatusCodes.Status409Conflict, BlueprintRollbackInputsRequiredException.ErrorCode, ex.Message);
+            problem.Extensions["inputsSchemaJson"] = ex.InputsSchemaJson;
+            return Conflict(problem);
+        }
         catch (WorkflowScriptingPermissionException ex)
         {
             return ForbiddenFromPermission(ex);

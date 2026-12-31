@@ -9,6 +9,7 @@ import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import type { BlueprintInstallation } from '../../contracts/blueprintContracts'
 import { RepairBlueprintDialog } from './RepairBlueprintDialog'
+import { Timestamp } from '../../lib/Timestamp'
 
 export function BindingErrorBanner() {
   const [repairing, setRepairing] = useState<BlueprintInstallation | null>(null)
@@ -42,7 +43,9 @@ export function BindingErrorBanner() {
             >
               <Box>
                 <Box sx={{ fontWeight: 600 }}>{inst.blueprintId}</Box>
-                <Box sx={{ fontSize: 12, opacity: 0.8 }}>v{inst.installedVersion}</Box>
+                <Box sx={{ fontSize: 12, opacity: 0.8 }}>
+                  <span>v{inst.installedVersion}</span> · Installed: <Timestamp value={inst.installedUtc} />
+                </Box>
               </Box>
               <Button size="small" variant="outlined" onClick={() => setRepairing(inst)}>
                 Repair

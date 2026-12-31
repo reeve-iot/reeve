@@ -51,13 +51,12 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
 
   const detail = detailQuery.data
 
-  const installation = useMemo(
-    () =>
-      (installationsQuery.data ?? []).find(
-        (i) => i.repositoryId === repoId && i.blueprintId === blueprintId,
-      ),
-    [installationsQuery.data, repoId, blueprintId],
-  )
+  const installation = useMemo(() => {
+    const own = (installationsQuery.data ?? []).filter(
+      (i) => i.repositoryId === repoId && i.blueprintId === blueprintId,
+    )
+    return own.find((i) => i.installedVersion !== detail?.version) ?? own[0]
+  }, [installationsQuery.data, repoId, blueprintId, detail?.version])
 
   const showUpdateScriptApproval =
     needsScriptApproval(detail?.trustLevel, detail?.hasCSharpScriptNodes) || updateAskedScriptNodes !== null

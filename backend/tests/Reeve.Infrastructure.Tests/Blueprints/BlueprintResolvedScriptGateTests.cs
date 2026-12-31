@@ -191,6 +191,31 @@ public sealed class BlueprintResolvedScriptGateTests : IDisposable
             .Which.ScriptNodeIds.Should().Contain("chosen");
     }
 
+    [Fact]
+    public async Task A_rollback_whose_supplied_input_resolves_a_block_type_to_a_script_needs_approval_naming_that_node()
+    {
+        await SeedAsync(Content(KindDefinition("{{input.kind}}")));
+        var userId = Guid.NewGuid();
+        var installationId = await InstalledAsync(userId, """{"kind":"Toggle"}""");
+        var stored = new BlueprintInstall(
+            Guid.NewGuid(), repoId, BlueprintId, "0.5.0", DateTimeOffset.UnixEpoch, userId);
+        db.BlueprintInstalls.Add(stored);
+        await db.SaveChangesAsync();
+        await storage.ForCore("blueprint-marketplace").PutBytesAsync(
+            stored.ObjectStorageKey,
+            JsonSerializer.SerializeToUtf8Bytes(
+                new MarketplaceInstallSnapshot(Content(KindDefinition("{{input.kind}}")), "{}")),
+            options: null);
+
+        var rollback = () => ServiceThatRenders().RollbackInstallationAsync(userId, Guid.Empty, repoId, BlueprintId,
+            new BlueprintRollbackRequest(
+                "0.5.0", installationId,
+                new Dictionary<string, object?> { ["kind"] = JsonSerializer.SerializeToElement("CSharpScript") }));
+
+        (await rollback.Should().ThrowAsync<BlueprintCSharpScriptApprovalRequiredException>())
+            .Which.ScriptNodeIds.Should().Contain("chosen");
+    }
+
     private static string UndecodableDefinition() =>
         """{"nodes":[{"id":"odd","blockTypeId":"\uD800","position":{"x":0,"y":0},"configuration":{}}],"edges":[]}""";
 
