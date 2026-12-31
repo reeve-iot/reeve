@@ -4,10 +4,12 @@ import AlertTitle from '@mui/material/AlertTitle'
 import Box from '@mui/material/Box'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
+import { helperQueryOptions } from './helperRealtime'
 
 export function RenameHelperWarning({ deviceId }: { deviceId: string }) {
   const { data: helpers } = useQuery({
     queryKey: queryKeys.helpersReadingDevice(deviceId),
+    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.listReadingDevice(deviceId, signal),
   })
   if (!helpers || helpers.length === 0) return null

@@ -544,7 +544,7 @@ public sealed partial class HelperService : IHelperService
 
     private static HelperValueChange ChangeOf(Guid id, HelperAnswer answer) => answer switch
     {
-        HelperAnswer.Held held => new HelperValueChange(id, held.Reading.ValueJson, held.Reading.UpdatedAtUtc),
+        HelperAnswer.Held held => new HelperValueChange(id, held.Reading.ValueJson, held.Reading.UpdatedAtUtc, held.Reading.Version),
         HelperAnswer.Unknown => throw new HelperNotFoundDomainException($"Helper '{id}' not found."),
         HelperAnswer.NotACounter refused => throw new HelperNotACounterDomainException(
             $"Helper '{refused.Name}' is not a counter (type={refused.Type})."),
@@ -569,6 +569,7 @@ public sealed partial class HelperService : IHelperService
                 LastEvaluationStatus = held.Status.ToString(),
                 LastEvaluationDetail = held.Detail,
                 LastEvaluationStatusChangedAtUtc = held.StatusChangedAtUtc,
+                Version = held.Version,
             };
 
     private static void WriteValueWithItsType(ReeveDbContext dbContext, Helper entity) =>
@@ -807,5 +808,6 @@ public sealed partial class HelperService : IHelperService
         LastEvaluationStatus: h.LastEvaluationStatus.ToString(),
         LastEvaluationDetail: h.LastEvaluationDetail,
         LastEvaluationStatusChangedAtUtc: h.LastEvaluationStatusChangedAtUtc,
-        ResultType: h.ResultType);
+        ResultType: h.ResultType,
+        Version: h.ValueVersion);
 }

@@ -38,12 +38,15 @@ import { mentionsId, referenceNames } from './helperReferences'
 import { useHelperSchema } from './useHelperSchema'
 import { PageTabs } from '../layout/PageTabs'
 import { AUTOMATION_TABS } from '../layout/pageTabsConfig'
+import { helperQueryOptions, useHelperRealtime } from './helperRealtime'
 
 export function HelpersPage() {
   const queryClient = useQueryClient()
+  useHelperRealtime()
 
   const helpersQuery = useQuery({
     queryKey: queryKeys.helpers(null),
+    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
   })
 

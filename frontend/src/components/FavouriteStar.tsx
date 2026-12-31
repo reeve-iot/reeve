@@ -7,6 +7,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/
 import type { UserPreferencesResponse } from '../contracts/generated/dashboards'
 import { apiClient } from '../lib/api'
 import { FAVOURITES_MUTATION_KEY, FAVOURITES_MUTATION_SCOPE } from '../lib/favouritesMutation'
+import { updateCachedPreferences } from '../lib/preferencesCache'
 import { currentSessionGeneration, isSessionGenerationStale } from '../lib/queryClient'
 import { queryKeys } from '../lib/queryKeys'
 
@@ -32,28 +33,27 @@ export function FavouriteStar({ deviceId, deviceName, onImage = false, revealOnH
   const baseline = preferencesQuery.data?.favoriteDeviceIds
   const isFavourite = baseline?.includes(deviceId) ?? false
 
-  const updateFavourites = useMutation({
+  const updateFavourite = useMutation({
     mutationKey: FAVOURITES_MUTATION_KEY,
     scope: FAVOURITES_MUTATION_SCOPE,
-    mutationFn: (favoriteDeviceIds: string[]) =>
-      apiClient.users.updateMyPreferences({ favoriteDeviceIds }),
-    onMutate: async (favoriteDeviceIds) => {
+    mutationFn: (add: boolean) =>
+      add ? apiClient.users.addMyFavourite(deviceId) : apiClient.users.removeMyFavourite(deviceId),
+    onMutate: async (add) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.userPreferences.me })
       const previous = queryClient.getQueryData<UserPreferencesResponse>(
         queryKeys.userPreferences.me,
       )
-      if (previous) {
-        queryClient.setQueryData<UserPreferencesResponse>(queryKeys.userPreferences.me, {
-          ...previous,
-          favoriteDeviceIds,
-        })
-      }
+      updateCachedPreferences(queryClient, (current) => {
+        const others = current.favoriteDeviceIds.filter((id) => id !== deviceId)
+        return { ...current, favoriteDeviceIds: add ? [...others, deviceId] : others }
+      })
       return { previous, sessionGeneration: currentSessionGeneration() }
     },
-    onSettled: (_data, error, _favoriteDeviceIds, context) => {
+    onSettled: (answer, _error, _add, context) => {
       if (isSessionGenerationStale(context?.sessionGeneration)) return
-      if (error !== null && context?.previous) {
-        queryClient.setQueryData(queryKeys.userPreferences.me, context.previous)
+      const favoriteDeviceIds = (answer ?? context?.previous)?.favoriteDeviceIds
+      if (favoriteDeviceIds) {
+        updateCachedPreferences(queryClient, (current) => ({ ...current, favoriteDeviceIds }))
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.userPreferences.me })
     },
@@ -67,11 +67,7 @@ export function FavouriteStar({ deviceId, deviceName, onImage = false, revealOnH
     if (baseline === undefined) return
     if (queryClient.isMutating({ mutationKey: FAVOURITES_MUTATION_KEY }) > 0) return
 
-    const next = isFavourite
-      ? baseline.filter((id) => id !== deviceId)
-      : [...baseline, deviceId]
-
-    updateFavourites.mutate(next)
+    updateFavourite.mutate(!isFavourite)
   }
 
   const action =

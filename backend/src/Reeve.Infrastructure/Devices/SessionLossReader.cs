@@ -1,30 +1,52 @@
+using System.Collections.Frozen;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
+using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 
 namespace Reeve.Infrastructure.Devices;
 
-public sealed partial class SessionLossReader(IAdapterSessionPresence presence, ILogger<SessionLossReader> logger)
+public sealed record SessionLosses(IReadOnlySet<Guid> Lost, bool DeploymentsLoaded)
 {
-    public async Task<IReadOnlySet<Guid>> ReadLostAsync(IEnumerable<Guid> pluginInstanceIds, CancellationToken cancellationToken)
+    public static SessionLosses NotLoaded { get; } = new(FrozenSet<Guid>.Empty, DeploymentsLoaded: false);
+}
+
+public sealed partial class SessionLossReader(
+    IAdapterSessionPresence presence, IConfigView<DeploymentState> deployments, ILogger<SessionLossReader> logger)
+{
+    public async Task<SessionLosses> ReadLostAsync(IEnumerable<Guid> pluginInstanceIds, CancellationToken cancellationToken)
     {
-        var distinct = pluginInstanceIds.Distinct().ToArray();
-        if (distinct.Length == 0)
+        if (deployments.TryGet() is not { } deployment)
         {
-            return new HashSet<Guid>();
+            return SessionLosses.NotLoaded;
         }
 
+        var lost = new HashSet<Guid>();
+        foreach (var pluginInstanceId in pluginInstanceIds.Distinct())
+        {
+            if (await ReadAsync(deployment, pluginInstanceId, cancellationToken).ConfigureAwait(false) == AdapterSessionReading.Absent)
+            {
+                lost.Add(pluginInstanceId);
+            }
+        }
+
+        return new SessionLosses(lost, DeploymentsLoaded: true);
+    }
+
+    private async Task<AdapterSessionReading> ReadAsync(
+        DeploymentState deployment, Guid pluginInstanceId, CancellationToken cancellationToken)
+    {
         try
         {
-            var readings = await presence.ReadManyAsync(distinct, cancellationToken).ConfigureAwait(false);
-            return readings.Where(pair => pair.Value == AdapterSessionReading.Absent).Select(pair => pair.Key).ToHashSet();
+            return await presence.ReadRememberedAsync(deployment, pluginInstanceId, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            LogAdapterSessionsReadFailed(logger, exception, distinct.Length);
-            return new HashSet<Guid>();
+            LogAdapterSessionReadFailed(logger, exception, pluginInstanceId);
+            return AdapterSessionReading.Unknown;
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "The adapter sessions of {Count} plugin instance(s) could not be read; their devices keep their label.")]
-    private static partial void LogAdapterSessionsReadFailed(ILogger logger, Exception exception, int count);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The adapter session of plugin instance {InstanceId} could not be read; its devices keep their label.")]
+    private static partial void LogAdapterSessionReadFailed(ILogger logger, Exception exception, Guid instanceId);
 }

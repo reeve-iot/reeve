@@ -83,6 +83,10 @@ public sealed class HelpersApiTests : IDisposable
         setValueResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var updatedDto = await setValueResponse.Content.ReadFromJsonAsync<HelperDto>();
         updatedDto!.ValueJson.Should().Be("true");
+        updatedDto.Version.Should().BeGreaterThan(getDto.Version);
+        (await _client.GetFromJsonAsync<HelperDto>($"api/helpers/{dto.Id}"))!.Version.Should().Be(updatedDto.Version);
+        (await _client.GetFromJsonAsync<HelperDto[]>("api/helpers"))!.Single(h => h.Id == dto.Id)
+            .Version.Should().Be(updatedDto.Version);
 
         var updateResponse = await _client.PutAsJsonAsync(
             $"api/helpers/{dto.Id}",
@@ -95,6 +99,7 @@ public sealed class HelpersApiTests : IDisposable
         listResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var list = await listResponse.Content.ReadFromJsonAsync<HelperDto[]>();
         list.Should().ContainSingle(h => h.Id == dto.Id).Which.ValueJson.Should().Be("true");
+        updateDto.Version.Should().Be(updatedDto.Version);
 
         var deleteResponse = await _client.DeleteAsync($"api/helpers/{dto.Id}");
         deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);

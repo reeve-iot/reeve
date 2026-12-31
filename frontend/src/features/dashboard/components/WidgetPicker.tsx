@@ -41,6 +41,7 @@ import { useInstalledWidgetChoices } from '../../widgets/installedWidgetOptions'
 import type { InstalledWidgetChoice } from '../../../contracts/generated/dashboards'
 import type { Widget, WidgetType } from '../types'
 import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
+import { helperQueryOptions } from '../../helpers/helperRealtime'
 
 interface WidgetPickerProps {
   open: boolean
@@ -64,6 +65,7 @@ export const WidgetPicker: React.FC<WidgetPickerProps> = ({ open, onClose, conta
   })
   const { data: helpers } = useQuery({
     queryKey: queryKeys.helpers(null),
+    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
   })
 
