@@ -250,7 +250,7 @@ Consent is judged where a spec can change, not at every apply. Each write that c
 requires (install, update, day-2 parameter edit, an instance created with parameters, consenting again)
 compares the resolved requirements against the profile, and asks or refuses on any increase. The consent
 enforcer re-judges the stored workloads at replica boot, after a consent, grant or settings change, and
-once after each update intent ends.
+once after each update intent ends. Both plugins and [applications](applications.md) are judged.
 
 A repository sync never changes the release row of a version that is installed or being updated to: a
 tag republished with other content keeps the row as installed, with a warning.
@@ -331,9 +331,10 @@ instance. At boot consent enforcement is settled before the reconciler starts, o
 
 A module whose enforcement throws during a pass over all modules is held and the pass continues. Each of
 its instances, except one an update owns, gets a `workload.consent_unchecked` diagnostic and is
-suspended. The grant restore job re-enforces them every 15 s, lifts the hold where consent allows and
+suspended. The grant restore job re-enforces them every minute, lifts the hold where consent allows and
 clears the diagnostic. A module that can be neither enforced nor held fails the pass, and at boot that
-stops the replica.
+stops the replica. An application that cannot be judged is neither held nor a reason to stop: it keeps the
+state it had and an error in the log names it ([applications](applications.md)).
 
 ### Approval is its own permission
 

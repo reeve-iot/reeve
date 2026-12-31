@@ -158,6 +158,9 @@ Fixed:
 - **A taken name is no longer a server error.** Renaming a scene or a role to a name that is in use, or importing a
   bundle with a scene whose name is in use, answers 409 and says so. Other requests that collide with a unique value or with related data answer 409 instead of 500, and the
   server log names the database constraint.
+- **One application whose consent cannot be checked no longer stops the server from starting.** The others are still
+  checked, that application stays as it was and an error in the log names it. Applications are now also checked after
+  an update of theirs, so one stopped just as its update started is stopped once the update ends.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
