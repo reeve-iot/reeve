@@ -49,13 +49,14 @@ public sealed class HelperExpressionSchemaProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task A_name_two_unattached_helpers_share_is_not_offered()
+    public async Task Helpers_that_share_a_name_are_each_offered_under_their_id()
     {
         Seed(HelperType.Boolean, "twin");
         Seed(HelperType.Number, "twin");
         Seed(HelperType.Boolean, "single");
+        var twins = _db.Helpers.Local.Where(h => h.Name == "twin").Select(h => h.Id.ToString("N")).ToList();
 
-        (await HelperLeaves()).Keys.Should().Equal("single");
+        (await HelperLeaves()).Keys.Should().BeEquivalentTo(["single", .. twins]);
     }
 
     [Fact]
@@ -123,19 +124,43 @@ public sealed class HelperExpressionSchemaProviderTests : IDisposable
         Flatten(roots.Single(r => r.Name == "device")).Should().Equal("device.Plug.outlet.backlight:Boolean");
     }
 
-    [Fact]
-    public async Task A_name_is_unique_over_every_live_device_so_one_the_caller_cannot_see_still_hides_it()
+    private async Task<IReadOnlyList<ExpressionContextSchemaNode>> Offered(string root, Guid? hidden = null)
     {
-        AddDevice("Porch", ("light.isOn", CapabilityKind.Toggle));
-        var hidden = AddDevice("Porch", ("light.isOn", CapabilityKind.Toggle));
-        AddDevice("Hall", ("light.isOn", CapabilityKind.Toggle));
         await _db.SaveChangesAsync();
-
-        var roots = await new HelperExpressionSchemaProvider(_db, AllDevicesVisible.Create(hidden.Id))
+        var authorization = hidden is { } id ? AllDevicesVisible.Create(id) : AllDevicesVisible.Create();
+        var roots = await new HelperExpressionSchemaProvider(_db, authorization)
             .GetHelperSchemaAsync(Guid.NewGuid(), CancellationToken.None);
+        return roots.Single(r => r.Name == root).Children ?? [];
+    }
 
-        Flatten(roots.Single(r => r.Name == "device")).Should().Equal("device.Hall.light.isOn:Boolean");
-        Flatten(roots.Single(r => r.Name == "deviceRaw")).Should().Equal("deviceRaw.Hall:Json?");
+    [Fact]
+    public async Task A_name_a_hidden_device_shares_is_written_as_the_id_and_the_hidden_device_is_not_offered()
+    {
+        var porch = AddDevice("Porch", ("light.isOn", CapabilityKind.Toggle));
+        var hidden = AddDevice("Porch", ("light.isOn", CapabilityKind.Toggle));
+        var hall = AddDevice("Hall", ("light.isOn", CapabilityKind.Toggle));
+
+        var devices = await Offered("device", hidden.Id);
+
+        devices.Select(d => (d.Name, d.Label, d.Reference)).Should().Equal(
+            ("Hall", "Hall", hall.Id.ToString("N")),
+            (porch.Id.ToString("N"), "Porch", porch.Id.ToString("N")));
+    }
+
+    [Fact]
+    public async Task Two_devices_of_one_name_are_told_apart_by_their_rooms()
+    {
+        var kitchen = new Room(Guid.NewGuid(), Guid.NewGuid(), "Kitchen", 0, null, DateTimeOffset.UnixEpoch);
+        _db.Rooms.Add(kitchen);
+        var first = AddDevice("Lamp", ("light.isOn", CapabilityKind.Toggle));
+        var second = AddDevice("Lamp", ("light.isOn", CapabilityKind.Toggle));
+        _db.Entry(first).Property(d => d.RoomId).CurrentValue = kitchen.Id;
+
+        var devices = await Offered("deviceRaw");
+
+        devices.Select(d => (d.Label, d.Reference)).Should().Equal(
+            ("Lamp (Kitchen)", first.Id.ToString("N")),
+            ("Lamp (no room)", second.Id.ToString("N")));
     }
 
     [Theory]
@@ -143,17 +168,31 @@ public sealed class HelperExpressionSchemaProviderTests : IDisposable
     [InlineData("Lamp (detached)")]
     [InlineData("Hall/Door")]
     [InlineData("Plug 2.5")]
-    public async Task A_device_name_that_saving_refuses_is_not_offered(string name)
+    public async Task A_device_name_that_saving_refuses_is_offered_under_the_id(string name)
     {
-        AddDevice(name, ("light.isOn", CapabilityKind.Toggle));
-        AddDevice("Living Room Lamp", ("light.isOn", CapabilityKind.Toggle));
-        await _db.SaveChangesAsync();
+        var device = AddDevice(name, ("light.isOn", CapabilityKind.Toggle));
 
-        var roots = await new HelperExpressionSchemaProvider(_db, AllDevicesVisible.Create())
-            .GetHelperSchemaAsync(Guid.NewGuid(), CancellationToken.None);
+        var offered = (await Offered("device")).Single();
 
-        Flatten(roots.Single(r => r.Name == "device")).Should().Equal("device.Living Room Lamp.light.isOn:Boolean");
-        Flatten(roots.Single(r => r.Name == "deviceRaw")).Should().Equal("deviceRaw.Living Room Lamp:Json?");
+        offered.Name.Should().Be(device.Id.ToString("N"));
+        offered.Label.Should().Be(name);
+    }
+
+    [Fact]
+    public async Task A_helper_of_a_device_is_offered_by_id_and_only_while_the_device_is_visible()
+    {
+        var lamp = AddDevice("Lamp", ("light.isOn", CapabilityKind.Toggle));
+        var secret = AddDevice("Safe", ("light.isOn", CapabilityKind.Toggle));
+        var armed = new Helper(Guid.NewGuid(), HelperType.Boolean, "armed", "Armed", "null", "{}", lamp.Id, Guid.NewGuid(),
+            DateTimeOffset.UnixEpoch);
+        _db.Helpers.Add(armed);
+        _db.Helpers.Add(new Helper(Guid.NewGuid(), HelperType.Boolean, "code", "Code", "null", "{}", secret.Id, Guid.NewGuid(),
+            DateTimeOffset.UnixEpoch));
+
+        var helpers = await Offered("helper", secret.Id);
+
+        helpers.Select(h => (h.Name, h.Label, h.Reference)).Should().Equal(
+            (armed.Id.ToString("N"), "Lamp → armed", armed.Id.ToString("N")));
     }
 
     private class AllDevicesVisible : DispatchProxy

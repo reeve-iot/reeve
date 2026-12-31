@@ -42,16 +42,6 @@ internal sealed record HelperDeviceReading(
 
         return new HelperDeviceReading(declared, values, raw);
     }
-
-    internal static IReadOnlyDictionary<string, HelperDeviceReading> ByLiveName(IEnumerable<LogicalDevice> devices)
-    {
-        var live = devices.Where(device => !device.IsRetired).ToList();
-        var lookup = new HelperNameLookup(live.Select(device => (device.Id, device.FriendlyName)), []);
-        return live
-            .Where(device => lookup.Find(new HelperReference.Device(device.FriendlyName)) is HelperTarget.Found found
-                             && found.Id == device.Id)
-            .ToDictionary(device => device.FriendlyName, Of, StringComparer.Ordinal);
-    }
 }
 
 internal static class HelperDeviceNamespaces

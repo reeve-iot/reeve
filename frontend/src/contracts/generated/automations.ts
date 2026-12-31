@@ -470,6 +470,8 @@ export const expressionContextSchemaNodeSchema = z.object({
     return z.array(expressionContextSchemaNodeSchema).nullable().optional()
   },
   description: z.string().nullable().optional(),
+  label: z.string().nullable().optional(),
+  reference: z.string().nullable().optional(),
 })
 export type ExpressionContextSchemaNode = z.infer<typeof expressionContextSchemaNodeSchema>
 

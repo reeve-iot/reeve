@@ -88,28 +88,4 @@ public sealed class HelperDeviceReadingTests
         reading.Values.Should().BeEmpty();
         reading.Raw.Should().BeNull();
     }
-
-    [Fact]
-    public void The_scope_names_only_live_devices_and_not_a_name_two_of_them_share()
-    {
-        var unique = Light("Unique", declared: ["light.isOn"]);
-        var retired = Light("Replaced", declared: ["light.isOn"]);
-        typeof(LogicalDevice).GetProperty(nameof(LogicalDevice.RetiredAtUtc))!.SetValue(retired, Now);
-        var devices = new[]
-        {
-            unique, retired, Light("Replaced", declared: ["light.isOn"]),
-            Light("Twin", declared: ["light.isOn"]), Light("Twin", declared: ["light.isOn"]),
-        };
-
-        var readings = HelperDeviceReading.ByLiveName(devices);
-
-        readings.Keys.Should().BeEquivalentTo("Unique", "Replaced");
-        var typing = new ReeveWorkflow.Core.Expressions.ExpressionTypingScope.Builder()
-            .Namespace(HelperDeviceNamespaces.Device(readings)).Namespace(HelperDeviceNamespaces.Raw(readings)).Build();
-        ReeveWorkflow.Core.Expressions.ExpressionTyper.Type("${device.Unique.light.isOn} && ${device.Replaced.light.isOn}", typing)
-            .Tree.Should().NotBeNull();
-        ReeveWorkflow.Core.Expressions.ExpressionTyper.Type("${device.Twin.light.isOn}", typing).Tree.Should().BeNull();
-        ReeveWorkflow.Core.Expressions.ExpressionTyper.Type("${deviceRaw.Twin}", typing).Tree.Should().BeNull();
-        ReeveWorkflow.Core.Expressions.ExpressionTyper.Type("${device.Absent.light.isOn}", typing).Tree.Should().BeNull();
-    }
 }
