@@ -43,17 +43,12 @@ Changed:
   result is incomplete or approximate, and while no meter is marked it advises marking one. The server now decides what
   to add up, for the browser and the Android app alike. An app of this release shows no power figure on an older server.
 - **Used today keeps counting by the marked meter outside your access window.** Before, the main meter and the plugs
+  behind it were added up together then.
 - **Creating automations needs a token without a device filter.** A personal access token limited to some devices can
   still run them, but gets 403 when it creates, changes, imports, switches on or debugs automations, workflows or
   helpers, or installs a blueprint.
 - **The baby monitor checks access and the camera from memory.** The access check of a listening phone and the camera
   check of a watched room no longer query the database, and a database outage no longer skips the access check.
-- **The Energy page says what it counted.** A sentence under the figures names the main meter's device, says that the
-  result is incomplete or approximate, and advises attaching the plugs to a meter that stands alone beside them. The
-  server now decides what to add up, for the browser and the Android app alike. An app of this release shows no power
-  figure on an older server.
-- **Used today keeps counting by the main meter outside your access window.** Before, the main meter and the plugs
-  behind it were added up together then.
 - **Control of devices and scenes is no longer in the audit log.** Commands are under Recent commands of the device,
   which now names who sent each one to people who may see the audit log or manage users, and to everyone on their own.
   A scene and a command cost the database less. A backend that is killed loses up to the last second of the command log.
@@ -183,8 +178,8 @@ Fixed:
   `POST api/admin/workloads/instances/{instanceId}/tokens/rotate` answers 409 with the id of the update, as rotating
   from the workload page does.
 - **A taken name is no longer a server error.** Renaming a scene or a role to a name that is in use, or importing a
-  bundle with a scene whose name is in use, answers 409 and says so. Other requests that collide with a unique value or with related data answer 409 instead of 500, and the
-  server log names the database constraint.
+  bundle with a scene whose name is in use, answers 409 and says so. Other requests that collide with a unique value
+  or with related data answer 409 instead of 500, and the server log names the database constraint.
 - **One application whose consent cannot be checked no longer stops the server from starting.** The others are still
   checked, that application stays as it was and an error in the log names it. Applications are now also checked after
   an update of theirs, so one stopped just as its update started is stopped once the update ends.
