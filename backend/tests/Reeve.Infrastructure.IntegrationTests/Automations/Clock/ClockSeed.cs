@@ -25,4 +25,10 @@ internal static class ClockSeed
         await db.SaveChangesAsync();
         return trigger;
     }
+
+    internal static async Task HoldAsync(ReeveDbContext db, Guid automationId)
+    {
+        db.AutomationHolds.Add(new AutomationHold(automationId, AutomationDisabledReasons.DeviceModel, null, LongAgo));
+        await db.SaveChangesAsync();
+    }
 }

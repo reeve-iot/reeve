@@ -82,7 +82,7 @@ public sealed partial class AutomationTriggerMatchGate(
     private static Verdict Judge(AutomationMatchSubject? subject, AutomationFire fire)
     {
         var firing = subject?.Triggers.FirstOrDefault(trigger => trigger.Id == fire.TriggerId);
-        if (subject is not { AutomationEnabled: true } || firing is not { IsEnabled: true })
+        if (subject is null || firing is not { IsEnabled: true })
         {
             return Verdict.DisabledOrDeleted;
         }
@@ -93,9 +93,8 @@ public sealed partial class AutomationTriggerMatchGate(
     }
 
     private static AutomationMatchSubject? Projected(AutomationState state, Guid automationId) =>
-        state.Automations.TryGetValue(automationId, out var record)
+        state.Automations.TryGetValue(automationId, out var record) && record.Row.Runs
             ? new AutomationMatchSubject(
-                record.Row.IsEnabled,
                 record.Row.WorkflowId,
                 record.Row.InputParametersJson,
                 record.Row.IsDebugMode,
@@ -177,9 +176,9 @@ public sealed partial class AutomationTriggerMatchGate(
 
         return await db.Automations
             .AsNoTracking()
+            .Where(AutomationRun.Rule)
             .Where(automation => automation.Id == automationId)
             .Select(automation => new AutomationMatchSubject(
-                automation.IsEnabled,
                 automation.WorkflowId,
                 automation.InputParametersJson,
                 automation.IsDebugMode,

@@ -67,11 +67,12 @@ internal sealed partial class WebhookTriggerService(
     private async Task<List<EnabledTrigger>> ReadWebhooksAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().AutomationTriggers
+        return await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().Automations
             .AsNoTracking()
-            .Where(t => t.TriggerTypeId == BuiltInTriggerTypes.Webhook && t.IsEnabled && t.Automation.IsEnabled)
-            .Select(t => new EnabledTrigger(
-                t.Id, t.AutomationId, t.TriggerTypeId, t.ConfigurationJson, t.Automation.CreatedByUserId))
+            .Where(AutomationRun.Rule)
+            .SelectMany(
+                automation => automation.Triggers.Where(t => t.TriggerTypeId == BuiltInTriggerTypes.Webhook && t.IsEnabled),
+                (automation, t) => new EnabledTrigger(t.Id, t.AutomationId, t.TriggerTypeId, t.ConfigurationJson, automation.CreatedByUserId))
             .ToListAsync(cancellationToken);
     }
 

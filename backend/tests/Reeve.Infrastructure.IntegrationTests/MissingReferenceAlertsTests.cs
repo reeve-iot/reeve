@@ -88,6 +88,28 @@ public sealed class MissingReferenceAlertsTests
     }
 
     [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task An_automation_held_for_a_removed_device_keeps_its_reference_alert_only_when_it_is_switched_off(bool switchedOn, int alerts)
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, Now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var automation = new Automation(Guid.NewGuid(), "Doorbell", null, workflow.Id, null, switchedOn, false, userId, Now, null);
+        db.Automations.Add(automation);
+        db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "DeviceEvent",
+            $$"""{"deviceId":"{{Guid.NewGuid()}}","eventType":"button.singleClick"}""", true, Now));
+        db.AutomationHolds.Add(new AutomationHold(automation.Id, AutomationDisabledReasons.DeviceRemoved, null, Now));
+        await db.SaveChangesAsync();
+
+        await Reconciler(db).ReconcileAsync(CancellationToken.None);
+
+        (await ActiveAsync(db)).Should().HaveCount(alerts);
+    }
+
+    [Theory]
     [InlineData("scene")]
     [InlineData("workflow")]
     [InlineData("geofence")]

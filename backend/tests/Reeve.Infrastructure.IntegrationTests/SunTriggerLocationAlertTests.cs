@@ -35,7 +35,7 @@ public sealed class SunTriggerLocationAlertTests
     private static Task<List<AlertRow>> ActiveAsync(ReeveDbContext db) =>
         db.AlertRows.AsNoTracking().Where(row => row.Active && row.Kind == SunTriggerLocationAlert.Kind).ToListAsync();
 
-    private static async Task AddAutomationAsync(ReeveDbContext db, Guid userId, string name, bool automationEnabled, bool triggerEnabled, string triggerType = BuiltInTriggerTypes.Sun)
+    private static async Task<Guid> AddAutomationAsync(ReeveDbContext db, Guid userId, string name, bool automationEnabled, bool triggerEnabled, string triggerType = BuiltInTriggerTypes.Sun)
     {
         var workflow = SeededWorkflow.New(Guid.NewGuid(), name, null, "{}", null, null, true, userId, Now, null);
         await db.SeedWorkflowAsync(workflow);
@@ -43,6 +43,7 @@ public sealed class SunTriggerLocationAlertTests
         db.Automations.Add(automation);
         db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, triggerType, """{"event":"Sunset"}""", triggerEnabled, Now));
         await db.SaveChangesAsync();
+        return automation.Id;
     }
 
     [Fact]
@@ -56,12 +57,15 @@ public sealed class SunTriggerLocationAlertTests
         await AddAutomationAsync(db, userId, "Paused", automationEnabled: false, triggerEnabled: true);
         await AddAutomationAsync(db, userId, "Trigger off", automationEnabled: true, triggerEnabled: false);
         await AddAutomationAsync(db, userId, "Timer", automationEnabled: true, triggerEnabled: true, triggerType: "Cron");
+        var held = await AddAutomationAsync(db, userId, "Held", automationEnabled: true, triggerEnabled: true);
+        db.AutomationHolds.Add(new AutomationHold(held, AutomationDisabledReasons.DeviceModel, null, Now));
+        await db.SaveChangesAsync();
 
         await Reconciler(db, Unlocated).ReconcileAsync(CancellationToken.None);
         await Reconciler(db, Unlocated).ReconcileAsync(CancellationToken.None);
 
         var open = (await ActiveAsync(db)).Should().ContainSingle("a second pass adds no alert").Subject;
-        open.Message.Should().Contain(": 2;", "only enabled sun triggers of enabled automations wait for the location");
+        open.Message.Should().Contain(": 2;", "only enabled sun triggers of automations that run wait for the location");
 
         await Reconciler(db, Located).ReconcileAsync(CancellationToken.None);
 

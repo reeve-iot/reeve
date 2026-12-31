@@ -326,8 +326,12 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         (await ChangedAsync(() => db.SharedDashboards.ExecuteUpdateAsync(update => update
                 .SetProperty(row => row.DefinitionJson, """{"a":1}""").SetProperty(row => row.UpdatedAtUtc, later))))
             .Dashboards.Single().UpdatedAtUtc.Should().Be(later);
+        (await ChangedAsync(() => db.Database.ExecuteSqlAsync(
+                $"INSERT INTO automation.automation_holds (automation_id, reason, placed_at) VALUES ({automation.Id}, {AutomationDisabledReasons.DeviceRemoved}, {later})")))
+            .Automations.Single().StoppedForRemovedDevice.Should().BeTrue();
+        (await ChangedAsync(() => db.AutomationHolds.ExecuteDeleteAsync())).Automations.Single().StoppedForRemovedDevice.Should().BeFalse();
         automation.DisableForRemovedDevice(later, "Device was removed.");
-        (await ChangedAsync(() => db.SaveChangesAsync())).Automations.Single().DisabledReason.Should().NotBeNull();
+        (await ChangedAsync(() => db.SaveChangesAsync())).Automations.Single().StoppedForRemovedDevice.Should().BeTrue();
         finding.Reraise(FindingSeverity.Warning, "missing", null);
         (await ChangedAsync(() => db.SaveChangesAsync())).Findings.Single().Severity.Should().Be(FindingSeverity.Warning);
         finding.Clear(later);
@@ -343,7 +347,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
             .SetProperty(row => row.Name, "Renamed").SetProperty(row => row.Revision, row => row.Revision + 1));
         await db.Scenes.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, false));
         await db.LogicalDevices.ExecuteUpdateAsync(update => update.SetProperty(row => row.FriendlyName, "Desk lamp"));
-        await db.Automations.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsEnabled, true));
+        await db.Automations.ExecuteUpdateAsync(update => update.SetProperty(row => row.IsDebugMode, true));
         var written = commands.Taken();
         written.Should().NotBeEmpty();
         written.SelectMany(ConfigTables.For(db.Model).GroupsWrittenBy).Should().NotContain(ConfigGroup.References);

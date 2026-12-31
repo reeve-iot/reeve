@@ -33,11 +33,13 @@ public sealed class ClockTriggerReaderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_enabled_triggers_of_enabled_automations_are_read()
+    public async Task Only_enabled_triggers_of_automations_that_run_are_read()
     {
         var enabled = await ClockSeed.CronAsync(db, "0 7 * * *");
         await ClockSeed.CronAsync(db, "0 7 * * *", isEnabled: false);
         await ClockSeed.CronAsync(db, "0 7 * * *", isAutomationEnabled: false);
+        await ClockSeed.HoldAsync(db, (await ClockSeed.CronAsync(db, "0 7 * * *")).AutomationId);
+        await ClockSeed.HoldAsync(db, (await ClockSeed.CronAsync(db, "0 7 * * *", isAutomationEnabled: false)).AutomationId);
 
         var read = await ReadAsync();
 

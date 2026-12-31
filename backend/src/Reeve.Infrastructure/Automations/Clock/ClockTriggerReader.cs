@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Automations.Clock;
@@ -25,16 +26,16 @@ internal sealed class ClockTriggerReader(IServiceScopeFactory scopes) : IClockTr
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await db.AutomationTriggers.AsNoTracking()
-            .Where(trigger => trigger.IsEnabled && trigger.Automation.IsEnabled)
-            .Select(trigger => new ClockTrigger(
+        return await db.Automations.AsNoTracking()
+            .Where(AutomationRun.Rule)
+            .SelectMany(automation => automation.Triggers.Where(trigger => trigger.IsEnabled), (automation, trigger) => new ClockTrigger(
                 trigger.Id,
                 trigger.AutomationId,
-                trigger.Automation.Name,
+                automation.Name,
                 trigger.TriggerTypeId,
                 trigger.ConfigurationJson,
                 trigger.CreatedAtUtc,
-                trigger.Automation.UpdatedAtUtc,
+                automation.UpdatedAtUtc,
                 db.TriggerMarks
                     .Where(mark => mark.TriggerId == trigger.Id && mark.Subject == string.Empty)
                     .Select(mark => (DateTimeOffset?)mark.AtUtc)

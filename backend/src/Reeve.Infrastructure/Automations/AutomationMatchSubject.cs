@@ -3,7 +3,6 @@ using Reeve.Domain.Entities;
 namespace Reeve.Infrastructure.Automations;
 
 internal sealed record AutomationMatchSubject(
-    bool AutomationEnabled,
     Guid WorkflowId,
     string? InputParametersJson,
     bool IsDebugMode,

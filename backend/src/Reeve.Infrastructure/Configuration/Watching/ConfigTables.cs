@@ -63,6 +63,7 @@ internal sealed partial class ConfigTables
             e => e.CreatedByUserId, e => e.TriggerMatchMode),
         Of<AutomationTrigger>(
             ConfigGroup.Automations, e => e.AutomationId, e => e.TriggerTypeId, e => e.ConfigurationJson, e => e.IsEnabled),
+        Of<AutomationHold>(ConfigGroup.Automations),
 
         Of<IntegrationSetting>(ConfigGroup.Matter, e => e.ValueJson),
         Of<DeviceCloudExposure>(ConfigGroup.Matter, e => e.LogicalDeviceId, e => e.MetadataJson),
@@ -125,7 +126,8 @@ internal sealed partial class ConfigTables
         Of<Scene>(ConfigGroup.References, e => e.Name),
         Of<SceneDeviceAction>(ConfigGroup.References, e => e.SceneId, e => e.LogicalDeviceId),
         Of<SharedDashboard>(ConfigGroup.References, e => e.Name, e => e.DefinitionJson),
-        Of<Automation>(ConfigGroup.References, e => e.Name, e => e.DisabledReason),
+        Of<Automation>(ConfigGroup.References, e => e.Name, e => e.IsEnabled, e => e.DisabledReason),
+        Of<AutomationHold>(ConfigGroup.References),
         Of<DeviceModelFinding>(ConfigGroup.References, e => e.ClearedAtUtc, e => e.Severity),
 
         Of<BabyMonitorProfile>(ConfigGroup.BabyMonitor, e => e.Version, e => e.CameraDeviceId),

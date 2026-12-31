@@ -71,6 +71,22 @@ public sealed class WebhookTriggerStartTests
     }
 
     [Fact]
+    public async Task A_call_for_a_held_automation_is_not_found_and_starts_nothing()
+    {
+        const string database = nameof(A_call_for_a_held_automation_is_not_found_and_starts_nothing);
+        var (_, db) = await SeedAsync(database);
+        await using var _ = db;
+        var automationId = await db.Automations.Select(automation => automation.Id).SingleAsync();
+        db.AutomationHolds.Add(new AutomationHold(automationId, AutomationDisabledReasons.DeviceModel, null, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
+
+        var call = await Service(database).TriggerWebhookAsync(WebhookId, null, null, null, null);
+
+        call.Should().BeNull();
+        await _fires.DidNotReceiveWithAnyArgs().FireAsync(default!, default);
+    }
+
+    [Fact]
     public async Task A_call_that_cannot_be_stored_is_reported_as_unavailable_and_starts_nothing()
     {
         const string database = nameof(A_call_that_cannot_be_stored_is_reported_as_unavailable_and_starts_nothing);

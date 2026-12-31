@@ -31,20 +31,25 @@ public sealed class AutomationStateLoaderTests
         matched.Update(matched.Name, null, matched.WorkflowId, matched.InputParametersJson, Now, triggerMatchMode: AutomationTriggerMatchMode.All);
         await db.SaveChangesAsync();
         var disabled = await SeedAutomationAsync(db, workflowId, userId, isEnabled: false, null, ("Cron", "{}", true));
+        var held = await SeedAutomationAsync(db, workflowId, userId, isEnabled: true, null, ("Cron", "{}", true));
+        db.AutomationHolds.Add(new AutomationHold(held, AutomationDisabledReasons.DeviceModel, null, Now));
+        await db.SaveChangesAsync();
 
         await using var pass = await SnapshotPass.BeginAsync(db);
         var read = pass.Db;
         var (automations, triggers) = await AutomationStateLoader.LoadAsync(read, CancellationToken.None);
         var state = AutomationState.Build(automations, triggers);
 
-        state.Automations.Keys.Should().BeEquivalentTo([enabled, disabled]);
+        state.Automations.Keys.Should().BeEquivalentTo([enabled, disabled, held]);
+        state.Automations[held].Row.Runs.Should().BeFalse();
+        state.Automations[disabled].Row.Runs.Should().BeFalse();
         state.Automations[enabled].Triggers.Should().HaveCount(2);
         state.Automations[enabled].Row.Should().Match<AutomationRow>(
-            row => row.IsEnabled && row.WorkflowId == workflowId && row.InputParametersJson == "{\"in\":1}" && row.CreatedByUserId == userId
+            row => row.Runs && row.WorkflowId == workflowId && row.InputParametersJson == "{\"in\":1}" && row.CreatedByUserId == userId
                 && row.MatchMode == AutomationTriggerMatchMode.All);
         state.Automations[disabled].Row.MatchMode.Should().Be(AutomationTriggerMatchMode.Any);
-        state.TriggerOwners.Should().HaveCount(3).And.OnlyContain(pair => pair.Value == userId);
-        state.EnabledTriggers.Should().ContainSingle("only an enabled trigger of an enabled automation is armed")
+        state.TriggerOwners.Should().HaveCount(4).And.OnlyContain(pair => pair.Value == userId);
+        state.EnabledTriggers.Should().ContainSingle("only an enabled trigger of an automation that runs is armed")
             .Which.AutomationId.Should().Be(enabled);
     }
 
