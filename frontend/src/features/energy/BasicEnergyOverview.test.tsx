@@ -240,12 +240,12 @@ function stubApi(stubs: Stubs): void {
     timeZoneId: stubs.homeTimeZone ?? '',
     createdAtUtc: '2026-01-01T00:00:00Z',
   } as never)
-  vi.spyOn(apiClient.devices, 'getTypedDevices').mockImplementation(
-    (stubs.devices ?? (() => Promise.resolve([]))) as never,
-  )
+  let loaded: Promise<TypedDeviceSummary[]> | undefined
+  const loadDevices = () => (loaded ??= stubs.devices?.() ?? Promise.resolve([]))
+  vi.spyOn(apiClient.devices, 'getTypedDevices').mockImplementation(loadDevices as never)
   vi.spyOn(apiClient.utility.meters, 'mainDevices').mockImplementation(async () => {
     const properties = await (stubs.properties ?? (() => Promise.resolve([])))()
-    const settled = stubs.devices?.() ?? Promise.resolve([])
+    const settled = loadDevices()
     const devices = await Promise.race([settled, Promise.resolve<TypedDeviceSummary[]>([])]).catch(() => [])
     return { mains: [], draw: everyDraw(devices), use: everyUse(properties) }
   })
