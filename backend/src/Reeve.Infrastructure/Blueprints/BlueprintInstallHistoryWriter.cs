@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
@@ -17,6 +18,23 @@ internal sealed class BlueprintInstallHistoryWriter(
 {
     public BlueprintInstall? StageVersionMove(BlueprintInstallation installation, string versionBefore, string versionAfter) =>
         BlueprintInstallHistory.StageVersionMove(db, clock, installation, versionBefore, versionAfter);
+
+    public async Task<MarketplaceInstallSnapshot?> ReadSnapshotAsync(BlueprintInstall install, CancellationToken cancellationToken)
+    {
+        var bytes = await objectStorageProvider.ForCore("blueprint-marketplace")
+            .GetBytesAsync(install.ObjectStorageKey, cancellationToken);
+        if (bytes is null)
+            return null;
+
+        try
+        {
+            return JsonSerializer.Deserialize<MarketplaceInstallSnapshot>(bytes, BlueprintJson.CaseInsensitive);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     public async Task WriteSnapshotAsync(
         BlueprintInstall? historyRow, string contentJson, string bindingsJson, CancellationToken cancellationToken)

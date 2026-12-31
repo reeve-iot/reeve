@@ -46,6 +46,7 @@ import { ExecutionDetailsByWorkflow } from './executions/ExecutionDetails'
 import { ActiveRunsPanel } from './executions/ActiveRunsPanel'
 import { ImportWorkflowDialog } from './ImportWorkflowDialog'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { Dependents } from '../../components/Dependents'
 import { folderIdOfMetadata, folderMetadataOf, type WorkflowSummaryResponse } from '../../contracts/automationContracts'
 import type { CascadeValidationResult } from '../../contracts/generated/automations'
 import { PageHeader } from '../../components/PageHeader'
@@ -86,6 +87,20 @@ function scriptHolderNoticeFor(
         hasPublishedVersion: workflow.currentVersionNumber != null,
       })
     : null
+}
+
+function groupedWorkflowsOf<TFolder extends { id: string }>(
+  workflows: WorkflowSummaryResponse[],
+  folders: TFolder[],
+  filterFolderId: string | null,
+): Array<{ folder: TFolder; workflows: WorkflowSummaryResponse[] }> {
+  const filteredFolders = filterFolderId
+    ? folders.filter(f => f.id === filterFolderId)
+    : folders
+  return filteredFolders.map(folder => ({
+    folder,
+    workflows: workflows.filter(w => folderIdOfMetadata(w.hostMetadata) === folder.id),
+  })).filter(g => g.workflows.length > 0)
 }
 
 function ungroupedWorkflowsOf(
@@ -368,15 +383,7 @@ export function WorkflowsPage() {
   const workflows = workflowsQuery.data ?? []
   const folders = foldersQuery.data ?? []
 
-  const filteredFolders = filterFolderId
-    ? folders.filter(f => f.id === filterFolderId)
-    : folders
-
-  const groupedWorkflows = filteredFolders.map(folder => ({
-    folder,
-    workflows: workflows.filter(w => folderIdOfMetadata(w.hostMetadata) === folder.id)
-  })).filter(g => g.workflows.length > 0)
-
+  const groupedWorkflows = groupedWorkflowsOf(workflows, folders, filterFolderId)
   const ungroupedWorkflows = ungroupedWorkflowsOf(workflows, folders, filterFolderId, () => foldersQuery.isSuccess)
 
   return (
@@ -595,7 +602,9 @@ export function WorkflowsPage() {
           setDeleteConfirmWorkflow(null)
         }}
         onCancel={() => setDeleteConfirmWorkflow(null)}
-      />
+      >
+        {deleteConfirmWorkflow ? <Dependents object="workflow" id={deleteConfirmWorkflow.id} /> : null}
+      </ConfirmDialog>
     </Stack>
   )
 }

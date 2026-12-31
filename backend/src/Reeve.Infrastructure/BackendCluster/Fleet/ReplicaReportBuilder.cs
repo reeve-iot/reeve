@@ -3,6 +3,7 @@ using Reeve.Application.ReplicaStatus;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Secrets;
@@ -21,6 +22,7 @@ public sealed class ReplicaReportBuilder(
     PoolAbsenceRule poolAbsence,
     IPoolClientFaultSource poolClientFaults,
     IMediaPlaneSettings mediaPlane,
+    IEnumerable<IConfigSnapshot> configuration,
     TimeProvider time)
 {
     internal const int TextLength = 300;
@@ -52,8 +54,15 @@ public sealed class ReplicaReportBuilder(
             ManagedConfigurationErrors: Shortened(configurationErrors.Open),
             ManagedConfigurationAwaitingRestart: Shortened(configurationErrors.AwaitingRestart),
             PoolClientFaults: poolClientFaults.Current().Select(fault => fault with { Reason = Truncate(fault.Reason) }).ToArray(),
-            MediaPlaneIngestAddress: plane.ServesIngest ? plane.IngestAddress!.AbsoluteUri : null);
+            MediaPlaneIngestAddress: plane.ServesIngest ? plane.IngestAddress!.AbsoluteUri : null,
+            FailingConfigurationGroups: Groups(status => status.IsFailing),
+            UndecidedConfigurationGroups: Groups(status => status.IsUndecided));
     }
+
+    private string[] Groups(Func<ConfigSnapshotStatus, bool> matching) =>
+        configuration.Where(snapshot => matching(snapshot.Status))
+            .Select(snapshot => snapshot.Group.ToString())
+            .Order(StringComparer.Ordinal).ToArray();
 
     private static ManagedConfigurationError[] Shortened(IEnumerable<ManagedConfigurationError> errors) =>
         errors.Select(error => error with { Reason = Truncate(error.Reason, SingleReasonLength)! }).ToArray();

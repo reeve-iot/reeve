@@ -90,7 +90,7 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
         await react(first, CancellationToken.None);
         var granted = view.Publish(grants: PluginGrantState.Build([Grant(PluginPermissions.DevicesRead)], null));
         await react(granted, CancellationToken.None);
-        var other = view.Publish(instances: PluginInstanceState.Build([(Guid.NewGuid(), "acme", true, 1)], null));
+        var other = view.Publish(instances: PluginInstanceState.Build([(Guid.NewGuid(), "acme", true, 1, "Acme")], null));
 
         await react(other, CancellationToken.None);
 
@@ -112,7 +112,7 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
         var act = () => react(first, superseded.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        var next = view.Publish(instances: PluginInstanceState.Build([(Guid.NewGuid(), "acme", true, 1)], null));
+        var next = view.Publish(instances: PluginInstanceState.Build([(Guid.NewGuid(), "acme", true, 1, "Acme")], null));
         await react(next, CancellationToken.None);
         runs.Should().Equal(first, next);
     }
@@ -157,7 +157,7 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     [Fact]
     public void A_load_with_the_same_content_keeps_the_configuration_and_its_number()
     {
-        var instance = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1);
+        var instance = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1, "Acme");
         var first = PluginConfigGroup.Build(Rows(10, [instance], [Grant(PluginPermissions.DevicesRead)]), null);
 
         PluginConfigGroup.Build(Rows(20, [instance], [Grant(PluginPermissions.DevicesRead)]), first).Should().BeSameAs(first);
@@ -166,8 +166,8 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
     [Fact]
     public void A_changed_instance_takes_the_new_number_and_keeps_every_other_part()
     {
-        var kept = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1);
-        var edited = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1);
+        var kept = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1, "Acme");
+        var edited = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1, "Acme");
         var first = PluginConfigGroup.Build(Rows(10, [kept, edited], [Grant(PluginPermissions.DevicesRead)]), null);
 
         var second = PluginConfigGroup.Build(
@@ -186,6 +186,17 @@ public sealed class PluginConfigGroupTests : IAsyncLifetime
         {
             await reaction.StartAsync(CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public void A_rename_reaches_the_configuration_memory()
+    {
+        var instance = new PluginInstanceRead(Guid.NewGuid(), "acme", true, 1, "Acme");
+        var first = PluginConfigGroup.Build(Rows(1, [instance], []), null);
+
+        var second = PluginConfigGroup.Build(Rows(2, [instance with { DisplayName = "Shelf" }], []), first);
+
+        second.AttributionOf(instance.Id).Should().Be(("acme", "Shelf"));
     }
 
     private static PluginRows Rows(long number, IReadOnlyList<PluginInstanceRead> instances, IReadOnlyList<PluginGrant> grants) =>

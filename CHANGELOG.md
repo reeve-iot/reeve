@@ -22,6 +22,8 @@ Added:
   data](docs/operations/backup-and-restore.md#workload-volumes-survived-the-database-did-not).
 - **The Matter bridge can be deployed again with its pairings.** When the volume of a removed bridge is still kept, its
   deployment asks whether to [restore it](docs/operations/matter-bridge.md#deploying-the-bridge-again-with-its-pairings).
+- **Deleting a scene, a workflow or a geofence shows what stops working.** The dialog lists your automations and
+  workflows that use it, also through a workflow they call, and for a scene the dashboards with a tile for it.
 
 Changed:
 
@@ -157,6 +159,9 @@ Changed:
   newest update of each workload stays.
   [`Workloads:UpdateHistory:RetentionDays`](docs/operations/workloads-configuration.md#reconciler-and-repair-thresholds)
   sets the number of days. The first cleanup after the upgrade deletes the existing ones, and it cannot be undone.
+- **Camera pictures and device commands read the database less.** A picture of a camera a replica already knows no
+  longer reads the device, a command reads a few columns instead of its stored states, and a "set property" block reads
+  the device once instead of twice.
 
 Fixed:
 
@@ -191,6 +196,29 @@ Fixed:
   to it again. A sub-meter without a reading, or left out of calculations, is replaced by the meters behind it.
 - **A car charger's energy is counted once on the Energy page.** A charger that reports both the session and its total
   energy was added twice to Used today.
+- **A live update and a read of a device agree on whether it is stale.** A device that reported a reading with an old
+  timestamp of its own was pushed as stale and shown as fresh after a reload. Both now follow the time Reeve last heard
+  it.
+- **A device change that arrives while the Android app loads its device list is no longer lost.** Home, Devices, the
+  controls panel, shortcuts and the favourites widget now share one list, so the app also asks the server for it less
+  often.
+- **The alert `configuration.not_loaded` stays while any replica cannot load the group.** A replica that loaded it closed
+  the alert of one that could not, which kept working with old settings, for `Access` with old rights. The alert now
+  names the replicas, can take 30 seconds longer to appear, and closes once every replica has answered and none has the
+  trouble.
+- **Rolling a blueprint back now changes the installed workflow.** It used to add a second workflow and leave the
+  installation and its running workflow on the newer version. A rollback now rewrites the workflow of one installation,
+  overwriting changes made to it by hand, and asks for input values that the chosen version needs. If you rolled a
+  blueprint back before, check your workflows for that second copy and which version the installed one runs: nothing is
+  repaired automatically. An API client that rolls back a blueprint installed more than once must send
+  `installationId`.
+- **The event log records that a repair closed an issue.** A finished repair resolved the issue without a
+  `repairs.issue.cleared` entry; the entry now names the person who ran the repair.
+- **A plugin update no longer says it failed while its containers are still being updated.** An error after the update
+  of the containers had started closed the operation as failed, and nothing corrected it. The operation now stays open
+  and ends with the real result. When the new version runs and only the last step failed, it says so.
+- **A device with two sources no longer shows the values of its backup source.** A report of a backup source changes
+  only that source. A browser tab opened before the upgrade shows new values of a backup source only after a reload.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
@@ -273,6 +301,15 @@ Fixed:
 - **An automation says when its scene, called workflow or geofence was removed.** It looked healthy, but its runs failed,
   did not start or were never triggered. The automation now names what is gone, and System status shows the same alert
   as for a removed helper.
+- **The Vendor ID, Product ID and Fabric label on the Matter bridge page never took effect.** They were saved, but the
+  bridge did not receive them. The fields are gone, and the page shows the Vendor ID and Product ID the bridge reports.
+  If you typed a number there, for example for Google Home, set **Vendor ID** and **Product ID** under **Admin, Matter
+  Bridge, Overview**, in **Settings** on the **Deployment** card
+  ([how](docs/operations/matter-bridge.md#step-4-commission-each-ecosystem)). Changing it means pairing every ecosystem
+  again, so do it before pairing the others. Reload a browser tab opened before the upgrade to use the page.
+- **An automation also says when something is missing in a workflow that its workflow calls.** A removed scene, helper
+  or called workflow there showed up only when a run failed. The alert stays on the automation and names the called
+  workflow. A removed device in a called workflow is still not reported ahead of time.
 
 Upgrading from 1.7.4:
 

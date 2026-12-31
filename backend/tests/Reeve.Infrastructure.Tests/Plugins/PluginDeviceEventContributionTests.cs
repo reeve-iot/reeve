@@ -52,6 +52,7 @@ public sealed class PluginDeviceEventContributionTests
                     {
                         Id = id,
                         DeviceType = type,
+                        RetiredAtUtc = null,
                         FreshnessTtlSecondsOverride = null,
                         Sources = [],
                         ActiveSource = null,

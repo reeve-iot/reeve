@@ -29,7 +29,8 @@ internal sealed class PluginReleaseInstaller(
     PluginInstallGrantCommit grantCommit,
     PluginInstallWorkloadUpdate workloadUpdate,
     PluginInstallActivation activation,
-    PluginInstallCounts installCounts)
+    PluginInstallCounts installCounts,
+    IActivePluginUpdates activeUpdates)
 {
     internal static readonly TimeSpan Deadline = TimeSpan.FromMinutes(10);
 
@@ -58,18 +59,18 @@ internal sealed class PluginReleaseInstaller(
 
         var attempt = await admission.OpenAsync(actorUserId, repositoryId, request, isAutoUpdate, caller, cancellationToken);
         using var deadline = new CancellationTokenSource(Deadline, time);
-        attempt.OperationId = (await BeginAsync(attempt, deadline.Token)).Id;
+        attempt.Operation = await BeginAsync(attempt, deadline.Token);
         try
         {
             var response = await RunAsync(attempt, deadline.Token);
             if (response.WorkloadUpdateIntentId is { } intentId)
             {
-                await operations.AwaitContainersAsync(attempt.OperationId, intentId, CancellationToken.None);
+                await LeaveToUpkeepAsync(attempt, intentId);
                 return response;
             }
 
             await RetainAsync(attempt, response);
-            await operations.DoneAsync(attempt.OperationId, CancellationToken.None);
+            await operations.DoneAsync(attempt.Operation.Id, CancellationToken.None);
             return response;
         }
         catch (OperationCanceledException exception) when (deadline.IsCancellationRequested)
@@ -102,6 +103,15 @@ internal sealed class PluginReleaseInstaller(
 
     private async Task CloseFailedAsync(PluginInstallAttempt attempt, Exception exception)
     {
+        if (await ContainerUpdateMayRunAsync(attempt))
+        {
+            logger.LogError(exception,
+                "The install of plugin type '{PluginTypeId}' failed, but the update of its containers may have started; the plugin upkeep ends the operation.",
+                attempt.Manifest.PluginTypeId);
+            await LeaveToUpkeepAsync(attempt, workloadUpdateIntentId: null);
+            return;
+        }
+
         var reason = exception switch
         {
             PluginInstallFailedException failed => failed.Reason,
@@ -110,7 +120,7 @@ internal sealed class PluginReleaseInstaller(
         };
         try
         {
-            await operations.FailAsync(attempt.OperationId, reason, exception.Message, CancellationToken.None);
+            await operations.FailAsync(attempt.Operation.Id, reason, exception.Message, CancellationToken.None);
         }
         catch (PluginOperationEndedException)
         {
@@ -118,6 +128,40 @@ internal sealed class PluginReleaseInstaller(
         catch (Exception fault)
         {
             logger.LogError(fault, "The failed install of plugin type '{PluginTypeId}' could not be recorded.", attempt.Manifest.PluginTypeId);
+        }
+    }
+
+    private async Task<bool> ContainerUpdateMayRunAsync(PluginInstallAttempt attempt)
+    {
+        if (!attempt.InterceptForWorkloadUpdate)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await activeUpdates.RolloutStartedAsync(
+                attempt.Manifest.PluginTypeId, attempt.Release.Version, attempt.Operation.StartedUtc, CancellationToken.None);
+        }
+        catch (Exception fault)
+        {
+            logger.LogError(fault, "Whether the containers of plugin type '{PluginTypeId}' are being updated could not be read.", attempt.Manifest.PluginTypeId);
+            return true;
+        }
+    }
+
+    private async Task LeaveToUpkeepAsync(PluginInstallAttempt attempt, Guid? workloadUpdateIntentId)
+    {
+        try
+        {
+            await operations.AwaitContainersAsync(attempt.Operation.Id, workloadUpdateIntentId, CancellationToken.None);
+        }
+        catch (PluginOperationEndedException)
+        {
+        }
+        catch (Exception fault)
+        {
+            logger.LogError(fault, "The wait for the containers of plugin type '{PluginTypeId}' could not be recorded.", attempt.Manifest.PluginTypeId);
         }
     }
 
@@ -144,7 +188,7 @@ internal sealed class PluginReleaseInstaller(
 
         var staged = await staging.StageAsync(attempt, layerStaging, cancellationToken);
         await AuditRefusalAsync(attempt, () => downloader.PutInstalledArtifactAsync(release, staged.StagedPath, staged.OciLayerBlob, cancellationToken));
-        await operations.EnterPoolAsync(attempt.OperationId, cancellationToken);
+        await operations.EnterPoolAsync(attempt.Operation.Id, cancellationToken);
         await AuditRefusalAsync(attempt, () => poolCheck.EnsureAcceptedAsync(attempt, cancellationToken));
 
         var committed = await configMerge.SaveAsync(

@@ -36,7 +36,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(
             dbContext,
@@ -78,7 +78,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, new FakeDeviceRealtimeNotifier(), TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, new FakeDeviceRealtimeNotifier(), TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         Reeve.PluginAbstractions.Devices.IDeviceService sdk = service;
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, Guid.NewGuid(), "0x00124b0022aa55bd", "Hall Sensor", "Sensor", null, DeviceAvailability.Online, clock.UtcNow);
@@ -122,7 +122,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(
             dbContext,
@@ -163,7 +163,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(
             dbContext,
@@ -206,7 +206,7 @@ public sealed class DeviceServiceTests
 
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(
@@ -253,7 +253,7 @@ public sealed class DeviceServiceTests
 
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(
@@ -287,7 +287,7 @@ public sealed class DeviceServiceTests
 
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(
@@ -327,7 +327,7 @@ public sealed class DeviceServiceTests
 
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         LogicalDeviceTestBuilder.AddLogicalDevice(
@@ -363,7 +363,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(
@@ -404,7 +404,8 @@ public sealed class DeviceServiceTests
             authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+            logger: NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(),
+            pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, deviceId, "ext-gas", "Gas", "GasDetector", null, DeviceAvailability.Online, clock.UtcNow);
@@ -432,7 +433,7 @@ public sealed class DeviceServiceTests
             authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+            logger: NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, deviceId, "ext", "Lamp", "Light", null, DeviceAvailability.Online, clock.UtcNow);
@@ -460,7 +461,7 @@ public sealed class DeviceServiceTests
             authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor,
             accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+            logger: NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var remoteId = Guid.NewGuid();
         var unpressedId = Guid.NewGuid();
@@ -493,7 +494,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
 
         var deviceId = Guid.NewGuid();
@@ -533,7 +534,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         SeedChannelDescriptorDevice(dbContext, clock, deviceId, "0x00124b0022aa7701");
@@ -554,7 +555,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         SeedChannelDescriptorDevice(dbContext, clock, deviceId, "0x00124b0022aa7702");
@@ -576,7 +577,7 @@ public sealed class DeviceServiceTests
         var manager = CreatePluginInfra();
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
         SeedChannelDescriptorDevice(dbContext, clock, deviceId, "0x00124b0022aa7703");
@@ -602,7 +603,7 @@ public sealed class DeviceServiceTests
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
         var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
         var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var service = new DeviceService(dbContext, clock, manager, notifier, TestDomainMetrics.Create(), TestCommandLogs.For(dbContext), authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor, accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor), ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(dbContext));
         var user = CreateHouseholdMember(dbContext, clock.UtcNow);
         var deviceId = Guid.NewGuid();
 
@@ -699,6 +700,8 @@ public sealed class DeviceServiceTests
             StateChanges.Add(payload);
             return Task.CompletedTask;
         }
+
+        public Task NotifyDeviceSourceStateChangedAsync(DeviceSourceStateChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task NotifyDeviceDefinitionChangedAsync(DeviceDefinitionChangedEvent payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
 

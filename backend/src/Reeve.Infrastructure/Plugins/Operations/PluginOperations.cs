@@ -35,7 +35,7 @@ internal sealed class PluginOperations(IServiceScopeFactory scopes, IBackendRepl
     public Task EnterPoolAsync(Guid operationId, CancellationToken cancellationToken) =>
         ChangeAsync(operationId, (operation, now) => operation.EnterPool(now), cancellationToken);
 
-    public Task AwaitContainersAsync(Guid operationId, Guid workloadUpdateIntentId, CancellationToken cancellationToken) =>
+    public Task AwaitContainersAsync(Guid operationId, Guid? workloadUpdateIntentId, CancellationToken cancellationToken) =>
         ChangeAsync(operationId, (operation, now) => operation.AwaitContainers(workloadUpdateIntentId, now), cancellationToken);
 
     public Task DoneAsync(Guid operationId, CancellationToken cancellationToken) =>

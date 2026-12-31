@@ -174,7 +174,7 @@ public sealed class MatterBridgeRoundTests(ReeveApiFactory factory) : IDisposabl
         var replica = await ReplicaHost.StartServingAsync(
             factory, services => services.AddKeyedSingleton<TimeProvider>("matter-bridge-reconcile", time));
         (await host.PutAsJsonAsync("api/integrations/matter-bridge",
-            new UpdateMatterBridgeConfigRequest(true, "round", TestAuthHandler.UserId, null, null, "Round", false))).EnsureSuccessStatusCode();
+            new UpdateMatterBridgeConfigRequest(true, "round", TestAuthHandler.UserId, false))).EnsureSuccessStatusCode();
         foreach (var device in devices)
         {
             (await host.PutAsJsonAsync($"api/integrations/matter-bridge/devices/{device}", new UpdateMatterBridgeDeviceExposureRequest(true)))

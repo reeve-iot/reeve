@@ -8,6 +8,7 @@ using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 
@@ -80,7 +81,7 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
         var physical = await new PhysicalDeviceService(
                 database, world.Clock, accessor, authorization,
                 TestAccessContexts.Create(database, authorization, accessor),
-                LiveDeviceWorld.Plugin(device).Manager, TestSessionLoss.None(), world.States)
+                LiveDeviceWorld.Plugin(device).Manager, TestSessionLoss.None(), world.States, PluginViews.Over(database))
             .GetPhysicalDeviceAsync(userId, device.SourceId);
 
         logical.RecentCommands.Should().ContainSingle(command => command.Id == commandId)

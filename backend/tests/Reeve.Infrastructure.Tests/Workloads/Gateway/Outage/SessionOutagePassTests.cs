@@ -179,7 +179,7 @@ public sealed class SessionOutagePassTests
         _plugins.Value = _plugins.Value! with
         {
             Instances = new PluginInstanceState(
-                new Dictionary<Guid, PluginInstanceRowState> { [A] = new("adapter", false, 1) }.ToFrozenDictionary()),
+                new Dictionary<Guid, PluginInstanceRowState> { [A] = new("adapter", false, 1, "Adapter") }.ToFrozenDictionary()),
         };
         var pass = Pass();
 

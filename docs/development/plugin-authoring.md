@@ -495,7 +495,7 @@ The facade has no service provider, scope factory, raw data-protection provider,
 
 The framework stamps every write with its own clock, so you do not have to order or space out calls. Two things are worth knowing.
 
-**Timestamps.** The canonical device's own last-update timestamp is observation metadata, not a write clock. It drives freshness labelling, orders current state across replicas, and decides the telemetry row a reading becomes. Every replica that hears one reading must pass the same time, so each derives the same row.
+**Timestamps.** The canonical device's own last-update timestamp is observation metadata, not a write clock. It decides whether the change may still fire an automation, orders current state across replicas, and decides the telemetry row a reading becomes. Every replica that hears one reading must pass the same time, so each derives the same row.
 
 - Pass the device's own clock when the producer sends one.
 - Pass the receipt time only for single-delivery ingest, where exactly one replica hears each message (a lease-gated subscription, a connection only the lease holder opens, a shared subscription). A relayed reading, such as a BLE advertisement a proxy forwards, is timed when the host received the relay, never when the peripheral broadcast, so it needs that same guarantee.

@@ -1745,7 +1745,7 @@ export const installedBlueprintsFixture: InstalledBlueprint[] = [
     installedByUserId: 'b3000000-0000-4000-8000-000000000001',
     priorVersionCount: 0,
     leftCatalogue: false,
-    installedYanked: false,
+    installedYankedVersions: [],
   },
   {
     installId: 'bb222222-bb22-4bb2-8bb2-bb2222222222',
@@ -1758,6 +1758,6 @@ export const installedBlueprintsFixture: InstalledBlueprint[] = [
     installedByUserId: 'b3000000-0000-4000-8000-000000000001',
     priorVersionCount: 2,
     leftCatalogue: false,
-    installedYanked: false,
+    installedYankedVersions: [],
   },
 ]

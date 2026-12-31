@@ -50,7 +50,7 @@ internal sealed class BabyMonitorViews
         var plugins = new FakePluginConfigView();
         var instances = await db.PluginInstances.AsNoTracking().ToListAsync();
         plugins.Publish(instances: PluginInstanceState.Build(
-            instances.Select(item => (item.Id, item.PluginTypeId, item.IsEnabled, item.ConfigRevision)), null));
+            instances.Select(item => (item.Id, item.PluginTypeId, item.IsEnabled, item.ConfigRevision, item.DisplayName)), null));
         return new BabyMonitorViews(AccessViews.Read(db), HomeConfigs.Read(db))
         {
             Households = new FakeConfigView<BabyMonitorHousehold>(new BabyMonitorHousehold(snapshots)),

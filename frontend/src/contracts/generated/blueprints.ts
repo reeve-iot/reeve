@@ -128,6 +128,8 @@ export type BlueprintRepository = z.infer<typeof blueprintRepositorySchema>
 
 export const blueprintRollbackRequestSchema = z.object({
   version: z.string().max(256).refine(hasNoControlCharacters),
+  installationId: guidSchema.nullable().optional(),
+  inputBindings: z.record(z.string(), z.unknown()).nullable().optional(),
 })
 export type BlueprintRollbackRequest = z.infer<typeof blueprintRollbackRequestSchema>
 
@@ -217,7 +219,7 @@ export const installedBlueprintSchema = z.object({
   installedByUserId: guidSchema,
   priorVersionCount: z.number().int(),
   leftCatalogue: z.boolean(),
-  installedYanked: z.boolean(),
+  installedYankedVersions: z.array(z.string()),
 })
 export type InstalledBlueprint = z.infer<typeof installedBlueprintSchema>
 

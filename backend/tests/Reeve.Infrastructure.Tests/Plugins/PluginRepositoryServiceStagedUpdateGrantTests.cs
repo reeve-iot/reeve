@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
@@ -280,5 +281,64 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
         grant.PendingUpdateRestorePoint()!.PriorHosts.Should().Equal(["*"]);
         await audit.DidNotReceive().WriteAsync(Arg.Is<AuditEntry>(e => e.Action == StagedUpdateGrant.RestoredAuditAction),
             Arg.Any<CancellationToken>());
+    }
+
+    private async Task<PluginOperation> OperationAsync()
+        => await db.PluginOperations.AsNoTracking().SingleAsync();
+
+    private void RolloutRuns()
+        => activeUpdates.RolloutOutcomeAsync(PluginTypeId, NewVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(new PluginUpdateOutcome(PluginUpdateOutcomeState.InProgress, OldVersion, NewVersion, null));
+
+    private InvalidOperationException AnnouncementFails()
+    {
+        var fault = new InvalidOperationException("The audit store does not answer.");
+        audit.WriteAsync(Arg.Is<AuditEntry>(e => e.Action == "plugin.permissions.granted"), Arg.Any<CancellationToken>())
+            .ThrowsAsync(fault);
+        return fault;
+    }
+
+    [Fact]
+    public async Task An_update_that_fails_after_its_containers_started_leaves_the_operation_waiting_for_them()
+    {
+        SeedInstalledWithAnyHostGranted();
+        RolloutRuns();
+        var fault = AnnouncementFails();
+
+        (await StageUpdateAsync()).Should().BeSameAs(fault);
+
+        var operation = await OperationAsync();
+        operation.Phase.Should().Be(PluginOperationPhase.UpdatingContainers);
+        operation.ReasonCode.Should().BeNull();
+        operation.FinishedUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_update_whose_start_cannot_be_read_is_left_to_the_upkeep()
+    {
+        SeedInstalledWithAnyHostGranted();
+        activeUpdates.RolloutOutcomeAsync(PluginTypeId, NewVersion, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("The workload store does not answer."));
+        var fault = AnnouncementFails();
+
+        (await StageUpdateAsync()).Should().BeSameAs(fault);
+
+        var operation = await OperationAsync();
+        operation.Phase.Should().Be(PluginOperationPhase.UpdatingContainers);
+        operation.FinishedUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_failed_install_without_containers_never_asks_for_a_container_update()
+    {
+        SeedInstalledWithAnyHostGranted();
+        workloadInstanceRepository.ListByPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([]));
+        var fault = AnnouncementFails();
+
+        (await StageUpdateAsync()).Should().BeSameAs(fault);
+
+        (await OperationAsync()).Phase.Should().Be(PluginOperationPhase.Failed);
+        await activeUpdates.DidNotReceiveWithAnyArgs().RolloutOutcomeAsync(default!, default!, default, default);
     }
 }

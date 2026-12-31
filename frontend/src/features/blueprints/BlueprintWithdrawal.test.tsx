@@ -74,6 +74,13 @@ describe('a yanked blueprint version', () => {
   })
 
   it('is rolled back to only after the user confirms', async () => {
+    const installed = installedBlueprintsFixture[1]!
+    vi.spyOn(apiClient.blueprints, 'listInstallations').mockResolvedValue([{
+      ...blueprintInstallationsFixture[0]!,
+      repositoryId: installed.repositoryId,
+      blueprintId: installed.blueprintSlug,
+      installedVersion: installed.installedVersion,
+    }])
     vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
       { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, yanked: true, installedAtUtc: '2026-04-01T00:00:00Z' },
     ])
@@ -81,7 +88,7 @@ describe('a yanked blueprint version', () => {
     const rollback = vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockReturnValue(new Promise(() => {}))
     const user = setupUser()
     render(
-      <BlueprintRollbackDialog open installed={installedBlueprintsFixture[1]!} onClose={vi.fn()} onRolledBack={vi.fn()} />,
+      <BlueprintRollbackDialog open installed={installed} onClose={vi.fn()} onRolledBack={vi.fn()} />,
     )
 
     await user.click(await screen.findByText('2.0.0'))

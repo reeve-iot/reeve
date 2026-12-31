@@ -161,6 +161,7 @@ export const queryKeys = {
     activeSource: (id: string) => ['logical-devices', id, 'active-source'] as const,
     removalNotices: (id: string) => ['logical-devices', id, 'removal-notices'] as const,
   },
+  dependents: (object: string, id: string) => ['dependents', object, id] as const,
   discoveryCandidates: (params?: { type?: string; dismissed?: boolean }) =>
     ['discovery', 'candidates', params ?? {}] as const,
   mergeSuggestions: ['merge-suggestions'] as const,

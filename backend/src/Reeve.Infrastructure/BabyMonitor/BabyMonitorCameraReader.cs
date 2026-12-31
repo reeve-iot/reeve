@@ -31,7 +31,7 @@ public sealed class BabyMonitorCameraReader(
         }
 
         var route = view.ActiveSource is { } active
-            ? new BabyMonitorCameraRoute(device.Sources.Single(source => source.Id == active.Id).PluginInstanceId, active.ExternalId)
+            ? new BabyMonitorCameraRoute(active.PluginInstanceId, active.ExternalId)
             : null;
         var running = route is null
             ? device.Sources.Any(source => instances.KeyState(source.PluginInstanceId).IsEnabled)

@@ -72,7 +72,7 @@ public sealed class IdleHomeTests(IdleHomeFactory factory, ITestOutputHelper out
         Guid[] devices = [pooledDevice, button];
         using var client = factory.CreateClient();
         (await client.PutAsJsonAsync("api/integrations/matter-bridge",
-            new UpdateMatterBridgeConfigRequest(true, "idle", TestAuthHandler.UserId, null, null, "Idle", false))).EnsureSuccessStatusCode();
+            new UpdateMatterBridgeConfigRequest(true, "idle", TestAuthHandler.UserId, false))).EnsureSuccessStatusCode();
         foreach (var device in devices)
         {
             (await client.PutAsJsonAsync($"api/integrations/matter-bridge/devices/{device}", new UpdateMatterBridgeDeviceExposureRequest(true)))

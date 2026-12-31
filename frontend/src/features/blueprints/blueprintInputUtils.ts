@@ -10,6 +10,35 @@ export const SCRIPT_APPROVAL_REQUIRED_CODE = 'script_approval_required'
 
 export const DRAFT_DISCARD_REQUIRED_CODE = 'draft_discard_required'
 
+export const ROLLBACK_INPUTS_REQUIRED_CODE = 'rollback_inputs_required'
+
+export function parseInputsSchema(json?: string | null): BlueprintInputDefinition[] {
+  if (!json) return []
+  try {
+    const parsed = JSON.parse(json) as unknown
+    return Array.isArray(parsed) ? (parsed as BlueprintInputDefinition[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function parseBindings(json: string): Record<string, BlueprintInputValue> {
+  try {
+    const parsed = JSON.parse(json) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, BlueprintInputValue>
+    }
+  } catch {
+  }
+  return {}
+}
+
+export function rollbackInputsAsked(error: unknown): BlueprintInputDefinition[] | null {
+  if (!(error instanceof ApiError) || error.errorCode !== ROLLBACK_INPUTS_REQUIRED_CODE) return null
+  const json = (error.data as { inputsSchemaJson?: unknown } | null | undefined)?.inputsSchemaJson
+  return parseInputsSchema(typeof json === 'string' ? json : null)
+}
+
 export function draftDiscardAsked(error: unknown): boolean {
   return error instanceof ApiError && error.errorCode === DRAFT_DISCARD_REQUIRED_CODE
 }

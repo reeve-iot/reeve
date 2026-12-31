@@ -14,7 +14,7 @@ public sealed record ReferenceState(
     IReadOnlyList<ReferencingAutomation> Automations,
     IReadOnlyList<OpenFinding> Findings);
 
-public sealed record ReferencingWorkflow(Guid Id, Guid? CurrentVersionId, int? ExecutionTimeoutSeconds, string? RetryPolicyJson);
+public sealed record ReferencingWorkflow(Guid Id, string Name, Guid? CurrentVersionId, int? ExecutionTimeoutSeconds, string? RetryPolicyJson);
 
 public sealed record ReferencingScene(Guid Id, string Name);
 
@@ -35,7 +35,7 @@ public static class ReferencesConfigGroup
     {
         var workflows = await read.Workflows.Workflows.OrderBy(workflow => workflow.Id)
             .Select(workflow => new ReferencingWorkflow(
-                workflow.Id, workflow.CurrentVersionId, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson))
+                workflow.Id, workflow.Name, workflow.CurrentVersionId, workflow.ExecutionTimeoutSeconds, workflow.RetryPolicyJson))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var scenes = await read.Db.Scenes.OrderBy(scene => scene.Id)
             .Select(scene => new ReferencingScene(scene.Id, scene.Name))

@@ -106,11 +106,11 @@ public sealed class SafetySensorAlertsIntegrationTests
         devices.Publish(DeviceState.Load(await DeviceStateLoader.LoadAsync(db, CancellationToken.None), devices.TryGet()));
         openAlerts.Publish(AlertsConfigGroup.Build(await AlertsConfigGroup.LoadAsync(db, CancellationToken.None)));
         var instances = await db.PluginInstances.AsNoTracking()
-            .Select(instance => new { instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision })
+            .Select(instance => new { instance.Id, instance.PluginTypeId, instance.IsEnabled, instance.ConfigRevision, instance.DisplayName })
             .ToListAsync();
         plugins.Publish(new PluginConfig(
             1,
-            PluginInstanceState.Build(instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision)), null),
+            PluginInstanceState.Build(instances.Select(row => (row.Id, row.PluginTypeId, row.IsEnabled, row.ConfigRevision, row.DisplayName)), null),
             null!, null!, null!, null!));
     }
 

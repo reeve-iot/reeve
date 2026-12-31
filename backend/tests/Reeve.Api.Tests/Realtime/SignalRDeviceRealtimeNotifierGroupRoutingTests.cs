@@ -76,6 +76,31 @@ public sealed class SignalRDeviceRealtimeNotifierGroupRoutingTests : IDisposable
     }
 
     [Fact]
+    public async Task Source_state_change_is_sent_once_to_exactly_the_authorized_users_groups()
+    {
+        var deviceId = Guid.NewGuid();
+        var alice = Guid.NewGuid();
+        var bob = Guid.NewGuid();
+
+        var notifier = CreateNotifier(new Dictionary<Guid, DeviceViewers>
+        {
+            [deviceId] = DeviceViewers.From([alice, bob]),
+            [Guid.NewGuid()] = DeviceViewers.From([Guid.NewGuid()]),
+        });
+
+        var payload = new DeviceSourceStateChangedEvent(deviceId, Guid.NewGuid(), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "fresh");
+        await notifier.NotifyDeviceSourceStateChangedAsync(payload);
+
+        groupSends.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo([DeviceViewers.GroupName(alice), DeviceViewers.GroupName(bob)]);
+        await proxy.ReceivedWithAnyArgs(1).SendCoreAsync(default!, default!, default);
+        await proxy.Received(1).SendCoreAsync(
+            DeviceUpdatesHub.DeviceSourceStateChangedMethod,
+            Arg.Is<object?[]>(args => args.Length == 1 && ReferenceEquals(args[0], payload)),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Sent_messages_metric_counts_one_per_authorized_user()
     {
         var deviceId = Guid.NewGuid();
