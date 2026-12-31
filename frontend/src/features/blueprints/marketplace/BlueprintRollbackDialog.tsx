@@ -256,10 +256,10 @@ export function BlueprintRollbackDialog({ open, installed, onClose, onRolledBack
               </DecimalGuardContext>
             </>
           )}
+          {askedScriptNodes && <ScriptApprovalAskedNotice nodeIds={askedScriptNodes} />}
           {showScriptApproval && (
             <ScriptApprovalCheckbox checked={scriptApproved} onChange={setScriptApproved} />
           )}
-          {askedScriptNodes && <ScriptApprovalAskedNotice nodeIds={askedScriptNodes} />}
           {draftDiscardPromptShown && (
             <DraftDiscardConfirm action="rollback" checked={draftDiscardConfirmed} onChange={setDraftDiscardConfirmed} />
           )}
