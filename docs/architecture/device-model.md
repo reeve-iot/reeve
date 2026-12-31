@@ -463,15 +463,16 @@ written as telemetry.
 - **An asserted fault passes through.** An explicitly reported Degraded or Offline health is shown unchanged. An Online
   source is presented as Degraded once the time since it was last heard exceeds its freshness window. This happens at read
   time only. The stored health and the failover routing that keys off it are untouched.
-- **Silence counts only for cadence reporters.** Sensors, presence reporters, battery-budgeted types and position reporters
-  have a silence window (`Automations:Freshness`: `SensorLabelTtlSeconds`, default 1800, and `PresenceLabelTtlSeconds`,
+- **Freshness windows belong to cadence reporters.** Sensors, presence reporters, battery-budgeted types and position reporters
+  have a freshness window (`Automations:Freshness`: `SensorLabelTtlSeconds`, default 1800, and `PresenceLabelTtlSeconds`,
   default 900). A device that reports on change has none and is marked down only by driver availability. An operator's
   explicit window on a device overrides the type default. A non-positive window clears the override. The windows pushed to
   clients with the labels come from these options (null means the built-in defaults).
 - **One label, computed once.** The fresh/stale label is computed in one place for REST and SignalR, and the physical and
   logical pages use the same last-heard instant, so their badges cannot contradict each other. Offline wins. No observation
   reads "unknown". A device that is not Offline reads stale while its source's adapter session is definitely lost. "Silent"
-  (`SilentAfterSeconds`, default one day) is a separate verdict. Clients read reachability from availability, not from this
+  (`SilentAfterSeconds`, default one day) is a separate verdict for a sensor or a presence reporter, and for a smoke,
+  carbon monoxide or gas detector only when the device has its own window; the threshold is never the window. Clients read reachability from availability, not from this
   label ([constraints](constraints.md#reachability-is-read-from-availability-not-from-the-freshness-label)).
 - **The automation freshness gate suppresses only the side effect.** State is always persisted. A state change whose
   source-reported age exceeds `StaleTtlSeconds` (default 120; 0 disables) is dropped at the trigger seam, and so is the

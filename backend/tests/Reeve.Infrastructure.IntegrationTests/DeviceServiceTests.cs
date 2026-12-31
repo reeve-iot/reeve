@@ -390,6 +390,35 @@ public sealed class DeviceServiceTests
         result.Capabilities.Should().ContainSingle(c => c.CapabilityKey == "state_l2" && c.DisplayName == "State" && c.FriendlyName == null);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(3600, true)]
+    public async Task Typed_summary_calls_a_quiet_gas_detector_silent_only_with_its_own_window(int? windowSeconds, bool silent)
+    {
+        using var dbContext = TestDbContextFactory.Create($"{nameof(Typed_summary_calls_a_quiet_gas_detector_silent_only_with_its_own_window)}-{silent}");
+        var clock = new TestClock(new DateTimeOffset(2026, 10, 23, 12, 0, 0, TimeSpan.Zero));
+        var manager = CreatePluginInfra();
+        var deviceAuthz = new AuthorizationService(dbContext, AccessViews.Over(dbContext), HomeConfigs.Over(dbContext), clock);
+        var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
+        var service = new DeviceService(dbContext, clock, manager, new FakeDeviceRealtimeNotifier(), TestDomainMetrics.Create(), TestCommandLogs.For(dbContext),
+            authorizationService: deviceAuthz, currentUserAccessor: deviceAccessor,
+            accessContexts: TestAccessContexts.Create(dbContext, deviceAuthz, deviceAccessor),
+            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
+            logger: NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates());
+        var user = CreateHouseholdMember(dbContext, clock.UtcNow);
+        var deviceId = Guid.NewGuid();
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(dbContext, deviceId, "ext-gas", "Gas", "GasDetector", null, DeviceAvailability.Online, clock.UtcNow);
+        device.SetFreshnessTtlSecondsOverride(windowSeconds, clock.UtcNow);
+        var activeSourceId = device.Sources.First(source => source.Id == device.ActiveSourceId).Id;
+        dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(activeSourceId, null, clock.UtcNow, clock.UtcNow));
+        await dbContext.SaveChangesAsync();
+        clock.UtcNow = clock.UtcNow.AddHours(25);
+
+        var summary = (await service.GetTypedDevicesAsync(user.Id)).Single(item => item.Id == deviceId);
+
+        summary.Silent.Should().Be(silent);
+    }
+
     [Fact]
     public async Task Typed_summary_and_detail_include_basic_tile_preferences_when_set()
     {

@@ -1205,7 +1205,7 @@ The backend writes a nullable member as `null`, never omitted, unless it carries
 
 ### Reachability is read from availability, not from the freshness label
 
-A consumer decides whether a device is reachable from the `availability` field, plus the `silent` flag for a sensor or presence reporter. The freshness label is display only and is not an outage signal, and no client ages a reading itself. A device that reports on change is quiet when nothing happens.
+A consumer decides whether a device is reachable from the `availability` field, plus the `silent` flag for a sensor, a presence reporter, or a smoke, carbon monoxide or gas detector with its own window. The freshness label is display only and is not an outage signal, and no client ages a reading itself. A device that reports on change is quiet when nothing happens.
 
 ### Mobile
 

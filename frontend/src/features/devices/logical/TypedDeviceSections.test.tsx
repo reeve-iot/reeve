@@ -30,3 +30,35 @@ describe('TypedDeviceControls of a leak sensor', () => {
     expect(await screen.findByText(says)).toBeInTheDocument()
   })
 })
+
+describe('TypedDeviceControls of a smoke detector', () => {
+  const detector: TypedDeviceDetail = {
+    ...typedDeviceDetailsFixture[testIds.hallSensor],
+    deviceType: 'SmokeCoDetector',
+    availability: 'Online',
+    availabilityDescriptor: {
+      deviceType: 'SmokeCoDetector',
+      capabilities: [{ key: 'smokecodetector.smokeDetected', kind: CapabilityKind.Toggle, controllable: false, label: 'Smoke', isCritical: false }],
+    },
+    canonicalState: { 'smokecodetector.smokeDetected': { kind: CapabilityKind.Toggle, toggle: false } },
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each([
+    { silent: false, says: 'Safe' },
+    { silent: true, says: 'Unknown' },
+  ])('says $says when the device list has silent: $silent', async ({ silent, says }) => {
+    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([{ ...detector, silent } as TypedDeviceSummary])
+    render(<TypedDeviceControls typed={detector} glance={null} />)
+
+    expect(await screen.findByText(says)).toBeInTheDocument()
+  })
+
+  it('stays Safe while the device list is not loaded', () => {
+    vi.spyOn(apiClient.devices, 'getTypedDevices').mockReturnValue(new Promise(() => {}))
+    render(<TypedDeviceControls typed={detector} glance={null} />)
+
+    expect(screen.getByText('Safe')).toBeInTheDocument()
+  })
+})

@@ -163,7 +163,7 @@ public sealed partial class ActiveSourceSwitches(
             canonicalState)
         {
             DeviceSourceId = device.ActiveSourceId,
-            Silent = DeviceFreshnessLabel.IsSilent(device.DeviceType, lastSeen, now, freshness.Value),
+            Silent = DeviceFreshnessLabel.IsSilent(device.DeviceType, device.FreshnessTtlSecondsOverride, lastSeen, now, freshness.Value),
             SourceCanonicalState = canonicalState,
             SourceState = raw,
         };
