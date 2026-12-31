@@ -82,6 +82,7 @@ public sealed class HelperServiceTests
         await using (var seed = new ReeveDbContext(fixture.DbOptions))
         {
             LogicalDeviceTestBuilder.AddLogicalDevice(seed, deviceId, "ext-lamp", "Lamp", "Light", null, DeviceAvailability.Online, now);
+            seed.Helpers.Add(new Helper(Guid.NewGuid(), HelperType.Boolean, "armed", "armed", "false", "{}", deviceId, fixture.UserId, now));
             foreach (var (name, key) in new[]
             {
                 ("typed", "device:Lamp:light:isOn"), ("raw", "deviceRaw:Lamp"), ("attached", "helper:Lamp:armed"),
