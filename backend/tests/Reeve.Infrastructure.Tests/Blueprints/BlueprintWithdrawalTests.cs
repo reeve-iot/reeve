@@ -103,13 +103,20 @@ public sealed class BlueprintWithdrawalTests : IDisposable
 
     private BlueprintInstallationRecords Records() => new(db, workflowDb, Substitute.For<IAuditWriter>());
 
+    private static ISystemClock Clock()
+    {
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero));
+        return clock;
+    }
+
     private BlueprintCatalogQueries Catalog() => new(
         db, new BlueprintCacheBlobs(storage), new BlueprintScriptGate(null!, null!, null!, Blocks()));
 
     private static WorkflowBlockRegistry Blocks() => new([], [], true);
 
     private BlueprintMarketplaceService Marketplace() => new(
-        db, null!, null!, Substitute.For<IAuditWriter>(), Substitute.For<ISystemClock>(),
+        db, null!, null!, Substitute.For<IAuditWriter>(), Clock(),
         Options.Create(new BlueprintMarketplaceOptions { KeepLastVersions = 5, MarketplacePageSize = 30, RecentUpdatesDays = 30 }),
         storage, null!, Options.Create(new BlueprintsOptions()), indexes: new IndexesConfigFromRows(db), DeploymentCapabilities.All,
         Blocks());
