@@ -22,14 +22,20 @@ Added:
 
 Changed:
 
-- **If you use the Utilities widget, it can show another number after the upgrade when your home has one meter for
-  everything with no other meter set behind it, meters for only some of your devices, or a second meter, such as one for
-  a garage, beside the house meter.** To set it right, switch the menu to Advanced, open **Energy > Utility meters**,
-  edit each meter that measures everything, such as the house meter and the garage meter, and turn on **Measures the
-  whole supply**. Meters that already had other meters behind them are marked for you. The widget, the Energy page, the
-  Start page, the tariff preview and the Android app now count the same way: the marked meters, or, while none is marked,
-  every device that measures electricity, which they call approximate. A main meter that is not marked is then counted on
-  top of its plugs. The upgrade adds this setting: a database migration, for which every replica has to be stopped.
+- **If you use the Utilities widget, it can show another number after the upgrade.** This happens when one meter for
+  everything has no other meter set behind it, when only some of your devices have a meter, or when a second meter, such
+  as one for a garage, stands beside the house meter. A home with no meters at all saw "No data available." and now sees
+  the sum of every device.
+  - If a meter measures everything, such as the house meter or a garage meter: switch the menu to Advanced, open
+    **Energy > Utility meters**, edit it and turn on **Measures the whole supply**.
+  - If your meters measure only single devices: mark none. The widget now counts every device.
+  - The upgrade marks an electricity meter for you only if it has no parent meter, is included in calculations and has
+    another electricity meter behind it.
+
+  The widget, the Energy page, the Start page, the tariff preview and the Android app now count the same way: the marked
+  meters, or, while none is marked, every device that measures electricity, which they call approximate. A main meter
+  that is not marked is then counted on top of its plugs. The upgrade adds this setting: a database migration, for which
+  every replica has to be stopped.
 - **The Energy page says what it counted.** A sentence under the figures names the marked meters, or says that the
   result is incomplete or approximate, and while no meter is marked it advises marking one. The server now decides what
   to add up, for the browser and the Android app alike. An app of this release shows no power figure on an older server.

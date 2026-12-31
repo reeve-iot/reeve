@@ -20,7 +20,7 @@ A meter in Reeve gives a name and a purpose to one reading of a device.
 3. As **Utility type** choose **Electricity**. Gas, water, heat and sewage work the same way.
 4. Choose the device and, as **Source property**, the reading that keeps counting up, usually in kWh.
 5. Check the unit.
-6. Turn on **Measures the whole supply** and save.
+6. Turn on **Measures the whole supply**, which only an electricity meter has, and save.
 
 The mark tells Reeve that this meter already counts everything behind it. **Energy**, the Start page, the Utilities
 widget and the Android app then show what this meter reads. A garage or another building with a supply of its own gets
