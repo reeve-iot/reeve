@@ -261,7 +261,8 @@ when the two differ.
 ## API
 
 Repository administration requires the `blueprints.repositories.manage` permission. Everything else requires
-`blueprints.install`.
+`blueprints.install`. A personal access token with a device filter cannot install, update, repair or roll back a
+blueprint ([personal access tokens](../architecture/security/authorization.md#personal-access-tokens)).
 
 | Method | Path | Notes |
 |---|---|---|

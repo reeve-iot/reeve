@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Household;
@@ -84,6 +85,7 @@ public sealed class HomeController(IHouseholdService householdService, IOnboardi
     /// <summary>Starts a background demo-content run (rooms/scenes/automations/dashboards) and answers at once with
     /// its id, the recovery path when onboarding's run failed. A call while a run is active answers that run; <c>home.manage</c>.</summary>
     [HttpPost("demo-content")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.HomeManage)]
     [ProducesResponseType<DemoContentSeedStatusResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]

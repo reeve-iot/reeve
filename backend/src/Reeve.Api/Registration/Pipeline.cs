@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
@@ -48,6 +49,7 @@ internal static class Pipeline
         app.UseMiddleware<Reeve.Api.Authentication.CrossSiteSessionRequestMiddleware>((object)allowedOrigins);
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseDeviceFilteredTokenAuthoringRefusal();
         app.UseRateLimiter();
         app.MapControllers();
 

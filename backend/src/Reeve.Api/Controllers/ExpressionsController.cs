@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Automations;
@@ -44,6 +45,9 @@ public sealed class ExpressionsController(
 
         if (helperScope)
         {
+            if (DeviceFilteredTokenAuthoring.Refuses(User))
+                return DeviceFilteredTokenAuthoring.Refusal();
+
             if (!TryGetCurrentUserId(out var helperUserId))
                 return Unauthorized();
 

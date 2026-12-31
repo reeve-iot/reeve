@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.PluginAbstractions.Automations;
@@ -44,6 +45,7 @@ public sealed class WorkflowsController(
     private readonly WorkflowCompilationService compiler = compiler;
 
     [HttpPost]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<CreateWorkflowResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -122,6 +124,7 @@ public sealed class WorkflowsController(
     }
 
     [HttpPut("{id:guid}/enabled")]
+    [RefusesDeviceFilteredTokenSwitchingOn]
     [ProducesResponseType<WorkflowEnabledResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<WorkflowEnabledResponse>> SetWorkflowEnabled(Guid id, [FromBody] SetEnabledRequest request, CancellationToken cancellationToken)
@@ -140,6 +143,7 @@ public sealed class WorkflowsController(
     }
 
     [HttpPut("{id:guid}")]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<UpdateWorkflowResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -266,6 +270,7 @@ public sealed class WorkflowsController(
     }
 
     [HttpPost("import")]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<CreateWorkflowResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -299,6 +304,7 @@ public sealed class WorkflowsController(
     }
 
     [HttpPost("{id:guid}/versions/{versionNumber:int}/rollback")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = "WorkflowsRollback")]
     [ProducesResponseType<WorkflowResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -330,6 +336,7 @@ public sealed class WorkflowsController(
     }
 
     [HttpPost("{id:guid}/publish")]
+    [RefusesDeviceFilteredToken]
     [ProducesResponseType<WorkflowResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -424,6 +431,7 @@ public sealed class WorkflowsController(
     }
 
     [HttpPost("bundle/import")]
+    [RefusesDeviceFilteredToken]
     [Consumes("multipart/form-data")]
     [ProducesResponseType<BundleBulkImportResult>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

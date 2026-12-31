@@ -384,14 +384,22 @@ token principal that names no user at all is refused rather than guessed at. A t
 intersection, so a token scoped to device permissions holds no scene access even when its owner does.
 
 The device filter is orthogonal to permissions. The permission filter applies when the principal is built;
-the device filter additionally restricts every request that resolves to a specific device, even when
-`devices.view` is in scope. Device endpoints carry no gate of their own, so every single-device entry point
+the device filter additionally restricts a request that reads or commands a specific device, even when
+`devices.view` is in scope. It does not reach into a wrapper: a scene, an energy measurement and an automation may
+use a device that the user or the token has no access to, because what is granted is the wrapper and not the device.
+Activating a scene or running an automation therefore works with a filtered token whatever devices are inside. Device endpoints carry no gate of their own, so every single-device entry point
 asserts the scope; single-device reads refuse, and audit the rejection, while lists intersect the scope
 before pagination and drop out-of-scope devices silently, so totals stay honest and logs do not flood. A
 silent list filter treats a null scope as allowed, unlike an explicit access assertion, and a malformed scope
 denies everything. "Groups" resolve to every device in the listed rooms; there is no device-group entity.
 Analytics honour the device scope too, or a single-device token could enumerate every device and numeric
 capability.
+
+An automation acts with its owner's rights, so a token with a device filter cannot write what an automation does. It
+gets 403 when it creates, changes, imports, rolls back, publishes, switches on or debugs an automation or a workflow,
+changes triggers, connects to the debugger hub, installs, updates or repairs a blueprint, seeds the demo content, or
+creates, changes or previews a helper, and on the expression schema of a helper, which names every device. It may
+still run, read, stop, switch off and delete, and set a helper's value. The rule is checked on the request.
 
 A token stands in for its owner when it has no scope, or every permission over all devices. The owner's own
 data, which no permission governs (their location reports and history under `/api/locations/me/*`, their push

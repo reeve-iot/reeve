@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -54,6 +55,7 @@ public sealed class BlueprintInstallationsController(IBlueprintRepositoryService
     }
 
     [HttpPost("{installationId:guid}/update")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.BlueprintsInstall)]
     [ProducesResponseType<UpdateBlueprintResult>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -133,6 +135,7 @@ public sealed class BlueprintInstallationsController(IBlueprintRepositoryService
     }
 
     [HttpPost("{installationId:guid}/repair")]
+    [RefusesDeviceFilteredToken]
     [Authorize(Policy = PermissionCodes.BlueprintsInstall)]
     [ProducesResponseType<BlueprintInstallationDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

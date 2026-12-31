@@ -340,7 +340,9 @@ way that is not detectably malformed therefore passes start-up and surfaces only
 Request the narrowest scope that does the job, a device filter and a CIDR allowlist when you issue a token. Its
 capability ceiling admits the whole permission catalogue, so a token's reach is its own scope intersected with its
 owner's current permissions, and an administrator who issues a token with a wide scope issues an administrator
-credential for scripts. Tokens cannot manage tokens, clear a second factor, or use any session-only surface. See
+credential for scripts. A device filter does not reach inside a scene, an energy measurement or an automation that
+the token may use, and it [stops the token from authoring](authorization.md#personal-access-tokens) automations and
+helpers. Tokens cannot manage tokens, clear a second factor, or use any session-only surface. See
 [personal access tokens](authorization.md#personal-access-tokens).
 
 ### Serve Reeve over HTTPS
