@@ -77,7 +77,6 @@ public sealed class AutomationFolderService(
         foreach (var automation in automations.Where(a => a.FolderId == folderId))
         {
             automation.Update(automation.Name, automation.Description, automation.WorkflowId, automation.InputParametersJson, clock.UtcNow, null);
-            AutomationModelBlock.ClearResumeMarker(db, automation);
         }
 
         db.AutomationFolders.Remove(folder);

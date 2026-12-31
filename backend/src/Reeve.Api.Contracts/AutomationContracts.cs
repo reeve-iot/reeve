@@ -9,6 +9,9 @@ namespace Reeve.Contracts;
 public sealed record ExecuteDebugSessionRequest(
     [UnboundedText("free-form JSON payload")] string? InputParametersJson);
 
+/// <summary>One reason the system stops an automation.</summary>
+public sealed record AutomationHoldResponse(string Reason, string? Detail, DateTimeOffset PlacedAtUtc);
+
 public sealed record AutomationResponse(
     Guid Id,
     string Name,
@@ -31,6 +34,12 @@ public sealed record AutomationResponse(
     string? DisabledDetail = null)
 {
     public int ModelWarningCount { get; init; }
+
+    /// <summary>The person's own switch. <see cref="IsEnabled"/> says whether the automation runs now.</summary>
+    public bool IsSwitchedOn { get; init; }
+
+    /// <summary>What the system holds this automation for. An automation with a hold does not run.</summary>
+    public IReadOnlyList<AutomationHoldResponse> Holds { get; init; } = [];
 
     /// <summary>Triggers, input bindings and workflow blocks that name a device or helper which no longer exists.</summary>
     public IReadOnlyList<MissingReferenceResponse> MissingReferences { get; init; } = [];
@@ -56,6 +65,12 @@ public sealed record AutomationSummaryResponse(
     string? DisabledReason = null)
 {
     public int ModelWarningCount { get; init; }
+
+    /// <summary>The person's own switch. <see cref="IsEnabled"/> says whether the automation runs now.</summary>
+    public bool IsSwitchedOn { get; init; }
+
+    /// <summary>What the system holds this automation for. An automation with a hold does not run.</summary>
+    public IReadOnlyList<AutomationHoldResponse> Holds { get; init; } = [];
 
     /// <summary>Places (triggers, inputs, workflow blocks) that name a device or helper that no longer exists; see <see cref="AutomationResponse.MissingReferences"/>.</summary>
     public int MissingReferenceCount { get; init; }

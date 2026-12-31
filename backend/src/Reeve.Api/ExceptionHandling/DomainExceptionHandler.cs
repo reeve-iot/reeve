@@ -203,8 +203,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions[ErrorCodeKey] = updateRefused.Code;
         if (exception is LocationReporterLimitException)
             problem.Extensions[ErrorCodeKey] = LocationReporterLimitException.ErrorCode;
-        if (exception is AutomationBlockedByDeviceModelException)
-            problem.Extensions[ErrorCodeKey] = "automation.blocked.device-model";
         if (exception is CapabilitySwitchedOffException switchedOff)
         {
             problem.Extensions[ErrorCodeKey] = CapabilitySwitchedOffException.ErrorCode;
@@ -385,7 +383,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             UserNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             RoleNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             WorkflowNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
-            AutomationBlockedByDeviceModelException => (StatusCodes.Status409Conflict, ConflictTitle),
             AutomationNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             AutomationFolderNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             AutomationTriggerNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),

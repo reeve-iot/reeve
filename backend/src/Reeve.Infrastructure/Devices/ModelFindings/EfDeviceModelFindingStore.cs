@@ -66,7 +66,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         if (alerted.Count == 0) return [];
         var ids = alerted.ToArray();
         var stillDisabled = await db.Automations.AsNoTracking()
-            .Where(item => ids.Contains(item.Id) && (item.DisabledReason != null || (item.IsEnabled && item.Holds.Any())))
+            .Where(item => ids.Contains(item.Id) && item.IsEnabled && item.Holds.Any())
             .Select(item => item.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
         return ids.Except(stillDisabled).Order().ToArray();
     }

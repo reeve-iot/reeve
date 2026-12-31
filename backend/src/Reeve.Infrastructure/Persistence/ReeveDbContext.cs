@@ -1557,12 +1557,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Description).HasMaxLength(1000);
             builder.Property(entity => entity.IsEnabled).IsRequired();
-            builder.Property(entity => entity.ModelDisabledAtUtc);
-            builder.Property(entity => entity.DisabledReason).HasMaxLength(128);
-            builder.Property(entity => entity.DisabledDetail).HasMaxLength(1024);
-            builder.Property(entity => entity.EnabledBeforeModelDisable);
-            builder.Property(entity => entity.InputsBaselineJson);
-            builder.Property(entity => entity.ModelResumeEligible).HasDefaultValue(false);
             builder.Property(entity => entity.IsDebugMode).IsRequired();
             builder.Property(entity => entity.TriggerMatchMode)
                 .HasConversion<string>()

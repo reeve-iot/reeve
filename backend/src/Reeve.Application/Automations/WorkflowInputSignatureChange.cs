@@ -22,9 +22,6 @@ public sealed class WorkflowInputSignatureChange
     public static WorkflowInputSignatureChange Between(string? previousParametersJson, string? currentParametersJson) =>
         new(ParseDeclarations(previousParametersJson), ParseDeclarations(currentParametersJson));
 
-    public static bool WouldNotDisable(string? baselineParametersJson, string? currentParametersJson, string? automationInputParametersJson) =>
-        Between(baselineParametersJson, currentParametersJson).BreakageFor(automationInputParametersJson) is null;
-
     public string? BreakageFor(string? automationInputParametersJson)
     {
         if (IsEmpty)
@@ -56,7 +53,7 @@ public sealed class WorkflowInputSignatureChange
 
         return problems.Count == 0
             ? null
-            : $"The workflow's input parameters changed: {string.Join(" ", problems)} Update this automation's inputs and re-enable it.";
+            : $"The workflow's input parameters changed: {string.Join(" ", problems)} Update this automation's inputs.";
     }
 
     private static bool SameType(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

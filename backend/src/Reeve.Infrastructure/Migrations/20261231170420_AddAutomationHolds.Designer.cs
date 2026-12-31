@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20261231161024_AddAutomationHolds")]
-partial class _20261231161024_AddAutomationHolds
+[Migration("20261231170420_AddAutomationHolds")]
+partial class AddAutomationHolds
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -178,24 +178,10 @@ partial class _20261231161024_AddAutomationHolds
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)");
 
-                b.Property<string>("DisabledDetail")
-                    .HasMaxLength(1024)
-                    .HasColumnType("character varying(1024)");
-
-                b.Property<string>("DisabledReason")
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)");
-
-                b.Property<bool?>("EnabledBeforeModelDisable")
-                    .HasColumnType("boolean");
-
                 b.Property<Guid?>("FolderId")
                     .HasColumnType("uuid");
 
                 b.Property<string>("InputParametersJson")
-                    .HasColumnType("text");
-
-                b.Property<string>("InputsBaselineJson")
                     .HasColumnType("text");
 
                 b.Property<bool>("IsDebugMode")
@@ -203,14 +189,6 @@ partial class _20261231161024_AddAutomationHolds
 
                 b.Property<bool>("IsEnabled")
                     .HasColumnType("boolean");
-
-                b.Property<DateTimeOffset?>("ModelDisabledAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<bool>("ModelResumeEligible")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false);
 
                 b.Property<string>("Name")
                     .IsRequired()

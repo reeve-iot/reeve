@@ -126,7 +126,7 @@ internal sealed partial class ConfigTables
         Of<Scene>(ConfigGroup.References, e => e.Name),
         Of<SceneDeviceAction>(ConfigGroup.References, e => e.SceneId, e => e.LogicalDeviceId),
         Of<SharedDashboard>(ConfigGroup.References, e => e.Name, e => e.DefinitionJson),
-        Of<Automation>(ConfigGroup.References, e => e.Name, e => e.IsEnabled, e => e.DisabledReason),
+        Of<Automation>(ConfigGroup.References, e => e.Name, e => e.IsEnabled),
         Of<AutomationHold>(ConfigGroup.References),
         Of<DeviceModelFinding>(ConfigGroup.References, e => e.ClearedAtUtc, e => e.Severity),
 

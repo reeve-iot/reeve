@@ -55,6 +55,8 @@ public sealed class AutomationService(
         var automations = await db.Automations
             .AsNoTracking()
             .Include(a => a.Triggers)
+            .Include(a => a.Holds)
+            .AsSingleQuery()
             .Where(a => a.CreatedByUserId == userId)
             .OrderBy(a => a.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -67,18 +69,32 @@ public sealed class AutomationService(
         var findingCounts = await AutomationModelBlock.CountAsync(db, automationIds, cancellationToken).ConfigureAwait(false);
         var warningCounts = await AutomationModelBlock.CountWarningsAsync(db, automationIds, cancellationToken).ConfigureAwait(false);
 
-        return automations.Select(a => new AutomationSummaryResponse(
-            a.Id, a.Name, a.Description, a.FolderId, a.WorkflowId, NameOf(workflowNames, a.WorkflowId),
-            a.IsEnabled, a.IsDebugMode, a.Triggers.Count, a.UpdatedAtUtc,
-            a.Triggers.Count(t => ReferencesMissing(t, missing[a.Id])),
-            a.TriggerMatchMode.ToString(), findingCounts.GetValueOrDefault(a.Id), a.ModelDisabledAtUtc.HasValue, a.DisabledReason)
+        return automations.Select(a =>
         {
-            ModelWarningCount = warningCounts.GetValueOrDefault(a.Id),
-            MissingReferenceCount = Places(missing[a.Id], ""),
-            MissingInputCount = Places(missing[a.Id], "input:"),
-            MissingBlockCount = Places(missing[a.Id], "workflow:"),
+            var holds = HoldsOf(a);
+            return new AutomationSummaryResponse(
+                a.Id, a.Name, a.Description, a.FolderId, a.WorkflowId, NameOf(workflowNames, a.WorkflowId),
+                AutomationRun.RunsNow(a), a.IsDebugMode, a.Triggers.Count, a.UpdatedAtUtc,
+                a.Triggers.Count(t => ReferencesMissing(t, missing[a.Id])),
+                a.TriggerMatchMode.ToString(), findingCounts.GetValueOrDefault(a.Id), HeldForDeviceModel(holds), holds.FirstOrDefault()?.Reason)
+            {
+                IsSwitchedOn = a.IsEnabled,
+                Holds = holds,
+                ModelWarningCount = warningCounts.GetValueOrDefault(a.Id),
+                MissingReferenceCount = Places(missing[a.Id], ""),
+                MissingInputCount = Places(missing[a.Id], "input:"),
+                MissingBlockCount = Places(missing[a.Id], "workflow:"),
+            };
         }).ToArray();
     }
+
+    private static AutomationHoldResponse[] HoldsOf(Automation automation) => automation.Holds
+        .OrderBy(hold => AutomationHoldSettlement.RankOf(hold.Reason))
+        .Select(hold => new AutomationHoldResponse(hold.Reason, hold.Detail, hold.PlacedAtUtc))
+        .ToArray();
+
+    private static bool HeldForDeviceModel(IEnumerable<AutomationHoldResponse> holds) =>
+        holds.Any(hold => hold.Reason == AutomationDisabledReasons.DeviceModel);
 
     private static int Places(IEnumerable<MissingReference> references, string prefix) =>
         references.Select(reference => reference.Location).Where(location => location.StartsWith(prefix, StringComparison.Ordinal)).Distinct().Count();
@@ -88,11 +104,16 @@ public sealed class AutomationService(
         var automation = await db.Automations
             .AsNoTracking()
             .Include(a => a.Triggers)
+            .Include(a => a.Holds)
+            .AsSingleQuery()
             .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
             ?? throw new AutomationNotFoundException(automationId);
 
-        var findingCount = await BlockingErrorCountAsync(automationId, cancellationToken).ConfigureAwait(false);
-        return await MapAsync(automation, findingCount, cancellationToken).ConfigureAwait(false);
+        var findingCount = (await AutomationModelBlock.CountAsync(db, [automationId], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automationId);
+        var missing = (await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, [automation], cancellationToken).ConfigureAwait(false))[automation.Id].ToArray();
+        var warningCount = (await AutomationModelBlock.CountWarningsAsync(db, [automation.Id], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automation.Id);
+        return MapToResponse(automation, await WorkflowNameAsync(automation.WorkflowId, cancellationToken).ConfigureAwait(false), missing,
+            findingCount, warningCount);
     }
 
     public async Task<AutomationResponse> CreateAutomationAsync(Guid userId, CreateAutomationRequest request, CancellationToken cancellationToken = default)
@@ -243,25 +264,24 @@ public sealed class AutomationService(
     public async Task<AutomationResponse> SetEnabledAsync(Guid userId, Guid automationId, bool isEnabled, CancellationToken cancellationToken = default)
     {
         var automation = await db.Automations
-            .Include(a => a.Triggers)
             .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
             ?? throw new AutomationNotFoundException(automationId);
 
-        await using var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false);
-        if (isEnabled && await AutomationModelBlock.IsBlockedAsync(db, automationId, cancellationToken).ConfigureAwait(false))
-            throw new AutomationBlockedByDeviceModelException(automationId);
-
-        automation.SetEnabled(isEnabled, clock.UtcNow);
-        AutomationModelBlock.ClearResumeMarker(db, automation);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await write.CommitAsync(cancellationToken).ConfigureAwait(false);
+        bool closesAlert;
+        await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
+        {
+            automation.SetEnabled(isEnabled, clock.UtcNow);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            closesAlert = !isEnabled
+                || !await db.AutomationHolds.AnyAsync(hold => hold.AutomationId == automationId, cancellationToken).ConfigureAwait(false);
+            await write.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         await audit.EnabledChangedAsync(userId, automationId, isEnabled, cancellationToken).ConfigureAwait(false);
 
-        if (isEnabled) await alerts.AutomationDisabledClearedAsync(automationId, cancellationToken).ConfigureAwait(false);
+        if (closesAlert) await alerts.AutomationDisabledClearedAsync(automationId, cancellationToken).ConfigureAwait(false);
 
-        var findingCount = await BlockingErrorCountAsync(automationId, cancellationToken).ConfigureAwait(false);
-        return await MapAsync(automation, findingCount, cancellationToken).ConfigureAwait(false);
+        return await GetAutomationAsync(userId, automationId, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task SettleSavedAsync(Guid automationId, List<HoldChange> earlier, CancellationToken cancellationToken)
@@ -274,26 +294,20 @@ public sealed class AutomationService(
     private async Task<IReadOnlyCollection<Guid>> ReadReferencedDevicesAsync(Guid automationId, CancellationToken cancellationToken) =>
         modelRevalidator is null ? [] : await modelRevalidator.ReadReferencedDeviceIdsAsync(AutomationObjectType, automationId, cancellationToken).ConfigureAwait(false);
 
-    private async Task<int> BlockingErrorCountAsync(Guid automationId, CancellationToken cancellationToken) =>
-        (await AutomationModelBlock.CountAsync(db, [automationId], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(automationId);
-
     public async Task<AutomationResponse> SetDebugModeAsync(Guid userId, Guid automationId, bool isDebugMode, CancellationToken cancellationToken = default)
     {
         var automation = await db.Automations
-            .Include(a => a.Triggers)
             .FirstOrDefaultAsync(a => a.Id == automationId && a.CreatedByUserId == userId, cancellationToken).ConfigureAwait(false)
             ?? throw new AutomationNotFoundException(automationId);
 
         await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
         {
             automation.SetDebugMode(isDebugMode, clock.UtcNow);
-            AutomationModelBlock.ClearResumeMarker(db, automation);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var findingCount = await BlockingErrorCountAsync(automationId, cancellationToken).ConfigureAwait(false);
-        return await MapAsync(automation, findingCount, cancellationToken).ConfigureAwait(false);
+        return await GetAutomationAsync(userId, automationId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AutomationTriggerResponse> AddTriggerAsync(Guid userId, Guid automationId, CreateAutomationTriggerRequest request, CancellationToken cancellationToken = default)
@@ -980,22 +994,6 @@ public sealed class AutomationService(
         }
     }
 
-    private async Task<AutomationResponse> MapAsync(Automation a, int findingCount, CancellationToken cancellationToken)
-    {
-        var missing = (await MissingReferenceReader.ForAutomationsAsync(db, workflowDb, [a], cancellationToken).ConfigureAwait(false))[a.Id].ToArray();
-        var inputsFit = a.IsEnabled || a.DisabledReason != AutomationDisabledReasons.WorkflowInputsChanged
-            || WorkflowInputSignatureChange.WouldNotDisable(a.InputsBaselineJson, await CurrentWorkflowInputsAsync(a.WorkflowId, cancellationToken).ConfigureAwait(false), a.InputParametersJson);
-        var warningCount = (await AutomationModelBlock.CountWarningsAsync(db, [a.Id], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(a.Id);
-        return MapToResponse(a, await WorkflowNameAsync(a.WorkflowId, cancellationToken).ConfigureAwait(false), missing, findingCount,
-            IsRepairable(a.IsEnabled, a.DisabledReason, findingCount, inputsFit,
-                RemovedDeviceStopPlan.Blocking(a, missing.Where(item => item.Kind == MissingReferenceKind.Device)).Count > 0), warningCount);
-    }
-
-    internal static bool IsRepairable(bool isEnabled, string? disabledReason, int blockingFindings, bool inputsFit, bool devicesMissing = false) =>
-        !isEnabled && disabledReason is not null && blockingFindings == 0
-        && (disabledReason != AutomationDisabledReasons.WorkflowInputsChanged || inputsFit)
-        && (disabledReason != AutomationDisabledReasons.DeviceRemoved || !devicesMissing);
-
     private async Task EnsureDeviceBindingsHoldAsync(Guid workflowId, string? inputParametersJson, CancellationToken cancellationToken)
     {
         var refusals = await PropertyBindingCheck.JudgeAsync(
@@ -1013,17 +1011,24 @@ public sealed class AutomationService(
             .FirstOrDefaultAsync(cancellationToken);
 #pragma warning restore CS8602
 
-    private AutomationResponse MapToResponse(Automation a, string workflowName, IReadOnlyList<MissingReference> missing, int findingCount, bool repairable, int warningCount) => new(
-        a.Id, a.Name, a.Description, a.FolderId, a.WorkflowId, workflowName,
-        a.IsEnabled, a.IsDebugMode, a.CreatedByUserId,
-        a.CreatedAtUtc, a.UpdatedAtUtc,
-        a.InputParametersJson,
-        a.Triggers.Select(t => MapTriggerResponse(t, missing)).ToArray(),
-        a.TriggerMatchMode.ToString(), findingCount, a.ModelDisabledAtUtc.HasValue, a.DisabledReason, repairable, a.DisabledDetail)
+    private AutomationResponse MapToResponse(Automation a, string workflowName, IReadOnlyList<MissingReference> missing, int findingCount, int warningCount)
     {
-        ModelWarningCount = warningCount,
-        MissingReferences = missing.Select(item => item.ToResponse()).ToArray(),
-    };
+        var holds = HoldsOf(a);
+        var first = holds.FirstOrDefault();
+        return new AutomationResponse(
+            a.Id, a.Name, a.Description, a.FolderId, a.WorkflowId, workflowName,
+            AutomationRun.RunsNow(a), a.IsDebugMode, a.CreatedByUserId,
+            a.CreatedAtUtc, a.UpdatedAtUtc,
+            a.InputParametersJson,
+            a.Triggers.Select(t => MapTriggerResponse(t, missing)).ToArray(),
+            a.TriggerMatchMode.ToString(), findingCount, HeldForDeviceModel(holds), first?.Reason, false, first?.Detail)
+        {
+            IsSwitchedOn = a.IsEnabled,
+            Holds = holds,
+            ModelWarningCount = warningCount,
+            MissingReferences = missing.Select(item => item.ToResponse()).ToArray(),
+        };
+    }
 
     private async Task<string> WorkflowNameAsync(Guid workflowId, CancellationToken cancellationToken) =>
         await workflowDb.Workflows.AsNoTracking()

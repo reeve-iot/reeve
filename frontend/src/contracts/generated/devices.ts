@@ -367,7 +367,7 @@ export const deviceModelEventSchema = z.object({
 })
 export type DeviceModelEvent = z.infer<typeof deviceModelEventSchema>
 
-export const deviceModelFindingCodeSchema = z.enum(['device.channel.missing', 'device.channel.renumbered', 'device.capability.missing', 'device.capability.kind-changed', 'device.capability.value-domain-changed', 'device.capability.controllability-lost', 'device.target.unsupported-by-source', 'device.channel.labels-orphaned', 'device.replaced', 'automation.blocked.device-model'])
+export const deviceModelFindingCodeSchema = z.enum(['device.channel.missing', 'device.channel.renumbered', 'device.capability.missing', 'device.capability.kind-changed', 'device.capability.value-domain-changed', 'device.capability.controllability-lost', 'device.target.unsupported-by-source', 'device.channel.labels-orphaned', 'device.replaced'])
 export type DeviceModelFindingCode = z.infer<typeof deviceModelFindingCodeSchema>
 
 export const deviceModelFindingSchema = z.object({

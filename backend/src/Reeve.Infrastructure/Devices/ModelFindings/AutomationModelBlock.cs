@@ -18,9 +18,6 @@ public static class AutomationModelBlock
                     || (finding.ObjectType == WorkflowObjectType && finding.ObjectId == automation.WorkflowId))),
             (automation, _) => automation.Id);
 
-    public static async Task<bool> IsBlockedAsync(ReeveDbContext db, Guid automationId, CancellationToken cancellationToken) =>
-        (await CountAsync(db, [automationId], cancellationToken).ConfigureAwait(false)).ContainsKey(automationId);
-
     public static Task<IReadOnlyDictionary<Guid, int>> CountAsync(ReeveDbContext db,
         IReadOnlyCollection<Guid> automationIds, CancellationToken cancellationToken) =>
         CountErrorsAsync(db, automationIds, null, cancellationToken);
@@ -105,15 +102,6 @@ public static class AutomationModelBlock
         foreach (var id in automationIds.Distinct().Order())
             await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM automation.automations WHERE \"Id\" = {0} FOR UPDATE", new object[] { id }, cancellationToken)
                 .ConfigureAwait(false);
-    }
-
-    public static void ClearResumeMarker(ReeveDbContext db, Automation automation)
-    {
-        var entry = db.Entry(automation);
-        if (entry.State == EntityState.Detached)
-            throw new InvalidOperationException("The automation is not tracked by this context, so the marker clear would never be written.");
-        automation.ClearResumeMarker();
-        entry.Property(item => item.ModelResumeEligible).IsModified = true;
     }
 
     public static async Task RefreshAsync(ReeveDbContext db, IReadOnlyCollection<Guid> automationIds, CancellationToken cancellationToken)

@@ -647,6 +647,8 @@ export const automationsFixture: AutomationSummaryResponse[] = [
     modelDisabled: false,
     disabledReason: null,
     modelWarningCount: 0,
+    isSwitchedOn: true,
+    holds: [],
     missingReferenceCount: 0,
     missingInputCount: 0,
     missingBlockCount: 0,

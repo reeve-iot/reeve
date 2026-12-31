@@ -185,19 +185,7 @@ public sealed class Automation
 
     public string? InputParametersJson { get; private set; }
 
-    public string? InputsBaselineJson { get; private set; }
-
     public bool IsEnabled { get; private set; }
-
-    public DateTimeOffset? ModelDisabledAtUtc { get; private set; }
-
-    public string? DisabledReason { get; private set; }
-
-    public string? DisabledDetail { get; private set; }
-
-    public bool? EnabledBeforeModelDisable { get; private set; }
-
-    public bool ModelResumeEligible { get; private set; }
 
     public bool IsDebugMode { get; private set; }
 
@@ -220,133 +208,24 @@ public sealed class Automation
         Description = NormalizeOptional(description);
         FolderId = folderId;
         var normalizedInputs = NormalizeOptional(inputParametersJson);
-        if (workflowId != WorkflowId || normalizedInputs != InputParametersJson)
-        {
-            InputsBaselineJson = null;
-        }
-
         WorkflowId = workflowId == Guid.Empty ? throw new ArgumentException("Workflow id is required.", nameof(workflowId)) : workflowId;
         InputParametersJson = normalizedInputs;
         if (triggerMatchMode.HasValue)
         {
             TriggerMatchMode = triggerMatchMode.Value;
         }
-        ModelResumeEligible = false;
         UpdatedAtUtc = updatedAtUtc;
     }
 
     public void SetEnabled(bool enabled, DateTimeOffset updatedAtUtc)
     {
         IsEnabled = enabled;
-        ModelResumeEligible = false;
-        if (enabled)
-        {
-            ModelDisabledAtUtc = null;
-            EnabledBeforeModelDisable = null;
-            DisabledReason = null;
-            DisabledDetail = null;
-            InputsBaselineJson = null;
-        }
         UpdatedAtUtc = updatedAtUtc;
     }
 
     public void NoteRunChange(DateTimeOffset now)
     {
         UpdatedAtUtc = now;
-    }
-
-    public bool DisableForDeviceModel(DateTimeOffset now, string? detail = null)
-    {
-        if (ModelDisabledAtUtc.HasValue)
-        {
-            return false;
-        }
-
-        var wasEnabled = IsEnabled;
-        EnabledBeforeModelDisable = wasEnabled;
-        IsEnabled = false;
-        ModelDisabledAtUtc = now;
-        UpdatedAtUtc = now;
-        if (wasEnabled)
-        {
-            DisabledReason = AutomationDisabledReasons.DeviceModel;
-            DisabledDetail = AutomationHold.BoundDetail(detail);
-            ModelResumeEligible = true;
-        }
-
-        return wasEnabled;
-    }
-
-    public void RefreshModelDisableDetail(string? detail)
-    {
-        if (DisabledReason == AutomationDisabledReasons.DeviceModel)
-        {
-            DisabledDetail = AutomationHold.BoundDetail(detail);
-        }
-    }
-
-    public bool DisableForRemovedDevice(DateTimeOffset now, string? detail = null)
-    {
-        if (DisabledReason == AutomationDisabledReasons.DeviceRemoved) return false;
-        if (!IsEnabled && DisabledReason != AutomationDisabledReasons.DeviceModel) return false;
-        IsEnabled = false;
-        ModelDisabledAtUtc = null;
-        EnabledBeforeModelDisable = null;
-        ModelResumeEligible = false;
-        DisabledReason = AutomationDisabledReasons.DeviceRemoved;
-        DisabledDetail = AutomationHold.BoundDetail(detail);
-        UpdatedAtUtc = now;
-        return true;
-    }
-
-    public bool ResumeAfterDeviceRemoval(DateTimeOffset now)
-    {
-        if (DisabledReason != AutomationDisabledReasons.DeviceRemoved || ModelDisabledAtUtc.HasValue) return false;
-        IsEnabled = true;
-        DisabledReason = null;
-        DisabledDetail = null;
-        UpdatedAtUtc = now;
-        return true;
-    }
-
-    public void DisableForWorkflowInputs(DateTimeOffset now, string? previousDeclaredInputsJson, string? detail = null)
-    {
-        InputsBaselineJson = previousDeclaredInputsJson;
-        IsEnabled = false;
-        ModelDisabledAtUtc = null;
-        EnabledBeforeModelDisable = null;
-        DisabledReason = AutomationDisabledReasons.WorkflowInputsChanged;
-        DisabledDetail = AutomationHold.BoundDetail(detail);
-        ModelResumeEligible = false;
-        UpdatedAtUtc = now;
-    }
-
-    public void ClearModelDisable()
-    {
-        ModelDisabledAtUtc = null;
-        EnabledBeforeModelDisable = null;
-        ModelResumeEligible = false;
-        if (DisabledReason == AutomationDisabledReasons.DeviceModel)
-        {
-            DisabledReason = null;
-            DisabledDetail = null;
-        }
-    }
-
-    public void ResumeAfterModelDisable(DateTimeOffset now)
-    {
-        IsEnabled = true;
-        DisabledReason = null;
-        DisabledDetail = null;
-        ModelDisabledAtUtc = null;
-        EnabledBeforeModelDisable = null;
-        ModelResumeEligible = false;
-        UpdatedAtUtc = now;
-    }
-
-    public void ClearResumeMarker()
-    {
-        ModelResumeEligible = false;
     }
 
     public void RewriteInputsForHost(string? inputParametersJson, DateTimeOffset updatedAtUtc)
@@ -358,7 +237,6 @@ public sealed class Automation
     public void SetDebugMode(bool debugMode, DateTimeOffset updatedAtUtc)
     {
         IsDebugMode = debugMode;
-        ModelResumeEligible = false;
         UpdatedAtUtc = updatedAtUtc;
     }
 
