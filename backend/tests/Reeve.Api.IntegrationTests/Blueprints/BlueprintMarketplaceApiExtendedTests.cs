@@ -123,6 +123,27 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
     }
 
     [Fact]
+    public async Task Rollback_without_an_installation_id_answers_409_when_the_blueprint_is_installed_twice()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var (repoId, _) = await SeedRepoWithCacheEntries(("twice-bp", "1.0.0", "Twice Blueprint"));
+        foreach (var name in new[] { "First room", "Second room" })
+        {
+            var installed = await client.PostAsJsonAsync(
+                $"/api/blueprints/{repoId}/twice-bp/install-with-inputs",
+                new InstallBlueprintWithInputsRequest("1.0.0", null, name, null));
+            installed.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/blueprints/marketplace/{repoId}/twice-bp/rollback",
+            new BlueprintRollbackRequest("1.0.0"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("installationId");
+    }
+
+    [Fact]
     public async Task Rollback_Returns_400_When_ContentSnapshot_Missing_Or_Corrupt()
     {
         await factory.SeedHouseholdMemberAsync();
@@ -133,6 +154,9 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             db.BlueprintInstalls.Add(new BlueprintInstall(
                 Guid.NewGuid(), repoId, "gone-bp", "1.0.0",
+                factory.Clock.UtcNow, TestAuthHandler.UserId));
+            db.BlueprintInstallations.Add(new BlueprintInstallation(
+                Guid.NewGuid(), Guid.NewGuid(), repoId, "gone-bp", "1.0.0", null,
                 factory.Clock.UtcNow, TestAuthHandler.UserId));
             await db.SaveChangesAsync();
         }
@@ -289,7 +313,7 @@ public sealed class BlueprintMarketplaceApiExtendedTests : IDisposable
     }
 
     [Fact]
-    public async Task EndToEnd_Install_Then_Rollback_CreatesNewWorkflowAndAudits()
+    public async Task EndToEnd_Install_Then_Rollback_Audits()
     {
         await factory.SeedHouseholdMemberAsync();
         var (repoId, _) = await SeedRepoWithCacheEntries(("e2e-bp", "1.0.0", "E2E Blueprint"));

@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Configuration;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
-using Reeve.Application.Authorization;
 using Reeve.Application.Blueprints;
 using Reeve.Application.Common;
 using Reeve.Contracts;
@@ -25,16 +24,11 @@ namespace Reeve.Infrastructure.Blueprints;
 internal sealed class BlueprintMarketplaceService(
     ReeveDbContext db,
     WorkflowService workflowService,
-    WorkflowDraftPublisher draftPublisher,
     IAuditWriter auditWriter,
     ISystemClock clock,
     IOptions<BlueprintMarketplaceOptions> marketplaceOptions,
     IObjectStorageProvider objectStorageProvider,
-    IAuthorizationService authorizationService,
-    IOptions<BlueprintsOptions> blueprintsOptions,
-    IFeatureConfig<IndexesConfig> indexes,
-    Reeve.Application.Configuration.IDeploymentCapabilities capabilities,
-    WorkflowBlockRegistry blockRegistry) : IBlueprintMarketplaceService
+    IFeatureConfig<IndexesConfig> indexes) : IBlueprintMarketplaceService
 {
     private static readonly JsonSerializerOptions CaseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
 
@@ -319,7 +313,7 @@ internal sealed class BlueprintMarketplaceService(
                 RepositoryName: repositoryNames.GetValueOrDefault(installation.RepositoryId),
                 BlueprintSlug: installation.BlueprintId,
                 BlueprintName: ExtractNameFromManifest(manifestJson) ?? installation.BlueprintId,
-                InstalledVersion: latestInstall?.Version ?? installation.InstalledVersion,
+                InstalledVersion: installation.InstalledVersion,
                 InstalledAtUtc: latestInstall?.InstalledAtUtc ?? installation.InstalledUtc,
                 InstalledByUserId: userId,
                 PriorVersionCount: Math.Max(0, (history?.Count ?? 0) - 1),
@@ -409,132 +403,6 @@ internal sealed class BlueprintMarketplaceService(
         return new BlueprintUninstallResponse(blueprintSlug, installs.Count, deletedWorkflowIds, retainedWorkflowIds);
     }
 
-    public async Task<BlueprintRollbackResponse> RollbackAsync(
-        Guid userId,
-        Guid homeId,
-        Guid repoId,
-        string blueprintSlug,
-        string targetVersion,
-        bool approveScripts = false,
-        CancellationToken cancellationToken = default)
-    {
-        var priorInstall = await db.BlueprintInstalls
-            .AsNoTracking()
-            .Where(i => i.RepositoryId == repoId && i.BlueprintSlug == blueprintSlug && i.Version == targetVersion
-                && i.InstalledByUserId == userId)
-            .OrderByDescending(i => i.InstalledAtUtc)
-            .FirstOrDefaultAsync(cancellationToken)
-            ?? throw new InvalidOperationException(
-                $"No prior install found for blueprint '{blueprintSlug}' version '{targetVersion}'");
-
-        var currentInstall = await db.BlueprintInstalls
-            .AsNoTracking()
-            .Where(i => i.RepositoryId == repoId && i.BlueprintSlug == blueprintSlug && !i.IsDeleted
-                && i.InstalledByUserId == userId)
-            .OrderByDescending(i => i.InstalledAtUtc)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var fromVersion = currentInstall?.Version ?? "(unknown)";
-
-        var priorSnapshot = await ReadMarketplaceBlobAsync(priorInstall.ObjectStorageKey, cancellationToken);
-        var trustLevel = (await db.BlueprintRepositories.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == repoId, cancellationToken))?.TrustLevel
-            ?? throw new InvalidOperationException($"Blueprint repository '{repoId}' not found");
-
-        var scriptGate = new BlueprintScriptGate(authorizationService, auditWriter, capabilities, blockRegistry);
-        var gateRequest = new BlueprintGateRequest(userId, blueprintSlug, trustLevel, approveScripts, "blueprint-rollback");
-        var gated = await scriptGate.GateContentAsync(
-            gateRequest, blueprintsOptions.Value.EffectiveMaxManifestSizeBytes, isTampered: false,
-            priorSnapshot?.ContentSnapshotJson is { Length: > 0 } snapshotJson ? snapshotJson : null,
-            cancellationToken);
-        var contentSnapshotJson = gated.ContentJson;
-
-        var storedBindings = BuildBindingsDictionary(ParseBindings(priorSnapshot!.InputBindingsJson ?? "{}"));
-
-        WorkflowResponse workflow;
-        IReadOnlyList<DroppedWorkflowSecretResponse> droppedSecrets;
-        BlueprintInstall rollbackInstall;
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
-        {
-            try
-            {
-                var exportDto = gated.Export;
-
-                var inputDefinitions = ParseInputDefinitions(blueprintSlug, contentSnapshotJson);
-                var bindings = BlueprintDefaultBindings.Apply(storedBindings, inputDefinitions);
-                var workflowJson = exportDto.DefinitionJson ?? "{}";
-                var (remappedJson, _) = BlueprintGuidRemapper.Remap(workflowJson);
-                var resolvedJson = inputDefinitions.Count > 0
-                    ? BlueprintPlaceholderResolver.Resolve(remappedJson, bindings, inputDefinitions)
-                    : remappedJson;
-
-                await scriptGate.GateScriptsAsync(gateRequest, resolvedJson, cancellationToken);
-
-                var resolvedExport = exportDto with { DefinitionJson = resolvedJson };
-
-                var (rollbackDeviceMapping, rollbackRoomMapping) =
-                    BlueprintBindings.BuildLocalReferenceMappings(inputDefinitions, bindings);
-
-                var importRequest = new WorkflowImportRequest(
-                    resolvedExport,
-                    resolvedExport.Name,
-                    null,
-                    DeviceIdMapping: rollbackDeviceMapping,
-                    RoomIdMapping: rollbackRoomMapping);
-
-                var imported = await workflowService.ImportWorkflowAsync(userId, importRequest, cancellationToken);
-                workflow = imported.Workflow;
-                droppedSecrets = imported.DroppedSecrets;
-
-                rollbackInstall = new BlueprintInstall(
-                    id: Guid.NewGuid(),
-                    repositoryId: repoId,
-                    blueprintSlug: blueprintSlug,
-                    version: targetVersion,
-                    installedAtUtc: clock.UtcNow,
-                    installedByUserId: userId);
-
-                db.BlueprintInstalls.Add(rollbackInstall);
-                await db.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-            }
-            catch
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                throw;
-            }
-        }
-
-        var published = (await draftPublisher.PublishAsync(userId, [workflow.Id]))[0];
-
-        var rollbackSnapshot = new MarketplaceInstallSnapshot(contentSnapshotJson, priorSnapshot.InputBindingsJson ?? "{}");
-        await BlueprintInstallHistory.WriteSnapshotAsync(MarketplaceStorage, rollbackInstall, rollbackSnapshot, CancellationToken.None);
-
-        await PruneOldInstallsAsync(repoId, blueprintSlug, userId, CancellationToken.None);
-
-        await auditWriter.WriteAsync(
-            new AuditEntry(
-                userId,
-                "blueprint.rolled_back",
-                "Blueprint",
-                null,
-                new { repositoryId = repoId, blueprintSlug, fromVersion, toVersion = targetVersion }),
-            CancellationToken.None);
-
-        return new BlueprintRollbackResponse(
-            WorkflowId: workflow.Id,
-            WorkflowName: workflow.Name,
-            FromVersion: fromVersion,
-            ToVersion: targetVersion,
-            Outcome: published.Outcome,
-            VersionId: published.VersionId,
-            VersionNumber: published.VersionNumber,
-            Diagnostics: published.Diagnostics)
-        {
-            DroppedSecrets = droppedSecrets,
-        };
-    }
-
     private Task PruneOldInstallsAsync(Guid repositoryId, string blueprintSlug, Guid userId, CancellationToken cancellationToken)
         => BlueprintInstallHistory.PruneAsync(
             db, clock, Options.KeepLastVersions, repositoryId, blueprintSlug, userId, cancellationToken);
@@ -576,26 +444,6 @@ internal sealed class BlueprintMarketplaceService(
         catch { }
         return null;
     }
-
-    private static Dictionary<string, object?>? ParseBindings(string inputBindingsJson)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<Dictionary<string, object?>>(
-                inputBindingsJson,
-                CaseInsensitiveJson);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static Dictionary<string, object?> BuildBindingsDictionary(
-        IReadOnlyDictionary<string, object?>? source)
-        => source == null
-            ? new Dictionary<string, object?>()
-            : source.ToDictionary(kv => kv.Key, kv => kv.Value);
 
     private static IReadOnlyList<BlueprintInputDefinition> ParseInputDefinitions(string blueprintId, string contentJson)
     {
@@ -701,19 +549,6 @@ internal sealed class BlueprintMarketplaceService(
     {
         var bytes = await BlueprintCacheStorage.GetBytesAsync(key, ct);
         return bytes == null ? null : Encoding.UTF8.GetString(bytes);
-    }
-
-    private async Task<MarketplaceInstallSnapshot?> ReadMarketplaceBlobAsync(string key, CancellationToken ct)
-    {
-        var bytes = await MarketplaceStorage.GetBytesAsync(key, ct);
-        if (bytes == null) return null;
-        try
-        {
-            var json = Encoding.UTF8.GetString(bytes);
-            return JsonSerializer.Deserialize<MarketplaceInstallSnapshot>(json,
-                CaseInsensitiveJson);
-        }
-        catch { return null; }
     }
 }
 

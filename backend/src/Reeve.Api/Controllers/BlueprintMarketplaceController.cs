@@ -5,7 +5,6 @@ using Reeve.Application.Blueprints;
 using ReeveWorkflow.Core.Execution;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -137,18 +136,21 @@ public sealed class BlueprintMarketplaceController(
         }
     }
 
-    /// <summary>Re-installs a prior version from its recorded install-history snapshot.</summary>
+    /// <summary>Rewrites the workflow of one installation from the stored copy of a prior version, keeping the input
+    /// values of the installation.</summary>
     [HttpPost("{repoId:guid}/{slug}/rollback")]
     [Authorize(Policy = PermissionCodes.BlueprintsInstall)]
     [ProducesResponseType<BlueprintRollbackResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BlueprintRollbackResponse>> RollbackBlueprint(
         Guid repoId,
         string slug,
         [FromBody] BlueprintRollbackRequest request,
         [FromQuery] bool approveScripts = false,
+        [FromQuery] bool discardDraft = false,
         CancellationToken cancellationToken = default)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -156,13 +158,9 @@ public sealed class BlueprintMarketplaceController(
 
         try
         {
-            var response = await marketplaceService.RollbackAsync(
-                userId, HomeId, repoId, slug, request.Version, approveScripts, cancellationToken);
+            var response = await blueprintService.RollbackInstallationAsync(
+                userId, HomeId, repoId, slug, request, approveScripts, discardDraft, cancellationToken);
             return Ok(response);
-        }
-        catch (InvalidOperationException ex) when (!DatabaseContention.IsDatabaseFault(ex))
-        {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, ex.Message));
         }
         catch (WorkflowScriptingPermissionException ex)
         {
@@ -171,6 +169,11 @@ public sealed class BlueprintMarketplaceController(
         catch (BlueprintCSharpScriptApprovalRequiredException ex)
         {
             return ScriptApprovalRequired(ex);
+        }
+        catch (BlueprintWorkflowDraftWouldBeDiscardedException ex)
+        {
+            return Conflict(CreateProblemWithCode(
+                StatusCodes.Status409Conflict, BlueprintWorkflowDraftWouldBeDiscardedException.ErrorCode, ex.Message));
         }
     }
 

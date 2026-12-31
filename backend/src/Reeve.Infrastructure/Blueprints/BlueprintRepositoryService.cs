@@ -150,6 +150,11 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
         CancellationToken cancellationToken = default) =>
         updater.RepairAsync(userId, homeId, installationId, request, approveScripts, discardDraft, cancellationToken);
 
+    public Task<BlueprintRollbackResponse> RollbackInstallationAsync(
+        Guid userId, Guid homeId, Guid repoId, string blueprintId, BlueprintRollbackRequest request,
+        bool approveScripts = false, bool discardDraft = false, CancellationToken cancellationToken = default) =>
+        updater.RollbackAsync(userId, homeId, repoId, blueprintId, request, approveScripts, discardDraft, cancellationToken);
+
     public Task ValidateAllInstallationsAsync(
         Guid userId, Guid homeId, CancellationToken cancellationToken = default) =>
         validation.ValidateAllAsync(userId, homeId, cancellationToken);

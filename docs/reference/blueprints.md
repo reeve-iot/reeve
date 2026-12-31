@@ -6,7 +6,7 @@ install time. Administrators decide which repositories are trusted, and installi
 
 After a blueprint install, rollback, update or repair commits, and after a workflow bundle import publishes a
 workflow, Reeve scans the published workflow for device references, along with the automations bound to it and the
-workflows that call it, so problems appear as they do after an editor publish. An update or repair whose rendered
+workflows that call it, so problems appear as they do after an editor publish. A rollback, update or repair whose rendered
 definition and input/output parameter documents are structurally unchanged writes no new workflow version and skips
 the scan.
 
@@ -220,10 +220,10 @@ native JSON type (string id, number, object for a time range, boolean).
 | Substitution is one pass. | It does not recurse into a bound value that itself looks like a placeholder. |
 | An unbound input takes its declared default. | The default is merged into the bindings before validation and substitution, with its native JSON type. An explicit value, including `false` or `0`, always wins. The merged values are stored on the installation, so update and repair render the same values. A default accepted at install therefore stays with the installation: a new version's default applies only to inputs that version adds or that have no stored value. A default must fit its selector, or the blueprint's schema is refused. |
 | The installation row and its workflow commit in one transaction. | A failed installation insert leaves no orphan workflow. |
-| Update and repair persist the re-rendered definition. | |
+| Rollback, update and repair persist the re-rendered definition. | |
 | Repair records the version it rendered. | The cache keeps only the latest content, so a repair always renders it, and the installation moves to that version. |
 | The binding-error read-back uses the full entity-level validator. | A schema-only check confirms an id is well-formed but never notices that the device is gone. |
-| An install and a marketplace rollback are an import, not an edit. | They create the workflow through the workflow import path, so a `***` or an `enc:` value in a template is left out, a name-rule value is protected for the new workflow (or left out when references are required), and a `ref:` the installing user may not bind is left out. `InstallBlueprintResponse` and `BlueprintRollbackResponse` list each as `droppedSecrets`, and the install and rollback dialogs show them. An update or repair is an edit by the user who runs it ([secrets and audit](../architecture/security/secrets-and-audit.md)). |
+| An install is an import, not an edit. | It creates the workflow through the workflow import path, so a `***` or an `enc:` value in a template is left out, a name-rule value is protected for the new workflow (or left out when references are required), and a `ref:` the installing user may not bind is left out. `InstallBlueprintResponse` lists each as `droppedSecrets`, and the install dialog shows them. A rollback, update or repair is an edit by the user who runs it ([secrets and audit](../architecture/security/secrets-and-audit.md)): an entry it cannot keep refuses the whole action, and the `droppedSecrets` of `BlueprintRollbackResponse` is always empty. |
 | Install, update, repair and rollback apply content through one gate. | The gate refuses a tampered entry, missing or unreadable content, a scripting node without the scripting permission, and a community-trust scripting node without approval. See below. |
 
 A scripting node is a `CSharpScript` node or one whose block type the block registry marks privileged. The gate checks
@@ -252,7 +252,15 @@ Repair does the same. Update and repair switch the workflow back on only when th
 re-validation pass records on the installation whether it did, and a workflow the user had switched off before stays
 off.
 
-When the re-render would replace a workflow that holds an unpublished draft, update and repair answer `409` with
+A rollback rewrites the workflow of one installation from the copy of the chosen version that the install history
+holds, with the input values stored on that installation. The workflow keeps its id and name, the installation moves to
+that version, and changes made to the workflow by hand are overwritten. The request names the installation with
+`installationId`. It may leave it out only while the caller has one installation of the blueprint; otherwise it answers
+`409`. A version that requires a value the installation does not hold answers `409` naming the inputs, a version with
+no history row answers `404`, and a row whose stored copy is missing answers `400`. In each case nothing changes.
+Versions are not pinned, so a later update or repair renders the latest version again.
+
+When the re-render would replace a workflow that holds an unpublished draft, rollback, update and repair answer `409` with
 `errorCode` `draft_discard_required` and change nothing. The dialog says the draft would be discarded and resends
 with `discardDraft=true` once the user confirms. Published edits stay in the version history. The cache keeps one
 version of a blueprint, so repair renders the latest and moves the installation to it. The dialog says so (from X to Y)
@@ -270,6 +278,7 @@ Repository administration requires the `blueprints.repositories.manage` permissi
 | POST | `/api/blueprints/repositories/{id}/sync` | Rate-limited per repository |
 | GET | `/api/blueprints` and `/api/blueprints/{repoId}/{blueprintId}` | Detail includes the typed inputs schema |
 | POST | `/api/blueprints/{repoId}/{blueprintId}/install-with-inputs` | Install with typed bindings. Answers `409` with `errorCode` `capability_switched_off` when the blueprint holds the C# script block and the deployment turned scripting off (a caller without the scripting permission gets `403` first). A privileged plugin block needs the permission and the approval but not the scripting switch, so the install dialog disables Install for the switch only when the template holds a `CSharpScript` node. |
+| POST | `/api/blueprints/marketplace/{repoId}/{slug}/rollback` | Body: `version` and `installationId`. See [installation lifecycle](#installation-lifecycle). Answers `409` with `errorCode` `draft_discard_required` over an unpublished draft unless `discardDraft=true`. |
 | GET | `/api/blueprints/updates` | |
 | GET | `/api/blueprint-installations` and `/{id}` | |
 | POST | `/api/blueprint-installations/{id}/update`, `/repair`, `/validate-all` | `validate-all` is rate-limited per user. `update` and `repair` answer `409` with `errorCode` `capability_switched_off` for a blueprint that holds the C# script block while the deployment turned scripting off, and `409` with `errorCode` `draft_discard_required` over an unpublished draft unless `discardDraft=true`. |

@@ -76,3 +76,21 @@ public sealed class BlueprintUpdateRequiresNewBindingsException(
 }
 
 public sealed record BindingValidationError(string InputName, string ErrorCode, string? Detail = null);
+
+public sealed class BlueprintRollbackInstallationRequiredException(string blueprintId, int installations)
+    : Exception($"Blueprint '{blueprintId}' is installed {installations} times. Name the installation to roll back with installationId.");
+
+public sealed class BlueprintRollbackVersionNotFoundException(string blueprintId, string version)
+    : Exception($"No prior install found for blueprint '{blueprintId}' version '{version}'.");
+
+public sealed class BlueprintRollbackRequiresNewBindingsException(
+    string blueprintId,
+    string version,
+    IReadOnlyList<string> missingInputNames)
+    : Exception($"Blueprint '{blueprintId}' version '{version}' needs input values this installation does not have: {string.Join(", ", missingInputNames)}. Nothing was changed. To provide them, uninstall the blueprint and install it again.")
+{
+    public IReadOnlyList<string> MissingInputNames { get; } = missingInputNames;
+}
+
+public sealed class BlueprintRollbackWorkflowMissingException(Guid workflowId)
+    : Exception($"Workflow {workflowId} of this installation no longer exists. Uninstall the blueprint and install it again.");

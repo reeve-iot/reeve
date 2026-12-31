@@ -4,14 +4,16 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Auditing;
+using Reeve.Application.Automations;
 using Reeve.Contracts;
+using Reeve.Domain.Entities;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.IntegrationTests.Automations;
 using Reeve.Infrastructure.Persistence;
 using Xunit;
 using static Reeve.Infrastructure.IntegrationTests.Automations.ImportSecretsRig;
-using Rollback = Reeve.Infrastructure.IntegrationTests.Blueprints.BlueprintRollbackCommitBoundaryTests;
 using Updates = Reeve.Infrastructure.IntegrationTests.Blueprints.BlueprintRepositoryServiceUpdateRepairTests;
 
 namespace Reeve.Infrastructure.IntegrationTests.Blueprints;
@@ -96,20 +98,33 @@ public sealed class BlueprintImportSecretsTests
     }
 
     [Fact]
-    public async Task A_rollback_reports_what_its_snapshot_carried_that_the_import_left_out()
+    public async Task A_rollback_is_an_edit_and_refuses_a_masked_header_the_workflow_does_not_hold()
     {
-        const string Database = "blueprint_rollback_reports_dropped_secrets";
-        using var db = await Reeve.Infrastructure.IntegrationTests.TestDbContextFactory.CreateAsync(Database);
-        var repoId = await Rollback.SeedRepositoryAsync(db);
-        var provider = Updates.BuildProvider(Updates.OpenSecondContext(db));
-        Rollback.SeedPriorInstallWithSnapshot(db, provider, repoId,
-            Content(new() { ["Authorization"] = "***", ["X-Plain"] = "yes" }));
+        using var db = await Reeve.Infrastructure.IntegrationTests.TestDbContextFactory.CreateAsync("blueprint_rollback_masked_header");
+        using var storageDb = Updates.OpenSecondContext(db);
+        var provider = Updates.BuildProvider(storageDb);
+        var repo = await Updates.SeedRepositoryAsync(db);
+        var content = Content(new() { ["Authorization"] = "***", ["X-Plain"] = "yes" });
+        await Updates.SeedCacheEntryAsync(db, provider, repo.Id, "secret-bp", "1.0.0", content);
+        var service = Updates.BuildService(db, provider, blocks: Blocks(), codec: new TestCodec(new SecretPolicy()));
+        var installed = await service.InstallBlueprintAsync(
+            Updates.OwnerUserId, Guid.Empty, repo.Id, "secret-bp",
+            new InstallBlueprintWithInputsRequest("1.0.0", new Dictionary<string, object?>(), NewName: null, FolderId: null),
+            approveScripts: false);
+        var stored = new BlueprintInstall(
+            Guid.NewGuid(), repo.Id, "secret-bp", "1.0.0", DateTimeOffset.UtcNow, Updates.OwnerUserId);
+        db.BlueprintInstalls.Add(stored);
+        await db.SaveChangesAsync();
+        await provider.ForCore("blueprint-marketplace").PutBytesAsync(
+            stored.ObjectStorageKey,
+            JsonSerializer.SerializeToUtf8Bytes(new { ContentSnapshotJson = content, InputBindingsJson = "{}" }),
+            options: null);
         db.ClearBoth();
-        var service = Rollback.BuildService(db, provider, registry: Blocks(), codec: new TestCodec(new SecretPolicy()));
 
-        var answer = await service.RollbackAsync(Rollback.OwnerUserId, Guid.NewGuid(), repoId, Rollback.Slug, "1.0.0");
+        var act = () => service.RollbackInstallationAsync(
+            Updates.OwnerUserId, Guid.Empty, repo.Id, "secret-bp", new BlueprintRollbackRequest("1.0.0"));
 
-        answer.DroppedSecrets.Should().BeEquivalentTo([Site("Authorization", "masked")]);
-        (await HeadersOfAsync(db, answer.WorkflowId)).Should().Equal(new Dictionary<string, string> { ["X-Plain"] = "yes" });
+        await act.Should().ThrowAsync<WorkflowSaveRefusedException>();
+        (await HeadersOfAsync(db, installed.WorkflowId)).Should().Equal(new Dictionary<string, string> { ["X-Plain"] = "yes" });
     }
 }

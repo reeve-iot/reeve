@@ -1,10 +1,11 @@
 import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../../lib/queryClient'
 import { apiClient } from '../../../lib/api'
-import { blueprintsFixture, installedBlueprintsFixture } from '../../../test/fixtures'
+import { ApiError } from '../../../lib/apiErrors'
+import { blueprintInstallationsFixture, blueprintsFixture, installedBlueprintsFixture } from '../../../test/fixtures'
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
 import { BlueprintRollbackDialog } from './BlueprintRollbackDialog'
@@ -15,6 +16,30 @@ afterEach(() => {
 })
 
 const installedWithHistory = installedBlueprintsFixture[1]!
+
+const installationOf = (id: string, workflowId: string, installedVersion: string) => ({
+  ...blueprintInstallationsFixture[0]!,
+  id,
+  workflowId,
+  repositoryId: installedWithHistory.repositoryId,
+  blueprintId: installedWithHistory.blueprintSlug,
+  installedVersion,
+})
+
+const kitchen = installationOf('11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333', '2.1.0')
+const hall = installationOf('22222222-2222-4222-8222-222222222222', '44444444-4444-4444-8444-444444444444', '2.0.0')
+
+const priorVersion = (version: string) => ({
+  version,
+  isCurrentCached: false,
+  isInstalled: true,
+  isSoftDeleted: false,
+  installedAtUtc: '2026-04-01T00:00:00Z',
+})
+
+beforeEach(() => {
+  vi.spyOn(apiClient.blueprints, 'listInstallations').mockResolvedValue([kitchen])
+})
 
 describe('BlueprintRollbackDialog', () => {
   const defaultProps = {
@@ -31,7 +56,7 @@ describe('BlueprintRollbackDialog', () => {
 
     expect(await screen.findByText(/rollback: temperature alert/i)).toBeInTheDocument()
     expect(screen.getByText(/current version/i)).toBeInTheDocument()
-    expect(screen.getByText('2.1.0')).toBeInTheDocument()
+    expect(await screen.findByText('2.1.0')).toBeInTheDocument()
   })
 
   it('renders prior version list items', async () => {
@@ -124,7 +149,7 @@ describe('BlueprintRollbackDialog', () => {
     expect(onRolledBack).not.toHaveBeenCalled()
   })
 
-  const rollbackAnswer = (droppedSecrets: { canvasPath: string; nodeId: string; input: string; key: string; edgeId: string | null; reason: string }[]) => ({
+  const rollbackAnswer = (droppedSecrets: { canvasPath: string; nodeId: string; input: string; key: string; edgeId: string | null; reason: string }[] = []) => ({
     workflowId: 'wf-456',
     workflowName: 'Temperature Alert',
     fromVersion: '2.1.0',
@@ -138,29 +163,63 @@ describe('BlueprintRollbackDialog', () => {
     droppedSecrets,
   })
 
-  it('stays open over a published rollback that left a secret out, and leaves on Done', async () => {
-    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([
-      { version: '2.0.0', isCurrentCached: false, isInstalled: true, isSoftDeleted: false, installedAtUtc: '2026-04-01T00:00:00Z' },
-    ])
-    vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockResolvedValue(
-      rollbackAnswer([{ canvasPath: 'n3/Then', nodeId: 'http-1', input: 'Headers', key: 'Authorization', edgeId: null, reason: 'foreign-protected' }]),
-    )
-    vi.spyOn(apiClient.blueprints, 'getInstalledBlueprints').mockResolvedValue([])
-    vi.spyOn(apiClient.blueprints, 'listMarketplace').mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 30 })
-    const onRolledBack = vi.fn()
+  it('warns that changes made by hand are overwritten', async () => {
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([])
+
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
+    expect(await screen.findByText(/overwrites any changes made to it by hand/i)).toBeInTheDocument()
+  })
+
+  it('names the installation that was picked and shows its version', async () => {
+    vi.spyOn(apiClient.blueprints, 'listInstallations').mockResolvedValue([kitchen, hall])
+    vi.spyOn(apiClient.workflows, 'list').mockResolvedValue([])
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([priorVersion('1.9.0')])
+    const rollback = vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint').mockResolvedValue(rollbackAnswer())
     const user = setupUser()
 
-    render(<BlueprintRollbackDialog {...defaultProps} onRolledBack={onRolledBack} />)
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
+    expect(screen.queryByText(/current version/i)).not.toBeInTheDocument()
+    await user.click(await screen.findByText('Version 2.0.0'))
+    expect(screen.getByText(/current version/i)).toHaveTextContent('2.0.0')
+    await user.click(await screen.findByText('1.9.0'))
+    await user.click(screen.getByRole('button', { name: /rollback to 1\.9\.0/i }))
+
+    await waitFor(() => {
+      expect(rollback).toHaveBeenCalledWith(
+        installedWithHistory.repositoryId,
+        installedWithHistory.blueprintSlug,
+        { version: '1.9.0', installationId: hall.id },
+        undefined,
+        undefined,
+      )
+    })
+  })
+
+  it('asks before discarding a draft and resends with the discard', async () => {
+    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([priorVersion('2.0.0')])
+    const rollback = vi.spyOn(apiClient.blueprints, 'rollbackMarketplaceBlueprint')
+      .mockRejectedValueOnce(new ApiError('draft', 409, 'draft_discard_required'))
+      .mockResolvedValue(rollbackAnswer())
+    const user = setupUser()
+
+    render(<BlueprintRollbackDialog {...defaultProps} />)
+
     await user.click(await screen.findByText('2.0.0'))
     await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
+    await user.click(await screen.findByRole('checkbox', { name: /discard my draft changes/i }))
+    await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
 
-    const notice = await screen.findByTestId('dropped-secrets')
-    expect(notice).toHaveTextContent('in a nested canvas')
-    expect(notice).toHaveTextContent('it was protected for another workflow and cannot be carried over')
-    expect(screen.queryByText(/not running yet/)).not.toBeInTheDocument()
-    expect(onRolledBack).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Done' }))
-    expect(onRolledBack).toHaveBeenCalledWith('2.0.0')
+    await waitFor(() => {
+      expect(rollback).toHaveBeenLastCalledWith(
+        installedWithHistory.repositoryId,
+        installedWithHistory.blueprintSlug,
+        { version: '2.0.0', installationId: kitchen.id },
+        undefined,
+        true,
+      )
+    })
   })
 
   it('closes at once on a published rollback that left no secret out', async () => {
@@ -179,14 +238,6 @@ describe('BlueprintRollbackDialog', () => {
 
     await waitFor(() => expect(onRolledBack).toHaveBeenCalledWith('2.0.0'))
     expect(screen.queryByTestId('dropped-secrets')).not.toBeInTheDocument()
-  })
-
-  it('shows warning alert about downstream re-validation', async () => {
-    vi.spyOn(apiClient.blueprints, 'getMarketplaceVersions').mockResolvedValue([])
-
-    render(<BlueprintRollbackDialog {...defaultProps} />)
-
-    expect(await screen.findByText(/downstream workflows/i)).toBeInTheDocument()
   })
 
   it('sends the approval flag when a community blueprint is rolled back with the box ticked', async () => {
@@ -225,7 +276,13 @@ describe('BlueprintRollbackDialog', () => {
     await user.click(screen.getByRole('button', { name: /rollback to 2\.0\.0/i }))
 
     await waitFor(() =>
-      expect(rollback).toHaveBeenCalledWith(installedWithHistory.repositoryId, installedWithHistory.blueprintSlug, '2.0.0', true),
+      expect(rollback).toHaveBeenCalledWith(
+        installedWithHistory.repositoryId,
+        installedWithHistory.blueprintSlug,
+        { version: '2.0.0', installationId: kitchen.id },
+        true,
+        undefined,
+      ),
     )
   })
 

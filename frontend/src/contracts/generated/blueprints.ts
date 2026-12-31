@@ -125,6 +125,7 @@ export type BlueprintRepository = z.infer<typeof blueprintRepositorySchema>
 
 export const blueprintRollbackRequestSchema = z.object({
   version: z.string().max(256).refine(hasNoControlCharacters),
+  installationId: guidSchema.nullable().optional(),
 })
 export type BlueprintRollbackRequest = z.infer<typeof blueprintRollbackRequestSchema>
 

@@ -331,7 +331,7 @@ that names the field and not the value. They are exempt from `SecretReferences:R
 that requires references still takes typed trigger secrets, and they are not listed under **Secrets, Stored secrets**.
 
 **Secret headers.** `HttpRequest` `Headers` are secret-capable: values are stored as `enc:` under a per-workflow
-purpose, or as a `ref:` through the binding policy. Imports (bundle import, blueprint install, marketplace rollback)
+purpose, or as a `ref:` through the binding policy. Imports (bundle import, blueprint install)
 drop what an edit would refuse and list it as `droppedSecrets`. Exports mask protected values. See [secrets and audit](../architecture/security/secrets-and-audit.md#secret-headers-of-workflow-nodes).
 
 **The workflow schema at boot.** The workflow library migrates its own tables before the host's migration, at
