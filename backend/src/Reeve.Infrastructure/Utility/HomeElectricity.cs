@@ -46,7 +46,7 @@ internal static class HomeElectricity
             (true, 0) => HomeElectricityBasis.MainMeters,
             _ => HomeElectricityBasis.SubMeters,
         };
-        var lone = !anyUnderMains && counted.Count > 1
+        var lone = mains.Count == 0 && counted.Count > 1
             ? Named(counted, LoneMeterDevices(meters))
             : [];
 

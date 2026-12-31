@@ -557,7 +557,7 @@ Media plane symptoms (MediaMTX, the remux, switched-off transports, STUN) are in
 | Deleting a blueprint repository, or a blueprint-installed automation, returns a conflict | Installation records still reference it | Remove the installation first |
 | An automation refuses to delete | An automation binds it, a blueprint installation references it, or a run is still pending, running, sleeping or waiting | Unbind, uninstall, or wait for the run to finish |
 | Estimated utility cost differs from the invoice | Sampling gaps, counter resets, rounding, billing-day alignment, unmetered devices and provider surcharges all diverge | Read the figure as an estimate; the provider's invoice is the exact amount |
-| The dashboard shows only part of the home's consumption | No whole-home main meter is configured, so no unassigned figure is invented | A partial-scope banner appears. Configure a main meter |
+| The dashboard shows only part of the home's consumption | No whole-home main meter is configured, so no unassigned figure is invented | Only the sum of the selected meters is shown. Configure a main meter |
 
 ## Signing in, permissions and network access
 

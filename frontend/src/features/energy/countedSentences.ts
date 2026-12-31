@@ -30,11 +30,11 @@ function countedSentence(count: HomeElectricityCount): string {
         'and',
       )}.`
     case 'SubMeters':
-      return `${joinNames(silent, 'and')} ${one ? 'gives' : 'give'} no reading, so the meters behind ${one ? 'it' : 'them'} are counted instead. The result is incomplete.`
+      return `${joinNames(silent, 'and')} ${one ? 'does' : 'do'} not say what the home draws, so the meters behind ${one ? 'it' : 'them'} are counted instead. The result is incomplete.`
     case 'AllDevices':
       return silent.length === 0
         ? 'No main meter is counted. This adds up every device that measures electricity, so it is approximate.'
-        : `Neither ${joinNames(silent, 'nor')} nor the meters behind ${one ? 'it' : 'them'} give a reading. This adds up every device that does, so it is approximate.`
+        : `Neither ${joinNames(silent, 'nor')} nor the meters behind ${one ? 'it' : 'them'} say what the home draws. This adds up every device with a reading, so it is approximate.`
   }
 }
 

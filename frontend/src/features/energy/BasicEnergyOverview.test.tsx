@@ -646,7 +646,7 @@ describe('BasicEnergyOverview', () => {
       renderOverview()
 
       const incomplete = await screen.findByText(
-        'Mains gives no reading, so the meters behind it are counted instead. The result is incomplete.',
+        'Mains does not say what the home draws, so the meters behind it are counted instead. The result is incomplete.',
       )
       expect(currentDrawBlock().parentElement).toContainElement(incomplete)
       expect(usedTodayBlock().parentElement).toContainElement(await screen.findByText('Measured by Mains.'))
@@ -661,7 +661,7 @@ describe('BasicEnergyOverview', () => {
       [
         'silent main meters',
         ['Cellar', 'Garage'],
-        'Neither Cellar nor Garage nor the meters behind them give a reading. This adds up every device that does, so it is approximate.',
+        'Neither Cellar nor Garage nor the meters behind them say what the home draws. This adds up every device with a reading, so it is approximate.',
       ],
     ])('calls a sum of every device approximate with %s', async (_name, silent, sentence) => {
       arrange((mains, kettle) => {

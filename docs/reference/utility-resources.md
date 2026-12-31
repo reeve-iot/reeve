@@ -37,8 +37,7 @@ devices of the meters directly behind it, and the sum of every device is used on
 reports (see [requirements](requirements.md#energy-and-utilities)). A meter with no children is not a main meter, so
 put the plug meters behind the mains meter. On the main meter's device only the property the meter reads is counted
 when the device carries it. `GET api/utility/meters/main-devices` names those devices, the property each main meter
-reads, the devices behind it and the readings to add up, within the caller's device access; the main meters' part is filled
-only with `devices.view`. A save that would put a meter behind itself or behind one of its own
+reads, the devices behind it and the readings to add up, within the caller's device access. A save that would put a meter behind itself or behind one of its own
 sub-meters is refused with 400.
 
 | Rule | Detail |
@@ -179,8 +178,8 @@ has begun, the running one included, raises its flags as usual. The cost is the 
 
 With a whole-home main meter the dashboard shows main, measured, unassigned (main minus measured) and a coverage
 percentage. Measured is what the meters directly behind the main one read; one without a reading in the range, or left
-out of calculations, is replaced by the meters directly behind it. Without one it shows only the sum of selected meters, behind a partial-scope banner, and shows no
-unassigned figure.
+out of calculations, is replaced by the meters directly behind it. Without one it shows only the sum of selected meters, and no
+unassigned or coverage figure.
 
 The Utilities dashboard widget shows costs in the bound tariff's currency, or the home's when it has no tariff, and
 as plain numbers when neither has one. Its currency field is an optional override that only labels the amounts, since

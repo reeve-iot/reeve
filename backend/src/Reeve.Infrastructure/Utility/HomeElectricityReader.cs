@@ -6,7 +6,6 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical.Generated;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Analytics;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
@@ -20,11 +19,11 @@ internal sealed class HomeElectricityReader(
     IDeviceService deviceService,
     AutomationFreshnessOptions freshness)
 {
-    private static readonly HashSet<string> DrawKeys = CanonicalCapabilityCatalog.All.Values
-        .SelectMany(descriptors => descriptors)
-        .Where(descriptor => descriptor.Kind == CapabilityKind.Number && descriptor.Unit == "watt")
-        .Select(descriptor => descriptor.Key)
-        .ToHashSet(StringComparer.Ordinal);
+    private static readonly HashSet<string> DrawKeys = NumberKeys("watt");
+
+    private static readonly HashSet<string> EnergyKeys = NumberKeys("watt_hour");
+
+    private static readonly string[] CountedKeys = [.. DrawKeys, .. EnergyKeys];
 
     public async Task<MainMeterDevicesResponse> ReadAsync(Guid userId, CancellationToken ct)
     {
@@ -35,7 +34,12 @@ internal sealed class HomeElectricityReader(
             .ToListAsync(ct);
         var devices = await dbContext.LogicalDevices
             .AsNoTracking()
-            .Select(d => new { d.Id, d.FriendlyName, Keys = d.Capabilities.Select(c => c.CapabilityKey).ToList() })
+            .Select(d => new
+            {
+                d.Id,
+                d.FriendlyName,
+                Keys = d.Capabilities.Where(c => CountedKeys.Contains(c.CapabilityKey)).Select(c => c.CapabilityKey).ToList(),
+            })
             .ToListAsync(ct);
 
         var accessContext = await accessContexts.GetAsync(userId, ct);
@@ -54,7 +58,7 @@ internal sealed class HomeElectricityReader(
             .ToList();
         var useDevices = devices
             .Where(d => viewableEver.Contains(d.Id))
-            .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys.Where(IsEnergyKey).ToList()))
+            .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys.Where(EnergyKeys.Contains).ToList()))
             .ToList();
 
         return new MainMeterDevicesResponse(drawMains
@@ -124,7 +128,12 @@ internal sealed class HomeElectricityReader(
             ? watts
             : null;
 
-    private static bool IsEnergyKey(string key) => ChartSeriesSemantics.NumberDescriptor(key)?.Unit == "watt_hour";
+    private static HashSet<string> NumberKeys(string unit) =>
+        CanonicalCapabilityCatalog.All.Values
+            .SelectMany(descriptors => descriptors)
+            .Where(descriptor => descriptor.Kind == CapabilityKind.Number && descriptor.Unit == unit)
+            .Select(descriptor => descriptor.Key)
+            .ToHashSet(StringComparer.Ordinal);
 
     private static bool CanViewAtAnyTime(UserAccessContext context, Guid deviceId)
     {

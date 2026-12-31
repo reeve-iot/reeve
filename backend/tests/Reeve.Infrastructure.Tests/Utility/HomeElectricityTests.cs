@@ -43,6 +43,7 @@ public sealed class HomeElectricityTests
     [InlineData("H three levels", "M S>M P>S", "MSPF", "", HomeElectricityBasis.MainMeters, "M", "", "", 10)]
     [InlineData("H2 silent main", "M S>M P>S", "MSPF", "M", HomeElectricityBasis.SubMeters, "S", "M", "", 6)]
     [InlineData("H3 two silent levels", "M S>M P>S", "MSPF", "MS", HomeElectricityBasis.AllDevices, "FMPS", "M", "", 5)]
+    [InlineData("H4 silent main beside a loose plug", "M W>M G", "MWGF", "MW", HomeElectricityBasis.AllDevices, "FGMW", "M", "", 8)]
     [InlineData("I excluded main", "Mx W>M", "MWF", "", HomeElectricityBasis.AllDevices, "FMW", "", "", 15)]
     [InlineData("J hidden main", "M W>M G", "WGF", "", HomeElectricityBasis.AllDevices, "FGW", "", "G", 10)]
     [InlineData("K no meters", "", "WF", "", HomeElectricityBasis.AllDevices, "FW", "", "", 5)]
