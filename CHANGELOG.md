@@ -54,9 +54,9 @@ Changed:
   connected to, the state of a device is kept on the replica its reports arrive at, and a Matter bridge connected to
   another replica is sent only the devices it exposes. With one replica nothing changes.
 - **Live updates carry a device's values only.** Its definition (capabilities, channel names and critical flags) is sent
-  apart when it changes. The Android app of an earlier release goes on working, but sees a changed definition, for
-  example a capability newly marked critical, only when it reads the device again. If you read the live updates
-  yourself, see the [SignalR reference](docs/reference/signalr.md).
+  apart when it changes. The Android app of an earlier release, and a browser tab left open over the upgrade until it
+  is reloaded, go on working, but see a changed definition, for example a capability newly marked critical, only when
+  they read the device again. If you read the live updates yourself, see the [SignalR reference](docs/reference/signalr.md).
 - **Device history is stored once a second.** The readings and state changes of all plugins are held in memory and stored
   together, instead of in a transaction for each group of reports, so charts are up to a second behind. States,
   automations and live updates no longer wait until it is stored. A replica that dies loses up to the last second of
