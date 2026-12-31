@@ -77,8 +77,7 @@
                                 <VerticalStackLayout FlexLayout.Grow="1"
                                                      FlexLayout.Basis="25%"
                                                      Spacing="2"
-                                                     Padding="4,12"
-                                                     SemanticProperties.Description="{Binding AccessibleDescription}">
+                                                     Padding="4,12">
                                     <controls:ToneChip IconKey="{Binding IconKey}"
                                                        Tone="{Binding Tone}" />
                                     <Label Text="{Binding Value}"

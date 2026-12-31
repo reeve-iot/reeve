@@ -15,8 +15,6 @@ public enum HomeStatKind
 
 public sealed record HomeStat(HomeStatKind Kind, string Value, string Label, TileTone Tone, string Note = "")
 {
-    public string AccessibleDescription => Note.Length == 0 ? $"{Label}, {Value}" : $"{Label}, {Note}, {Value}";
-
     public string IconKey => Kind switch
     {
         HomeStatKind.Lights => "IconLight",
