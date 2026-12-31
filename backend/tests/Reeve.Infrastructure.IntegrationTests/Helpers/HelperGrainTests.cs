@@ -590,6 +590,21 @@ public sealed class HelperGrainTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_push_names_the_device_the_helper_is_attached_to_at_that_moment()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        await ReadAsync(cluster.Silos[0], helper);
+
+        Publish(new HelperRow(helper, "helper", first, Type: HelperType.Counter));
+        await SetAsync(cluster.Silos[0], helper, "1");
+        Publish(new HelperRow(helper, "helper", second, Type: HelperType.Counter));
+        await SetAsync(cluster.Silos[0], helper, "2");
+
+        pushed.DevicesOf(helper).Should().Equal(first, second);
+    }
+
+    [Fact]
     public async Task A_change_of_the_status_alone_is_pushed_to_browsers()
     {
         var derived = await SeedExpressionAsync();
@@ -739,14 +754,19 @@ public sealed class HelperGrainTests : IAsyncLifetime
     {
         private readonly ConcurrentQueue<HelperValueChangedEvent> all = new();
         private readonly Channel<HelperValueChangedEvent> next = Channel.CreateUnbounded<HelperValueChangedEvent>();
+        private readonly ConcurrentQueue<(Guid Helper, Guid? Device)> attachments = new();
 
         public void ValueChanged(Guid? attachedDeviceId, HelperValueChangedEvent change)
         {
+            attachments.Enqueue((change.Id, attachedDeviceId));
             all.Enqueue(change);
             next.Writer.TryWrite(change);
         }
 
         public HelperValueChangedEvent[] Of(Guid helperId) => [.. all.Where(change => change.Id == helperId)];
+
+        public Guid?[] DevicesOf(Guid helperId) =>
+            [.. attachments.Where(pushedFor => pushedFor.Helper == helperId).Select(pushedFor => pushedFor.Device)];
 
         public Task<HelperValueChangedEvent> NextAsync() => next.Reader.ReadAsync().AsTask();
     }

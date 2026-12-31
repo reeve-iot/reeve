@@ -103,6 +103,39 @@ public sealed class SignalRHelperRealtimeNotifierTests : IDisposable
     }
 
     [Fact]
+    public async Task No_second_send_starts_while_one_is_in_flight()
+    {
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        proxy.SendCoreAsync(Arg.Any<string>(), Arg.Any<object?[]>(), Arg.Any<CancellationToken>()).Returns(
+            call =>
+            {
+                sent.Writer.TryWrite((HelperValueChangedEvent)call.Arg<object?[]>()[0]!);
+                return first.Task;
+            },
+            call =>
+            {
+                sent.Writer.TryWrite((HelperValueChangedEvent)call.Arg<object?[]>()[0]!);
+                return Task.CompletedTask;
+            });
+        notifier.ValueChanged(null, Change(1));
+        (await NextAsync()).Version.Should().Be(1);
+        var inFlight = notifier.SendingOf(helper);
+        notifier.ValueChanged(null, Change(2));
+
+        time.Advance(Window);
+        time.Advance(Window);
+
+        notifier.SendingOf(helper).Should().BeSameAs(inFlight);
+        sent.Reader.TryRead(out _).Should().BeFalse();
+
+        first.SetResult();
+        await inFlight.WaitAsync(Generous);
+        time.Advance(Window);
+
+        (await NextAsync()).Version.Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_helper_of_no_device_goes_to_the_helper_readers()
     {
         notifier.ValueChanged(null, Change(1));
