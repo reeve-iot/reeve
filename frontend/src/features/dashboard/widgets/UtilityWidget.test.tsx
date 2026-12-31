@@ -424,6 +424,15 @@ describe('UtilityWidget', () => {
   })
 
   describe('change against the previous period', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-05-15T12:00:00Z'))
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
     const withPrevious = (currentCost: number, previousCost: number) => {
       const now = new Date()
       const currentMonthStartMs = new Date(now.getFullYear(), now.getMonth(), 1).getTime()

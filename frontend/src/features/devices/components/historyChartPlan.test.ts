@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { NumericDevicePropertyResponse } from '../../../contracts/generated/dashboards'
 import {
@@ -413,7 +413,13 @@ describe('timeAxisTicks', () => {
 describe('buildTimeAxis', () => {
   const at = Date.parse('2026-11-22T14:30:00Z')
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('labels ticks and points in the given zone, whatever the browser zone', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-23T12:00:00Z'))
     const warsaw = buildTimeAxis('2026-11-22T00:00:00Z', '2026-11-22T23:00:00Z', [], 'Europe/Warsaw')
     const utc = buildTimeAxis('2026-11-22T00:00:00Z', '2026-11-22T23:00:00Z', [], 'Etc/UTC')
 
