@@ -151,6 +151,29 @@ describe('LogicalDeviceDetailPage', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 
+  it('names the helpers that stop updating after a rename and still saves it', async () => {
+    server.use(http.get('/api/helpers/reading-device/:deviceId', () => HttpResponse.json([{
+      id: '00000000-0000-4000-8000-00000000a001',
+      type: 'ExpressionDerived',
+      name: 'kitchen_bright',
+      displayName: 'Kitchen brightness',
+      valueJson: 'null',
+      configJson: '{}',
+      attachedToLogicalDeviceId: null,
+      createdAtUtc: '2026-12-01T12:00:00Z',
+      updatedAtUtc: '2026-12-01T12:00:00Z',
+    }])))
+    const rename = vi.spyOn(apiClient.logicalDevices, 'rename')
+    await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
+
+    await userEvent.click(await screen.findByTestId('device-rename-button'))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Kitchen brightness')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    expect(rename).toHaveBeenCalled()
+  })
+
   it('shows the merge button', async () => {
     await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
 

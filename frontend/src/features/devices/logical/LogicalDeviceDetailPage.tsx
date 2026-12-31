@@ -34,6 +34,7 @@ import type { DeviceSource, SourceHealth, FailoverPolicy } from '../../../contra
 import { useAuthStore } from '../../auth/authStore'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { LinkedHelpersSection } from '../../helpers/LinkedHelpersSection'
+import { RenameHelperWarning } from '../../helpers/RenameHelperWarning'
 import { DeviceFindingsBox } from '../../alerts/DeviceFindingsBox'
 import { getCategoryIcon, getCategoryName } from '../deviceCategory'
 import { PluginRemovalNotices } from '../PluginRemovalNotices'
@@ -680,7 +681,7 @@ function renderRemoveConfirm(page: LogicalPage, device: LogicalDevice) {
 }
 
 function renderRenameDialog(page: LogicalPage) {
-  const { renameOpen, setRenameOpen, newName, setNewName, renameMutation } = page
+  const { id, renameOpen, setRenameOpen, newName, setNewName, renameMutation } = page
   return (
     <Dialog open={renameOpen} onClose={() => setRenameOpen(false)}>
       <DialogTitle>Rename logical device</DialogTitle>
@@ -694,6 +695,7 @@ function renderRenameDialog(page: LogicalPage) {
           size="small"
           sx={{ mt: 1 }}
         />
+        {id ? <RenameHelperWarning deviceId={id} /> : null}
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setRenameOpen(false)}>Cancel</Button>

@@ -72,6 +72,38 @@ public sealed class HelperServiceTests
             "B -> A closes the A -> B edge that only the database knows about");
     }
 
+    [Fact]
+    public async Task The_helpers_that_typed_a_device_name_are_listed_and_no_other()
+    {
+        await using var fixture = await CycleFixture.CreateAsync(
+            nameof(The_helpers_that_typed_a_device_name_are_listed_and_no_other));
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var deviceId = Guid.NewGuid();
+        await using (var seed = new ReeveDbContext(fixture.DbOptions))
+        {
+            LogicalDeviceTestBuilder.AddLogicalDevice(seed, deviceId, "ext-lamp", "Lamp", "Light", null, DeviceAvailability.Online, now);
+            foreach (var (name, key) in new[]
+            {
+                ("typed", "device:Lamp:light:isOn"), ("raw", "deviceRaw:Lamp"), ("attached", "helper:Lamp:armed"),
+                ("longer", "device:Lamp two:light:isOn"), ("standalone", "helper:Lamp"),
+            })
+            {
+                var helper = new Helper(Guid.NewGuid(), HelperType.ExpressionDerived, name, name, "null", "{}", null, fixture.UserId, now,
+                    resultType: "Boolean?");
+                seed.Helpers.Add(helper);
+                seed.HelperExpressionDependencies.Add(new HelperExpressionDependency(Guid.NewGuid(), helper.Id, key, now));
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        var service = fixture.CreateReplicas(1).Single();
+
+        (await service.ListReadingDeviceAsync(deviceId, CancellationToken.None)).Select(helper => helper.Name)
+            .Should().BeEquivalentTo(["typed", "raw", "attached"]);
+        (await service.ListReadingDeviceAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+    }
+
     private sealed class FreshContextScopeFactory(string connectionString) : IServiceScopeFactory
     {
         private readonly string _connectionString = connectionString;

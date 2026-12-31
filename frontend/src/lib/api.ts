@@ -2696,6 +2696,15 @@ export const apiClient = {
         z.array(helperSchema),
         signal,
       ),
+    listReadingDevice: (deviceId: string, signal?: AbortSignal) =>
+      apiRequest(
+        {
+          method: 'GET',
+          url: `/api/helpers/reading-device/${encodeURIComponent(deviceId)}`,
+        },
+        z.array(helperSchema),
+        signal,
+      ),
     get: (id: string) =>
       apiRequest(
         {

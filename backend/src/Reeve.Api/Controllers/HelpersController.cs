@@ -79,11 +79,24 @@ public sealed class HelpersController(
             return Ok(Array.Empty<HelperDto>());
         }
 
-        var rows = await helperService.ListAsync(deviceId, cancellationToken);
-        var reach = await ReachOfAsync(
-            rows.Select(h => h.AttachedToLogicalDeviceId).OfType<Guid>().ToHashSet(), cancellationToken);
+        return Ok(await VisibleAsync(await helperService.ListAsync(deviceId, cancellationToken), cancellationToken));
+    }
 
-        return Ok(rows.Where(h => h.AttachedToLogicalDeviceId is not { } attached || reach[attached] != DeviceReach.Hidden).ToList());
+    /// <summary>List the helpers whose expressions name this device, which therefore stop updating when it is renamed.
+    /// Empty for a device the caller cannot view.</summary>
+    [HttpGet("reading-device/{deviceId:guid}")]
+    [Authorize(Policy = ReeveAuthorizationPolicies.HelpersRead)]
+    [ProducesResponseType<IReadOnlyCollection<HelperDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyCollection<HelperDto>>> ListReadingDevice(
+        Guid deviceId,
+        CancellationToken cancellationToken)
+    {
+        if (await ReachOfAsync(deviceId, cancellationToken) == DeviceReach.Hidden)
+        {
+            return Ok(Array.Empty<HelperDto>());
+        }
+
+        return Ok(await VisibleAsync(await helperService.ListReadingDeviceAsync(deviceId, cancellationToken), cancellationToken));
     }
 
     /// <summary>Get a single helper by id.</summary>
@@ -318,6 +331,14 @@ public sealed class HelpersController(
         {
             return BadRequest(new HelperErrorResponse("not_a_counter", ex.Message));
         }
+    }
+
+    private async Task<List<HelperDto>> VisibleAsync(IReadOnlyCollection<HelperDto> rows, CancellationToken cancellationToken)
+    {
+        var reach = await ReachOfAsync(
+            rows.Select(h => h.AttachedToLogicalDeviceId).OfType<Guid>().ToHashSet(), cancellationToken);
+
+        return [.. rows.Where(h => h.AttachedToLogicalDeviceId is not { } attached || reach[attached] != DeviceReach.Hidden)];
     }
 
     private async Task<(HelperDto? Helper, ActionResult? Refusal)> ControllableAsync(Guid id, CancellationToken cancellationToken)
