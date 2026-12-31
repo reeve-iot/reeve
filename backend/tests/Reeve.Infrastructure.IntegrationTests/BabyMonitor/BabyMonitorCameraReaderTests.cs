@@ -119,6 +119,28 @@ public sealed class BabyMonitorCameraReaderTests
         await reader.Invoking(it => it.ReadAsync(cameraId, CancellationToken.None)).Should().ThrowAsync<ConfigurationNotLoadedException>();
     }
 
+    [Fact]
+    public async Task A_source_the_camera_gained_after_the_state_was_read_is_routed_to_its_own_instance()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var now = DateTimeOffset.UtcNow;
+        var cameraId = Guid.NewGuid();
+        var camera = LogicalDeviceTestBuilder.AddLogicalDevice(db, cameraId, "old-camera", "Camera", "Camera", null, DeviceAvailability.Offline, now);
+        await db.SaveChangesAsync();
+        var reader = (await BabyMonitorViews.LoadAsync(db)).CameraReader(db, new TestClock(now));
+        var instanceId = Guid.NewGuid();
+        db.SeedPluginInstance(instanceId);
+        var gained = new DeviceSource(instanceId, "new-camera", "Camera", null, now);
+        camera.AttachSource(gained, now);
+        db.Entry(gained).State = EntityState.Added;
+        camera.RecordSourceHealth(gained.Id, SourceHealth.Online, now);
+        await db.SaveChangesAsync();
+
+        var reading = await reader.ReadAsync(cameraId, CancellationToken.None);
+
+        reading.Route.Should().Be(new BabyMonitorCameraRoute(instanceId, "new-camera"));
+    }
+
     private static async Task<IReadOnlyDictionary<Guid, BabyMonitorCameraReading>> ReadAsync(ReeveDbContext db, params Guid[] cameras)
     {
         var reader = (await BabyMonitorViews.LoadAsync(db)).CameraReader(db, new TestClock(DateTimeOffset.UtcNow));
