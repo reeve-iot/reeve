@@ -54,7 +54,7 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
         {
             warnings.Add(
                 "A token limited to some devices cannot create, change, switch on or debug automations, " +
-                "workflows or helpers; it can still run automations.");
+                "workflows or helpers, or install blueprints; it can still run automations.");
         }
     }
 

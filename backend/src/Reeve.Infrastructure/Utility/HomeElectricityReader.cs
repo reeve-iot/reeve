@@ -3,8 +3,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Contracts.Devices.Canonical.Generated;
-using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
@@ -19,26 +17,18 @@ internal sealed class HomeElectricityReader(
     IDeviceService deviceService,
     AutomationFreshnessOptions freshness)
 {
-    private static readonly HashSet<string> DrawKeys = NumberKeys("watt");
-
-    private static readonly HashSet<string> EnergyKeys = NumberKeys("watt_hour");
-
-    private static readonly string[] CountedKeys = [.. DrawKeys, .. EnergyKeys];
+    private static readonly IReadOnlySet<string> DrawKeys = HomeElectricity.NumberKeys("watt");
 
     public async Task<MainMeterDevicesResponse> ReadAsync(Guid userId, CancellationToken ct)
     {
-        var meters = await dbContext.UtilityMeters
-            .AsNoTracking()
-            .Where(m => m.UtilityType == Domain.Entities.UtilityType.Electricity)
-            .Select(m => new MainMeters.Node(m.Id, m.ParentMeterId, m.IncludeInCalculations, m.SourceDeviceId, m.SourceProperty))
-            .ToListAsync(ct);
+        var meters = await HomeElectricity.LoadMetersAsync(dbContext, ct);
         var devices = await dbContext.LogicalDevices
             .AsNoTracking()
             .Select(d => new
             {
                 d.Id,
                 d.FriendlyName,
-                Keys = d.Capabilities.Where(c => CountedKeys.Contains(c.CapabilityKey)).Select(c => c.CapabilityKey).ToList(),
+                Keys = d.Capabilities.Where(c => DrawKeys.Contains(c.CapabilityKey)).Select(c => c.CapabilityKey).ToList(),
             })
             .ToListAsync(ct);
 
@@ -49,44 +39,38 @@ internal sealed class HomeElectricityReader(
         var viewableNow = inTokenScope
             .Where(id => DeviceAccessContextProvider.ResolveAccess(accessContext, id, now).CanView)
             .ToHashSet();
-        var viewableEver = inTokenScope.Where(id => CanViewAtAnyTime(accessContext, id)).ToHashSet();
 
-        var drawMains = HomeElectricity.VisibleMains(meters, viewableNow);
+        var drawTree = HomeElectricity.TreeOf(meters, viewableNow);
         var drawDevices = devices
             .Where(d => viewableNow.Contains(d.Id))
-            .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys.Where(DrawKeys.Contains).ToList()))
-            .ToList();
-        var useDevices = devices
-            .Where(d => viewableEver.Contains(d.Id))
-            .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys.Where(EnergyKeys.Contains).ToList()))
+            .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys))
             .ToList();
 
-        return new MainMeterDevicesResponse(drawMains
-            .Select(main => new MainMeterDevice(main.DeviceId, main.SourceProperty, main.SubMeterDeviceIds))
+        return new MainMeterDevicesResponse(drawTree.Supplies
+            .Select(supply => new MainMeterDevice(
+                supply.SourceDeviceId,
+                supply.SourceProperty,
+                drawTree.Behind[supply.Id].Select(meter => meter.SourceDeviceId).Where(id => id != supply.SourceDeviceId).Distinct().ToList()))
             .ToList())
         {
-            Draw = await CountDrawAsync(userId, meters, drawMains, drawDevices, ct),
-            Use = HomeElectricity.Count(
-                meters,
-                useDevices,
-                useDevices.Where(d => d.Properties.Count > 0).Select(d => d.Id).ToHashSet()),
+            Draw = await CountDrawAsync(userId, meters, drawTree, drawDevices, ct),
         };
     }
 
     private async Task<HomeElectricityCount> CountDrawAsync(
         Guid userId,
-        IReadOnlyCollection<MainMeters.Node> meters,
-        IReadOnlyList<MainMeters.Main> mains,
+        IReadOnlyCollection<HomeElectricity.Meter> meters,
+        HomeElectricity.Tree tree,
         List<HomeElectricity.Device> devices,
         CancellationToken ct)
     {
-        var underMains = mains.SelectMany(main => main.SubMeterDeviceIds.Prepend(main.DeviceId)).Distinct().ToList();
+        var underMains = HomeElectricity.DevicesUnderSupplies(tree);
         var live = underMains.Count == 0
             ? []
             : (await deviceService.GetTypedDevicesBulkAsync(userId, underMains, ct))
                 .Where(device => !IsUnavailable(device, clock.UtcNow))
                 .ToDictionary(device => device.Id, device => device.CanonicalState!);
-        var mainReads = mains.ToDictionary(main => main.DeviceId, main => main.SourceProperty);
+        var supplyReads = HomeElectricity.ReadBySupplies(tree);
         var reporting = new HashSet<Guid>();
 
         for (var i = 0; i < devices.Count; i++)
@@ -97,7 +81,7 @@ internal sealed class HomeElectricityReader(
                 continue;
             }
 
-            var read = mainReads.GetValueOrDefault(device.Id);
+            var read = supplyReads.GetValueOrDefault(device.Id);
             if (read is not null && Watts(state, read) is null)
             {
                 device = device with { Properties = device.Properties.Where(property => property != read).ToList() };
@@ -119,26 +103,18 @@ internal sealed class HomeElectricityReader(
 
     private bool IsUnavailable(TypedDeviceDetailResponse device, DateTimeOffset now) =>
         device.CanonicalState is null
-        || DeviceFreshnessLabel.IsSilent(device.DeviceType, device.FreshnessTtlSecondsOverride, device.LastSeenAtUtc, now, freshness)
-        || string.Equals(device.Availability, nameof(DeviceAvailability.Offline), StringComparison.OrdinalIgnoreCase)
-        || string.Equals(device.Availability, nameof(DeviceAvailability.Orphaned), StringComparison.OrdinalIgnoreCase);
+        || HomeElectricity.IsGone(
+            string.Equals(device.Availability, nameof(DeviceAvailability.Offline), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(device.Availability, nameof(DeviceAvailability.Orphaned), StringComparison.OrdinalIgnoreCase),
+            device.DeviceType,
+            device.FreshnessTtlSecondsOverride,
+            device.LastSeenAtUtc,
+            now,
+            freshness);
 
     private static double? Watts(IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state, string property) =>
         state.TryGetValue(property, out var value) && value is { Kind: CapabilityKind.Number, Number: double watts } && double.IsFinite(watts)
             ? watts
             : null;
 
-    private static HashSet<string> NumberKeys(string unit) =>
-        CanonicalCapabilityCatalog.All.Values
-            .SelectMany(descriptors => descriptors)
-            .Where(descriptor => descriptor.Kind == CapabilityKind.Number && descriptor.Unit == unit)
-            .Select(descriptor => descriptor.Key)
-            .ToHashSet(StringComparer.Ordinal);
-
-    private static bool CanViewAtAnyTime(UserAccessContext context, Guid deviceId)
-    {
-        if (context.Overrides.TryGetValue(deviceId, out var mode))
-            return mode != DeviceAccessOverrideMode.Hidden;
-        return context.BaseCanView;
-    }
 }

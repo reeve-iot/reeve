@@ -27,9 +27,9 @@ public sealed class UtilityAggregationServiceTests : IDisposable
 
     public void Dispose() => _dbContext.Dispose();
 
-    private static DomainEntities.UtilityMeter MakeMeter(Guid id, string name, Guid? parentId = null) =>
+    private static DomainEntities.UtilityMeter MakeMeter(Guid id, string name, Guid? parentId = null, bool marked = false) =>
         new(id, name, DomainEntities.UtilityType.Electricity, Guid.NewGuid(), "energy", "kWh",
-            DomainEntities.MeasurementKind.CumulativeCounter, null, parentId, true, null, DateTimeOffset.UtcNow);
+            DomainEntities.MeasurementKind.CumulativeCounter, null, parentId, true, null, DateTimeOffset.UtcNow, marked);
 
     private static UtilityAggregationRequest MakeRequest(DateTimeOffset from, DateTimeOffset to, IReadOnlyCollection<Guid>? meterIds = null, bool includeFixedCosts = false, Guid? tariffPlanId = null) =>
         new(["Electricity"], meterIds, null, null, tariffPlanId, from, to, "", UtilityGroupBy.Meter, includeFixedCosts);
@@ -440,7 +440,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
     [Fact]
     public async Task GetAggregationAsync_AllMetersIncluded_ReturnsScopeWholeHome()
     {
-        var mainMeter = MakeMeter(Guid.NewGuid(), "Main");
+        var mainMeter = MakeMeter(Guid.NewGuid(), "Main", marked: true);
         var childMeter = MakeMeter(Guid.NewGuid(), "Child", parentId: mainMeter.Id);
         _dbContext.UtilityMeters.AddRange(mainMeter, childMeter);
         await _dbContext.SaveChangesAsync();
@@ -460,7 +460,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
     [Fact]
     public async Task GetAggregationAsync_MainMeterUsedNothing_ClaimsNoCoverage()
     {
-        var mainMeter = MakeMeter(Guid.NewGuid(), "Main");
+        var mainMeter = MakeMeter(Guid.NewGuid(), "Main", marked: true);
         var childMeter = MakeMeter(Guid.NewGuid(), "Child", parentId: mainMeter.Id);
         _dbContext.UtilityMeters.AddRange(mainMeter, childMeter);
         await _dbContext.SaveChangesAsync();
@@ -936,7 +936,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
     public async Task GetAggregationAsync_ThreeLevels_CoversTheMetersDirectlyBehindTheMainOne(
         bool middleReads, bool middleIncluded, double plugUsage, double covered)
     {
-        var main = MakeMeter(Guid.NewGuid(), "Main");
+        var main = MakeMeter(Guid.NewGuid(), "Main", marked: true);
         var middle = new DomainEntities.UtilityMeter(Guid.NewGuid(), "Middle", DomainEntities.UtilityType.Electricity, Guid.NewGuid(), "energy", "kWh",
             DomainEntities.MeasurementKind.CumulativeCounter, null, main.Id, middleIncluded, null, DateTimeOffset.UtcNow);
         var plug = MakeMeter(Guid.NewGuid(), "Plug", parentId: middle.Id);
@@ -954,7 +954,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
     [Fact]
     public async Task GetAggregationAsync_TwoSilentLevels_CoversTheFirstMetersBehindThemThatRead()
     {
-        var main = MakeMeter(Guid.NewGuid(), "Main");
+        var main = MakeMeter(Guid.NewGuid(), "Main", marked: true);
         var upper = MakeMeter(Guid.NewGuid(), "Upper", parentId: main.Id);
         var lower = MakeMeter(Guid.NewGuid(), "Lower", parentId: upper.Id);
         var plug = MakeMeter(Guid.NewGuid(), "Plug", parentId: lower.Id);
@@ -970,7 +970,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
     [Fact]
     public async Task GetAggregationAsync_SubMeterThatMeasuredNothing_IsNotReplacedByTheMetersBehindIt()
     {
-        var main = MakeMeter(Guid.NewGuid(), "Main");
+        var main = MakeMeter(Guid.NewGuid(), "Main", marked: true);
         var middle = MakeMeter(Guid.NewGuid(), "Middle", parentId: main.Id);
         var plug = MakeMeter(Guid.NewGuid(), "Plug", parentId: middle.Id);
         var from = DateTimeOffset.UtcNow.AddDays(-7);

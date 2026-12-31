@@ -5,6 +5,7 @@ import { server } from '../../test/server'
 import { renderApp, warmUpRoute } from '../../test/render'
 import { setupUser } from '../../test/userEvent'
 import { queryClient } from '../../lib/queryClient'
+import { HOME_LAYOUTS } from '../../test/homeLayouts'
 import type {
   HistoricalSensorPreviewRequest,
   ScheduledCoefficientRuleResponse,
@@ -409,6 +410,30 @@ describe('Tariff plan in simple-components mode', () => {
     await waitFor(() => expect(historicalRequests).toHaveLength(1))
     const from = new Date(historicalRequests[0].fromUtc)
     expect([from.getUTCHours(), from.getUTCMinutes()]).toEqual([10, 0])
+  })
+
+  it.each(HOME_LAYOUTS)('previews the use of $name and says what it is', async (layout) => {
+    server.use(
+      http.post('/api/utility/preview/historical', () =>
+        HttpResponse.json({
+          totalUsage: layout.total,
+          unit: 'kWh',
+          estimatedCost: 12,
+          dataQuality: { warnings: [], coveragePercentage: 100 },
+          basis: layout.basis,
+          silentMeters: layout.silent,
+        }),
+      ),
+    )
+    const user = setupUser()
+    await openPlan()
+
+    await user.click(screen.getByRole('tab', { name: 'Preview & test' }))
+    await user.click(await screen.findByRole('button', { name: 'Calculate from recorded usage' }))
+
+    expect(await screen.findByText(`${layout.total} kWh`)).toBeInTheDocument()
+    if (layout.shortfall === null) expect(screen.queryByText(/approximate|incomplete/)).not.toBeInTheDocument()
+    else expect(screen.getByText(layout.shortfall)).toBeInTheDocument()
   })
 
   it('says no meter was counted instead of showing a usage in a made-up unit', async () => {

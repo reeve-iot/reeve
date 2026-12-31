@@ -1,14 +1,21 @@
-import type { HomeElectricityCount, NamedDevice } from '../../contracts/generated/dashboards'
+import type { HomeElectricityBasis, NamedDevice } from '../../contracts/generated/dashboards'
 
 export interface CountedSentences {
   counted: string
   advice: string | null
 }
 
+export interface CountedDevices {
+  basis: HomeElectricityBasis
+  counted: readonly NamedDevice[]
+  silent: readonly NamedDevice[]
+  lone: readonly NamedDevice[]
+}
+
 const SHOWN_NAMES = 3
 
-function joinNames(names: readonly string[], conjunction: 'and' | 'or' | 'nor'): string {
-  const unique = [...new Set(names)]
+function joinNames(devices: readonly NamedDevice[], conjunction: 'and' | 'or'): string {
+  const unique = [...new Set(devices.map((device) => device.deviceName))]
   if (unique.length > SHOWN_NAMES) {
     return `${unique.slice(0, SHOWN_NAMES).join(', ')} and ${unique.length - SHOWN_NAMES} more`
   }
@@ -16,35 +23,32 @@ function joinNames(names: readonly string[], conjunction: 'and' | 'or' | 'nor'):
   return `${unique.slice(0, -1).join(', ')} ${conjunction} ${unique[unique.length - 1]}`
 }
 
-function deviceNames(devices: readonly NamedDevice[]): string[] {
-  return devices.map((device) => device.deviceName)
+function noReading(silent: readonly NamedDevice[]): string {
+  const several = new Set(silent.map((device) => device.deviceName)).size > 1
+  return `${joinNames(silent, 'and')} ${several ? 'give' : 'gives'} no reading for this figure.`
 }
 
-function countedSentence(count: HomeElectricityCount): string {
-  const silent = deviceNames(count.silentMains)
-  const one = silent.length === 1
-  switch (count.basis) {
+const EVERY_DEVICE = 'This adds up every device that measures electricity, so it is approximate.'
+
+export function shortfallSentence(basis: HomeElectricityBasis, silent: readonly NamedDevice[]): string | null {
+  switch (basis) {
     case 'MainMeters':
-      return `Measured by ${joinNames(
-        count.readings.map((reading) => reading.deviceName),
-        'and',
-      )}.`
+      return null
     case 'SubMeters':
-      return `${joinNames(silent, 'and')} ${one ? 'gives' : 'give'} no usable reading here, so the meters behind ${one ? 'it' : 'them'} are counted instead. The result is incomplete.`
+      return `${noReading(silent)} The result is incomplete.`
     case 'AllDevices':
       return silent.length === 0
-        ? 'No main meter is counted. This adds up every device that measures electricity, so it is approximate.'
-        : `Neither ${joinNames(silent, 'nor')} nor the meters behind ${one ? 'it' : 'them'} give a usable reading here. This adds up every device with a reading, so it is approximate.`
+        ? `No meter is marked as measuring the whole supply. ${EVERY_DEVICE}`
+        : `${noReading(silent)} ${EVERY_DEVICE}`
   }
 }
 
-export function countedSentences(count: HomeElectricityCount): CountedSentences {
-  const lone = deviceNames(count.loneMeters)
+export function countedSentences({ basis, counted, silent, lone }: CountedDevices): CountedSentences {
   return {
-    counted: countedSentence(count),
+    counted: shortfallSentence(basis, silent) ?? `Measured by ${joinNames(counted, 'and')}.`,
     advice:
       lone.length === 0
         ? null
-        : `If ${joinNames(lone, 'or')} measures the whole home, the other devices are counted twice. Add a meter for each plug and choose it as the parent meter.`,
+        : `If ${joinNames(lone, 'or')} measures the whole supply, mark it in Utility meters.`,
   }
 }

@@ -29,7 +29,6 @@ function answer(counted: string): MainMeterDevicesResponse {
       silentMains: [],
       loneMeters: [],
     },
-    use: null,
   }
 }
 

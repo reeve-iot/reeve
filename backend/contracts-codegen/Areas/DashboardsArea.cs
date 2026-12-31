@@ -70,6 +70,7 @@ internal sealed class DashboardsArea : ContractArea
             .Response<MainMeterDevicesResponse>()
             .Response<MainMeterDevice>()
             .Response<HomeElectricityCount>()
+            .Response<HomeUseResponse>()
             .Response<CountedReading>()
             .Response<NamedDevice>()
             .Response<TariffPlanResponse>()
@@ -113,6 +114,13 @@ internal sealed class DashboardsArea : ContractArea
             .Member<UtilityAggregationRow>(nameof(UtilityAggregationRow.UtilityType)).Constants(typeof(UtilityType))
             .Member<UtilityScopeInfo>(nameof(UtilityScopeInfo.ScopeKind)).Constants(typeof(UtilityScopeKind))
             .Member<HomeElectricityCount>(nameof(HomeElectricityCount.Basis)).Constants(typeof(HomeElectricityBasis))
+            .Member<HomeUseResponse>(nameof(HomeUseResponse.Basis)).Constants(typeof(HomeElectricityBasis))
+            .Member<UtilityScopeInfo>(nameof(UtilityScopeInfo.Basis)).Constants(typeof(HomeElectricityBasis))
+            .Member<HistoricalSensorPreviewResponse>(nameof(HistoricalSensorPreviewResponse.Basis)).Constants(typeof(HomeElectricityBasis))
+            .Member<UtilityScopeInfo>(nameof(UtilityScopeInfo.Basis)).Optional(MayBeAbsent)
+            .Member<UtilityScopeInfo>(nameof(UtilityScopeInfo.SilentMeters)).Optional(MayBeAbsent)
+            .Member<HistoricalSensorPreviewResponse>(nameof(HistoricalSensorPreviewResponse.Basis)).Optional(MayBeAbsent)
+            .Member<HistoricalSensorPreviewResponse>(nameof(HistoricalSensorPreviewResponse.SilentMeters)).Optional(MayBeAbsent)
             .Member<UtilityAggregationRow>(nameof(UtilityAggregationRow.Children)).Optional(WireFixtures)
             .Member<UtilityAggregationResponse>(nameof(UtilityAggregationResponse.EstimatedTotalCost)).Optional(MayBeAbsent);
     }

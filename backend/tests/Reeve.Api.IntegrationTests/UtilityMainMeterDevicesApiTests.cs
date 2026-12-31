@@ -41,7 +41,7 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         var plugDeviceId = Guid.NewGuid();
         dbContext.LogicalDevices.Add(new LogicalDevice(mainsDeviceId, "Sensor", "Mains", null, new DeviceSource(Guid.NewGuid(), "mains-ext", "Sensor", "v1", now), now));
         dbContext.LogicalDevices.Add(new LogicalDevice(plugDeviceId, "Outlet", "Plug", null, new DeviceSource(Guid.NewGuid(), "plug-ext", "Outlet", "v1", now), now));
-        var mains = new UtilityMeter(Guid.NewGuid(), "Mains", Reeve.Domain.Entities.UtilityType.Electricity, mainsDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, null, true, null, now);
+        var mains = new UtilityMeter(Guid.NewGuid(), "Mains", Reeve.Domain.Entities.UtilityType.Electricity, mainsDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, null, true, null, now, measuresWholeSupply: true);
         dbContext.UtilityMeters.Add(mains);
         dbContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Plug", Reeve.Domain.Entities.UtilityType.Electricity, plugDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, mains.Id, true, null, now));
         dbContext.DeviceCapabilities.Add(new DeviceCapability(Guid.NewGuid(), mainsDeviceId, "sensor.energy", "Energy", false, "watt_hour"));
@@ -61,14 +61,12 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         var meters = await client.GetAsync("/api/utility/meters");
 
         mainDevices!.Mains.Should().ContainSingle().Which.DeviceId.Should().Be(mainsDeviceId);
-        mainDevices.Use!.Basis.Should().Be(HomeElectricityBasis.MainMeters);
-        mainDevices.Use.Readings.Should().Equal(new CountedReading(mainsDeviceId, "Mains", "sensor.energy"));
         mainDevices.Draw!.Basis.Should().Be(HomeElectricityBasis.AllDevices);
         meters.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
-    public async Task A_user_who_sees_one_device_through_an_override_gets_its_draw_and_use_and_nothing_else()
+    public async Task A_user_who_sees_one_device_through_an_override_gets_its_draw_and_use_and_is_told_of_no_other()
     {
         await SeedMainsWithAPlugBehindAsync();
         var userId = Guid.NewGuid();
@@ -102,8 +100,27 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         answer.Draw!.Readings.Should().Equal(new CountedReading(plugDeviceId, "Plug", "outlet.power.power"));
         answer.Draw.SilentMains.Should().BeEmpty();
         answer.Draw.LoneMeters.Should().BeEmpty();
-        answer.Use!.Readings.Should().Equal(new CountedReading(plugDeviceId, "Plug", "outlet.power.energy"));
-        answer.Use.SilentMains.Should().BeEmpty();
-        answer.Use.LoneMeters.Should().BeEmpty();
+
+        var use = await client.GetFromJsonAsync<HomeUseResponse>(
+            "/api/utility/home-use?fromUtc=2026-06-01T00:00:00Z&toUtc=2026-06-02T00:00:00Z");
+
+        use!.Basis.Should().Be(HomeElectricityBasis.AllDevices);
+        use.SilentMains.Should().BeEmpty();
+        use.LoneMeters.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_home_use_of_a_range_is_answered_to_whoever_sees_the_devices()
+    {
+        await SeedMainsWithAPlugBehindAsync();
+        TestAuthHandler.UserId = await factory.CreateUserAsync("home-use-family", SeedIds.FamilyMemberRoleId);
+        TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.UtilityView);
+
+        var use = await client.GetFromJsonAsync<HomeUseResponse>(
+            "/api/utility/home-use?fromUtc=2026-06-01T00:00:00Z&toUtc=2026-06-02T00:00:00Z");
+
+        use!.Basis.Should().Be(HomeElectricityBasis.AllDevices);
+        use.KilowattHours.Should().BeNull();
+        use.SilentMains.Select(device => device.DeviceName).Should().Equal("Mains");
     }
 }

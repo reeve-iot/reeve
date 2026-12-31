@@ -283,6 +283,7 @@ import {
   installedWidgetChoiceSchema,
   utilityMeterResponseSchema,
   mainMeterDevicesResponseSchema,
+  homeUseResponseSchema,
   availableMeterPropertyResponseSchema,
   tariffPlanSummaryResponseSchema,
   tariffPlanResponseSchema,
@@ -3219,6 +3220,16 @@ export const apiClient = {
         ),
     },
     aggregation: {
+      homeUse: (params: { fromUtc: string; toUtc: string }, signal?: AbortSignal) =>
+        apiRequest(
+          {
+            method: 'GET',
+            url: '/api/utility/home-use',
+            params,
+          },
+          homeUseResponseSchema,
+          signal,
+        ),
       get: (payload: UtilityAggregationRequest, signal?: AbortSignal) =>
         apiRequest(
           {

@@ -14,9 +14,10 @@ internal static class CountedMeters
 
     public static List<UtilityMeter> WithoutMetersBehindSelected(
         IReadOnlyCollection<UtilityMeter> selected,
-        IReadOnlyDictionary<Guid, Guid?> parents)
+        IReadOnlyDictionary<Guid, Guid?> parents,
+        IReadOnlyCollection<UtilityMeter>? hiding = null)
     {
-        var selectedTypes = selected.ToDictionary(m => m.Id, m => m.UtilityType);
+        var selectedTypes = (hiding ?? selected).ToDictionary(m => m.Id, m => m.UtilityType);
         return selected.Where(m => !HasSelectedAncestorOfItsType(m, selectedTypes, parents)).ToList();
     }
 
@@ -26,7 +27,7 @@ internal static class CountedMeters
     {
         var selectedIds = selected.Select(m => m.Id).ToHashSet();
         return selected
-            .Select(meter => (Meter: meter, Ancestor: Ancestors(meter, parents).FirstOrDefault(selectedIds.Contains)))
+            .Select(meter => (Meter: meter, Ancestor: Ancestors(meter.Id, meter.ParentMeterId, parents).FirstOrDefault(selectedIds.Contains)))
             .Where(behind => behind.Ancestor != Guid.Empty)
             .ToLookup(behind => behind.Ancestor, behind => behind.Meter);
     }
@@ -35,12 +36,12 @@ internal static class CountedMeters
         UtilityMeter meter,
         Dictionary<Guid, UtilityType> selectedTypes,
         IReadOnlyDictionary<Guid, Guid?> parents) =>
-        Ancestors(meter, parents).Any(id => selectedTypes.TryGetValue(id, out var type) && type == meter.UtilityType);
+        Ancestors(meter.Id, meter.ParentMeterId, parents).Any(id => selectedTypes.TryGetValue(id, out var type) && type == meter.UtilityType);
 
-    private static IEnumerable<Guid> Ancestors(UtilityMeter meter, IReadOnlyDictionary<Guid, Guid?> parents)
+    public static IEnumerable<Guid> Ancestors(Guid meterId, Guid? parentMeterId, IReadOnlyDictionary<Guid, Guid?> parents)
     {
-        var ancestor = meter.ParentMeterId;
-        for (var step = 0; ancestor is { } id && id != meter.Id && step <= parents.Count; step++)
+        var ancestor = parentMeterId;
+        for (var step = 0; ancestor is { } id && id != meterId && step <= parents.Count; step++)
         {
             yield return id;
             ancestor = parents.GetValueOrDefault(id);

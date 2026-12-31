@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Utility;
@@ -12,7 +14,9 @@ internal sealed class UtilityPreviewService(
     IConsumptionCalculationService consumptionService,
     IFormulaEngine formulaEngine,
     UtilityDeviceAccessFilter accessFilter,
-    ReeveReadDbContext? readDbContext = null) : IUtilityPreviewService
+    ReeveReadDbContext? readDbContext = null,
+    TimeProvider? timeProvider = null,
+    IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IUtilityPreviewService
 {
     private readonly ReeveDbContext dbContext = readDbContext ?? dbContext;
 
@@ -75,21 +79,26 @@ internal sealed class UtilityPreviewService(
         var allowedDeviceIds = await accessFilter.FilterAccessibleDeviceIdsAsync(
             userId, loadedMeters.Select(m => m.SourceDeviceId), ct);
         var selectedMeters = loadedMeters.Where(m => allowedDeviceIds.Contains(m.SourceDeviceId)).ToList();
-        var countedMeters = request.MeterId.HasValue
-            ? selectedMeters
-            : CountedMeters.WithoutMetersBehindSelected(selectedMeters, await CountedMeters.LoadParentsAsync(dbContext, ct));
+        var readings = new MeterReadings(dbContext, consumptionService, request.FromUtc, request.ToUtc,
+            (timeProvider ?? TimeProvider.System).GetUtcNow(), freshnessOptions?.Value ?? new AutomationFreshnessOptions(), _ => true, ct);
+
+        var home = plan.UtilityType == Domain.Entities.UtilityType.Electricity
+                   && request is { MeterId: null, DeviceId: null, LocationId: null }
+            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, selectedMeters, readings, narrowedByToken: false, ct)
+            : null;
+        IReadOnlyList<UtilityMeter> countedMeters = home?.Counted
+            ?? (request.MeterId.HasValue
+                ? selectedMeters
+                : CountedMeters.WithoutMetersBehindSelected(selectedMeters, await CountedMeters.LoadParentsAsync(dbContext, ct)));
 
         double totalUsage = 0;
         string? unit = null;
         bool mixedUnits = false;
         var warnings = new List<string>();
 
-        var meterSamples = new Dictionary<Guid, IReadOnlyList<SamplePoint>>();
         foreach (var meter in countedMeters)
         {
-            var samples = await consumptionService.GetSamplesAsync(meter, request.FromUtc, request.ToUtc, ct);
-            meterSamples[meter.Id] = samples;
-            var usageResult = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
+            var usageResult = await readings.MeasureAsync(meter);
             totalUsage += usageResult.NormalizedValue;
             warnings.AddRange(UsageQualityFlagDescriptions.DescribeAll(usageResult.Flags));
             if (unit == null)
@@ -113,8 +122,8 @@ internal sealed class UtilityPreviewService(
         }
 
         var result = await tariffEvaluationService.EvaluateAsync(
-            plan, request.FromUtc, request.ToUtc, selectedMeters,
-            preFetchedSamples: meterSamples, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
+            plan, request.FromUtc, request.ToUtc, [.. selectedMeters.Union(countedMeters)],
+            preFetchedSamples: readings.Samples, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
         warnings.AddRange(result.QualityWarnings);
 
         if (!double.IsFinite(totalUsage))
@@ -139,7 +148,11 @@ internal sealed class UtilityPreviewService(
             estimatedCost,
             new HistoricalPreviewDataQuality(
                 warnings.Distinct().ToList(),
-                coverage));
+                coverage))
+        {
+            Basis = home?.Basis,
+            SilentMeters = home?.SilentMeters,
+        };
     }
 
     private IQueryable<UtilityMeter> MetersMatching(HistoricalSensorPreviewRequest request, TariffPlan plan)

@@ -30,15 +30,14 @@ runs the scan.
 | Delta usage | Consumption since the last sample | Summing deltas |
 | Instantaneous power | Current power | Integrating power over time, each reading held until the next one |
 
-Meters form a hierarchy. A **main meter** has no parent; with a main meter and children configured, the dashboard
-shows unassigned usage as main minus children. An electricity main meter with children, included in calculations, is also the home's current
-draw and **Used today**: a main meter whose device reports counts as itself, one whose device does not counts the
-devices of the meters directly behind it, and the sum of every device is used only when nothing under the main meters
-reports (see [requirements](requirements.md#energy-and-utilities)). A meter with no children is not a main meter, so
-put the plug meters behind the mains meter. On the main meter's device only the property the meter reads is counted
-when the device carries it. `GET api/utility/meters/main-devices` names those devices, the property each main meter
-reads, the devices behind it and the readings to add up, within the caller's device access. A save that would put a meter behind itself or behind one of its own
-sub-meters is refused with 400.
+Meters form a hierarchy: a meter with a **parent meter** sits behind it. An electricity meter can be marked **Measures
+the whole supply** (`measuresWholeSupply` on a meter; on create and update it is optional, and leaving it out means not
+marked on create and unchanged on update). The home's electricity is the sum of the marked meters, and without one the
+sum of every device that measures electricity, shown as approximate. A marked meter cannot have a parent, be left out of
+calculations or be of another utility type, and one device carries one mark. The rule, its incomplete case and the two
+routes that answer it, `GET api/utility/meters/main-devices` and `GET api/utility/home-use`, are in
+[requirements](requirements.md#energy-and-utilities). A save that would put a meter behind itself or behind one of its
+own sub-meters is refused with 400.
 
 | Rule | Detail |
 |---|---|
@@ -47,8 +46,8 @@ sub-meters is refused with 400.
 | A power reading **holds until the next one**, across every range, bucket and tariff boundary | A reading is stored only when the value changes, so no new row means the same power. Hours without a reading are measured, not estimated, and raise no flag. |
 | The last power reading holds **until now while the device is online**, and until its last report while it is offline | A heater that is still on is counted up to this moment, and nothing is counted for the future. A device is online here while an online source of it still holds a value for the property; once none does, the value ends at the last report of an offline source that holds it, or at the last stored reading. |
 | A silence that ended is **billed at the last value** | Reeve does not store when a device was offline. A plug that fell silent at 2000 W and came back twelve hours later with 0 W adds 24 kWh, and the total, which had stopped at its last report, jumps when it comes back. |
-| A whole-home main meter is configured deliberately | Infrastructure devices behind smart plugs do not add up to a home. |
-| A meter behind a counted meter is not counted again | Usage is summed over the **counted** meters of a scope: the selected meters without one whose parent, or any meter further up its chain, is selected with the same utility type. A water meter under an electricity meter is therefore counted in the water row. The rule applies within each scope: the whole selection for the widget's total (`estimatedTotalCost`), its time series and a preview, and each row on its own in a breakdown, so a room holding only sub-meters shows their use and a breakdown by meter shows every picked meter, while the total counts the home once. The sub-meters still count towards the whole-home coverage as described below. A preview by device, by room or of the whole home counts the meters included in calculations whose utility type is the tariff's; a preview of one picked meter counts that meter. |
+| The whole supply is marked deliberately | A home with a meter for the washing machine only and a home with one meter for everything look the same in the data. Nothing is marked without the user, except once by the upgrade: an electricity meter with no parent, included in calculations, with a meter behind it. |
+| A meter behind a counted meter is not counted again | Usage is summed over the **counted** meters of a scope: the selected meters without one whose parent, or any meter further up its chain, is selected with the same utility type. A water meter under an electricity meter is therefore counted in the water row. The rule applies within each scope: the whole selection for the widget's total (`estimatedTotalCost`), its time series and a preview, and each row on its own in a breakdown, so a room holding only sub-meters shows their use and a breakdown by meter shows every picked meter, while the total counts the home once. The sub-meters still count towards the whole-home coverage as described below. A preview by device or by room counts the meters included in calculations whose utility type is the tariff's; so does a preview of the whole home, except that an electricity plan follows the rule for the whole home above; a preview of one picked meter counts that meter. |
 | A tariff is priced once per scope | The widget evaluates the tariff once for each row and once for the total over the row's or the selection's meters of the tariff's type, as a preview does. A measured-usage variable mapped to a meter resolves among every selected meter of that scope, sub-meters included, so `ev * ev_rate` with `ev` mapped to a charger behind the main meter prices the charger. The time series without a time-of-day value spreads the total variable cost over the buckets by the counted meters' use. |
 | Usage is computed in the host, not in SQL, with one exception | The window calculation and `CounterUse` read the samples and compute in C#; the SQL forms measured several times slower. The exception is a power meter with more than 200,000 readings in the range: SQL sums each hour, weighing every reading by the time it held, so the readings are not loaded into memory. |
 
@@ -176,9 +175,16 @@ With a time-of-day value every window of the range is checked on its own. A wind
 because no reading can be there yet: a range until the end of today does not warn about tonight's rate. A window that
 has begun, the running one included, raises its flags as usual. The cost is the same either way.
 
-With a whole-home main meter the dashboard shows main, measured, unassigned (main minus measured) and a coverage
-percentage. Measured is what the meters directly behind the main one read; one without a reading in the range, or left
-out of calculations, is replaced by the meters directly behind it. Without one it shows only the sum of selected meters, and no
+Without chosen meters, devices or rooms, the electricity figures of the Utilities widget are the whole home's: its
+total, the Electricity row, the time series and the priced usage. The aggregation then states `scope.basis` and
+`scope.silentMeters`, the preview of an electricity plan for the whole home states `basis` and `silentMeters`, and both
+screens print that the result is approximate or incomplete. Rows by room, device or meter keep their own scope. A widget
+with chosen meters counts those, and `scope.basis` is null.
+
+With a main meter the dashboard shows main, measured, unassigned (main minus measured) and a coverage percentage. For
+the whole home's electricity the main meters are the marked ones that read, and for every other selection it is the one
+meter without a parent. Measured is what the meters directly behind them read; one without a reading in the range, or
+left out of calculations, is replaced by the meters directly behind it. With no meter behind a main one there is no
 unassigned or coverage figure.
 
 The Utilities dashboard widget shows costs in the bound tariff's currency, or the home's when it has no tariff, and
@@ -197,6 +203,7 @@ windows.
 | Resource | Endpoints |
 |---|---|
 | Meters | `GET/POST api/utility/meters`, `GET/PUT/DELETE api/utility/meters/{id}`, `GET api/utility/meters/available-properties`, `GET api/utility/meters/main-devices` |
+| Home use | `GET api/utility/home-use?fromUtc=&toUtc=` (any signed-in user; figures follow device access) |
 | Tariff plans | `GET/POST api/utility/tariffs`, `GET/PUT/DELETE api/utility/tariffs/{id}`, `POST api/utility/tariffs/{id}/duplicate` |
 | Variables and rules | `GET api/utility/tariffs/{id}/variables`, `PUT api/utility/tariffs/{id}/variables` (create), `PUT/DELETE …/variables/{varId}`, `POST …/variables/{varId}/rules`, `PUT/DELETE …/variables/{varId}/rules/{ruleId}` |
 | Formula and components | `GET/PUT api/utility/tariffs/{id}/formula`, `POST api/utility/tariffs/validate-formula`, `GET/POST api/utility/tariffs/{id}/components`, `PUT/DELETE …/components/{compId}` |
@@ -244,12 +251,14 @@ between two readings (more than half is a reset, less is counted as no use).
 | A monthly standing charge appears multiplied | A fixed term was written into the variable expression, which the editor accepts. Move it to the fixed expression. |
 | The calculation fails outright | A scheduled coefficient has no default and no rule matched. |
 | Two rates fight over the same moment | Two rules share a priority. The validation warning names them. |
-| The dashboard shows only part of the home's consumption | No whole-home main meter is configured. Add one and put the other meters behind it, and the dashboard shows the unassigned figure. |
+| The home's use is too high and called approximate | No meter is marked, so every device is added up, a main meter on top of the plugs it includes. Mark the main meter with **Measures the whole supply**. |
+| The home's use is only one device's | The meter of that device is marked as measuring the whole supply. Clear the mark. |
+| The dashboard shows no unassigned figure | No main meter has meters behind it. Put the other meters behind the main one, and for electricity mark the main meter. |
 | The estimate differs from the invoice | Expected. Sampling gaps, counter resets, rounding, billing-day alignment, unmetered devices, taxes and provider surcharges all diverge. Use this to find major consumers and trends, not to reproduce line items. |
 
 ## Metering details
 
-- A WholeHome percentage exists only when a hierarchical main meter exists.
+- A WholeHome percentage exists only when a main meter has meters behind it: a marked one for the home's electricity.
 - An unmapped tariff variable means per-meter pricing; a mapping that names an absent meter keeps its warning.
 - Unsatisfiable validity windows are rejected.
 - Asking explicitly for a missing tariff plan answers 404.

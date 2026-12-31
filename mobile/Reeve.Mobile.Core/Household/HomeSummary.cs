@@ -13,7 +13,7 @@ public enum HomeStatKind
     Doors,
 }
 
-public sealed record HomeStat(HomeStatKind Kind, string Value, string Label, TileTone Tone)
+public sealed record HomeStat(HomeStatKind Kind, string Value, string Label, TileTone Tone, string Note = "")
 {
     public string IconKey => Kind switch
     {
@@ -56,7 +56,7 @@ public static class HomeSummary
 
         if (draw is not null && HomeReadings.PowerWatts(live, draw) is { } watts)
         {
-            stats.Add(new HomeStat(HomeStatKind.Power, CanonicalValueFormatter.Number(watts, "watt"), "Power now", TileTone.Ok));
+            stats.Add(new HomeStat(HomeStatKind.Power, CanonicalValueFormatter.Number(watts, "watt"), "Power now", TileTone.Ok, PowerNote(draw.Basis)));
         }
 
         var contacts = live.Select(ReadContact).Where(open => open is not null).ToList();
@@ -70,6 +70,13 @@ public static class HomeSummary
 
         return stats;
     }
+
+    private static string PowerNote(string basis) => basis switch
+    {
+        HomeElectricityBasis.SubMeters => "incomplete",
+        HomeElectricityBasis.AllDevices => "approximate",
+        _ => string.Empty,
+    };
 
     private static bool? ReadContact(TypedDeviceSummaryResponse device) =>
         device.CanonicalState is not null &&
