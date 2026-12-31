@@ -3,7 +3,7 @@ import { CapabilityKind } from '../../../../contracts/capabilityAvailability'
 import { countsTowardsAverageTemperature, temperatureReadings } from '../../../devices/averageTemperature'
 import { isDeviceUnavailable } from '../../../devices/basic/basicAvailability'
 import { buildCapabilityModel, toggleValue, type CapabilityModelEntry } from '../../../devices/controls/capabilityRendering'
-import { detectionOf } from '../../../devices/detection'
+import { detectionOf, isAlarmStateKey, isRaisedAlarmState } from '../../../devices/detection'
 import { DeviceCategory, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { isLightOn } from '../../../home/homeSummary'
 
@@ -84,12 +84,18 @@ function tallyPresence(tally: RoomTally, readings: (boolean | null)[], unavailab
   if (detection === 'unknown') tally.presenceUnavailable += 1
 }
 
-function tallySafety(tally: RoomTally, device: TypedDeviceSummary, toggles: ToggleReading[], unavailable: boolean) {
+function hasRaisedAlarmState(entries: CapabilityModelEntry[]): boolean {
+  return entries.some(
+    (entry) => isAlarmStateKey(entry.key) && entry.value?.kind === CapabilityKind.Enum && isRaisedAlarmState(entry.value.text),
+  )
+}
+
+function tallySafety(tally: RoomTally, device: TypedDeviceSummary, toggles: ToggleReading[], raised: boolean, unavailable: boolean) {
   const hazards = valuesOf(toggles, HAZARD_SUFFIXES)
   const tampers = valuesOf(toggles, [TAMPER_SUFFIX])
-  if (hazards.length === 0 && tampers.length === 0 && !isUndescribedDetector(device)) return
+  if (hazards.length === 0 && tampers.length === 0 && !raised && !isUndescribedDetector(device)) return
   tally.hasSafety = true
-  if (tampers.includes(true) || hazards.includes(true)) tally.alarm = true
+  if (raised || tampers.includes(true) || hazards.includes(true)) tally.alarm = true
   if (detectionOf(hazards.length > 0 ? hazards : tampers, unavailable) === 'unknown') tally.safetyUnavailable += 1
 }
 
@@ -126,7 +132,7 @@ export function computeRoomStatus(devices: TypedDeviceSummary[], declaredKeys: D
     const toggles = toggleReadings(device, entries, declaredKeys)
     if (isUndescribedSensor(device) && !declaredKeys.has(device.id)) tally.unidentifiedSensors += 1
     tallyPresence(tally, valuesOf(toggles, PRESENCE_SUFFIXES), unavailable)
-    tallySafety(tally, device, toggles, unavailable)
+    tallySafety(tally, device, toggles, hasRaisedAlarmState(entries), unavailable)
     tally.batteryLow += valuesOf(toggles, [BATTERY_LOW_SUFFIX]).filter((low) => low === true).length
   }
 

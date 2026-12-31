@@ -3857,3 +3857,76 @@ describe('a lifetime energy counter never heads a tile', () => {
     expect(screen.getByTestId('basic-device-state')).not.toHaveTextContent(/kWh|Wh/)
   })
 })
+
+describe('DeviceTile alarms of smoke, carbon monoxide and gas detectors', () => {
+  const alarmStateCap: CapabilityAvailability = {
+    key: 'smokecodetector.alarmState',
+    kind: CapabilityKind.Enum,
+    controllable: false,
+    label: 'Alarm state',
+    isCritical: false,
+    allowedTokens: ['normal', 'warning', 'critical'],
+  }
+
+  function smokeCo(smoke: boolean, co: boolean, alarm: string | null, chosen: boolean): TypedDeviceSummary {
+    return buildDevice({
+      deviceType: 'SmokeCoDetector',
+      basicTilePreferences: chosen
+        ? { quickAction: 'auto', stateLine: ['smokecodetector.batteryLevel'], visibility: 'auto' }
+        : null,
+      availabilityDescriptor: {
+        deviceType: 'SmokeCoDetector',
+        capabilities: [
+          toggleCap('smokecodetector.smokeDetected', 'Smoke detected', false),
+          toggleCap('smokecodetector.coDetected', 'CO detected', false),
+          numberCap('smokecodetector.batteryLevel', 'Battery', 'percent'),
+          ...(alarm === null ? [] : [alarmStateCap]),
+        ],
+      },
+      canonicalState: {
+        'smokecodetector.smokeDetected': toggleState(smoke),
+        'smokecodetector.coDetected': toggleState(co),
+        'smokecodetector.batteryLevel': numberState(90),
+        ...(alarm === null ? {} : { 'smokecodetector.alarmState': { kind: CapabilityKind.Enum, text: alarm } }),
+      },
+    })
+  }
+
+  const cases = [
+    { name: 'carbon monoxide without an alarm state', smoke: false, co: true, alarm: null, line: 'CO' },
+    { name: 'carbon monoxide with a normal alarm state', smoke: false, co: true, alarm: 'normal', line: 'CO' },
+    { name: 'a critical alarm state with no detection', smoke: false, co: false, alarm: 'critical', line: 'Critical' },
+    { name: 'smoke and carbon monoxide', smoke: true, co: true, alarm: null, line: 'Smoke · CO' },
+    { name: 'all clear', smoke: false, co: false, alarm: null, line: 'Clear' },
+  ]
+
+  it.each(cases)('reads $name', ({ smoke, co, alarm, line }) => {
+    renderTile(smokeCo(smoke, co, alarm, false))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe(line)
+  })
+
+  it.each(cases)('keeps $name before a chosen battery', ({ smoke, co, alarm, line }) => {
+    renderTile(smokeCo(smoke, co, alarm, true))
+
+    expect(screen.getByTestId('basic-device-state').textContent).toMatch(new RegExp(`^${line} · Battery 90`))
+  })
+
+  it('names the sensor detection that is true, not the first that is false', () => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Sensor',
+        availabilityDescriptor: {
+          deviceType: 'Sensor',
+          capabilities: [
+            toggleCap('sensor.motionDetected', 'Motion', false),
+            toggleCap('sensor.tamperDetected', 'Tamper', false),
+          ],
+        },
+        canonicalState: { 'sensor.motionDetected': toggleState(false), 'sensor.tamperDetected': toggleState(true) },
+      }),
+    )
+
+    expect(screen.getByTestId('basic-device-state').textContent).toBe('Tamper')
+  })
+})

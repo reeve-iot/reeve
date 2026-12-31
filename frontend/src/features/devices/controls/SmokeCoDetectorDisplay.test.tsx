@@ -303,3 +303,17 @@ describe('SmokeCoDetectorDisplay without a trustworthy reading', () => {
     expect(screen.queryByText('CO clear')).not.toBeInTheDocument()
   })
 })
+
+describe('SmokeCoDetectorDisplay (raised alarm state)', () => {
+  it.each([false, true])('does not call a critical alarm safe (compact: %s)', (compact) => {
+    const device = detector([smokeCap, coCap, alarmStateCap], {
+      'smokecodetector.smokeDetected': { kind: CapabilityKind.Toggle, toggle: false },
+      'smokecodetector.coDetected': { kind: CapabilityKind.Toggle, toggle: false },
+      'smokecodetector.alarmState': { kind: CapabilityKind.Enum, text: 'critical' },
+    })
+    render(<SmokeCoDetectorDisplay device={device} compact={compact} />, { wrapper: createWrapper() })
+
+    expect(screen.getByText('ALARM')).toBeInTheDocument()
+    expect(screen.queryByText('Safe')).not.toBeInTheDocument()
+  })
+})

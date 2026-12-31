@@ -26,6 +26,7 @@ import { formatOpenEnumLabel } from '../../lib/enumLabel'
 import { UNAVAILABLE_LABEL, useBasicUnavailable } from '../devices/basic/basicAvailability'
 import { COMMAND_FAILURE_COPY } from '../devices/basic/commandFailureCopy'
 import { OFF_LABEL, ON_LABEL } from '../devices/basic/deviceStateWords'
+import { isAlarmStateKey, isRaisedAlarmState } from '../devices/detection'
 import { DeviceCategory, getCategoryIcon, normalizeDeviceCategory, presentedCategory } from '../devices/deviceCategory'
 import { devicePushEpoch } from '../devices/devicePushEpoch'
 import {
@@ -774,15 +775,55 @@ function withoutSpentTimeLeft(entries: CapabilityModelEntry[]): CapabilityModelE
   return hasTimeLeft(entries) ? entries : entries.filter((entry) => entry.key !== APPLIANCE_REMAINING_KEY)
 }
 
-function describeToggleStateWord(entries: CapabilityModelEntry[]): { key: string; text: string } | null {
-  for (const entry of entries) {
-    if (entry.kind !== CapabilityKind.Toggle) continue
-    if (isChannelGang(entry.key)) continue
-    if (!isStateToggleName(capabilityName(entry.key))) continue
+interface StatePart {
+  key: string
+  text: string
+}
+
+function stateToggleParts(entries: CapabilityModelEntry[]): (StatePart & { on: boolean })[] {
+  return entries.flatMap((entry) => {
+    if (entry.kind !== CapabilityKind.Toggle || isChannelGang(entry.key)) return []
+    if (!isStateToggleName(capabilityName(entry.key))) return []
     const text = stateToggleText(entry)
-    if (text !== null && text !== '') return { key: entry.key, text }
+    return text === null || text === '' ? [] : [{ key: entry.key, text, on: currentToggle(entry) === true }]
+  })
+}
+
+function describeToggleStateWord(entries: CapabilityModelEntry[]): StatePart | null {
+  const parts = stateToggleParts(entries)
+  return parts.find((part) => part.on) ?? parts[0] ?? null
+}
+
+const HAZARD_ORDER = ['smokeDetected', 'coDetected', 'gasDetected']
+
+function hazardRank(key: string): number {
+  const rank = HAZARD_ORDER.indexOf(capabilityName(key))
+  return rank < 0 ? HAZARD_ORDER.length : rank
+}
+
+function raisedAlarmStates(entries: CapabilityModelEntry[]): StatePart[] {
+  return entries.flatMap((entry) => {
+    if (!isAlarmStateKey(entry.key) || entry.value?.kind !== CapabilityKind.Enum) return []
+    const token = entry.value.text
+    return token != null && isRaisedAlarmState(token) ? [{ key: entry.key, text: formatCanonicalToken(token) }] : []
+  })
+}
+
+function describeAlarm(
+  entries: CapabilityModelEntry[],
+  category: ReturnType<typeof normalizeDeviceCategory>,
+): StatePart[] {
+  if (
+    category !== DeviceCategory.SmokeCoDetector &&
+    category !== DeviceCategory.GasDetector &&
+    category !== DeviceCategory.Sensor
+  ) {
+    return []
   }
-  return null
+  const detected = stateToggleParts(entries)
+    .filter((part) => part.on && !['isOn', 'isOpen'].includes(capabilityName(part.key)))
+    .sort((a, b) => hazardRank(a.key) - hazardRank(b.key))
+  return [...detected, ...raisedAlarmStates(entries)]
 }
 
 function describePrimaryToggleWord(
@@ -917,15 +958,16 @@ function describeState(
   const token = describeStateToken(entries, headline.stateTokenKeys)
   const word = leadingStateWord(entries, primary, category, token)
   const cover = category === DeviceCategory.Cover ? describeCoverLine(entries, headline.positionKey) : []
+  const alarm = describeAlarm(entries, category)
   if (headline.chosenReadingKeys !== null) {
-    const lead = leadStateParts(word, token, cover)
+    const lead = alarm.length > 0 ? alarm : leadStateParts(word, token, cover)
     return describeChosenState(entries, lead, headline.chosenReadingKeys, headline.primaryReadingKey)
   }
 
-  const special = describeSpecialState(entries, category, climate, lastPress)
+  const special = alarm.length > 0 ? null : describeSpecialState(entries, category, climate, lastPress)
   if (special !== null) return special
 
-  for (const spoken of [word, token]) {
+  for (const spoken of alarm.length > 0 ? alarm : [word, token]) {
     if (spoken !== null) {
       parts.push(spoken.text)
       spokenFor.add(spoken.key)

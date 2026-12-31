@@ -16,7 +16,7 @@ import {
 import { cssPercentLength, formatNumber } from '../../../lib/formatNumber'
 import { toneTint } from '../../ui/tone'
 import { isDeviceUnavailable } from '../basic/basicAvailability'
-import { detectionOf } from '../detection'
+import { detectionOf, isRaisedAlarmState } from '../detection'
 import { CompactDetectionVerdict, DetectionChip, DetectionVerdictPanel } from './DetectionVerdict'
 
 interface GasDetectorDeviceControlProps {
@@ -58,14 +58,18 @@ function readGasView(device: TypedGasDetectorDevice) {
   const endOfLifeEntry = getCapability(model, GasDetectorCapabilityKeys.endOfLife)
   const mutedEntry = getCapability(model, GasDetectorCapabilityKeys.muted)
 
+  const alarmState = alarmStateEntry?.value?.kind === CapabilityKind.Enum ? (alarmStateEntry.value.text ?? null) : null
+  const gasDetection = detectionOf(gasEntry === undefined ? [] : [toggleValue(gasEntry)], isDeviceUnavailable(device))
+
   return {
-    detection: detectionOf(gasEntry === undefined ? [] : [toggleValue(gasEntry)], isDeviceUnavailable(device)),
+    gasDetection,
+    detection: isRaisedAlarmState(alarmState) ? ('detected' as const) : gasDetection,
     showConcentration: concentrationEntry !== undefined,
     gasConcentration: numberValue(concentrationEntry),
     concentrationUnit: formatCanonicalUnit(concentrationEntry?.unit) || 'ppm',
     showBattery: batteryEntry !== undefined,
     batteryLevel: numberValue(batteryEntry),
-    alarmState: alarmStateEntry?.value?.kind === CapabilityKind.Enum ? (alarmStateEntry.value.text ?? null) : null,
+    alarmState,
     sensitivity: sensitivityEntry?.value?.kind === CapabilityKind.Enum ? (sensitivityEntry.value.text ?? null) : null,
     showTestMode: testModeEntry !== undefined,
     testMode: toggleValue(testModeEntry),
@@ -93,10 +97,10 @@ function renderCompact(c: GasContext) {
 }
 
 function renderAlarmChips(c: GasContext) {
-  const { alarmState, detection, sensitivity } = c
+  const { alarmState, gasDetection, sensitivity } = c
   return (
     <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap', justifyContent: 'center' }}>
-      <DetectionChip detection={detection} hazard="Gas" detectedLabel="Gas detected" />
+      <DetectionChip detection={gasDetection} hazard="Gas" detectedLabel="Gas detected" />
       {alarmState && (
         <Chip
           data-testid="alarm-state"

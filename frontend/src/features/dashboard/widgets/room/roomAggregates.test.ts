@@ -125,6 +125,25 @@ describe('computeRoomStatus', () => {
     expect(computeRoomStatus([detected('sensor.rainDetected')]).safety).toEqual({ hasCapability: false, alarm: false, unavailable: 0 })
   })
 
+  it.each([
+    { alarm: 'critical', raised: true },
+    { alarm: 'normal', raised: false },
+  ])('takes a $alarm detector alarm state into the safety alarm', ({ alarm, raised }) => {
+    const detector = dev({
+      deviceType: 'SmokeCoDetector',
+      caps: [
+        { key: 'smokecodetector.coDetected', kind: 'Toggle' },
+        { key: 'smokecodetector.alarmState', kind: 'Enum' },
+      ],
+      state: {
+        'smokecodetector.coDetected': { kind: 'Toggle', toggle: false },
+        'smokecodetector.alarmState': { kind: 'Enum', text: alarm },
+      },
+    })
+
+    expect(computeRoomStatus([detector]).safety.alarm).toBe(raised)
+  })
+
   it('counts lights on/total, battery-low and unavailable devices', () => {
     const devices = [
       dev({ deviceType: 'Light', caps: [{ key: 'light.isOn', kind: 'Toggle' }], state: { 'light.isOn': { kind: 'Toggle', toggle: true } } }),

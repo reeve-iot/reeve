@@ -21,7 +21,7 @@ import {
 import { cssPercentLength, formatNumber } from '../../../lib/formatNumber'
 import { toneTint } from '../../ui/tone'
 import { isDeviceUnavailable } from '../basic/basicAvailability'
-import { detectionOf, type Detection } from '../detection'
+import { detectionOf, isRaisedAlarmState, type Detection } from '../detection'
 import { CompactDetectionVerdict, DetectionChip, DetectionVerdictPanel } from './DetectionVerdict'
 
 interface SmokeCoDetectorDisplayProps {
@@ -73,6 +73,7 @@ function readSmokeCoView(device: TypedSmokeCoDetectorDevice, canControl: boolean
   const smoke = toggleValue(smokeEntry)
   const co = toggleValue(coEntry)
   const declaredReadings = [...(hasSmoke ? [smoke] : []), ...(hasCo ? [co] : [])]
+  const alarmState = alarmStateEntry?.value?.kind === CapabilityKind.Enum ? (alarmStateEntry.value.text ?? null) : null
 
   const showTestMode = testModeEntry !== undefined
 
@@ -81,7 +82,7 @@ function readSmokeCoView(device: TypedSmokeCoDetectorDevice, canControl: boolean
     hasCo,
     smokeDetection: detectionOf([smoke], unavailable),
     coDetection: detectionOf([co], unavailable),
-    detection: detectionOf(declaredReadings, unavailable),
+    detection: isRaisedAlarmState(alarmState) ? 'detected' : detectionOf(declaredReadings, unavailable),
     showTestMode,
     testMode: toggleValue(testModeEntry),
     showPpm: ppmEntry !== undefined,
@@ -90,7 +91,7 @@ function readSmokeCoView(device: TypedSmokeCoDetectorDevice, canControl: boolean
     showBattery: batteryEntry !== undefined,
     batteryLevel: numberValue(batteryEntry),
     sensitivity: sensitivityEntry?.value?.kind === CapabilityKind.Enum ? (sensitivityEntry.value.text ?? null) : null,
-    alarmState: alarmStateEntry?.value?.kind === CapabilityKind.Enum ? (alarmStateEntry.value.text ?? null) : null,
+    alarmState,
     endOfLife: endOfLifeEntry !== undefined ? toggleValue(endOfLifeEntry) : null,
     fault: faultEntry !== undefined ? toggleValue(faultEntry) : null,
     muted: mutedEntry !== undefined ? toggleValue(mutedEntry) : null,

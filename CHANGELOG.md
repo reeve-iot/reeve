@@ -133,6 +133,8 @@ Changed:
 
 Fixed:
 
+- **A combined smoke and carbon monoxide detector no longer reads "Clear" while carbon monoxide is detected.** A
+  detection or a raised alarm state now leads on the tile, on the device's card and in the room's safety summary.
 - **The phone shows the readings you chose for a tile**, on tiles, favourites and the favourites widget, not only in the
   browser.
 - **A media player has its power switch on the browser tile**, as on the phone.

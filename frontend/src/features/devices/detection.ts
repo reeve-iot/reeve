@@ -7,3 +7,13 @@ export function detectionOf(readings: readonly (boolean | null)[], unavailable: 
   if (unavailable || readings.includes(null)) return 'unknown'
   return readings.length === 0 ? 'undeclared' : 'clear'
 }
+
+const ALARM_STATE_KEYS: ReadonlySet<string> = new Set(['smokecodetector.alarmState', 'gasdetector.alarmState'])
+
+export function isAlarmStateKey(key: string): boolean {
+  return ALARM_STATE_KEYS.has(key)
+}
+
+export function isRaisedAlarmState(token: string | null | undefined): boolean {
+  return token != null && token !== '' && token !== 'normal'
+}
