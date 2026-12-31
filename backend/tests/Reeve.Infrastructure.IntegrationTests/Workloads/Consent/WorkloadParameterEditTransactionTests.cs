@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
@@ -60,6 +61,7 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
     private readonly RecordedChanges announced = new();
     private readonly Faults faults = new();
     private readonly PeerWrites peer = new();
+    private readonly PinClearFault pinClearFault = new();
     private readonly Nudges nudges = new();
 
     private string connectionString = null!;
@@ -131,6 +133,39 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
         (await AuditCountAsync()).Should().Be(0);
         scope.ServiceProvider.GetRequiredService<ReeveDbContext>().ChangeTracker.Entries().Should().BeEmpty();
         scope.ServiceProvider.GetRequiredService<WorkloadsDbContext>().ChangeTracker.Entries().Should().BeEmpty();
+        await ShouldBeBackOnItsOwnConnectionAsync(scope);
+    }
+
+    [Theory]
+    [InlineData(Owner.Plugin)]
+    [InlineData(Owner.Application)]
+    public async Task A_database_outage_while_the_consent_is_stored_propagates_and_stores_nothing(Owner kind)
+    {
+        await SeedAsync(kind);
+        faults.OnSaving = () => throw new NpgsqlException("outage (test)", new IOException());
+        await using var scope = services.CreateAsyncScope();
+
+        var act = () => EditAsync(scope, CancellationToken.None);
+
+        await act.Should().ThrowAsync<NpgsqlException>();
+        (await StoredAsync()).Should().Be(Before);
+        await ShouldBeBackOnItsOwnConnectionAsync(scope);
+    }
+
+    [Theory]
+    [InlineData(Owner.Plugin)]
+    [InlineData(Owner.Application)]
+    public async Task A_pin_clear_that_fails_undoes_the_edit(Owner kind)
+    {
+        await SeedAsync(kind);
+        pinClearFault.Armed = true;
+        await using var scope = services.CreateAsyncScope();
+
+        var act = () => EditAsync(scope, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("pin clear refused (test)");
+        (await StoredAsync()).Should().Be(Before);
+        (await AuditCountAsync()).Should().Be(0);
         await ShouldBeBackOnItsOwnConnectionAsync(scope);
     }
 
@@ -329,7 +364,7 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
         var engine = collection
             .AddReeveWorkloads(configuration)
             .AddEngine()
-            .AddEntityFrameworkStores(options => options.UseNpgsql(connectionString).AddInterceptors(peer))
+            .AddEntityFrameworkStores(options => options.UseNpgsql(connectionString).AddInterceptors(peer, pinClearFault))
             .AddManualProvider();
         foreach (var missing in engine.FindMissingHostPorts())
         {
@@ -571,6 +606,23 @@ public sealed class WorkloadParameterEditTransactionTests : IAsyncLifetime
             }
 
             return result;
+        }
+    }
+
+    private sealed class PinClearFault : SaveChangesInterceptor
+    {
+        public bool Armed { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && eventData.Context!.ChangeTracker.Entries<WorkloadInstance>()
+                    .Any(entry => entry.State == EntityState.Modified && entry.Entity.ReadAttachmentPin().Value is null))
+            {
+                throw new InvalidOperationException("pin clear refused (test)");
+            }
+
+            return ValueTask.FromResult(result);
         }
     }
 

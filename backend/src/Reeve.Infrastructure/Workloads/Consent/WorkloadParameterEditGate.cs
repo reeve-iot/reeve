@@ -191,10 +191,9 @@ public sealed partial class WorkloadParameterEditGate(
             return new(Map(written.Outcome), written.ActiveIntentId, written.Error);
         }
 
-        if (pending.Reaccept && pending.Precondition.AttachmentPins.Count == 0 && instance.ReadAttachmentPin().Value is not null
-            && !await ClearPinAsync(instance, cancellationToken).ConfigureAwait(false))
+        if (pending.Reaccept && pending.Precondition.AttachmentPins.Count == 0 && instance.ReadAttachmentPin().Value is not null)
         {
-            return new(WorkloadParameterEditGateOutcome.ConcurrentWrite);
+            await lifecycle.PinAttachmentAsync(instance.Id, null, cancellationToken).ConfigureAwait(false);
         }
 
         if (pending.Consent is { } record && !await StoreConsentAsync(instance.Id, record, cancellationToken).ConfigureAwait(false))
@@ -492,46 +491,10 @@ public sealed partial class WorkloadParameterEditGate(
         }
     }
 
-    private async Task<bool> ClearPinAsync(WorkloadInstance instance, CancellationToken cancellationToken)
-    {
-        var stalePin = instance.ReadAttachmentPin().Value;
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                await lifecycle.PinAttachmentAsync(instance.Id, null, cancellationToken).ConfigureAwait(false);
-                return true;
-            }
-            catch (WorkloadConcurrencyConflictException conflict)
-            {
-                if (attempt >= WriteAttempts)
-                {
-                    logger.LogWarning(
-                        conflict,
-                        "workloads.parameter_edit: instance={InstanceId} could not clear its stale attachment pin after {Attempts} attempts; nothing written.",
-                        instance.Id, attempt);
-                    return false;
-                }
-
-                if (await workloadInstances.ReloadAsync(instance.Id, cancellationToken).ConfigureAwait(false) is not { } fresh
-                    || !SamePin(stalePin, fresh.ReadAttachmentPin().Value))
-                {
-                    return true;
-                }
-            }
-        }
-    }
-
     private static WorkloadAttachmentPin? NamesOnlyPin(IReadOnlyList<string>? names)
         => names is { Count: > 0 }
             ? new WorkloadAttachmentPin { Mode = WorkloadNetworkMode.OperatorNetwork, AttachmentNames = names }
             : null;
-
-    private static bool SamePin(WorkloadAttachmentPin? expected, WorkloadAttachmentPin? actual)
-        => expected is not null
-            && actual is not null
-            && expected.Mode == actual.Mode
-            && expected.AttachmentNames.SequenceEqual(actual.AttachmentNames, StringComparer.Ordinal);
 
     private sealed record JudgedRow(IReadOnlyDictionary<string, string?> Parameters, WorkloadAttachmentPin? Pin)
     {
@@ -645,7 +608,7 @@ public sealed partial class WorkloadParameterEditGate(
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OperationCanceledException && !DatabaseContention.IsDatabaseOutage(exception))
         {
             logger.LogError(exception,
                 "workloads.parameter_edit: instance={InstanceId} consent could not be stored; nothing written.",

@@ -611,7 +611,8 @@ The same exception from any other workload endpoint maps to `409`, never `500`.
 A parameter edit stores the parameters, the clearing of a network attachment pin and the recorded consent in one
 database transaction, which opens after the edit has been judged and approved. If any of them is not stored, or the
 request is cancelled before the commit starts, none is. A consent that cannot be stored answers `500` with a problem
-body that says nothing was changed. The container is woken again after the commit, so it applies what was stored. The
+body that says nothing was changed; a database outage during that write answers `503` with `Retry-After`, as it does
+during the others. The container is woken again after the commit, so it applies what was stored. The
 secret binding audit entries are written after the commit: an entry that cannot be written is logged and leaves the
 edit standing, and a refused edit records none.
 
