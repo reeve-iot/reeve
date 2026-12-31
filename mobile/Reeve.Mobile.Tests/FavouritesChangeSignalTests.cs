@@ -12,16 +12,27 @@ public sealed class FavouritesChangeSignalTests
     private static (FavouritesService Service, FakeReeveApiClient Api) CreateService(params Guid[] stored)
     {
         var favourites = stored.ToList();
+        Task<UserPreferencesResponse> Answer() =>
+            Task.FromResult(new UserPreferencesResponse(favourites.ToList(), EmptyProps));
+
         var api = new FakeReeveApiClient
         {
-            MyPreferencesHandler = _ => Task.FromResult(new UserPreferencesResponse(favourites.ToList(), EmptyProps)),
-            UpdateMyPreferencesHandler = (request, _) =>
+            MyPreferencesHandler = _ => Answer(),
+            AddFavouriteHandler = (id, _) =>
             {
-                favourites = request.FavoriteDeviceIds.ToList();
-                return Task.FromResult(new UserPreferencesResponse(favourites.ToList(), EmptyProps));
+                if (!favourites.Contains(id))
+                {
+                    favourites.Add(id);
+                }
+
+                return Answer();
+            },
+            RemoveFavouriteHandler = (id, _) =>
+            {
+                favourites.Remove(id);
+                return Answer();
             },
         };
-
         return (new FavouritesService(api), api);
     }
 
@@ -58,22 +69,6 @@ public sealed class FavouritesChangeSignalTests
         await service.RemoveAsync(b);
 
         raises.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task SetAsync_raises_Changed_once_per_write()
-    {
-        var a = Guid.NewGuid();
-        var b = Guid.NewGuid();
-        var (service, _) = CreateService(a);
-
-        var raises = 0;
-        AsSignal(service).Changed += (_, _) => raises++;
-
-        await service.SetAsync(new[] { b, a });
-        await service.SetAsync(new[] { a });
-
-        raises.Should().Be(2);
     }
 
     [Fact]
@@ -119,7 +114,7 @@ public sealed class FavouritesChangeSignalTests
     public async Task Failed_write_does_not_raise_Changed()
     {
         var (service, api) = CreateService(Guid.NewGuid());
-        api.UpdateMyPreferencesHandler = (_, _) => throw new HttpRequestException("offline");
+        api.AddFavouriteHandler = (_, _) => throw new HttpRequestException("offline");
 
         var raises = 0;
         AsSignal(service).Changed += (_, _) => raises++;
@@ -134,7 +129,7 @@ public sealed class FavouritesChangeSignalTests
     {
         var kept = Guid.NewGuid();
         var (service, api) = CreateService(kept);
-        api.UpdateMyPreferencesHandler = (_, _) =>
+        api.AddFavouriteHandler = (_, _) =>
             Task.FromResult(new UserPreferencesResponse(new[] { kept }, EmptyProps));
 
         var raises = 0;
@@ -144,19 +139,6 @@ public sealed class FavouritesChangeSignalTests
 
         result.AppliedAsRequested.Should().BeFalse();
         raises.Should().Be(1);
-    }
-
-    [Fact]
-    public void ClearCache_does_not_raise_Changed()
-    {
-        var (service, _) = CreateService(Guid.NewGuid());
-
-        var raises = 0;
-        AsSignal(service).Changed += (_, _) => raises++;
-
-        service.ClearCache();
-
-        raises.Should().Be(0);
     }
 
     [Fact]

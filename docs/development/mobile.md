@@ -117,7 +117,7 @@ Authentication is a cookie session. The app keeps no bearer token and does no re
 - Never save a malformed base URL.
 - Sign-out also removes the cookie copy in the WebView jar.
 
-Several Android surfaces outlive the session on a shared phone, so sign-out scrubs them. The scrub runs only for a proven teardown (a logout, a background 401, or a cold-start probe with a real HTTP status), never for "no session resolved right now". It clears pinned and dynamic shortcuts, home-screen widget plates, Device Controls placeholders and Quick Settings tiles, the system clipboard (only when the clip carries the app's own label), the in-memory two-factor and recovery-code carriers, the location reporter's retry queue, the record of the messages already shown, the favourites state and, last, the on-disk offline cache.
+Several Android surfaces outlive the session on a shared phone, so sign-out scrubs them. The scrub runs only for a proven teardown (a logout, a background 401, or a cold-start probe with a real HTTP status), never for "no session resolved right now". It clears pinned and dynamic shortcuts, home-screen widget plates, Device Controls placeholders and Quick Settings tiles, the system clipboard (only when the clip carries the app's own label), the in-memory two-factor and recovery-code carriers, the location reporter's retry queue, the record of the messages already shown and, last, the on-disk offline cache.
 
 Sign-in restores only what latched: shortcuts that resolve against devices the new user can see, a widget repaint and a Device Controls reload. Give anything that touches the network at sign-in its own time bound, because the `HttpClient` default timeout is 130 seconds.
 
@@ -227,7 +227,7 @@ The phone only shows a pairing code. It reads the bridge status and explicitly o
 
 ### Favourites, view mode and preferences
 
-- The favourites PUT is a full replacement with no concurrency token, so writes go through a client-side single flight. Read the read-modify-write base only while the gate is held and adopt the server's reply as it is.
+- A favourite is added or removed with `PUT` or `DELETE api/users/me/preferences/favorites/{deviceId}`, never by sending the list. The app holds no copy of the list to write from, and reads and writes go through one client-side gate. A 404 or 405 on these two routes means the server is too old, and the app refuses with no other way of writing.
 - `AppliedAsRequested` is false when the server's accessibility filter dropped the change. Use that signal, never a 409 or 412.
 - Edit favourite membership on the device's own card, never from the Home screen.
 - Read the view mode from the server preferences, the only place it is stored, once per refresh. It is Basic until a read succeeds, and an offline or forbidden read keeps the last known mode.

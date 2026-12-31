@@ -152,9 +152,14 @@ public sealed class ReeveApiClient(HttpClient httpClient, ISessionManager sessio
         return SendAuthorizedAsync<UserPreferencesResponse>(HttpMethod.Get, "/api/users/me/preferences", null, cancellationToken);
     }
 
-    public Task<UserPreferencesResponse> UpdateMyPreferencesAsync(UpdateUserPreferencesRequest request, CancellationToken cancellationToken = default)
+    public Task<UserPreferencesResponse> AddFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default)
     {
-        return SendAuthorizedAsync<UserPreferencesResponse>(HttpMethod.Put, "/api/users/me/preferences", request, cancellationToken);
+        return SendAuthorizedAsync<UserPreferencesResponse>(HttpMethod.Put, $"/api/users/me/preferences/favorites/{deviceId}", null, cancellationToken);
+    }
+
+    public Task<UserPreferencesResponse> RemoveFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default)
+    {
+        return SendAuthorizedAsync<UserPreferencesResponse>(HttpMethod.Delete, $"/api/users/me/preferences/favorites/{deviceId}", null, cancellationToken);
     }
 
     public Task<IReadOnlyCollection<AdminUserResponse>> GetUsersAsync(CancellationToken cancellationToken = default)

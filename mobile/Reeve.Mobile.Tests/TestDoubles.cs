@@ -915,7 +915,8 @@ internal sealed class FakeReeveApiClient : IReeveApiClient
     public Func<DeviceKind?, string?, CancellationToken, Task<UserLocationResponse>> MyLatestLocationHandler { get; set; } = (_, _, _) => throw new NotImplementedException();
     public Func<Guid, DeviceKind?, string?, CancellationToken, Task<UserLocationResponse>> UserLatestLocationHandler { get; set; } = (_, _, _, _) => throw new NotImplementedException();
     public Func<CancellationToken, Task<UserPreferencesResponse>> MyPreferencesHandler { get; set; } = _ => Task.FromResult(new UserPreferencesResponse([], new Dictionary<string, object?>()));
-    public Func<UpdateUserPreferencesRequest, CancellationToken, Task<UserPreferencesResponse>> UpdateMyPreferencesHandler { get; set; } = (req, _) => Task.FromResult(new UserPreferencesResponse(req.FavoriteDeviceIds, new Dictionary<string, object?>()));
+    public Func<Guid, CancellationToken, Task<UserPreferencesResponse>> AddFavouriteHandler { get; set; } = (id, _) => Task.FromResult(new UserPreferencesResponse([id], new Dictionary<string, object?>()));
+    public Func<Guid, CancellationToken, Task<UserPreferencesResponse>> RemoveFavouriteHandler { get; set; } = (_, _) => Task.FromResult(new UserPreferencesResponse([], new Dictionary<string, object?>()));
     public Func<CancellationToken, Task<IReadOnlyCollection<AdminUserResponse>>> UsersHandler { get; set; } = _ => Task.FromResult<IReadOnlyCollection<AdminUserResponse>>([]);
     public Func<Guid, UpdateAdminUserRequest, CancellationToken, Task<AdminUserResponse>> UpdateUserHandler { get; set; } = (_, _, _) => throw new NotImplementedException();
     public Func<Guid, CancellationToken, Task<IReadOnlyCollection<UserDeviceAccessResponse>>> UserDeviceAccessHandler { get; set; } = (_, _) => Task.FromResult<IReadOnlyCollection<UserDeviceAccessResponse>>([]);
@@ -949,7 +950,8 @@ internal sealed class FakeReeveApiClient : IReeveApiClient
     public Task<IReadOnlyCollection<UserLocationResponse>> GetLatestUserLocationsAsync(CancellationToken cancellationToken = default) => LatestUserLocationsHandler(cancellationToken);
     public Task<IReadOnlyCollection<UserLocationResponse>> GetMyLatestDeviceLocationsAsync(CancellationToken cancellationToken = default) => MyLatestDeviceLocationsHandler(cancellationToken);
     public Task<UserPreferencesResponse> GetMyPreferencesAsync(CancellationToken cancellationToken = default) => MyPreferencesHandler(cancellationToken);
-    public Task<UserPreferencesResponse> UpdateMyPreferencesAsync(UpdateUserPreferencesRequest request, CancellationToken cancellationToken = default) => UpdateMyPreferencesHandler(request, cancellationToken);
+    public Task<UserPreferencesResponse> AddFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default) => AddFavouriteHandler(deviceId, cancellationToken);
+    public Task<UserPreferencesResponse> RemoveFavouriteAsync(Guid deviceId, CancellationToken cancellationToken = default) => RemoveFavouriteHandler(deviceId, cancellationToken);
     public Task<IReadOnlyCollection<AdminUserResponse>> GetUsersAsync(CancellationToken cancellationToken = default) => UsersHandler(cancellationToken);
     public Task<AdminUserResponse> UpdateUserAsync(Guid userId, UpdateAdminUserRequest request, CancellationToken cancellationToken = default) => UpdateUserHandler(userId, request, cancellationToken);
     public Task<IReadOnlyCollection<UserDeviceAccessResponse>> GetUserDeviceAccessAsync(Guid userId, CancellationToken cancellationToken = default) => UserDeviceAccessHandler(userId, cancellationToken);

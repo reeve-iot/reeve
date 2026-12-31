@@ -139,6 +139,8 @@ Fixed:
   steps or clicking a star in a tab opened earlier replaced the stored favourites and settings with that tab's copy.
   A star now adds or removes only its own device, and `PUT /api/users/me/preferences` merges custom properties by key
   and leaves the favourites alone when the request has none ([user preferences](docs/architecture/data.md#user-preferences)).
+  The Android app adds and removes single devices too. It needs a server of this release or a later one to change
+  favourites, and says so on an older one ([mobile app](docs/reference/mobile.md#device-sheets)).
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
