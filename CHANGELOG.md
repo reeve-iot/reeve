@@ -13,6 +13,9 @@ Added:
   of the same name, follows a merge, and reaches a device whose name cannot be written
   ([names and ids](docs/reference/helpers.md#names-and-ids)). Stored expressions with names work as before and are not
   rewritten.
+- **The helper editor picks values by name.** *Insert value* and the typing suggestions cover
+  devices that share a name, names that cannot be written, and helpers of devices; a standalone helper is written by its
+  name. The current names are shown under the field ([the expression editor](docs/reference/helpers.md#the-expression-editor)).
 - **Blocks can be named.** A name you give a block in the workflow editor stands for its type on the canvas, in
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
@@ -20,7 +23,7 @@ Added:
 - **A helper that lost a device or a helper it reads raises an alert.** A renamed, duplicated, merged or removed device
   left the helper at its last value with nothing but "Not updating" on its own screen
   ([references that cannot be found](docs/reference/helpers.md#references-that-cannot-be-found)). The dialog that renames
-  a device now lists the helpers that name it, and the expression editor no longer suggests names it cannot accept.
+  a device now lists the helpers that name it.
 - **Workload volumes can be restored after the database was replaced.** On Kubernetes, adopting the workload of an earlier
   installation keeps its volumes, and an install of the same plugin or a deployment of the same application offers to
   restore them. It works for volumes this release or a later one has applied; for others, [copy the

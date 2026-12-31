@@ -34,6 +34,8 @@ import {
   type UpdateHelperRequest,
 } from '../../contracts/helperContracts'
 import { HelperFormDialog } from './HelperFormDialog'
+import { mentionsId, referenceNames } from './helperReferences'
+import { useHelperSchema } from './useHelperSchema'
 import { PageTabs } from '../layout/PageTabs'
 import { AUTOMATION_TABS } from '../layout/pageTabsConfig'
 
@@ -44,6 +46,11 @@ export function HelpersPage() {
     queryKey: queryKeys.helpers(null),
     queryFn: ({ signal }) => apiClient.helpers.list(null, signal),
   })
+
+  const schema = useHelperSchema(
+    helpersQuery.data?.some((helper) => mentionsId(helper.lastEvaluationDetail ?? '')) ?? false,
+  )
+  const named = referenceNames(schema)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<Helper | null>(null)
@@ -157,7 +164,7 @@ export function HelpersPage() {
                   </Typography>
                   {isHelperEvaluationBroken(helper) && helper.lastEvaluationDetail && (
                     <Typography variant="caption" color="warningText" sx={{ display: 'block' }}>
-                      {helper.lastEvaluationDetail}
+                      {named.text(helper.lastEvaluationDetail)}
                     </Typography>
                   )}
                 </Box>

@@ -168,7 +168,8 @@ for a bare identifier suggests writing it as `${name}`, and a misspelt path is r
 
 The preview reads any helper's value by name, so it requires `automations.manage`, which can read every helper through a
 run anyway. `GET /api/expressions/context-schema` requires `automations.manage` for a workflow scope and `helpers.manage`
-for `scope=helper`, whose answer lists every standalone helper; the helper editor previews through
+for `scope=helper`, whose answer lists every standalone helper, and the devices the caller can view with their helpers
+(see [the expression editor](helpers.md#the-expression-editor)); the helper editor previews through
 `POST /api/helpers/preview-expression`, which also requires `helpers.manage`.
 
 The preview evaluates outside any run and any input, so it refuses every `${previous.*}` and `${parameter.*}` read, and

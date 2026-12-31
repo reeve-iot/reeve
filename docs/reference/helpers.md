@@ -187,11 +187,24 @@ The dialog that renames a device lists the helpers that read it, or a helper att
 as you may see them. A name that already leads nowhere or to more than one device is not listed, because the rename
 breaks nothing. A helper that reads by id is not listed. The dialog does not block the rename.
 
-A device name with a hyphen, parentheses, a slash or a dot cannot be written in an expression, so the editor does not
-suggest it. Its id can be written.
+A device name with a hyphen, parentheses, a slash or a dot cannot be written in an expression. Its id can be written,
+and the editor writes it.
 
 A workflow expression that names `${helper.<device>.<helper>}` raises no alert. It fails as soon as the workflow is
 started or saved.
+
+### The expression editor
+
+*Insert value* in the helper dialog is a search box. It lists, by name, the properties and raw data of every device you
+can view, the standalone helpers, and the helpers of those devices; a personal access token limited to some devices
+gets only those. Type part of a device name, a room or a property to narrow the list; it shows 100 entries at a time.
+Devices with the same name show their room. Picking a value, or a suggestion while you type, writes the id of a device
+or of a device's helper, and the name of a standalone helper, which cannot change. A suggestion is found by name.
+
+Under the field, each reference by id is shown with the current name, for example `Kitchen → sensor.temperature`. A
+device or helper that no longer exists and one that you cannot view read the same. The dialog also shows names in place
+of ids in the dependency list and in the evaluation warnings. An expression that names devices and helpers is saved as
+you wrote it.
 
 ### Result type
 

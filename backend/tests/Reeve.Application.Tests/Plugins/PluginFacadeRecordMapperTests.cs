@@ -42,7 +42,7 @@ public sealed class PluginFacadeRecordMapperTests
         ["workflow update result"] = new(typeof(UpdateWorkflowResponse), dto => PluginFacadeRecordMapper.ToRecord((UpdateWorkflowResponse)dto), []),
         ["workflow import requirements"] = new(typeof(WorkflowImportValidationResult), dto => PluginFacadeRecordMapper.ToRecord((WorkflowImportValidationResult)dto), []),
         ["trigger type"] = new(typeof(TriggerTypeResponse), dto => PluginFacadeRecordMapper.ToRecord((TriggerTypeResponse)dto), []),
-        ["expression schema node"] = new(typeof(ExpressionContextSchemaNode), dto => PluginFacadeRecordMapper.ToRecord((ExpressionContextSchemaNode)dto), []),
+        ["expression schema node"] = new(typeof(ExpressionContextSchemaNode), dto => PluginFacadeRecordMapper.ToRecord((ExpressionContextSchemaNode)dto), ["label", "reference"]),
     };
 
     public static TheoryData<string, bool> OutboundNamesWithBothSeeds()
