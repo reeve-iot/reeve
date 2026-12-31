@@ -8,6 +8,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Cameras.Motion;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -262,11 +263,12 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
 
         private DeviceIngestView CameraView()
         {
-            var source = new DeviceIngestSource(SourceId, Cam, (Reeve.Domain.Entities.SourceHealth)_storedHealth, 0, null);
+            var source = new DeviceSourceFacts(SourceId, Guid.NewGuid(), Cam, DeviceTypes.Camera, (Reeve.Domain.Entities.SourceHealth)_storedHealth, 0, null);
             return new DeviceIngestView
             {
                 Id = LogicalDeviceId,
                 DeviceType = DeviceTypes.Camera,
+                RetiredAtUtc = null,
                 FreshnessTtlSecondsOverride = null,
                 Sources = [source],
                 ActiveSource = source,

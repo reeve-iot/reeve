@@ -12,6 +12,8 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.PluginAbstractions.Devices;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Compilation;
@@ -81,6 +83,8 @@ internal static class PropertyBlockTestSupport
     {
         var services = Substitute.For<IServiceProvider>();
         services.GetService(typeof(ReeveDbContext)).Returns(db);
+        var views = IngestViews(db);
+        services.GetService(typeof(DeviceIngestViewCache)).Returns(views);
         var authorization = OwnerAccess(hiddenFromOwner ?? []);
         services.GetService(typeof(IAuthorizationService)).Returns(authorization);
         var states = liveStates ?? new FakeLiveDeviceStates();
@@ -108,6 +112,14 @@ internal static class PropertyBlockTestSupport
             Expressions = expressions,
         };
     }
+
+    private static DeviceIngestViewCache IngestViews(ReeveDbContext db) =>
+        new(
+            (id, cancellationToken) => DeviceIngestView.LoadAsync(db, id, cancellationToken),
+            new TestClock(Now),
+            new FakeClusterBus(),
+            new DeviceIngestViewPending(),
+            new FakeDeviceView());
 
     public static IAuthorizationService OwnerAccess(params Guid[] hiddenFromOwner)
     {
