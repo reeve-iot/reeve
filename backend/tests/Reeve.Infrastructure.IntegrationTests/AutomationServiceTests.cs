@@ -168,18 +168,18 @@ public sealed class AutomationServiceTests
     }
 
     [Fact]
-    public async Task SetEnabledAsync_enabling_clears_the_automation_disabled_alert_and_disabling_does_not()
+    public async Task SetEnabledAsync_switching_off_clears_the_automation_disabled_alert_and_so_does_switching_on_without_a_hold()
     {
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (service, db) = CreateService(nameof(SetEnabledAsync_enabling_clears_the_automation_disabled_alert_and_disabling_does_not), alerts: alerts);
+        var (service, db) = CreateService(nameof(SetEnabledAsync_switching_off_clears_the_automation_disabled_alert_and_so_does_switching_on_without_a_hold), alerts: alerts);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
         await service.SetEnabledAsync(userId, automation.Id, false);
-        await alerts.DidNotReceiveWithAnyArgs().AutomationDisabledClearedAsync(default, default);
+        await alerts.Received(1).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
         await service.SetEnabledAsync(userId, automation.Id, true);
 
-        await alerts.Received(1).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
+        await alerts.Received(2).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]

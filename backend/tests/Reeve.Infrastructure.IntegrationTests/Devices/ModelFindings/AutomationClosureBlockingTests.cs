@@ -319,9 +319,9 @@ public sealed class AutomationClosureBlockingTests
     }
 
     [Fact]
-    public async Task Publishing_a_version_without_the_call_releases_the_automation_and_starts_it_again()
+    public async Task Publishing_a_version_without_the_call_releases_both_automations_and_starts_each_once()
     {
-        await using var stage = await ArrangeAsync(nameof(Publishing_a_version_without_the_call_releases_the_automation_and_starts_it_again));
+        await using var stage = await ArrangeAsync(nameof(Publishing_a_version_without_the_call_releases_both_automations_and_starts_each_once));
         var chain = await ChainAsync(stage);
         await RaiseAsync(stage, chain.Grandchild);
         AutomationRun.RunsNow(await StoredAsync(stage, chain.OfParent)).Should().BeFalse();
@@ -329,9 +329,16 @@ public sealed class AutomationClosureBlockingTests
         await PublishTextAsync(stage.Db, chain.Child, "{}");
         await WorkflowPublishModelRescanner.RescanDependentsAsync(stage.Db, RevalidatorOver(stage.Db, Substitute.For<IDeviceModelAlerts>()), chain.Child, CancellationToken.None);
 
-        var stored = await StoredAsync(stage, chain.OfParent);
-        (AutomationRun.RunsNow(stored), stored.Holds.Count).Should().Be((true, 0));
-        (await ResumedAuditRowsAsync(stage)).Should().Be(1);
+        foreach (var automation in new[] { chain.OfParent, chain.OfChild })
+        {
+            var stored = await StoredAsync(stage, automation);
+            (AutomationRun.RunsNow(stored), stored.Holds.Count).Should().Be((true, 0));
+        }
+
+        var resumed = await stage.Db.AuditEntries.Where(entry => entry.EventType == "automation.resumed")
+            .Select(entry => entry.Description).ToListAsync();
+        resumed.Should().BeEquivalentTo(new[] { chain.OfParent, chain.OfChild }
+            .Select(automation => $"automation.resumed on Automation ({automation.Id})"));
     }
 
     [Fact]

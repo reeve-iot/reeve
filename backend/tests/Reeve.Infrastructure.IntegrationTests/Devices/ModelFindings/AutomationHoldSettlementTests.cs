@@ -101,7 +101,7 @@ public sealed class AutomationHoldSettlementTests
             new UpdateAutomationRequest("Auto", null, stage.WorkflowId, null, Triggers:
             [
                 new UpdateAutomationTriggerItem(null, BuiltInTriggerTypes.StateChange,
-                    $$"""{"deviceId":"{{stage.OtherDevice}}","canonicalCapabilityKey":"light.isOn"}"""),
+                    $$"""{"deviceId":"{{stage.OtherDevice}}","canonicalCapabilityKey":"light.isOn","toValue":"true"}"""),
             ]));
 
         ranDuringTheScan.Should().BeFalse();

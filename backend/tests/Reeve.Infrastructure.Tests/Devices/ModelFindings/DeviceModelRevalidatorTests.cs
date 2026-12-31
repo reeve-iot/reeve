@@ -247,7 +247,8 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
     {
         var automation = MakeAutomation(isEnabled: true);
         var reference = new DeviceReference("automation", automation.Id, "trigger:key", DeviceId, "light.isOn", null, null, DeviceReferenceKind.StateRead);
-        var (revalidator, store) = Build(reference);
+        var alerts = Substitute.For<IDeviceModelAlerts>();
+        var (revalidator, store) = Build(reference, alerts: alerts);
         store.Retired = new DeviceRetirement(true);
         store.Automations.Add(automation);
 
@@ -256,7 +257,8 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
         store.LastProposals.Should().ContainSingle().Which.Code.Should().Be("device.replaced");
         store.LastProposals.Single().Severity.Should().Be(FindingSeverity.Error);
         store.LastProposals.Single().Message.Should().Contain("replaced").And.NotContain("removed");
-        automation.IsEnabled.Should().BeFalse();
+        await alerts.Received(1).AutomationHoldsChangedAsync(Arg.Is<IReadOnlyCollection<HoldChange>>(items =>
+            items.OfType<HoldChange.Stopped>().Single().AutomationId == automation.Id), null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -278,14 +280,16 @@ public sealed class AutomationTriggerModelFindingsTests : RevalidatorScenario
     {
         var automation = MakeAutomation(isEnabled: true);
         var reference = new DeviceReference("automation", automation.Id, "trigger:key", DeviceId, "light.isOn", null, null, DeviceReferenceKind.StateRead);
-        var (revalidator, store) = Build(reference);
+        var alerts = Substitute.For<IDeviceModelAlerts>();
+        var (revalidator, store) = Build(reference, alerts: alerts);
         store.Retired = new DeviceRetirement(true);
         store.Automations.Add(automation);
 
         await revalidator.RevalidateObjectAsync("automation", automation.Id, [], CancellationToken.None);
 
         store.LastProposals.Should().ContainSingle().Which.Code.Should().Be("device.replaced");
-        automation.IsEnabled.Should().BeFalse();
+        await alerts.Received(1).AutomationHoldsChangedAsync(Arg.Is<IReadOnlyCollection<HoldChange>>(items =>
+            items.OfType<HoldChange.Stopped>().Single().AutomationId == automation.Id), null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
