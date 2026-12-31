@@ -117,6 +117,18 @@ describe('helper expression references', () => {
     expect(field.value).toBe(`\${device.${PANTRY}.sensor.temperature}`)
   })
 
+  it('combines words: a device or a room with a property, and a trailing space changes nothing', async () => {
+    stubApi(helper())
+    const { user } = await openEditor()
+
+    await searchValues(user, 'kitchen temperature')
+    expect(offered()).toEqual([expect.stringContaining('Kitchen → sensor.temperature')])
+    await searchValues(user, 'floor temperature')
+    expect(offered()).toEqual([expect.stringContaining('Kitchen → sensor.temperature')])
+    await searchValues(user, 'floor ')
+    expect(offered()).toHaveLength(2)
+  })
+
   it('mounts a bounded list of a large home and still finds a device far down in it', async () => {
     const many = Array.from({ length: 150 }, (_, index) =>
       device(index.toString(16).padStart(32, '0'), `Plug ${index}`, `Plug ${index}`))

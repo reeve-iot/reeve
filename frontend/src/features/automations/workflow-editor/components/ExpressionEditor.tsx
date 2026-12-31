@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Autocomplete, Box, Button, TextField, Typography, List, ListItemButton, ListItemText, Menu, MenuItem, Paper, createFilterOptions } from '@mui/material'
+import { Autocomplete, Box, Button, TextField, Typography, List, ListItemButton, ListItemText, Menu, MenuItem, Paper, createFilterOptions, type FilterOptionsState } from '@mui/material'
 import { apiClient } from '../../../../lib/api'
 import { describePreviousReads, previousReadProblem, type UpstreamNode } from '../library/upstreamOutputs'
 
@@ -94,10 +94,16 @@ const upstreamValues = (upstream: readonly UpstreamNode[]): InsertableValue[] =>
 
 const SHOWN_VALUES = 100
 
-const filterValues = createFilterOptions<InsertableValue>({
-  limit: SHOWN_VALUES,
+const matchWord = createFilterOptions<InsertableValue>({
   stringify: (value) => `${value.label} ${value.hint ?? ''}`,
 })
+
+const filterValues = (options: InsertableValue[], state: FilterOptionsState<InsertableValue>) =>
+  state.inputValue
+    .split(/\s+/)
+    .filter(Boolean)
+    .reduce((left, word) => matchWord(left, { ...state, inputValue: word }), options)
+    .slice(0, SHOWN_VALUES)
 
 const segmentOf = (node: ExpressionAutocompleteNode) => node.reference ?? node.name
 
