@@ -112,6 +112,35 @@ public sealed class ActiveSourceSwitchesTests
             Arg.Is<DeviceStateChangedEvent>(sent => sent.DeviceId == reporting.DeviceId), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task A_switch_announced_without_state_tells_the_clients_the_definition_and_the_source_but_no_values()
+    {
+        var database = Guid.NewGuid().ToString();
+        var values = Substitute.For<IDeviceRealtimeNotifier>();
+        var switched = Substitute.For<ILogicalDeviceRealtimeNotifier>();
+        var services = new ServiceCollection();
+        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
+        services.AddSingleton(values);
+        services.AddSingleton(switched);
+        await using var provider = services.BuildServiceProvider();
+        var (deviceId, backupSourceId) = await SwitchedToBackupAsync(provider);
+        var definitions = new RecordingDefinitionAnnouncer();
+        var switches = new ActiveSourceSwitches(
+            provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(),
+            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance), definitions,
+            new HelperGraphTestState().Graphs, new RecordingHelperRequests(), TestHelperMetrics.Create(), new TestClock(Now),
+            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+            NullLogger<ActiveSourceSwitches>.Instance);
+
+        await switches.AnnounceWithoutStateAsync(deviceId);
+
+        definitions.Announced.Should().Equal(deviceId);
+        await switched.Received(1).NotifyActiveSourceChangedAsync(
+            new LogicalDeviceActiveSourceChangedEvent(deviceId, backupSourceId), Arg.Any<CancellationToken>());
+        await values.DidNotReceive().NotifyDeviceStateChangedAsync(
+            Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
+    }
+
     private static async Task<(Guid DeviceId, Guid BackupSourceId)> SwitchedToBackupAsync(IServiceProvider provider)
     {
         await using var scope = provider.CreateAsyncScope();
