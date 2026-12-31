@@ -142,14 +142,49 @@ public sealed class ActiveSourceSwitchesTests
             Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>());
     }
 
-    private static async Task<(Guid DeviceId, Guid BackupSourceId)> SwitchedToBackupAsync(IServiceProvider provider)
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(3600, true)]
+    public async Task A_switch_to_a_quiet_source_calls_a_smoke_detector_silent_only_with_its_own_window(
+        int? windowSeconds,
+        bool silent)
+    {
+        var database = Guid.NewGuid().ToString();
+        var values = Substitute.For<IDeviceRealtimeNotifier>();
+        var services = new ServiceCollection();
+        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
+        services.AddSingleton(values);
+        services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
+        services.AddScoped(_ => TestSessionLoss.None());
+        await using var provider = services.BuildServiceProvider();
+        var (deviceId, _) = await SwitchedToBackupAsync(provider, "SmokeCoDetector", windowSeconds);
+        var switches = new ActiveSourceSwitches(
+            provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(),
+            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
+            new RecordingDefinitionAnnouncer(), new HelperGraphTestState().Graphs, new RecordingHelperRequests(),
+            TestHelperMetrics.Create(), new TestClock(Now.AddHours(25)),
+            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+            NullLogger<ActiveSourceSwitches>.Instance);
+
+        await switches.AnnounceAsync([deviceId]);
+
+        await values.Received(1).NotifyDeviceStateChangedAsync(
+            Arg.Is<DeviceStateChangedEvent>(sent => sent.DeviceId == deviceId && sent.Silent == silent),
+            Arg.Any<CancellationToken>());
+    }
+
+    private static async Task<(Guid DeviceId, Guid BackupSourceId)> SwitchedToBackupAsync(
+        IServiceProvider provider,
+        string deviceType = "Light",
+        int? windowSeconds = null)
     {
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var instanceId = Guid.NewGuid();
         var main = new DeviceSource(instanceId, "lamp-main", "Light", null, Now);
         var backup = new DeviceSource(instanceId, "lamp-backup", "Light", null, Now);
-        var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, main, Now);
+        var device = new LogicalDevice(Guid.NewGuid(), deviceType, "Lamp", null, main, Now);
+        device.SetFreshnessTtlSecondsOverride(windowSeconds, Now);
         device.AttachSource(backup, Now);
         device.RecordSourceHealth(main.Id, SourceHealth.Online, Now);
         device.RecordSourceHealth(backup.Id, SourceHealth.Online, Now);

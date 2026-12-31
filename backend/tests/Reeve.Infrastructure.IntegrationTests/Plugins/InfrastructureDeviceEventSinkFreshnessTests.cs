@@ -224,6 +224,45 @@ public sealed class InfrastructureDeviceEventSinkFreshnessTests
             "a heartbeat re-publish was just ingested at `now`, so the device is fresh regardless of the stale UpdatedAtUtc");
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(3600, true)]
+    public async Task A_descriptor_push_calls_a_quiet_gas_detector_silent_only_with_its_own_window(int? windowSeconds, bool silent)
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var clock = new TestClock(At);
+        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+        var captured = new List<DeviceStateChangedEvent>();
+        notifier.NotifyDeviceStateChangedAsync(Arg.Do<DeviceStateChangedEvent>(captured.Add), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        var provider = CreateProvider(db, clock, notifier);
+
+        var instanceId = Guid.NewGuid();
+        db.SeedPluginInstance(instanceId);
+
+        var deviceId = Guid.NewGuid();
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(
+            db, deviceId, "gas-quiet", "Gas", "GasDetector", null, DeviceAvailability.Online, clock.UtcNow, instanceId);
+        device.SetFreshnessTtlSecondsOverride(windowSeconds, clock.UtcNow);
+        db.SaveChanges();
+
+        await using var sink = CreateSink(provider, instanceId, clock, notifier);
+        var descriptor = CanonicalAvailability.For(DeviceType.GasDetector)
+            .Toggle("gasdetector.gasDetected", controllable: false)
+            .Build();
+        await sink.DeviceCapabilitiesChangedAsync("gas-quiet", descriptor, CancellationToken.None);
+        await sink.DeviceStateChangedAsync("gas-quiet", """{"gas":false}""", CancellationToken.None);
+        await sink.WaitForSinkFlushAsync();
+
+        clock.UtcNow = At.AddHours(25);
+        captured.Clear();
+        await sink.DeviceCapabilitiesChangedAsync("gas-quiet", descriptor, CancellationToken.None);
+        await sink.WaitForSinkFlushAsync();
+
+        captured.Should().Contain(e => e.DeviceId == deviceId)
+            .Which.Silent.Should().Be(silent);
+    }
+
     private static CanonicalContracts.CapabilityAvailabilityDescriptor BuildLightDescriptor() =>
         CanonicalAvailability.For(DeviceType.Light)
             .Toggle("light.isOn", controllable: true)
