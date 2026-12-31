@@ -56,7 +56,7 @@ public static class HomeSummary
 
         if (draw is not null && HomeReadings.PowerWatts(live, draw) is { } watts)
         {
-            stats.Add(new HomeStat(HomeStatKind.Power, CanonicalValueFormatter.Number(watts, "watt"), "Power now", TileTone.Ok));
+            stats.Add(new HomeStat(HomeStatKind.Power, CanonicalValueFormatter.Number(watts, "watt"), PowerLabel(draw.Basis), TileTone.Ok));
         }
 
         var contacts = live.Select(ReadContact).Where(open => open is not null).ToList();
@@ -70,6 +70,13 @@ public static class HomeSummary
 
         return stats;
     }
+
+    private static string PowerLabel(string basis) => basis switch
+    {
+        HomeElectricityBasis.SubMeters => "Power now, incomplete",
+        HomeElectricityBasis.AllDevices => "Power now, approximate",
+        _ => "Power now",
+    };
 
     private static bool? ReadContact(TypedDeviceSummaryResponse device) =>
         device.CanonicalState is not null &&

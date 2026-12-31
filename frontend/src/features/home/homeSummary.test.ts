@@ -101,9 +101,9 @@ describe('summariseHome', () => {
     })
     const devices = [outlet('a', 100), outlet('b', 23), outlet('c', 7)]
 
-    expect(summariseHome(devices, none, listed('a', 'b')).powerWatts).toBe(123)
-    expect(summariseHome(devices, new Set(['a']), listed('a', 'b')).powerWatts).toBe(23)
-    expect(summariseHome(devices, none).powerWatts).toBeNull()
+    expect(summariseHome(devices, none, listed('a', 'b')).power).toEqual({ watts: 123, basis: 'AllDevices' })
+    expect(summariseHome(devices, new Set(['a']), listed('a', 'b')).power?.watts).toBe(23)
+    expect(summariseHome(devices, none).power).toBeNull()
   })
 
   it('lists the open contact sensors, and has no entry without a contact sensor', () => {

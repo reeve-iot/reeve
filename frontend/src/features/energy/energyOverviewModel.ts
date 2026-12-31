@@ -141,17 +141,4 @@ export function homeMidnightIso(now: Date, timeZone: string | undefined): string
   return (startOfDayInZone(dayInZone(now, timeZone), timeZone) ?? now).toISOString()
 }
 
-export const STATISTICS_SERIES_BATCH_LIMIT = 20
-
 export const ENERGY_STATISTICS_METRICS: readonly string[] = ['use']
-
-export function batchSeries<T>(
-  items: readonly T[],
-  size: number = STATISTICS_SERIES_BATCH_LIMIT,
-): T[][] {
-  const batches: T[][] = []
-  for (let index = 0; index < items.length; index += size) {
-    batches.push(items.slice(index, index + size))
-  }
-  return batches
-}

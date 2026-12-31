@@ -154,6 +154,7 @@ public sealed partial class DemoContentBuilder(
                 var sceneIds = await CreateScenesAsync(cancellationToken);
                 await CreateAutomationsAsync(helperIds, sceneIds, cancellationToken);
                 await CreateDashboardsAsync(rooms, helperIds, sceneIds, cancellationToken);
+                await CreateWholeSupplyMeterAsync(cancellationToken);
                 await SetFavoritesAsync(cancellationToken);
 
                 await workflowScope.CommitAsync(cancellationToken);
@@ -180,6 +181,19 @@ public sealed partial class DemoContentBuilder(
             throw new InvalidOperationException("Demo workflows were left drafts: " + string.Join("; ", unpublished.Select(p =>
                 $"{p.WorkflowId} ({p.Outcome}): " + string.Join(", ", p.Diagnostics.Select(d => $"{d.RuleId}: {d.Message}")))));
         }
+    }
+
+    private async Task CreateWholeSupplyMeterAsync(CancellationToken cancellationToken)
+    {
+        if (!deviceIds.TryGetValue(D.EnergyMeter, out var deviceId)
+            || await dbContext.UtilityMeters.AnyAsync(m => m.UtilityType == Reeve.Domain.Entities.UtilityType.Electricity, cancellationToken))
+        {
+            return;
+        }
+
+        dbContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Demo house meter", Reeve.Domain.Entities.UtilityType.Electricity, deviceId, "sensor.energy",
+            "watt_hour", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, locationId: null, parentMeterId: null, includeInCalculations: true,
+            description: null, now, measuresWholeSupply: true));
     }
 
     internal async Task SeedWorkflowLibraryForStructureTestAsync(DemoContentTarget target, CancellationToken cancellationToken,

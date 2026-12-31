@@ -16,7 +16,6 @@ const NONE: MainMeters = []
 export interface MainMetersAnswer {
   mains: MainMeters
   draw: HomeElectricityCount | null
-  use: HomeElectricityCount | null
   isPending: boolean
   isError: boolean
 }
@@ -72,7 +71,6 @@ export function useMainMeters(
   return {
     mains: data?.mains ?? NONE,
     draw: data?.draw ?? null,
-    use: data?.use ?? null,
     isPending: query.isPending,
     isError: query.isLoadingError,
   }

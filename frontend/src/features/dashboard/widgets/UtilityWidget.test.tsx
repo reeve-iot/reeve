@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { UtilityWidget } from './UtilityWidget'
 import { queryClient } from '../../../lib/queryClient'
+import { HOME_LAYOUTS } from '../../../test/homeLayouts'
 import type { UtilityType } from '../../../contracts/generated/dashboards'
 
 const testServer = setupServer()
@@ -357,6 +358,39 @@ describe('UtilityWidget', () => {
     expect(screen.getByText('65.2 %')).toBeInTheDocument()
     expect(screen.getByText('0.3 %')).toBeInTheDocument()
     expect(screen.getByText('m³')).toBeInTheDocument()
+  })
+
+  it.each(HOME_LAYOUTS)('prints the use of $name and says what it is', async (layout) => {
+    testServer.use(
+      http.post('/api/utility/aggregation', () =>
+        HttpResponse.json({
+          ...singleMeterData,
+          rows: [{ ...makeRow('electricity', 'Electricity', 'Electricity', 12, 100), usage: layout.total }],
+          scope: { ...emptyScope, basis: layout.basis, silentMeters: layout.silent },
+        }),
+      ),
+    )
+
+    render(<UtilityWidget widget={{ ...baseWidget, showProjection: false, showComparison: false }} />)
+
+    await screen.findByText('Current period')
+    if (layout.shortfall === null) expect(screen.queryByTestId('utility-widget-home-basis')).not.toBeInTheDocument()
+    else expect(screen.getByTestId('utility-widget-home-basis')).toHaveTextContent(layout.shortfall)
+    fireEvent.click(screen.getByRole('tab', { name: /table/i }))
+    expect(await screen.findByText(String(layout.total))).toBeInTheDocument()
+  })
+
+  it('says nothing about the home when the widget shows chosen meters', async () => {
+    testServer.use(
+      http.post('/api/utility/aggregation', () =>
+        HttpResponse.json({ ...singleMeterData, scope: { ...emptyScope, basis: null, silentMeters: null } }),
+      ),
+    )
+
+    render(<UtilityWidget widget={{ ...baseWidget, showComparison: false }} />)
+
+    await screen.findByText('Current period')
+    expect(screen.queryByTestId('utility-widget-home-basis')).not.toBeInTheDocument()
   })
 
   it('keeps a partial coverage below 100 from reading 100', async () => {

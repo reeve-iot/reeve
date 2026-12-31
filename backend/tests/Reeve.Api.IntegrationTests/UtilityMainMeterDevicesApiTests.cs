@@ -61,14 +61,12 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         var meters = await client.GetAsync("/api/utility/meters");
 
         mainDevices!.Mains.Should().ContainSingle().Which.DeviceId.Should().Be(mainsDeviceId);
-        mainDevices.Use!.Basis.Should().Be(HomeElectricityBasis.MainMeters);
-        mainDevices.Use.Readings.Should().Equal(new CountedReading(mainsDeviceId, "Mains", "sensor.energy"));
         mainDevices.Draw!.Basis.Should().Be(HomeElectricityBasis.AllDevices);
         meters.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
-    public async Task A_user_who_sees_one_device_through_an_override_gets_its_draw_and_use_and_nothing_else()
+    public async Task A_user_who_sees_one_device_through_an_override_gets_its_draw_and_use_and_is_told_of_no_other()
     {
         await SeedMainsWithAPlugBehindAsync();
         var userId = Guid.NewGuid();
@@ -102,9 +100,13 @@ public sealed class UtilityMainMeterDevicesApiTests : IDisposable
         answer.Draw!.Readings.Should().Equal(new CountedReading(plugDeviceId, "Plug", "outlet.power.power"));
         answer.Draw.SilentMains.Should().BeEmpty();
         answer.Draw.LoneMeters.Should().BeEmpty();
-        answer.Use!.Readings.Should().Equal(new CountedReading(plugDeviceId, "Plug", "outlet.power.energy"));
-        answer.Use.SilentMains.Should().BeEmpty();
-        answer.Use.LoneMeters.Should().BeEmpty();
+
+        var use = await client.GetFromJsonAsync<HomeUseResponse>(
+            "/api/utility/home-use?fromUtc=2026-06-01T00:00:00Z&toUtc=2026-06-02T00:00:00Z");
+
+        use!.Basis.Should().Be(HomeElectricityBasis.AllDevices);
+        use.SilentMains.Should().BeEmpty();
+        use.LoneMeters.Should().BeEmpty();
     }
 
     [Fact]

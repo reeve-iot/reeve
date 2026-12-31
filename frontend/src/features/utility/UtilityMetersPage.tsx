@@ -53,51 +53,65 @@ export default function UtilityMetersPage() {
 
   const requestedMeter = meters.find((meter) => meter.id === searchParams.get(OPEN_EDITOR_PARAM))
   const dialogMeter = editingMeter ?? requestedMeter ?? null
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const showSaveError = (failure: Error) => setSaveError(failure.message)
+
   const closeDialog = () => {
+    setSaveError(null)
     setIsDialogOpen(false)
     setEditingMeter(null)
     if (searchParams.has(OPEN_EDITOR_PARAM)) setSearchParams({}, { replace: true })
   }
 
+  const refreshMeterFigures = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.utility.aggregation })
+  }
+
   const createMutation = useMutation({
     mutationFn: (data: CreateUtilityMeterRequest) => apiClient.utility.meters.create(data),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      refreshMeterFigures()
       closeDialog()
     },
+    onError: showSaveError,
   })
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: CreateUtilityMeterRequest }) =>
       apiClient.utility.meters.update(id, data),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      refreshMeterFigures()
       closeDialog()
     },
+    onError: showSaveError,
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.meters.delete(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      refreshMeterFigures()
     },
   })
 
   const [dialogInstance, setDialogInstance] = useState(0)
 
   const handleAdd = () => {
+    setSaveError(null)
     setEditingMeter(null)
     setDialogInstance((instance) => instance + 1)
     setIsDialogOpen(true)
   }
 
   const handleEdit = (meter: UtilityMeterResponse) => {
+    setSaveError(null)
     setEditingMeter(meter)
     setDialogInstance((instance) => instance + 1)
     setIsDialogOpen(true)
   }
 
   const handleSave = (data: CreateUtilityMeterRequest) => {
+    setSaveError(null)
     if (dialogMeter) {
       updateMutation.mutate({ id: dialogMeter.id, data })
     } else {
@@ -175,6 +189,9 @@ export default function UtilityMetersPage() {
                     ) : (
                       <Chip label="Inactive" size="small" variant="outlined" />
                     )}
+                    {meter.measuresWholeSupply && (
+                      <Chip label="Whole supply" size="small" color="primary" variant="outlined" sx={{ ml: 1 }} />
+                    )}
                     {!meter.sourceDeviceAvailable && (
                       <Tooltip title={SOURCE_UNAVAILABLE_HINT}>
                         <Chip
@@ -247,6 +264,8 @@ export default function UtilityMetersPage() {
         open={isDialogOpen || requestedMeter !== undefined}
         onClose={closeDialog}
         onSave={handleSave}
+        saveError={saveError}
+        saving={createMutation.isPending || updateMutation.isPending}
         initialData={dialogMeter}
       />
 

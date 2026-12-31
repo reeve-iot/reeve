@@ -119,9 +119,6 @@ public sealed record MainMeterDevicesResponse(IReadOnlyCollection<MainMeterDevic
 {
     /// <summary>What to add up for the power the home draws now.</summary>
     public HomeElectricityCount? Draw { get; init; }
-
-    /// <summary>What to add up for the energy the home has used.</summary>
-    public HomeElectricityCount? Use { get; init; }
 }
 
 public static class HomeElectricityBasis

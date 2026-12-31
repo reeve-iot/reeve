@@ -34,6 +34,9 @@ choose **Seed demo content**. You get nine rooms with simulated lights, sensors,
 The demo home uses a plugin from the marketplace, and that list fills in the first few minutes after the start. If Reeve
 says that the index does not list the plugin, the list is still loading: try again a little later.
 
+The demo home has a meter, **Demo house meter**, that counts as the whole supply. To remove the demo again, delete this
+meter first, under **Energy > Utility meters** in the Advanced view, and then the demo plugin.
+
 ## 4. Add your first device
 
 Zigbee2MQTT is the example here. Every plugin works the same way.

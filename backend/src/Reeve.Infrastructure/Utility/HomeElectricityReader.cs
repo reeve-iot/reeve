@@ -3,7 +3,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Devices;
@@ -20,10 +19,6 @@ internal sealed class HomeElectricityReader(
 {
     private static readonly IReadOnlySet<string> DrawKeys = HomeElectricity.NumberKeys("watt");
 
-    private static readonly IReadOnlySet<string> EnergyKeys = HomeElectricity.NumberKeys("watt_hour");
-
-    private static readonly string[] CountedKeys = [.. DrawKeys, .. EnergyKeys];
-
     public async Task<MainMeterDevicesResponse> ReadAsync(Guid userId, CancellationToken ct)
     {
         var meters = await HomeElectricity.LoadMetersAsync(dbContext, ct);
@@ -33,7 +28,7 @@ internal sealed class HomeElectricityReader(
             {
                 d.Id,
                 d.FriendlyName,
-                Keys = d.Capabilities.Where(c => CountedKeys.Contains(c.CapabilityKey)).Select(c => c.CapabilityKey).ToList(),
+                Keys = d.Capabilities.Where(c => DrawKeys.Contains(c.CapabilityKey)).Select(c => c.CapabilityKey).ToList(),
             })
             .ToListAsync(ct);
 
@@ -44,16 +39,11 @@ internal sealed class HomeElectricityReader(
         var viewableNow = inTokenScope
             .Where(id => DeviceAccessContextProvider.ResolveAccess(accessContext, id, now).CanView)
             .ToHashSet();
-        var viewableEver = inTokenScope.Where(id => CanViewAtAnyTime(accessContext, id)).ToHashSet();
 
         var drawTree = HomeElectricity.TreeOf(meters, viewableNow);
         var drawDevices = devices
             .Where(d => viewableNow.Contains(d.Id))
-            .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys.Where(DrawKeys.Contains).ToList()))
-            .ToList();
-        var useDevices = devices
-            .Where(d => viewableEver.Contains(d.Id))
-            .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys.Where(EnergyKeys.Contains).ToList()))
+            .Select(d => new HomeElectricity.Device(d.Id, d.FriendlyName, d.Keys))
             .ToList();
 
         return new MainMeterDevicesResponse(drawTree.Supplies
@@ -64,10 +54,6 @@ internal sealed class HomeElectricityReader(
             .ToList())
         {
             Draw = await CountDrawAsync(userId, meters, drawTree, drawDevices, ct),
-            Use = HomeElectricity.Count(
-                meters,
-                useDevices,
-                useDevices.Where(d => d.Properties.Count > 0).Select(d => d.Id).ToHashSet()),
         };
     }
 
@@ -131,10 +117,4 @@ internal sealed class HomeElectricityReader(
             ? watts
             : null;
 
-    private static bool CanViewAtAnyTime(UserAccessContext context, Guid deviceId)
-    {
-        if (context.Overrides.TryGetValue(deviceId, out var mode))
-            return mode != DeviceAccessOverrideMode.Hidden;
-        return context.BaseCanView;
-    }
 }
