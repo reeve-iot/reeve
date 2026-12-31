@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Configuration.Watching;
 using Reeve.Infrastructure.Helpers;
@@ -13,7 +14,9 @@ namespace Reeve.Infrastructure.Tests.Configuration.Watching;
 
 public sealed class ConfigTablesTests
 {
-    private static readonly ConfigTables[] Tables = Load();
+    private const long MemoryLimitBytes = 5_000_000;
+
+    private static readonly ConfigTables[] Tables = [.. BuildModels().Select(ConfigTables.For)];
 
     public static TheoryData<string, ConfigGroup[]> Statements => new()
     {
@@ -107,13 +110,31 @@ public sealed class ConfigTablesTests
     public void A_statement_belongs_to_the_groups_whose_columns_it_writes(string sql, ConfigGroup[] groups) =>
         Tables.SelectMany(tables => tables.GroupsWrittenBy(sql)).Distinct().Should().BeEquivalentTo(groups);
 
-    private static ConfigTables[] Load()
+    [Fact]
+    public void Building_the_tables_and_matching_every_statement_takes_little_memory()
     {
-        using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql("Host=unused").Options);
-        using var workloads = new WorkloadsDbContext(
-            new DbContextOptionsBuilder<WorkloadsDbContext>().UseNpgsql("Host=unused").Options, new WorkloadsStoreOptions());
-        using var workflows = new WorkflowDbContext(
-            new DbContextOptionsBuilder<WorkflowDbContext>().UseNpgsql("Host=unused").UseWorkflowPostgreSqlSchema().Options);
-        return [ConfigTables.For(db.Model), ConfigTables.For(workloads.Model), ConfigTables.For(workflows.Model)];
+        var models = BuildModels();
+        var statements = Statements.Select(row => row.Data.Item1).ToArray();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+
+        foreach (var tables in models.Select(ConfigTables.For))
+        {
+            foreach (var sql in statements)
+                tables.GroupsWrittenBy(sql);
+        }
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(MemoryLimitBytes);
     }
+
+    private static IModel[] BuildModels()
+    {
+        using var db = new ReeveDbContext(Options<ReeveDbContext>().Options);
+        using var workloads = new WorkloadsDbContext(Options<WorkloadsDbContext>().Options, new WorkloadsStoreOptions());
+        using var workflows = new WorkflowDbContext(Options<WorkflowDbContext>().UseWorkflowPostgreSqlSchema().Options);
+        return [db.Model, workloads.Model, workflows.Model];
+    }
+
+    private static DbContextOptionsBuilder<TContext> Options<TContext>()
+        where TContext : DbContext =>
+        new DbContextOptionsBuilder<TContext>().UseNpgsql("Host=unused").EnableServiceProviderCaching(false);
 }
