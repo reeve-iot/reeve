@@ -117,7 +117,7 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_channel_name_or_a_critical_change_announces_the_definition_and_a_rename_alone_does_not()
+    public async Task A_critical_change_announces_the_definition_and_a_rename_alone_does_not()
     {
         var device = await SeedDeviceAsync();
 
@@ -125,11 +125,9 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
         var afterRename = _definitions.Announced.ToArray();
         await Service().UpdateDeviceMetadataAsync(ActorId, device.Id, new UpdateDeviceMetadataRequest(
             "Renamed", CriticalCapabilities: new Dictionary<string, bool> { ["power"] = true }));
-        await Service().UpdateDeviceMetadataAsync(ActorId, device.Id, new UpdateDeviceMetadataRequest(
-            "Renamed", new Dictionary<string, string?> { ["switch.channels[1].isOn"] = "Kettle" }));
 
         afterRename.Should().BeEmpty();
-        _definitions.Announced.Should().Equal(device.Id, device.Id);
+        _definitions.Announced.Should().Equal(device.Id);
     }
 
     [Fact]

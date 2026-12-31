@@ -1000,6 +1000,37 @@ public sealed class HouseholdServiceTests
     }
 
     [Fact]
+    public async Task UpdateDeviceMetadataAsync_naming_a_channel_announces_the_definition_REST_answers()
+    {
+        var dbName = nameof(UpdateDeviceMetadataAsync_naming_a_channel_announces_the_definition_REST_answers);
+        using var dbContext = TestDbContextFactory.Create(dbName);
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
+        var (notifier, pushed) = CreateCapturingNotifier();
+        var service = CreateServiceWithNotifier(dbContext, clock, notifier);
+        var device = AddGangDevice(dbContext, clock);
+        var descriptor = new CapabilityAvailabilityDescriptor(
+            Reeve.Contracts.Devices.Canonical.DeviceType.Switch,
+            [new CapabilityAvailability("switch.channels", CapabilityKind.Channel, false, "Channels",
+                ChannelLabels: [new ChannelLabel(1, "Channel 1")])]);
+        dbContext.DeviceCurrentStates.Add(new DeviceCurrentState(
+            device.Sources.Single().Id,
+            JsonDocument.Parse("{}"),
+            clock.UtcNow,
+            clock.UtcNow,
+            typedStateJson: null,
+            capabilityDescriptorJson: JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options)));
+        await dbContext.SaveChangesAsync();
+
+        await service.UpdateDeviceMetadataAsync(Guid.NewGuid(), device.Id,
+            new UpdateDeviceMetadataRequest("Gang Device", new Dictionary<string, string?> { ["switch.channels[1].isOn"] = "Kettle" }));
+
+        var definition = pushed.Should().ContainSingle().Subject;
+        definition.AvailabilityDescriptor!.Capabilities.Single().ChannelLabels
+            .Should().ContainSingle().Which.Label.Should().Be("Kettle");
+        await definition.ShouldEqualRestAsync(dbContext, clock);
+    }
+
+    [Fact]
     public async Task UpdateDeviceMetadataAsync_clearing_critical_flag_pushes_descriptor_with_flag_false()
     {
         var dbName = nameof(UpdateDeviceMetadataAsync_clearing_critical_flag_pushes_descriptor_with_flag_false);

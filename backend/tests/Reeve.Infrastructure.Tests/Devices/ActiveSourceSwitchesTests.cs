@@ -1,0 +1,105 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using Reeve.Application.Devices;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Helpers;
+using Reeve.Tests.Shared;
+using LightDevice = Reeve.Contracts.Devices.Canonical.LightDevice;
+using SourceHealth = Reeve.Domain.Entities.SourceHealth;
+
+namespace Reeve.Infrastructure.Tests.Devices;
+
+public sealed class ActiveSourceSwitchesTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Automations_get_the_new_source_although_the_clients_cannot_be_told(bool sessionLossReadable)
+    {
+        var database = Guid.NewGuid().ToString();
+        var values = Substitute.For<IDeviceRealtimeNotifier>();
+        values.NotifyDeviceStateChangedAsync(Arg.Any<DeviceStateChangedEvent>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("the hub is gone"));
+        var switched = Substitute.For<ILogicalDeviceRealtimeNotifier>();
+        switched.NotifyActiveSourceChangedAsync(Arg.Any<LogicalDeviceActiveSourceChangedEvent>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("the hub is gone"));
+
+        var services = new ServiceCollection();
+        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database));
+        services.AddSingleton(values);
+        services.AddSingleton(switched);
+        if (sessionLossReadable)
+        {
+            services.AddScoped(_ => TestSessionLoss.None());
+        }
+
+        await using var provider = services.BuildServiceProvider();
+        var (deviceId, backupSourceId) = await SwitchedToBackupAsync(provider);
+
+        var graph = new HelperGraphTestState();
+        var helperId = Guid.NewGuid();
+        graph.Name(deviceId, "Lamp");
+        graph.SetDependencies(helperId, ["deviceRaw:Lamp"]);
+        var requests = new RecordingHelperRequests();
+        var typedFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
+        var fed = new ConcurrentQueue<Guid>();
+        typedFeed.SubscribeCanonical((_, _, stamp, _) =>
+        {
+            fed.Enqueue(stamp.SourceId);
+            return Task.CompletedTask;
+        });
+        var switches = new ActiveSourceSwitches(
+            provider.GetRequiredService<IServiceScopeFactory>(), new FakeLiveDeviceStates(), typedFeed,
+            new RecordingDefinitionAnnouncer(), graph.Graphs, requests, TestHelperMetrics.Create(), new TestClock(Now),
+            Options.Create(new AutomationFreshnessOptions()), Options.Create(new TelemetryIngestOptions()),
+            NullLogger<ActiveSourceSwitches>.Instance);
+
+        await switches.AnnounceAsync([deviceId]);
+
+        fed.Should().Equal(backupSourceId);
+        requests.RequestedAfterSwitch.Should().Equal(helperId);
+    }
+
+    private static async Task<(Guid DeviceId, Guid BackupSourceId)> SwitchedToBackupAsync(IServiceProvider provider)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var instanceId = Guid.NewGuid();
+        var main = new DeviceSource(instanceId, "lamp-main", "Light", null, Now);
+        var backup = new DeviceSource(instanceId, "lamp-backup", "Light", null, Now);
+        var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, main, Now);
+        device.AttachSource(backup, Now);
+        device.RecordSourceHealth(main.Id, SourceHealth.Online, Now);
+        device.RecordSourceHealth(backup.Id, SourceHealth.Online, Now);
+        db.LogicalDevices.Add(device);
+        db.DeviceCurrentStates.AddRange(StateOf(main), StateOf(backup));
+        await db.SaveChangesAsync();
+        device.RecordSourceHealth(main.Id, SourceHealth.Offline, Now);
+        await db.SaveChangesAsync();
+        device.ActiveSourceId.Should().Be(backup.Id);
+        return (device.Id, backup.Id);
+    }
+
+    private static DeviceCurrentState StateOf(DeviceSource source)
+    {
+        var state = new LightDevice(Guid.NewGuid(), source.ExternalId, "Lamp", Online: true, Now, IsOn: true, Brightness: 50);
+        return new DeviceCurrentState(
+            source.Id, JsonDocument.Parse("{}"), Now, Now,
+            JsonSerializer.SerializeToDocument(state, state.GetType(), JsonSerializerOptions.Web));
+    }
+}
