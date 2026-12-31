@@ -116,6 +116,14 @@ the type of an existing endpoint after an override change and shows the new type
   shape and only turns unreachable. A device first seen while offline is exposed from its newest-seen source with no
   state. When the last source of a device goes offline, or one returns, the bridge is sent a new exposure snapshot
   without waiting for the periodic one.
+- A device that has [gone silent](../architecture/device-model.md) is shown as unreachable and keeps its shape and last
+  values: a sensor, or a smoke, carbon monoxide or gas detector with its own freshness window, after a day without a
+  report. No state change marks that moment, so the bridge learns it with the next snapshot, at most 25 seconds later,
+  and takes the device back with its next report. A bridge of an earlier release keeps showing it as reachable.
+  This also greys out a healthy sensor that reports only on change, such as a door contact or a leak sensor, once it has
+  been quiet that long. It stays in the Matter home with its room and routines. The time is
+  [`Automations:Freshness:SilentAfterSeconds`](../operations/configuration.md), one value for the whole home; a
+  sensor's own freshness window does not change it.
 - State frames carry a sequence number that is monotonic per backend link. Stale or out-of-order frames are dropped. A
   device's pending frame is replaced by its newest. A snapshot is applied to a device only when it is newer than the
   device's last applied frame.
@@ -458,7 +466,7 @@ How devices become endpoints:
 | The bridge is on a multi-homed host and announces on the wrong interface | Interface selection defaults badly | Set `MATTER_BRIDGE_NETWORK_INTERFACE` to the LAN interface name or an address it holds. A value naming neither fails the boot with a config exit code. |
 | "Uncertified accessory" prompt | The shipped test attestation identity | Accept once. It disappears only after certification. |
 | One ecosystem refuses to commission at all | It requires the test vendor and product id to be registered in a free developer-console project, and test ids are limited to a few accounts | Register them and commission with that account |
-| A device is greyed out in the controller | Reeve considers it stale or unreachable, which maps to the Matter reachable flag | It recovers when Reeve sees the device again. A device that is un-exposed or deleted is removed from the bridge, not marked unreachable. |
+| A device is greyed out in the controller | Reeve considers it unreachable or silent, which maps to the Matter reachable flag | It recovers when Reeve sees the device again. A device that is un-exposed or deleted is removed from the bridge, not marked unreachable. |
 | Every ecosystem must be re-paired after a redeploy | The fabric volume was lost, or the node's storage identity changed | Restore the volume from its snapshot or archive. Without one, pair every ecosystem again. |
 | Fabric slots exhausted | One ecosystem consumes two slots, and another caps at roughly fifty bridged devices | Unpair an unused fabric. Raising the node's supported-fabrics number changes nothing. |
 | Media controls, sirens and alarm panels work in one ecosystem and not others | Each controller decides how it renders the bridged types | Compare it with the documented rendering. A mismatch, such as a controller crashing on the raw cluster, is a defect worth reporting |

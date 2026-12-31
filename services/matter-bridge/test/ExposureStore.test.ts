@@ -122,6 +122,17 @@ describe("ExposureStore — revision gating", () => {
     expect(save).toHaveBeenCalledTimes(4);
   });
 
+  it("takes the current silence over to the shape it keeps for an offline device", async () => {
+    const { store } = await loadedStore();
+    await store.applySnapshot(snapshot(1, [{ ...device(A), silent: true }]));
+
+    await store.applySnapshot(snapshot(2, [{ ...device(A), availability: "Offline", silent: false }]));
+    expect(store.get(A)).toMatchObject({ availability: "Offline", silent: false });
+
+    await store.applyAdd({ ...device(A), availability: "Offline" });
+    expect(store.get(A)).not.toHaveProperty("silent");
+  });
+
   it("retries a failed save when the identical snapshot arrives again", async () => {
     const save = vi.fn().mockRejectedValueOnce(new Error("disk unavailable")).mockResolvedValue(undefined);
     const store = new ExposureStore({ load: async () => undefined, save });

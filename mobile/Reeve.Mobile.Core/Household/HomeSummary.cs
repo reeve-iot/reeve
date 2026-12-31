@@ -13,7 +13,7 @@ public enum HomeStatKind
     Doors,
 }
 
-public sealed record HomeStat(HomeStatKind Kind, string Value, string Label, TileTone Tone)
+public sealed record HomeStat(HomeStatKind Kind, string Value, string Label, TileTone Tone, string Note = "")
 {
     public string IconKey => Kind switch
     {
@@ -29,12 +29,11 @@ public static class HomeSummary
     private const string ContactOpen = "sensor.contactOpen";
 
     public static IReadOnlyList<HomeStat> From(IEnumerable<TypedDeviceSummaryResponse> devices) =>
-        From(devices, []);
+        From(devices, null);
 
-    public static IReadOnlyList<HomeStat> From(IEnumerable<TypedDeviceSummaryResponse> devices, IReadOnlyCollection<MainMeterDevice> mains)
+    public static IReadOnlyList<HomeStat> From(IEnumerable<TypedDeviceSummaryResponse> devices, HomeElectricityCount? draw)
     {
         ArgumentNullException.ThrowIfNull(devices);
-        ArgumentNullException.ThrowIfNull(mains);
 
         var live = devices.Where(device => !DeviceReachability.IsUnreachable(device)).ToList();
         var stats = new List<HomeStat>();
@@ -55,9 +54,9 @@ public static class HomeSummary
                 TileTone.Err));
         }
 
-        if (HomeReadings.PowerWatts(live, mains) is { } watts)
+        if (draw is not null && HomeReadings.PowerWatts(live, draw) is { } watts)
         {
-            stats.Add(new HomeStat(HomeStatKind.Power, CanonicalValueFormatter.Number(watts, "watt"), "Power now", TileTone.Ok));
+            stats.Add(new HomeStat(HomeStatKind.Power, CanonicalValueFormatter.Number(watts, "watt"), "Power now", TileTone.Ok, PowerNote(draw.Basis)));
         }
 
         var contacts = live.Select(ReadContact).Where(open => open is not null).ToList();
@@ -71,6 +70,13 @@ public static class HomeSummary
 
         return stats;
     }
+
+    private static string PowerNote(string basis) => basis switch
+    {
+        HomeElectricityBasis.SubMeters => "incomplete",
+        HomeElectricityBasis.AllDevices => "approximate",
+        _ => string.Empty,
+    };
 
     private static bool? ReadContact(TypedDeviceSummaryResponse device) =>
         device.CanonicalState is not null &&
@@ -86,12 +92,11 @@ internal static class HomeReadings
 
     private static readonly string[] TemperatureReadingSuffixes = [".temperature", ".currentTemperature"];
 
-    private static readonly string[] PowerKeys = CanonicalCapabilityCatalog.All.Values
+    private static readonly HashSet<string> DrawKeys = CanonicalCapabilityCatalog.All.Values
         .SelectMany(descriptors => descriptors)
         .Where(descriptor => descriptor.Kind == CapabilityKind.Number && descriptor.Unit == "watt")
         .Select(descriptor => descriptor.Key)
-        .Distinct()
-        .ToArray();
+        .ToHashSet(StringComparer.Ordinal);
 
     public static bool IsLight(TypedDeviceSummaryResponse device) =>
         DeviceCategories.Presented(device) == DeviceCategory.Light;
@@ -114,39 +119,36 @@ internal static class HomeReadings
         return readings.Count > 0 ? (readings.Average(reading => reading.Celsius), false) : null;
     }
 
-    public static double? PowerWatts(IEnumerable<TypedDeviceSummaryResponse> devices, IReadOnlyCollection<MainMeterDevice> mains)
+    public static double? PowerWatts(IEnumerable<TypedDeviceSummaryResponse> devices, HomeElectricityCount draw)
     {
-        var readKeys = mains.ToDictionary(main => main.DeviceId, main => main.SourceProperty);
-        var draws = devices
-            .Select(device => (device.Id, Watts: DeviceDraw(device, readKeys.GetValueOrDefault(device.Id))))
-            .Where(draw => draw.Watts is >= 0)
+        var byId = devices.ToDictionary(device => device.Id);
+        var counted = draw.Readings
+            .GroupBy(reading => reading.DeviceId)
+            .Select(group => byId.TryGetValue(group.Key, out var device)
+                ? GivenWatts(device, group.Select(reading => reading.Property))
+                : null)
+            .OfType<double>()
             .ToList();
-        if (draws.Count == 0)
+        return counted.Count > 0 ? counted.Sum() : null;
+    }
+
+    public static bool GivesDraw(TypedDeviceSummaryResponse device, string? mainReads)
+    {
+        var keys = mainReads is not null && DrawKeys.Contains(mainReads) && ReadNumber(device, mainReads) is not null
+            ? [mainReads]
+            : (IEnumerable<string>)DrawKeys;
+        return GivenWatts(device, keys) is not null;
+    }
+
+    private static double? GivenWatts(TypedDeviceSummaryResponse device, IEnumerable<string> properties)
+    {
+        if (DeviceReachability.IsUnreachable(device))
         {
             return null;
         }
 
-        var reporting = draws.Select(draw => draw.Id).ToHashSet();
-        var countedDevices = mains
-            .SelectMany(main => reporting.Contains(main.DeviceId) ? [main.DeviceId] : main.SubMeterDeviceIds)
-            .ToHashSet();
-        var counted = draws.Where(draw => countedDevices.Contains(draw.Id)).ToList();
-        return (counted.Count > 0 ? counted : draws).Sum(draw => draw.Watts!.Value);
-    }
-
-    private static double? DeviceDraw(TypedDeviceSummaryResponse device, string? readKey)
-    {
-        var keys = readKey is not null && PowerKeys.Contains(readKey) && ReadNumber(device, readKey) is not null ? [readKey] : PowerKeys;
-        double? draw = null;
-        foreach (var key in keys)
-        {
-            if (ReadNumber(device, key) is { } watts)
-            {
-                draw = (draw ?? 0) + watts;
-            }
-        }
-
-        return draw;
+        var watts = properties.Select(property => ReadNumber(device, property)).OfType<double>().ToList();
+        return watts.Count > 0 && watts.Sum() >= 0 ? watts.Sum() : null;
     }
 
     private static IEnumerable<(string Key, double Celsius)> TemperatureReadings(TypedDeviceSummaryResponse device)

@@ -18,6 +18,7 @@ import {
 import { apiClient } from '../../lib/api'
 import { formatNumber } from '../../lib/formatNumber'
 import { buildUser } from '../../test/fixtures'
+import { HOME_LAYOUTS, layoutDevice } from '../../test/homeLayouts'
 import { useAuthStore } from '../auth/authStore'
 import { queryKeys } from '../../lib/queryKeys'
 import { BASIC_AVAILABILITY_REFETCH_MS } from '../devices/typedDevicesQuery'
@@ -328,10 +329,20 @@ describe('drawing now with a whole-home main meter', () => {
     return card?.textContent ?? ''
   }
 
-  it('shows the main meter alone when the plugs sit behind it, for a user who cannot read the meters', async () => {
-    const mainDevices = vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue({
-      mains: [{ deviceId: MAINS_ID, sourceProperty: 'outlet.power.energy', subMeterDeviceIds: [TV_ID, COFFEE_ID] }],
-    })
+  function answer(...counted: string[]) {
+    return {
+      mains: [],
+      draw: {
+        basis: 'MainMeters' as const,
+        readings: counted.map((deviceId) => ({ deviceId, deviceName: deviceId, property: 'outlet.power.power' })),
+        silentMains: [],
+        loneMeters: [],
+      },
+    }
+  }
+
+  it('adds up what the server says, for a user who cannot read the meters', async () => {
+    const mainDevices = vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue(answer(MAINS_ID))
     const meters = vi.spyOn(apiClient.utility.meters, 'list')
     useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
 
@@ -342,13 +353,36 @@ describe('drawing now with a whole-home main meter', () => {
     expect(meters).not.toHaveBeenCalled()
   })
 
-  it('sums every device when the home has no main meter', async () => {
-    vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue({ mains: [] })
+  it('adds up every reading the server lists', async () => {
+    vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue(answer(MAINS_ID, TV_ID, COFFEE_ID))
     useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
 
     renderHome()
 
     await waitFor(async () => expect(await drawingNow()).toContain(formatNumber(1545.2, 'watt')))
+  })
+
+  it.each(HOME_LAYOUTS)('says what the draw of $name is', async (layout) => {
+    getTypedDevices.mockResolvedValue(
+      layout.present.map((letter) => powered(layoutDevice(letter).id, layoutDevice(letter).name, layoutDevice(letter).amount)) as never,
+    )
+    vi.spyOn(apiClient.utility.meters, 'mainDevices').mockResolvedValue({
+      mains: [],
+      draw: {
+        basis: layout.basis,
+        readings: layout.counted.map((device) => ({ ...device, property: 'outlet.power.power' })),
+        silentMains: [...layout.silent],
+        loneMeters: [...layout.lone],
+      },
+    })
+    useAuthStore.setState({ user: buildUser(['devices.view']), status: 'authenticated' })
+
+    renderHome()
+
+    const summary = await screen.findByRole('group', { name: 'Home summary' })
+    await waitFor(() => expect(within(summary).getByText(layout.drawingNow)).toBeInTheDocument())
+    const card = within(summary).getByText(layout.drawingNow).closest('[data-testid="home-summary-card"]')
+    expect(card?.textContent).toContain(formatNumber(layout.total, 'watt'))
   })
 })
 

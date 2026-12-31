@@ -134,7 +134,6 @@ public sealed class UtilityMetersController(IUtilityMeterService utilityMeterSer
     }
 
     [HttpGet("main-devices")]
-    [Authorize(Policy = PermissionCodes.DevicesView)]
     [ProducesResponseType<MainMeterDevicesResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<MainMeterDevicesResponse>> GetMainMeterDevices(CancellationToken cancellationToken)
     {

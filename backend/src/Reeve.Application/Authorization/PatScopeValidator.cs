@@ -25,6 +25,10 @@ public sealed record PatScopeValidationResult(
 
 public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPatScopeValidator
 {
+    private static readonly HashSet<string> AuthoringPermissions = new(
+        [PermissionCodes.AutomationsManage, PermissionCodes.HelpersManage, PermissionCodes.BlueprintsInstall],
+        StringComparer.OrdinalIgnoreCase);
+
     private readonly IPatScopeDeviceLookup deviceLookup = deviceLookup;
 
     public async Task<PatScopeValidationResult> ValidateAsync(
@@ -37,9 +41,26 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
 
         ValidatePermissions(candidate, userPermissions, errors, warnings);
         await ValidateDevicesAsync(candidate, errors, cancellationToken);
+        WarnAboutAuthoring(candidate, warnings);
 
         return new PatScopeValidationResult(errors, warnings);
     }
+
+    private static void WarnAboutAuthoring(PatScope candidate, List<string> warnings)
+    {
+        if (candidate.Devices.Mode != PatDeviceFilterMode.All
+            && !HoldsMoreCodesThanExist(candidate.Permissions)
+            && (candidate.Permissions.IsWildcard
+                || candidate.Permissions.Codes.Any(code => AuthoringPermissions.Contains(code))))
+        {
+            warnings.Add(
+                "A token limited to some devices cannot create, change, switch on or debug automations, " +
+                "workflows or helpers, or install blueprints; it can still run automations.");
+        }
+    }
+
+    private static bool HoldsMoreCodesThanExist(PatPermissionFilter permissions) =>
+        !permissions.IsWildcard && permissions.Codes.Count > PermissionCodes.All.Count;
 
     private static void ValidatePermissions(
         PatScope candidate,
@@ -47,14 +68,21 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
         List<PatScopeValidationError> errors,
         List<string> warnings)
     {
+        if (HoldsMoreCodesThanExist(candidate.Permissions))
+        {
+            errors.Add(new PatScopeValidationError(
+                "scopes.permissions",
+                $"A token scope lists at most {PermissionCodes.All.Count} permission codes, one of each that exists."));
+            return;
+        }
+
         if (!candidate.Permissions.IsWildcard)
         {
             var userSet = new HashSet<string>(userPermissions, StringComparer.OrdinalIgnoreCase);
             var knownCodes = new HashSet<string>(PermissionCodes.All, StringComparer.OrdinalIgnoreCase);
 
-            for (var i = 0; i < candidate.Permissions.Codes.Count; i++)
+            foreach (var (i, code) in candidate.Permissions.Codes.Index())
             {
-                var code = candidate.Permissions.Codes[i];
                 if (string.IsNullOrWhiteSpace(code))
                 {
                     errors.Add(new PatScopeValidationError(

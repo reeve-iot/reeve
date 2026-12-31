@@ -33,14 +33,21 @@ internal static class DeviceFreshnessLabel
         return BatteryCadenceDeviceTypes.Contains(deviceType) ? options.SensorLabelTtl : NoSilenceWindow;
     }
 
-    public static bool IsSilent(string? deviceType, DateTimeOffset? observedAtUtc, DateTimeOffset now, AutomationFreshnessOptions options)
+    public static bool IsSilent(
+        string? deviceType,
+        int? overrideSeconds,
+        DateTimeOffset? observedAtUtc,
+        DateTimeOffset now,
+        AutomationFreshnessOptions options)
     {
         if (deviceType is null || observedAtUtc is null)
         {
             return false;
         }
 
-        var cadence = PresenceDeviceTypes.Contains(deviceType) || BatteryCadenceDeviceTypes.Contains(deviceType);
+        var cadence = PresenceDeviceTypes.Contains(deviceType)
+            || BatteryCadenceDeviceTypes.Contains(deviceType)
+            || (overrideSeconds is > 0 && SafetySensorTypes.Contains(deviceType));
         return cadence && now - observedAtUtc.Value > options.SilentAfter;
     }
 

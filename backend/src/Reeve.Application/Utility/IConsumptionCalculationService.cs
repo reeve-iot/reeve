@@ -43,11 +43,16 @@ public sealed record UsageResult(
     double RawValue,
     double NormalizedValue,
     string NormalizedUnit,
-    IReadOnlyList<UsageQualityFlag> Flags);
+    IReadOnlyList<UsageQualityFlag> Flags)
+{
+    public bool Measured { get; init; } = true;
+}
 
 public interface IConsumptionCalculationService
 {
     Task<UsageResult> CalculateAsync(UtilityMeter meter, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct);
     Task<IReadOnlyList<SamplePoint>> GetSamplesAsync(UtilityMeter meter, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct);
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>> GetCounterSamplesAsync(
+        IReadOnlyCollection<UtilityMeter> counters, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct);
     UsageResult Calculate(IReadOnlyList<SamplePoint> samples, MeasurementKind measurementKind, string unit);
 }

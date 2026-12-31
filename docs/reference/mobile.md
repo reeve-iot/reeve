@@ -228,7 +228,15 @@ State line (without "as of"):
 | Appliance | Its programme state and the time left ("Running · 31 min left"), or "On" or "Off" from its power switch when it reports no state |
 | Sensor | Its most important reading (temperature before humidity), then the next one ("Humidity 24 %"). It speaks its battery only when nothing else can. A battery is never the hero. |
 
-**Offline** is one verdict, decided in one place. A device is unavailable when its server availability is Offline or Orphaned, or when it is Silent (a sensor or presence reporter quiet past `Automations:Freshness:SilentAfterSeconds`; omitted on the wire when false, and a push frame that does not say keeps the earlier value). A camera aside, a device that declares no capability or carries no canonical state is unavailable as well. Such a tile reads "Offline · 3 h ago" when the server says Offline or Orphaned, and "Unavailable · 3 h ago" otherwise. The time is measured from the newer of the device's last contact and capture, with no clause when neither exists. Offline is never derived from age, so a lamp quiet for days is not offline, and not from the phone's cache, which a banner announces once.
+**Chosen readings.** The readings a household picks for a tile (the **Basic tile** section of a device page) apply on the phone as in the browser: on tiles, favourite rows and the favourites widget. Without a choice the phone uses its own order above. A sheet header does not follow the choice.
+
+- The first chosen reading that is a number takes the hero. A tile with a switch and a camera tile have no hero, so the number joins the state line.
+- The state line starts with the state word and carries the other chosen readings in the household's order, numbers with their names. The state word is not repeated by a chosen reading, and a detector with no alarm state leads with its detection. A favourite row and the widget have no hero, so their line carries every chosen reading.
+- A chosen reading the device no longer declares is skipped. When none is left, the phone's own order applies. A declared reading that has not reported shows nothing.
+
+**Alarms.** The state line of a smoke, CO, gas or sensor device starts with every detection that is true (smoke, then CO, then gas first). A smoke, CO or gas alarm state follows them, except a normal one, which is never said while a detection is true; with nothing detected it leads only when it is other than normal. A detection that is false is not added beside a true one unless it is chosen, and beside a detected smoke, CO, gas or leak no false reading is added even when chosen. Otherwise the line reads as usual. No chosen reading removes either, and a state that is false never hides one that is true.
+
+**Offline** is one verdict, decided in one place. A device is unavailable when its server availability is Offline or Orphaned, or when it is Silent (a sensor or presence reporter, or a smoke, carbon monoxide or gas detector with its own window, quiet past `Automations:Freshness:SilentAfterSeconds`; omitted on the wire when false, and a push frame that does not say keeps the earlier value). A camera or a scene controller aside, a device that declares no capability or carries no canonical state is unavailable as well. Such a tile reads "Offline · 3 h ago" when the server says Offline or Orphaned, and "Unavailable · 3 h ago" otherwise. The time is measured from the newer of the device's last contact and capture, with no clause when neither exists. Offline is never derived from age, so a lamp quiet for days is not offline, and not from the phone's cache, which a banner announces once.
 
 **Formatting.** Tiles, the Home summary, sheets and chart axes format values the same way as the web: °C with one decimal, percent whole, degrees whole and written "°", W whole, kWh with two decimals, lux whole with grouping. Halves round away from zero, a non-breaking space precedes the symbol, and separators follow the phone's current culture.
 
@@ -241,7 +249,7 @@ Home shows, top to bottom: a greeting by the hour with the date (in English what
 **Summary strip.** Lights on, average inside temperature, power now and doors. A stat appears only when the household has a device for it, and the strip is not drawn when it has no stat.
 
 - A thermostat average reads "Inside". Otherwise the average of the other temperature readings reads "Temperature". A device the household excludes from the average counts in neither, in the strip or in a room row.
-- Power sums every watt capability in the catalogue and skips export.
+- Power adds up the readings the server lists for the draw ([requirements](requirements.md#energy-and-utilities)) and skips export. Without that answer the stat is not shown.
 - Doors read "Closed" or "N open".
 - Unreachable devices are left out.
 
@@ -267,7 +275,7 @@ A tile is drawn from its state alone: a 40 dp icon chip for the category, the na
 
 The tile switch follows the web tile's quick action. It shows when the household's quick action resolves to a non-critical on/off the user may control, the device is reachable and the page gave the tile a command.
 
-- `auto` picks the category's first controllable action (light, fan, valve, siren, humidifier, water heater, or the only gang of a switch or outlet). A device with several gangs gets one grouped switch only when two or more are controllable. `none` draws no switch. A chosen key drives only that key, if it still qualifies.
+- `auto` picks the category's first controllable action (light, fan, air purifier, valve, siren, humidifier, water heater, media player, EV charger, or the only gang of a switch or outlet). A device with several gangs gets one grouped switch only when two or more are controllable. `none` draws no switch. A chosen key drives only that key, if it still qualifies.
 - The switch shows, and a tap inverts, the keys it drives and no others. It is disabled until the device has reported that on/off.
 - A tap shows the result at once. A refusal, failure or timeout puts the tile back, even after an availability push, and the Devices page says so under the search field in the error tone. The device is re-read unless a newer tap or push has landed.
 - A device with a critical on/off keeps its switch in the sheet, where the confirmation lives.

@@ -28,6 +28,8 @@ const mockDetails = {
   minPlatformVersion: null,
   installedVersion: null,
   updateAvailable: false,
+  yanked: false,
+  installedYanked: false,
   contentJson: null,
   isTampered: false,
   hasCSharpScriptNodes: false,

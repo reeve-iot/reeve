@@ -14,6 +14,7 @@ export const alertFixRoutes = {
   'device.exposure_changed': '/app/devices/{deviceId}',
   'device.kept_for_meters': '/app/devices/{deviceId}',
   'device.rehomed': '/app/devices/{targetDeviceId}',
+  'device.safety_sensor_unreachable': '/app/devices/{deviceId}',
   'egress.denied': '/app/admin/egress',
   'helper.reference_unresolved': '/app/settings/helpers',
   'home.location_missing': '/app/admin/home',

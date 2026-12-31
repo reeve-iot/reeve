@@ -56,11 +56,13 @@ export class StateFeed {
       const prior = this.#pending.get(id);
       if (prior !== undefined) {
         prior.resolve({ applied: false, droppedReason: "superseded" });
-        const availability = message.availability ?? prior.message.availability;
+        const { availability, silent } = message.availability !== undefined ? message : prior.message;
+        const { silent: _replaced, ...latest } = message;
         prior.message = {
-          ...message,
+          ...latest,
           canonicalState: projectState ? message.canonicalState : prior.message.canonicalState,
           ...(availability !== undefined ? { availability } : {}),
+          ...(silent !== undefined ? { silent } : {}),
         };
         prior.projectState = projectState || prior.projectState;
         prior.resolve = resolve;
@@ -137,7 +139,7 @@ export class StateFeed {
     }
 
     if (message.availability !== undefined) {
-      await this.#factory.setReachable(id, message.availability);
+      await this.#factory.setReachable(id, message.availability, message.silent);
     }
 
     return { applied: true };
@@ -147,7 +149,14 @@ export class StateFeed {
     const id = device.logicalDeviceId;
     if (sequenceNumber !== undefined) {
       const result = await this.#enqueue(
-        { logicalDeviceId: id, canonicalState: device.canonicalState ?? {}, timestamp: new Date().toISOString(), sequenceNumber, availability: device.availability } satisfies MatterBridgeStateMessage,
+        {
+          logicalDeviceId: id,
+          canonicalState: device.canonicalState ?? {},
+          timestamp: new Date().toISOString(),
+          sequenceNumber,
+          availability: device.availability,
+          ...(device.silent !== undefined ? { silent: device.silent } : {}),
+        } satisfies MatterBridgeStateMessage,
         device.canonicalState !== undefined,
       );
       return result.applied;

@@ -24,7 +24,7 @@ public sealed class CountedMeterSelectionTests
     {
         await using var db = TestDbContextFactory.Create(nameof(A_device_or_location_preview_counts_only_included_meters_of_the_plan_type_and_not_a_sub_meter_of_a_selected_meter) + scope + Guid.NewGuid());
         var home = AddHome(db);
-        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, usage: 10);
+        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         home.Meter("Plug", UtilityType.Electricity, home.Room, parent: main, included: true, usage: 4);
         home.Meter("Water", UtilityType.Water, home.Room, parent: null, included: true, usage: 3);
         home.Meter("Excluded", UtilityType.Electricity, home.Room, parent: null, included: false, usage: 2);
@@ -46,7 +46,7 @@ public sealed class CountedMeterSelectionTests
         await using var db = TestDbContextFactory.Create(nameof(A_sub_meter_whose_parent_is_outside_the_selected_location_is_counted) + Guid.NewGuid());
         var home = AddHome(db);
         var office = home.AddRoom("Office");
-        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, usage: 10);
+        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         home.Meter("Desk", UtilityType.Electricity, office, parent: main, included: true, usage: 4);
         var plan = home.Plan("usage", measured: [("usage", null)]);
         await db.SaveChangesAsync();
@@ -69,7 +69,7 @@ public sealed class CountedMeterSelectionTests
     {
         await using var db = TestDbContextFactory.Create(nameof(A_variable_mapped_to_a_sub_meter_is_priced_while_its_parent_is_selected) + Guid.NewGuid());
         var home = AddHome(db);
-        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, usage: 10);
+        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         var ev = home.Meter("Charger", UtilityType.Electricity, home.Room, parent: main, included: true, usage: 4);
         var plan = home.Plan(expression, measured: [("main", main), ("ev", ev)], constants: [("rate", 1), ("ev_rate", 2)]);
         await db.SaveChangesAsync();
@@ -101,7 +101,7 @@ public sealed class CountedMeterSelectionTests
     {
         await using var db = TestDbContextFactory.Create(nameof(A_meter_is_not_counted_again_when_a_meter_further_up_its_chain_is_selected) + Guid.NewGuid());
         var home = AddHome(db);
-        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, usage: 10);
+        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         var circuit = home.Meter("Circuit", UtilityType.Electricity, home.Room, parent: main, included: false, usage: 6);
         home.Meter("Plug", UtilityType.Electricity, home.Room, parent: circuit, included: true, usage: 4);
         var plan = home.Plan("usage", measured: [("usage", null)]);
@@ -127,7 +127,7 @@ public sealed class CountedMeterSelectionTests
     {
         await using var db = TestDbContextFactory.Create(nameof(A_meter_under_a_parent_of_another_utility_type_stays_in_its_own_row_and_in_its_whole_home_preview) + Guid.NewGuid());
         var home = AddHome(db);
-        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, usage: 10);
+        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         home.Meter("Tap", UtilityType.Water, home.Room, parent: main, included: true, usage: 3);
         var plan = home.Plan("usage", measured: [("usage", null)]);
         var waterPlan = home.Plan("usage", measured: [("usage", null)], type: UtilityType.Water);
@@ -153,7 +153,7 @@ public sealed class CountedMeterSelectionTests
         await using var db = TestDbContextFactory.Create(nameof(A_breakdown_row_counts_its_own_meters_and_the_total_counts_the_home_once) + groupBy + Guid.NewGuid());
         var home = AddHome(db);
         var office = home.AddRoom("Office");
-        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, usage: 10);
+        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         var plug = home.Meter("Plug", UtilityType.Electricity, office, parent: main, included: true, usage: 4);
         var plan = home.Plan("usage", measured: [("usage", null)]);
         await db.SaveChangesAsync();
@@ -170,7 +170,7 @@ public sealed class CountedMeterSelectionTests
     {
         await using var db = TestDbContextFactory.Create(nameof(The_aggregation_total_counts_a_main_meter_once_and_not_again_through_its_sub_meter) + Guid.NewGuid());
         var home = AddHome(db);
-        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, usage: 0);
+        var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 0);
         var plug = home.Meter("Plug", UtilityType.Electricity, home.Room, parent: main, included: true, usage: 0);
         db.TelemetrySamples.AddRange(
             Sample(home.Device, main.SourceProperty, 10, 6), Sample(home.Device, main.SourceProperty, 70, 4),
@@ -211,10 +211,10 @@ public sealed class CountedMeterSelectionTests
             return id;
         }
 
-        public UtilityMeter Meter(string name, UtilityType type, Guid location, UtilityMeter? parent, bool included, double usage)
+        public UtilityMeter Meter(string name, UtilityType type, Guid location, UtilityMeter? parent, bool included, double usage, bool marked = false)
         {
             var meter = new UtilityMeter(Guid.NewGuid(), name, type, Device, name.ToLowerInvariant(), type == UtilityType.Water ? "m3" : "kWh",
-                MeasurementKind.DeltaUsage, location, parent?.Id, included, null, From);
+                MeasurementKind.DeltaUsage, location, parent?.Id, included, null, From, marked);
             db.UtilityMeters.Add(meter);
             if (usage != 0)
             {

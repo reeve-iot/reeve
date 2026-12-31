@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
@@ -158,7 +158,12 @@ export function InstalledBlueprintsPage() {
                   <TableCell>
                     <Stack direction="row" spacing={0.5}>
                       {versionsOf(row).map((version) => (
-                        <Chip key={version} label={version} size="small" variant="outlined" />
+                        <Fragment key={version}>
+                          <Chip label={version} size="small" variant="outlined" />
+                          {row.installedYankedVersions.includes(version) && (
+                            <Chip label="Yanked" size="small" color="warning" />
+                          )}
+                        </Fragment>
                       ))}
                     </Stack>
                   </TableCell>

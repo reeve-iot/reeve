@@ -6,7 +6,7 @@ power, you already have the first part.
 ## What you get without setup
 
 Open **Energy**. You see **Current draw**, **Used today** and **Top consumers**. The numbers come from every device that
-reports power or energy, such as measuring plugs.
+reports power or energy, such as measuring plugs. A sentence under the numbers says what was added up.
 
 To see the whole house, connect a sensor at the main meter or in the fuse box, for example through ESPHome or
 Zigbee2MQTT.
@@ -19,18 +19,29 @@ A meter in Reeve gives a name and a purpose to one reading of a device.
 2. Choose **Add meter** and call it, for example, `Whole house`.
 3. As **Utility type** choose **Electricity**. Gas, water, heat and sewage work the same way.
 4. Choose the device and, as **Source property**, the reading that keeps counting up, usually in kWh.
-5. Check the unit and save.
+5. Check the unit.
+6. Turn on **Measures the whole supply**, which only an electricity meter has, and save.
+
+The mark tells Reeve that this meter already counts everything behind it. **Energy**, the Start page, the Utilities
+widget and the Android app then show what this meter reads. A garage or another building with a supply of its own gets
+a meter with the same mark, and the two are added up.
+
+While no meter is marked, Reeve adds up every device that measures electricity and calls the result approximate. A main
+meter that is not marked is then counted on top of the plugs it already includes.
+
+Do not mark a meter that measures only one device, such as the washing machine: the home would show that device alone.
 
 ## Put the plugs behind it
 
 If the washing machine has a measuring plug, the main meter counts its electricity as well. Tell Reeve which is behind
-which, so that nothing is counted twice:
+which:
 
 1. Add a meter for the plug.
 2. As **Parent meter** choose `Whole house`, and save.
 
 Reeve then knows the total and the share of the washing machine. Whatever is left over comes from everything without a
-meter of its own.
+meter of its own. When the main meter gives no reading, the meters behind it are counted instead, and Reeve says that
+the result is incomplete.
 
 ## See what it costs
 

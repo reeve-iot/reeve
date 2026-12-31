@@ -39,7 +39,7 @@ public sealed record FavouriteRow(DeviceTileState Tile)
 
     public TileTone Tone => Tile.Tone;
 
-    public string StatusLine => Tile.StatusLine;
+    public string StatusLine => Tile.CompactLine;
 
     public bool CanToggle => Tile.CanToggle;
 
@@ -77,7 +77,13 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private ViewMode mode = ViewMode.Basic;
     private IReadOnlyList<RoomResponse> allRooms = [];
-    private IReadOnlyCollection<MainMeterDevice> mainMeters = [];
+    private MainMeterDevicesResponse mainMeters = new([]);
+    private static readonly TimeSpan MainMetersSpacing = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan MainMetersSettle = TimeSpan.FromSeconds(1);
+    private bool mainMetersDue;
+    private long mainMetersChangedAt;
+    private long? mainMetersAskedAt;
+    private HashSet<Guid> givingDraw = [];
     private IReadOnlyList<Guid> favouriteIds = [];
     private DateTimeOffset capturedAtUtc;
     private DateTimeOffset lastUpdateAtUtc;
@@ -338,6 +344,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
             favouriteIds = favourites;
             awaitingList = false;
             ShowAnswer();
+            givingDraw = NamedGivingDraw();
 
             await RenderScenesAsync(scenesTask);
 
@@ -507,7 +514,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private bool IsShown(TypedDeviceSummaryResponse device) => DeviceVisibility.IsShown(device, mode);
 
-    private HouseholdCounts ProjectCounts() => HouseholdCounts.From(Devices, allRooms, IsShown, mainMeters);
+    private HouseholdCounts ProjectCounts() => HouseholdCounts.From(Devices, allRooms, IsShown, mainMeters.Draw);
 
     private void RenderAll()
     {
@@ -731,6 +738,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
                     && deviceList.Current is DeviceListSnapshot.Answered answered && answered.AnswerNumber != shownAnswer)
                 {
                     ShowAnswer();
+                    AskWhenDrawChanged();
                 }
 
                 break;
@@ -753,6 +761,47 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
 
         ApplyCounts(ProjectCounts());
+        AskWhenDrawChanged();
+    }
+
+    private void AskWhenDrawChanged()
+    {
+        var giving = NamedGivingDraw();
+        if (giving.SetEquals(givingDraw))
+        {
+            return;
+        }
+
+        givingDraw = giving;
+        _ = ObserveAsync(AskForMainMetersAsync());
+    }
+
+    private HashSet<Guid> NamedGivingDraw() =>
+        [.. Devices.Where(device => IsNamedByMainMeters(device.Id) && GivesDraw(device)).Select(device => device.Id)];
+
+    private bool GivesDraw(TypedDeviceSummaryResponse device) =>
+        HomeReadings.GivesDraw(device, mainMeters.Mains.FirstOrDefault(main => main.DeviceId == device.Id)?.SourceProperty);
+
+    private async Task AskForMainMetersAsync()
+    {
+        mainMetersChangedAt = timeProvider.GetTimestamp();
+        if (mainMetersDue)
+        {
+            return;
+        }
+
+        mainMetersDue = true;
+        long askedAt;
+        do
+        {
+            var spacing = mainMetersAskedAt is { } last ? MainMetersSpacing - timeProvider.GetElapsedTime(last) : TimeSpan.Zero;
+            await Task.Delay(spacing > MainMetersSettle ? spacing : MainMetersSettle, timeProvider);
+            askedAt = timeProvider.GetTimestamp();
+            mainMetersAskedAt = askedAt;
+            await RefreshMainMetersAsync();
+        }
+        while (timeProvider.GetElapsedTime(mainMetersChangedAt, askedAt) < MainMetersSettle);
+        mainMetersDue = false;
     }
 
     private void ReplaceFavouriteInPlace(TypedDeviceSummaryResponse device)
@@ -830,11 +879,21 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
         }
     }
 
-    private async Task<IReadOnlyCollection<MainMeterDevice>> SafeMainMetersAsync(Task<MainMeterDevicesResponse> mainMetersTask)
+    private async Task RefreshMainMetersAsync()
+    {
+        mainMeters = await SafeMainMetersAsync(Guarded(() => apiClient.GetMainMeterDevicesAsync(CancellationToken.None)));
+        givingDraw = NamedGivingDraw();
+        ApplyCounts(ProjectCounts());
+    }
+
+    private bool IsNamedByMainMeters(Guid deviceId) =>
+        mainMeters.Mains.Any(main => main.DeviceId == deviceId || main.SubMeterDeviceIds.Contains(deviceId));
+
+    private async Task<MainMeterDevicesResponse> SafeMainMetersAsync(Task<MainMeterDevicesResponse> mainMetersTask)
     {
         try
         {
-            return (await mainMetersTask).Mains;
+            return await mainMetersTask;
         }
         catch
         {

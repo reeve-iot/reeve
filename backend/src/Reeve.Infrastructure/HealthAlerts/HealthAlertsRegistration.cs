@@ -11,6 +11,8 @@ internal static class HealthAlertsRegistration
     {
         services.AddSingleton<ReplicaStatusAlertReconciler>();
         services.AddBackendSiloService<ReplicaStatusAlertReconciler>();
+        services.AddSingleton<SafetySensorAlerts>();
+        services.AddBackendSiloService<SafetySensorAlerts>();
         services.AddSingleton<HealthAlertPass>();
         services.AddBackendSiloService<HealthAlertPass>();
         services.AddHomeSingleton<IHealthAlertsGrain>();
@@ -18,6 +20,7 @@ internal static class HealthAlertsRegistration
         services.AddHealthAlertCheck<ClusterWorkloadAlertCheck>();
         services.AddHealthAlertCheck<FailedWorkloadAlertCheck>();
         services.AddHealthAlertCheck<DeviceKeptForMetersCheck>();
+        services.AddHealthAlertCheck<SafetySensorAlertCheck>();
         services.AddHealthAlertCheck<AlertMaintenanceCheck>();
         services.AddHealthAlertCheck<AlertPurgeCheck>();
         services.AddHealthAlertCheck<GatewayDiagnosticsCheck>();

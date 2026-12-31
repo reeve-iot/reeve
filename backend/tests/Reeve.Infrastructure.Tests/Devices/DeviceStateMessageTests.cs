@@ -72,6 +72,17 @@ public sealed class DeviceStateMessageTests
         sent.Freshness.Should().Be(freshness);
     }
 
+    [Theory]
+    [InlineData("SmokeCoDetector", 3600, true)]
+    [InlineData("GasDetector", 3600, true)]
+    [InlineData("GasDetector", null, false)]
+    public void A_quiet_detector_goes_silent_only_with_a_window_of_its_own(string deviceType, int? windowSeconds, bool silent)
+    {
+        var device = Device(deviceType, windowSeconds: windowSeconds);
+
+        Sent(Of(device, active, Now.AddHours(-25))).Silent.Should().Be(silent);
+    }
+
     [Fact]
     public void A_lost_plugin_session_reads_stale()
     {
@@ -91,7 +102,8 @@ public sealed class DeviceStateMessageTests
         string deviceType,
         SourceHealth activeHealth = SourceHealth.Online,
         SourceHealth backupHealth = SourceHealth.Online,
-        string? backupType = null)
+        string? backupType = null,
+        int? windowSeconds = null)
     {
         DeviceSourceFacts[] sources =
         [
@@ -103,7 +115,7 @@ public sealed class DeviceStateMessageTests
             Id = Guid.NewGuid(),
             DeviceType = deviceType,
             RetiredAtUtc = null,
-            FreshnessTtlSecondsOverride = null,
+            FreshnessTtlSecondsOverride = windowSeconds,
             Sources = sources,
             ActiveSource = sources[0],
         };

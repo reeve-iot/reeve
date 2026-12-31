@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20261231170420_AddAutomationHolds")]
-partial class AddAutomationHolds
+[Migration("20261231184313_MarkWholeSupplyMeters")]
+partial class _20261231184313_MarkWholeSupplyMeters
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -178,10 +178,24 @@ partial class AddAutomationHolds
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)");
 
+                b.Property<string>("DisabledDetail")
+                    .HasMaxLength(1024)
+                    .HasColumnType("character varying(1024)");
+
+                b.Property<string>("DisabledReason")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)");
+
+                b.Property<bool?>("EnabledBeforeModelDisable")
+                    .HasColumnType("boolean");
+
                 b.Property<Guid?>("FolderId")
                     .HasColumnType("uuid");
 
                 b.Property<string>("InputParametersJson")
+                    .HasColumnType("text");
+
+                b.Property<string>("InputsBaselineJson")
                     .HasColumnType("text");
 
                 b.Property<bool>("IsDebugMode")
@@ -189,6 +203,14 @@ partial class AddAutomationHolds
 
                 b.Property<bool>("IsEnabled")
                     .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset?>("ModelDisabledAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("ModelResumeEligible")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -252,35 +274,6 @@ partial class AddAutomationHolds
                 b.HasIndex("CreatedByUserId");
 
                 b.ToTable("automation_folders", "automation");
-            });
-
-        modelBuilder.Entity("Reeve.Domain.Entities.AutomationHold", b =>
-            {
-                b.Property<Guid>("AutomationId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("automation_id");
-
-                b.Property<string>("Reason")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("reason");
-
-                b.Property<string>("Detail")
-                    .HasMaxLength(1024)
-                    .HasColumnType("character varying(1024)")
-                    .HasColumnName("detail");
-
-                b.Property<string>("InputsBaselineJson")
-                    .HasColumnType("text")
-                    .HasColumnName("inputs_baseline_json");
-
-                b.Property<DateTimeOffset>("PlacedAtUtc")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("placed_at");
-
-                b.HasKey("AutomationId", "Reason");
-
-                b.ToTable("automation_holds", "automation");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.AutomationTrigger", b =>
@@ -4658,6 +4651,11 @@ partial class AddAutomationHolds
                 b.Property<int>("MeasurementKind")
                     .HasColumnType("integer");
 
+                b.Property<bool>("MeasuresWholeSupply")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(200)
@@ -5760,15 +5758,6 @@ partial class AddAutomationHolds
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Reeve.Domain.Entities.AutomationHold", b =>
-            {
-                b.HasOne("Reeve.Domain.Entities.Automation", null)
-                    .WithMany("Holds")
-                    .HasForeignKey("AutomationId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Reeve.Domain.Entities.AutomationTrigger", b =>
             {
                 b.HasOne("Reeve.Domain.Entities.Automation", "Automation")
@@ -6538,8 +6527,6 @@ partial class AddAutomationHolds
 
         modelBuilder.Entity("Reeve.Domain.Entities.Automation", b =>
             {
-                b.Navigation("Holds");
-
                 b.Navigation("Triggers");
             });
 

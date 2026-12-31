@@ -22,6 +22,8 @@ import { contentHoldsScriptBlock, draftDiscardAsked, needsScriptApproval, script
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from './ScriptApprovalCheckbox'
 import { DraftDiscardConfirm } from './DraftDiscardConfirm'
 import { repositoryTrustColor, repositoryTrustLabel } from '../../components/repositoryTrust'
+import { useYankedConfirm } from '../ui/useYankedConfirm'
+import { YankedChips } from '../ui/YankedChips'
 
 interface Props {
   repoId: string
@@ -61,6 +63,9 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
   const outdated = installation && detail && installation.installedVersion !== detail.version
     ? installation
     : null
+
+  const movesToYanked = Boolean(outdated && detail?.yanked)
+  const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
 
   const showUpdateScriptApproval =
     needsScriptApproval(detail?.trustLevel, detail?.hasCSharpScriptNodes) || updateAskedScriptNodes !== null
@@ -137,12 +142,12 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
               )}
               {outdated && (
                 <Alert
-                  severity="info"
+                  severity={movesToYanked ? 'warning' : 'info'}
                   icon={<UpdateIcon />}
                   action={
                     <Button
                       size="small"
-                      onClick={() => updateMutation.mutate()}
+                      onClick={() => confirmIfYanked(detail, () => updateMutation.mutate())}
                       disabled={
                         updateMutation.isPending
                         || (showUpdateScriptApproval && !updateScriptApproved)
@@ -153,7 +158,7 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
                     </Button>
                   }
                 >
-                  An update is available. Installed: {outdated.installedVersion}
+                  {movesToYanked ? `Version ${detail.version} is yanked.` : 'An update is available.'} Installed: {outdated.installedVersion}
                 </Alert>
               )}
               {updateAskedScriptNodes && <ScriptApprovalAskedNotice nodeIds={updateAskedScriptNodes} />}
@@ -187,6 +192,9 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
                 <Typography variant="caption" color="textSecondary">
                   v{detail.version}
                 </Typography>
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                  <YankedChips {...detail} />
+                </Box>
               </Box>
 
               {detail.author && (
@@ -238,12 +246,15 @@ export function BlueprintDetailDialog({ repoId, blueprintId, onClose, folders }:
         </DialogActions>
       </Dialog>
 
+      {yankedConfirm}
+
       {installOpen && detail && (
         <InstallBlueprintDialog
           repoId={repoId}
           blueprintId={blueprintId}
           blueprintName={detail.name}
           blueprintVersion={detail.version}
+          yanked={detail.yanked}
           hasCSharpScriptNodes={detail.hasCSharpScriptNodes}
           holdsCSharpScript={contentHoldsScriptBlock(detail.contentJson)}
           trustLevel={detail.trustLevel}

@@ -118,6 +118,7 @@ Deployment do.
 | The same device keeps reappearing as a new discovery candidate | Most phones and wearables rotate their Bluetooth address every quarter hour and cannot be resolved without bonding | Dismiss them, or bond through the plugin's pairing flow. A stable identifier dismisses once and stays dismissed |
 | Discovery finds nothing on a Kubernetes deployment | Multicast does not traverse a pod network | Use the per-node discovery workload, run the backend on the host network on a single node, or disable the multicast service types and configure instances by hand |
 | Discovery finds devices but the list looks empty | The list defaults to candidates claimed by an installed plugin | Switch to the unfiltered view; the empty state offers the switch |
+| `device.safety_sensor_unreachable`: "'{device}' is unreachable, so it cannot warn you about smoke or carbon monoxide" (or "gas") | No source of the sensor has worked for 10 minutes: its battery or power, its radio link, or its plugin | Check the sensor and the plugin it belongs to. The alert clears within a minute of the sensor answering again |
 
 ## Device model changes
 
@@ -557,7 +558,8 @@ Media plane symptoms (MediaMTX, the remux, switched-off transports, STUN) are in
 | Deleting a blueprint repository, or a blueprint-installed automation, returns a conflict | Installation records still reference it | Remove the installation first |
 | An automation refuses to delete | An automation binds it, a blueprint installation references it, or a run is still pending, running, sleeping or waiting | Unbind, uninstall, or wait for the run to finish |
 | Estimated utility cost differs from the invoice | Sampling gaps, counter resets, rounding, billing-day alignment, unmetered devices and provider surcharges all diverge | Read the figure as an estimate; the provider's invoice is the exact amount |
-| The dashboard shows only part of the home's consumption | No whole-home main meter is configured, so no unassigned figure is invented | A partial-scope banner appears. Configure a main meter |
+| The home's electricity is called approximate, or is higher than the bill | No meter is marked as measuring the whole supply, so every device is added up, a main meter on top of the plugs behind it | Edit the meter that measures everything and turn on **Measures the whole supply** |
+| The home's electricity is called incomplete | A marked meter gives no reading for that figure, or it reports no power, so the meters behind it are counted instead, if there are any. A meter that reports only energy leaves **Current draw** incomplete; **Used today** is not affected | Bring its device back |
 
 ## Signing in, permissions and network access
 

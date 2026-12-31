@@ -5,6 +5,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
+using Reeve.Application;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Automations;
@@ -165,8 +166,10 @@ public sealed class WorkflowBundleServiceAtomicityTests
 
         var act = async () => await bundleService.ImportBundleAsync(userId, bundle, importRequest);
 
-        await act.Should().ThrowAsync<DbUpdateException>(
-            "the duplicate scene name violates the scenes.name unique index only at SaveChanges");
+        (await act.Should().ThrowAsync<DuplicateResourceException>(
+                "a scene name taken twice is named to the caller"))
+            .WithInnerException<DbUpdateException>(
+                "the duplicate scene name violates the scenes.name unique index only at SaveChanges");
 
         await using var verifyDb = await TestDbContextFactory.CreateAsync(
             nameof(Import_scene_name_collision_rolls_back_workflow_and_scene), ensureFresh: false);

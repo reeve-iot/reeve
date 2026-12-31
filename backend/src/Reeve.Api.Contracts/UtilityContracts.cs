@@ -85,7 +85,8 @@ public sealed record UtilityMeterResponse(
     string? Description,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    bool SourceDeviceAvailable);
+    bool SourceDeviceAvailable,
+    bool MeasuresWholeSupply);
 
 public sealed record CreateUtilityMeterRequest(
     [Required] [StringLength(200)] string Name,
@@ -97,7 +98,8 @@ public sealed record CreateUtilityMeterRequest(
     Guid? LocationId,
     Guid? ParentMeterId,
     bool IncludeInCalculations,
-    [StringLength(1000)] string? Description);
+    [StringLength(1000)] string? Description,
+    bool? MeasuresWholeSupply = null);
 
 public sealed record UpdateUtilityMeterRequest(
     [Required] [StringLength(200)] string Name,
@@ -109,11 +111,52 @@ public sealed record UpdateUtilityMeterRequest(
     Guid? LocationId,
     Guid? ParentMeterId,
     bool IncludeInCalculations,
-    [StringLength(1000)] string? Description);
+    [StringLength(1000)] string? Description,
+    bool? MeasuresWholeSupply = null);
 
-/// <param name="Mains">The whole-home main electricity meters on devices the caller can see: meters with no parent,
-/// included in calculations, that another electricity meter sits behind.</param>
-public sealed record MainMeterDevicesResponse(IReadOnlyCollection<MainMeterDevice> Mains);
+/// <param name="Mains">The meters marked as measuring the whole supply on devices the caller can see.</param>
+public sealed record MainMeterDevicesResponse(IReadOnlyCollection<MainMeterDevice> Mains)
+{
+    /// <summary>What to add up for the power the home draws now.</summary>
+    public HomeElectricityCount? Draw { get; init; }
+}
+
+public static class HomeElectricityBasis
+{
+    public const string MainMeters = "MainMeters";
+    public const string SubMeters = "SubMeters";
+    public const string AllDevices = "AllDevices";
+}
+
+/// <param name="Basis">Whether every meter measuring the whole supply gives a reading (the result is exact), some do
+/// not (incomplete), or every device that measures electricity is added up (approximate).</param>
+/// <param name="Readings">The readings to add up. A client skips one that is unavailable or absent, and for the draw
+/// a device whose readings add up to less than zero.</param>
+/// <param name="SilentMains">The devices of the meters measuring the whole supply that gave no reading.</param>
+/// <param name="LoneMeters">When the caller sees no meter measuring the whole supply, the counted devices that a meter
+/// with no parent reads.</param>
+public sealed record HomeElectricityCount(
+    string Basis,
+    IReadOnlyCollection<CountedReading> Readings,
+    IReadOnlyCollection<NamedDevice> SilentMains,
+    IReadOnlyCollection<NamedDevice> LoneMeters);
+
+public sealed record CountedReading(Guid DeviceId, string DeviceName, string Property);
+
+public sealed record NamedDevice(Guid DeviceId, string DeviceName);
+
+/// <param name="KilowattHours">The home's use in the requested range, null when nothing was measured.</param>
+/// <param name="Basis">One of <see cref="HomeElectricityBasis"/>.</param>
+/// <param name="Counted">The devices whose use is added up.</param>
+/// <param name="SilentMains">The devices of the meters measuring the whole supply that gave no reading.</param>
+/// <param name="LoneMeters">When the caller sees no meter measuring the whole supply, the counted devices that a meter
+/// with no parent reads.</param>
+public sealed record HomeUseResponse(
+    double? KilowattHours,
+    string Basis,
+    IReadOnlyCollection<NamedDevice> Counted,
+    IReadOnlyCollection<NamedDevice> SilentMains,
+    IReadOnlyCollection<NamedDevice> LoneMeters);
 
 /// <param name="DeviceId">The device the main meter reads.</param>
 /// <param name="SourceProperty">The property the main meter reads on that device.</param>
@@ -304,7 +347,14 @@ public sealed record HistoricalSensorPreviewResponse(
     double TotalUsage,
     string? Unit,
     double EstimatedCost,
-    HistoricalPreviewDataQuality DataQuality);
+    HistoricalPreviewDataQuality DataQuality)
+{
+    /// <summary>One of <see cref="HomeElectricityBasis"/> when the usage is the whole home's electricity, otherwise null.</summary>
+    public string? Basis { get; init; }
+
+    /// <summary>The devices of the meters measuring the whole supply that gave no reading.</summary>
+    public IReadOnlyCollection<NamedDevice>? SilentMeters { get; init; }
+}
 
 public sealed record HistoricalPreviewDataQuality(
     IReadOnlyCollection<string> Warnings,
@@ -352,7 +402,15 @@ public sealed record UtilityScopeInfo(
     double? MainMeterUsage,
     double? SumOfChildrenUsage,
     double? UnassignedUsage,
-    double? CoveragePercentage);
+    double? CoveragePercentage)
+{
+    /// <summary>One of <see cref="HomeElectricityBasis"/> when the electricity figures are the whole home's,
+    /// otherwise null.</summary>
+    public string? Basis { get; init; }
+
+    /// <summary>The devices of the meters measuring the whole supply that gave no reading.</summary>
+    public IReadOnlyCollection<NamedDevice>? SilentMeters { get; init; }
+}
 
 public sealed record UtilityTimeSeriesPoint(
     DateTimeOffset Bucket,

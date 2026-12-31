@@ -95,6 +95,21 @@ describe('GasDetectorDeviceControl', () => {
     expect(screen.queryByTestId('gas-concentration')).toBeNull()
   })
 
+  it.each([
+    { alarm: 'warning', verdict: 'Warning' },
+    { alarm: 'critical', verdict: 'GAS ALARM' },
+  ])('reads a $alarm alarm state without a detection as $verdict', ({ alarm, verdict }) => {
+    const device = gasDetector([gasCap, alarmStateCap], {
+      'gasdetector.gasDetected': { kind: CapabilityKind.Toggle, toggle: false },
+      'gasdetector.alarmState': { kind: CapabilityKind.Enum, text: alarm },
+    })
+    render(<GasDetectorDeviceControl device={device} />)
+
+    expect(screen.getByText(verdict, { selector: 'h4' })).toBeInTheDocument()
+    expect(screen.queryByText('Safe')).not.toBeInTheDocument()
+    expect(screen.queryByText('GAS ALARM') !== null).toBe(alarm === 'critical')
+  })
+
   it('renders the alarm-state chip from the canonical alarmState token', () => {
     const device = gasDetector([gasCap, alarmStateCap], {
       'gasdetector.gasDetected': { kind: CapabilityKind.Toggle, toggle: true },

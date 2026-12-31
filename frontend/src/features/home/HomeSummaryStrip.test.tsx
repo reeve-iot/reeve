@@ -7,7 +7,7 @@ import type { HomeSummary } from './homeSummary'
 
 function strip(openings: HomeSummary['openings']) {
   renderWithTheme(
-    <HomeSummaryStrip summary={{ lights: null, temperature: null, powerWatts: null, openings }} />,
+    <HomeSummaryStrip summary={{ lights: null, temperature: null, power: null, openings }} />,
   )
   return within(screen.getByTestId('home-summary-card'))
 }

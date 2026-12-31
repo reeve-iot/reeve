@@ -67,12 +67,12 @@ function makeFeed(): {
   return { feed, translator, setReachable, member };
 }
 
-function blockedFirstProjection(): { feed: StateFeed; release: () => void; projections: number; reachable: string[]; projected: unknown[] } {
-  const state = { projections: 0, reachable: [] as string[], projected: [] as unknown[], release: () => {} };
+function blockedFirstProjection(): { feed: StateFeed; release: () => void; projections: number; reachable: string[]; silent: (boolean | undefined)[]; projected: unknown[] } {
+  const state = { projections: 0, reachable: [] as string[], silent: [] as (boolean | undefined)[], projected: [] as unknown[], release: () => {} };
   const translator = { async applyProjection() { state.projections++; if (state.projections === 1) await new Promise<void>((resolve) => { state.release = resolve; }); } };
   const mapper: DeviceMapper = { deviceType: "Light", matterEndpoints: () => [], stateToAttributes: (_member, canonical) => { state.projected.push(canonical); return { set: {}, applied: [] }; }, wireCommands: () => {} };
   const feed = new StateFeed({
-    factory: { membersForDevice: () => [{ endpoint: {}, member: singleRef(DEVICE), translator }], setReachable: async (_id: string, a: string) => { state.reachable.push(a); } } as unknown as EndpointFactory,
+    factory: { membersForDevice: () => [{ endpoint: {}, member: singleRef(DEVICE), translator }], setReachable: async (_id: string, a: string, silent?: boolean) => { state.reachable.push(a); state.silent.push(silent); } } as unknown as EndpointFactory,
     registry: { forType: () => mapper } as unknown as DeviceMapperRegistry,
     resolveDescriptor: () => descriptor,
   });
@@ -81,6 +81,7 @@ function blockedFirstProjection(): { feed: StateFeed; release: () => void; proje
     release: () => state.release(),
     get projections() { return state.projections; },
     reachable: state.reachable,
+    silent: state.silent,
     projected: state.projected,
   };
 }
@@ -167,7 +168,7 @@ describe("StateFeed — snapshot state reconciliation", () => {
 
       expect(applied).toBe(true);
       expect(translator.applied).toHaveLength(2);
-      expect(setReachable).toHaveBeenLastCalledWith(DEVICE, "Offline");
+      expect(setReachable).toHaveBeenLastCalledWith(DEVICE, "Offline", undefined);
     });
 
     it("marks a device unreachable from a snapshot that carries no canonical state", async () => {
@@ -177,7 +178,7 @@ describe("StateFeed — snapshot state reconciliation", () => {
 
       await feed.applyFromSnapshot(noState, 9);
 
-      expect(setReachable).toHaveBeenLastCalledWith(DEVICE, "Offline");
+      expect(setReachable).toHaveBeenLastCalledWith(DEVICE, "Offline", undefined);
       expect(translator.applied).toHaveLength(1);
     });
 
@@ -242,6 +243,31 @@ describe("StateFeed — snapshot state reconciliation", () => {
       await Promise.all([first, queuedFrame, snapshot]);
 
       expect(gate.reachable).toEqual(["Online", ""]);
+    });
+
+    it("keeps a queued snapshot's silence when a newer frame carries no availability", async () => {
+      const gate = blockedFirstProjection();
+      const first = gate.feed.apply(stateMessage(1, "Online"));
+      await Promise.resolve();
+      const snapshot = gate.feed.applyFromSnapshot({ ...exposeDevice(false), silent: true }, 2);
+      const button = gate.feed.apply(stateMessage(3));
+      gate.release();
+      await Promise.all([first, snapshot, button]);
+
+      expect(gate.silent).toEqual([undefined, true]);
+    });
+
+    it("lets a queued report replace a queued snapshot's silence together with its availability", async () => {
+      const gate = blockedFirstProjection();
+      const first = gate.feed.apply(stateMessage(1, "Online"));
+      await Promise.resolve();
+      const snapshot = gate.feed.applyFromSnapshot({ ...exposeDevice(false), silent: true }, 2);
+      const report = gate.feed.apply(stateMessage(3, "Online"));
+      gate.release();
+      await Promise.all([first, snapshot, report]);
+
+      expect(gate.reachable).toEqual(["Online", "Online"]);
+      expect(gate.silent).toEqual([undefined, undefined]);
     });
 
     it("records a rebuild so an older frame cannot apply over the freshly built endpoint", async () => {
@@ -403,7 +429,7 @@ describe("StateFeed — sequenceNumber ordering", () => {
   it("an availability transition updates reachable", async () => {
     const { feed, setReachable } = makeFeed();
     await feed.apply(stateMessage(1, "Offline"));
-    expect(setReachable).toHaveBeenCalledWith(DEVICE, "Offline");
+    expect(setReachable).toHaveBeenCalledWith(DEVICE, "Offline", undefined);
   });
 
   it("DROPS a frame for an un-exposed device (no descriptor) but records its sequence", async () => {

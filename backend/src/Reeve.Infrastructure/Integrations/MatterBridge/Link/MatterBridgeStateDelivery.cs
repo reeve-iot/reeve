@@ -89,6 +89,9 @@ internal sealed class MatterBridgeStateDelivery(
             CanonicalState: state.CanonicalState,
             Timestamp: state.CapturedAtUtc.ToString("O"),
             SequenceNumber: seq,
-            Availability: state.Online ? "Online" : "Offline");
+            Availability: state.Online ? "Online" : "Offline")
+        {
+            Silent = false,
+        };
     }
 }

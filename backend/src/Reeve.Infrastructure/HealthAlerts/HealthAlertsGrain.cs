@@ -6,7 +6,8 @@ using Reeve.Infrastructure.BackendCluster.Singletons;
 namespace Reeve.Infrastructure.HealthAlerts;
 
 internal sealed class HealthAlertsGrain(
-    HealthAlertPass checks, ReplicaStatusAlertReconciler replicaStatus, IApplicationClock clock, ILogger<HealthAlertsGrain> logger)
+    HealthAlertPass checks, ReplicaStatusAlertReconciler replicaStatus, SafetySensorAlerts safetySensors, IApplicationClock clock,
+    ILogger<HealthAlertsGrain> logger)
     : HomeSingletonGrain(clock, logger), IHealthAlertsGrain
 {
     private long passes;
@@ -14,6 +15,7 @@ internal sealed class HealthAlertsGrain(
     protected override void Configure()
     {
         replicaStatus.ResetOwnership();
+        safetySensors.Reset();
         Every("health alerts", HealthAlertPass.Period, cancellationToken => checks.RunAsync(passes++, cancellationToken));
     }
 }

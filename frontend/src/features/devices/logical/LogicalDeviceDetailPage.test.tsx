@@ -1051,6 +1051,20 @@ describe('LogicalDeviceDetailPage typed device surface', () => {
     expect(screen.getByText(/No silence window \(judged by availability\)/)).toBeInTheDocument()
   })
 
+  it.each([
+    { deviceType: 'SmokeCoDetector', warned: true },
+    { deviceType: 'GasDetector', warned: true },
+    { deviceType: 'Sensor', warned: false },
+  ])('warns about a once-a-day report before a $deviceType gets a window: $warned', async ({ deviceType, warned }) => {
+    mockDetail(buildDetail({ deviceType, freshnessTtlSecondsEffective: 0, freshnessTtlSecondsOverride: null }))
+
+    await renderApp({ path: `/app/logical-devices/${testIds.logicalKitchenLight}` })
+
+    await openDiagnosticsBlock(/^Labels and metadata/)
+    await screen.findByTestId('freshness-ttl-input')
+    expect(screen.queryByText(/reports only once a day or less/) !== null).toBe(warned)
+  })
+
   it('sends nothing for the window when the operator never touched the field', async () => {
     const user = setupUser()
     mockDetail(buildDetail({ deviceType: 'Sensor', friendlyName: 'Probe', freshnessTtlSecondsEffective: 1800, freshnessTtlSecondsOverride: 1800 }))

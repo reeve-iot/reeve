@@ -18,7 +18,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Migrations;
 [Collection("InfrastructureIntegration")]
 public sealed class AutomationHoldsMigrationTests
 {
-    private const string BeforeMigration = "20261230225620_KeepLastReportApartFromDeviceState";
+    private const string BeforeMigration = "20261231184313_MarkWholeSupplyMeters";
 
     private const string Model = AutomationDisabledReasons.DeviceModel;
     private const string Removed = AutomationDisabledReasons.DeviceRemoved;

@@ -1,3 +1,4 @@
+using Reeve.Api.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Reeve.Application.Workflows;
@@ -13,6 +14,7 @@ public sealed record WorkflowDebugCommandAnswer(string Outcome, string? Status)
 }
 
 [Authorize(Policy = PermissionCodes.AutomationsManage)]
+[RefusesDeviceFilteredToken]
 public sealed class WorkflowDebugHub(IWorkflowDebugSessions debugSessions) : Hub
 {
     public const string Route = "/hubs/workflow-debug";

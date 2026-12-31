@@ -19,6 +19,7 @@ import { formatJson, toTitleCase } from '../../../lib/format'
 import { Timestamp } from '../../../lib/Timestamp'
 import { queryKeys } from '../../../lib/queryKeys'
 import { DeviceCommandTargetProvider } from '../DeviceCommandTargetProvider'
+import { DeviceCategory, normalizeDeviceCategory } from '../deviceCategory'
 import { getDeclaredCanonicalChannels, resolveChannelLabels } from '../controls/capabilityRendering'
 import { UnmappedPropertyList } from '../controls/UnmappedPropertiesPanel'
 import { DiagnosticCapabilitiesBlock } from '../controls/DiagnosticCapabilitiesBlock'
@@ -27,6 +28,19 @@ import { countStateFields } from '../components/diagnosticsBlocks'
 import { DiagnosticsBlock, DiagnosticsSection } from '../components/DiagnosticsSection'
 import { RecentCommandsList } from '../components/RecentCommandsList'
 import { RawCommandBlock } from './RawCommandBlock'
+
+function freshnessHelp(device: TypedDeviceDetail): string {
+  const category = normalizeDeviceCategory(device.deviceType)
+  if (category === DeviceCategory.SmokeCoDetector || category === DeviceCategory.GasDetector) {
+    return device.freshnessTtlSecondsOverride != null
+      ? 'Set for this device: it is shown as unavailable after a day without a report. Enter 86400, one day, so it does not read as not reporting any sooner, or 0 to remove the window, as you should for a detector that reports only once a day or less.'
+      : 'Without a window, Reeve never judges this detector by silence. To watch it, enter 86400, one day: it is then shown as unavailable after a day without a report, so do not set it for a detector that reports only once a day or less.'
+  }
+  if (device.freshnessTtlSecondsOverride != null) return 'Set for this device. Enter 0 to go back to the default for its type.'
+  return device.freshnessTtlSecondsEffective
+    ? 'Currently the default for this device type. Enter a value to override it, or 0 to keep using the default.'
+    : 'No silence window (judged by availability). Enter a value to give this device one.'
+}
 
 export function TypedDeviceDiagnostics({
   typed,
@@ -323,13 +337,7 @@ export function TypedDeviceDiagnostics({
                 slotProps={{ htmlInput: { min: 0, max: 86400, 'data-testid': 'freshness-ttl-input' } }}
                 value={freshnessDraft ?? (device.freshnessTtlSecondsEffective ? String(device.freshnessTtlSecondsEffective) : '')}
                 onChange={(event) => setFreshnessDraft(event.target.value)}
-                helperText={
-                  device.freshnessTtlSecondsOverride != null
-                    ? 'Set for this device. Enter 0 to go back to the default for its type.'
-                    : device.freshnessTtlSecondsEffective
-                      ? 'Currently the default for this device type. Enter a value to override it, or 0 to keep using the default.'
-                      : 'No silence window (judged by availability). Enter a value to give this device one.'
-                }
+                helperText={freshnessHelp(device)}
               />
             </Box>
 

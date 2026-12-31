@@ -21,6 +21,7 @@ import UpdateIcon from '@mui/icons-material/SystemUpdateAlt'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
+import { YankedChips } from '../ui/YankedChips'
 import { WidgetDetailDialog } from './WidgetDetailDialog'
 import { PageHeader } from '../../components/PageHeader'
 import { PageTabs } from '../layout/PageTabs'
@@ -197,6 +198,7 @@ export function WidgetCatalogPage() {
                     color="info"
                   />
                 )}
+                <YankedChips {...w} />
                 {w.isTampered && (
                   <Chip
                     icon={<WarningAmberIcon />}

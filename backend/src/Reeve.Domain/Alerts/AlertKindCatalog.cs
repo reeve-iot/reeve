@@ -48,6 +48,7 @@ public static class AlertKindCatalog
     private const string DeviceIdParameter = "deviceId";
     private const string ClusterRoute = "/app/system/cluster";
     private const string AutomationRoute = "/app/automations/{automationId}";
+    private const string DeviceRoute = "/app/devices/{deviceId}";
     private const string DevicesBox = "devices";
     private const string ClusterBox = "cluster";
     private const string AutomationsBox = "automations";
@@ -99,14 +100,17 @@ public static class AlertKindCatalog
             Kind("helper.reference_unresolved", "Helper cannot find what it reads", ["helperId"], IssueSeverity.Warning, AlertLifecycle.Condition,
                 "Helper '{name}' is not updated: {references}.", "/app/settings/helpers", "docs/reference/helpers.md#references-that-cannot-be-found",
                 PermissionCodes.HelpersManage, box: AutomationsBox),
-            Kind("device.dependencies_broken", "Device dependencies broken", [DeviceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "{n} objects refer to features '{device}' no longer has.", "/app/devices/{deviceId}", "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
+            Kind("device.dependencies_broken", "Device dependencies broken", [DeviceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "{n} objects refer to features '{device}' no longer has.", DeviceRoute, "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
                 retiredMessage: "'{device}' was replaced by '{replacement}'; {n} objects still refer to it."),
+            Kind("device.safety_sensor_unreachable", "Safety sensor unreachable", [DeviceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition,
+                "'{device}'{room} is unreachable, so it cannot warn you about {danger}.",
+                DeviceRoute, "docs/operations/troubleshooting.md#devices", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
             Kind("device.kept_for_meters", "Removed device kept for utility meters", [DeviceIdParameter], IssueSeverity.Warning, AlertLifecycle.Condition,
                 "'{device}' was removed by its plugin and is kept, unavailable, because utility meters read from it: {meters}.",
-                "/app/devices/{deviceId}", RemovedDevicesDocs, PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
+                DeviceRoute, RemovedDevicesDocs, PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter),
             Kind("device.exposure_changed", "Matter endpoints changed", [DeviceIdParameter], IssueSeverity.Warning, AlertLifecycle.Event,
                 "'{device}' changed {n} Matter endpoints ({summary}); Home-app automations on them may stop working.",
-                "/app/devices/{deviceId}", "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
+                DeviceRoute, "docs/operations/troubleshooting.md#device-model-changes", PermissionCodes.DevicesManage, box: DevicesBox, subjectAccessParameter: DeviceIdParameter,
                 relocationSuffix: " Re-add this device in Google Home or Apple Home; room, name and routines are not carried over."),
             Kind("device.rehomed", "Device moved to a new device", [DeviceIdParameter, "targetDeviceId"], IssueSeverity.Warning, AlertLifecycle.Event,
                 "'{device}' reported a different device type and moved to '{replacement}'. Its telemetry history, channel labels and critical keys are not carried over.",

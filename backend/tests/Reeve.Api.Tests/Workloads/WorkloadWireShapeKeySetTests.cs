@@ -196,7 +196,7 @@ public sealed class WorkloadWireShapeKeySetTests
             Substitute.For<IWorkloadInstanceRepository>(), Substitute.For<IWorkloadProviderRegistry>(),
             Substitute.For<IWorkloadOperationsService>(), Substitute.For<IWorkloadParameterEditGate>(),
             Substitute.For<IWorkloadReferenceRolloutService>(),
-            Substitute.For<IWorkloadProviderSwitchService>(), Substitute.For<IActiveWorkloadIntentProvider>(),
+            Substitute.For<IWorkloadProviderSwitchService>(),
             Substitute.For<IWorkloadTokenService>(), artifacts, Substitute.For<IWorkloadSessionDiagnosticsReader>(),
             GatewaySettingsDoubles.Reader("ws://gw.example"), Substitute.For<IWorkloadDeploymentContextSource>(),
             Substitute.For<IWorkloadVolumeStatusReader>(), Substitute.For<IWorkloadVolumeResizeService>(),
