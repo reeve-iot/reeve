@@ -120,6 +120,10 @@ the type of an existing endpoint after an override change and shows the new type
   values: a sensor, or a smoke, carbon monoxide or gas detector with its own freshness window, after a day without a
   report. No state change marks that moment, so the bridge learns it with the next snapshot, at most 25 seconds later,
   and takes the device back with its next report. A bridge of an earlier release keeps showing it as reachable.
+  This also greys out a healthy sensor that reports only on change, such as a door contact or a leak sensor, once it has
+  been quiet that long. It stays in the Matter home with its room and routines. The time is
+  [`Automations:Freshness:SilentAfterSeconds`](../operations/configuration.md), one value for the whole home; a
+  sensor's own freshness window does not change it.
 - State frames carry a sequence number that is monotonic per backend link. Stale or out-of-order frames are dropped. A
   device's pending frame is replaced by its newest. A snapshot is applied to a device only when it is newer than the
   device's last applied frame.

@@ -134,8 +134,9 @@ Changed:
 Fixed:
 
 - **A device that has gone silent is unreachable in Matter apps.** A sensor, or a detector with its own freshness
-  window, that had not reported for a day still looked fine in Apple Home, Google Home and the others. Deploy the
-  bridge of this release for it.
+  window, that had not reported for a day still looked fine in Apple Home, Google Home and the others. This includes a
+  healthy sensor that reports only on change, such as a door contact, when it was quiet that long. Deploy the bridge of
+  this release for it.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
