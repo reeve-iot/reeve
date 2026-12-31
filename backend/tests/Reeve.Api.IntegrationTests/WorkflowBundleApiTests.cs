@@ -383,7 +383,7 @@ public sealed class WorkflowBundleApiTests : IDisposable
     [Fact]
     public async Task ImportBundle_back_into_the_home_it_came_from_answers_409_for_the_taken_scene_name_and_writes_nothing()
     {
-        await factory.SeedHouseholdMemberAsync();
+        await factory.SeedPowerUserAsync();
         using var first = BundleUpload(("exported", ValidDefinition));
         (await client.PostAsync("/api/workflows/bundle/import", first)).StatusCode.Should().Be(HttpStatusCode.Created);
         var workflowId = (await ImportedByNameAsync()).Values.Single().Id;
