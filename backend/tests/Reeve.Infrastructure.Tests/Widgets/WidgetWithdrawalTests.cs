@@ -52,7 +52,10 @@ public sealed class WidgetWithdrawalTests : IDisposable
         (await Repositories().CheckForUpdatesAsync()).Should().BeEmpty();
         (await Repositories().ListWidgetsAsync(null, null, null, null)).Should().ContainSingle()
             .Which.UpdateAvailable.Should().BeFalse();
-        (await Repositories().GetWidgetDetailsAsync(repository.Id, WidgetId)).UpdateAvailable.Should().BeFalse();
+        var details = await Repositories().GetWidgetDetailsAsync(repository.Id, WidgetId);
+        details.UpdateAvailable.Should().BeFalse();
+        details.Yanked.Should().BeTrue();
+        details.InstalledYanked.Should().Be(version is null);
         var card = (await Gallery().ListAsync(Filter)).Items.Should().ContainSingle().Subject;
         card.UpdateAvailable.Should().BeFalse();
         card.Yanked.Should().BeTrue();
@@ -97,6 +100,21 @@ public sealed class WidgetWithdrawalTests : IDisposable
         cards[own.Id].Origin.Should().Be("standalone");
         (await Repositories().CheckForUpdatesAsync()).Should().ContainSingle()
             .Which.RepositoryId.Should().Be(own.Id);
+    }
+
+    [Fact]
+    public async Task A_withdrawal_without_a_source_leaves_an_adopted_repository_alone()
+    {
+        var repository = await SeedRepositoryAsync(IndexedUrl, "clock", ownerIndexId: null);
+        repository.SetOwnerIndex(index.Id, adopted: true);
+        await InstallAsync(repository, "1.0.0");
+        await ListInIndexAsync(null, null, null, yanked: true);
+
+        (await Repositories().CheckForUpdatesAsync()).Should().ContainSingle()
+            .Which.LatestVersion.Should().Be("2.0.0");
+        var card = (await Gallery().ListAsync(Filter)).Items.Should().ContainSingle().Subject;
+        card.Yanked.Should().BeFalse();
+        card.UpdateAvailable.Should().BeTrue();
     }
 
     private static WidgetGalleryFilterDto Filter => new(null, null, null, null, 1, 30);

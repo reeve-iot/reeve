@@ -65,8 +65,10 @@ public sealed class BlueprintWithdrawalTests : IDisposable
             .Should().ContainSingle().Subject;
         summary.UpdateAvailable.Should().BeFalse();
         summary.Yanked.Should().BeTrue();
-        (await Catalog().GetDetailsAsync(repository.Id, Slug, userId, CancellationToken.None))
-            .UpdateAvailable.Should().BeFalse();
+        var details = await Catalog().GetDetailsAsync(repository.Id, Slug, userId, CancellationToken.None);
+        details.UpdateAvailable.Should().BeFalse();
+        details.Yanked.Should().BeTrue();
+        details.InstalledYanked.Should().Be(version is null);
         (await Marketplace().GetDetailAsync(repository.Id, Slug)).Yanked.Should().BeTrue();
     }
 
@@ -76,13 +78,16 @@ public sealed class BlueprintWithdrawalTests : IDisposable
         var repository = await SeedRepositoryAsync(IndexedUrl, index.Id);
         await InstallAsync(repository, "1.0.0");
         await ListInIndexAsync("gitlab", IndexedUrl, "1.0.0");
+        db.BlueprintInstalls.Add(new BlueprintInstall(Guid.NewGuid(), repository.Id, Slug, "1.0.0", DateTimeOffset.UnixEpoch, userId));
+        await db.SaveChangesAsync();
 
         (await Records().CheckForUpdatesAsync(userId, CancellationToken.None)).Should().ContainSingle()
             .Which.LatestVersion.Should().Be("2.0.0");
         (await Marketplace().GetInstalledBlueprintsAsync(userId)).Should().ContainSingle()
             .Which.InstalledYanked.Should().BeTrue();
-        (await Marketplace().GetInstalledVersionsAsync(userId, repository.Id, Slug)).Should().ContainSingle()
-            .Which.Yanked.Should().BeFalse();
+        (await Marketplace().GetInstalledVersionsAsync(userId, repository.Id, Slug))
+            .Select(v => (v.Version, v.Yanked))
+            .Should().BeEquivalentTo([("2.0.0", false), ("1.0.0", true)]);
     }
 
     [Fact]
@@ -99,6 +104,22 @@ public sealed class BlueprintWithdrawalTests : IDisposable
         cards[indexed.Id].Origin.Should().Be("index:Acme");
         cards[own.Id].Yanked.Should().BeFalse();
         cards[own.Id].Origin.Should().Be("standalone");
+    }
+
+    [Fact]
+    public async Task A_withdrawal_without_a_source_leaves_an_adopted_repository_alone()
+    {
+        var repository = await SeedRepositoryAsync(IndexedUrl, ownerIndexId: null);
+        repository.SetOwnerIndex(index.Id, adopted: true);
+        await InstallAsync(repository, "1.0.0");
+        await ListInIndexAsync(null, null, null);
+
+        (await Records().CheckForUpdatesAsync(userId, CancellationToken.None)).Should().ContainSingle()
+            .Which.LatestVersion.Should().Be("2.0.0");
+        var summary = (await Catalog().ListAsync(null, null, null, null, userId, CancellationToken.None))
+            .Should().ContainSingle().Subject;
+        summary.Yanked.Should().BeFalse();
+        summary.UpdateAvailable.Should().BeTrue();
     }
 
     private BlueprintInstallationRecords Records() => new(db, workflowDb, Substitute.For<IAuditWriter>());
