@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Utility;
@@ -12,7 +14,9 @@ internal sealed class UtilityPreviewService(
     IConsumptionCalculationService consumptionService,
     IFormulaEngine formulaEngine,
     UtilityDeviceAccessFilter accessFilter,
-    ReeveReadDbContext? readDbContext = null) : IUtilityPreviewService
+    ReeveReadDbContext? readDbContext = null,
+    TimeProvider? timeProvider = null,
+    IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IUtilityPreviewService
 {
     private readonly ReeveDbContext dbContext = readDbContext ?? dbContext;
 
@@ -75,7 +79,8 @@ internal sealed class UtilityPreviewService(
         var allowedDeviceIds = await accessFilter.FilterAccessibleDeviceIdsAsync(
             userId, loadedMeters.Select(m => m.SourceDeviceId), ct);
         var selectedMeters = loadedMeters.Where(m => allowedDeviceIds.Contains(m.SourceDeviceId)).ToList();
-        var readings = new MeterReadings(dbContext, consumptionService, request.FromUtc, request.ToUtc, _ => true, ct);
+        var readings = new MeterReadings(dbContext, consumptionService, request.FromUtc, request.ToUtc,
+            (timeProvider ?? TimeProvider.System).GetUtcNow(), freshnessOptions?.Value ?? new AutomationFreshnessOptions(), _ => true, ct);
 
         var home = plan.UtilityType == Domain.Entities.UtilityType.Electricity
                    && request is { MeterId: null, DeviceId: null, LocationId: null }

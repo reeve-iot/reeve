@@ -164,6 +164,25 @@ public sealed class HomeElectricityAgreementTests : IDisposable
     }
 
     [Fact]
+    public async Task Widget_RowsOfAnotherUtility_StillCountNothingBehindASilentMeter()
+    {
+        await ArrangeAsync("G*", "MWG", "M", string.Empty);
+        var main = new DomainEntities.UtilityMeter(Guid.NewGuid(), "Water main", DomainEntities.UtilityType.Water, _devices['M'],
+            "water", "m3", DomainEntities.MeasurementKind.CumulativeCounter, null, null, true, null, From);
+        _dbContext.UtilityMeters.Add(main);
+        _dbContext.UtilityMeters.Add(new DomainEntities.UtilityMeter(Guid.NewGuid(), "Tap", DomainEntities.UtilityType.Water, _devices['W'],
+            "water", "m3", DomainEntities.MeasurementKind.CumulativeCounter, null, main.Id, true, null, From));
+        await _dbContext.SaveChangesAsync();
+
+        var widget = await Aggregation().GetAggregationAsync(
+            _userId, Request() with { UtilityTypes = [UtilityType.Electricity, UtilityType.Water] });
+
+        var water = widget.Rows.Should().ContainSingle(row => row.UtilityType == UtilityType.Water).Subject;
+        water.Usage.Should().Be(0);
+        water.Children!.Sum(child => child.Usage).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Widget_OfAPeriodWithNothingMeasured_StillBearsTheFixedCostWithoutAnElectricityMeter()
     {
         await ArrangeAsync(string.Empty, "F", "F", string.Empty);

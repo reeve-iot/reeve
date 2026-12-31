@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Utility;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Utility;
@@ -10,6 +11,8 @@ internal sealed class MeterReadings(
     IConsumptionCalculationService consumption,
     DateTimeOffset fromUtc,
     DateTimeOffset toUtc,
+    DateTimeOffset now,
+    AutomationFreshnessOptions freshness,
     Func<UtilityMeter, bool> keepsSamples,
     CancellationToken ct)
 {
@@ -69,6 +72,16 @@ internal sealed class MeterReadings(
         online ??= (await dbContext.LogicalDevices
             .AsNoTracking()
             .Where(device => device.Sources.Any(source => source.Health != SourceHealth.Offline))
+            .Select(device => new
+            {
+                device.Id,
+                device.DeviceType,
+                device.FreshnessTtlSecondsOverride,
+                LastSeenAtUtc = device.Sources.Max(source => (DateTimeOffset?)source.CurrentState!.LastSeenAtUtc),
+            })
+            .ToListAsync(ct))
+            .Where(device => !HomeElectricity.IsGone(
+                false, device.DeviceType, device.FreshnessTtlSecondsOverride, device.LastSeenAtUtc, now, freshness))
             .Select(device => device.Id)
-            .ToListAsync(ct)).ToHashSet();
+            .ToHashSet();
 }

@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Reeve.Application.Configuration;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Utility;
@@ -16,7 +18,9 @@ internal sealed class UtilityAggregationService(
     UtilityDeviceAccessFilter accessFilter,
     IFeatureConfig<HomeConfig> homeConfig,
     ReeveReadDbContext? readDbContext = null,
-    ILogger<UtilityAggregationService>? logger = null) : IUtilityAggregationService
+    ILogger<UtilityAggregationService>? logger = null,
+    TimeProvider? timeProvider = null,
+    IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IUtilityAggregationService
 {
     private readonly ReeveDbContext dbContext = readDbContext ?? dbContext;
 
@@ -42,7 +46,7 @@ internal sealed class UtilityAggregationService(
         }
 
         var bucketed = !string.IsNullOrEmpty(request.Granularity);
-        var readings = new MeterReadings(dbContext, consumptionService, request.FromUtc, request.ToUtc,
+        var readings = ReadingsOf(request.FromUtc, request.ToUtc,
             meter => bucketed || tariffPlan?.UtilityType == meter.UtilityType, ct);
 
         foreach (var meter in meters)
@@ -100,7 +104,7 @@ internal sealed class UtilityAggregationService(
         var request = new UtilityAggregationRequest(
             [Reeve.Contracts.UtilityType.Electricity], null, null, null, null, fromUtc, toUtc, string.Empty, UtilityGroupBy.UtilityType, false);
         var meters = await LoadMetersAsync(userId, request, ct);
-        var readings = new MeterReadings(dbContext, consumptionService, fromUtc, toUtc, _ => false, ct);
+        var readings = ReadingsOf(fromUtc, toUtc, _ => false, ct);
 
         var home = await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, ct);
         var used = home.Counted.Select(m => readings.Usage[m.Id]).Where(usage => usage.Measured).ToList();
@@ -112,6 +116,10 @@ internal sealed class UtilityAggregationService(
             home.SilentMeters,
             home.LoneMeters);
     }
+
+    private MeterReadings ReadingsOf(DateTimeOffset fromUtc, DateTimeOffset toUtc, Func<UtilityMeter, bool> keepsSamples, CancellationToken ct) =>
+        new(dbContext, consumptionService, fromUtc, toUtc, (timeProvider ?? TimeProvider.System).GetUtcNow(),
+            freshnessOptions?.Value ?? new AutomationFreshnessOptions(), keepsSamples, ct);
 
     private static bool FollowsHomeRule(UtilityAggregationRequest request) =>
         request is { MeterIds: null or { Count: 0 }, DeviceIds: null or { Count: 0 }, LocationIds: null or { Count: 0 } }
@@ -604,7 +612,11 @@ internal sealed class UtilityAggregationService(
                 ? [.. CountedMeters.WithoutMetersBehindSelected([.. scope.Where(m => m.UtilityType != Domain.Entities.UtilityType.Electricity)], parents),
                     .. scope.Where(m => homeCounted.Contains(m.Id))]
                 : CountedMeters.WithoutMetersBehindSelected(
-                    scope, parents, home is null ? null : [.. scope.Where(m => meterUsage[m.Id].Measured)]);
+                    scope,
+                    parents,
+                    home is null
+                        ? null
+                        : [.. scope.Where(m => m.UtilityType != Domain.Entities.UtilityType.Electricity || meterUsage[m.Id].Measured)]);
             var priced = scope.Where(m => m.UtilityType == plan?.UtilityType).ToList();
             TariffEvaluationResult? cost = null;
             if (priced.Count > 0)

@@ -3,6 +3,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -44,6 +45,28 @@ public sealed class HomeElectricityReadsTests
         widget.Rows.Sum(row => row.Usage).Should().Be(10);
         preview.Basis.Should().Be(basis);
         preview.TotalUsage.Should().Be(10);
+    }
+
+    [Theory]
+    [InlineData(1, HomeElectricityBasis.MainMeters, 0.0)]
+    [InlineData(48, HomeElectricityBasis.SubMeters, 2.0)]
+    public async Task A_marked_sensor_that_the_device_list_calls_silent_does_not_read_nothing_from_an_old_reading(
+        int hoursUnheard, string basis, double expected)
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_marked_sensor_that_the_device_list_calls_silent_does_not_read_nothing_from_an_old_reading) + Guid.NewGuid());
+        var home = new Home(db);
+        var house = home.Meter("House", MeasurementKind.CumulativeCounter, "kWh", DeviceAvailability.Online, marked: true,
+            type: "Sensor", lastSeen: Day.AddDays(1).AddHours(-hoursUnheard));
+        var plug = home.Meter("Plug", MeasurementKind.CumulativeCounter, "kWh", DeviceAvailability.Online, parent: house);
+        home.Reads(house, -60, 100);
+        home.Reads(plug, -60, 1);
+        home.Reads(plug, 60, 3);
+        await db.SaveChangesAsync();
+
+        var use = await home.Aggregation(new FakeTimeProvider(Day.AddDays(1))).GetHomeUseAsync(Guid.NewGuid(), Day, Day.AddDays(1));
+
+        use.Basis.Should().Be(basis);
+        use.KilowattHours.Should().Be(expected);
     }
 
     [Theory]
@@ -134,21 +157,23 @@ public sealed class HomeElectricityReadsTests
     {
         private int added;
 
-        public Guid Device(string name, DeviceAvailability availability)
+        public Guid Device(string name, DeviceAvailability availability, string type = "Outlet", DateTimeOffset? lastSeen = null)
         {
-            var device = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0x" + Guid.NewGuid().ToString("N"), name, "Outlet", null, availability, Day);
+            var device = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0x" + Guid.NewGuid().ToString("N"), name, type, null, availability, Day);
             if (availability == DeviceAvailability.Online)
             {
-                LogicalDeviceTestBuilder.AddDeviceState(db, device, JsonDocument.Parse("{}"), Day.AddHours(-1), Day.AddHours(-1));
+                var seen = lastSeen ?? Day.AddHours(-1);
+                LogicalDeviceTestBuilder.AddDeviceState(db, device, JsonDocument.Parse("{}"), seen, seen);
             }
 
             return device.Id;
         }
 
         public UtilityMeter Meter(
-            string name, MeasurementKind kind, string unit, DeviceAvailability availability, bool marked = false, UtilityMeter? parent = null)
+            string name, MeasurementKind kind, string unit, DeviceAvailability availability, bool marked = false, UtilityMeter? parent = null,
+            string type = "Outlet", DateTimeOffset? lastSeen = null)
         {
-            var meter = new UtilityMeter(Guid.NewGuid(), name, UtilityType.Electricity, Device(name, availability), "reading", unit, kind,
+            var meter = new UtilityMeter(Guid.NewGuid(), name, UtilityType.Electricity, Device(name, availability, type, lastSeen), "reading", unit, kind,
                 null, parent?.Id, true, null, Day.AddMinutes(added++), marked);
             db.UtilityMeters.Add(meter);
             return meter;
@@ -164,10 +189,10 @@ public sealed class HomeElectricityReadsTests
             return plan;
         }
 
-        public UtilityAggregationService Aggregation()
+        public UtilityAggregationService Aggregation(TimeProvider? time = null)
         {
             var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-            return new UtilityAggregationService(db, consumption, Evaluator(consumption), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
+            return new UtilityAggregationService(db, consumption, Evaluator(consumption), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default, timeProvider: time);
         }
 
         public UtilityPreviewService Preview()

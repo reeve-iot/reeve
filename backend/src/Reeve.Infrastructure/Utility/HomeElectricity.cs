@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical.Generated;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Utility;
@@ -22,6 +23,15 @@ internal static class HomeElectricity
     public sealed record Tree(IReadOnlyList<Meter> Supplies, ILookup<Guid, Meter> Behind);
 
     public sealed record Supply(string Basis, IReadOnlyList<Meter> Counted, IReadOnlyList<Meter> Silent);
+
+    public static bool IsGone(
+        bool offline,
+        string? deviceType,
+        int? silenceWindowSeconds,
+        DateTimeOffset? lastSeenAtUtc,
+        DateTimeOffset now,
+        AutomationFreshnessOptions freshness) =>
+        offline || DeviceFreshnessLabel.IsSilent(deviceType, silenceWindowSeconds, lastSeenAtUtc, now, freshness);
 
     public static Task<List<Meter>> LoadMetersAsync(ReeveDbContext dbContext, CancellationToken ct) =>
         dbContext.UtilityMeters

@@ -117,9 +117,14 @@ internal sealed class HomeElectricityReader(
 
     private bool IsUnavailable(TypedDeviceDetailResponse device, DateTimeOffset now) =>
         device.CanonicalState is null
-        || DeviceFreshnessLabel.IsSilent(device.DeviceType, device.FreshnessTtlSecondsOverride, device.LastSeenAtUtc, now, freshness)
-        || string.Equals(device.Availability, nameof(DeviceAvailability.Offline), StringComparison.OrdinalIgnoreCase)
-        || string.Equals(device.Availability, nameof(DeviceAvailability.Orphaned), StringComparison.OrdinalIgnoreCase);
+        || HomeElectricity.IsGone(
+            string.Equals(device.Availability, nameof(DeviceAvailability.Offline), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(device.Availability, nameof(DeviceAvailability.Orphaned), StringComparison.OrdinalIgnoreCase),
+            device.DeviceType,
+            device.FreshnessTtlSecondsOverride,
+            device.LastSeenAtUtc,
+            now,
+            freshness);
 
     private static double? Watts(IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state, string property) =>
         state.TryGetValue(property, out var value) && value is { Kind: CapabilityKind.Number, Number: double watts } && double.IsFinite(watts)
