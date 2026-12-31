@@ -88,7 +88,7 @@ public static class ReeveAuthorizationPolicies
         AddPermissionPolicy(PermissionCodes.WidgetsInstall, PermissionCodes.WidgetsInstall);
         AddPermissionPolicy("WorkflowsRollback", PermissionCodes.WorkflowsVersionsRollback);
         AddPermissionPolicy(PermissionCodes.HelpersManage, PermissionCodes.HelpersManage);
-        AddAnyPermissionPolicy(HelpersRead, PermissionCodes.HelpersManage, PermissionCodes.DashboardsView);
+        AddAnyPermissionPolicy(HelpersRead, [.. PermissionCodes.HelperReaders]);
         AddAnyPermissionPolicy(HelpersControl, PermissionCodes.HelpersManage, PermissionCodes.DevicesControl);
         AddPermissionPolicy(PermissionCodes.GeofencesView, PermissionCodes.GeofencesView);
         AddPermissionPolicy(PermissionCodes.GeofencesManage, PermissionCodes.GeofencesManage);

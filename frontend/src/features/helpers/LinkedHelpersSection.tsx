@@ -25,6 +25,7 @@ import {
   type UpdateHelperRequest,
 } from '../../contracts/helperContracts'
 import { HelperFormDialog } from './HelperFormDialog'
+import { helperQueryOptions, useHelperRealtime } from './helperRealtime'
 
 interface Props {
   deviceId: string
@@ -33,9 +34,10 @@ interface Props {
 
 export function LinkedHelpersSection({ deviceId, deviceName }: Props) {
   const queryClient = useQueryClient()
+  useHelperRealtime()
 
   const helpersQuery = useQuery({
-    queryKey: queryKeys.helpers(deviceId),
+    queryKey: queryKeys.helpers(deviceId),    ...helperQueryOptions,
     queryFn: ({ signal }) => apiClient.helpers.list(deviceId, signal),
   })
 

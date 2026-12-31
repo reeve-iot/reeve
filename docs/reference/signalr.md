@@ -7,17 +7,31 @@ The backend exposes five SignalR hubs:
 | `DeviceUpdatesHub` | `/hubs/devices` | Device state, availability, command status, logical-device lifecycle |
 | `WorkflowExecutionHub` | `/hubs/workflows` | Per-workflow node start and finish events for the editor's live replay |
 | `WorkflowDebugHub` | `/hubs/workflow-debug` | Step-through debugger state and snapshots |
-| `AdminUpdatesHub` | `/hubs/admin` | Workload-status updates (`integrations.view` or `integrations.manage`), recovery updates (`home.manage`) and `AlertsChanged` (the view permission of the alert's kind) |
+| `AdminUpdatesHub` | `/hubs/admin` | Workload-status updates (`integrations.view` or `integrations.manage`), recovery updates (`home.manage`), `AlertsChanged` (the view permission of the alert's kind) and `HelperValueChanged` (`dashboards.view` or `helpers.manage`) |
 | `WorkloadLogStreamHub` | `/hubs/workload-logs` | Live log lines of a workload instance (`integrations.manage`); `StreamLogs` follows the log, `StreamReplicaLogs` that of one named replica; the hub polls the provider every 2 seconds and sends only lines that extend what was already sent |
 
 The admin hub has no single admin group. A connection joins one `perm:{code}` group for each realtime permission
-it holds (`integrations.manage`, `home.manage` and the view permission of every alert kind), and one group shared by the
+it holds (`integrations.manage`, `home.manage`, `dashboards.view`, `helpers.manage` and the view permission of every alert kind), and one group shared by the
 holders of `integrations.view` or `integrations.manage`, which receives only `WorkloadStatusChanged` (without its state message), so a message reaches
 exactly the holders of the permission that guards the same data over REST. `AlertsChanged` for an alert whose kind is
 filtered by a device, automation or workflow goes to per-user `alerts_user:{id}` groups instead, which a connection joins while it holds the view
 permission of a device, automation or workflow alert kind, because who may see that alert depends on the subject and not on a permission code alone.
 A scene alert goes the same way to `alerts_user_scenes:{id}`, joined while the connection holds `scenes.manage`, so a token without
 that permission keeps its device and automation pushes.
+
+### Helper values
+
+`HelperValueChanged` carries `id`, `valueJson`, `lastEvaluationStatus`, `lastEvaluationDetail`, `updatedAtUtc`,
+`lastEvaluationStatusChangedAtUtc` and `version`. `version` is the one `HelperDto` carries: it never goes back, and a
+client skips a message, or a read, that is not newer than what it holds. A helper sends at most one message a second
+per replica that evaluates or writes it; the first goes out at once, and what changes within the second is sent as its
+latest state when the second ends. A message that cannot be sent is logged and not repeated.
+
+The audience follows the [helper read rules](helpers.md#api-and-permissions). A holder of `dashboards.view` or
+`helpers.manage` joins `helper_readers`, which receives the messages of helpers attached to no device, and
+`helper_reader:{id}`. A helper attached to a device goes to `perm:helpers.manage` and to the `helper_reader:{id}` groups
+of the users who may see that device. A token limited to some devices does not join `helper_reader:{id}`, so it gets no
+messages of attached helpers without `helpers.manage`. No message reads the database.
 
 The device hub has no per-device delivery and carries its owner's in-app notifications, so it admits a personal access token only
 when the token stands in for its owner: no scope, or every permission over all devices. Any narrower token is aborted at connect,

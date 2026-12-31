@@ -154,6 +154,7 @@ internal sealed class AutomationsArea : ContractArea
             .Member<ExpressionPreviewErrorDto>(nameof(ExpressionPreviewErrorDto.RuleId)).Optional(MayBeAbsent);
 
         area.Response<HelperDto>()
+            .Response<HelperValueChangedEvent>()
             .Response<HelperErrorResponse>()
             .Response<HelperTypeChangeRefusedResponse>()
             .Response<PreviewHelperExpressionResponse>()
@@ -170,6 +171,7 @@ internal sealed class AutomationsArea : ContractArea
             .Member<HelperDto>(nameof(HelperDto.LastEvaluationDetail)).Optional(MayBeAbsent)
             .Member<HelperDto>(nameof(HelperDto.LastEvaluationStatusChangedAtUtc)).Optional(MayBeAbsent)
             .Member<HelperDto>(nameof(HelperDto.ResultType)).Optional(MayBeAbsent)
+            .Member<HelperDto>(nameof(HelperDto.Version)).Optional(MayBeAbsent)
             .Member<PreviewHelperExpressionResponse>(nameof(PreviewHelperExpressionResponse.Type)).Optional(MayBeAbsent)
             .Member<PreviewHelperExpressionResponse>(nameof(PreviewHelperExpressionResponse.Error)).Optional(MayBeAbsent)
             .Member<PreviewHelperExpressionError>(nameof(PreviewHelperExpressionError.Position)).Optional(MayBeAbsent)

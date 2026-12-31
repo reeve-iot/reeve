@@ -14,6 +14,7 @@ import { type CounterHelperConfig, type Helper, parseHelperConfig } from '../../
 import type { HelperCounterWidget as HelperCounterWidgetType } from '../types'
 import { useReportRemovedTargets } from '../removedTargets'
 import { isRemovedTarget } from '../../../lib/missingReferences'
+import { helperQueryOptions, useHelperRealtime } from '../../helpers/helperRealtime'
 
 interface Props {
   widget: HelperCounterWidgetType
@@ -21,9 +22,10 @@ interface Props {
 
 export function HelperCounterWidget({ widget }: Props) {
   const queryClient = useQueryClient()
+  useHelperRealtime()
 
   const { data: helper, isLoading, error } = useQuery({
-    queryKey: queryKeys.helper(widget.helperId),
+    queryKey: queryKeys.helper(widget.helperId),    ...helperQueryOptions,
     queryFn: () => apiClient.helpers.get(widget.helperId),
     enabled: !!widget.helperId,
   })

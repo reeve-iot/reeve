@@ -16,6 +16,7 @@ import { isRemovedTarget } from '../../../lib/missingReferences'
 import { DecimalField } from '../../../components/DecimalField'
 import { canonicalDecimalText } from '../../../lib/decimal'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
+import { helperQueryOptions, useHelperRealtime } from '../../helpers/helperRealtime'
 
 interface Props {
   widget: HelperNumberWidgetType
@@ -23,9 +24,10 @@ interface Props {
 
 export function HelperNumberWidget({ widget }: Props) {
   const queryClient = useQueryClient()
+  useHelperRealtime()
 
   const { data: helper, isLoading, error } = useQuery({
-    queryKey: queryKeys.helper(widget.helperId),
+    queryKey: queryKeys.helper(widget.helperId),    ...helperQueryOptions,
     queryFn: () => apiClient.helpers.get(widget.helperId),
     enabled: !!widget.helperId,
   })

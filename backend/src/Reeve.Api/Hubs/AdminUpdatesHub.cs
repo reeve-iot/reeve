@@ -12,6 +12,10 @@ public static class AdminHubGroups
 
     public const string IntegrationViewers = "integration_viewers";
 
+    public const string HelperReaders = "helper_readers";
+
+    public static string HelperReader(Guid userId) => $"helper_reader:{userId}";
+
     public static string User(Guid userId) => $"alerts_user:{userId}";
 
     public static string SceneUser(Guid userId) => $"alerts_user_scenes:{userId}";
@@ -28,6 +32,8 @@ public sealed class AdminUpdatesHub : Hub
 
     public const string AlertsChangedMethod = "AlertsChanged";
 
+    public const string HelperValueChangedMethod = "HelperValueChanged";
+
     private readonly AdminConnectionRegistry registry;
     private readonly IHubContext<AdminUpdatesHub> hubContext;
 
@@ -42,7 +48,7 @@ public sealed class AdminUpdatesHub : Hub
         var user = Context.User;
         if (user is not null && Guid.TryParse(user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var userId))
         {
-            var held = AlertAccess.RealtimePermissionCodes
+            var held = AdminConnectionRegistry.RealtimePermissionCodes
                 .Where(code => user.HasClaim(AuthenticationConstants.PermissionsClaim, code))
                 .ToHashSet(StringComparer.Ordinal);
             if (held.Count > 0)

@@ -12,6 +12,7 @@ import type { HelperBooleanWidget as HelperBooleanWidgetType } from '../types'
 import { useReportRemovedTargets } from '../removedTargets'
 import { isRemovedTarget } from '../../../lib/missingReferences'
 import type { Helper } from '../../../contracts/helperContracts'
+import { helperQueryOptions, useHelperRealtime } from '../../helpers/helperRealtime'
 
 interface Props {
   widget: HelperBooleanWidgetType
@@ -19,9 +20,10 @@ interface Props {
 
 export function HelperBooleanWidget({ widget }: Props) {
   const queryClient = useQueryClient()
+  useHelperRealtime()
 
   const { data: helper, isLoading, error } = useQuery({
-    queryKey: queryKeys.helper(widget.helperId),
+    queryKey: queryKeys.helper(widget.helperId),    ...helperQueryOptions,
     queryFn: () => apiClient.helpers.get(widget.helperId),
     enabled: !!widget.helperId,
   })

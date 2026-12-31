@@ -29,11 +29,19 @@ public sealed class AdminConnectionRegistry(ILogger<AdminConnectionRegistry>? lo
 
     public int Count => entries.Count;
 
+    public static IReadOnlyCollection<string> RealtimePermissionCodes { get; } =
+        AlertAccess.RealtimePermissionCodes.Union(PermissionCodes.HelperReaders, StringComparer.Ordinal).ToArray();
+
     public static IReadOnlyList<string> GroupsFor(Guid userId, IReadOnlyCollection<string> codes, AdminConnectionScope? scope = null)
     {
         var groups = codes.Order(StringComparer.Ordinal).Select(AdminHubGroups.Permission).ToList();
         var effective = scope ?? AdminConnectionScope.Session;
         if (codes.Any(PermissionCodes.IntegrationViewers.Contains)) groups.Add(AdminHubGroups.IntegrationViewers);
+        if (codes.Any(PermissionCodes.HelperReaders.Contains))
+        {
+            groups.Add(AdminHubGroups.HelperReaders);
+            if (effective.AllowsSubjectGroup) groups.Add(AdminHubGroups.HelperReader(userId));
+        }
         if (effective.MaySeeSubjectAlerts(codes, UserGroupViewPermissions)) groups.Add(AdminHubGroups.User(userId));
         if (effective.MaySeeSubjectAlerts(codes, SceneUserGroupViewPermissions)) groups.Add(AdminHubGroups.SceneUser(userId));
         return groups;

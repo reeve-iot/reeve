@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Application.Helpers;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
@@ -55,6 +56,7 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Helpers.HelperEvaluationContextBuilder>();
         services.AddHelperValueWriter();
         services.AddSingleton<ILiveHelperValues, GrainHelperValues>();
+        services.TryAddSingleton<IHelperRealtimeNotifier, NoHelperRealtimeNotifier>();
         services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp =>
             new HelperGrainResetInterceptor(
                 () => sp.GetRequiredService<ILiveHelperValues>(),
