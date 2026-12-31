@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser } from '../../test/fixtures'
 import { renderApp, warmUpRoute } from '../../test/render'
@@ -31,6 +31,7 @@ function seedAdvancedHost() {
 beforeEach(seedAdvancedHost)
 
 afterEach(() => {
+  vi.useRealTimers()
   resetViewModeStore()
 })
 
@@ -67,6 +68,8 @@ describe('Delivery settings box', () => {
   })
 
   it('says how many sinks and from which severity, and when the last delivery failed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-05-15T12:00:00Z'))
     serveDelivery(wireDelivery({
       settings: { minSeverity: 'Critical', sinkInstanceIds: [MAIL_SINK.id, CHAT_SINK.id] },
       availableSinks: [MAIL_SINK, CHAT_SINK],
