@@ -257,8 +257,7 @@ public sealed class FactorConsumeConcurrencyTests
             BackupOver(context),
             Substitute.For<IWebAuthnService>(),
             Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
-            LoginAttemptGates.InMemory(FixedClock()),
-            NullLogger<TotpService>.Instance);
+            LoginAttemptGates.InMemory(FixedClock()));
 }
 
 internal sealed class RunOnceBeforeSave(Func<Task> race) : SaveChangesInterceptor

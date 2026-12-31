@@ -181,7 +181,7 @@ api.interceptors.response.use(
     }
     const apiError = toApiError(error)
     reloadCurrentUserOnManagedRefusal(apiError)
-    return Promise.reject(apiError)
+    throw apiError
   },
 )
 

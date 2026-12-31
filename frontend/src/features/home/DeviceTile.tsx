@@ -68,6 +68,8 @@ export interface DeviceTileProps {
   onOpen: (device: TypedDeviceSummary) => void
 }
 
+type PendingValue = number | boolean | null
+
 interface TileCommand {
   commandId: number
   values: DeviceCommandValue[]
@@ -87,8 +89,8 @@ interface ControlSlotContext {
   grouped: ReturnType<typeof groupedPowerGangs>
   groupedOn: boolean
   groupedUnreported: boolean
-  pending: number | boolean | null
-  setPending: (value: number | boolean | null) => void
+  pending: PendingValue
+  setPending: (value: PendingValue) => void
   actionDisabled: boolean
   switchSx: object | undefined
   handleToggle: (next: boolean) => void
@@ -208,7 +210,7 @@ function settleTileCommand(
     superseded: boolean
     previousEntry: TypedDeviceSummary | undefined
     isLatest: boolean
-    setPending: (value: number | boolean | null) => void
+    setPending: (value: PendingValue) => void
   },
 ) {
   rollbackFailedCommand(queryClient, deviceId, outcome.error, outcome.superseded, outcome.previousEntry)
@@ -355,7 +357,7 @@ function settleConfirmation(
   confirmed: boolean,
   fire: () => void,
   unchangedSinceAsked: boolean,
-  setPending: (value: number | boolean | null) => void,
+  setPending: (value: PendingValue) => void,
 ) {
   if (confirmed) fire()
   else if (unchangedSinceAsked) setPending(null)
@@ -375,7 +377,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   const canControl = device.effectiveAccess.canControl
   const commandDeviceType = resolveCommandDeviceType(device.deviceType)
 
-  const [pending, setPending] = useState<number | boolean | null>(null)
+  const [pending, setPending] = useState<PendingValue>(null)
 
   const latestCommandRef = useRef(0)
 
@@ -924,10 +926,12 @@ function speakNamed(entry: CapabilityModelEntry, primaryReadingKey: string | nul
 }
 
 function leadStateParts(
+  alarm: StatePart[],
   word: { key: string; text: string } | null,
   token: { key: string; text: string } | null,
   cover: { key: string; text: string }[],
 ): { key: string; text: string }[] {
+  if (alarm.length > 0) return alarm
   if (word !== null) return [word]
   if (token !== null) return [token]
   return cover
@@ -960,16 +964,13 @@ function describeState(
   climate: ClimateActivity | null,
   lastPress: string | undefined,
 ): string {
-  const parts: string[] = []
-  const spokenFor = new Set<string>()
-
   const entries = category === DeviceCategory.Appliance ? withoutSpentTimeLeft(allEntries) : allEntries
   const token = describeStateToken(entries, headline.stateTokenKeys)
   const word = leadingStateWord(entries, primary, category, token)
   const cover = category === DeviceCategory.Cover ? describeCoverLine(entries, headline.positionKey) : []
   const alarm = describeAlarm(entries, category)
   if (headline.chosenReadingKeys !== null) {
-    const lead = alarm.length > 0 ? alarm : leadStateParts(word, token, cover)
+    const lead = leadStateParts(alarm, word, token, cover)
     const hazard = alarm.some((part) => HAZARDS.has(capabilityName(part.key)))
     const choosable = hazard ? withoutFalseToggles(entries) : entries
     return describeChosenState(choosable, lead, headline.chosenReadingKeys, headline.primaryReadingKey)
@@ -978,24 +979,13 @@ function describeState(
   const special = alarm.length > 0 ? null : describeSpecialState(entries, category, climate, lastPress)
   if (special !== null) return special
 
-  for (const spoken of alarm.length > 0 ? alarm : [word, token]) {
-    if (spoken !== null) {
-      if (spoken.text !== '') parts.push(spoken.text)
-      spokenFor.add(spoken.key)
-    }
-  }
-
-  for (const part of cover) {
-    if (parts.length >= 2) break
-    parts.push(part.text)
-    spokenFor.add(part.key)
-  }
+  const spoken = alarm.length > 0 ? alarm : [word, token].filter((phrase) => phrase !== null)
+  const phrases = [...spoken, ...cover.slice(0, 2 - spoken.length)]
+  const parts = phrases.map((phrase) => phrase.text).filter((text) => text !== '')
+  const spokenFor = new Set(phrases.map((phrase) => phrase.key))
 
   if (category === DeviceCategory.Appliance) {
-    for (const channelPart of describeApplianceChannels(entries)) {
-      if (parts.length >= 2) break
-      parts.push(channelPart)
-    }
+    parts.push(...describeApplianceChannels(entries).slice(0, 2 - parts.length))
   }
 
   if (parts.length < 2) {

@@ -158,6 +158,55 @@ function LiveWithPoster({
   )
 }
 
+function liveVideoOf({
+  media,
+  rung,
+  muted,
+  square,
+  onDiagnostics,
+}: {
+  media: CameraMedia
+  rung: ReturnType<typeof transportOf>
+  muted: boolean
+  square: boolean
+  onDiagnostics: CameraPreviewFrameProps['onDiagnostics']
+}): ((onPlaying: () => void) => ReactNode) | null {
+  if (media.kind !== 'stream') return null
+
+  const { webRtcUrl, socketUrl, streamGeneration } = media
+  if (rung === 'webrtc' && webRtcUrl) {
+    return (onPlaying) => (
+      <CameraWebRtcVideo
+        key={`webrtc:${streamGeneration}`}
+        signalUrl={webRtcUrl}
+        deadlineMs={media.webRtcDeadlineMs}
+        onFailed={media.onWebRtcFailed}
+        onPlaying={onPlaying}
+        onDiagnostics={onDiagnostics}
+        hasFallback={Boolean(socketUrl)}
+        muted={muted}
+        sx={mediaSx(square)}
+      />
+    )
+  }
+
+  if (rung === 'fmp4' && socketUrl) {
+    return (onPlaying) => (
+      <CameraSocketVideo
+        key={streamGeneration}
+        socketUrl={socketUrl}
+        onFailed={media.onMediaError}
+        onPlaying={onPlaying}
+        onDiagnostics={onDiagnostics}
+        muted={muted}
+        sx={mediaSx(square)}
+      />
+    )
+  }
+
+  return null
+}
+
 function PolledStill({
   src,
   label,
@@ -285,42 +334,7 @@ export function CameraPreviewFrame({
     return <Empty text={media.notice ?? 'This camera is not available right now.'} square={square} />
   }
 
-  const live = ((): ((onPlaying: () => void) => ReactNode) | null => {
-    if (media.kind !== 'stream') return null
-
-    const { webRtcUrl, socketUrl, streamGeneration } = media
-    if (rung === 'webrtc' && webRtcUrl) {
-      return (onPlaying) => (
-        <CameraWebRtcVideo
-          key={`webrtc:${streamGeneration}`}
-          signalUrl={webRtcUrl}
-          deadlineMs={media.webRtcDeadlineMs}
-          onFailed={media.onWebRtcFailed}
-          onPlaying={onPlaying}
-          onDiagnostics={onDiagnostics}
-          hasFallback={Boolean(socketUrl)}
-          muted={muted}
-          sx={mediaSx(square)}
-        />
-      )
-    }
-
-    if (rung === 'fmp4' && socketUrl) {
-      return (onPlaying) => (
-        <CameraSocketVideo
-          key={streamGeneration}
-          socketUrl={socketUrl}
-          onFailed={media.onMediaError}
-          onPlaying={onPlaying}
-          onDiagnostics={onDiagnostics}
-          muted={muted}
-          sx={mediaSx(square)}
-        />
-      )
-    }
-
-    return null
-  })()
+  const live = liveVideoOf({ media, rung, muted, square, onDiagnostics })
 
   const picture = live ? (
     <LiveWithPoster

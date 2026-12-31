@@ -366,7 +366,7 @@ function renderIdentifiers(c: PhysicalPageFull) {
 
 function renderRawCommand(c: PhysicalPageFull) {
   const { canControl, capabilityValue, commandFeedback, commandMutation, controllableCapabilities, detail, resolvedCapability, setCapabilityValue, setSelectedCapability, submitCommand } = c
-  if (!(controllableCapabilities.length > 0)) return null
+  if (controllableCapabilities.length === 0) return null
   return (
     <DiagnosticsBlock id="raw-command" title="Raw command" count={controllableCapabilities.length}>
       <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1.5 }}>
@@ -425,7 +425,7 @@ function renderRawCommand(c: PhysicalPageFull) {
 
 function renderRecentCommands(c: PhysicalPageFull) {
   const { detail } = c
-  if (!(detail.recentCommands.length > 0)) return null
+  if (detail.recentCommands.length === 0) return null
   return (
     <DiagnosticsBlock id="recent-commands" title="Recent commands" count={detail.recentCommands.length}>
       <RecentCommandsList commands={detail.recentCommands} capabilities={detail.availabilityDescriptor?.capabilities} logicalDeviceId={detail.logicalDeviceId} />

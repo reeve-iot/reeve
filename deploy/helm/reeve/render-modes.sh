@@ -19,6 +19,7 @@ K_RE_FRONTEND='-frontend$'
 K_RE_BACKEND='-backend$'
 K_REPLICA_ID_NAME='name: REPLICA_ID'
 K_FIELD_PATH_NAME='fieldPath: metadata.name'
+K_POD_IP_NAME='name: REEVE_POD_IP$'
 K_RE_REL_BACKEND='^rel-reeve-backend$'
 
 pass=0 fail=0
@@ -1368,8 +1369,8 @@ refuses "(pool-2) defaultPool is refused and names where the pool goes" "default
 refuses "(pool-2) defaultPool is refused on a multi-replica render" "defaultPool is not a setting of this chart" \
   "${SETS[@]}" --set replicaCount=2 --set defaultPool.mode=sidecar
 
-if po_egress_ok "$po_backend" 1080 && [[ "$(grep -c 'name: REEVE_POD_IP$' <<<"$po_backend")" -eq 1 ]] \
-  && [[ "$(grep -n 'name: REEVE_POD_IP$' <<<"$po_backend" | cut -d: -f1)" -lt "$(grep -n 'name: Plugins__Pools__EgressProxy__AdvertisedHost$' <<<"$po_backend" | cut -d: -f1)" ]] \
+if po_egress_ok "$po_backend" 1080 && [[ "$(grep -c "$K_POD_IP_NAME" <<<"$po_backend")" -eq 1 ]] \
+  && [[ "$(grep -n "$K_POD_IP_NAME" <<<"$po_backend" | cut -d: -f1)" -lt "$(grep -n 'name: Plugins__Pools__EgressProxy__AdvertisedHost$' <<<"$po_backend" | cut -d: -f1)" ]] \
   && grep -qE '^ +fieldPath: status.podIP$' <<<"$po_backend"; then
   ok "(pool-3) the backend listens for the proxy on every address, on 1080, advertised as its own pod address defined once before it"
 else
@@ -1424,8 +1425,8 @@ si_backend="$(doc "$si_default" Deployment "$K_RE_REL_BACKEND")"
 si_ok() {
   poenv BackendCluster__SiloPort "$1" "$2" \
     && poenv BackendCluster__AdvertisedAddress "$1" '\$\(REEVE_POD_IP\)' \
-    && [[ "$(grep -c 'name: REEVE_POD_IP$' <<<"$1")" -eq 1 ]] \
-    && [[ "$(grep -n 'name: REEVE_POD_IP$' <<<"$1" | cut -d: -f1)" -lt "$(grep -n 'name: BackendCluster__AdvertisedAddress$' <<<"$1" | cut -d: -f1)" ]] \
+    && [[ "$(grep -c "$K_POD_IP_NAME" <<<"$1")" -eq 1 ]] \
+    && [[ "$(grep -n "$K_POD_IP_NAME" <<<"$1" | cut -d: -f1)" -lt "$(grep -n 'name: BackendCluster__AdvertisedAddress$' <<<"$1" | cut -d: -f1)" ]] \
     && grep -qE "^ +- name: silo$" <<<"$1" && grep -qE "^ +containerPort: $2$" <<<"$1"
 }
 if [[ -n "$si_backend" ]] && si_ok "$si_backend" 11111; then
@@ -1462,7 +1463,7 @@ MP_ENV_REFUSAL="which Reeve now derives from the deployed media plane applicatio
 mp_default="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
 mp_backend="$(doc "$mp_default" Deployment "$K_RE_REL_BACKEND")"
 if [[ -n "$mp_backend" ]] && poenv Cameras__MediaPlane__IngestAddress "$mp_backend" 'http://\$\(REEVE_POD_IP\):8080/' \
-  && [[ "$(grep -n 'name: REEVE_POD_IP$' <<<"$mp_backend" | cut -d: -f1)" -lt "$(grep -n 'name: Cameras__MediaPlane__IngestAddress$' <<<"$mp_backend" | cut -d: -f1)" ]] \
+  && [[ "$(grep -n "$K_POD_IP_NAME" <<<"$mp_backend" | cut -d: -f1)" -lt "$(grep -n 'name: Cameras__MediaPlane__IngestAddress$' <<<"$mp_backend" | cut -d: -f1)" ]] \
   && [[ "$(grep -c 'name: Cameras__MediaPlane__' <<<"$mp_backend")" -eq 1 ]]; then
   ok "(mp-1) the backend's ingest address is its own pod address, defined before it, and the only media plane setting by default"
 else

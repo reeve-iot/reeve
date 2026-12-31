@@ -114,7 +114,7 @@ internal sealed partial class ModuleWriter(AreaBuilder area, Graph graph, Regist
         var deferred = Graph.Refs(expr).Any(type => graph.Nodes.TryGetValue(type, out var target) && target.Owner == area.Name && !declared.Contains(type));
         var nullable = expr is NullableExpr;
         var inner = expr is NullableExpr wrapped ? wrapped.Inner : expr;
-        var requestOnly = node.Direction == ContractDirection.Request;
+        var requestOnly = node.Direction == ContractDirections.Request;
         var bounds = requestOnly ? ReadBounds(node, member, inner, where) : Bounds.None;
 
         var code = overrides.Any(o => o.Tolerance == MemberTolerance.LooseEnum)

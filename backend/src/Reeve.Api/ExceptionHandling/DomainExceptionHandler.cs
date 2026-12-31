@@ -407,6 +407,7 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             WidgetRepositoryNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             WidgetInstallationNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             WidgetUpdateRefusedException => (StatusCodes.Status409Conflict, ConflictTitle),
+            WidgetRepositoryInUseException => (StatusCodes.Status409Conflict, ConflictTitle),
             OidcProviderNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             ExternalIdentityLinkNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),
             WebAuthnCredentialNotFoundException => (StatusCodes.Status404NotFound, NotFoundTitle),

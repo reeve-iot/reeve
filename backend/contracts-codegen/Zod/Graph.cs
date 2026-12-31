@@ -73,7 +73,7 @@ internal sealed class Graph
         _ => [],
     };
 
-    private void Visit(Type type, ContractDirection direction, string area, IReadOnlyDictionary<Type, string> rootOwners)
+    private void Visit(Type type, ContractDirections direction, string area, IReadOnlyDictionary<Type, string> rootOwners)
     {
         if (registry.HandWritten.ContainsKey(type))
         {
@@ -128,7 +128,7 @@ internal sealed class Graph
     }
 
     private void VisitReferenced(
-        MemberKey key, Type referenced, ContractDirection direction, string area, IReadOnlyDictionary<Type, string> rootOwners)
+        MemberKey key, Type referenced, ContractDirections direction, string area, IReadOnlyDictionary<Type, string> rootOwners)
     {
         if (registry.Bindings.TryGetValue(key, out var bound) && bound == referenced)
         {
@@ -140,7 +140,7 @@ internal sealed class Graph
         }
     }
 
-    private void VisitConstants(Type constants, ContractDirection direction, string area)
+    private void VisitConstants(Type constants, ContractDirections direction, string area)
     {
         if (Nodes.TryGetValue(constants, out var existing))
         {

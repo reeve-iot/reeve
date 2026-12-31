@@ -380,6 +380,61 @@ describe('Deploying the Matter bridge', () => {
     expect(await screen.findByTestId('matter-bridge-baseline-error')).toHaveTextContent('The preview timed out.')
     expect(screen.queryByRole('button', { name: 'Review deployment' })).not.toBeInTheDocument()
   })
+
+  it('offers the settings once a retry reads what the bridge needs', async () => {
+    const user = setupUser()
+    server.use(
+      http.post(
+        '/api/applications/types/matter-bridge/preview',
+        () => HttpResponse.json({ title: 'Gateway Timeout', status: 504, detail: 'The preview timed out.' }, { status: 504 }),
+        { once: true },
+      ),
+    )
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(within(await screen.findByTestId('matter-bridge-baseline-error')).getByRole('button', { name: 'Retry' }))
+
+    expect(await screen.findByRole('button', { name: 'Review deployment' })).toBeInTheDocument()
+    expect(screen.queryByTestId('matter-bridge-baseline-error')).not.toBeInTheDocument()
+  })
+
+  it('shows why the settings could not be reviewed and keeps them open', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+    const review = await screen.findByRole('button', { name: 'Review deployment' })
+    server.use(
+      http.post('/api/applications/types/matter-bridge/preview', () =>
+        HttpResponse.json({ title: 'Bad Request', status: 400, detail: 'The user ID is not allowed.' }, { status: 400 }),
+      ),
+    )
+
+    await user.click(review)
+
+    expect(await screen.findByText('The user ID is not allowed.')).toBeInTheDocument()
+    expect(screen.queryByTestId('matter-bridge-deploy-review')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Review deployment' })).toBeEnabled()
+  })
+
+  it('says it is deploying and lets nobody deploy twice or go back meanwhile', async () => {
+    const user = setupUser()
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    server.use(
+      http.post('/api/applications/types/matter-bridge/deploy', async () => {
+        await held
+        return HttpResponse.json(DEPLOYED, { status: 201 })
+      }),
+    )
+    render(<MatterBridgeOverviewPage />)
+    await user.click(await screen.findByRole('button', { name: 'Review deployment' }))
+
+    await user.click(await screen.findByTestId('matter-bridge-deploy'))
+
+    await waitFor(() => expect(screen.getByTestId('matter-bridge-deploy')).toHaveTextContent('Deploying…'))
+    expect(screen.getByTestId('matter-bridge-deploy')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled()
+    release()
+  })
 })
 
 function failNextRetainedRead() {

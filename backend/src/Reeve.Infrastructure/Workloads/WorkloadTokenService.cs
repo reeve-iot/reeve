@@ -25,6 +25,7 @@ public class WorkloadTokenService(
     IWorkloadInstanceRepository instanceRepository,
     IWorkloadProviderRegistry providerRegistry,
     IWorkloadReconcileNudge reconcileNudge,
+    IActiveWorkloadIntentProvider activeIntents,
     ILogger<WorkloadTokenService> logger,
     IDeploymentCapabilities capabilities) : IWorkloadTokenService
 {
@@ -41,6 +42,7 @@ public class WorkloadTokenService(
     private readonly IWorkloadInstanceRepository instanceRepository = instanceRepository;
     private readonly IWorkloadProviderRegistry providerRegistry = providerRegistry;
     private readonly IWorkloadReconcileNudge reconcileNudge = reconcileNudge;
+    private readonly IActiveWorkloadIntentProvider activeIntents = activeIntents;
     private readonly ILogger<WorkloadTokenService> logger = logger;
 
     public async Task<WorkloadTokenMintResult> MintAsync(
@@ -117,7 +119,7 @@ public class WorkloadTokenService(
         return token.IsActive(now) ? ToInfo(token, now) : null;
     }
 
-    public async Task<WorkloadTokenMintResult> RotateAsync(
+    public async Task<WorkloadTokenRotationResult> RotateAsync(
         Guid instanceId,
         Guid? actorUserId = null,
         DateTimeOffset? expiresAtUtc = null,
@@ -136,10 +138,16 @@ public class WorkloadTokenService(
             throw new ArgumentException("ExpiresAtUtc must be in the future.", nameof(expiresAtUtc));
         }
 
-        var (entity, revokedIds, rawToken) = await RunUnderRotateLockAsync(
+        var attempt = await RunUnderRotateLockAsync(
             instanceId,
-            ct => RevokeAllAndMintAsync(instanceId, expiresAtUtc, now, ct),
+            ct => RotateUnlessUpdatingAsync(instanceId, expiresAtUtc, now, ct),
             cancellationToken);
+        if (attempt.ActiveIntentId is { } intentId)
+        {
+            return new WorkloadTokenRotationResult.UpdateInProgress(intentId);
+        }
+
+        var (entity, revokedIds, rawToken) = attempt.Minted;
 
         await WriteAuditAsync(
             "workloads.token.rotated",
@@ -157,7 +165,23 @@ public class WorkloadTokenService(
             await ForceCloseSessionAsync(instanceId, "token rotated", CancellationToken.None);
         }
 
-        return new WorkloadTokenMintResult(rawToken, ToInfo(entity, now));
+        return new WorkloadTokenRotationResult.Rotated(new WorkloadTokenMintResult(rawToken, ToInfo(entity, now)));
+    }
+
+    private async Task<(Guid? ActiveIntentId, (WorkloadToken Entity, List<Guid> RevokedIds, string RawToken) Minted)> RotateUnlessUpdatingAsync(
+        Guid instanceId,
+        DateTimeOffset? expiresAtUtc,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var instance = await instanceRepository.GetByIdAsync(instanceId, cancellationToken);
+        if (instance is not null
+            && await activeIntents.GetActiveIntentIdAsync(instance.GroupInstanceId, cancellationToken) is { } intentId)
+        {
+            return (intentId, default);
+        }
+
+        return (null, await RevokeAllAndMintAsync(instanceId, expiresAtUtc, now, cancellationToken));
     }
 
     private async Task MarkForCredentialReapplyAsync(Guid instanceId)

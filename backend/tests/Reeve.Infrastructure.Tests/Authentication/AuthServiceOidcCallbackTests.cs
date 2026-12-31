@@ -57,7 +57,6 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
         settings.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => config);
         return new AuthService(
             db, new Pbkdf2PasswordHasher(), new PasswordPolicyValidator(), new JwtTokenService(Options.Create(jwt)), clock, settings,
-            Options.Create(jwt),
             Options.Create(new OidcOptions { StateSigningKey = "test-oidc-state-signing-key-for-unit-tests-only-1234", CallbackBaseUrl = "http://localhost:5000" }),
             new LoginAttemptGate(clock,
                 Options.Create(new LoginLockoutOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<LoginAttemptGate>.Instance), backchannel, TestDomainMetrics.Create(),

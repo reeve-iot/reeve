@@ -30,7 +30,7 @@ public sealed class PoolClusterErasure(PoolClusterStores stores, PoolMembershipC
         await clients.WithdrawAsync(poolId, cancellationToken).ConfigureAwait(false);
         try
         {
-            await table.DeleteMembershipTableEntries(scope.ClusterId).WaitAsync(cancellationToken).ConfigureAwait(false);
+            await table.DeleteMembershipTableEntriesAsync(scope.ClusterId, CancellationToken.None).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {

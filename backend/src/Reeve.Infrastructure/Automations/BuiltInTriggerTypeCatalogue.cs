@@ -15,6 +15,11 @@ public sealed record TriggerTypeInfo(
 public static class BuiltInTriggerTypeCatalogue
 {
     private const string StringFieldType = "String";
+    private const string NumberFieldType = "Number";
+    private const string CameraLabel = "Camera";
+    private const string DeviceIdKey = "deviceId";
+    private const string EventTypeKey = "eventType";
+    private const string EventIdKey = "eventId";
 
     public static IReadOnlyList<TriggerTypeInfo> All { get; } =
     [
@@ -26,7 +31,7 @@ public static class BuiltInTriggerTypeCatalogue
                 + "that cannot simply never fires.",
             [
                 new PluginConfigField(
-                    "deviceId", "Camera", PluginConfigFieldType.Text, true, false, null,
+                    DeviceIdKey, CameraLabel, PluginConfigFieldType.Text, true, false, null,
                     "The camera whose microphone starts this automation. One trigger watches one camera — for two "
                     + "rooms, use two automations, or bind two triggers to one workflow and branch on "
                     + "${trigger.deviceId}."),
@@ -43,10 +48,10 @@ public static class BuiltInTriggerTypeCatalogue
                     + "Leave empty or 0 for no interval."),
             ],
             [
-                new TriggerPayloadField("deviceId", StringFieldType, "The camera that heard it."),
-                new TriggerPayloadField("eventType", StringFieldType, "Always camera.soundDetected."),
+                new TriggerPayloadField(DeviceIdKey, StringFieldType, "The camera that heard it."),
+                new TriggerPayloadField(EventTypeKey, StringFieldType, "Always camera.soundDetected."),
                 new TriggerPayloadField(
-                    "eventId", StringFieldType,
+                    EventIdKey, StringFieldType,
                     "The camera's own id for this sound event. Empty when the camera reports no id."),
                 new TriggerPayloadField(
                     "soundClass", StringFieldType,
@@ -57,7 +62,7 @@ public static class BuiltInTriggerTypeCatalogue
             "State Change Trigger",
             "Triggers when a device capability state (or helper value) changes.",
             [
-                new PluginConfigField("deviceId", "Device ID", PluginConfigFieldType.Text, false, false, null, "The unique ID of the device to observe. Omit and provide helperId instead to observe a helper."),
+                new PluginConfigField(DeviceIdKey, "Device ID", PluginConfigFieldType.Text, false, false, null, "The unique ID of the device to observe. Omit and provide helperId instead to observe a helper."),
                 new PluginConfigField("helperId", "Helper ID", PluginConfigFieldType.Text, false, false, null, "The unique ID of the helper to observe. Mutually exclusive with deviceId."),
                 new PluginConfigField("capabilityKey", "Capability Key", PluginConfigFieldType.Text, false, false, null, "The helper value key (defaults to 'value'). A device trigger ignores it and observes canonicalCapabilityKey."),
                 new PluginConfigField("canonicalCapabilityKey", "Canonical Capability Key", PluginConfigFieldType.Text, false, false, null, "Optional canonical capability path (e.g. 'switch.channels[0].isOn', 'sensor.temperature'). When set, the trigger reads canonical device state and fromValue/toValue are canonical values."),
@@ -82,7 +87,7 @@ public static class BuiltInTriggerTypeCatalogue
                 + "and pick the edge. Each stretch of motion has one start and one stop, however long it lasts.",
             [
                 new PluginConfigField(
-                    "deviceId", "Camera", PluginConfigFieldType.Text, true, false, null,
+                    DeviceIdKey, CameraLabel, PluginConfigFieldType.Text, true, false, null,
                     "The camera whose motion starts this automation. One trigger watches one camera — for two rooms, "
                     + "use two automations, or bind two triggers to one workflow and branch on ${trigger.deviceId}."),
                 new PluginConfigField(
@@ -96,9 +101,9 @@ public static class BuiltInTriggerTypeCatalogue
                     + "Leave empty or 0 for no interval."),
             ],
             [
-                new TriggerPayloadField("deviceId", StringFieldType, "The camera that saw the motion."),
-                new TriggerPayloadField("eventType", StringFieldType, "camera.motionStarted or camera.motionStopped."),
-                new TriggerPayloadField("eventId", StringFieldType, "The stretch id; the same as stretchId."),
+                new TriggerPayloadField(DeviceIdKey, StringFieldType, "The camera that saw the motion."),
+                new TriggerPayloadField(EventTypeKey, StringFieldType, "camera.motionStarted or camera.motionStopped."),
+                new TriggerPayloadField(EventIdKey, StringFieldType, "The stretch id; the same as stretchId."),
                 new TriggerPayloadField(
                     "stretchId", StringFieldType,
                     "Identifies one stretch of motion. The start and the stop of a stretch carry the same id, so a "
@@ -115,7 +120,7 @@ public static class BuiltInTriggerTypeCatalogue
                 + "an open gate rather than a light left on.",
             [
                 new PluginConfigField(
-                    "deviceId", "Camera", PluginConfigFieldType.Text, true, false, null,
+                    DeviceIdKey, CameraLabel, PluginConfigFieldType.Text, true, false, null,
                     "The camera whose plate readings start this automation. One trigger watches one camera — for two "
                     + "gates, use two automations, or bind two triggers to one workflow and branch on "
                     + "${trigger.deviceId}."),
@@ -133,16 +138,16 @@ public static class BuiltInTriggerTypeCatalogue
                     + "and notInList fires on every plate."),
             ],
             [
-                new TriggerPayloadField("deviceId", StringFieldType, "The camera that read it."),
-                new TriggerPayloadField("eventType", StringFieldType, "Always camera.plateRecognized."),
+                new TriggerPayloadField(DeviceIdKey, StringFieldType, "The camera that read it."),
+                new TriggerPayloadField(EventTypeKey, StringFieldType, "Always camera.plateRecognized."),
                 new TriggerPayloadField(
-                    "eventId", StringFieldType,
+                    EventIdKey, StringFieldType,
                     "The camera's own id for the detection this plate belongs to. Feed it to the Get Camera Media "
                     + "URL block to link the picture. Empty when the camera reports no id."),
                 new TriggerPayloadField(
                     "plate", StringFieldType, "The registration number exactly as the camera read it."),
                 new TriggerPayloadField(
-                    "plateScore", "Number",
+                    "plateScore", NumberFieldType,
                     "How sure the reader is, between 0 and 1. Empty when the camera reports none."),
                 new TriggerPayloadField(
                     "zone", StringFieldType,
@@ -166,18 +171,18 @@ public static class BuiltInTriggerTypeCatalogue
             "Device Event Trigger",
             "Triggers when a scene controller or button device emits a stateless event (click, hold, dial rotation, scene activation).",
             [
-                new PluginConfigField("deviceId", "Device ID", PluginConfigFieldType.Text, true, false, null, "The unique ID of the scene controller or button device to observe."),
-                new PluginConfigField("eventType", "Event Type", PluginConfigFieldType.Text, false, false, null, "The event type token (e.g. 'button.singleClick', 'button.hold', 'dial.rotated', 'sceneController.scene'). Leave empty to fire on any event from this device, dial rotation included."),
+                new PluginConfigField(DeviceIdKey, "Device ID", PluginConfigFieldType.Text, true, false, null, "The unique ID of the scene controller or button device to observe."),
+                new PluginConfigField(EventTypeKey, "Event Type", PluginConfigFieldType.Text, false, false, null, "The event type token (e.g. 'button.singleClick', 'button.hold', 'dial.rotated', 'sceneController.scene'). Leave empty to fire on any event from this device, dial rotation included."),
                 new PluginConfigField("buttonIndex", "Button Index", PluginConfigFieldType.Text, false, false, null, "Optional 0-based button or dial index filter. Leave empty to fire on any button or dial."),
             ],
             [
-                new TriggerPayloadField("deviceId", StringFieldType, "The logical device that emitted the event."),
-                new TriggerPayloadField("eventType", StringFieldType, "The event token, e.g. button.singleClick or sceneController.scene."),
-                new TriggerPayloadField("eventId", StringFieldType, "The producer's identifier for this event, when it reports one."),
-                new TriggerPayloadField("buttonIndex", "Number", "0-based button or dial index on a multi-button device."),
-                new TriggerPayloadField("clickCount", "Number", "Number of clicks in the gesture, when the device reports one."),
+                new TriggerPayloadField(DeviceIdKey, StringFieldType, "The logical device that emitted the event."),
+                new TriggerPayloadField(EventTypeKey, StringFieldType, "The event token, e.g. button.singleClick or sceneController.scene."),
+                new TriggerPayloadField(EventIdKey, StringFieldType, "The producer's identifier for this event, when it reports one."),
+                new TriggerPayloadField("buttonIndex", NumberFieldType, "0-based button or dial index on a multi-button device."),
+                new TriggerPayloadField("clickCount", NumberFieldType, "Number of clicks in the gesture, when the device reports one."),
                 new TriggerPayloadField("sceneId", StringFieldType, "Scene identifier for a sceneController.scene event."),
-                new TriggerPayloadField("steps", "Number", "Signed number of steps a dial turned, positive clockwise. Set only on dial.rotated."),
+                new TriggerPayloadField("steps", NumberFieldType, "Signed number of steps a dial turned, positive clockwise. Set only on dial.rotated."),
             ]),
         new TriggerTypeInfo(
             BuiltInTriggerTypes.Cron,
@@ -213,7 +218,7 @@ public static class BuiltInTriggerTypeCatalogue
                 + "reports detections drives it; one that cannot simply never fires.",
             [
                 new PluginConfigField(
-                    "deviceId", "Camera", PluginConfigFieldType.Text, true, false, null,
+                    DeviceIdKey, CameraLabel, PluginConfigFieldType.Text, true, false, null,
                     "The camera whose detections start this automation. One trigger watches one camera — for two "
                     + "gates, use two automations, or bind two triggers to one workflow and branch on "
                     + "${trigger.deviceId}."),
@@ -241,10 +246,10 @@ public static class BuiltInTriggerTypeCatalogue
                     + "restart. Leave empty or 0 for no interval."),
             ],
             [
-                new TriggerPayloadField("deviceId", StringFieldType, "The camera that saw it."),
-                new TriggerPayloadField("eventType", StringFieldType, "Always camera.objectDetected."),
+                new TriggerPayloadField(DeviceIdKey, StringFieldType, "The camera that saw it."),
+                new TriggerPayloadField(EventTypeKey, StringFieldType, "Always camera.objectDetected."),
                 new TriggerPayloadField(
-                    "eventId", StringFieldType,
+                    EventIdKey, StringFieldType,
                     "The camera's own id for this detection. Feed it to the Get Camera Media URL block to link the "
                     + "picture. Empty when the camera reports no id."),
                 new TriggerPayloadField("objectClass", StringFieldType, "What was seen — person, vehicle, animal, …"),
@@ -252,7 +257,7 @@ public static class BuiltInTriggerTypeCatalogue
                     "zone", StringFieldType,
                     "The first zone the camera reported for the object. Empty when the camera has no zones."),
                 new TriggerPayloadField(
-                    "confidence", "Number",
+                    "confidence", NumberFieldType,
                     "How sure the camera is, between 0 and 1. Empty when the camera reports none."),
             ]),
     ];

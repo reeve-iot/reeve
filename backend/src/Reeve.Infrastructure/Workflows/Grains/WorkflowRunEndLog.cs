@@ -41,11 +41,13 @@ internal static partial class WorkflowRunEndLog
         if (failure.ExceptionType != nameof(WorkflowNodeExecutionException))
             return failure;
 
-        var origin = (from finished in committed.Events.OfType<NodeFinished>()
-                where finished.Status == WorkflowExecutionStepStatus.Failed && finished.Error is not null
-                let note = NodeErrorNote.Read(committed.Row.ExecutionId, finished.Error.ErrorJson)
-                where note.ExceptionType != nameof(WorkflowNodeExecutionException)
-                select failure with { ExceptionType = note.ExceptionType })
+        var origin = committed.Events.OfType<NodeFinished>()
+            .Where(finished => finished.Status == WorkflowExecutionStepStatus.Failed)
+            .Select(finished => finished.Error?.ErrorJson)
+            .OfType<string>()
+            .Select(errorJson => NodeErrorNote.Read(committed.Row.ExecutionId, errorJson))
+            .Where(note => note.ExceptionType != nameof(WorkflowNodeExecutionException))
+            .Select(note => failure with { ExceptionType = note.ExceptionType })
             .LastOrDefault();
         return origin is not null
             && RunFailureTargets.Of(origin.Code, origin.ExceptionType, origin.Message) != RunFailureTarget.Other

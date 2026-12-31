@@ -186,7 +186,7 @@ function ApplianceChannelCard({
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
             {view.label}
           </Typography>
-          {current !== undefined && current.value !== null && (
+          {current?.value && (
             <Typography variant="body2" color="textSecondary" data-testid={`appliance-channel-${view.number}-current`}>
               {`Now ${formatCapabilityValue(current)}`}
             </Typography>

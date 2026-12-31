@@ -34,25 +34,7 @@ public static class DeviceOnState
 
         if (DeviceControlGangs.IsChannelDeviceType(type))
         {
-            var entry = descriptor?.Capabilities.FirstOrDefault(c =>
-                c.Kind == CapabilityKind.Channel &&
-                c.Key.Equals($"{type}.channels", StringComparison.OrdinalIgnoreCase));
-            var channels = CanonicalChannels.GetGangs(entry, state);
-            if (entry is not null && channels.Count == 1)
-            {
-                var (declared, level) = DimmableLevel(entry, channels[0], state);
-                if (declared)
-                {
-                    level01 = level;
-                    isSettable = true;
-                }
-            }
-
-            var gangs = channels.Count;
-            var gangsOn = channels.Count(channel => channel.IsOn);
-            var isOn = gangsOn > 0;
-            var isPartial = gangsOn > 0 && gangsOn < gangs;
-            return new DeviceOnStateInfo(isOn, level01, isSettable, IsReading: false, isPartial, gangsOn, gangs);
+            return Channels(type, descriptor, state, level01, isSettable);
         }
 
         if (type == EvChargerType)
@@ -80,6 +62,34 @@ public static class DeviceOnState
 
         return new DeviceOnStateInfo(
             scalarOn, level01, isSettable, IsReading: false, IsPartial: false, GangsOn: 0, Gangs: 0);
+    }
+
+    private static DeviceOnStateInfo Channels(
+        string type,
+        CapabilityAvailabilityDescriptor? descriptor,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state,
+        double? level01,
+        bool isSettable)
+    {
+        var entry = descriptor?.Capabilities.FirstOrDefault(c =>
+            c.Kind == CapabilityKind.Channel &&
+            c.Key.Equals($"{type}.channels", StringComparison.OrdinalIgnoreCase));
+        var channels = CanonicalChannels.GetGangs(entry, state);
+        if (entry is not null && channels.Count == 1)
+        {
+            var (declared, level) = DimmableLevel(entry, channels[0], state);
+            if (declared)
+            {
+                level01 = level;
+                isSettable = true;
+            }
+        }
+
+        var gangs = channels.Count;
+        var gangsOn = channels.Count(channel => channel.IsOn);
+        var isOn = gangsOn > 0;
+        var isPartial = gangsOn > 0 && gangsOn < gangs;
+        return new DeviceOnStateInfo(isOn, level01, isSettable, IsReading: false, isPartial, gangsOn, gangs);
     }
 
     private const string EvChargerType = "evcharger";

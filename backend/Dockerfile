@@ -59,7 +59,8 @@ FROM sources AS native-build
 RUN set --; \
     if [ -n "$VERSION" ]; then set -- "$@" "-p:Version=${VERSION%%+*}" "-p:InformationalVersion=$VERSION"; fi; \
     if [ -n "$FILE_VERSION" ]; then set -- "$@" "-p:FileVersion=$FILE_VERSION"; fi; \
-    dotnet publish "backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.csproj" -c Release -r "$(cat /src/.rid)" \
+    dotnet publish "backend/src/Reeve.PluginHost.Native/Reeve.PluginHost.Native.csproj" \
+      -c Release -r "$(cat /src/.rid)" \
       -o /native/publish "$@"
 RUN mkdir /native/app \
  && mv /native/publish/libreeve.so /native/app/libreeve.so.1 \

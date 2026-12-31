@@ -20,7 +20,7 @@ internal sealed class Node(Type type, NodeKind kind, string owner)
 
     public string Owner { get; set; } = owner;
 
-    public ContractDirection Direction { get; set; }
+    public ContractDirections Direction { get; set; }
 
     public string Name { get; set; } = "";
 

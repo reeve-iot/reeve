@@ -142,6 +142,11 @@ Fixed:
 - **The Basic tile settings no longer offer per-channel values that could not be saved**, such as the brightness of one
   channel.
 - **The phone no longer shows a scene controller as unavailable** when it has never reported a state, as the browser does.
+- **Installed widgets survive changes to their source.** Refreshing or removing a resource index no longer uninstalls
+  widgets, and a widget repository with installed widgets can no longer be deleted.
+- **A gateway token is not rotated during an update on any route.** The admin route
+  `POST api/admin/workloads/instances/{instanceId}/tokens/rotate` answers 409 with the id of the update, as rotating
+  from the workload page does.
 - **A meter on power no longer bills energy that nobody used.** Power is stored only when it changes, but the meter
   drew a straight line from one reading to the next, so a plug that idled for hours and then switched on was billed far
   too much, and a steady load too little or nothing. A reading now holds until the next one, and the last one until now,
@@ -232,6 +237,17 @@ Upgrading from 1.7.4:
   recorded afterwards. [Back up the database](docs/operations/backup-and-restore.md) first if you need them.
 - **The values of finished runs are removed** by the first cleanup, for every run that finished more than a day ago. To
   keep them longer, set `Workflow:ExecutionHistory:ValueRetentionDays` before the new release starts.
+
+## [1.8.0-alpha.5] - 2026-12-31
+
+The fifth early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
+before 1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.5/CHANGELOG.md#unreleased)
+  lists. It has no database migration of its own since 1.8.0-alpha.4; an upgrade from an earlier release still needs every
+  replica stopped.
+- New since 1.8.0-alpha.4: replicas send each other less, live updates carry a device's values only and its definition
+  apart, and a plugin repository sync no longer rewrites the releases that did not change.
 
 ## [1.8.0-alpha.4] - 2026-12-31
 

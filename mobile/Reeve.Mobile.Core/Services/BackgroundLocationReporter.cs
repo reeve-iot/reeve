@@ -18,7 +18,7 @@ public sealed class BackgroundLocationReporter : ILocationReportStatus
     private readonly IDeviceNameProvider deviceNameProvider;
     private readonly TimeProvider time;
     private readonly SemaphoreSlim syncLock = new(1, 1);
-    private readonly object queueGate = new();
+    private readonly Lock queueGate = new();
     private readonly List<PendingReport> pendingReports = [];
     private long queueGeneration;
     private string? queuedForBaseUrl;

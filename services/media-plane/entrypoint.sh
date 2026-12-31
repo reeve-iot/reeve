@@ -9,12 +9,14 @@ fail() {
 seconds() {
     case "$2" in
         '' | *[!0-9]* | 0*) fail "$1 must be a whole number of seconds without a leading zero, not '$2'." ;;
+        *) ;;
     esac
 }
 
 [ -n "${MTX_AUTHINTERNALUSERS_0_PASS:-}" ] || fail "MTX_AUTHINTERNALUSERS_0_PASS is empty; Reeve provisions the plane's password when it deploys the plane."
 case "$MTX_AUTHINTERNALUSERS_0_PASS" in
     *[!A-Za-z0-9_-]*) fail "MTX_AUTHINTERNALUSERS_0_PASS holds a character other than A-Z, a-z, 0-9, '-' and '_'; Reeve generates the password, so deploy the plane from Reeve." ;;
+    *) ;;
 esac
 
 read_timeout="${MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}"
