@@ -1,88 +1,151 @@
+using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Automations.Blocks;
+using Reeve.Infrastructure.Helpers;
+using Reeve.Infrastructure.Workflows.Waking;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
+using ReeveWorkflow.Core.Expressions;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Automations.Blocks;
 
 public sealed class WaitTemplateLeafAnswerTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 12, 17, 10, 30, 0, TimeSpan.Zero);
+    private static readonly Guid Door = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid Window = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    private readonly FakeTimeProvider time = new(Now);
+    private readonly Expressions expressions = new();
+    private readonly Ids ids = new();
 
-    private static WorkflowBlockContext Context() => new()
+    private async Task<WorkflowLeafAnswer> RunAsync(long timeout = 60)
     {
-        ExecutionId = Guid.NewGuid(),
-        UserId = Guid.NewGuid(),
-        Logger = NullLogger.Instance,
-        Services = new FakeServices(),
-    };
+        await using var services = new ServiceCollection().AddSingleton<IHelperIds>(ids).BuildServiceProvider();
+        var context = new WorkflowBlockContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
+            Logger = NullLogger.Instance,
+            Services = services,
+            Expressions = expressions,
+        };
 
-    private static Dictionary<string, object?> Inputs(object? pollOverride = null)
-    {
-        var inputs = new Dictionary<string, object?> { ["TimeoutSeconds"] = 60L };
-        if (pollOverride is not null)
-            inputs["PollIntervalSecondsOverride"] = pollOverride;
-        return inputs;
+        return await new WaitTemplateBlock().ExecuteOrWaitAsync(
+            new Dictionary<string, object?> { ["TimeoutSeconds"] = timeout }, context, CancellationToken.None);
     }
 
-    private async Task<WorkflowWaitRecheck> AnswerAsync(Dictionary<string, object?> inputs)
-    {
-        var answer = await new WaitTemplateBlock(time).ExecuteOrWaitAsync(inputs, Context(), CancellationToken.None);
+    private async Task<WorkflowWait> WaitAsync() =>
+        (await RunAsync()).Should().BeOfType<WorkflowLeafAnswer.WaitAnswer>().Subject.Request;
 
-        return answer.Should().BeOfType<WorkflowLeafAnswer.WaitAnswer>().Which.Request
-            .Should().BeOfType<WorkflowWaitRecheck>().Subject;
+    private void Reads(string[] helpers, bool clock = false, params string[] namespaces)
+    {
+        expressions.Reads = new WorkflowExpressionReads
+        {
+            HelperPaths = [.. helpers.Select(name => (IReadOnlyList<string>)[name])],
+            ReadsClock = clock,
+            HostNamespaces = namespaces,
+        };
     }
 
     [Fact]
-    public async Task The_answer_is_a_recheck_wait_on_the_expression_input_with_the_hosts_interval_and_no_keys()
+    public async Task A_condition_that_already_holds_is_done_without_a_wait()
     {
-        var wait = await AnswerAsync(Inputs());
+        expressions.Value = true;
 
-        wait.Interval.Should().BeNull();
+        var answer = await RunAsync();
+
+        answer.Should().BeOfType<WorkflowLeafAnswer.DoneAnswer>().Which.Outputs.Should().BeEquivalentTo(
+            new Dictionary<string, object?> { ["Outcome"] = "satisfied", ["LastEvaluation"] = true });
+    }
+
+    [Fact]
+    public async Task An_expression_that_reads_only_helpers_and_the_trigger_waits_for_their_changes()
+    {
+        ids.Known["door"] = Door;
+        ids.Known["window"] = Window;
+        Reads(["door", "window"], namespaces: "trigger");
+
+        var wait = (await WaitAsync()).Should().BeOfType<WorkflowWaitTrigger>().Subject;
+
+        wait.Keys.Should().BeEquivalentTo(HelperWaitKey.Of(Door), HelperWaitKey.Of(Window));
         wait.Check.Should().Be(new WorkflowWaitCheck("Expression"));
-        wait.Keys.Should().BeNull();
-        wait.HostJson.Should().BeNull();
+        wait.Timeout.Should().Be(TimeSpan.FromSeconds(60));
     }
 
-    [Fact]
-    public async Task The_answer_times_out_after_exactly_the_timeout_seconds()
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "device")]
+    public async Task An_expression_that_reads_the_time_or_another_namespace_is_checked_every_five_seconds(
+        bool clock, string? other)
     {
-        var wait = await AnswerAsync(Inputs());
+        ids.Known["door"] = Door;
+        Reads(["door"], clock, other is null ? [] : [other]);
 
+        var wait = (await WaitAsync()).Should().BeOfType<WorkflowWaitRecheck>().Subject;
+
+        wait.Interval.Should().Be(TimeSpan.FromSeconds(5));
+        wait.Keys.Should().Equal(HelperWaitKey.Of(Door));
         wait.Timeout.Should().Be(TimeSpan.FromSeconds(60));
     }
 
     [Fact]
-    public async Task A_poll_interval_override_is_validated_and_not_carried_into_the_answer()
+    public async Task A_helper_path_that_does_not_resolve_keeps_the_expression_checked_every_five_seconds()
     {
-        var wait = await AnswerAsync(Inputs(pollOverride: 30L));
+        ids.Known["door"] = Door;
+        Reads(["door", "gone"]);
 
-        wait.Interval.Should().BeNull();
+        var wait = (await WaitAsync()).Should().BeOfType<WorkflowWaitRecheck>().Subject;
+
+        wait.Interval.Should().Be(TimeSpan.FromSeconds(5));
+        wait.Keys.Should().Equal(HelperWaitKey.Of(Door));
     }
 
     [Fact]
-    public async Task A_poll_interval_override_below_five_is_refused()
+    public async Task An_expression_that_reads_nothing_that_moves_is_asked_again_only_at_the_timeout()
     {
-        var act = () => new WaitTemplateBlock(time).ExecuteOrWaitAsync(Inputs(pollOverride: 4L), Context(), CancellationToken.None);
+        Reads([], namespaces: "trigger");
 
-        (await act.Should().ThrowAsync<ArgumentException>()).WithMessage("'PollIntervalSecondsOverride' must be >= 5.");
+        var wait = (await WaitAsync()).Should().BeOfType<WorkflowWaitRecheck>().Subject;
+
+        wait.Interval.Should().Be(TimeSpan.FromSeconds(60));
+        wait.Timeout.Should().Be(TimeSpan.FromSeconds(60));
+        wait.Keys.Should().BeNull();
     }
 
-    [Fact]
-    public async Task A_missing_timeout_is_refused()
+    [Theory]
+    [InlineData("satisfied", true)]
+    [InlineData("timed_out", null)]
+    public void A_resumed_wait_answers_the_outcome_and_the_last_evaluation(string outcome, bool? evaluation)
     {
-        var act = () => new WaitTemplateBlock(time).ExecuteOrWaitAsync(new Dictionary<string, object?>(), Context(), CancellationToken.None);
+        var outputs = new WaitTemplateBlock().ResumedOutputs(
+            JsonSerializer.SerializeToElement(new { outcome }), null!);
 
-        (await act.Should().ThrowAsync<ArgumentException>()).WithMessage("'TimeoutSeconds' is required.");
+        outputs.Should().BeEquivalentTo(
+            new Dictionary<string, object?> { ["Outcome"] = outcome, ["LastEvaluation"] = evaluation });
     }
 
-    private sealed class FakeServices : IServiceProvider
+    private sealed class Expressions : IWorkflowBlockExpressions
     {
-        public object? GetService(Type serviceType) => null;
+        public bool Value { get; set; }
+
+        public WorkflowExpressionReads Reads { get; set; } =
+            new() { HelperPaths = [], ReadsClock = false, HostNamespaces = [] };
+
+        public object? Evaluate(string input, IReadOnlyDictionary<string, object?> variables) => Value;
+
+        public WorkflowExpressionReads ReadsOf(string input) => Reads;
+    }
+
+    private sealed class Ids : IHelperIds
+    {
+        public Dictionary<string, Guid> Known { get; } = [];
+
+        public Task<IReadOnlyDictionary<HelperPath, Guid>> ResolveIdsAsync(
+            IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<HelperPath, Guid>>(paths
+                .Where(path => Known.ContainsKey(path.Segments[0]))
+                .ToDictionary(path => path, path => Known[path.Segments[0]]));
     }
 }

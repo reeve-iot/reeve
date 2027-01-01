@@ -14,24 +14,24 @@ public sealed class StartChainMachineTests
 
     private static readonly Guid B = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 
-    private static MachineWorld World() => ReeveMachineWorlds.Build(
-        MachineGraphs.Chain(
-            new GraphStep("w", "WaitTemplate")
-            {
-                Config = new Dictionary<string, object?> { ["Expression"] = "expr:${probe.on}", ["TimeoutSeconds"] = 20 },
-            },
-            new GraphStep("probe", ChainProbeBlock.TypeId)),
-        new ReeveMachineEffects(),
-        new ReeveMachineWorldOptions
+    private static readonly ReeveWorkflow.Core.Model.WorkflowDefinition Graph = MachineGraphs.Chain(
+        new GraphStep("w", "WaitTemplate")
         {
-            StartChain = [A, B],
-            ExtraBlocks = [new ChainProbeBlock()],
-            Namespaces = clock => ReeveMachineProbes.TrueAfter(clock, TimeSpan.FromSeconds(12)),
-        });
+            Config = new Dictionary<string, object?> { ["Expression"] = "expr:${helper.k} == \"hv\"", ["TimeoutSeconds"] = 20 },
+        },
+        new GraphStep("probe", ChainProbeBlock.TypeId));
+
+    private static ReeveMachineWorldOptions Options() => ReeveMachineWorlds.HelperChangesAfter(TimeSpan.FromSeconds(12)) with
+    {
+        StartChain = [A, B],
+        ExtraBlocks = [new ChainProbeBlock()],
+    };
 
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_start_chain_reaches_a_block_after_a_park_newest_first_at_every_cut()
     {
+        var compiled = await ReeveMachineWorlds.CompileAsync(Graph, Options(), TestContext.Current.CancellationToken);
+        MachineWorld World() => ReeveMachineWorlds.Build(compiled, new ReeveMachineEffects(), Options());
         var scenario = new MachineScenario("start chain survives a park", World);
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);

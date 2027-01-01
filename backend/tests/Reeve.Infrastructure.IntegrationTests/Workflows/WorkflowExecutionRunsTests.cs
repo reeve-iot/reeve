@@ -57,8 +57,7 @@ public sealed class WorkflowExecutionRunsTests
 
         foreach (var (state, kind, outcome, status) in new[]
         {
-            ("Admitted", (string?)null, (string?)null, WorkflowExecutionStateStatus.Pending),
-            ("Queued", null, null, WorkflowExecutionStateStatus.Pending),
+            ("Queued", (string?)null, (string?)null, WorkflowExecutionStateStatus.Pending),
             ("RestartPending", null, null, WorkflowExecutionStateStatus.Pending),
             ("Running", null, null, WorkflowExecutionStateStatus.Running),
             ("Parked", "Sleep", null, WorkflowExecutionStateStatus.Sleeping),
@@ -187,7 +186,7 @@ public sealed class WorkflowExecutionRunsTests
         public async Task<Guid> MachineAsync(DateTimeOffset admittedAt, (Guid WorkflowId, Guid VersionId) of)
         {
             var executionId = Guid.NewGuid();
-            await new EfMachineRunStore(scopes).AdmitAsync(new MachineRunAdmission(
+            await Database.WorkflowStore().QueueAsync(new MachineRunAdmission(
                 executionId, of.WorkflowId, "{}"u8.ToArray(), "{}", userId, null, WorkflowStartKind.Manual,
                 WorkflowTraceMode.Full, true, admittedAt, [new MachineRunPin(of.WorkflowId, of.VersionId)]));
             return executionId;

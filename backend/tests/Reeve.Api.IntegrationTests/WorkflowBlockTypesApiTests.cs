@@ -85,7 +85,6 @@ public sealed class WorkflowBlockTypesApiTests : IDisposable
         waitTemplate!.DisplayName.Should().Be("Wait For Template");
         waitTemplate.ConfigurationSchema.Should().Contain(f => f.Name == "Expression");
         waitTemplate.ConfigurationSchema.Should().Contain(f => f.Name == "TimeoutSeconds");
-        waitTemplate.ConfigurationSchema.Should().Contain(f => f.Name == "PollIntervalSecondsOverride");
     }
 
     private sealed class UndescribableBlockFactory(string id) : IWorkflowBlockFactory

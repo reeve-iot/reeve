@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Automations;
 using Reeve.Application.Workflows;
@@ -86,6 +87,12 @@ internal sealed record WorkflowRunWorldSettings
     public IHelperResolver? CompileHelpers { get; init; }
 
     public string? HelperPredicate { get; init; }
+
+    public string TemplateExpression { get; init; } = "expr:false";
+
+    public int TemplateTimeoutSeconds { get; init; } = 3600;
+
+    public FakeTimeProvider? GrainClock { get; init; }
 
     public Action<IServiceCollection, string>? HelperHosting { get; init; }
 }
@@ -342,11 +349,16 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         var id = Guid.NewGuid();
         var begin = new MachineRunStart(id, Owner, new Dictionary<string, object?>(), null, null, [], null, retry);
         var started = MachineCore.Start(linked, runner.PolicyFor(linked.Program), begin, Clock.GetUtcNow());
-        await MachineRunAdmissions.AdmitAsync(
-            store, started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, recordsLogEntries), CancellationToken.None);
+        var admission = MachineRunAdmissions.Of(
+            started, new MachineRunColumns(Owner, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, recordsLogEntries));
         if (reconcile)
         {
-            await new MachineWorkflowKernel(WorkflowId, new MachineWorkflowKernelServices(store, Clock)).ReconcileAsync(CancellationToken.None);
+            await new MachineWorkflowKernel(WorkflowId, new MachineWorkflowKernelServices(store, Clock)).StartAsync(admission, CancellationToken.None);
+        }
+        else
+        {
+            await using var database = DatabaseProvider();
+            await database.QueueAsync(admission);
         }
 
         return id;
@@ -680,6 +692,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
     private SiloSetup Setup() => new()
     {
         Loggers = Logs,
+        Clock = settings.GrainClock,
         DrainsBeforeStop = settings.DrainsBeforeStop,
         ServicesOfSilo = RegisterWithoutHostedServices,
         Silo = silo =>
@@ -829,7 +842,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         new AuthorizingSubWorkflowBlockFactory(),
         NewWaitBlock(),
         .. CheckedWaitBlocks(silo),
-        new WaitTemplateBlockFactory(TimeProvider.System),
+        new WaitTemplateBlockFactory(),
         new WaitForDurationBlockFactory(),
         new PropertyWaitBlock(PropertyWaitBlock.NumberTypeId, PropertyTargets.NumberTerm, PropertyWaitBlock.Temperature, Board),
         new PropertyWaitBlock(PropertyWaitBlock.TokensTypeId, PropertyTargets.TokenSetTerm, PropertyWaitBlock.Rooms, Board),
@@ -940,8 +953,8 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         HelperWaitBlock.TypeId => Predicate(settings.HelperPredicate!),
         "WaitTemplate" => new()
         {
-            [WaitTemplateBlockFactory.ExpressionInput] = JsonSerializer.SerializeToElement("expr:false"),
-            ["TimeoutSeconds"] = JsonSerializer.SerializeToElement(3600),
+            [WaitTemplateBlockFactory.ExpressionInput] = JsonSerializer.SerializeToElement(settings.TemplateExpression),
+            ["TimeoutSeconds"] = JsonSerializer.SerializeToElement(settings.TemplateTimeoutSeconds),
         },
         SleepBlockTypeId => new() { ["DurationMs"] = JsonSerializer.SerializeToElement((int)SleepDuration.TotalMilliseconds) },
         _ => [],
@@ -956,6 +969,24 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         new(CheckedWaitBlock.TextAndNumber, "String", silo, Board),
         new(CheckedWaitBlock.Unchecked, null, silo, Board),
     ];
+
+    public Task WatchRunWritesAsync() => ExecuteAsync("""
+        CREATE TABLE automation.watched_run_writes (execution_id uuid NOT NULL);
+        CREATE FUNCTION automation.watch_run_write() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN INSERT INTO automation.watched_run_writes VALUES (COALESCE(NEW.execution_id, OLD.execution_id)); RETURN NULL; END $$;
+        CREATE TRIGGER watch_run_write AFTER INSERT OR UPDATE OR DELETE ON automation.machine_runs
+            FOR EACH ROW EXECUTE FUNCTION automation.watch_run_write();
+        """);
+
+    public async Task<long> RunWritesAsync(Guid id)
+    {
+        await using var connection = new NpgsqlConnection(Cluster.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM automation.watched_run_writes WHERE execution_id = @id", connection);
+        command.Parameters.AddWithValue("id", id);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
 
     public Task DeleteRunAsync(Guid id) =>
         ExecuteAsync($"DELETE FROM automation.machine_runs WHERE execution_id = '{id}'");

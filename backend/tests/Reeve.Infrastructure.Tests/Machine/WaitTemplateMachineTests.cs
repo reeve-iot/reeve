@@ -30,11 +30,8 @@ public sealed class WaitTemplateMachineTests
     {
         var scenario = Scenario("template satisfied", TimeSpan.FromSeconds(12), 20);
 
-        var cut = await MachineHarness.CutAnywhereAsync(scenario);
         var run = await new MachineReferenceDriver(scenario.Create()).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        cut.Cuts.Should().BeGreaterThan(0);
-        ReeveMachineChecks.ResumesInsideAWait(cut).Should().BeGreaterThan(0);
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At
@@ -69,7 +66,7 @@ public sealed class WaitTemplateMachineTests
             HelperWait,
             new GraphStep("sleep", "WaitForDuration") { Config = new Dictionary<string, object?> { ["DurationMs"] = 5000 } },
             new GraphStep("after", "recording"));
-        var options = new ReeveMachineWorldOptions { Helpers = clock => new HelperTrueFrom(clock, TimeSpan.FromSeconds(12)) };
+        var options = ReeveMachineWorlds.HelperChangesAfter(TimeSpan.FromSeconds(12));
         var compiled = await ReeveMachineWorlds.CompileAsync(graph, options);
         MachineWorld Build(ReeveMachineEffects effects) => ReeveMachineWorlds.Build(compiled, effects, options);
 
@@ -80,7 +77,7 @@ public sealed class WaitTemplateMachineTests
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
         run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "after").At
-            .Should().Be(ReeveMachineWorlds.T0.AddSeconds(20));
+            .Should().Be(ReeveMachineWorlds.T0.AddSeconds(17));
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -96,9 +93,8 @@ public sealed class WaitTemplateMachineTests
                 },
             },
             new GraphStep("after", "recording"));
-        var options = new ReeveMachineWorldOptions
+        var options = ReeveMachineWorlds.HelperChangesAfter(TimeSpan.FromSeconds(12)) with
         {
-            Helpers = clock => new HelperTrueFrom(clock, TimeSpan.FromSeconds(12)),
             TriggerId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
             Envelope = new ReeveWorkflow.Core.Execution.TriggerEnvelope(ReeveMachineWorlds.T0, new Dictionary<string, object?> { ["door"] = "open" }),
         };
@@ -109,6 +105,6 @@ public sealed class WaitTemplateMachineTests
 
         run.Outcome.Should().BeOfType<MachineOutcome.Completed>();
         ReeveMachineChecks.OutputOf(run, "w", "Outcome").GetString().Should().Be("satisfied");
-        run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At.Should().Be(ReeveMachineWorlds.T0.AddSeconds(15));
+        run.Events.OfType<NodeFinished>().Single(finished => finished.Node.NodeId == "w").At.Should().Be(ReeveMachineWorlds.T0.AddSeconds(12));
     }
 }

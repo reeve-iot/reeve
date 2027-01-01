@@ -149,7 +149,7 @@ internal sealed class WorkflowGrainWorld : IAsyncDisposable
     public async Task<Guid> AdmitAsync(Guid workflowId)
     {
         var admission = await AdmissionAsync(workflowId);
-        await Store.AdmitAsync(admission);
+        await services.QueueAsync(admission);
         return admission.ExecutionId;
     }
 

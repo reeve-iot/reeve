@@ -40,7 +40,6 @@ const waitTemplateBlockType = {
   inputs: [
     { name: 'Expression', displayName: 'Expression (expr:...)', type: 'String', isRequired: true },
     { name: 'TimeoutSeconds', displayName: 'Timeout (s)', type: 'Int', isRequired: true },
-    { name: 'PollIntervalSecondsOverride', displayName: 'Poll Interval Override (s)', type: 'Int', isRequired: false },
   ],
   outputs: [
     { name: 'Outcome', displayName: 'Outcome (satisfied | timed_out)', type: 'String', isRequired: false },
@@ -50,7 +49,6 @@ const waitTemplateBlockType = {
   configurationSchema: [
     { name: 'Expression', label: 'Expression', type: 'String', required: true, defaultValue: null, description: "Expression starting with 'expr:'." },
     { name: 'TimeoutSeconds', label: 'Timeout (seconds)', type: 'Int', required: true, defaultValue: '300', description: 'Maximum seconds to wait.' },
-    { name: 'PollIntervalSecondsOverride', label: 'Poll Interval Override (seconds)', type: 'Int', required: false, defaultValue: null, description: 'Override WaitPollIntervalSeconds. Minimum 5.' },
   ],
   subCanvasNames: [],
   subCanvasInputs: {},
@@ -187,11 +185,6 @@ describe('NodeConfigPanel — WaitTemplate config fields', () => {
     expect(screen.getAllByText(/Timeout \(seconds\)/).length).toBeGreaterThan(0)
   })
 
-  it('renders PollIntervalSecondsOverride as optional field', () => {
-    render(<NodeConfigPanel />)
-    expect(screen.getByText('Poll Interval Override (seconds)')).toBeInTheDocument()
-  })
-
   it('renders block display name', () => {
     render(<NodeConfigPanel />)
     expect(screen.getByText('Wait For Template')).toBeInTheDocument()
@@ -202,11 +195,11 @@ describe('NodeConfigPanel — WaitTemplate config fields', () => {
     expect(screen.getByTestId('wait-block-hints-template')).toBeInTheDocument()
   })
 
-  it('hints say the expression is checked on an interval and point at Wait For Trigger', () => {
+  it('hints say the expression is checked on a helper change and every 5 s when it reads the time', () => {
     render(<NodeConfigPanel />)
     const hints = screen.getByTestId('wait-block-hints-template')
-    expect(hints).toHaveTextContent(/checked every Workflow:WaitPollIntervalSeconds \(default 5 s\)/)
-    expect(hints).toHaveTextContent(/Nothing resumes the run sooner/)
-    expect(hints).toHaveTextContent(/Wait For Trigger costs nothing while idle/)
+    expect(hints).toHaveTextContent(/when a helper it reads changes/)
+    expect(hints).toHaveTextContent(/reads the time is also checked every 5 s/)
+    expect(hints).toHaveTextContent(/prefer it when a trigger fits/)
   })
 })

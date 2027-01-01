@@ -27,9 +27,6 @@ public sealed class WorkflowOptions
     public WorkflowExecutionHistoryRetentionOptions ExecutionHistory { get; set; } = new();
 
     public WorkflowEngineOptions Engine { get; set; } = new();
-
-    [Range(5, 3600)]
-    public int WaitPollIntervalSeconds { get; set; } = 5;
 }
 
 public sealed class WorkflowEngineOptions

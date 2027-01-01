@@ -35,17 +35,16 @@ export const WaitBlockHints: React.FC<{ blockTypeId: string }> = ({ blockTypeId 
     return (
       <Box data-testid="wait-block-hints-template" sx={{ mt: 1 }}>
         <Alert severity="info" variant="outlined">
-          <AlertTitle>Checked on an interval</AlertTitle>
+          <AlertTitle>Checked on change</AlertTitle>
           <Typography variant="body2" sx={{ mb: 1 }}>
-            The expression is checked every <code>Workflow:WaitPollIntervalSeconds</code> (default 5 s), whatever it
-            reads, helpers included. Nothing resumes the run sooner, and{' '}
-            <code>PollIntervalSecondsOverride</code> is not read.
+            The expression is checked when the run arrives, then when a helper it reads changes. One that reads the time
+            is also checked every 5 s.
           </Typography>
           <Typography variant="body2" sx={{ mb: 1 }}>
             The raw <code>expr:</code> string is stored and evaluated at each check.
           </Typography>
           <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
-            Wait For Trigger costs nothing while idle: prefer it when a trigger fits.
+            Wait For Trigger runs no expression: prefer it when a trigger fits.
           </Typography>
         </Alert>
       </Box>

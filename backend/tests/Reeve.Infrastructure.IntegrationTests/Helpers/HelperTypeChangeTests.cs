@@ -25,6 +25,7 @@ using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.EntityFrameworkCore;
 using Xunit;
+using Reeve.Infrastructure.IntegrationTests.Workflows;
 
 namespace Reeve.Infrastructure.IntegrationTests.Helpers;
 
@@ -193,7 +194,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
     private async Task<Guid> AdmitRunAsync(Workflow workflow)
     {
         var run = Guid.NewGuid();
-        await _services.GetRequiredService<IMachineRunStore>().AdmitAsync(new MachineRunAdmission(
+        await _services.QueueAsync(new MachineRunAdmission(
             run, workflow.Id, "{}"u8.ToArray(), "{}", _userId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now,
             [new MachineRunPin(workflow.Id, workflow.CurrentVersionId!.Value)]));
         return run;
@@ -298,7 +299,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         var caller = await WorkflowAsync("Caller", SeededWorkflow.StartOnly);
         var machineRuns = _services.GetRequiredService<IMachineRunStore>();
         var run = Guid.NewGuid();
-        await machineRuns.AdmitAsync(new MachineRunAdmission(
+        await _services.QueueAsync(new MachineRunAdmission(
             run, caller.Id, "{}"u8.ToArray(), "{}", _userId, null, WorkflowStartKind.Manual, WorkflowTraceMode.Full, true, Now,
             [new MachineRunPin(caller.Id, caller.CurrentVersionId!.Value), new MachineRunPin(callee.Id, olderVersion)]));
 

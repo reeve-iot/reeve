@@ -87,7 +87,7 @@ public sealed class HelperTermProposal : IDisposable
     }
 }
 
-public sealed class HelperResolver : IHelperResolver
+public sealed class HelperResolver : IHelperResolver, IHelperIds
 {
     private static readonly AsyncLocal<HelperTermProposal?> Proposed = new();
 
@@ -162,7 +162,7 @@ public sealed class HelperResolver : IHelperResolver
         (await FindHeldAsync(paths, cancellationToken).ConfigureAwait(false))
             .ToDictionary(pair => pair.Key, pair => pair.Value.Reading);
 
-    internal async Task<IReadOnlyDictionary<HelperPath, Guid>> ResolveIdsAsync(
+    public async Task<IReadOnlyDictionary<HelperPath, Guid>> ResolveIdsAsync(
         IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
         (await FindHeldAsync(paths, cancellationToken).ConfigureAwait(false))
             .ToDictionary(pair => pair.Key, pair => pair.Value.Id);

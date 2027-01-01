@@ -43,9 +43,8 @@ public sealed class SubWorkflowMachineTests
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_wait_inside_the_callee_parks_the_run_and_the_callee_and_caller_finish_at_every_cut()
     {
-        var options = new ReeveMachineWorldOptions
+        var options = ReeveMachineWorlds.HelperChangesAfter(TimeSpan.FromSeconds(12)) with
         {
-            Helpers = clock => new HelperTrueFrom(clock, TimeSpan.FromSeconds(12)),
             Callees =
             [
                 new ReeveMachineCallee(CalleeId, CalleeVersion, MachineGraphs.Chain(

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Orleans;
 using Orleans.Core.Internal;
@@ -19,6 +20,7 @@ using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.Automations.Clock;
 using Reeve.Infrastructure.Automations.Fires;
 using Reeve.Infrastructure.Automations.Reconciling;
@@ -67,6 +69,8 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
     private WorkflowRunWorld world = null!;
     private IReadOnlyList<Guid> waited = [];
     private bool withClock;
+    private bool failReads;
+    private Func<Task> afterResolving = () => Task.CompletedTask;
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -78,10 +82,12 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task A_helper_change_wakes_a_parked_run_while_the_clock_stands_still()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_helper_change_wakes_a_parked_run_while_the_clock_stands_still(bool template)
     {
-        await StartAsync([first], OneHelper);
+        await StartAsync([first], OneHelper, template: template);
         var id = await ParkAsync();
 
         await SetAsync(0, first, Met);
@@ -89,10 +95,12 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         await CompletesAsync(id);
     }
 
-    [Fact]
-    public async Task A_device_report_that_moves_an_expression_helper_wakes_the_run()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_device_report_that_moves_an_expression_helper_wakes_the_run(bool template)
     {
-        await StartAsync([first], OneHelper, expression: true);
+        await StartAsync([first], OneHelper, expression: true, template: template);
         var id = await ParkAsync();
 
         derived.Value = "1000";
@@ -102,11 +110,13 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(10)]
-    [InlineData(100)]
-    public async Task Changes_that_leave_the_condition_false_commit_nothing(int changes)
+    [InlineData(10, false)]
+    [InlineData(100, false)]
+    [InlineData(10, true)]
+    [InlineData(100, true)]
+    public async Task Changes_that_leave_the_condition_false_commit_nothing(int changes, bool template)
     {
-        await StartAsync([first], OneHelper);
+        await StartAsync([first], OneHelper, template: template);
         var quiet = await ParkAsync();
         var quietPark = (await world.RowAsync(quiet)).Revision;
         await SetAsync(0, first, Met);
@@ -116,6 +126,7 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         var id = await ParkAsync();
         var park = (await world.RowAsync(id)).Revision;
         var delivered = world.Trace.DeliveriesOf(id);
+        await world.WatchRunWritesAsync();
 
         for (var value = 1; value <= changes; value++)
         {
@@ -124,26 +135,31 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
 
         await DeliveriesReachAsync(id, delivered + changes);
         (await world.RowAsync(id)).Revision.Should().Be(park);
+        (await world.RunWritesAsync(id)).Should().Be(0);
 
         await SetAsync(0, first, Met);
         await CompletesAsync(id);
         ((await world.RowAsync(id)).Revision - park).Should().Be(commitsToFinish);
     }
 
-    [Fact]
-    public async Task A_change_between_the_evaluation_and_the_attachment_is_not_lost()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_change_between_the_evaluation_and_the_attachment_is_not_lost(bool template)
     {
-        await StartAsync([first], OneHelper, beforeParking: () => SetAsync(0, first, Met));
+        await StartAsync([first], OneHelper, template: template, beforeParking: () => SetAsync(0, first, Met));
 
         var id = await AdmitAndRunAsync();
 
         await CompletesAsync(id);
     }
 
-    [Fact]
-    public async Task A_run_waiting_on_several_helpers_goes_on_when_all_of_them_meet_the_condition()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_waiting_on_several_helpers_goes_on_when_all_of_them_meet_the_condition(bool template)
     {
-        await StartAsync([first, second], BothHelpers);
+        await StartAsync([first, second], BothHelpers, template: template);
         var id = await ParkAsync();
         var park = (await world.RowAsync(id)).Revision;
         var delivered = world.Trace.DeliveriesOf(id);
@@ -156,10 +172,12 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         await CompletesAsync(id);
     }
 
-    [Fact]
-    public async Task A_change_after_the_helper_grain_and_the_run_grain_were_restarted_wakes_the_run()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_change_after_the_helper_grain_and_the_run_grain_were_restarted_wakes_the_run(bool template)
     {
-        await StartAsync([first], OneHelper);
+        await StartAsync([first], OneHelper, template: template);
         var id = await ParkAsync();
         await world.DeactivateAsync(world.Cluster.Silos[0], id);
         await EndHelperGrainAsync(first);
@@ -187,10 +205,12 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         await CompletesAsync(id);
     }
 
-    [Fact]
-    public async Task A_helper_grain_moved_to_another_replica_still_wakes_a_run_opened_again()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_helper_grain_moved_to_another_replica_still_wakes_a_run_opened_again(bool template)
     {
-        await StartAsync([first], OneHelper);
+        await StartAsync([first], OneHelper, template: template);
         var id = await ParkAsync();
         await world.DeactivateAsync(world.Cluster.Silos[0], id);
         var target = world.Cluster.Silos[1];
@@ -362,6 +382,133 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         await CompletesAsync(waiting);
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(100)]
+    public async Task A_template_that_reads_the_time_is_checked_again_and_commits_nothing_until_it_holds(int checks)
+    {
+        var reached = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 500_000;
+        var timers = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await StartAsync([], $"expr:${{now.epoch}} >= {reached}", template: true, grainClock: timers, timeoutSeconds: 864_000);
+        var id = await AdmitAndRunAsync();
+        (await world.ParkedAsync(id)).ParkedKind.Should().Be(MachineRunParkedKind.Recheck);
+        await CheckedAsync(timers, id, world.Trace.StepsOf(id));
+        await world.WatchRunWritesAsync();
+
+        for (var check = 0; check < checks; check++)
+        {
+            await CheckedAsync(timers, id, world.Trace.StepsOf(id));
+        }
+
+        (await world.RunWritesAsync(id)).Should().Be(0);
+        world.Clock.Advance(TimeSpan.FromSeconds(500_000));
+        await Spin.UntilAsync(
+            async () =>
+            {
+                timers.Advance(WaitTemplateBlock.ClockRecheckInterval);
+                return (await world.RowAsync(id)).State == MachineRunState.Finished;
+            },
+            WorkflowRunWorld.Generous);
+        (await world.RowAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
+        (await world.StepOutputsAsync(id, "w")).Should().Contain("satisfied");
+    }
+
+    [Fact]
+    public async Task A_template_waiting_on_a_helper_times_out()
+    {
+        var timers = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        await StartAsync([first], OneHelper, template: true, grainClock: timers);
+        var id = await ParkAsync();
+
+        world.Clock.Advance(TimeSpan.FromHours(2));
+        await Spin.UntilAsync(
+            async () =>
+            {
+                timers.Advance(TimeSpan.FromMinutes(1));
+                return (await world.RowAsync(id)).State == MachineRunState.Finished;
+            },
+            WorkflowRunWorld.Generous);
+
+        (await world.StepOutputsAsync(id, "w")).Should().Contain("timed_out");
+    }
+
+    [Fact]
+    public async Task A_parked_template_run_moved_to_another_replica_still_wakes()
+    {
+        await StartAsync([first], OneHelper, template: true);
+        var id = await ParkAsync();
+        var target = world.Cluster.Silos[1];
+
+        RequestContext.Set(IPlacementDirector.PlacementHintKey, target.Address);
+        try
+        {
+            await world.Grain(world.Cluster.Silos[0], id).AsReference<IGrainManagementExtension>().MigrateOnIdle();
+        }
+        finally
+        {
+            RequestContext.Remove(IPlacementDirector.PlacementHintKey);
+        }
+
+        var run = world.Grain(world.Cluster.Silos[0], id).GetGrainId();
+        await Spin.UntilAsync(
+            async () => await HostsOfAsync(run) is [var host] && host.Equals(target.Address), WorkflowRunWorld.Generous);
+        await SetAsync(0, first, Met);
+
+        await CompletesAsync(id);
+    }
+
+    [Fact]
+    public async Task A_helper_deleted_while_a_template_waits_on_it_fails_the_run()
+    {
+        await StartAsync([first], OneHelper, template: true);
+        var id = await ParkAsync();
+        await using (var database = Open())
+        {
+            await database.Helpers.Where(row => row.Id == first).ExecuteDeleteAsync();
+        }
+
+        await Helper(0, first).ResetAsync();
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Failed);
+        (await world.FailureCodeAsync(id)).Should().Be("expression-runtime-error");
+    }
+
+    [Fact]
+    public async Task A_helper_that_cannot_be_read_during_a_check_fails_the_run()
+    {
+        await StartAsync([first], OneHelper, template: true);
+        var id = await ParkAsync();
+        failReads = true;
+
+        await SetAsync(0, first, 1);
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Failed);
+        (await world.FailureCodeAsync(id)).Should().Be("expression-runtime-error");
+    }
+
+    [Fact]
+    public async Task A_template_naming_a_helper_that_does_not_exist_is_rechecked_and_fails_once_it_needs_the_value()
+    {
+        await StartAsync([first], "expr:${helper.first} > 500 && ${helper.missing} > 1", template: true);
+        var id = await ParkAsync();
+        (await world.RowAsync(id)).ParkedKind.Should().Be(MachineRunParkedKind.Recheck);
+
+        await SetAsync(0, first, Met);
+
+        (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Failed);
+        (await world.FailureCodeAsync(id)).Should().Be("expression-runtime-error");
+    }
+
+    private Task CheckedAsync(FakeTimeProvider timers, Guid id, int steps) => Spin.UntilAsync(
+        () =>
+        {
+            world.Clock.Advance(WaitTemplateBlock.ClockRecheckInterval);
+            timers.Advance(WaitTemplateBlock.ClockRecheckInterval);
+            return Task.FromResult(world.Trace.StepsOf(id) > steps);
+        },
+        WorkflowRunWorld.Generous,
+        "the run was not checked again");
+
     [Fact]
     public async Task A_detach_on_a_helper_without_a_row_leaves_no_activation()
     {
@@ -420,13 +567,18 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
     }
 
     private async Task StartAsync(
-        IReadOnlyList<Guid> helpers, string predicate, bool expression = false, Func<Task>? beforeParking = null)
+        IReadOnlyList<Guid> helpers, string predicate, bool expression = false, Func<Task>? beforeParking = null,
+        bool template = false, FakeTimeProvider? grainClock = null, int timeoutSeconds = 3600)
     {
-        world = await WorkflowRunWorld.StartAsync(0, [("w", HelperWaitBlock.TypeId)], new WorkflowRunWorldSettings
+        afterResolving = template ? beforeParking ?? (() => Task.CompletedTask) : () => Task.CompletedTask;
+        world = await WorkflowRunWorld.StartAsync(0, [("w", template ? "WaitTemplate" : HelperWaitBlock.TypeId)], new WorkflowRunWorldSettings
         {
-            ExtraBlocks = [new HelperWaitBlock(helpers, beforeParking ?? (() => Task.CompletedTask))],
+            ExtraBlocks = template ? [] : [new HelperWaitBlock(helpers, beforeParking ?? (() => Task.CompletedTask))],
             CompileHelpers = new AnyIntHelpers(),
             HelperPredicate = predicate,
+            TemplateExpression = predicate,
+            TemplateTimeoutSeconds = timeoutSeconds,
+            GrainClock = grainClock,
             HelperHosting = Host,
             Traced = true,
         });
@@ -473,9 +625,11 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         services.AddSingleton(new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance));
         services.AddSingleton<ILiveHelperValues>(provider => provider.GetService<IBackendCluster>() is null
             ? Substitute.For<ILiveHelperValues>()
-            : new RecordingCalls(ActivatorUtilities.CreateInstance<GrainHelperValues>(provider), calls));
+            : new RecordingCalls(ActivatorUtilities.CreateInstance<GrainHelperValues>(provider), calls, () => failReads));
         services.AddSingleton<HelperResolver>();
         services.AddSingleton<IHelperResolver>(provider => provider.GetRequiredService<HelperResolver>());
+        services.AddSingleton<IHelperIds>(provider =>
+            new HookedIds(provider.GetRequiredService<HelperResolver>(), () => afterResolving()));
         if (withClock)
         {
             HostClock(services);
@@ -521,9 +675,10 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
     private async Task SetAsync(int silo, Guid helperId, int value) =>
         (await Helper(silo, helperId).SetAsync($"{value}")).Should().BeOfType<HelperAnswer.Held>();
 
-    private async Task<SiloAddress[]> HostsOfHelperAsync(Guid helperId)
+    private Task<SiloAddress[]> HostsOfHelperAsync(Guid helperId) => HostsOfAsync(Helper(0, helperId).GetGrainId());
+
+    private async Task<SiloAddress[]> HostsOfAsync(GrainId grain)
     {
-        var grain = Helper(0, helperId).GetGrainId();
         var statistics = await world.Cluster.Silos[0].Grains.GetGrain<IManagementGrain>(0).GetDetailedGrainStatistics();
         return [.. statistics.Where(active => active.GrainId == grain).Select(active => active.SiloAddress)];
     }
@@ -584,11 +739,28 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
             ValueTask.FromResult<IReadOnlyDictionary<HelperPath, object?>>(new Dictionary<HelperPath, object?>());
     }
 
-    private sealed class RecordingCalls(ILiveHelperValues inner, ConcurrentQueue<(HelperCall, Guid, Guid)> calls) : ILiveHelperValues
+    private sealed class HookedIds(IHelperIds inner, Func<Task> resolved) : IHelperIds
+    {
+        public async Task<IReadOnlyDictionary<HelperPath, Guid>> ResolveIdsAsync(
+            IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken)
+        {
+            var ids = await inner.ResolveIdsAsync(paths, cancellationToken);
+            await resolved();
+            return ids;
+        }
+    }
+
+    private sealed class RecordingCalls(
+        ILiveHelperValues inner, ConcurrentQueue<(HelperCall, Guid, Guid)> calls, Func<bool> failReads) : ILiveHelperValues
     {
         public async Task<IReadOnlyDictionary<Guid, HelperReading>> ReadAsync(
             IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken)
         {
+            if (failReads())
+            {
+                throw new TimeoutException("The helper did not answer.");
+            }
+
             var read = await inner.ReadAsync(helperIds, cancellationToken);
             Read(helperIds);
             return read;

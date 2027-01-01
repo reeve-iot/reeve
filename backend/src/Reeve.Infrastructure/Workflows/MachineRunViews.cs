@@ -9,7 +9,7 @@ internal static class MachineRunViews
 {
     public static WorkflowExecutionStateStatus StatusOf(MachineRunRow row) => row.State switch
     {
-        MachineRunState.Admitted or MachineRunState.Queued or MachineRunState.RestartPending => WorkflowExecutionStateStatus.Pending,
+        MachineRunState.Queued or MachineRunState.RestartPending => WorkflowExecutionStateStatus.Pending,
         MachineRunState.Running => WorkflowExecutionStateStatus.Running,
         MachineRunState.Parked => row.ParkedKind switch
         {
@@ -42,7 +42,7 @@ internal static class MachineRunViews
     {
         WorkflowExecutionStateStatus.Pending => new()
         {
-            States = [MachineRunState.Admitted, MachineRunState.Queued, MachineRunState.RestartPending],
+            States = [MachineRunState.Queued, MachineRunState.RestartPending],
         },
         WorkflowExecutionStateStatus.Running => new() { States = [MachineRunState.Running] },
         WorkflowExecutionStateStatus.Sleeping => new() { ParkedKinds = [MachineRunParkedKind.Sleep] },
@@ -99,7 +99,7 @@ internal static class MachineRunViews
         {
             RunImageWaitSleep sleep => sleep.Time,
             RunImageWaitUntil until => until.Time,
-            RunImageWaitRecheck => waiting.NextCheck,
+            RunImageWaitRecheck recheck => waiting.Since + recheck.Timeout,
             RunImageWaitTrigger trigger => waiting.Since + trigger.Timeout,
             _ => throw new InvalidOperationException($"A run waits for {waiting.Spec.GetType().Name}, which has no due time."),
         },

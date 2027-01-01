@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Hosting;
 using Orleans.Runtime;
+using Reeve.Infrastructure.Automations.Blocks;
 using Reeve.Infrastructure.BackendCluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
@@ -64,7 +65,7 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
         provider.GetRequiredService<ILoggerFactory>(),
         provider.GetRequiredService<IHelperResolver>(),
         provider.GetWorkflowExecutorOptions(),
-        TimeSpan.FromSeconds(provider.GetRequiredService<IOptions<WorkflowOptions>>().Value.WaitPollIntervalSeconds),
+        WaitTemplateBlock.ClockRecheckInterval,
         provider.GetRequiredService<IWorkflowBlockSandbox>(),
         provider.GetRequiredService<CompilationOptions>());
 
