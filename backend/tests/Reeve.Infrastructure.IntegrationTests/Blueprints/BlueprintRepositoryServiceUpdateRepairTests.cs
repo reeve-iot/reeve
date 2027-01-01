@@ -1379,6 +1379,6 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
         ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null)
     {
         var auditWriter = Substitute.For<IAuditWriter>();
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, codec: codec), WorkflowContextForTests.CatalogOver(db, blockRegistry, codec), clock, blockRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, codec), DeploymentCapabilities.All);
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry, codec: codec), WorkflowContextForTests.CatalogOver(db, blockRegistry, codec), clock, blockRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, codec), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 }

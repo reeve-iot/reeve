@@ -129,6 +129,10 @@ the publish did not touch is not blamed on it. Save returns the switched-on auto
 that broke them, and the editor stays open to show them. Publish and Rollback apply the same rule but return no list.
 A draft save publishes nothing and holds nothing.
 
+The holds are stored in the transaction that makes the version current. When they cannot be stored, nothing is published:
+Save keeps the draft and answers as any publish still owed does, Publish and Rollback fail, and the version that ran
+before keeps running. Create and import store the workflow and its switch together, so neither exists without the other.
+
 Access to another user's workflow (versions, diffs, executions, publish, rollback) returns **not found**, never
 forbidden, so existence is not leaked. The cross-user execution history is gated on audit viewing.
 

@@ -116,6 +116,9 @@ A publish from the editor compares the input parameters of the new version with 
 publish changed (see [switch and holds](../reference/automation-and-workflows.md#switch-and-holds)). A typeless
 parameter is refused. Blueprint update, repair and rollback publish a re-rendered version without this check.
 
+The editor compiles outside a transaction and opens its own for each write, so the rows Reeve has to store with a
+write join it through the editor's transaction: the holds of a publish, and the switch row of a new workflow.
+
 ### Every import door validates the same way
 
 All import doors and the validate endpoints share one order (read, rules, compile) that stores nothing, so validate and
