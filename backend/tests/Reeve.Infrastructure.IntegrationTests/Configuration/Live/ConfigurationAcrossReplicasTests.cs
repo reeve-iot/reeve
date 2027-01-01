@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -207,8 +206,9 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:PrimaryDatabase"] = Database() })
             .Build());
+        services.AddChangeWatch();
         services.AddDbContext<ReeveDbContext>(
-            (provider, options) => options.UseNpgsql(Database()).UseTimescaleDb().AddInterceptors(provider.GetServices<IInterceptor>()),
+            (provider, options) => options.UseReeveDatabase(Database()).AddInterceptors(provider.GetServices<IInterceptor>()),
             optionsLifetime: ServiceLifetime.Singleton);
         services.AddClusterBus();
         services.AddSingleton(provider =>
@@ -217,7 +217,7 @@ public sealed class ConfigurationAcrossReplicasTests : IAsyncLifetime
             return new ObservedBus(provider.GetRequiredService<ClusterBus>());
         });
         services.AddSingleton<IClusterBus>(provider => provider.GetRequiredService<ObservedBus>());
-        services.AddConfigurationCore().AddChangeWatch().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
+        services.AddConfigurationCore().AddHomeConfigGroup().AddEgressConfigGroup().AddGeofencesConfigGroup();
     }
 
     private sealed class Messages

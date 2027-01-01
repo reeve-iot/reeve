@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -22,7 +23,7 @@ public sealed class PluginDistributedCacheTests : IAsyncDisposable
     public PluginDistributedCacheTests()
     {
         services = new ServiceCollection()
-            .AddDbContext<ReeveDbContext>(options => options.UseNpgsql(db.Database.GetConnectionString()))
+            .AddDbContext<ReeveDbContext>(options => options.UseNpgsql(db.Database.GetConnectionString()).UseTimescaleDb())
             .BuildServiceProvider();
         expiry = new PluginCacheExpiry(time);
         cache = CacheOf(Instance);

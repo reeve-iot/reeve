@@ -75,7 +75,7 @@ public sealed class DeviceDefinitionSwitchTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithApplicationServices().Options));
+            TestContextOptions.Plain(connectionString).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(notifier);
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();

@@ -513,7 +513,7 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
             services.AddLogging();
             services.AddIngestViewCaching();
             services.AddScoped(sp => new ReeveDbContext(
-                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices().Options));
+                TestContextOptions.Watched(connectionString, sp).Options));
             services.AddSingleton<ISystemClock>(Clock);
             services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
             services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
@@ -573,13 +573,13 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
 
         public async Task<Reeve.Domain.Entities.SourceHealth> StoredHealthAsync(string source)
         {
-            await using var other = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+            await using var other = new ReeveDbContext(TestContextOptions.Plain(connectionString).Options);
             return await other.DeviceSources.AsNoTracking().Where(s => s.PluginInstanceId == instanceId && s.ExternalId == source).Select(s => s.Health).SingleAsync();
         }
 
         public async Task MarkOfflineBehindTheSinksBackAsync()
         {
-            await using var other = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+            await using var other = new ReeveDbContext(TestContextOptions.Plain(connectionString).Options);
             var sourceId = await other.DeviceSources.Where(s => s.PluginInstanceId == instanceId && s.ExternalId == Cam).Select(s => s.Id).SingleAsync();
             using var scope = provider.CreateScope();
             await scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>()
@@ -647,11 +647,11 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
         }
 
         public Task MoveSourceToTargetAsync() =>
-            MoveSourceToTargetAsync(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(provider).Options);
+            MoveSourceToTargetAsync(TestContextOptions.Watched(connectionString, provider).Options);
 
         public async Task MoveSourceToTargetBehindTheSinksBackAsync()
         {
-            await MoveSourceToTargetAsync(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+            await MoveSourceToTargetAsync(TestContextOptions.Plain(connectionString).Options);
             await provider.GetRequiredService<ILiveDeviceStates>().ResetAsync([CamId]);
         }
 
@@ -667,7 +667,7 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
 
         public async Task DeleteCamDeviceAsync()
         {
-            await using var other = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(provider).Options);
+            await using var other = new ReeveDbContext(TestContextOptions.Watched(connectionString, provider).Options);
             var device = await other.LogicalDevices.Include(d => d.Sources).ThenInclude(s => s.CurrentState).SingleAsync(d => d.Id == CamId);
             other.LogicalDevices.Remove(device);
             await other.SaveChangesAsync();

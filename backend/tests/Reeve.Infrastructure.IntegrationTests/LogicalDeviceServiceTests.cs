@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AwesomeAssertions;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -810,7 +811,7 @@ public sealed class LogicalDeviceServiceTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddIngestViewCaching();
-        services.AddDbContext<ReeveDbContext>(opt => opt.UseNpgsql("Host=127.0.0.1;Database=reeve;Username=reeve;Password=reeve"));
+        services.AddDbContext<ReeveDbContext>(opt => opt.UseNpgsql("Host=127.0.0.1;Database=reeve;Username=reeve;Password=reeve").UseTimescaleDb());
         services.AddSingleton<ISystemClock>(_clock);
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
         services.AddSingleton<ICurrentUserAccessor>(_currentUserAccessor);
@@ -1163,11 +1164,7 @@ public sealed class LogicalDeviceServiceTests
         var connectionString = seedContext.Database.GetConnectionString()!;
         var interceptor = new CollidingLabelInsertInterceptor(connectionString, targetId);
 
-        var interceptedOptions = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .AddInterceptors(interceptor)
-            .WithApplicationServices()
-            .Options;
+        var interceptedOptions = TestContextOptions.Plain(connectionString).AddInterceptors(interceptor).Options;
         using var interceptedContext = new ReeveDbContext(interceptedOptions);
         var service = CreateService(interceptedContext);
 
@@ -1197,9 +1194,7 @@ public sealed class LogicalDeviceServiceTests
             if (!Fired)
             {
                 Fired = true;
-                var options = new DbContextOptionsBuilder<ReeveDbContext>()
-                    .UseNpgsql(_connectionString)
-                    .Options;
+                var options = TestContextOptions.Plain(_connectionString).Options;
                 await using var sideContext = new ReeveDbContext(options);
                 sideContext.DeviceChannelLabels.Add(
                     new DeviceChannelLabel(Guid.NewGuid(), _targetId, "outlet.channels", 1, "ConcurrentName"));

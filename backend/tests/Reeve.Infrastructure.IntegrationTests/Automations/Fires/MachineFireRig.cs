@@ -1,4 +1,3 @@
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,11 +28,7 @@ internal sealed class MachineFireRig : IAsyncDisposable
         (string, string)[] nodes = [(Node, ProbeLeafBlock.TypeId)];
         var world = await WorkflowRunWorld.StartAsync(
             1, nodes, new WorkflowRunWorldSettings { StoredPrograms = true, RealWorkflowGrain = true, Callee = nodes });
-        var database = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .WithApplicationServices()
-            .UseNpgsql(world.Cluster.ConnectionString)
-            .UseTimescaleDb()
-            .Options);
+        var database = new ReeveDbContext(TestContextOptions.Plain(world.Cluster.ConnectionString).Options);
         await database.SeedUserAsync(WorkflowRunWorld.Owner);
         await database.SeedUserAsync(WorkflowRunWorld.CalleeOwner);
         return new MachineFireRig(world, database);

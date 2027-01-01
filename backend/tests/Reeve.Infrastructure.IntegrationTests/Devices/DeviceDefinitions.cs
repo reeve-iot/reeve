@@ -27,7 +27,7 @@ internal static class DeviceDefinitions
         var services = new ServiceCollection();
         services.AddSingleton(notifier);
         services.AddScoped(_ => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithApplicationServices().Options));
+            TestContextOptions.Plain(connectionString).Options));
         return new DeviceDefinitionAnnouncer(
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             NullLogger<DeviceDefinitionAnnouncer>.Instance);

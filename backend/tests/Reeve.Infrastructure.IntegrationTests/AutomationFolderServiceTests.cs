@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
@@ -174,11 +173,7 @@ public sealed class AutomationFolderServiceTests
         await db.SeedWorkflowAsync(workflow);
         await db.SaveChangesAsync();
 
-        await using var faulting = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString)
-            .UseTimescaleDb()
-            .AddInterceptors(new ThrowOnSave())
-            .Options);
+        await using var faulting = new ReeveDbContext(TestContextOptions.Plain(connectionString).AddInterceptors(new ThrowOnSave()).Options);
         await using var workflowDb = WorkflowContextForTests.Over(connectionString);
 
         var service = new AutomationFolderService(
@@ -192,8 +187,7 @@ public sealed class AutomationFolderServiceTests
             .HostMetadata.Should().Equal(
                 new Dictionary<string, string> { ["folderId"] = folder.Id.ToString("D") }, "the workflow half must roll back with the host half");
 
-        await using var verifyHost = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(connectionString).UseTimescaleDb().Options);
+        await using var verifyHost = new ReeveDbContext(TestContextOptions.Plain(connectionString).Options);
         (await verifyHost.AutomationFolders.AsNoTracking().AnyAsync(f => f.Id == folder.Id))
             .Should().BeTrue();
     }

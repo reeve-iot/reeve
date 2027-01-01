@@ -198,7 +198,7 @@ public sealed class InfrastructureDeviceEventSinkBatchingTests
             services.AddLogging();
         services.AddIngestViewCaching();
             services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).AddInterceptors(Inserts).WithIngestViewCaching(sp).WithApplicationServices().Options));
+            TestContextOptions.Watched(connectionString, sp).AddInterceptors(Inserts).Options));
             services.AddSingleton<ISystemClock>(clock);
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton(metrics);

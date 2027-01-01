@@ -183,8 +183,9 @@ public sealed class PluginInstanceOutageTests
         _clock.UtcNow = _clock.UtcNow.AddSeconds(5);
 
         var liftBeforeSave = new RunOnceBeforeSave(() => WithOutageAsync(provider, outage => outage.LiftAsync(_instance, CancellationToken.None)));
-        await using (var driverDb = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(db.Database.GetConnectionString()).AddInterceptors(liftBeforeSave).Options))
+        await using (var driverDb = new ReeveDbContext(TestContextOptions.Plain(db.Database.GetConnectionString())
+            .AddInterceptors(liftBeforeSave)
+            .Options))
         {
             var driver = new PluginDeviceRuntimeService(
                 driverDb, _clock, _notifier, new NoOpDeviceRealtimeNotifier(), NullLogger<PluginDeviceRuntimeService>.Instance,
@@ -426,7 +427,7 @@ public sealed class PluginInstanceOutageTests
         services.AddIngestViewCaching();
         services.AddScoped(sp =>
         {
-            var options = new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices();
+            var options = TestContextOptions.Watched(connectionString, sp);
             if (interceptor is not null)
                 options.AddInterceptors(interceptor);
             return new ReeveDbContext(options.Options);

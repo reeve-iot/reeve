@@ -1321,9 +1321,7 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
 
     internal static ReeveDbContext OpenSecondContext(ReeveDbContext db)
     {
-        var options = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(db.Database.GetConnectionString())
-            .Options;
+        var options = TestContextOptions.Plain(db.Database.GetConnectionString()).Options;
         return new ReeveDbContext(options);
     }
 

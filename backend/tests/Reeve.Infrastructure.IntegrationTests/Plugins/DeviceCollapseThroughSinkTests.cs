@@ -118,10 +118,10 @@ public sealed class DeviceCollapseThroughSinkTests
         var services = new ServiceCollection();
         Reeve.Infrastructure.IntegrationTests.Devices.GateTestKit.AddGate(services);
         services.AddLogging();
+        if (changes is not null) services.AddSingleton(changes);
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
-            new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices()
-                .Announcing(changes ?? Substitute.For<IChangeChannel>()).Options));
+            TestContextOptions.Watched(connectionString, sp).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();

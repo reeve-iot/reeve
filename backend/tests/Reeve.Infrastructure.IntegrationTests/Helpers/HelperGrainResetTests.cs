@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,8 +43,7 @@ public sealed class HelperGrainResetTests : IAsyncLifetime
         registrations.AddChangeWatch();
         registrations.AddSingleton<IWriterChangeFollower>(_ => new HelperGrainResetFollower(() => values));
         registrations.AddDbContext<ReeveDbContext>((provider, options) => options
-            .UseNpgsql(connectionString)
-            .UseTimescaleDb()
+            .UseReeveDatabase(connectionString)
             .AddInterceptors(provider.GetServices<IInterceptor>()));
         services = registrations.BuildServiceProvider();
         values = new FakeLiveHelperValues(services.GetRequiredService<IServiceScopeFactory>());

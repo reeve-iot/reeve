@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Text.Json;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -582,10 +581,7 @@ internal sealed class CommitGate : DbTransactionInterceptor
 }
 
 internal static ReeveDbContext GatedContext(string dbName, IInterceptor? gate) =>
-    new(new DbContextOptionsBuilder<ReeveDbContext>()
-        .WithApplicationServices()
-        .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(dbName))
-        .UseTimescaleDb()
+    new(TestContextOptions.Plain(TestDbContextFactory.ConnectionStringForTestDatabase(dbName))
         .AddInterceptors(gate is null ? [] : [gate])
         .Options);
 

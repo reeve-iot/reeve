@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -37,8 +36,9 @@ public sealed class BabyMonitorQueryCountTests : IBabyMonitorMessageSender, IBab
         seed.BabyMonitorProfiles.Add(profile);
         await seed.SaveChangesAsync();
         var counter = new CommandCounter();
-        await using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(name)).UseTimescaleDb().AddInterceptors(counter).Options);
+        await using var db = new ReeveDbContext(TestContextOptions.Plain(TestDbContextFactory.ConnectionStringForTestDatabase(name))
+            .AddInterceptors(counter)
+            .Options);
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
         var views = await BabyMonitorViews.LoadAsync(db);

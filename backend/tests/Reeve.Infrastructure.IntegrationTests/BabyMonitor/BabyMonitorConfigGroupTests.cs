@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -155,9 +154,9 @@ public sealed class BabyMonitorConfigGroupTests : IAsyncLifetime
             .Configure<BabyMonitorOptions>(options => options.Enabled = enabled)
             .AddSingleton<ConfigurationDatabase>()
             .AddSingleton<IChangeChannel, ChangeChannel>()
-            .AddDbContext<ReeveDbContext>((provider, options) => options.UseNpgsql(connectionString).UseTimescaleDb()
-                .AddInterceptors(provider.GetServices<IInterceptor>()))
             .AddChangeWatch()
+            .AddDbContext<ReeveDbContext>((provider, options) => options.UseReeveDatabase(connectionString)
+                .AddInterceptors(provider.GetServices<IInterceptor>()))
             .AddBabyMonitorConfigGroup()
             .BuildServiceProvider();
 }

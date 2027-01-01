@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Persistence;
 using ReeveWorkflow.Editor;
 using ReeveWorkflow.EntityFrameworkCore;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
 
 namespace Reeve.Infrastructure.IntegrationTests.WorkflowPersistence;
 
@@ -151,7 +152,9 @@ public sealed class WorkflowEditorTransactionSeamTests
         await using var host = await TestDbContextFactory.CreateAsync();
         await using var overTheSameConnection = new WorkflowDbContext(
             new DbContextOptionsBuilder<WorkflowDbContext>()
+                .WithApplicationServices()
                 .UseNpgsql(host.Database.GetDbConnection())
+                .UseWorkflowPostgreSqlSchema()
                 .Options);
 
         await using var transaction = await host.Database.BeginTransactionAsync();

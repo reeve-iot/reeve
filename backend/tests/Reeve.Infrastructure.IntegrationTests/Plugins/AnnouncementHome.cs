@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -104,8 +103,8 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         services.AddDeviceSnapshot(connectionString);
         services.AddIngestViewCaching();
         services.AddDbContext<ReeveDbContext>((provider, options) => options
-            .UseNpgsql(connectionString).UseTimescaleDb()
-            .WithIngestViewCaching(provider));
+            .WithIngestViewCaching(provider)
+            .UseReeveDatabase(connectionString));
         services.AddSingleton<ISystemClock>(home.Clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -97,10 +96,7 @@ internal static class TestDbContextFactory
 
         await MigrateWorkflowSchemaAsync(ConnectionStringFor(TemplateDatabaseName));
 
-        var options = new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(ConnectionStringFor(TemplateDatabaseName))
-            .UseTimescaleDb()
-            .Options;
+        var options = TestContextOptions.Plain(ConnectionStringFor(TemplateDatabaseName)).Options;
         await using (var dbContext = new ReeveDbContext(options))
         {
             await dbContext.Database.MigrateAsync();
@@ -253,7 +249,7 @@ internal static class TestDbContextFactory
         bool ensureFresh = true,
         bool ensureCreated = true,
         IEnumerable<IInterceptor>? interceptors = null,
-        Action<DbContextOptionsBuilder>? configure = null)
+        Func<string, DbContextOptionsBuilder<ReeveDbContext>>? options = null)
     {
         var dbName = GetDbName(databaseName);
         var copiedFromTemplate = false;
@@ -271,16 +267,11 @@ internal static class TestDbContextFactory
             Touch(dbName);
         }
 
-        var optionsBuilder = new DbContextOptionsBuilder<ReeveDbContext>()
-            .WithApplicationServices()
-            .UseNpgsql(ConnectionStringFor(dbName))
-            .UseTimescaleDb();
+        var optionsBuilder = (options ?? TestContextOptions.Plain)(ConnectionStringFor(dbName));
         if (interceptors is not null)
         {
             optionsBuilder.AddInterceptors(interceptors);
         }
-
-        configure?.Invoke(optionsBuilder);
 
         var dbContext = new ReeveDbContext(optionsBuilder.Options);
         if (ensureFresh && ensureCreated && !copiedFromTemplate)
@@ -304,11 +295,7 @@ internal static class TestDbContextFactory
             PinnedDatabases.Add(dbName);
         }
 
-        var options = new DbContextOptionsBuilder<ReeveDbContext>()
-            .WithApplicationServices()
-            .UseNpgsql(ConnectionStringFor(dbName))
-            .UseTimescaleDb()
-            .Options;
+        var options = TestContextOptions.Plain(ConnectionStringFor(dbName)).Options;
         return new ReeveDbContext(options);
     }
 
@@ -331,11 +318,7 @@ internal static class TestDbContextFactory
             Touch(dbName);
         }
 
-        var options = new DbContextOptionsBuilder<ReeveDbContext>()
-            .WithApplicationServices()
-            .UseNpgsql(ConnectionStringFor(dbName))
-            .UseTimescaleDb()
-            .Options;
+        var options = TestContextOptions.Plain(ConnectionStringFor(dbName)).Options;
 
         var dbContext = new ReeveDbContext(options);
         if (ensureFresh && ensureCreated && !copiedFromTemplate)

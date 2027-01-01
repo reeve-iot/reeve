@@ -53,7 +53,7 @@ public sealed class BlueprintValidationScanOrderingTests
             await inner.WriteAsync(entry, cancellationToken);
 
             using var observer = new ReeveDbContext(
-                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+                TestContextOptions.Plain(connectionString).Options);
             WorkflowStillEnabled = await WorkflowRunsAsync(observer, cancellationToken);
             Sampled = true;
 
@@ -251,7 +251,7 @@ public sealed class BlueprintValidationScanOrderingTests
         "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
 
     private static ReeveDbContext OpenSecondContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).Options);
+        new(TestContextOptions.Plain(connectionString).Options);
 
     private static BlueprintRepositoryService BuildService(
         ReeveDbContext db, IObjectStorageProvider provider, IAuditWriter audit, ISystemClock clock)

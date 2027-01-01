@@ -50,6 +50,7 @@ public sealed class IdempotentMigrationScriptTests
     private static string GenerateLibraryIdempotentScript(out IReadOnlyList<string> migrations)
     {
         using var context = new WorkflowDbContext(new DbContextOptionsBuilder<WorkflowDbContext>()
+            .WithApplicationServices()
             .UseNpgsql("Host=localhost;Database=model-only;Username=none;Password=none")
             .UseWorkflowPostgreSqlSchema()
             .Options);

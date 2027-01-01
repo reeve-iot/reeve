@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -52,8 +51,7 @@ public sealed class DiscoveryCandidatesGrainTests : IAsyncLifetime
     public async Task A_row_that_another_replica_stored_meanwhile_is_taken_over()
     {
         (await Candidates(0).ListAsync()).Should().BeEmpty();
-        await using (var database = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(cluster.ConnectionString).UseTimescaleDb().Options))
+        await using (var database = new ReeveDbContext(TestContextOptions.Plain(cluster.ConnectionString).Options))
         {
             var now = TimeProvider.System.GetUtcNow();
             database.DiscoveredCandidates.Add(new DiscoveredCandidate(Guid.NewGuid(), Lamp.Type, Lamp.Identifier, null, now, now, now));

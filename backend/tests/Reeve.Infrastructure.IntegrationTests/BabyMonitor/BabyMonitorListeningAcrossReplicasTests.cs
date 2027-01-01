@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -190,15 +189,16 @@ public sealed class BabyMonitorListeningAcrossReplicasTests : IAsyncLifetime, IB
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:PrimaryDatabase"] = Database() })
             .Build());
+        services.AddChangeWatch();
         services.AddDbContext<ReeveDbContext>(
-            (provider, options) => options.UseNpgsql(Database()).UseTimescaleDb().AddInterceptors(provider.GetServices<IInterceptor>()),
+            (provider, options) => options.UseReeveDatabase(Database()).AddInterceptors(provider.GetServices<IInterceptor>()),
             optionsLifetime: ServiceLifetime.Singleton);
         services.AddClusterBus();
         services.AddSingleton(Substitute.For<IAlertRegistry>());
         services.AddSingleton<IReplicaIdentity>(new ReplicaIdentity("replica"));
         services.AddSingleton<DeviceAccessChangeSource>();
         services.Configure<BabyMonitorOptions>(options => options.Enabled = true);
-        services.AddConfigurationCore().AddChangeWatch().AddHomeConfigGroup().AddAccessConfigGroup().AddBabyMonitorConfigGroup();
+        services.AddConfigurationCore().AddHomeConfigGroup().AddAccessConfigGroup().AddBabyMonitorConfigGroup();
         services.AddSingleton(provider =>
         {
             var cameras = Substitute.For<IBabyMonitorCameraReader>();

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.Changes;
 using ReeveWorkflow.Core.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -103,11 +104,20 @@ internal static class WorkflowContextForTests
 
     internal static WorkflowDbContext Over(
         string connectionString, params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors) =>
-        new(new DbContextOptionsBuilder<WorkflowDbContext>()
+        new(Options(connectionString).AddInterceptors(interceptors).Options);
+
+    internal static WorkflowDbContext Watched(string connectionString, ChangeInterceptor interceptor)
+    {
+        var options = Options(connectionString);
+        new WorkflowContextInterceptors([interceptor, BulkWriteTagger.Shared]).Configure(options);
+        return new WorkflowDbContext(options.Options);
+    }
+
+    private static DbContextOptionsBuilder<WorkflowDbContext> Options(string connectionString) =>
+        new DbContextOptionsBuilder<WorkflowDbContext>()
+            .WithApplicationServices()
             .UseNpgsql(connectionString)
-            .UseWorkflowPostgreSqlSchema()
-            .AddInterceptors(interceptors)
-            .Options);
+            .UseWorkflowPostgreSqlSchema();
 
     internal static IServiceCollection AddWorkflowContextOver(
         this IServiceCollection services, string connectionString) =>

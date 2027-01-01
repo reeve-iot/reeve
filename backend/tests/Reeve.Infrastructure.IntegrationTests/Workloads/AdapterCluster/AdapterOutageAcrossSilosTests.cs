@@ -148,10 +148,7 @@ public sealed class AdapterOutageAcrossSilosTests : IAsyncLifetime
     {
         services.AddAdapterSessions();
         services.AddIngestViewCaching();
-        services.AddScoped(provider => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseNpgsql(database.Database.GetConnectionString())
-            .WithIngestViewCaching(provider)
-            .WithApplicationServices()
+        services.AddScoped(provider => new ReeveDbContext(TestContextOptions.Watched(database.Database.GetConnectionString(), provider)
             .Options));
         services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());

@@ -107,8 +107,7 @@ internal static partial class TestDeviceServices
 
         var connectionString = db.Database.GetConnectionString();
         return new ServiceCollection()
-            .AddScoped(_ => new ReeveDbContext(
-                new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).UseTimescaleDb().Options))
+            .AddDbContext<ReeveDbContext>(options => options.UseNpgsql(connectionString).UseTimescaleDb())
             .BuildServiceProvider()
             .GetRequiredService<IServiceScopeFactory>();
     }
