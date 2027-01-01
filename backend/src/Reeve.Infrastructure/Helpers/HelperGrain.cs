@@ -227,6 +227,12 @@ internal sealed partial class HelperGrain(
 
     public Task DetachAsync(Guid executionId, long waitSequence)
     {
+        if (state is null)
+        {
+            DeactivateOnIdle();
+            return Task.CompletedTask;
+        }
+
         if (waiting.TryGetValue(executionId, out var held) && held == waitSequence)
         {
             waiting.Remove(executionId);
