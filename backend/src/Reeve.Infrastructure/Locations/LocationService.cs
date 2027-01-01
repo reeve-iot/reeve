@@ -82,10 +82,9 @@ public sealed class LocationService(
             request.DeviceKind,
             request.ReporterLabel);
 
-        dbContext.UserLocations.Add(location);
-
         if (latestLocation is not null && request.RecordedAtUtc < latestLocation.RecordedAtUtc)
         {
+            dbContext.UserLocations.Add(location);
             await dbContext.SaveChangesAsync(cancellationToken);
             return;
         }
@@ -95,9 +94,10 @@ public sealed class LocationService(
 
         var pendingNotifications = await UpdateReporterPresenceAsync(userId, request, cancellationToken);
 
+        IReadOnlyCollection<ZoneCrossing> won;
         try
         {
-            await SaveReportAsync();
+            won = await SaveReportAndClaimAsync(location, EvaluateGeofences(areas, request, latestLocation));
         }
         finally
         {
@@ -107,13 +107,21 @@ public sealed class LocationService(
             }
         }
 
-        var crossings = EvaluateGeofences(areas, request, latestLocation);
-        var won = await ClaimGeofenceCrossingsAsync(userId, crossings);
-
         foreach (var fire in GeofenceTriggers.FiresOf(enabledTriggers, userId, won, request.RecordedAtUtc))
         {
             automationFires.Enqueue(fire);
         }
+    }
+
+    private async Task<IReadOnlyCollection<ZoneCrossing>> SaveReportAndClaimAsync(
+        UserLocation location, IReadOnlyCollection<GeofenceCrossing> crossings)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(CancellationToken.None);
+        dbContext.UserLocations.Add(location);
+        await SaveReportAsync();
+        var won = await ClaimGeofenceCrossingsAsync(location.UserId, crossings);
+        await transaction.CommitAsync(CancellationToken.None);
+        return won;
     }
 
     private async Task SaveReportAsync()
@@ -493,7 +501,7 @@ public sealed class LocationService(
         var stamp = systemClock.UtcNow;
         var won = new List<ZoneCrossing>();
 
-        foreach (var crossing in crossings)
+        foreach (var crossing in crossings.OrderBy(crossing => crossing.GeofenceId))
         {
             if (crossing.IsResync)
             {

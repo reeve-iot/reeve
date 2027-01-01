@@ -139,11 +139,16 @@ public sealed partial class PostgresSessionStore : ISessionStore, IDisposable
     {
         await using (var scope = scopes.CreateAsyncScope())
         {
-            await DatabaseOf(scope).UserSessions.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+            await UserSessionRows.DeleteAsync(DatabaseOf(scope), userId, cancellationToken);
         }
 
+        await AnnounceUserSessionsEndedAsync(userId);
+    }
+
+    public Task AnnounceUserSessionsEndedAsync(Guid userId)
+    {
         DropUser(userId);
-        await revocations.RevokeUserAsync(userId, CancellationToken.None);
+        return revocations.RevokeUserAsync(userId, CancellationToken.None);
     }
 
     public async Task<bool> SlideSessionAsync(string sessionId, CancellationToken cancellationToken = default)

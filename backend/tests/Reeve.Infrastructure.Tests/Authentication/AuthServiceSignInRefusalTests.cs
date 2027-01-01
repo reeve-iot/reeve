@@ -47,7 +47,7 @@ public sealed class AuthServiceSignInRefusalTests : IAsyncDisposable
             totp, Substitute.For<IWebAuthnService>(), Substitute.For<IBackupCodeService>(),
             authorizationService: null!,
             new InMemoryOidcHandoffStore(clock), Options.Create(new BabyMonitorOptions()),
-            ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded);
+            ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded, Substitute.For<Reeve.Application.Authentication.ISessionStore>());
     }
 
     private async Task<User> SeedAsync(string name, Guid roleId, bool administrator, UserStatus status = UserStatus.Active)

@@ -102,12 +102,10 @@ public sealed partial class AuthController(
             var authSession = await authService.ChangeBootstrapPasswordAsync(bootstrapToken, request.CurrentPassword, request.NewPassword, cancellationToken);
             Response.Cookies.Delete("reeve_bootstrap");
 
-            await sessionStore.DeleteAllUserSessionsAsync(authSession.User.Id, cancellationToken);
-
             var sessionId = await sessionStore.CreateSessionAsync(authSession.User.Id, authSession.User, cancellationToken: cancellationToken);
             AppendSessionCookie(sessionId);
 
-            await auditWriter.WriteAsync(new AuditEntry(authSession.User.Id, "auth.password.changed", "User", authSession.User.Id), cancellationToken);
+            await auditWriter.WriteAsync(new AuditEntry(authSession.User.Id, "auth.password.changed", "User", authSession.User.Id), CancellationToken.None);
 
             return Ok(authSession.User);
         }

@@ -15,6 +15,7 @@ public interface ISessionStore
     Task<StoredSession?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default);
     Task DeleteSessionAsync(string sessionId, Guid userId, CancellationToken cancellationToken = default);
     Task DeleteAllUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task AnnounceUserSessionsEndedAsync(Guid userId);
     Task<bool> SlideSessionAsync(string sessionId, CancellationToken cancellationToken = default);
 }
 

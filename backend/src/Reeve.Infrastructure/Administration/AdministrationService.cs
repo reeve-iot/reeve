@@ -16,6 +16,7 @@ using Reeve.Application.Common;
 using Reeve.Application.Devices;
 using Reeve.Application.Locations;
 using Reeve.Infrastructure.Auditing;
+using Reeve.Infrastructure.Authentication.Sessions;
 using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Automations;
 using Reeve.Contracts;
@@ -186,16 +187,28 @@ public sealed class AdministrationService(
         var passwordChanged = !string.IsNullOrWhiteSpace(request.Password) && SetLocalPassword(user, request.Password);
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.updated", UsersAuditCategory, $"User '{user.UserName}' updated.", new { user.Id, user.DisplayName, Status = user.Status.ToString() }));
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        if (wasActive && newStatus != UserStatus.Active)
-            await hubCredentialRevocations.RevokeUserAsync(userId, cancellationToken);
-
         if (newStatus != UserStatus.Active || passwordChanged)
         {
-            await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
+            await SaveAndEndSessionsAsync(userId, cancellationToken);
         }
+        else
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         return MapUser(user);
+    }
+
+    private async Task SaveAndEndSessionsAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await UserSessionRows.DeleteAsync(dbContext, userId, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        await sessionStore.AnnounceUserSessionsEndedAsync(userId);
     }
 
     private async Task EnsureNotLastActiveAdministratorAsync(User user, Guid userId, CancellationToken cancellationToken)
@@ -306,6 +319,19 @@ public sealed class AdministrationService(
         }
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.roles.updated", "roles", $"Role '{role.Name}' updated.", new { role.Id, PermissionCodes = permissions.Select(entity => entity.Code).ToArray() }));
+        var permissionsChanged = toRemove.Length > 0
+            || permissions.Any(entity => !existingPermissionIds.Contains(entity.Id));
+        foreach (var signedOutUserId in await SaveRoleAsync(roleId, permissionsChanged, cancellationToken))
+        {
+            await sessionStore.AnnounceUserSessionsEndedAsync(signedOutUserId);
+        }
+
+        return await LoadRoleAsync(role.Id, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<Guid>> SaveRoleAsync(Guid roleId, bool endsMemberSessions, CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -315,22 +341,19 @@ public sealed class AdministrationService(
             throw new DuplicateResourceException(RoleNameTakenMessage, exception);
         }
 
-        var permissionsChanged = toRemove.Length > 0
-            || permissions.Any(entity => !existingPermissionIds.Contains(entity.Id));
-        if (permissionsChanged)
+        IReadOnlyList<Guid> signedOut = [];
+        if (endsMemberSessions)
         {
-            var affectedUserIds = await dbContext.UserRoles
+            signedOut = await dbContext.UserRoles
                 .Where(ur => ur.RoleId == roleId)
                 .Select(ur => ur.UserId)
                 .Distinct()
                 .ToListAsync(cancellationToken);
-            foreach (var affectedUserId in affectedUserIds)
-            {
-                await sessionStore.DeleteAllUserSessionsAsync(affectedUserId, cancellationToken);
-            }
+            await UserSessionRows.DeleteOfMembersAsync(dbContext, roleId, cancellationToken);
         }
 
-        return await LoadRoleAsync(role.Id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return signedOut;
     }
 
     public async Task DeleteUserAsync(Guid actorUserId, Guid userId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
@@ -407,11 +430,9 @@ public sealed class AdministrationService(
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        await hubCredentialRevocations.RevokeUserAsync(userId, cancellationToken);
+        await sessionStore.AnnounceUserSessionsEndedAsync(userId);
 
-        await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
-
-        await presenceDevices.AnnounceRemovedAsync(removedPresenceDevices, cancellationToken);
+        await presenceDevices.AnnounceRemovedAsync(removedPresenceDevices, CancellationToken.None);
     }
 
     public async Task<AdminUserResponse> LinkExternalIdentityAsync(Guid actorUserId, Guid userId, LinkExternalIdentityRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
@@ -515,9 +536,7 @@ public sealed class AdministrationService(
                 leftWithoutSignInMethod = !SignInMethods.KeepsAWayIn(afterUnlink),
             })));
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
+        await SaveAndEndSessionsAsync(userId, cancellationToken);
 
         return MapUser(await LoadUserForAdminAsync(userId, cancellationToken));
     }
@@ -643,9 +662,7 @@ public sealed class AdministrationService(
         }
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.user_roles.updated", UsersAuditCategory, $"Roles for '{user.UserName}' updated.", new { user.Id, RoleIds = roleIds }));
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
+        await SaveAndEndSessionsAsync(userId, cancellationToken);
 
         return await LoadUserAsync(user.Id, cancellationToken);
     }

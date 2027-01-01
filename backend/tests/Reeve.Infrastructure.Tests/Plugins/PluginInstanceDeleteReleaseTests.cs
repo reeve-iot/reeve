@@ -219,6 +219,6 @@ public sealed class PluginInstanceDeleteReleaseTests : IAsyncDisposable
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
             flows: Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
             lifecycleWriter: writer,
-            instanceRemovals: removals, switches: new RecordingSourceSwitches());
+            instanceRemovals: removals, switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert());
     }
 }

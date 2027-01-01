@@ -277,7 +277,7 @@ public sealed class BlueprintValidationScanOrderingTests
     private static WorkflowService BuildWorkflowService(
         ReeveDbContext db, ISystemClock clock, WorkflowBlockRegistry blockRegistry)
     {
-        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry), WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), DeploymentCapabilities.All);
+        return new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, blockRegistry), WorkflowContextForTests.CatalogOver(db, blockRegistry), clock, blockRegistry, Substitute.For<IAuditWriter>(), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blockRegistry, null), DeploymentCapabilities.All, WorkflowContextForTests.CompanionsFor(db));
     }
 
     private static IObjectStorageProvider BuildProvider(ReeveDbContext storageDb)
