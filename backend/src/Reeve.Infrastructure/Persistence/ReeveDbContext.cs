@@ -205,6 +205,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<UtilityMeter> UtilityMeters => Set<UtilityMeter>();
     public DbSet<TariffPlan> TariffPlans => Set<TariffPlan>();
+    public DbSet<MeterHour> MeterHours => Set<MeterHour>();
+    public DbSet<MeterLedger> MeterLedgers => Set<MeterLedger>();
     public DbSet<TariffVariable> TariffVariables => Set<TariffVariable>();
     public DbSet<TariffFormula> TariffFormulas => Set<TariffFormula>();
     public DbSet<TariffComponent> TariffComponents => Set<TariffComponent>();
@@ -2518,6 +2520,31 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.HasIndex(e => e.SourceDeviceId);
             builder.HasIndex(e => e.UtilityType);
             builder.HasIndex(e => e.LocationId);
+        });
+
+        modelBuilder.Entity<MeterHour>(builder =>
+        {
+            builder.ToTable("meter_hours", UtilitySchema);
+            builder.HasKey(e => new { e.MeterId, e.HourUtc });
+            builder.HasOne<UtilityMeter>()
+                .WithMany()
+                .HasForeignKey(e => e.MeterId)
+                .OnDelete(DeleteBehavior.Cascade);
+            builder.IsHypertable(e => e.HourUtc)
+                .WithChunkTimeInterval("90 days")
+                .WithRetentionPolicy(dropAfter: "1825 days");
+        });
+
+        modelBuilder.Entity<MeterLedger>(builder =>
+        {
+            builder.ToTable("meter_ledgers", UtilitySchema);
+            builder.HasKey(e => e.MeterId);
+            builder.Property(e => e.SourceProperty).HasMaxLength(100).IsRequired();
+            builder.Property(e => e.Unit).HasMaxLength(32).IsRequired();
+            builder.HasOne<UtilityMeter>()
+                .WithOne()
+                .HasForeignKey<MeterLedger>(e => e.MeterId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<TariffPlan>(builder =>

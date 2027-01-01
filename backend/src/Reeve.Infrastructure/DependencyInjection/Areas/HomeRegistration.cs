@@ -26,6 +26,7 @@ using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.UserPreferences;
 using Reeve.Infrastructure.Users;
 using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Utility.Hours;
 
 namespace Reeve.Infrastructure.DependencyInjection;
 
@@ -66,7 +67,7 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterUtilities(IServiceCollection services)
     {
-        services.AddScoped<IConsumptionCalculationService, ConsumptionCalculationService>();
+        services.AddScoped<IMeterUseReader, MeterUseReader>();
         services.AddSingleton<IFormulaEngine, FormulaEngine>();
         services.AddSingleton<IScheduledCoefficientResolver, ScheduledCoefficientResolver>();
         services.AddScoped<ITariffEvaluationService, TariffEvaluationService>();

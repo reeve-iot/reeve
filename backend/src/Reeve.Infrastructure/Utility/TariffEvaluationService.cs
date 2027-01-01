@@ -3,11 +3,11 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Configuration;
 using Reeve.Application.Utility;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Utility.Hours;
 
 namespace Reeve.Infrastructure.Utility;
 
 internal sealed class TariffEvaluationService(
-    IConsumptionCalculationService consumptionService,
     IFormulaEngine formulaEngine,
     IScheduledCoefficientResolver coefficientResolver,
     IFeatureConfig<HomeConfig> homeConfig,
@@ -17,20 +17,25 @@ internal sealed class TariffEvaluationService(
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private sealed record MeasuredUsageMapping(Guid? MeterId);
 
-    private sealed record MeterScope(IReadOnlyCollection<UtilityMeter> Selected, IReadOnlySet<Guid>? CountedIds)
+    private sealed record MeterScope(
+        IReadOnlyCollection<UtilityMeter> Selected,
+        IReadOnlySet<Guid>? CountedIds,
+        IReadOnlyDictionary<Guid, MeterUse> Use)
     {
         public List<UtilityMeter> Counted() =>
             CountedIds is null ? [.. Selected] : [.. Selected.Where(m => CountedIds.Contains(m.Id))];
+
+        public UsageResult UseOf(UtilityMeter meter, DateTimeOffset from, DateTimeOffset to) => Use[meter.Id].In(from, to);
     }
 
-    public async Task<TariffEvaluationResult> EvaluateAsync(
+    public TariffEvaluationResult Evaluate(
         TariffPlan plan,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
         IReadOnlyCollection<UtilityMeter> meters,
+        IReadOnlyDictionary<Guid, MeterUse> use,
         bool variableCostOnly = false,
         bool fixedCostOnly = false,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples = null,
         IReadOnlySet<Guid>? countedMeterIds = null,
         CancellationToken ct = default)
     {
@@ -39,18 +44,18 @@ internal sealed class TariffEvaluationService(
 
         var warnings = new List<string>();
 
-        var scope = new MeterScope(meters, countedMeterIds);
+        var scope = new MeterScope(meters, countedMeterIds, use);
         var homeZone = HomeZoneCalendar.Of(homeConfig, logger);
 
         if (plan.Mode == TariffMode.SimpleComponents)
         {
-            return await EvaluateSimpleAsync(plan, fromUtc, toUtc, scope, homeZone, warnings, ct, variableCostOnly, fixedCostOnly, preFetchedSamples);
+            return EvaluateSimple(plan, fromUtc, toUtc, scope, homeZone, warnings, ct, variableCostOnly, fixedCostOnly);
         }
 
-        return await EvaluateAdvancedAsync(plan, fromUtc, toUtc, scope, homeZone, warnings, ct, variableCostOnly, fixedCostOnly, preFetchedSamples);
+        return EvaluateAdvanced(plan, fromUtc, toUtc, scope, homeZone, warnings, ct, variableCostOnly, fixedCostOnly);
     }
 
-    private async Task<TariffEvaluationResult> EvaluateSimpleAsync(
+    private TariffEvaluationResult EvaluateSimple(
         TariffPlan plan,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
@@ -58,9 +63,8 @@ internal sealed class TariffEvaluationService(
         TimeZoneInfo homeZone,
         List<string> warnings,
         CancellationToken ct,
-        bool variableCostOnly = false,
-        bool fixedCostOnly = false,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples = null)
+        bool variableCostOnly,
+        bool fixedCostOnly)
     {
         double variableCost = 0;
         double fixedCost = 0;
@@ -69,7 +73,7 @@ internal sealed class TariffEvaluationService(
         var needFixedCost = !variableCostOnly;
 
         var variableValues = needVariableCost
-            ? await ResolveVariableValuesAsync(plan, fromUtc, toUtc, meters, homeZone, warnings, ct, preFetchedSamples)
+            ? ResolveVariableValues(plan, fromUtc, toUtc, meters, homeZone, warnings)
             : new Dictionary<string, double>();
 
         foreach (var component in plan.Components)
@@ -82,7 +86,7 @@ internal sealed class TariffEvaluationService(
                     break;
                 case TariffComponentType.PerScheduledUsage:
                     if (needVariableCost)
-                        variableCost += await CalculatePerScheduledUsageAsync(plan, component, fromUtc, toUtc, meters, homeZone, variableValues, warnings, ct, preFetchedSamples);
+                        variableCost += CalculatePerScheduledUsage(plan, component, fromUtc, toUtc, meters, homeZone, variableValues, warnings, ct);
                     break;
                 default:
                     if (needFixedCost && FixedComponentCost(plan, component, fromUtc, toUtc, homeZone) is { } cost)
@@ -108,7 +112,7 @@ internal sealed class TariffEvaluationService(
             _ => null
         };
 
-    private async Task<TariffEvaluationResult> EvaluateAdvancedAsync(
+    private TariffEvaluationResult EvaluateAdvanced(
         TariffPlan plan,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
@@ -116,9 +120,8 @@ internal sealed class TariffEvaluationService(
         TimeZoneInfo homeZone,
         List<string> warnings,
         CancellationToken ct,
-        bool variableCostOnly = false,
-        bool fixedCostOnly = false,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples = null)
+        bool variableCostOnly,
+        bool fixedCostOnly)
     {
         if (plan.Formula == null)
         {
@@ -136,12 +139,12 @@ internal sealed class TariffEvaluationService(
         double variableCost;
         if (scheduledVariables.Count == 0)
         {
-            var variableValues = await ResolveVariableValuesAsync(plan, fromUtc, toUtc, meters, homeZone, warnings, ct, preFetchedSamples);
+            var variableValues = ResolveVariableValues(plan, fromUtc, toUtc, meters, homeZone, warnings);
             variableCost = formulaEngine.Evaluate(plan.Formula.VariableCostExpression, variableValues);
         }
         else
         {
-            variableCost = await EvaluateVariableCostWithBucketsAsync(plan, fromUtc, toUtc, meters, homeZone, scheduledVariables, warnings, ct, preFetchedSamples);
+            variableCost = EvaluateVariableCostWithBuckets(plan, fromUtc, toUtc, meters, homeZone, scheduledVariables, warnings, ct);
         }
 
         if (variableCostOnly)
@@ -185,11 +188,7 @@ internal sealed class TariffEvaluationService(
         return values;
     }
 
-    private sealed record BucketMeterData(
-        Dictionary<Guid, IReadOnlyList<SamplePoint>> MeterSamples,
-        Dictionary<string, IReadOnlyList<UtilityMeter>> VarToMeters);
-
-    private async Task<double> EvaluateVariableCostWithBucketsAsync(
+    private double EvaluateVariableCostWithBuckets(
         TariffPlan plan,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
@@ -197,13 +196,12 @@ internal sealed class TariffEvaluationService(
         TimeZoneInfo homeZone,
         List<TariffVariable> scheduledVariables,
         List<string> warnings,
-        CancellationToken ct,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples = null)
+        CancellationToken ct)
     {
         var allRules = scheduledVariables.SelectMany(v => v.Rules).ToList();
         var boundaries = coefficientResolver.SplitIntoBuckets(fromUtc, toUtc, allRules, homeZone, ct);
 
-        var meterData = await LoadBucketMeterDataAsync(plan, fromUtc, toUtc, meters, warnings, ct, preFetchedSamples);
+        var variableMeters = MetersOfMeasuredVariables(plan, meters, warnings);
 
         double totalVariableCost = 0;
 
@@ -227,7 +225,7 @@ internal sealed class TariffEvaluationService(
             var bucketFrom = boundaries[i];
             var bucketTo = boundaries[i+1];
 
-            totalVariableCost += EvaluateBucketCost(plan, bucketFrom, bucketTo, homeZone, scheduledVariables, scheduledRules, additivePeriodValues, seededPeriodValues, meterData, warnings);
+            totalVariableCost += EvaluateBucketCost(plan, bucketFrom, bucketTo, homeZone, scheduledVariables, scheduledRules, additivePeriodValues, seededPeriodValues, meters, variableMeters, warnings);
         }
 
         if (additivePeriodValues.Count > 0)
@@ -247,39 +245,25 @@ internal sealed class TariffEvaluationService(
         return totalVariableCost;
     }
 
-    private async Task<BucketMeterData> LoadBucketMeterDataAsync(
+    private Dictionary<string, IReadOnlyList<UtilityMeter>> MetersOfMeasuredVariables(
         TariffPlan plan,
-        DateTimeOffset fromUtc,
-        DateTimeOffset toUtc,
         MeterScope meters,
-        List<string> warnings,
-        CancellationToken ct,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples)
+        List<string> warnings)
     {
-        var measuredVars = plan.Variables.Where(v => v.Kind == TariffVariableKind.MeasuredUsage).ToList();
-        var meterSamples = new Dictionary<Guid, IReadOnlyList<SamplePoint>>();
-        var varToMeters = new Dictionary<string, IReadOnlyList<UtilityMeter>>();
-
-        foreach (var v in measuredVars)
+        var variableMeters = new Dictionary<string, IReadOnlyList<UtilityMeter>>();
+        foreach (var variable in plan.Variables.Where(v => v.Kind == TariffVariableKind.MeasuredUsage))
         {
-            var resolved = ResolveMetersForVariable(v, meters);
+            var resolved = ResolveMetersForVariable(variable, meters);
             if (resolved.Count == 0)
             {
-                warnings.Add(NoMeterResolvedWarning(v.Name));
+                warnings.Add(NoMeterResolvedWarning(variable.Name));
                 continue;
             }
 
-            varToMeters[v.Name] = resolved;
-            foreach (var meter in resolved)
-            {
-                if (!meterSamples.ContainsKey(meter.Id))
-                {
-                    meterSamples[meter.Id] = await GetSamplesAsync(meter, fromUtc, toUtc, preFetchedSamples, ct);
-                }
-            }
+            variableMeters[variable.Name] = resolved;
         }
 
-        return new BucketMeterData(meterSamples, varToMeters);
+        return variableMeters;
     }
 
     private static Dictionary<string, double> BuildPeriodValues(TariffPlan plan, DateTimeOffset fromUtc, DateTimeOffset toUtc, TimeZoneInfo homeZone)
@@ -309,7 +293,8 @@ internal sealed class TariffEvaluationService(
         Dictionary<string, List<ScheduledCoefficientRule>> scheduledRules,
         Dictionary<string, double> additivePeriodValues,
         Dictionary<string, double> seededPeriodValues,
-        BucketMeterData meterData,
+        MeterScope meters,
+        Dictionary<string, IReadOnlyList<UtilityMeter>> variableMeters,
         List<string> warnings)
     {
         var variableValues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -327,7 +312,7 @@ internal sealed class TariffEvaluationService(
             }
             if (variable.Kind == TariffVariableKind.MeasuredUsage)
             {
-                variableValues[variable.Name] = MeasuredBucketUsage(variable, bucketFrom, bucketTo, meterData, warnings);
+                variableValues[variable.Name] = MeasuredBucketUsage(variable, bucketFrom, bucketTo, meters, variableMeters, warnings);
             }
             else if (!variableValues.ContainsKey(variable.Name))
             {
@@ -350,18 +335,16 @@ internal sealed class TariffEvaluationService(
         TariffVariable variable,
         DateTimeOffset bucketFrom,
         DateTimeOffset bucketTo,
-        BucketMeterData meterData,
+        MeterScope meters,
+        Dictionary<string, IReadOnlyList<UtilityMeter>> variableMeters,
         List<string> warnings)
     {
         double bucketUsage = 0;
-        if (meterData.VarToMeters.TryGetValue(variable.Name, out var resolvedMeters))
+        if (variableMeters.TryGetValue(variable.Name, out var resolvedMeters))
         {
             foreach (var meter in resolvedMeters)
             {
-                if (!meterData.MeterSamples.TryGetValue(meter.Id, out var samples)) continue;
-
-                var bucketSamples = SampleSlicingHelper.Slice(samples, bucketFrom, bucketTo, meter.MeasurementKind);
-                var result = consumptionService.Calculate(bucketSamples, meter.MeasurementKind, meter.Unit);
+                var result = meters.UseOf(meter, bucketFrom, bucketTo);
                 bucketUsage += result.NormalizedValue;
                 AddWindowWarnings(meter, bucketFrom, result.Flags, warnings);
             }
@@ -459,53 +442,37 @@ internal sealed class TariffEvaluationService(
         return formulaEngine.Evaluate(expression, probeValues);
     }
 
-    private async Task<Dictionary<string, double>> ResolveVariableValuesAsync(
+    private Dictionary<string, double> ResolveVariableValues(
         TariffPlan plan,
         DateTimeOffset from,
         DateTimeOffset to,
         MeterScope meters,
         TimeZoneInfo homeZone,
-        List<string> warnings,
-        CancellationToken ct,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples = null)
+        List<string> warnings)
     {
         var values = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        var meterUsageCache = new Dictionary<Guid, UsageResult>();
 
         foreach (var variable in plan.Variables)
         {
-            switch (variable.Kind)
+            values[variable.Name] = variable.Kind switch
             {
-                case TariffVariableKind.Constant:
-                    values[variable.Name] = variable.ConstantValue ?? 0;
-                    break;
-                case TariffVariableKind.MeasuredUsage:
-                    values[variable.Name] = await ResolveMeasuredUsageAsync(variable, meters, from, to, preFetchedSamples, meterUsageCache, warnings, ct);
-                    break;
-                case TariffVariableKind.BillingPeriodValue:
-                    values[variable.Name] = CalculateBillingPeriodValue(variable.Name, from, to, plan.BillingPeriodStartDay, homeZone);
-                    break;
-                case TariffVariableKind.ScheduledCoefficient:
-                    values[variable.Name] = variable.ConstantValue ?? 0;
-                    break;
-                default:
-                    values[variable.Name] = 0;
-                    break;
-            }
+                TariffVariableKind.Constant => variable.ConstantValue ?? 0,
+                TariffVariableKind.MeasuredUsage => ResolveMeasuredUsage(variable, meters, from, to, warnings),
+                TariffVariableKind.BillingPeriodValue => CalculateBillingPeriodValue(variable.Name, from, to, plan.BillingPeriodStartDay, homeZone),
+                TariffVariableKind.ScheduledCoefficient => variable.ConstantValue ?? 0,
+                _ => 0
+            };
         }
 
         return values;
     }
 
-    private async Task<double> ResolveMeasuredUsageAsync(
+    private double ResolveMeasuredUsage(
         TariffVariable variable,
         MeterScope meters,
         DateTimeOffset from,
         DateTimeOffset to,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples,
-        Dictionary<Guid, UsageResult> meterUsageCache,
-        List<string> warnings,
-        CancellationToken ct)
+        List<string> warnings)
     {
         var resolved = ResolveMetersForVariable(variable, meters);
         if (resolved.Count == 0)
@@ -517,15 +484,11 @@ internal sealed class TariffEvaluationService(
         double usage = 0;
         foreach (var meter in resolved)
         {
-            if (!meterUsageCache.TryGetValue(meter.Id, out var result))
-            {
-                var samples = await GetSamplesAsync(meter, from, to, preFetchedSamples, ct);
-                result = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
-                meterUsageCache[meter.Id] = result;
-                AddQualityWarnings(meter, result.Flags, warnings);
-            }
+            var result = meters.UseOf(meter, from, to);
+            AddQualityWarnings(meter, result.Flags, warnings);
             usage += result.NormalizedValue;
         }
+
         return usage;
     }
 
@@ -551,7 +514,7 @@ internal sealed class TariffEvaluationService(
         return usage * rate;
     }
 
-    private async Task<double> CalculatePerScheduledUsageAsync(
+    private double CalculatePerScheduledUsage(
         TariffPlan plan,
         TariffComponent component,
         DateTimeOffset from,
@@ -560,8 +523,7 @@ internal sealed class TariffEvaluationService(
         TimeZoneInfo homeZone,
         Dictionary<string, double> variableValues,
         List<string> warnings,
-        CancellationToken ct,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples = null)
+        CancellationToken ct)
     {
         var usageVar = plan.Variables.FirstOrDefault(v => v.Name == component.UsageVariableName);
         var rateVar = plan.Variables.FirstOrDefault(v => v.Name == component.RateVariableName);
@@ -584,8 +546,7 @@ internal sealed class TariffEvaluationService(
 
         foreach (var meter in resolved)
         {
-            var samples = await GetSamplesAsync(meter, from, to, preFetchedSamples, ct);
-            totalCost = AccumulateScheduledMeterCost(totalCost, meter, samples, boundaries, rateVar, homeZone, warnings, ct);
+            totalCost = AccumulateScheduledMeterCost(totalCost, meter, meters, boundaries, rateVar, homeZone, warnings, ct);
         }
 
         return totalCost;
@@ -594,7 +555,7 @@ internal sealed class TariffEvaluationService(
     private double AccumulateScheduledMeterCost(
         double totalCost,
         UtilityMeter meter,
-        IReadOnlyList<SamplePoint> samples,
+        MeterScope meters,
         IReadOnlyList<DateTimeOffset> boundaries,
         TariffVariable rateVar,
         TimeZoneInfo homeZone,
@@ -607,8 +568,7 @@ internal sealed class TariffEvaluationService(
             var bFrom = boundaries[i];
             var bTo = boundaries[i+1];
 
-            var bucketSamples = SampleSlicingHelper.Slice(samples, bFrom, bTo, meter.MeasurementKind);
-            var usageResult = consumptionService.Calculate(bucketSamples, meter.MeasurementKind, meter.Unit);
+            var usageResult = meters.UseOf(meter, bFrom, bTo);
             var midpoint = bFrom.AddTicks((bTo - bFrom).Ticks / 2);
             var rateResolution = coefficientResolver.Resolve(rateVar, rateVar.Rules.ToList(), midpoint, homeZone);
 
@@ -618,20 +578,6 @@ internal sealed class TariffEvaluationService(
         }
 
         return totalCost;
-    }
-
-    private async Task<IReadOnlyList<SamplePoint>> GetSamplesAsync(
-        UtilityMeter meter,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples,
-        CancellationToken ct)
-    {
-        if (preFetchedSamples != null && preFetchedSamples.TryGetValue(meter.Id, out var cached))
-        {
-            return SampleSlicingHelper.Slice(cached, from, to, meter.MeasurementKind);
-        }
-        return await consumptionService.GetSamplesAsync(meter, from, to, ct);
     }
 
     private static double CalculateFixedPerDay(TariffComponent component, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo homeZone)

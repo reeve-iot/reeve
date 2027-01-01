@@ -601,6 +601,7 @@ export const utilityAggregationResponseSchema = z.object({
   scope: utilityScopeInfoSchema,
   timeSeries: z.array(utilityTimeSeriesPointSchema),
   estimatedTotalCost: z.number().optional(),
+  historyPending: z.boolean().optional(),
 })
 export type UtilityAggregationResponse = z.infer<typeof utilityAggregationResponseSchema>
 
