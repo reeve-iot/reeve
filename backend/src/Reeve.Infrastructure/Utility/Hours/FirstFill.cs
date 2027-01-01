@@ -15,8 +15,6 @@ internal sealed class FirstFill(ReeveDbContext db)
 
     private readonly DeviceTelemetryHourlyQueries hourlyQueries = new(db);
 
-    private sealed record History(DateTimeOffset ClosedUntilUtc, SourceReading? Last, DateTimeOffset? FirstHourUtc, IReadOnlyList<HourUse> Hours);
-
     public async Task FillAsync(MeterSource meter, Held held, DateTimeOffset now, CancellationToken ct)
     {
         var history = await ReadHistoryAsync(meter, held, now, ct);
@@ -41,7 +39,19 @@ internal sealed class FirstFill(ReeveDbContext db)
 
     private async Task<History> ReadHistoryAsync(MeterSource meter, Held held, DateTimeOffset now, CancellationToken ct)
     {
-        var firstRaw = await SeriesOf(meter)
+        var raw = await ReadExtentAsync(meter, ct);
+        var aggregated = await hourlyQueries.GetHourlyAggregatesAsync(
+            meter.DeviceId, meter.Property, DateTimeOffset.UnixEpoch, raw.LastAggregateBucket(now), ct);
+
+        var history = new HistoryBuilder(meter, held, now, raw, aggregated);
+        if (history.RawFromUtc is not null) await StreamRawAsync(meter, history, ct);
+
+        return history.Complete();
+    }
+
+    private async Task<RawExtent> ReadExtentAsync(MeterSource meter, CancellationToken ct)
+    {
+        var first = await SeriesOf(meter)
             .OrderBy(sample => sample.RecordedAtUtc).ThenBy(sample => sample.Id)
             .Select(sample => (DateTimeOffset?)sample.RecordedAtUtc)
             .FirstOrDefaultAsync(ct);
@@ -50,85 +60,18 @@ internal sealed class FirstFill(ReeveDbContext db)
             .Select(sample => sample.RecordedAtUtc)
             .Take(meter.Kind == MeasurementKind.InstantaneousPower ? GapSample : 1)
             .ToListAsync(ct);
-        var firstRawHour = firstRaw is { } first ? UtcHour.StartOf(first) : (DateTimeOffset?)null;
-
-        var aggregated = await hourlyQueries.GetHourlyAggregatesAsync(
-            meter.DeviceId,
-            meter.Property,
-            DateTimeOffset.UnixEpoch,
-            (firstRawHour ?? ClosingTime.CloseTo(now)) - UtcHour.Length,
-            ct);
-
-        var lastReadingAt = newest.Count > 0
-            ? newest[0]
-            : aggregated.Count > 0 ? aggregated[^1].Bucket + UtcHour.Length - TimeSpan.FromTicks(1) : (DateTimeOffset?)null;
-        var heldUntilAt = held.Until(now, lastReadingAt);
-        var end = lastReadingAt is null ? ClosingTime.CloseTo(now) : ClosingTime.EndFor(meter.Kind, now, heldUntilAt);
-        var aggregateLimit = firstRawHour is { } raw && raw < end ? raw : end;
-        var older = aggregated.Where(hour => hour.Bucket < aggregateLimit).ToList();
-
-        var folder = new HourFolder();
-        SourceReading? carried = null;
-        var rawStart = firstRawHour;
-        if (older.Count > 0)
-        {
-            if (meter.Kind == MeasurementKind.InstantaneousPower)
-            {
-                var until = firstRaw ?? heldUntilAt;
-                carried = PowerHourEstimate.Fill(
-                    older,
-                    MeterScale.Of(meter.Kind, meter.Unit),
-                    PowerHourEstimate.TypicalGap(newest),
-                    until < end ? until : end,
-                    folder.Add);
-                rawStart = firstRaw;
-            }
-            else
-            {
-                carried = FillPoints(meter, older, aggregateLimit, heldUntilAt, folder);
-            }
-        }
-
-        var last = carried;
-        if (rawStart is { } start)
-        {
-            var segments = SegmentBuilder.For(
-                meter.Kind, meter.Unit, new SegmentWindow(start, end, MeterHourMarks.None, folder.Add), carried);
-            var readings = SeriesOf(meter)
-                .OrderBy(sample => sample.RecordedAtUtc).ThenBy(sample => sample.Id)
-                .Select(sample => new { sample.RecordedAtUtc, Value = sample.NumericValue!.Value });
-            await foreach (var reading in readings.AsAsyncEnumerable().WithCancellation(ct))
-            {
-                segments.Add(new SourceReading(reading.RecordedAtUtc, reading.Value));
-            }
-
-            segments.Complete(heldUntilAt);
-            last = segments.Last;
-        }
-
-        return new History(end, last, older.Count > 0 ? older[0].Bucket : firstRawHour, folder.Hours);
+        return new RawExtent(first, newest);
     }
 
-    private static SourceReading? FillPoints(
-        MeterSource meter,
-        IReadOnlyList<DeviceTelemetryHourlyRow> hours,
-        DateTimeOffset end,
-        DateTimeOffset heldUntilAt,
-        HourFolder folder)
+    private async Task StreamRawAsync(MeterSource meter, HistoryBuilder history, CancellationToken ct)
     {
-        var segments = SegmentBuilder.For(
-            meter.Kind, meter.Unit, new SegmentWindow(hours[0].Bucket, end, MeterHourMarks.Estimated, folder.Add), carried: null);
-        foreach (var hour in hours)
+        var readings = SeriesOf(meter)
+            .OrderBy(sample => sample.RecordedAtUtc).ThenBy(sample => sample.Id)
+            .Select(sample => new { sample.RecordedAtUtc, Value = sample.NumericValue!.Value });
+        await foreach (var reading in readings.AsAsyncEnumerable().WithCancellation(ct))
         {
-            var value = meter.Kind == MeasurementKind.CumulativeCounter ? hour.Max : hour.Sum;
-            if (value is { } read)
-            {
-                segments.Add(new SourceReading(hour.Bucket + UtcHour.Length - TimeSpan.FromTicks(1), read));
-            }
+            history.Add(new SourceReading(reading.RecordedAtUtc, reading.Value));
         }
-
-        segments.Complete(heldUntilAt);
-        return segments.Last;
     }
 
     private async Task<bool> ClaimAsync(MeterSource meter, History history, CancellationToken ct) =>

@@ -10,28 +10,20 @@ public enum MeterHourMarks : short
 
 public sealed class MeterHour
 {
-    private MeterHour()
-    {
-    }
-
-    public Guid MeterId { get; private set; }
-    public DateTimeOffset HourUtc { get; private set; }
-    public double Use { get; private set; }
-    public MeterHourMarks Marks { get; private set; }
+    public required Guid MeterId { get; init; }
+    public required DateTimeOffset HourUtc { get; init; }
+    public required double Use { get; init; }
+    public required MeterHourMarks Marks { get; init; }
 }
 
 public sealed class MeterLedger
 {
-    private MeterLedger()
-    {
-    }
-
-    public Guid MeterId { get; private set; }
-    public Guid SourceDeviceId { get; private set; }
-    public string SourceProperty { get; private set; } = null!;
-    public string Unit { get; private set; } = null!;
-    public MeasurementKind MeasurementKind { get; private set; }
-    public DateTimeOffset ClosedUntilUtc { get; private set; }
-    public DateTimeOffset? LastReadingAtUtc { get; private set; }
-    public double? LastValue { get; private set; }
+    public required Guid MeterId { get; init; }
+    public required Guid SourceDeviceId { get; init; }
+    public required string SourceProperty { get; init; }
+    public required string Unit { get; init; }
+    public required MeasurementKind MeasurementKind { get; init; }
+    public required DateTimeOffset ClosedUntilUtc { get; init; }
+    public DateTimeOffset? LastReadingAtUtc { get; init; }
+    public double? LastValue { get; init; }
 }

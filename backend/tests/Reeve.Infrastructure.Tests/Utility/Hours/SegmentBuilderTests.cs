@@ -163,6 +163,6 @@ public sealed class SegmentBuilderTests
             carried is { } before ? new SourceReading(At(before.Hour), before.Value) : null);
         foreach (var (hour, value) in readings) segments.Add(new SourceReading(At(hour), value));
         segments.Complete(At(heldUntil));
-        return folder.Hours;
+        return folder.ToHours();
     }
 }

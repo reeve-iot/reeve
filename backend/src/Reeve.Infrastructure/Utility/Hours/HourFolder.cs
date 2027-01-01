@@ -6,7 +6,7 @@ internal sealed class HourFolder
 {
     private readonly SortedDictionary<DateTimeOffset, (double Use, MeterHourMarks Marks)> hours = [];
 
-    public IReadOnlyList<HourUse> Hours => [.. hours.Select(hour => new HourUse(hour.Key, hour.Value.Use, hour.Value.Marks))];
+    public IReadOnlyList<HourUse> ToHours() => [.. hours.Select(hour => new HourUse(hour.Key, hour.Value.Use, hour.Value.Marks))];
 
     public void Add(UseSegment segment)
     {

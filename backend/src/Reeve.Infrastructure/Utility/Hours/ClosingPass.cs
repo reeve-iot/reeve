@@ -11,7 +11,23 @@ internal sealed record LedgerMove(
     DateTimeOffset WasClosedUntilUtc,
     DateTimeOffset ClosedUntilUtc,
     SourceReading? Last,
-    IReadOnlyList<HourUse> Hours);
+    IReadOnlyList<HourUse> Hours)
+{
+    public static LedgerMove? For(MeterBook.Current book, IReadOnlyList<SourceReading> readings, Held held, DateTimeOffset now)
+    {
+        var lastReadingAt = readings.Count > 0 ? readings[^1].AtUtc : book.Last?.AtUtc;
+        var heldUntilAt = held.Until(now, lastReadingAt);
+        var end = ClosingTime.EndFor(book.Source.Kind, now, heldUntilAt);
+        if (end <= book.ClosedUntilUtc) return null;
+
+        var folder = new HourFolder();
+        var segments = SegmentBuilder.For(
+            book.Source.Kind, book.Source.Unit, new SegmentWindow(book.ClosedUntilUtc, end, MeterHourMarks.None, folder.Add), book.Last);
+        segments.Replay(readings, heldUntilAt);
+
+        return new LedgerMove(book.Source, book.ClosedUntilUtc, end, segments.Last, folder.ToHours());
+    }
+}
 
 internal sealed record ClosingPlan(
     IReadOnlyList<LedgerMove> Moves,
@@ -35,7 +51,7 @@ internal sealed class ClosingPass(ReeveDbContext db, HeldUntilReader heldUntil)
             due,
             (book, readings) =>
             {
-                if (Move(book, readings, held[book.Source.MeterId], now) is { } move) moves.Add(move);
+                if (LedgerMove.For(book, readings, held[book.Source.MeterId], now) is { } move) moves.Add(move);
             },
             ct);
 
@@ -90,19 +106,4 @@ internal sealed class ClosingPass(ReeveDbContext db, HeldUntilReader heldUntil)
 
     private static NpgsqlParameter Column(string name, NpgsqlDbType elementType, object values) =>
         new(name, NpgsqlDbType.Array | elementType) { Value = values };
-
-    private static LedgerMove? Move(MeterBook.Current book, IReadOnlyList<SourceReading> readings, Held held, DateTimeOffset now)
-    {
-        var lastReadingAt = readings.Count > 0 ? readings[^1].AtUtc : book.Last?.AtUtc;
-        var heldUntilAt = held.Until(now, lastReadingAt);
-        var end = ClosingTime.EndFor(book.Source.Kind, now, heldUntilAt);
-        if (end <= book.ClosedUntilUtc) return null;
-
-        var folder = new HourFolder();
-        var segments = SegmentBuilder.For(
-            book.Source.Kind, book.Source.Unit, new SegmentWindow(book.ClosedUntilUtc, end, MeterHourMarks.None, folder.Add), book.Last);
-        segments.Replay(readings, heldUntilAt);
-
-        return new LedgerMove(book.Source, book.ClosedUntilUtc, end, segments.Last, folder.Hours);
-    }
 }

@@ -15,8 +15,8 @@ internal static class OpenReadings
     {
         if (books.Count == 0) return;
 
-        var open = books.ToLookup(book => (LogicalDeviceId: book.Source.DeviceId, MetricName: book.Source.Property));
-        var bounds = open.ToDictionary(series => series.Key, series => series.Min(ReadFrom));
+        var series = new OpenSeries(books, use);
+        var bounds = series.Bounds;
         var earliest = bounds.Values.Min();
         var rows = db.TelemetrySamples.AsNoTracking()
             .Where(sample => sample.RecordedAtUtc >= earliest && sample.NumericValue != null)
@@ -36,35 +36,11 @@ internal static class OpenReadings
                 Value = sample.NumericValue!.Value,
             });
 
-        var unread = bounds.Keys.ToHashSet();
-        var readings = new List<SourceReading>();
-        (Guid LogicalDeviceId, string MetricName)? current = null;
         await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(ct))
         {
-            var series = (row.LogicalDeviceId, row.MetricName);
-            if (current is { } finished && finished != series)
-            {
-                Finish(finished);
-            }
-
-            current = series;
-            readings.Add(new SourceReading(row.RecordedAtUtc, row.Value));
+            series.Add((row.LogicalDeviceId, row.MetricName), new SourceReading(row.RecordedAtUtc, row.Value));
         }
 
-        if (current is { } last) Finish(last);
-        foreach (var silent in unread.ToList()) Finish(silent);
-
-        void Finish((Guid LogicalDeviceId, string MetricName) series)
-        {
-            foreach (var book in open[series]) use(book, readings);
-            unread.Remove(series);
-            readings.Clear();
-        }
-    }
-
-    private static DateTimeOffset ReadFrom(MeterBook.Current book)
-    {
-        var late = book.ClosedUntilUtc - ClosingTime.ReportingGrace;
-        return book.Last is { } last && last.AtUtc > late ? last.AtUtc : late;
+        series.Complete();
     }
 }

@@ -6,17 +6,19 @@ internal abstract record Held
     {
     }
 
-    public DateTimeOffset Until(DateTimeOffset now, DateTimeOffset? lastReadingAtUtc) => this switch
+    public abstract DateTimeOffset Until(DateTimeOffset now, DateTimeOffset? lastReadingAtUtc);
+
+    public sealed record Now : Held
     {
-        Now => now,
-        LastHeard heard => Latest(heard.CapturedAtUtc, lastReadingAtUtc) ?? now,
-        _ => throw new InvalidOperationException($"Unknown hold {GetType().Name}.")
-    };
+        public override DateTimeOffset Until(DateTimeOffset now, DateTimeOffset? lastReadingAtUtc) => now;
+    }
 
-    private static DateTimeOffset? Latest(DateTimeOffset? first, DateTimeOffset? second) =>
-        first is null || second > first ? second : first;
+    public sealed record LastHeard(DateTimeOffset? CapturedAtUtc) : Held
+    {
+        public override DateTimeOffset Until(DateTimeOffset now, DateTimeOffset? lastReadingAtUtc) =>
+            Latest(CapturedAtUtc, lastReadingAtUtc) ?? now;
 
-    public sealed record Now : Held;
-
-    public sealed record LastHeard(DateTimeOffset? CapturedAtUtc) : Held;
+        private static DateTimeOffset? Latest(DateTimeOffset? first, DateTimeOffset? second) =>
+            first is null || second > first ? second : first;
+    }
 }

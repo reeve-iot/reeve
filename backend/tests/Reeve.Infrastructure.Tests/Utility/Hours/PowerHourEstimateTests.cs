@@ -28,8 +28,8 @@ public sealed class PowerHourEstimateTests
             At(3.5),
             folder.Add);
 
-        folder.Hours.Select(hour => Math.Round(hour.Use, 9)).Should().Equal(0.35, 0.1, 0.5, 0.1);
-        folder.Hours.Should().OnlyContain(hour => hour.Marks == MeterHourMarks.Estimated);
+        folder.ToHours().Select(hour => Math.Round(hour.Use, 9)).Should().Equal(0.35, 0.1, 0.5, 0.1);
+        folder.ToHours().Should().OnlyContain(hour => hour.Marks == MeterHourMarks.Estimated);
         carried!.Value.Value.Should().Be(200);
     }
 
