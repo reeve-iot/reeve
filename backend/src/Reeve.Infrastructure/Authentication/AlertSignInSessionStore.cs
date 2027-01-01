@@ -34,5 +34,7 @@ public sealed class AlertSignInSessionStore(
 
     public Task DeleteAllUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default) => inner.DeleteAllUserSessionsAsync(userId, cancellationToken);
 
+    public Task AnnounceUserSessionsEndedAsync(Guid userId) => inner.AnnounceUserSessionsEndedAsync(userId);
+
     public Task<bool> SlideSessionAsync(string sessionId, CancellationToken cancellationToken = default) => inner.SlideSessionAsync(sessionId, cancellationToken);
 }

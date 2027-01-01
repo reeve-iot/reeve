@@ -68,7 +68,9 @@ public sealed class PluginManagementServiceTests
         IEnumerable<Reeve.Application.Secrets.ISecretProvider>? secretProviders = null,
         IAuditWriter? audit = null,
         Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? enforcer = null,
-        IConfigChanges? changes = null)
+        IConfigChanges? changes = null,
+        Func<ReeveDbContext, IAuditWriter>? auditOn = null,
+        Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory? issueRegistries = null)
     {
         var dbContext = WatchedDbContext.Create(testName, changes ?? Substitute.For<IConfigChanges>(), freshDatabase);
         var registry = new PluginRegistry(
@@ -87,7 +89,7 @@ public sealed class PluginManagementServiceTests
             new Reeve.Infrastructure.Secrets.SecretProviderRegistry(secretProviders ?? []),
             pluginInstanceManager,
             operations,
-            audit ?? auditWriter,
+            auditOn?.Invoke(dbContext) ?? audit ?? auditWriter,
             settingsStore,
             authorizationService,
             systemClock,
@@ -102,7 +104,7 @@ public sealed class PluginManagementServiceTests
             consentEnforcer: enforcer,
             workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
-            flows: TestPluginFlows.InProcess(pluginInstanceManager), switches: new RecordingSourceSwitches());
+            flows: TestPluginFlows.InProcess(pluginInstanceManager), switches: new RecordingSourceSwitches(), oauthTokenStore: TestPluginSignIn.Tokens(), reauthAlert: TestPluginSignIn.Alert(issueRegistries));
         return (service, dbContext);
     }
 
@@ -1050,6 +1052,166 @@ public sealed class PluginManagementServiceTests
         var action = async () => await service.DeleteInstanceAsync(actorUserId, Guid.NewGuid(), CancellationToken.None);
 
         await action.Should().ThrowAsync<PluginInstanceNotFoundException>();
+    }
+
+    [Fact]
+    public async Task DeleteInstanceAsync_keeps_the_instance_when_its_settings_cannot_be_deleted()
+    {
+        var (service, dbContext) = CreateService(nameof(DeleteInstanceAsync_keeps_the_instance_when_its_settings_cannot_be_deleted));
+        var instanceId = await SeedInstanceWithSettingsAsync(dbContext);
+        await RefusingTrigger.RefuseAsync(dbContext, "DELETE", "integration.integration_settings");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None));
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.PluginInstances.AnyAsync(instance => instance.Id == instanceId)).Should().BeTrue();
+        (await dbContext.IntegrationSettings.AnyAsync(setting => setting.IntegrationKey == instanceId.ToString("N"))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteInstanceAsync_removes_the_settings_of_the_instance()
+    {
+        var (service, dbContext) = CreateService(nameof(DeleteInstanceAsync_removes_the_settings_of_the_instance));
+        var instanceId = await SeedInstanceWithSettingsAsync(dbContext);
+
+        await service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.PluginInstances.AnyAsync(instance => instance.Id == instanceId)).Should().BeFalse();
+        (await dbContext.IntegrationSettings.AnyAsync(setting => setting.IntegrationKey == instanceId.ToString("N"))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_new_instance_whose_tokens_cannot_be_stored_is_not_created()
+    {
+        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
+        var (service, dbContext) = CreateService(nameof(A_new_instance_whose_tokens_cannot_be_stored_is_not_created), factories);
+        var settingsBefore = await dbContext.IntegrationSettings.CountAsync();
+        await RefusingTrigger.RefuseAsync(dbContext, "INSERT", "integration.oauth_client_tokens");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => service.CreateInstanceAsync(actorUserId,
+            new CreatePluginInstanceRequest("plugin.test", "Signed in", true, new Dictionary<string, string> { ["host"] = "printer.example.com" }),
+            CancellationToken.None, oauthTokens: SignInTokens()));
+
+        dbContext.ChangeTracker.Clear();
+        (await dbContext.PluginInstances.AnyAsync(instance => instance.PluginTypeId == "plugin.test")).Should().BeFalse();
+        (await dbContext.IntegrationSettings.CountAsync()).Should().Be(settingsBefore);
+    }
+
+    [Fact]
+    public async Task A_new_instance_has_its_tokens_stored_when_the_start_is_awaited()
+    {
+        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
+        var testName = nameof(A_new_instance_has_its_tokens_stored_when_the_start_is_awaited);
+        var (service, _) = CreateService(testName, factories);
+        var storedAtStart = new List<string>();
+        pluginInstanceManager.WhenStartedAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await using var observer = WatchedDbContext.Create(testName, Substitute.For<IConfigChanges>(), ensureFresh: false);
+                var instanceId = call.Arg<Guid>();
+                storedAtStart.AddRange(await observer.OAuthClientTokens
+                    .Where(token => token.PluginInstanceId == instanceId)
+                    .Select(token => token.ScopeSpaceSeparated)
+                    .ToListAsync());
+            });
+
+        await service.CreateInstanceAsync(actorUserId,
+            new CreatePluginInstanceRequest("plugin.test", "Signed in", true, new Dictionary<string, string> { ["host"] = "printer.example.com" }),
+            CancellationToken.None, oauthTokens: SignInTokens());
+
+        storedAtStart.Should().Equal("signed-in-again");
+    }
+
+    [Theory]
+    [InlineData("INSERT OR UPDATE", "integration.oauth_client_tokens")]
+    [InlineData("UPDATE OF \"RequiresReauth\"", "integration.plugin_instances")]
+    public async Task An_update_that_cannot_store_the_whole_sign_in_changes_nothing(string operation, string table)
+    {
+        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
+        var registries = Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>();
+        var registry = Substitute.For<Reeve.PluginAbstractions.Repairs.IPluginIssueRegistry>();
+        registries.Create(Arg.Any<Guid>()).Returns(registry);
+        var (service, dbContext) = CreateService($"{nameof(An_update_that_cannot_store_the_whole_sign_in_changes_nothing)}{table.Split('.')[^1]}",
+            factories, auditOn: StoredAudit, issueRegistries: registries);
+        var instanceId = await SeedFlaggedInstanceAsync(dbContext);
+        await RefusingTrigger.RefuseAsync(dbContext, operation, table);
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => service.UpdateInstanceAsync(actorUserId, instanceId,
+            new UpdatePluginInstanceRequest("Renamed", true, new Dictionary<string, string> { ["host"] = "new.example.com" }),
+            CancellationToken.None, oauthTokens: SignInTokens()));
+
+        dbContext.ChangeTracker.Clear();
+        var instance = await dbContext.PluginInstances.SingleAsync(row => row.Id == instanceId);
+        instance.DisplayName.Should().Be("Instance");
+        instance.RequiresReauth.Should().BeTrue();
+        (await dbContext.OAuthClientTokens.AnyAsync(token => token.PluginInstanceId == instanceId)).Should().BeFalse();
+        (await dbContext.AuditEntries.AnyAsync(entry => entry.EventType == "plugin.oauth.reauth_cleared")).Should().BeFalse();
+        await registry.DidNotReceive().ClearIssueAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_update_with_new_tokens_stores_them_and_clears_the_sign_in_alert_before_it_awaits_the_start()
+    {
+        var factories = new Dictionary<string, IPluginFactory> { ["plugin.test"] = CreateFactory("plugin.test") };
+        var registries = Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>();
+        var registry = Substitute.For<Reeve.PluginAbstractions.Repairs.IPluginIssueRegistry>();
+        registries.Create(Arg.Any<Guid>()).Returns(registry);
+        var alertCleared = false;
+        registry.ClearIssueAsync(Reeve.Infrastructure.Plugins.OAuth.OAuthReauthAlert.Code, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                alertCleared = true;
+                return Task.CompletedTask;
+            });
+        var testName = nameof(An_update_with_new_tokens_stores_them_and_clears_the_sign_in_alert_before_it_awaits_the_start);
+        var (service, dbContext) = CreateService(testName, factories, auditOn: StoredAudit, issueRegistries: registries);
+        var instanceId = await SeedFlaggedInstanceAsync(dbContext);
+        (string? Scope, bool Flagged, int Cleared, bool AlertCleared) atStart = default;
+        pluginInstanceManager.WhenStartedAsync(instanceId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await using var observer = WatchedDbContext.Create(testName, Substitute.For<IConfigChanges>(), ensureFresh: false);
+                atStart = (
+                    await observer.OAuthClientTokens.Where(token => token.PluginInstanceId == instanceId)
+                        .Select(token => token.ScopeSpaceSeparated).SingleOrDefaultAsync(),
+                    await observer.PluginInstances.Where(row => row.Id == instanceId).Select(row => row.RequiresReauth).SingleAsync(),
+                    await observer.AuditEntries.CountAsync(entry => entry.EventType == "plugin.oauth.reauth_cleared"),
+                    alertCleared);
+            });
+
+        await service.UpdateInstanceAsync(actorUserId, instanceId,
+            new UpdatePluginInstanceRequest("Instance", true, new Dictionary<string, string> { ["host"] = "printer.example.com" }),
+            CancellationToken.None, oauthTokens: SignInTokens());
+
+        atStart.Should().Be(("signed-in-again", false, 1, true));
+    }
+
+    private static OAuthClientTokenSet SignInTokens() =>
+        new("access-new", "refresh-new", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero), "signed-in-again");
+
+    private IAuditWriter StoredAudit(ReeveDbContext dbContext) =>
+        new Reeve.Infrastructure.Auditing.AuditWriter(dbContext, systemClock, NullLogger<Reeve.Infrastructure.Auditing.AuditWriter>.Instance);
+
+    private async Task<Guid> SeedFlaggedInstanceAsync(ReeveDbContext dbContext)
+    {
+        var instanceId = Guid.NewGuid();
+        var instance = new PluginInstance(instanceId, "plugin.test", "Instance", true, systemClock.UtcNow);
+        instance.SetRequiresReauth(true, systemClock.UtcNow);
+        dbContext.PluginInstances.Add(instance);
+        await dbContext.SaveAllAsync();
+        return instanceId;
+    }
+
+    private async Task<Guid> SeedInstanceWithSettingsAsync(ReeveDbContext dbContext)
+    {
+        var instanceId = Guid.NewGuid();
+        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Instance", true, systemClock.UtcNow));
+        await dbContext.SaveAllAsync();
+        await Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory
+            .Create(dbContext, TestDbContextFactory.DataProtectionProvider, NullLogger<IntegrationSettingsStore>.Instance)
+            .SaveInstanceConfigAsync(instanceId, new Dictionary<string, string> { ["host"] = "printer.example.com" }, [], systemClock.UtcNow);
+        return instanceId;
     }
 
     [Fact]

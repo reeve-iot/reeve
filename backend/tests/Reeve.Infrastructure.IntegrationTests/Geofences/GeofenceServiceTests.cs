@@ -81,6 +81,37 @@ public class GeofenceServiceTests
     }
 
     [Fact]
+    public async Task A_move_the_database_does_not_store_keeps_the_direction_latch()
+    {
+        var id = await CreateLatchedZoneAsync();
+        await RefusingTrigger.RefuseAsync(_dbContext, "UPDATE", "core.geofences");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(
+            () => _service.UpdateGeofenceAsync(id, new UpdateGeofenceRequest("Latched", 5, 5, 100)));
+
+        (await _dbContext.UserGeofenceSignals.CountAsync(row => row.GeofenceId == id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_deletion_the_database_does_not_store_keeps_the_direction_latch()
+    {
+        var id = await CreateLatchedZoneAsync();
+        await RefusingTrigger.RefuseAsync(_dbContext, "DELETE", "core.geofences");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => _service.DeleteGeofenceAsync(id));
+
+        (await _dbContext.UserGeofenceSignals.CountAsync(row => row.GeofenceId == id)).Should().Be(1);
+    }
+
+    private async Task<Guid> CreateLatchedZoneAsync()
+    {
+        var created = await _service.CreateGeofenceAsync(_userId, new CreateGeofenceRequest("Latched", 1, 1, 100));
+        _dbContext.UserGeofenceSignals.Add(new UserGeofenceSignal(_userId, created.Id, true, DateTimeOffset.UtcNow));
+        await _dbContext.SaveChangesAsync();
+        return created.Id;
+    }
+
+    [Fact]
     public async Task UpdateGeofenceAsync_ShouldUpdateGeofence()
     {
         var created = await _service.CreateGeofenceAsync(_userId, new CreateGeofenceRequest("Old", 1, 1, 100));

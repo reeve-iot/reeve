@@ -16,6 +16,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Auditing;
+using Reeve.Infrastructure.Authentication.Sessions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -43,7 +44,8 @@ public sealed class AuthService(
     IOptions<BabyMonitorOptions> babyMonitorOptionsAccessor,
     Reeve.Application.Configuration.IManagedFeatures managedFeatures,
     Reeve.Application.Configuration.IDeploymentCapabilities deploymentCapabilities,
-    SignInAudit signInAudit) : IAuthService
+    SignInAudit signInAudit,
+    ISessionStore sessionStore) : IAuthService
 {
     private const string LoginFailureOutcome = "failure";
 
@@ -279,7 +281,7 @@ public sealed class AuthService(
         var session = await CreateSessionAsync(user, orderedRoles, permissions, cancellationToken);
 
         dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.bootstrap_password.changed", "auth", "Bootstrap password changed.", null, now));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await SaveAndEndSessionsAsync(user.Id, cancellationToken);
 
         return session;
     }
@@ -346,7 +348,19 @@ public sealed class AuthService(
         credential.ChangePassword(passwordHasher.HashPassword(newPassword), now);
 
         dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), userId, "auth.password.changed", "auth", "User changed their password.", null, now));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await SaveAndEndSessionsAsync(userId, cancellationToken);
+    }
+
+    private async Task SaveAndEndSessionsAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await UserSessionRows.DeleteAsync(dbContext, userId, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        await sessionStore.AnnounceUserSessionsEndedAsync(userId);
     }
 
     public async Task CreatePasswordAsync(
@@ -369,17 +383,21 @@ public sealed class AuthService(
 
         passwordPolicyValidator.Validate(newPassword);
 
-        await using var gate = await StepUpGate.PassAsync(dbContext, commitGate, cancellationToken);
+        await using (var gate = await StepUpGate.PassInTransactionAsync(dbContext, commitGate, cancellationToken))
+        {
+            var now = systemClock.UtcNow;
 
-        var now = systemClock.UtcNow;
+            dbContext.LocalCredentials.Add(new LocalCredential(
+                userId, passwordHasher.HashPassword(newPassword), false, false, now, now));
 
-        dbContext.LocalCredentials.Add(new LocalCredential(
-            userId, passwordHasher.HashPassword(newPassword), false, false, now, now));
+            dbContext.AuditEntries.Add(new AuditEntry(
+                Guid.NewGuid(), userId, "auth.password.created", "auth", "User set a first password on their account.", null, now));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await UserSessionRows.DeleteAsync(dbContext, userId, cancellationToken);
+            await gate.CommitAsync(cancellationToken);
+        }
 
-        dbContext.AuditEntries.Add(new AuditEntry(
-            Guid.NewGuid(), userId, "auth.password.created", "auth", "User set a first password on their account.", null, now));
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await gate.CommitAsync(cancellationToken);
+        await sessionStore.AnnounceUserSessionsEndedAsync(userId);
     }
 
     public async Task LogoutAsync(Guid userId, CancellationToken cancellationToken = default)

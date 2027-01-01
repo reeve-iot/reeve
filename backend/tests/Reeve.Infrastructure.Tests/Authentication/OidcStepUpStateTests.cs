@@ -1,3 +1,4 @@
+using NSubstitute;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using Microsoft.Extensions.Options;
@@ -123,7 +124,7 @@ public sealed class OidcStepUpStateTests
                 authorizationService: null!,
                 oidcHandoffStore: null!,
                 babyMonitorOptionsAccessor: Options.Create(new BabyMonitorOptions()),
-                managedFeatures: Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded);
+                managedFeatures: Reeve.Infrastructure.Configuration.Managed.ManagedFeatureSet.None, DeploymentCapabilities.All, SignInAudits.Recorded, Substitute.For<Reeve.Application.Authentication.ISessionStore>());
 
             return new AuthServiceFixture(authService, clock);
         }

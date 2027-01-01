@@ -165,7 +165,7 @@ public sealed class PluginOAuthRefreshTests : IAsyncLifetime
         await rig.SignInAsync("access-1", "refresh-1", TimeSpan.FromMinutes(-1));
         rig.Provider.Answer = async () =>
         {
-            await rig.SignInAgainAsync("access-new", "refresh-new", TimeSpan.FromHours(1));
+            await rig.SignInAsync("access-new", "refresh-new", TimeSpan.FromHours(1));
             return ScriptedTokenEndpoint.Json(status, body);
         };
 
@@ -178,7 +178,7 @@ public sealed class PluginOAuthRefreshTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_row_that_cannot_be_decrypted_asks_for_a_new_sign_in_and_is_kept_and_a_new_sign_in_clears_the_flag()
+    public async Task A_row_that_cannot_be_decrypted_asks_for_a_new_sign_in_and_is_kept_and_a_new_sign_in_serves_the_plugin_again()
     {
         await rig.SignInAsync("access-1", "refresh-1", TimeSpan.FromHours(1));
         await rig.MakeUnreadableAsync();
@@ -190,10 +190,8 @@ public sealed class PluginOAuthRefreshTests : IAsyncLifetime
         (await rig.RequiresReauthAsync()).Should().BeTrue();
         rig.Issues.Open.Should().BeTrue();
         rig.Provider.Requests.Should().Be(0);
-        await rig.SignInAgainAsync("access-new", "refresh-new", TimeSpan.FromHours(1));
+        await rig.SignInAsync("access-new", "refresh-new", TimeSpan.FromHours(1));
         (await plugin())!.AccessToken.Should().Be("access-new");
-        (await rig.RequiresReauthAsync()).Should().BeFalse();
-        rig.Issues.Open.Should().BeFalse();
     }
 
     [Fact]

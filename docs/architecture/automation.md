@@ -116,6 +116,9 @@ A publish from the editor compares the input parameters of the new version with 
 publish changed (see [switch and holds](../reference/automation-and-workflows.md#switch-and-holds)). A typeless
 parameter is refused. Blueprint update, repair and rollback publish a re-rendered version without this check.
 
+The editor compiles outside a transaction and opens its own for each write, so the rows Reeve has to store with a
+write join it through the editor's transaction: the holds of a publish, and the switch row of a new workflow.
+
 ### Every import door validates the same way
 
 All import doors and the validate endpoints share one order (read, rules, compile) that stores nothing, so validate and
@@ -315,13 +318,16 @@ the limit the answer is 409 with `errorCode` `location.reporter-limit`.
 
 A geofence crossing is computed per reporter from that reporter's previous fix. PostgreSQL decides which crossings are
 news (an upsert with zero affected rows means the direction was already announced). A reporter with no previous fix
-seeds the latch and never announces. The replica that won a crossing starts the geofence triggers for it.
+seeds the latch and never announces. The fix and the latches it moves are stored in one transaction, so either both are
+kept or neither is. The replica that won a crossing starts the geofence triggers for it, once that transaction has
+committed.
 
 The zones come from the [configuration in memory](cluster.md#configuration-writes), so a changed zone applies on another
 replica moments after the save. The presence a report is compared with is the one the device grain holds. Once the grain
 has taken the new presence and answered, the work no longer depends on the phone's connection, so a phone that drops the
 line loses no arrival. A notification that fails is logged and does not stop the triggers. If the database does not save
-the report, the phone gets an error and the change of presence is announced, but it is missing from the device's history.
+the report, the phone gets an error and the change of presence is announced, but it is missing from the device's history,
+and no geofence trigger starts.
 
 A report with `sentAtUtc`, as the phone's has, is dated by its age (now minus the gap between the client's send and
 capture stamps), so a clock offset neither reorders fixes nor moves them into the future. A report without it keeps the

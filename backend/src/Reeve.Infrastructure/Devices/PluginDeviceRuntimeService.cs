@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
@@ -7,6 +8,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Domain;
 using Reeve.Domain.Entities;
+using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Devices.Grains;
@@ -21,6 +23,8 @@ namespace Reeve.Infrastructure.Devices;
 
 public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeService
 {
+    private const string NewDeviceLockName = "device-merge-suggestions";
+
     private readonly ReeveDbContext dbContext;
     private readonly ISystemClock clock;
     private readonly ILogicalDeviceRealtimeNotifier notifier;
@@ -128,7 +132,18 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
 
             try
             {
+                await using var newDevice = createdLogicalDevice ? await LockNewDeviceAsync(cancellationToken) : null;
                 await dbContext.SaveChangesAsync(cancellationToken);
+                if (createdLogicalDevice)
+                {
+                    await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
+                }
+
+                if (newDevice is not null)
+                {
+                    await newDevice.CommitAsync(cancellationToken);
+                }
+
                 break;
             }
             catch (DbUpdateException race) when (attempt == 0 && createdDeviceSource && IsDeviceSourceKeyViolation(race))
@@ -140,11 +155,6 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         if (createdDeviceSource)
         {
             ingestViews.InvalidateSourceLookup(request.PluginInstanceId, externalId);
-        }
-
-        if (createdLogicalDevice)
-        {
-            await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
         }
 
         await NotifyChangedAsync(aggregate, unwritten, previousAvailability, deferPush, cancellationToken);
@@ -164,6 +174,21 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             ActiveSourceSwitched = !createdLogicalDevice
                 && ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId),
         };
+    }
+
+    private async Task<IDbContextTransaction?> LockNewDeviceAsync(CancellationToken cancellationToken)
+    {
+        if (!dbContext.Database.IsNpgsql())
+        {
+            return null;
+        }
+
+        var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        await dbContext.Database.AdvisoryXactLockAsync(
+            AdvisoryLockKey.FromHashedText(NewDeviceLockName), cancellationToken: cancellationToken);
+        return transaction;
     }
 
     private async Task RequirePluginInstanceAsync(PluginDeviceRuntimeDiscoveryRequest request, CancellationToken cancellationToken)
@@ -239,19 +264,8 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             })
             .ToListAsync(cancellationToken);
 
-        var existingPairPartners = await dbContext.MergeSuggestions
-            .AsNoTracking()
-            .Where(s => !s.Dismissed &&
-                        (s.LeftLogicalDeviceId == newDevice.Id || s.RightLogicalDeviceId == newDevice.Id))
-            .Select(s => s.LeftLogicalDeviceId == newDevice.Id ? s.RightLogicalDeviceId : s.LeftLogicalDeviceId)
-            .ToListAsync(cancellationToken);
-
-        var existingPartnerSet = existingPairPartners.ToHashSet();
-
         foreach (var candidate in candidates)
         {
-            if (existingPartnerSet.Contains(candidate.Id)) continue;
-
             if (!TryMatchCandidate(newHwIds, normalizedNew, candidate.FriendlyName, candidate.ExternalIds, out var matchKind, out var matchValue))
                 continue;
 

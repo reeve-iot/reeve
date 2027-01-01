@@ -182,7 +182,7 @@ public sealed class AutomationFolderServiceTests
         await using var workflowDb = WorkflowContextForTests.Over(connectionString);
 
         var service = new AutomationFolderService(
-            faulting, workflowDb, new ReeveWorkflowEditorTransaction(faulting, workflowDb), _clock);
+            faulting, workflowDb, new ReeveWorkflowEditorTransaction(faulting, workflowDb, WorkflowContextForTests.CompanionsFor(faulting)), _clock);
 
         var delete = async () => await service.DeleteFolderAsync(userId, folder.Id);
         await delete.Should().ThrowAsync<InvalidOperationException>();
