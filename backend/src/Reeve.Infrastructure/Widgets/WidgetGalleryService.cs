@@ -186,7 +186,7 @@ internal sealed class WidgetGalleryService(
         var result = new List<WidgetGalleryInstalledDto>();
         foreach (var inst in installations)
         {
-            var name = await ReadInstalledNameAsync(inst.Id, inst.WidgetId, cancellationToken);
+            var sdk = await JudgeInstalledAsync(inst.Id, inst.WidgetId, cancellationToken);
             result.Add(new WidgetGalleryInstalledDto(
                 inst.Id,
                 inst.RepositoryId,
@@ -197,7 +197,7 @@ internal sealed class WidgetGalleryService(
                 0,
                 withdrawals.Of(inst.Repository).IsWithdrawn(inst.InstalledVersion))
             {
-                SdkCompatibility = await JudgeAsync(WidgetInstallation.InstallationContentKey(inst.Id), name, cancellationToken),
+                SdkCompatibility = sdk,
             });
         }
 
@@ -271,6 +271,16 @@ internal sealed class WidgetGalleryService(
 
     private async Task<WidgetSdkCompatibilityDto?> JudgeAsync(string contentKey, string widgetName, CancellationToken cancellationToken) =>
         WidgetSdkCompatibility.Judge(await ReadBlobAsync(contentKey, cancellationToken), widgetName, host);
+
+    private async Task<WidgetSdkCompatibilityDto?> JudgeInstalledAsync(Guid installationId, string widgetId, CancellationToken cancellationToken)
+    {
+        var contentJson = await ReadBlobAsync(WidgetInstallation.InstallationContentKey(installationId), cancellationToken);
+        if (!WidgetSdkCompatibility.NeedsJudging(contentJson))
+            return null;
+
+        var name = await ReadInstalledNameAsync(installationId, widgetId, cancellationToken);
+        return WidgetSdkCompatibility.Judge(contentJson, name, host);
+    }
 
     private static bool Admits(WidgetSdkCompatibilityDto? sdk) => sdk is not { Compatible: false };
 

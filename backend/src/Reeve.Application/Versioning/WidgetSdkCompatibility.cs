@@ -10,6 +10,8 @@ public static class WidgetSdkCompatibility
 
     private const string FloorProperty = "minSdkVersion";
 
+    private static readonly string[] OtherRequirements = ["minBackendVersion", "maxBackendVersion", "compatibility", "builds"];
+
     public static WidgetSdkCompatibilityDto? Judge(string? widgetJson, string widgetName, IHostRuntimeVersion host)
     {
         var (floor, error) = Read(widgetJson);
@@ -30,6 +32,8 @@ public static class WidgetSdkCompatibility
     }
 
     public static string? ManifestError(string? widgetJson) => Read(widgetJson).Error;
+
+    public static bool NeedsJudging(string? widgetJson) => Read(widgetJson) is not (null, null);
 
     private static string Explain(string widgetName, SemVer required, SemVer provided, SdkCompatibilityVerdict verdict)
     {
@@ -52,9 +56,9 @@ public static class WidgetSdkCompatibility
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(FloorProperty, out _))
                 return default;
-            if (root.TryGetProperty("maxBackendVersion", out _))
-                return (null, "The manifest declares both 'minSdkVersion' and 'maxBackendVersion'. A widget that names the SDK it needs "
-                    + "carries no application version range; remove 'maxBackendVersion' and keep 'minSdkVersion'.");
+            if (OtherRequirements.FirstOrDefault(name => root.TryGetProperty(name, out _)) is { } other)
+                return (null, $"The manifest declares both 'minSdkVersion' and '{other}'. A widget that names the SDK it needs "
+                    + $"declares no other requirement; remove '{other}' and keep 'minSdkVersion'.");
         }
         catch (JsonException)
         {

@@ -70,6 +70,18 @@ public sealed class WidgetSdkCompatibilityTests
         verdict.Message.Should().Contain(detail);
     }
 
+    [Theory]
+    [InlineData("minBackendVersion", "\"1.0.0\"")]
+    [InlineData("maxBackendVersion", "\"2.0.0\"")]
+    [InlineData("compatibility", "{\"minSdkVersion\":\"1.0.0\"}")]
+    [InlineData("builds", "[]")]
+    public void Another_requirement_beside_the_floor_is_refused_in_the_words_of_a_widget(string property, string value)
+    {
+        var error = WidgetSdkCompatibility.ManifestError($$"""{"minSdkVersion":"1.0.0","{{property}}":{{value}}}""");
+
+        error.Should().Contain($"'{property}'").And.Contain("A widget that names the SDK it needs").And.NotContain("plugin");
+    }
+
     [Fact]
     public void A_byte_order_mark_does_not_hide_the_floor()
     {

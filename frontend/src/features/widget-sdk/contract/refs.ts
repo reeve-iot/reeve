@@ -26,6 +26,7 @@ export interface DeviceView {
 }
 
 export interface HostDeviceView extends DeviceView {
+  silenceKnown: boolean
   model: TypedDeviceDetail & { silent: boolean }
 }
 

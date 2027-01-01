@@ -70,6 +70,7 @@ describe('frameHostOf', () => {
     availability: 'Online',
     freshness: 'fresh',
     silent: false,
+    silenceKnown: true,
     canControl: true,
     descriptor: null,
     values: { 'light.isOn': true },
@@ -174,6 +175,18 @@ describe('mock host', () => {
       else if (kind === 'Color') expect(value, key).toEqual({ red: 255, green: 180, blue: 80 })
       else expect(value, key).toBeTypeOf('string')
     }
+  })
+
+  it('raises no alarm with the values of the placeholder device', () => {
+    const { values } = placeholder()
+
+    expect(values).toMatchObject({
+      'sensor.carbonMonoxide': 0,
+      'smokecodetector.coPpm': 0,
+      'gasdetector.gasConcentration': 0,
+      'appliance.error': '',
+      'evcharger.fault': '',
+    })
   })
 
   it('values each channel of the placeholder device, and a version 1 watch reads the same', () => {

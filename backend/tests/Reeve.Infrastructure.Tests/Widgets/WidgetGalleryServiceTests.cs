@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -12,6 +13,7 @@ using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Reeve.Infrastructure.Widgets;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginPackaging;
 
 namespace Reeve.Infrastructure.Tests.Widgets;
@@ -109,6 +111,53 @@ public sealed class WidgetGalleryServiceTests : IDisposable
 
         installed.Single().SdkCompatibility!.Reason.Should().Be("sdk_major_mismatch");
         choices.Single().SdkCompatibility!.Compatible.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("""{"id":"clock"}""", false)]
+    [InlineData("""{"id":"clock","minSdkVersion":"1.0.0"}""", true)]
+    public async Task GetInstalledAsync_reads_the_name_of_a_widget_only_when_there_is_a_floor_to_judge(string content, bool read)
+    {
+        var backend = new ReadRecordingBackend(new InMemoryObjectStorageBackend());
+        var provider = TestObjectStorageHelpers.CreateProvider(backend);
+        var installationId = Guid.NewGuid();
+        var (repoId, _) = await SeedRepoAndEntriesAsync(new[] { ("clock", "Clock", "2.0.0") });
+        db.WidgetInstallations.Add(
+            new WidgetInstallation(installationId, repoId, "clock", "2.0.0", null, DateTimeOffset.UtcNow, Guid.NewGuid()));
+        await db.SaveChangesAsync();
+        await provider.ForCore("widgets").PutBytesAsync(
+            WidgetInstallation.InstallationContentKey(installationId), Encoding.UTF8.GetBytes(content));
+        var reading = new WidgetGalleryService(db, Options.Create(defaultOptions), provider, new FakeAppVersion("1.0.0"), indexes: new IndexesConfigFromRows(db), host: Sdk150());
+
+        await reading.GetInstalledAsync();
+
+        backend.Reads.Any(key => key.EndsWith(WidgetInstallation.InstallationManifestKey(installationId), StringComparison.Ordinal))
+            .Should().Be(read);
+    }
+
+    private sealed class ReadRecordingBackend(IObjectStorageBackend inner) : IObjectStorageBackend
+    {
+        public ConcurrentQueue<string> Reads { get; } = new();
+
+        public string Name => inner.Name;
+
+        public long MaxObjectSizeBytes => inner.MaxObjectSizeBytes;
+
+        public Task<ObjectMetadata?> GetMetadataAsync(string ns, string key, CancellationToken ct) => inner.GetMetadataAsync(ns, key, ct);
+
+        public Task<Stream?> OpenReadAsync(string ns, string key, CancellationToken ct)
+        {
+            Reads.Enqueue(key);
+            return inner.OpenReadAsync(ns, key, ct);
+        }
+
+        public Task WriteAsync(string ns, string key, Stream data, long? size, bool sensitive, CancellationToken ct) =>
+            inner.WriteAsync(ns, key, data, size, sensitive, ct);
+
+        public Task<bool> DeleteAsync(string ns, string key, CancellationToken ct) => inner.DeleteAsync(ns, key, ct);
+
+        public IAsyncEnumerable<(string Namespace, string Key, long Size, bool Sensitive)> EnumerateAsync(
+            string? ns = null, CancellationToken ct = default) => inner.EnumerateAsync(ns, ct);
     }
 
     private sealed class FakeAppVersion : Reeve.Application.Versioning.IAppVersionProvider

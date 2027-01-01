@@ -30,6 +30,14 @@ const TYPICAL_BY_UNIT: Readonly<Record<string, number>> = {
 
 const ON_BY_DEFAULT = /(isOn|enabled)$/i
 
+const HARMLESS: Readonly<Record<string, DeviceValue>> = {
+  'sensor.carbonMonoxide': 0,
+  'smokecodetector.coPpm': 0,
+  'gasdetector.gasConcentration': 0,
+  'appliance.error': '',
+  'evcharger.fault': '',
+}
+
 const catalogue: readonly CanonicalCapabilityDescriptor[] = Object.values<readonly CanonicalCapabilityDescriptor[]>(
   canonicalCapabilityCatalog,
 ).flat()
@@ -67,7 +75,7 @@ function placeholderValue(descriptor: CanonicalCapabilityDescriptor): DeviceValu
 
 export const placeholderValues: Readonly<Record<string, DeviceValue>> = Object.fromEntries(
   [...catalogue, ...channelMembers].flatMap((descriptor) => {
-    const value = placeholderValue(descriptor)
+    const value = HARMLESS[descriptor.key] ?? placeholderValue(descriptor)
     return value === undefined ? [] : [[descriptor.key, value] as const]
   }),
 )

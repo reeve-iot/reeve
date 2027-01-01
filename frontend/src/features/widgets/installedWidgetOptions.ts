@@ -54,8 +54,9 @@ export function useInstalledWidgetOptions() {
   }
 }
 
-export function useInstalledWidgetChoices(): readonly InstalledWidgetChoice[] {
+export function useInstalledWidgetChoices({ enabled = true } = {}): readonly InstalledWidgetChoice[] {
   const { data } = useQuery({
+    enabled,
     queryKey: queryKeys.widgetInstalledChoices,
     queryFn: ({ signal }) => apiClient.widgets.getInstalledChoices(signal),
   })

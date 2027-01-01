@@ -60,8 +60,8 @@ paths inside the bundle; the first is the card thumbnail.
 ([the rule plugins follow](../architecture/plugins.md#a-plugins-floor-names-the-sdk-and-one-rule-judges-it)). It is
 never compared with the Reeve version.
 
-- A manifest that declares `minSdkVersion` beside `minBackendVersion` or `maxBackendVersion`, or whose
-  `minSdkVersion` is not a semantic version, is invalid. The repository sync fails and says why.
+- A manifest that declares `minSdkVersion` beside `minBackendVersion`, `maxBackendVersion`, `compatibility` or
+  `builds`, or whose `minSdkVersion` is not a semantic version, is invalid. The repository sync fails and says why.
 - A widget without `minSdkVersion` is not judged by this rule; `minBackendVersion` only drives the gallery's chip and
   filter.
 - Install and update refuse a widget whose `minSdkVersion` is not met, before anything is stored, with 409 and
@@ -83,7 +83,16 @@ covers all declared bundle bytes in declaration order. A mismatch marks the entr
 
 ## SDK
 
-The runtime page loads `/widget-sdk.js` before the bundle's scripts. It sets `window.ReeveWidgetSDK`.
+The runtime page loads `/widget-sdk.js` before the bundle's scripts. The manifest decides which API a widget gets:
+
+- Without `minSdkVersion`, the widget uses `window.ReeveWidgetSDK`, described below.
+- With `minSdkVersion`, it uses `window.reeve`. `window.ReeveWidgetSDK` does not answer there, and the manifest's
+  `capabilities` are enforced: `watch` needs `realtime`, `act` needs `action-execute` and `query` needs
+  `history-query`.
+
+A widget that uses `window.ReeveWidgetSDK` must therefore not add `minSdkVersion`.
+
+### `window.ReeveWidgetSDK`
 
 | Call | Behaviour |
 |---|---|

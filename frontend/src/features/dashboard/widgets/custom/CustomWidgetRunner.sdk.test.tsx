@@ -1,9 +1,11 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { queryClient } from '../../../../lib/queryClient'
+import { queryKeys } from '../../../../lib/queryKeys'
 import { render } from '../../../../test/render'
+import { flushPending } from '../../../../test/settle'
 import { admittedInWarnMode, TOO_OLD_MESSAGE, tooOld } from '../../../../test/widgetSdk'
 import type { CustomWidget } from '../../types'
 import { CustomWidgetRunner } from './CustomWidgetRunner'
@@ -117,4 +119,21 @@ describe('CustomWidgetRunner and the SDK a widget needs', () => {
     expect(await screen.findByText('Failed to load widget manifest', undefined, { timeout: 5000 })).toBeInTheDocument()
     expect(frame()).not.toBeInTheDocument()
   })
+
+  it.each(['manifest', 'compatibility'])('keeps a running widget when the %s cannot be read again', async (failing) => {
+    server.use(
+      manifest({ minSdkVersion: '2.0.0' }),
+      http.get(COMPATIBILITY, () => HttpResponse.json({ sdkCompatibility: null })),
+    )
+    render(<CustomWidgetRunner widget={widget} />)
+    const running = await screen.findByTitle('Energy Flow')
+
+    server.use(http.get(`/api/widgets/installed/inst-1/${failing}`, () => new HttpResponse(null, { status: 500 })))
+    await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.widgetInstalled }))
+    await act(() => flushPending())
+
+    expect(queryClient.getQueryCache().findAll({ queryKey: queryKeys.widgetInstalled }).some((q) => q.state.error)).toBe(true)
+    expect(screen.getByTitle('Energy Flow')).toBe(running)
+    expect(screen.queryByText('Failed to load widget manifest')).not.toBeInTheDocument()
+  }, 15_000)
 })

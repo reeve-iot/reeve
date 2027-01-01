@@ -15,6 +15,13 @@ import { widgetHostFor } from '../host/widgetHost'
 import { frameHostOf } from './frameHost'
 import { createFrameSession, type FrameSession } from './frameSession'
 import type { FrameCapability, FrameSdkVersion, HostMessage } from './messages'
+import type { DeviceView, Snapshot } from '../contract/frame'
+import {
+  noteRealtimeConnected,
+  noteRealtimeLost,
+  noteRealtimeUpToDate,
+  resetRealtimeConnection,
+} from '../../devices/realtimeConnectionStore'
 import { frameTarget, guid, openedPort } from '../../../test/widgetFrame'
 
 const lamp = guid(1)
@@ -335,5 +342,152 @@ describe('a frame on the widget host', () => {
     expect(observerCount(queryKeys.typedDevice(lamp))).toBe(0)
     expect(queue()).toHaveLength(0)
     expect(commands).toEqual([])
+  })
+})
+
+describe('the views a watch of a version 2 frame receives', () => {
+  const stops: (() => void)[] = []
+  const backend = {
+    devices: [detail] as unknown[],
+    list: [] as unknown[],
+    listStatus: 200,
+    listHeld: Promise.resolve(),
+  }
+
+  beforeEach(() => {
+    session = createFrameSession({
+      widgetId: 'w1',
+      sdk: 2,
+      config: {},
+      capabilities: [],
+      boundDeviceIds: [],
+      host: frameHostOf(widgetHostFor(queryClient)),
+      onMissing: () => {},
+      onHeight: () => {},
+    })
+    Object.assign(backend, { devices: [detail], list: [], listStatus: 200, listHeld: Promise.resolve() })
+    server.use(
+      http.get('/api/devices/bulk', () => HttpResponse.json(backend.devices as never)),
+      http.get('/api/devices', async () => {
+        await backend.listHeld
+        if (backend.listStatus !== 200) return new HttpResponse(null, { status: backend.listStatus })
+        return HttpResponse.json(backend.list as never)
+      }),
+    )
+  })
+
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop()
+    resetRealtimeConnection()
+    queryClient.clear()
+  })
+
+  function watch() {
+    const views: Snapshot<DeviceView>[] = []
+    const values: unknown[] = []
+    const host = frameHostOf(widgetHostFor(queryClient))
+    stops.push(host.watchDevice(lamp, (snapshot) => views.push(snapshot)))
+    stops.push(host.watchValue(lamp, 'switch.isOn', (snapshot) => values.push(snapshot)))
+    return { views, values, last: () => views[views.length - 1] }
+  }
+
+  const change = (patch: Record<string, unknown>) =>
+    queryClient.setQueryData(queryKeys.typedDevice(lamp), (current: typeof detail) => ({ ...current, ...patch }))
+
+  const ready = (watched: ReturnType<typeof watch>) =>
+    vi.waitFor(() => expect(watched.last()?.status).toBe('ready'))
+
+  it.each([
+    ['the status of a command', { recentCommands: [{ commandName: 'canonical', status: 'Succeeded' }] }],
+    ['the time the device was seen', { lastSeenAtUtc: '2026-06-01T10:00:00Z' }],
+  ])('are not repeated when only %s changes, while version 1 hears the value again', async (_name, patch) => {
+    const watched = watch()
+    await ready(watched)
+    const views = watched.views.length
+    const values = watched.values.length
+
+    change(patch)
+    await vi.waitFor(() => expect(watched.values.length).toBe(values + 1))
+
+    expect(watched.views.length).toBe(views)
+  })
+
+  it('carry a real change, and stale on and off', async () => {
+    const watched = watch()
+    await ready(watched)
+    const views = watched.views.length
+
+    change({ canonicalState: { 'switch.isOn': { kind: 'Toggle', toggle: true } } })
+    await vi.waitFor(() => expect(watched.views.length).toBe(views + 1))
+    expect(watched.last()).toMatchObject({ value: { values: { 'switch.isOn': true } }, stale: false })
+
+    noteRealtimeLost()
+    await vi.waitFor(() => expect(watched.last()).toMatchObject({ stale: true }))
+    noteRealtimeConnected()
+    noteRealtimeUpToDate()
+    await vi.waitFor(() => expect(watched.last()).toMatchObject({ stale: false }))
+    expect(watched.views.length).toBe(views + 3)
+  })
+
+  it('say that a device is missing and show it again when it is back', async () => {
+    const watched = watch()
+    await ready(watched)
+    const first = watched.last()
+
+    backend.devices = []
+    await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(lamp) })
+    await vi.waitFor(() => expect(watched.last().status).toBe('missing'))
+    backend.devices = [detail]
+    await queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(lamp) })
+
+    await vi.waitFor(() => expect(watched.last()).toEqual(first))
+  })
+
+  const listed = (silent: boolean, deviceType: string) => ({
+    id: lamp,
+    sourceId: 'source',
+    deviceType,
+    friendlyName: 'Listed',
+    availability: 'Online',
+    freshness: 'fresh',
+    effectiveAccess: detail.effectiveAccess,
+    isControllable: false,
+    capabilities: [],
+    unmappedProperties: [],
+    silent,
+  })
+
+  it.each([
+    ['a healthy sensor', 'Sensor', false],
+    ['a silent smoke detector', 'SmokeCoDetector', true],
+  ])('stay loading until the device list says how %s is', async (_name, deviceType, silent) => {
+    let release: () => void = () => {}
+    backend.listHeld = new Promise((resolve) => {
+      release = resolve
+    })
+    backend.devices = [{ ...detail, deviceType }]
+    backend.list = [listed(silent, deviceType)]
+    const watched = watch()
+    await vi.waitFor(() => expect(watched.values.at(-1)).toMatchObject({ status: 'ready' }))
+
+    expect(watched.views).toEqual([{ status: 'loading' }])
+    release()
+
+    await ready(watched)
+    expect(watched.views.map((view) => view.status)).toEqual(['loading', 'ready'])
+    expect(watched.last()).toMatchObject({ value: { silent } })
+  })
+
+  it.each([
+    ['Sensor', true],
+    ['SmokeCoDetector', false],
+  ])('show a %s when the device list cannot be read', async (deviceType, silent) => {
+    backend.devices = [{ ...detail, deviceType }]
+    backend.listStatus = 500
+    const watched = watch()
+
+    await vi.waitFor(() => expect(watched.last()).toMatchObject({ status: 'ready', value: { silent } }), {
+      timeout: 5000,
+    })
   })
 })

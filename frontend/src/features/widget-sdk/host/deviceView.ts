@@ -46,8 +46,8 @@ function commonView(device: TypedDeviceSummary | TypedDeviceDetail, silent: bool
   }
 }
 
-function deviceView(device: TypedDeviceDetail, silent: boolean): HostDeviceView {
-  return { ...commonView(device, silent), model: { ...device, silent } }
+function deviceView(device: TypedDeviceDetail, silent: boolean, silenceKnown: boolean): HostDeviceView {
+  return { ...commonView(device, silent), silenceKnown, model: { ...device, silent } }
 }
 
 export function roomDeviceView(device: TypedDeviceSummary, declaredKeys: readonly string[] | null): RoomDeviceView {
@@ -55,10 +55,16 @@ export function roomDeviceView(device: TypedDeviceSummary, declaredKeys: readonl
   return { ...commonView(device, silent), model: device, declaredKeys }
 }
 
-export function createDeviceViewMemo(): (device: TypedDeviceDetail, silent: boolean) => HostDeviceView {
+export function createDeviceViewMemo(): (
+  device: TypedDeviceDetail,
+  silent: boolean,
+  silenceKnown: boolean,
+) => HostDeviceView {
   let last: { device: TypedDeviceDetail; view: HostDeviceView } | null = null
-  return (device, silent) => {
-    if (last?.device !== device || last.view.silent !== silent) last = { device, view: deviceView(device, silent) }
+  return (device, silent, silenceKnown) => {
+    if (last?.device !== device || last.view.silent !== silent || last.view.silenceKnown !== silenceKnown) {
+      last = { device, view: deviceView(device, silent, silenceKnown) }
+    }
     return last.view
   }
 }

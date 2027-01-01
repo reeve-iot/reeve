@@ -1,3 +1,4 @@
+import { replaceEqualDeep } from '@tanstack/react-query'
 import type { CapabilityAvailability } from '../../../contracts/capabilityAvailability'
 import { getDeclaredCanonicalChannels } from '../../devices/controls/capabilityRendering'
 import type {
@@ -112,10 +113,26 @@ function mapReady<T, V>(snapshot: Snapshot<T>, map: (value: T) => V): Snapshot<V
   return snapshot.status === 'ready' ? { ...snapshot, value: map(snapshot.value) } : snapshot
 }
 
+function publicSnapshot(snapshot: Snapshot<HostDeviceView>): Snapshot<DeviceView> {
+  if (snapshot.status === 'ready' && !snapshot.value.silenceKnown) return { status: 'loading' }
+  return mapReady(snapshot, frameView)
+}
+
+function onChange<T>(listener: (next: T) => void): (next: T) => void {
+  let last: { sent: T } | null = null
+  return (next) => {
+    if (last && replaceEqualDeep(last.sent, next) === last.sent) return
+    last = { sent: next }
+    listener(next)
+  }
+}
+
 export function frameHostOf(viewer: ViewerHost): FrameHost {
   return {
-    watchDevice: (id, listener) =>
-      viewer.watch({ kind: 'device', id }, (snapshot) => listener(mapReady(snapshot, frameView))),
+    watchDevice: (id, listener) => {
+      const changed = onChange(listener)
+      return viewer.watch({ kind: 'device', id }, (snapshot) => changed(publicSnapshot(snapshot)))
+    },
     watchValue: (id, key, listener) =>
       viewer.watch({ kind: 'device', id }, (snapshot) =>
         listener(mapReady(snapshot, (view) => legacyValue(view.model, key))),

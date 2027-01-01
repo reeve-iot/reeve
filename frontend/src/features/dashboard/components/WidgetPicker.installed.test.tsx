@@ -7,6 +7,7 @@ import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/apiErrors'
 import { WidgetPicker } from './WidgetPicker'
 import { useDashboardStore } from '../store/dashboardStore'
+import { flushPending } from '../../../test/settle'
 import { tooOld } from '../../../test/widgetSdk'
 import type { CustomWidget } from '../types'
 
@@ -48,6 +49,18 @@ describe('WidgetPicker — installed widgets', () => {
       repositoryId: installation.repositoryId,
       catalogWidgetId: 'light-group',
     })
+  })
+
+  it('asks for the installed widgets only once it is open', async () => {
+    const choices = vi.spyOn(apiClient.widgets, 'getInstalledChoices').mockResolvedValue([installation])
+    const view = render(<WidgetPicker open={false} onClose={() => {}} containerId={ROOT_CONTAINER_ID} />)
+    await flushPending()
+
+    expect(choices).not.toHaveBeenCalled()
+    view.unmount()
+    render(<WidgetPicker open onClose={() => {}} containerId={ROOT_CONTAINER_ID} />)
+    expect(await screen.findByText('Room Light Group')).toBeInTheDocument()
+    expect(choices).toHaveBeenCalledOnce()
   })
 
   it('says why a widget does not fit', async () => {

@@ -44,7 +44,7 @@ interface WidgetPickerProps {
 export const WidgetPicker: React.FC<WidgetPickerProps> = ({ open, onClose, containerId }) => {
   const addWidget = useDashboardStore((state) => state.addWidget)
   const [activeCategory, setActiveCategory] = React.useState('All')
-  const installedWidgets = useInstalledWidgetChoices()
+  const installedWidgets = useInstalledWidgetChoices({ enabled: open })
 
   const { data: devices } = useQuery(typedDevicesQueryOptions)
   const { data: scenes } = useQuery({
