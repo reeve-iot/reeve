@@ -652,8 +652,10 @@ settings from the configuration state, access and presence from the access state
 the stored report times from the ingest view, plugin names from the plugin configuration, and the values and finished
 commands from the grain alone. With the views held and the grains awake they run no SQL statement for a caller whose
 access is not limited by a token. A bulk read asks the grains of all its devices, and when one does not answer, the
-whole read fails with the same error as the read of that one device; on several replicas that happens for some seconds
-after a replica died without stopping.
+whole read fails with the same error as the read of that one device. A grain has two seconds to answer, and that
+includes loading its device when it was not awake: a server short of processor time can miss them on the first read
+after a start, and the next read finds the grains awake. On several replicas the read also fails for some seconds after
+a replica died without stopping.
 
 Camera media access loads no row of the device. It takes the device type, the active source and its descriptor from the
 replica's [ingest view](constraints.md#every-commit-that-changes-a-device-ingest-view-reaches-the-cache) and asks the

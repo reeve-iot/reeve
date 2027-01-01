@@ -9,6 +9,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Orleans;
+using Orleans.Hosting;
+using Orleans.Metadata;
+using Orleans.Runtime;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
@@ -54,7 +58,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal HeldStatement SiloHold { get; } = new();
 
-    internal DeviceWakeLoader Wakes => cluster.Silos[0].Main.GetRequiredService<DeviceWakeLoader>();
+    internal ActivationTurns Activations { get; } = new();
 
     internal TestClock Clock { get; } = new(DeviceRows.Start);
 
@@ -78,6 +82,7 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         {
             Clock = Time,
             Services = services => DeviceRows.AddDeviceServices(services, DeviceRows.Pooled(cluster.ConnectionString), SiloCommands, SiloHold),
+            Silo = silo => silo.Services.AddSingleton<IConfigureGrainContextProvider>(Activations),
         });
         await cluster.AddSiloAsync();
     }
@@ -301,6 +306,29 @@ internal sealed class CommandCounter : DbCommandInterceptor
         Interlocked.Increment(ref commands);
         return ValueTask.FromResult(result);
     }
+}
+
+internal sealed class ActivationTurns : IConfigureGrainContextProvider, IConfigureGrainContext
+{
+    private int ended;
+
+    public int Ended => Volatile.Read(ref ended);
+
+    public bool TryGetConfigurator(GrainType grainType, GrainProperties properties, out IConfigureGrainContext configurator)
+    {
+        configurator = this;
+        return grainType == GrainType.Create("device");
+    }
+
+    public void Configure(IGrainContext context) =>
+        context.ObservableLifecycle.Subscribe(
+            nameof(ActivationTurns), GrainLifecycleStage.Last, cancelled =>
+            {
+                _ = Task.Factory.StartNew(
+                    () => Interlocked.Increment(ref ended), CancellationToken.None, TaskCreationOptions.None,
+                    TaskScheduler.Current);
+                return Task.CompletedTask;
+            });
 }
 
 internal sealed class HeldStatement : DbCommandInterceptor

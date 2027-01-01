@@ -1,11 +1,10 @@
 using System.Data.Common;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Devices.Grains;
-using Reeve.Infrastructure.IntegrationTests.BackendCluster;
-using Reeve.Infrastructure.Tests.Plugins;
-using Reeve.Tests.Shared;
+using Reeve.Infrastructure.Persistence;
 using Xunit;
 using StatementCounter = Reeve.Infrastructure.IntegrationTests.CommandCounter;
 
@@ -16,27 +15,26 @@ public sealed class DeviceGrainWakeTests : IAsyncLifetime
 {
     private const int Devices = 200;
 
-    private static readonly TimeSpan Generous = TimeSpan.FromMinutes(1);
-
     private readonly StatementCounter statements = new();
     private readonly FirstStatementHeld held = new();
 
-    private BackendTestCluster cluster = null!;
+    private ReeveDbContext database = null!;
+    private ServiceProvider services = null!;
 
     public async ValueTask InitializeAsync()
     {
-        cluster = await BackendTestCluster.StartAsync(0, new SiloSetup
-        {
-            Services = services => DeviceRows.AddDeviceServices(
-                services, DeviceRows.Pooled(cluster.ConnectionString), statements, held),
-        });
-        await cluster.AddSiloAsync();
+        database = await TestDbContextFactory.CreateAsync();
+        var registered = new ServiceCollection();
+        DeviceRows.AddDeviceServices(
+            registered, DeviceRows.Pooled(database.Database.GetConnectionString()!), statements, held);
+        services = registered.BuildServiceProvider();
     }
 
     public async ValueTask DisposeAsync()
     {
         held.Release();
-        await cluster.DisposeAsync();
+        await services.DisposeAsync();
+        await database.DisposeAsync();
     }
 
     [Fact]
@@ -46,49 +44,22 @@ public sealed class DeviceGrainWakeTests : IAsyncLifetime
         foreach (var (id, temperature) in devices)
         {
             await DeviceRows.AddDeviceAsync(
-                cluster.ConnectionString, id, new StoredState(DeviceRows.Typed(temperature, DeviceRows.Start)));
+                database.Database.GetConnectionString()!, id,
+                new StoredState(DeviceRows.Typed(temperature, DeviceRows.Start)));
         }
 
-        var loader = cluster.Silos[0].Main.GetRequiredService<DeviceWakeLoader>();
+        var loader = services.GetRequiredService<DeviceWakeLoader>();
 
-        var waking = devices.Select(device => Grain(device.Id).ReadAsync([])).ToArray();
-        foreach (var call in waking)
-        {
-            _ = call.ContinueWith(failed => failed.Exception, TaskScheduler.Default);
-        }
-
-        await Spin.UntilAsync(
-            () => Task.FromResult(loader.WaitingDevices == Devices - 1), Generous, "the other devices did not wait");
+        var waking = devices.Select(device => loader.LoadAsync(device.Id, TestContext.Current.CancellationToken)).ToArray();
         held.Release();
-        var temperatures = new List<double>(Devices);
-        foreach (var device in devices)
-        {
-            DeviceReading? reading = null;
-            await Spin.UntilAsync(
-                async () =>
-                {
-                    try
-                    {
-                        reading = await Grain(device.Id).ReadAsync([]);
-                        return true;
-                    }
-                    catch (TimeoutException)
-                    {
-                        return false;
-                    }
-                },
-                Generous,
-                "a device did not answer");
-            temperatures.Add(DeviceRows.TemperatureOf(reading!.Sources.Single().TypedStateJson!));
-        }
+        var wakes = await Task.WhenAll(waking);
 
-        temperatures.Should().Equal(devices.Select(device => device.Temperature));
+        wakes.Select(wake => DeviceRows.TemperatureOf(wake.Sources.Single().TypedStateJson!))
+            .Should().Equal(devices.Select(device => device.Temperature));
         statements.Commands.Should().HaveCount(6);
         statements.Commands.Count(text => text.Contains("device_sources", StringComparison.Ordinal)).Should().Be(2);
         statements.Commands.Count(text => text.Contains("device_command_logs", StringComparison.Ordinal)).Should().Be(2);
     }
-
-    private IDeviceGrain Grain(Guid deviceId) => cluster.Silos[0].Grains.GetGrain<IDeviceGrain>(deviceId);
 
     private sealed class FirstStatementHeld : DbCommandInterceptor
     {

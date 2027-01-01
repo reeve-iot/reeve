@@ -26,9 +26,13 @@ public sealed class DeviceWakeLoaderTests
 
         var query = await queries.NextAsync();
         query.Asked.Should().Equal(new Dictionary<Guid, DeviceWakeParts> { [First] = Everything });
-        loader.WaitingDevices.Should().Be(0);
         query.Answer();
         (await asked).Should().BeSameAs(query.WakeOf(First));
+        var later = Ask(Second);
+        var next = await queries.NextAsync();
+        next.Asked.Keys.Should().Equal(Second);
+        next.Answer();
+        await later;
     }
 
     [Fact]
@@ -38,15 +42,11 @@ public sealed class DeviceWakeLoaderTests
         var query = await queries.NextAsync();
 
         var second = Ask(Second);
-        var waitingAfterOne = loader.WaitingDevices;
         var third = Ask(Third);
-        var waitingAfterTwo = loader.WaitingDevices;
         query.Answer();
         await running;
         var next = await queries.NextAsync();
 
-        waitingAfterOne.Should().Be(1);
-        waitingAfterTwo.Should().Be(2);
         next.Asked.Keys.Should().BeEquivalentTo([Second, Third]);
         second.IsCompleted.Should().BeFalse();
         third.IsCompleted.Should().BeFalse();
@@ -157,12 +157,10 @@ public sealed class DeviceWakeLoaderTests
 
         await cancelled.CancelAsync();
         await leaving.Awaiting(task => task).Should().ThrowAsync<OperationCanceledException>();
-        var waiting = loader.WaitingDevices;
         query.Answer();
         await running;
         var next = await queries.NextAsync();
 
-        waiting.Should().Be(2);
         next.Asked.Keys.Should().BeEquivalentTo([Second, Third]);
         next.Answer();
         (await staying).Should().BeSameAs(next.WakeOf(Third));

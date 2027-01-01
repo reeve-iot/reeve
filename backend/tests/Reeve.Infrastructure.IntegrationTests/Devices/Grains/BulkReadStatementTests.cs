@@ -59,7 +59,7 @@ public sealed class BulkReadStatementTests : IAsyncLifetime
 
         var reading = service.GetTypedDevicesBulkAsync(userId, ids);
         await Spin.UntilAsync(
-            () => Task.FromResult(world.Wakes.WaitingDevices == ids.Length - 1), Generous, "the other devices did not wait");
+            () => Task.FromResult(world.Activations.Ended == ids.Length), Generous, "the devices did not ask to wake");
         world.SiloHold.Release();
         var bulk = await AnsweredAsync(reading, () => service.GetTypedDevicesBulkAsync(userId, ids));
 

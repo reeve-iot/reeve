@@ -7,17 +7,6 @@ internal sealed class DeviceWakeLoader(IDeviceWakeQuery query)
     private readonly Lock gate = new();
     private State state = new State.Idle();
 
-    internal int WaitingDevices
-    {
-        get
-        {
-            lock (gate)
-            {
-                return state is State.LoadingWithWaiters waiters ? waiters.Next.Asked.Count : 0;
-            }
-        }
-    }
-
     public Task<DeviceWake> LoadAsync(Guid deviceId, CancellationToken cancellationToken) =>
         AskAsync(deviceId, DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns | DeviceWakeParts.Commands, cancellationToken);
 
