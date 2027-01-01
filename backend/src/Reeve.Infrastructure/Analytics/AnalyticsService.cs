@@ -13,6 +13,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Utility.Hours;
 
 namespace Reeve.Infrastructure.Analytics;
 
@@ -455,7 +456,7 @@ public sealed class AnalyticsService(
     private static void AddReading(CounterUse.Accumulator accumulator, DateTimeOffset at, double value, string? unit)
     {
         if (ChartSeriesSemantics.WattHoursPerUnit(unit) is { } wattHours)
-            accumulator.Add(new SamplePoint(at, value * wattHours));
+            accumulator.Add(new SourceReading(at, value * wattHours));
     }
 
     private async Task<List<ChartDataPointRaw>> QueryEdgePointsAsync(

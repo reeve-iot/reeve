@@ -4,13 +4,15 @@ using NSubstitute;
 using Reeve.Application.Configuration;
 using Reeve.Application.Utility;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Tests.Utility.Hours;
 using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Utility.Hours;
 
 namespace Reeve.Infrastructure.Tests.Utility;
 
 public sealed class TariffEvaluationServiceTests
 {
-    private readonly IConsumptionCalculationService _consumptionService = Substitute.For<IConsumptionCalculationService>();
+    private readonly Dictionary<Guid, MeterUse> _use = [];
     private readonly IFormulaEngine _formulaEngine = Substitute.For<IFormulaEngine>();
     private readonly IScheduledCoefficientResolver _coefficientResolver = Substitute.For<IScheduledCoefficientResolver>();
     private readonly ILogger<TariffEvaluationService> _logger = Substitute.For<ILogger<TariffEvaluationService>>();
@@ -20,7 +22,7 @@ public sealed class TariffEvaluationServiceTests
 
     public TariffEvaluationServiceTests()
     {
-        _service = new TariffEvaluationService(_consumptionService, _formulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
+        _service = new TariffEvaluationService(_formulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
     }
 
     private static TariffVariable Variable(TariffPlan plan, string name, TariffVariableKind kind, double? constant = null, string? mapping = null)
@@ -31,7 +33,7 @@ public sealed class TariffEvaluationServiceTests
                MeasurementKind.CumulativeCounter, null, null, true, null, DateTimeOffset.UtcNow);
 
     [Fact]
-    public async Task EvaluateAsync_Buckets_CumulativeCounter_IncludesAnchorAtBucketBoundary()
+    public void Evaluate_Buckets_CumulativeCounter_IncludesAnchorAtBucketBoundary()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -48,23 +50,10 @@ public sealed class TariffEvaluationServiceTests
         var to = from.AddHours(2);
         var boundary = from.AddHours(1);
 
-        var samples = new List<SamplePoint>
-        {
-            new(from, 100),
-            new(from.AddMinutes(30), 110),
-            new(from.AddMinutes(90), 140),
-        };
+        _use[meter.Id] = Profiles.Read(meter, from, to, (from, 100), (from.AddMinutes(30), 110), (from.AddMinutes(90), 140));
 
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, boundary, to]);
-
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(samples);
-
-        _consumptionService
-            .Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(ci => ConsumptionCalculator.Calculate(
-                (IReadOnlyList<SamplePoint>)ci[0], meter.MeasurementKind, meter.Unit));
 
         _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(1.0, []));
@@ -74,13 +63,13 @@ public sealed class TariffEvaluationServiceTests
                            ((IReadOnlyDictionary<string, double>)ci[1])["rate"]);
         _formulaEngine.Evaluate("0", Arg.Any<IReadOnlyDictionary<string, double>>()).Returns(0.0);
 
-        var result = await _service.EvaluateAsync(plan, from, to, meters);
+        var result = _service.Evaluate(plan, from, to, meters, _use);
 
         result.VariableCost.Should().Be(40.0);
     }
 
     [Fact]
-    public async Task EvaluateAsync_CancelledDuringScheduledBuckets_StopsBeforeTheNextBucket()
+    public void Evaluate_CancelledDuringScheduledBuckets_StopsBeforeTheNextBucket()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -94,69 +83,58 @@ public sealed class TariffEvaluationServiceTests
         var to = from.AddDays(1);
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([.. Enumerable.Range(0, 25).Select(h => from.AddHours(h))]);
-        _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
-            .Returns(new CoefficientResolutionResult(1.0, []));
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0), new(to, 24) });
+        _use[meter.Id] = Profiles.Points(meter, (from, 24));
 
         using var cancellation = new CancellationTokenSource();
         var bucketsMeasured = 0;
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), Arg.Any<MeasurementKind>(), Arg.Any<string>())
+        _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(_ =>
             {
                 bucketsMeasured++;
                 cancellation.Cancel();
-                return new UsageResult(1, 1, "kWh", [UsageQualityFlag.Ok]);
+                return new CoefficientResolutionResult(1.0, []);
             });
 
-        var action = async () => await _service.EvaluateAsync(plan, from, to, [meter], ct: cancellation.Token);
+        var action = () => _service.Evaluate(plan, from, to, [meter], _use, ct: cancellation.Token);
 
-        await action.Should().ThrowAsync<OperationCanceledException>();
+        action.Should().Throw<OperationCanceledException>();
         bucketsMeasured.Should().Be(1);
     }
 
     [Theory]
     [InlineData("Europe/Warsaw", 5.0)]
     [InlineData("Etc/UTC", 10.0)]
-    public async Task EvaluateAsync_NightRate_AppliesToTheNightHoursOfTheHomeZone(string homeZone, double expectedCost)
+    public void Evaluate_NightRate_AppliesToTheNightHoursOfTheHomeZone(string homeZone, double expectedCost)
     {
         var (plan, rate) = SimpleScheduledPlan(mapping: null);
         rate.AddRule(new ScheduledCoefficientRule(Guid.NewGuid(), rate.Id, 0, 0, new TimeOnly(22, 0), new TimeOnly(6, 0), 0.5, null, null));
         var home = HomeConfigs.Of(new HomeConfig("Home", null, null, 100, homeZone, null, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), home, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), home, TimeProvider.System, _logger);
         var meter = CumulativeMeter();
         var from = new DateTimeOffset(2026, 1, 15, 0, 0, 0, TimeSpan.Zero);
         var to = from.AddDays(1);
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from.AddHours(21), 100), new(from.AddHours(22), 110) });
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(ci => ConsumptionCalculator.Calculate((IReadOnlyList<SamplePoint>)ci[0], meter.MeasurementKind, meter.Unit));
+        _use[meter.Id] = Profiles.Read(meter, from, to, (from.AddHours(21), 100), (from.AddHours(22), 110));
 
-        var result = await service.EvaluateAsync(plan, from, to, [meter]);
+        var result = service.Evaluate(plan, from, to, [meter], _use);
 
         result.VariableCost.Should().BeApproximately(expectedCost, 1e-9,
             "10 kWh drawn between 21:00 and 22:00 UTC fall in the 22:00-06:00 night window only on a UTC+1 wall clock");
     }
 
     [Fact]
-    public async Task EvaluateAsync_WeekdayNightRate_EndsAtTheHomeMidnightBeforeSaturday()
+    public void Evaluate_WeekdayNightRate_EndsAtTheHomeMidnightBeforeSaturday()
     {
         var (plan, rate) = SimpleScheduledPlan(mapping: null);
         const byte MondayToFriday = 0b0111110;
         rate.AddRule(new ScheduledCoefficientRule(Guid.NewGuid(), rate.Id, 0, MondayToFriday, new TimeOnly(22, 0), new TimeOnly(6, 0), 0.5, null, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
         var meter = CumulativeMeter();
         var from = new DateTimeOffset(2026, 1, 16, 12, 0, 0, TimeSpan.Zero);
         var to = from.AddDays(1);
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint>
-            {
-                new(from.AddHours(9), 100), new(from.AddHours(10), 110), new(from.AddHours(11), 110), new(from.AddHours(12), 120)
-            });
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(ci => ConsumptionCalculator.Calculate((IReadOnlyList<SamplePoint>)ci[0], meter.MeasurementKind, meter.Unit));
+        _use[meter.Id] = Profiles.Read(
+            meter, from, to, (from.AddHours(9), 100), new(from.AddHours(10), 110), new(from.AddHours(11), 110), new(from.AddHours(12), 120));
 
-        var result = await service.EvaluateAsync(plan, from, to, [meter]);
+        var result = service.Evaluate(plan, from, to, [meter], _use);
 
         result.VariableCost.Should().BeApproximately(10 * 0.5 + 10 * 1.0, 1e-9,
             "Friday 22:00-23:00 in Warsaw is a weekday night, Saturday 00:00-01:00 is not");
@@ -165,17 +143,17 @@ public sealed class TariffEvaluationServiceTests
     [Theory]
     [InlineData("days_in_period")]
     [InlineData("elapsed_days")]
-    public async Task EvaluateAsync_PeriodDaysOverTheSpringChange_CountTheShortDayAsAWholeDay(string variableName)
+    public void Evaluate_PeriodDaysOverTheSpringChange_CountTheShortDayAsAWholeDay(string variableName)
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 28,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
         plan.SetFormula(new TariffFormula(Guid.NewGuid(), plan.Id, "0", variableName));
         plan.AddVariable(Variable(plan, variableName, TariffVariableKind.BillingPeriodValue));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, 3, 27, 23, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, 3, 29, 22, 0, 0, TimeSpan.Zero);
 
-        var result = await service.EvaluateAsync(plan, from, to, [], fixedCostOnly: true);
+        var result = service.Evaluate(plan, from, to, [], _use, fixedCostOnly: true);
 
         result.FixedCost.Should().BeApproximately(2.0, 1e-9, "28 and 29 March are two days in Warsaw although 29 March has 23 hours");
     }
@@ -184,17 +162,17 @@ public sealed class TariffEvaluationServiceTests
     [InlineData(1, 1, 1, 4, 1, 3.0)]
     [InlineData(15, 1, 15, 2, 15, 1.0)]
     [InlineData(1, 4, 1, 4, 16, 0.5)]
-    public async Task EvaluateAsync_FixedPerBillingPeriod_IsChargedOncePerPeriodAndPartlyForAPartialOne(
+    public void Evaluate_FixedPerBillingPeriod_IsChargedOncePerPeriodAndPartlyForAPartialOne(
         int billingDay, int fromMonth, int fromDay, int toMonth, int toDay, double periods)
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, billingDay,
             TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerBillingPeriod, null, null, 10.0, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, fromMonth, fromDay, 0, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, toMonth, toDay, 0, 0, 0, TimeSpan.Zero);
 
-        var result = await service.EvaluateAsync(plan, from, to, [], fixedCostOnly: true);
+        var result = service.Evaluate(plan, from, to, [], _use, fixedCostOnly: true);
 
         result.FixedCost.Should().BeApproximately(10.0 * periods, 1e-9);
     }
@@ -204,23 +182,23 @@ public sealed class TariffEvaluationServiceTests
     [InlineData(1, 1, 4, 1, 3.0)]
     [InlineData(2, 15, 3, 1, 0.5)]
     [InlineData(2, 1, 3, 1, 1.0)]
-    public async Task EvaluateAsync_FixedPerMonth_ChargesEachCalendarMonthByTheShareOfItCovered(
+    public void Evaluate_FixedPerMonth_ChargesEachCalendarMonthByTheShareOfItCovered(
         int fromMonth, int fromDay, int toMonth, int toDay, double months)
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerMonth, null, null, 10.0, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, fromMonth, fromDay, 0, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, toMonth, toDay, 0, 0, 0, TimeSpan.Zero);
 
-        var result = await service.EvaluateAsync(plan, from, to, [], fixedCostOnly: true);
+        var result = service.Evaluate(plan, from, to, [], _use, fixedCostOnly: true);
 
         result.FixedCost.Should().BeApproximately(10.0 * months, 1e-9);
     }
 
     [Fact]
-    public async Task EvaluateAsync_FixedFormula_OverThreeBillingPeriods_ChargesEachPeriodWithItsOwnDays()
+    public void Evaluate_FixedFormula_OverThreeBillingPeriods_ChargesEachPeriodWithItsOwnDays()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -228,32 +206,32 @@ public sealed class TariffEvaluationServiceTests
         plan.AddVariable(Variable(plan, "subscription", TariffVariableKind.Constant, constant: 20.0));
         plan.AddVariable(Variable(plan, "daily", TariffVariableKind.Constant, constant: 1.0));
         plan.AddVariable(Variable(plan, "days_in_period", TariffVariableKind.BillingPeriodValue));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
 
-        var result = await service.EvaluateAsync(plan, from, to, [], fixedCostOnly: true);
+        var result = service.Evaluate(plan, from, to, [], _use, fixedCostOnly: true);
 
         result.FixedCost.Should().BeApproximately(3 * 20.0 + (31 + 28 + 31), 1e-9);
     }
 
     [Fact]
-    public async Task EvaluateAsync_FixedPerDayOverTheSpringChange_ChargesTheShortDayInFull()
+    public void Evaluate_FixedPerDayOverTheSpringChange_ChargesTheShortDayInFull()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerDay, null, null, 2.0, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), WarsawHome, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, 3, 28, 23, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, 3, 29, 22, 0, 0, TimeSpan.Zero);
 
-        var result = await service.EvaluateAsync(plan, from, to, [], fixedCostOnly: true);
+        var result = service.Evaluate(plan, from, to, [], _use, fixedCostOnly: true);
 
         result.FixedCost.Should().BeApproximately(2.0, 1e-9);
     }
 
     [Fact]
-    public async Task EvaluateAsync_UnresolvableHomeZone_IsLoggedAndEvaluatedInUtc()
+    public void Evaluate_UnresolvableHomeZone_IsLoggedAndEvaluatedInUtc()
     {
         var logger = Substitute.For<ILogger<TariffEvaluationService>>();
         var zoneId = $"Nowhere/{Guid.NewGuid():N}";
@@ -261,10 +239,10 @@ public sealed class TariffEvaluationServiceTests
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
         plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerDay, null, null, 1.0, null));
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), home, TimeProvider.System, logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), home, TimeProvider.System, logger);
         var from = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-        var result = await service.EvaluateAsync(plan, from, from.AddHours(12), [], fixedCostOnly: true);
+        var result = service.Evaluate(plan, from, from.AddHours(12), [], _use, fixedCostOnly: true);
 
         result.FixedCost.Should().BeApproximately(0.5, 1e-9);
         logger.Received(1).Log(LogLevel.Error, Arg.Any<EventId>(), Arg.Any<Arg.AnyType>(), Arg.Any<Exception?>(), Arg.Any<Func<Arg.AnyType, Exception?, string>>());
@@ -274,7 +252,7 @@ public sealed class TariffEvaluationServiceTests
         HomeConfigs.Of(new HomeConfig("Home", null, null, 100, "Europe/Warsaw", null, null));
 
     [Fact]
-    public async Task EvaluateAsync_Buckets_AdditivePerPeriodTerm_AppliedExactlyOnce()
+    public void Evaluate_Buckets_AdditivePerPeriodTerm_AppliedExactlyOnce()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -293,16 +271,10 @@ public sealed class TariffEvaluationServiceTests
         var b1 = from.AddHours(1);
         var b2 = from.AddHours(2);
 
-        var samples = new List<SamplePoint> { new(from, 0) };
-
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, b1, b2, to]);
 
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(samples);
-
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(2, 2, "kWh", [UsageQualityFlag.Ok]));
+        _use[meter.Id] = Profiles.Points(meter, (from, 2), (b1, 2), (b2, 2));
 
         _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(1.0, []));
@@ -316,16 +288,16 @@ public sealed class TariffEvaluationServiceTests
             });
         _formulaEngine.Evaluate("0", Arg.Any<IReadOnlyDictionary<string, double>>()).Returns(0.0);
 
-        var result = await _service.EvaluateAsync(plan, from, to, meters);
+        var result = _service.Evaluate(plan, from, to, meters, _use);
 
         result.VariableCost.Should().Be(11.0);
     }
 
     [Fact]
-    public async Task EvaluateAsync_Buckets_MultiplicativePerPeriodTerm_KeepsRealValueInEveryBucket()
+    public void Evaluate_Buckets_MultiplicativePerPeriodTerm_KeepsRealValueInEveryBucket()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -347,25 +319,21 @@ public sealed class TariffEvaluationServiceTests
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, b1, b2, to]);
 
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0) });
-
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(2, 2, "kWh", [UsageQualityFlag.Ok]));
+        _use[meter.Id] = Profiles.Points(meter, (from, 2), (from.AddHours(1), 2), (from.AddHours(2), 2));
 
         _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(1.0, []));
 
-        var result = await service.EvaluateAsync(plan, from, to, meters);
+        var result = service.Evaluate(plan, from, to, meters, _use);
 
         result.VariableCost.Should().BeApproximately(7.38, 1e-9);
     }
 
     [Fact]
-    public async Task EvaluateAsync_Buckets_DivisivePerPeriodTerm_ProducesFiniteTotal()
+    public void Evaluate_Buckets_DivisivePerPeriodTerm_ProducesFiniteTotal()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -387,26 +355,22 @@ public sealed class TariffEvaluationServiceTests
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, b1, b2, to]);
 
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0) });
-
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(2, 2, "kWh", [UsageQualityFlag.Ok]));
+        _use[meter.Id] = Profiles.Points(meter, (from, 2), (from.AddHours(1), 2), (from.AddHours(2), 2));
 
         _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(6.0, []));
 
-        var result = await service.EvaluateAsync(plan, from, to, meters);
+        var result = service.Evaluate(plan, from, to, meters, _use);
 
         double.IsNaN(result.VariableCost).Should().BeFalse("dividing by a zeroed per-period term yields NaN");
         result.VariableCost.Should().BeApproximately(12.0, 1e-9);
     }
 
     [Fact]
-    public async Task EvaluateAsync_Buckets_AdditivePerPeriodTerm_RealEngine_AppliedExactlyOnce()
+    public void Evaluate_Buckets_AdditivePerPeriodTerm_RealEngine_AppliedExactlyOnce()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -428,25 +392,21 @@ public sealed class TariffEvaluationServiceTests
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, b1, b2, to]);
 
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0) });
-
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(2, 2, "kWh", [UsageQualityFlag.Ok]));
+        _use[meter.Id] = Profiles.Points(meter, (from, 2), (from.AddHours(1), 2), (from.AddHours(2), 2));
 
         _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(1.0, []));
 
-        var result = await service.EvaluateAsync(plan, from, to, meters);
+        var result = service.Evaluate(plan, from, to, meters, _use);
 
         result.VariableCost.Should().BeApproximately(11.0, 1e-9);
     }
 
     [Fact]
-    public async Task EvaluateAsync_Buckets_AdditiveTermCoupledToSeededPeriodVar_AppliedOnceWithRealContext()
+    public void Evaluate_Buckets_AdditiveTermCoupledToSeededPeriodVar_AppliedOnceWithRealContext()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -469,25 +429,21 @@ public sealed class TariffEvaluationServiceTests
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, b1, b2, to]);
 
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0) });
-
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(2, 2, "kWh", [UsageQualityFlag.Ok]));
+        _use[meter.Id] = Profiles.Points(meter, (from, 2), (from.AddHours(1), 2), (from.AddHours(2), 2));
 
         _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(1.0, []));
 
-        var result = await service.EvaluateAsync(plan, from, to, meters);
+        var result = service.Evaluate(plan, from, to, meters, _use);
 
         result.VariableCost.Should().BeApproximately(13.53, 1e-9);
     }
 
     [Fact]
-    public async Task EvaluateAsync_Buckets_NonLinearInUsageTerm_NotAliasedAsAdditive()
+    public void Evaluate_Buckets_NonLinearInUsageTerm_NotAliasedAsAdditive()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -510,25 +466,21 @@ public sealed class TariffEvaluationServiceTests
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, b1, b2, b3, to]);
 
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0) });
-
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(2, 2, "kWh", [UsageQualityFlag.Ok]));
+        _use[meter.Id] = Profiles.Points(meter, (from, 2), (b1, 2), (b2, 2), (b3, 2));
 
         _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(1.0, []));
 
-        var result = await service.EvaluateAsync(plan, from, to, meters);
+        var result = service.Evaluate(plan, from, to, meters, _use);
 
         result.VariableCost.Should().BeApproximately(18.0, 1e-9);
     }
 
     [Fact]
-    public async Task EvaluateAsync_Buckets_PrefetchedSamples_PrependsPreWindowAnchor()
+    public void Evaluate_Buckets_CumulativeCounter_CountsTheStepFromAReadingBeforeTheWindow()
     {
         var realFormulaEngine = new FormulaEngine();
-        var service = new TariffEvaluationService(_consumptionService, realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(realFormulaEngine, _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
 
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -545,36 +497,23 @@ public sealed class TariffEvaluationServiceTests
         var to = from.AddHours(2);
         var boundary = from.AddHours(1);
 
-        var preFetched = new Dictionary<Guid, IReadOnlyList<SamplePoint>>
-        {
-            [meter.Id] = new List<SamplePoint>
-            {
-                new(from.AddMinutes(-30), 90),
-                new(from.AddMinutes(10), 100),
-                new(from.AddMinutes(30), 130),
-                new(from.AddMinutes(90), 140),
-            }
-        };
+        _use[meter.Id] = Profiles.Read(
+            meter, from.AddHours(-1), to,
+            (from.AddMinutes(-30), 90), (from.AddMinutes(10), 100), (from.AddMinutes(30), 130), (from.AddMinutes(90), 140));
 
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, boundary, to]);
 
-        _consumptionService
-            .Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(ci => ConsumptionCalculator.Calculate(
-                (IReadOnlyList<SamplePoint>)ci[0], meter.MeasurementKind, meter.Unit));
-
         _coefficientResolver.Resolve(rateVar, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(1.0, []));
 
-        var result = await service.EvaluateAsync(plan, from, to, meters,
-            preFetchedSamples: preFetched);
+        var result = service.Evaluate(plan, from, to, meters, _use);
 
         result.VariableCost.Should().Be(50.0);
     }
 
     [Fact]
-    public async Task EvaluateAsync_MeterQualityFlag_IsReportedAsProseNotTheEnumName()
+    public void Evaluate_MeterQualityFlag_IsReportedAsProseNotTheEnumName()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -585,13 +524,10 @@ public sealed class TariffEvaluationServiceTests
         var from = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
         var to = from.AddDays(1);
 
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 10), new(to, 20) });
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(10, 10, "kWh", [UsageQualityFlag.CounterResetDetected]));
+        _use[meter.Id] = Profiles.Points(meter, MeterHourMarks.CounterReset, (from, 10));
         _formulaEngine.Evaluate(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, double>>()).Returns(0.0);
 
-        var result = await _service.EvaluateAsync(plan, from, to, new[] { meter });
+        var result = _service.Evaluate(plan, from, to, new[] { meter }, _use);
 
         result.QualityWarnings.Should().Contain(w => w.Contains("Meter 'Meter'"),
             "the attribution names which meter is affected");
@@ -601,7 +537,7 @@ public sealed class TariffEvaluationServiceTests
     }
 
     [Fact]
-    public async Task EvaluateAsync_UnmappedMeasuredUsage_PricesTheMeterBeingEvaluated()
+    public void Evaluate_UnmappedMeasuredUsage_PricesTheMeterBeingEvaluated()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -613,16 +549,13 @@ public sealed class TariffEvaluationServiceTests
         var from = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
         var to = from.AddDays(1);
 
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0), new(to, 7) });
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(7, 7, "kWh", [UsageQualityFlag.Ok]));
+        _use[meter.Id] = Profiles.Points(meter, (from, 7));
         _formulaEngine.Evaluate("usage * rate", Arg.Any<IReadOnlyDictionary<string, double>>())
             .Returns(ci => ((IReadOnlyDictionary<string, double>)ci[1])["usage"] *
                            ((IReadOnlyDictionary<string, double>)ci[1])["rate"]);
         _formulaEngine.Evaluate("0", Arg.Any<IReadOnlyDictionary<string, double>>()).Returns(0.0);
 
-        var result = await _service.EvaluateAsync(plan, from, to, new[] { meter });
+        var result = _service.Evaluate(plan, from, to, new[] { meter }, _use);
 
         result.VariableCost.Should().Be(14.0, "7 kWh at a rate of 2 is 14");
         result.QualityWarnings.Should().NotContain(w => w.Contains("No meter resolved"));
@@ -633,23 +566,20 @@ public sealed class TariffEvaluationServiceTests
     [InlineData("max(usage * rate, 0.5)", true)]
     [InlineData("usage * rate + calc * 3", true)]
     [InlineData("usage * rate + 0.5 + calc", false)]
-    public async Task A_calculated_usage_row_converted_to_a_fixed_zero_costs_what_the_stored_row_cost(string expression, bool timeOfDay)
+    public void A_calculated_usage_row_converted_to_a_fixed_zero_costs_what_the_stored_row_cost(string expression, bool timeOfDay)
     {
         const int StoredCalculatedUsageKind = 1;
-        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
+        var service = new TariffEvaluationService(new FormulaEngine(), _coefficientResolver, HomeConfigs.Default, TimeProvider.System, _logger);
         var from = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
         var to = from.AddHours(3);
         var meter = CumulativeMeter();
         _coefficientResolver.SplitIntoBuckets(from, to, Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<TimeZoneInfo>(), Arg.Any<CancellationToken>())
             .Returns([from, from.AddHours(1), from.AddHours(2), to]);
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0) });
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), meter.MeasurementKind, meter.Unit)
-            .Returns(new UsageResult(2, 2, "kWh", [UsageQualityFlag.Ok]));
+        _use[meter.Id] = Profiles.Points(meter, (from, 2), (from.AddHours(1), 2), (from.AddHours(2), 2));
         _coefficientResolver.Resolve(Arg.Any<TariffVariable>(), Arg.Any<IReadOnlyList<ScheduledCoefficientRule>>(), Arg.Any<DateTimeOffset>(), Arg.Any<TimeZoneInfo>())
             .Returns(new CoefficientResolutionResult(1.0, []));
 
-        async Task<double> CostWith(TariffVariableKind calcKind, double? calcValue)
+        double CostWith(TariffVariableKind calcKind, double? calcValue)
         {
             var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
                 TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -657,18 +587,18 @@ public sealed class TariffEvaluationServiceTests
             plan.AddVariable(Variable(plan, "usage", TariffVariableKind.MeasuredUsage));
             plan.AddVariable(Variable(plan, "rate", timeOfDay ? TariffVariableKind.ScheduledCoefficient : TariffVariableKind.Constant, constant: 1.0));
             plan.AddVariable(Variable(plan, "calc", calcKind, constant: calcValue));
-            return (await service.EvaluateAsync(plan, from, to, [meter])).VariableCost;
+            return service.Evaluate(plan, from, to, [meter], _use).VariableCost;
         }
 
-        var stored = await CostWith((TariffVariableKind)StoredCalculatedUsageKind, null);
-        var converted = await CostWith(TariffVariableKind.Constant, 0);
+        var stored = CostWith((TariffVariableKind)StoredCalculatedUsageKind, null);
+        var converted = CostWith(TariffVariableKind.Constant, 0);
 
         converted.Should().Be(stored);
         stored.Should().BeGreaterThan(0);
     }
 
     [Fact]
-    public async Task EvaluateAsync_UnmappedMeasuredUsage_SumsEveryMeterHandedIn()
+    public void Evaluate_UnmappedMeasuredUsage_SumsEveryMeterHandedIn()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -684,25 +614,20 @@ public sealed class TariffEvaluationServiceTests
         var from = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
         var to = from.AddDays(1);
 
-        _consumptionService.GetSamplesAsync(a, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0), new(to, 4) });
-        _consumptionService.GetSamplesAsync(b, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0), new(to, 6) });
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), Arg.Any<MeasurementKind>(), Arg.Any<string>())
-            .Returns(ci => new UsageResult(0, ((IReadOnlyList<SamplePoint>)ci[0])[^1].NumericValue, "kWh",
-                                           [UsageQualityFlag.Ok]));
+        _use[a.Id] = Profiles.Points(a, (from, 4));
+        _use[b.Id] = Profiles.Points(b, (from, 6));
         _formulaEngine.Evaluate("usage * rate", Arg.Any<IReadOnlyDictionary<string, double>>())
             .Returns(ci => ((IReadOnlyDictionary<string, double>)ci[1])["usage"] *
                            ((IReadOnlyDictionary<string, double>)ci[1])["rate"]);
         _formulaEngine.Evaluate("0", Arg.Any<IReadOnlyDictionary<string, double>>()).Returns(0.0);
 
-        var result = await _service.EvaluateAsync(plan, from, to, new[] { a, b });
+        var result = _service.Evaluate(plan, from, to, new[] { a, b }, _use);
 
         result.VariableCost.Should().Be(10.0, "4 + 6 kWh at a rate of 1");
     }
 
     [Fact]
-    public async Task EvaluateAsync_MappedMeasuredUsage_StillPinsToTheNamedMeter()
+    public void Evaluate_MappedMeasuredUsage_StillPinsToTheNamedMeter()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -719,23 +644,19 @@ public sealed class TariffEvaluationServiceTests
         var from = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
         var to = from.AddDays(1);
 
-        _consumptionService.GetSamplesAsync(mapped, from, to, Arg.Any<CancellationToken>())
-            .Returns(new List<SamplePoint> { new(from, 0), new(to, 5) });
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), Arg.Any<MeasurementKind>(), Arg.Any<string>())
-            .Returns(new UsageResult(5, 5, "kWh", [UsageQualityFlag.Ok]));
+        _use[mapped.Id] = Profiles.Points(mapped, (from, 5));
         _formulaEngine.Evaluate("usage * rate", Arg.Any<IReadOnlyDictionary<string, double>>())
             .Returns(ci => ((IReadOnlyDictionary<string, double>)ci[1])["usage"] *
                            ((IReadOnlyDictionary<string, double>)ci[1])["rate"]);
         _formulaEngine.Evaluate("0", Arg.Any<IReadOnlyDictionary<string, double>>()).Returns(0.0);
 
-        var result = await _service.EvaluateAsync(plan, from, to, new[] { mapped, other });
+        var result = _service.Evaluate(plan, from, to, new[] { mapped, other }, _use);
 
         result.VariableCost.Should().Be(5.0, "only the mapped meter counts");
-        await _consumptionService.DidNotReceive().GetSamplesAsync(other, from, to, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task EvaluateAsync_MappingNamesAnAbsentMeter_StillWarnsAndPricesZero()
+    public void Evaluate_MappingNamesAnAbsentMeter_StillWarnsAndPricesZero()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -748,14 +669,14 @@ public sealed class TariffEvaluationServiceTests
         var to = from.AddDays(1);
         _formulaEngine.Evaluate(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, double>>()).Returns(0.0);
 
-        var result = await _service.EvaluateAsync(plan, from, to, new[] { CumulativeMeter() });
+        var result = _service.Evaluate(plan, from, to, new[] { CumulativeMeter() }, _use);
 
         result.QualityWarnings.Should().Contain(w => w.Contains("No meter resolved"),
             "a mapping that names a meter which is not there is a configuration error, not a per-meter variable");
     }
 
     [Fact]
-    public async Task EvaluateAsync_SimplePerScheduledUsage_UnmappedVariable_PricesEveryMeterHandedIn()
+    public void Evaluate_SimplePerScheduledUsage_UnmappedVariable_PricesEveryMeterHandedIn()
     {
         var (plan, rateVar) = SimpleScheduledPlan(mapping: null);
         var a = CumulativeMeter();
@@ -764,27 +685,27 @@ public sealed class TariffEvaluationServiceTests
             null, null, true, null, DateTimeOffset.UtcNow);
         var (from, to) = ArrangeOneBucketAtRateTwo(rateVar, (a, 4), (b, 6));
 
-        var result = await _service.EvaluateAsync(plan, from, to, new[] { a, b });
+        var result = _service.Evaluate(plan, from, to, new[] { a, b }, _use);
 
         result.VariableCost.Should().Be(20.0, "4 + 6 kWh at a rate of 2");
         result.QualityWarnings.Should().NotContain(w => w.Contains("No meter resolved"));
     }
 
     [Fact]
-    public async Task EvaluateAsync_SimplePerScheduledUsage_MappingNamesAnAbsentMeter_WarnsAndPricesZero()
+    public void Evaluate_SimplePerScheduledUsage_MappingNamesAnAbsentMeter_WarnsAndPricesZero()
     {
         var (plan, rateVar) = SimpleScheduledPlan(mapping: "{\"meterId\": \"00000000-0000-0000-0000-0000000000ff\"}");
         var meter = CumulativeMeter();
         var (from, to) = ArrangeOneBucketAtRateTwo(rateVar, (meter, 4));
 
-        var result = await _service.EvaluateAsync(plan, from, to, new[] { meter });
+        var result = _service.Evaluate(plan, from, to, new[] { meter }, _use);
 
         result.VariableCost.Should().Be(0.0);
         result.QualityWarnings.Should().Contain("No meter resolved for variable 'usage'. Using 0.");
     }
 
     [Fact]
-    public async Task EvaluateAsync_BucketedAdvanced_MappingNamesAnAbsentMeter_Warns()
+    public void Evaluate_BucketedAdvanced_MappingNamesAnAbsentMeter_Warns()
     {
         var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
             TariffMode.AdvancedFormula, DateTimeOffset.UtcNow);
@@ -796,7 +717,7 @@ public sealed class TariffEvaluationServiceTests
         var (from, to) = ArrangeOneBucketAtRateTwo(rateVar);
         _formulaEngine.Evaluate(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, double>>()).Returns(0.0);
 
-        var result = await _service.EvaluateAsync(plan, from, to, new[] { CumulativeMeter() });
+        var result = _service.Evaluate(plan, from, to, new[] { CumulativeMeter() }, _use);
 
         result.QualityWarnings.Should().Contain("No meter resolved for variable 'usage'. Using 0.");
     }
@@ -824,12 +745,8 @@ public sealed class TariffEvaluationServiceTests
             .Returns(new CoefficientResolutionResult(2.0, []));
         foreach (var (meter, usage) in readings)
         {
-            _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>())
-                .Returns(new List<SamplePoint> { new(from, 0), new(to, usage) });
+            _use[meter.Id] = Profiles.Points(meter, (from, usage));
         }
-        _consumptionService.Calculate(Arg.Any<IReadOnlyList<SamplePoint>>(), Arg.Any<MeasurementKind>(), Arg.Any<string>())
-            .Returns(ci => new UsageResult(0, ((IReadOnlyList<SamplePoint>)ci[0])[^1].NumericValue, "kWh",
-                                           [UsageQualityFlag.Ok]));
         return (from, to);
     }
 }

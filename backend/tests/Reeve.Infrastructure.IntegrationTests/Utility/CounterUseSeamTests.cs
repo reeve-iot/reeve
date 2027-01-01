@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Utility;
@@ -15,6 +16,8 @@ namespace Reeve.Infrastructure.IntegrationTests.Utility;
 public sealed class CounterUseSeamTests
 {
     private static readonly DateTimeOffset Day = new(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static readonly FakeTimeProvider Clock = new(new DateTimeOffset(2026, 3, 3, 0, 0, 0, TimeSpan.Zero));
 
     private static async Task<(ReeveDbContext Db, AnalyticsService Analytics, Guid UserId, Guid DeviceId)> SeedAsync(string name)
     {
@@ -101,8 +104,8 @@ public sealed class CounterUseSeamTests
 
         var from = Day.AddHours(1);
         var to = Day.AddHours(12);
-        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-        var aggregation = new UtilityAggregationService(db, consumption, Substitute.For<ITariffEvaluationService>(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
+        await StoredHours.FillAsync(db, Clock);
+        var aggregation = new UtilityAggregationService(db, StoredHours.Reader(db, Clock), Substitute.For<ITariffEvaluationService>(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
         var chart = await analytics.GetChartDataAsync(userId, new HistoricalChartRequest(from, to, [new AnalyticsSeriesConfig(deviceId, "energy")]));
         var utility = await aggregation.GetAggregationAsync(userId,
@@ -140,10 +143,11 @@ public sealed class CounterUseSeamTests
         var from = Day.AddHours(2);
         var to = Day.AddHours(12);
         var chart = await analytics.GetChartDataAsync(userId, new HistoricalChartRequest(from, to, [new AnalyticsSeriesConfig(deviceId, "energy")]));
-        var total = await new ConsumptionCalculationService(db, TimeProvider.System).CalculateAsync(meter, from, to, CancellationToken.None);
+        await StoredHours.FillAsync(db, Clock);
+        var total = await StoredHours.UseAsync(db, Clock, meter, from, to);
 
         chart.Series.Single().Use!.Sum(p => p.Value).Should().BeApproximately(60 + 40, 1e-9);
-        total.RawValue.Should().BeApproximately(60 + 40, 1e-9);
+        (total.NormalizedValue * 1000).Should().BeApproximately(60 + 40, 1e-9);
     }
 
     [Fact]
@@ -167,10 +171,10 @@ public sealed class CounterUseSeamTests
         db.TelemetrySamples.RemoveRange(old);
         await db.SaveChangesAsync();
 
-        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-        var tariffs = new TariffEvaluationService(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System,
+        await StoredHours.FillAsync(db, Clock);
+        var tariffs = new TariffEvaluationService(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, Clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TariffEvaluationService>.Instance);
-        var aggregation = new UtilityAggregationService(db, consumption, tariffs, new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
+        var aggregation = new UtilityAggregationService(db, StoredHours.Reader(db, Clock), tariffs, new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
         var utility = await aggregation.GetAggregationAsync(userId, new UtilityAggregationRequest(
             ["Electricity"], null, null, null, plan.Id, Day.AddHours(1), Day.AddHours(12), UtilityGranularity.Hour, UtilityGroupBy.Meter, false));
@@ -194,10 +198,10 @@ public sealed class CounterUseSeamTests
         db.TelemetrySamples.RemoveRange(old);
         await db.SaveChangesAsync();
 
-        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
+        await StoredHours.FillAsync(db, Clock);
         var series = new AnalyticsSeriesConfig(deviceId, "energy");
         async Task<double> Total(DateTimeOffset from, DateTimeOffset to) =>
-            (await consumption.CalculateAsync(meter, from, to, CancellationToken.None)).RawValue;
+            Math.Round((await StoredHours.UseAsync(db, Clock, meter, from, to)).NormalizedValue * 1000, 6);
         async Task<(double Chart, double Stats)> Surfaces(DateTimeOffset from, DateTimeOffset to) => (
             (await analytics.GetChartDataAsync(userId, new HistoricalChartRequest(from, to, [series]))).Series.Single().Use!.Sum(p => p.Value),
             (await analytics.GetStatisticsAsync(userId, new StatisticsRequest(from, to, [series], ["use"]))).Rows.Single().Use!.Value);
@@ -227,16 +231,16 @@ public sealed class CounterUseSeamTests
     public async Task Windows_that_meet_in_the_middle_of_an_hour_past_retention_add_up_to_the_whole()
     {
         var (db, _, _, _, meter) = await SeedDroppedHoursAsync(nameof(Windows_that_meet_in_the_middle_of_an_hour_past_retention_add_up_to_the_whole), 240);
-        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
+        await StoredHours.FillAsync(db, Clock);
         async Task<double> Total(DateTimeOffset from, DateTimeOffset to) =>
-            (await consumption.CalculateAsync(meter, from, to, CancellationToken.None)).RawValue;
+            Math.Round((await StoredHours.UseAsync(db, Clock, meter, from, to)).NormalizedValue * 1000, 6);
 
         var first = await Total(Day.AddHours(1), Day.AddMinutes(150));
         var second = await Total(Day.AddMinutes(150), Day.AddHours(12));
         var whole = await Total(Day.AddHours(1), Day.AddHours(12));
 
-        first.Should().Be(100);
-        second.Should().Be(400);
+        first.Should().Be(175, "the stored hour the windows meet in is split by time");
+        second.Should().Be(325);
         (first + second).Should().Be(whole);
     }
 
@@ -248,11 +252,12 @@ public sealed class CounterUseSeamTests
         var to = Day.AddHours(12);
         var series = new AnalyticsSeriesConfig(deviceId, "energy");
 
-        var total = await new ConsumptionCalculationService(db, TimeProvider.System).CalculateAsync(meter, from, to, CancellationToken.None);
+        await StoredHours.FillAsync(db, Clock);
+        var total = await StoredHours.UseAsync(db, Clock, meter, from, to);
         var chart = await analytics.GetChartDataAsync(userId, new HistoricalChartRequest(from, to, [series]));
         var stats = await analytics.GetStatisticsAsync(userId, new StatisticsRequest(from, to, [series], ["use"]));
 
-        total.RawValue.Should().Be(100);
+        (total.NormalizedValue * 1000).Should().BeApproximately(50 * (50.0 / 60) + 50, 1e-9, "the stored first hour is split by time");
         chart.Series.Single().Use!.Sum(p => p.Value).Should().BeApproximately(100, 1e-9);
         stats.Rows.Single().Use.Should().BeApproximately(100, 1e-9);
     }

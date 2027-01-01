@@ -5,6 +5,7 @@ using Reeve.Application.Utility;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Utility.Hours;
 using DomainEntities = Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Tests.Utility;
@@ -13,7 +14,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
 {
     private readonly ReeveDbContext _dbContext;
     private readonly ITariffEvaluationService _tariffEvaluationService = Substitute.For<ITariffEvaluationService>();
-    private readonly IConsumptionCalculationService _consumptionService = Substitute.For<IConsumptionCalculationService>();
+    private readonly FakeMeterUseReader _reader = new();
     private readonly IFormulaEngine _formulaEngine = Substitute.For<IFormulaEngine>();
     private readonly UtilityPreviewService _service;
 
@@ -23,7 +24,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
             .Options;
         _dbContext = new ReeveDbContext(options);
-        _service = new UtilityPreviewService(_dbContext, _tariffEvaluationService, _consumptionService, _formulaEngine, new PermissiveUtilityDeviceAccessFilter(_dbContext));
+        _service = new UtilityPreviewService(_dbContext, _tariffEvaluationService, _reader, _formulaEngine, new PermissiveUtilityDeviceAccessFilter(_dbContext));
     }
 
     public void Dispose() => _dbContext.Dispose();
@@ -36,12 +37,13 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         new(id, "Meter", DomainEntities.UtilityType.Electricity, Guid.NewGuid(), "energy", "kWh",
             DomainEntities.MeasurementKind.CumulativeCounter, null, parentId, true, null, DateTimeOffset.UtcNow);
 
-    private void UsageOf(DomainEntities.UtilityMeter meter, DateTimeOffset from, DateTimeOffset to, UsageResult usage)
-    {
-        IReadOnlyList<SamplePoint> samples = [new(from, usage.NormalizedValue)];
-        _consumptionService.GetSamplesAsync(meter, from, to, Arg.Any<CancellationToken>()).Returns(samples);
-        _consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit).Returns(usage);
-    }
+    private void UsageOf(DomainEntities.UtilityMeter meter, DateTimeOffset at, UsageResult usage) =>
+        _reader.Uses[meter.Id] = MeterUse.Of(
+            meter.MeasurementKind,
+            usage.NormalizedUnit,
+            [new UseSegment(
+                at, at, usage.NormalizedValue,
+                usage.Flags.Contains(UsageQualityFlag.CounterResetDetected) ? DomainEntities.MeterHourMarks.CounterReset : DomainEntities.MeterHourMarks.None)]);
 
     public static TheoryData<double> RefusedRangeHours => [0, -1, UtilityRequestRange.MaxSpan.TotalHours + 1];
 
@@ -59,7 +61,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var action = async () => await _service.HistoricalPreviewAsync(Guid.NewGuid(), request);
 
         await action.Should().ThrowAsync<ArgumentException>();
-        await _consumptionService.DidNotReceiveWithAnyArgs().GetSamplesAsync(default!, default, default, default);
+        _reader.Reads.Should().BeEmpty();
     }
 
     [Fact]
@@ -76,10 +78,10 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-30);
         var to = DateTimeOffset.UtcNow;
 
-        UsageOf(meter, from, to, new UsageResult(300, 300, "kWh", [UsageQualityFlag.Ok]));
+        UsageOf(meter, from, new UsageResult(300, "kWh", [UsageQualityFlag.Ok]));
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(100, 20, 120, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -102,8 +104,8 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-30);
         var to = DateTimeOffset.UtcNow;
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 12, 12, []));
 
         var result = await _service.HistoricalPreviewAsync(Guid.NewGuid(), new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId));
@@ -127,10 +129,10 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-30);
         var to = DateTimeOffset.UtcNow;
 
-        UsageOf(childMeter, from, to, new UsageResult(100, 100, "kWh", [UsageQualityFlag.Ok]));
+        UsageOf(childMeter, from, new UsageResult(100, "kWh", [UsageQualityFlag.Ok]));
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(50, 0, 50, []));
 
         var request = new HistoricalSensorPreviewRequest(childMeter.Id, null, null, false, from, to, planId);
@@ -154,10 +156,10 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-30);
         var to = DateTimeOffset.UtcNow;
 
-        UsageOf(rootMeter, from, to, new UsageResult(300, 300, "kWh", [UsageQualityFlag.Ok]));
+        UsageOf(rootMeter, from, new UsageResult(300, "kWh", [UsageQualityFlag.Ok]));
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(200, 25, 225, []));
 
         var request = new HistoricalSensorPreviewRequest(rootMeter.Id, null, null, false, from, to, planId);
@@ -171,7 +173,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
     public async Task ManualPreviewAsync_DivisionByZero_ReturnsFiniteErrorResponse()
     {
         var service = new UtilityPreviewService(
-            _dbContext, _tariffEvaluationService, _consumptionService, new FormulaEngine(),
+            _dbContext, _tariffEvaluationService, _reader, new FormulaEngine(),
             new PermissiveUtilityDeviceAccessFilter(_dbContext));
 
         var request = new ManualFormulaPreviewRequest(
@@ -211,7 +213,7 @@ public sealed class UtilityPreviewServiceTests : IDisposable
     public async Task ManualPreviewAsync_FiniteResult_ReturnsComputedCostsWithNoError()
     {
         var service = new UtilityPreviewService(
-            _dbContext, _tariffEvaluationService, _consumptionService, new FormulaEngine(),
+            _dbContext, _tariffEvaluationService, _reader, new FormulaEngine(),
             new PermissiveUtilityDeviceAccessFilter(_dbContext));
 
         var request = new ManualFormulaPreviewRequest(
@@ -242,11 +244,11 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-30);
         var to = DateTimeOffset.UtcNow;
 
-        UsageOf(meter, from, to, new UsageResult(300, 300, "kWh", [UsageQualityFlag.Ok]));
+        UsageOf(meter, from, new UsageResult(300, "kWh", [UsageQualityFlag.Ok]));
 
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(double.NaN, double.NaN, double.NaN, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -273,11 +275,11 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-7);
         var to = DateTimeOffset.UtcNow;
 
-        UsageOf(meter, from, to, new UsageResult(50, 50, "kWh", [UsageQualityFlag.Ok]));
+        UsageOf(meter, from, new UsageResult(50, "kWh", [UsageQualityFlag.Ok]));
 
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(double.PositiveInfinity, 0, double.PositiveInfinity, []));
 
         var request = new HistoricalSensorPreviewRequest(meter.Id, null, null, false, from, to, planId);
@@ -300,8 +302,8 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var to = DateTimeOffset.UtcNow;
 
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 0, 0, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -324,10 +326,10 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-7);
         var to = DateTimeOffset.UtcNow;
 
-        UsageOf(meter, from, to, new UsageResult(18320, 18320, "bananas", [UsageQualityFlag.UnsupportedConversion]));
+        UsageOf(meter, from, new UsageResult(18320, "bananas", [UsageQualityFlag.UnsupportedConversion]));
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 0, 0, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -351,10 +353,10 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-7);
         var to = DateTimeOffset.UtcNow;
 
-        UsageOf(meter, from, to, new UsageResult(10, 10, "kWh", [UsageQualityFlag.CounterResetDetected]));
+        UsageOf(meter, from, new UsageResult(10, "kWh", [UsageQualityFlag.CounterResetDetected]));
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 0, 0, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);
@@ -378,10 +380,10 @@ public sealed class UtilityPreviewServiceTests : IDisposable
         var from = DateTimeOffset.UtcNow.AddDays(-7);
         var to = DateTimeOffset.UtcNow;
 
-        UsageOf(meter, from, to, new UsageResult(300, 300, "kWh", [UsageQualityFlag.Ok]));
+        UsageOf(meter, from, new UsageResult(300, "kWh", [UsageQualityFlag.Ok]));
         _tariffEvaluationService
-            .EvaluateAsync(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
-                Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>?>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
+            .Evaluate(plan, from, to, Arg.Any<IReadOnlyCollection<DomainEntities.UtilityMeter>>(),
+                Arg.Any<IReadOnlyDictionary<Guid, MeterUse>>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IReadOnlySet<Guid>?>(), Arg.Any<CancellationToken>())
             .Returns(new TariffEvaluationResult(0, 0, 0, []));
 
         var request = new HistoricalSensorPreviewRequest(null, null, null, true, from, to, planId);

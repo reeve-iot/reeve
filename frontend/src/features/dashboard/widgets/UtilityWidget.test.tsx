@@ -496,7 +496,7 @@ describe('UtilityWidget', () => {
   it('applies the no-tariff and warning treatment to expanded child rows too', async () => {
     const child = {
       ...makeRow('salon', 'Salon', 'Electricity', 0, 60),
-      qualityWarnings: ['The sensor reported infrequently during this period, so usage is a rough estimate.'],
+      qualityWarnings: ['Part of this period is older than the readings Reeve keeps, so its usage is an estimate.'],
     }
     const parent = { ...makeRow('electricity', 'Electricity', 'Electricity', 0, 100), children: [child] }
     testServer.use(
@@ -509,7 +509,7 @@ describe('UtilityWidget', () => {
     fireEvent.click(await screen.findByRole('button', { name: /expand|collapse/i }))
 
     expect(await screen.findByText('Salon')).toBeInTheDocument()
-    expect(await screen.findByLabelText(/reported infrequently/i)).toBeInTheDocument()
+    expect(await screen.findByLabelText(/older than the readings/i)).toBeInTheDocument()
     expect(screen.queryByText('$0.00')).not.toBeInTheDocument()
   })
 })

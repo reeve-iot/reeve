@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Infrastructure.Utility.Hours;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -20,7 +21,7 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Day = new(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private readonly FakeTimeProvider clock = new(Day.AddHours(14));
+    private FakeTimeProvider clock = new(Day.AddHours(14));
 
     private ReeveDbContext db = null!;
 
@@ -34,6 +35,7 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
         var meter = await MeterOf(DeviceAvailability.Online, lastReport: Day.AddHours(-70));
         Seed(meter, (-72, 500));
         var plan = await RatePlan(perKwh: 2);
+        await StoredHours.FillAsync(db, clock);
 
         var response = await Aggregation().GetAggregationAsync(Guid.NewGuid(), new UtilityAggregationRequest(
             ["Electricity"], [meter.Id], null, null, plan.Id, Day, Day.AddDays(1), UtilityGranularity.Hour, UtilityGroupBy.Meter, false));
@@ -69,14 +71,17 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
         (await Usage(meter, 0, 24)).NormalizedValue.Should().BeApproximately(24, 1e-9);
     }
 
-    [Fact]
-    public async Task A_reading_after_the_period_in_the_same_hour_does_not_reach_back_into_it()
+    [Theory]
+    [InlineData(9.1, 0)]
+    [InlineData(14, 0.25)]
+    public async Task A_reading_after_the_period_in_the_same_hour_reaches_back_only_once_the_hour_is_stored(double nowHour, double expectedKwh)
     {
+        clock = new FakeTimeProvider(Day.AddHours(nowHour));
         var meter = await MeterOf(DeviceAvailability.Online, lastReport: Day.AddHours(13));
         Seed(meter, (-10, 0), (8.75, 2000));
         await RefreshHours();
 
-        (await Usage(meter, 6, 8.5)).NormalizedValue.Should().Be(0);
+        (await Usage(meter, 6, 8.5)).NormalizedValue.Should().BeApproximately(expectedKwh, 1e-9);
     }
 
     [Fact]
@@ -103,12 +108,11 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
     [InlineData(3600, 1200, 0, 0)]
     [InlineData(3600, 1200, 1200, 300)]
     [InlineData(24 * 3600, 8 * 3600 + 300, 1200, 300)]
-    public async Task A_range_too_dense_to_read_raw_weighs_every_reading_by_the_time_it_held(
+    public async Task A_dense_series_weighs_every_reading_by_the_time_it_held(
         int cycleSeconds, int drawingSeconds, int startSecond, double idleWatts)
     {
         const int Days = 7;
         var cycles = Days * 24 * 3600 / cycleSeconds;
-        (cycles * (drawingSeconds + 1)).Should().BeGreaterThan(HourlyReadPlan.MaxRawSamplesPerMeter);
         clock.SetUtcNow(Day.AddDays(Days + 1));
         var meter = await MeterOf(DeviceAvailability.Online, lastReport: Day);
         await db.Database.ExecuteSqlAsync($"""
@@ -119,7 +123,7 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
             """);
         await RefreshHours();
 
-        var result = await Usage(meter, startSecond / 3600.0, Days * 24 + startSecond / 3600.0);
+        var result = await Usage(meter, 0, Days * 24 + startSecond / 3600.0);
 
         result.NormalizedValue.Should().BeApproximately(
             cycles * (drawingSeconds * 1.5 + (cycleSeconds - drawingSeconds) * idleWatts / 1000) / 3600, 0.001);
@@ -127,9 +131,9 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_value_of_an_offline_device_ends_at_its_last_report_also_in_a_range_too_dense_to_read_raw()
+    public async Task The_value_of_an_offline_device_ends_at_its_last_report_also_in_a_dense_series()
     {
-        const int Readings = HourlyReadPlan.MaxRawSamplesPerMeter + 1000;
+        const int Readings = 201_000;
         clock.SetUtcNow(Day.AddDays(4));
         var meter = await MeterOf(DeviceAvailability.Offline, lastReport: Day.AddSeconds(Readings + 60));
         await db.Database.ExecuteSqlAsync($"""
@@ -176,7 +180,7 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
         var result = await Usage(meter, 0, Hours);
 
         result.NormalizedValue.Should().BeApproximately(RawFromHour + (Hours - RawFromHour) * 2, 1e-6);
-        result.Flags.Should().Equal(UsageQualityFlag.Ok);
+        result.Flags.Should().Equal(UsageQualityFlag.PartialEstimate);
     }
 
     [Fact]
@@ -193,21 +197,19 @@ public sealed class HeldPowerReadsTests : IAsyncLifetime
         (await Usage(meter, 0, 24)).NormalizedValue.Should().BeApproximately(5, 1e-9);
     }
 
-    private ConsumptionCalculationService Consumption() => new(db, clock);
-
     private TariffEvaluationService Tariff() =>
-        new(Consumption(), new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, clock, NullLogger<TariffEvaluationService>.Instance);
+        new(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, clock, NullLogger<TariffEvaluationService>.Instance);
 
     private UtilityAggregationService Aggregation() =>
-        new(db, Consumption(), Tariff(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
+        new(db, StoredHours.Reader(db, clock), Tariff(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
     private UtilityPreviewService Preview() =>
-        new(db, Tariff(), Consumption(), new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
+        new(db, Tariff(), StoredHours.Reader(db, clock), new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
 
     private async Task<UsageResult> Usage(UtilityMeter meter, double fromHour, double toHour)
     {
-        await db.SaveChangesAsync();
-        return await Consumption().CalculateAsync(meter, Day.AddHours(fromHour), Day.AddHours(toHour), CancellationToken.None);
+        await StoredHours.FillAsync(db, clock);
+        return await StoredHours.UseAsync(db, clock, meter, Day.AddHours(fromHour), Day.AddHours(toHour));
     }
 
     private async Task RefreshHours()

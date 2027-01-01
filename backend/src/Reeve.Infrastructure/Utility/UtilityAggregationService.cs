@@ -1,26 +1,24 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Configuration;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Utility.Hours;
 
 namespace Reeve.Infrastructure.Utility;
 
 internal sealed class UtilityAggregationService(
     ReeveDbContext dbContext,
-    IConsumptionCalculationService consumptionService,
+    IMeterUseReader useReader,
     ITariffEvaluationService tariffService,
     UtilityDeviceAccessFilter accessFilter,
     IFeatureConfig<HomeConfig> homeConfig,
     ReeveReadDbContext? readDbContext = null,
-    ILogger<UtilityAggregationService>? logger = null,
-    TimeProvider? timeProvider = null,
-    IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IUtilityAggregationService
+    ILogger<UtilityAggregationService>? logger = null) : IUtilityAggregationService
 {
     private readonly ReeveDbContext dbContext = readDbContext ?? dbContext;
 
@@ -45,17 +43,11 @@ internal sealed class UtilityAggregationService(
             throw new TariffPlanNotFoundException(request.TariffPlanId.Value);
         }
 
-        var bucketed = !string.IsNullOrEmpty(request.Granularity);
-        var readings = ReadingsOf(request.FromUtc, request.ToUtc,
-            meter => bucketed || tariffPlan?.UtilityType == meter.UtilityType, ct);
-
-        foreach (var meter in meters)
-        {
-            await readings.MeasureAsync(meter);
-        }
+        var period = new PeriodUse(useReader, request.FromUtc, request.ToUtc, ct);
+        await period.LoadAsync(meters);
 
         var home = FollowsHomeRule(request)
-            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, narrowedByToken: false, ct)
+            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, period, narrowedByToken: false, ct)
             : null;
         var everyDevice = home?.Basis == HomeElectricityBasis.AllDevices;
         var population = everyDevice
@@ -63,10 +55,9 @@ internal sealed class UtilityAggregationService(
             : meters;
         var all = home is null ? meters : [.. meters.Union(home.Counted)];
 
-        var meterUsage = readings.Usage;
-        var meterSamples = readings.Samples;
+        var meterUsage = period.Totals;
         var parents = await CountedMeters.LoadParentsAsync(dbContext, ct);
-        var scopes = new ScopeEvaluator(tariffService, tariffPlan, request, meterUsage, meterSamples, parents, home, ct);
+        var scopes = new ScopeEvaluator(tariffService, tariffPlan, request, period, parents, home, ct);
 
         double planFixedCost = 0;
         if (tariffPlan != null && request.IncludeFixedCosts)
@@ -74,19 +65,19 @@ internal sealed class UtilityAggregationService(
             var eligibleMeters = all.Where(m => m.UtilityType == tariffPlan.UtilityType).ToList();
             if (eligibleMeters.Count > 0)
             {
-                var fixedResult = await tariffService.EvaluateAsync(tariffPlan, request.FromUtc, request.ToUtc, eligibleMeters, fixedCostOnly: true, ct: ct);
+                var fixedResult = tariffService.Evaluate(tariffPlan, request.FromUtc, request.ToUtc, eligibleMeters, period.Profiles, fixedCostOnly: true, ct: ct);
                 planFixedCost = CoerceFiniteCost(fixedResult.FixedCost);
             }
         }
 
-        var whole = await scopes.EvaluateAsync(all, followsHome: true);
-        var rows = await GroupRowsAsync(request, all, population, everyDevice, scopes, whole.Usage, planFixedCost, tariffPlan?.UtilityType);
+        var whole = scopes.Evaluate(all, followsHome: true);
+        var rows = GroupRows(request, all, population, everyDevice, scopes, whole.Usage, planFixedCost, tariffPlan?.UtilityType);
 
         var scopeInfo = home is null
             ? BuildScopeInfo(meters, meterUsage, parents)
             : BuildHomeScopeInfo(population, home, meterUsage, parents);
 
-        var timeSeries = await GetTimeSeriesAsync(whole, all, meterUsage, meterSamples, tariffPlan, request, ct);
+        var timeSeries = GetTimeSeries(whole, all, period, tariffPlan, request, ct);
 
         return new UtilityAggregationResponse(
             request.FromUtc,
@@ -104,33 +95,30 @@ internal sealed class UtilityAggregationService(
         var request = new UtilityAggregationRequest(
             [Reeve.Contracts.UtilityType.Electricity], null, null, null, null, fromUtc, toUtc, string.Empty, UtilityGroupBy.UtilityType, false);
         var meters = await LoadMetersAsync(userId, request, ct);
-        var readings = ReadingsOf(fromUtc, toUtc, _ => false, ct);
+        var period = new PeriodUse(useReader, fromUtc, toUtc, ct);
+        await period.LoadAsync(meters);
 
-        var home = await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, readings, narrowedByToken: true, ct);
-        var used = home.Counted.Select(m => readings.Usage[m.Id]).Where(usage => usage.Measured).ToList();
+        var home = await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, meters, period, narrowedByToken: true, ct);
+        var counted = home.Counted.Select(m => period.Totals[m.Id]).ToList();
+        var used = counted.Where(usage => usage.Measured).ToList();
 
         return new HomeUseResponse(
-            used.Count == 0 ? null : used.Sum(usage => usage.NormalizedValue),
+            used.Count == 0 || counted.Any(usage => usage.HistoryPending) ? null : used.Sum(usage => usage.NormalizedValue),
             home.Basis,
             home.CountedDevices,
             home.SilentMeters,
             home.LoneMeters);
     }
 
-    private MeterReadings ReadingsOf(DateTimeOffset fromUtc, DateTimeOffset toUtc, Func<UtilityMeter, bool> keepsSamples, CancellationToken ct) =>
-        new(dbContext, consumptionService, fromUtc, toUtc, (timeProvider ?? TimeProvider.System).GetUtcNow(),
-            freshnessOptions?.Value ?? new AutomationFreshnessOptions(), keepsSamples, ct);
-
     private static bool FollowsHomeRule(UtilityAggregationRequest request) =>
         request is { MeterIds: null or { Count: 0 }, DeviceIds: null or { Count: 0 }, LocationIds: null or { Count: 0 } }
         && (request.UtilityTypes is null or { Count: 0 }
             || request.UtilityTypes.Any(type => UtilityEnum.Parse<Domain.Entities.UtilityType>(type, nameof(request.UtilityTypes)) == Domain.Entities.UtilityType.Electricity));
 
-    private async Task<List<UtilityTimeSeriesPoint>> GetTimeSeriesAsync(
+    private List<UtilityTimeSeriesPoint> GetTimeSeries(
         ScopeResult whole,
         List<UtilityMeter> selected,
-        IReadOnlyDictionary<Guid, UsageResult> meterUsage,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>> meterSamples,
+        PeriodUse period,
         TariffPlan? tariffPlan,
         UtilityAggregationRequest request,
         CancellationToken ct)
@@ -149,14 +137,8 @@ internal sealed class UtilityAggregationService(
         var countedIds = counted.Select(m => m.Id).ToHashSet();
         var pricedCountedUsage = counted
             .Where(m => m.UtilityType == tariffPlan?.UtilityType)
-            .Sum(m => meterUsage[m.Id].NormalizedValue);
+            .Sum(m => period.Totals[m.Id].NormalizedValue);
         var wholeVariableCost = whole.VariableCost;
-
-        var counterBuckets = new Dictionary<Guid, Dictionary<DateTimeOffset, double>>();
-        foreach (var meter in counted.Where(m => m.MeasurementKind == Domain.Entities.MeasurementKind.CumulativeCounter))
-        {
-            counterBuckets[meter.Id] = CounterBucketUse(meterSamples[meter.Id], buckets, request.FromUtc, logger);
-        }
 
         foreach (var bucket in buckets)
         {
@@ -166,7 +148,7 @@ internal sealed class UtilityAggregationService(
 
             foreach (var meter in counted)
             {
-                var normalized = NormalizedBucketUsage(meter, bucket, counterBuckets, meterSamples);
+                var normalized = period.Profiles[meter.Id].In(bucket.From, bucket.To).NormalizedValue;
 
                 bucketUsage += normalized;
                 if (meter.UtilityType == tariffPlan?.UtilityType)
@@ -178,9 +160,9 @@ internal sealed class UtilityAggregationService(
             double bucketCost = 0;
             if (tariffPlan != null && hasScheduledCoefficients && pricedSelected.Count > 0)
             {
-                var bucketResult = await tariffService.EvaluateAsync(
-                    tariffPlan, bucket.From, bucket.To, pricedSelected, variableCostOnly: true,
-                    preFetchedSamples: meterSamples, countedMeterIds: countedIds, ct: ct);
+                var bucketResult = tariffService.Evaluate(
+                    tariffPlan, bucket.From, bucket.To, pricedSelected, period.Profiles, variableCostOnly: true,
+                    countedMeterIds: countedIds, ct: ct);
                 bucketCost = CoerceFiniteCost(bucketResult.VariableCost);
             }
             else if (tariffPlan != null && pricedCountedUsage > 0)
@@ -192,35 +174,6 @@ internal sealed class UtilityAggregationService(
         }
 
         return timeSeries;
-    }
-
-    private double NormalizedBucketUsage(
-        UtilityMeter meter,
-        (DateTimeOffset From, DateTimeOffset To) bucket,
-        Dictionary<Guid, Dictionary<DateTimeOffset, double>> counterBuckets,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>> meterSamples)
-    {
-        if (counterBuckets.TryGetValue(meter.Id, out var byBucket))
-        {
-            byBucket.TryGetValue(bucket.From, out var rawUse);
-            return ConsumptionCalculator.NormalizeUnit(meter.Unit, rawUse).NormalizedValue;
-        }
-
-        var slice = SampleSlicingHelper.Slice(meterSamples[meter.Id], bucket.From, bucket.To, meter.MeasurementKind);
-        return consumptionService.Calculate(slice, meter.MeasurementKind, meter.Unit).NormalizedValue;
-    }
-
-    private static Dictionary<DateTimeOffset, double> CounterBucketUse(
-        IReadOnlyList<SamplePoint> samples,
-        List<(DateTimeOffset From, DateTimeOffset To)> buckets,
-        DateTimeOffset windowStart,
-        ILogger? log)
-    {
-        var carryIn = samples.Count > 0 && samples[0].RecordedAtUtc <= windowStart ? samples[0] : null;
-        var readings = carryIn is null ? samples : samples.Skip(1);
-        var bucketOf = CounterUse.AmongStarts([.. buckets.Select(b => b.From)]);
-
-        return CounterUse.PerBucket(carryIn, readings, bucketOf, log).ToDictionary(b => b.Start, b => b.Use);
     }
 
     internal static void ValidateRange(UtilityAggregationRequest request)
@@ -327,7 +280,7 @@ internal sealed class UtilityAggregationService(
         return meters.Where(m => allowedDeviceIds.Contains(m.SourceDeviceId)).ToList();
     }
 
-    private static async Task<List<UtilityAggregationRow>> GroupRowsAsync(
+    private static List<UtilityAggregationRow> GroupRows(
         UtilityAggregationRequest request,
         List<UtilityMeter> all,
         List<UtilityMeter> population,
@@ -339,13 +292,13 @@ internal sealed class UtilityAggregationService(
     {
         if (request.GroupBy == UtilityGroupBy.UtilityType)
         {
-            return await GroupRowsByUtilityTypeAsync(request, all, population, everyDevice, scopes, totalUsage, planFixedCost, planUtilityType);
+            return GroupRowsByUtilityType(request, all, population, everyDevice, scopes, totalUsage, planFixedCost, planUtilityType);
         }
 
         var rows = new List<UtilityAggregationRow>();
         foreach (var rowGroup in population.GroupBy(m => GetGroupKey(m, request.GroupBy)))
         {
-            var row = await scopes.EvaluateAsync([.. rowGroup], followsHome: everyDevice);
+            var row = scopes.Evaluate([.. rowGroup], followsHome: everyDevice);
             var first = rowGroup.First();
             rows.Add(new UtilityAggregationRow(
                 rowGroup.Key,
@@ -370,7 +323,7 @@ internal sealed class UtilityAggregationService(
         return rows;
     }
 
-    private static async Task<List<UtilityAggregationRow>> GroupRowsByUtilityTypeAsync(
+    private static List<UtilityAggregationRow> GroupRowsByUtilityType(
         UtilityAggregationRequest request,
         List<UtilityMeter> all,
         List<UtilityMeter> population,
@@ -383,13 +336,13 @@ internal sealed class UtilityAggregationService(
         var typeRows = new List<UtilityAggregationRow>();
         foreach (var utilityGroup in all.GroupBy(m => m.UtilityType))
         {
-            var group = await scopes.EvaluateAsync([.. utilityGroup], followsHome: true);
+            var group = scopes.Evaluate([.. utilityGroup], followsHome: true);
             var groupFixedCost = request.IncludeFixedCosts && planUtilityType == utilityGroup.Key ? planFixedCost : 0;
 
             var rooms = new List<(string Key, string Name, ScopeResult Scope)>();
             foreach (var roomGroup in population.Where(m => m.UtilityType == utilityGroup.Key).GroupBy(m => m.LocationId?.ToString() ?? "unassigned"))
             {
-                rooms.Add((roomGroup.Key, roomGroup.First().Location?.Name ?? "Unassigned", await scopes.EvaluateAsync([.. roomGroup], followsHome: everyDevice)));
+                rooms.Add((roomGroup.Key, roomGroup.First().Location?.Name ?? "Unassigned", scopes.Evaluate([.. roomGroup], followsHome: everyDevice)));
             }
 
             var roomsUsage = rooms.Sum(r => r.Scope.Usage);
@@ -519,7 +472,7 @@ internal sealed class UtilityAggregationService(
         var hasHierarchy = utilityMeters.Any(m => m.ParentMeterId != null);
         var roots = utilityMeters.Where(m => m.ParentMeterId == null).ToList();
 
-        if (!hasHierarchy || roots.Count != 1)
+        if (!hasHierarchy || roots.Count != 1 || HistoryPending(allMeters, meterUsage))
         {
             return new UtilityScopeInfo(UtilityScopeKind.SelectedDevices, null, null, null, null);
         }
@@ -552,7 +505,7 @@ internal sealed class UtilityAggregationService(
         {
             info = new UtilityScopeInfo(UtilityScopeKind.MixedPartial, null, null, null, null);
         }
-        else if (!supplies.Any(m => behind[m.Id].Any()))
+        else if (HistoryPending(population.Union(home.Supplies), meterUsage) || !supplies.Any(m => behind[m.Id].Any()))
         {
             info = new UtilityScopeInfo(UtilityScopeKind.SelectedDevices, null, null, null, null);
         }
@@ -572,6 +525,9 @@ internal sealed class UtilityAggregationService(
         return info with { Basis = home.Basis, SilentMeters = home.SilentMeters };
     }
 
+    private static bool HistoryPending(IEnumerable<UtilityMeter> meters, IReadOnlyDictionary<Guid, UsageResult> meterUsage) =>
+        meters.Any(m => meterUsage[m.Id].HistoryPending);
+
     private static double UsageBehind(
         Guid meterId,
         ILookup<Guid, UtilityMeter> behind,
@@ -589,8 +545,7 @@ internal sealed class UtilityAggregationService(
         ITariffEvaluationService tariffService,
         TariffPlan? plan,
         UtilityAggregationRequest request,
-        IReadOnlyDictionary<Guid, UsageResult> meterUsage,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>> meterSamples,
+        PeriodUse period,
         IReadOnlyDictionary<Guid, Guid?> parents,
         HomeElectricityUse.Home? home,
         CancellationToken ct)
@@ -599,7 +554,7 @@ internal sealed class UtilityAggregationService(
 
         private readonly Dictionary<string, ScopeResult> evaluated = [];
 
-        public async Task<ScopeResult> EvaluateAsync(IReadOnlyCollection<UtilityMeter> scope, bool followsHome)
+        public ScopeResult Evaluate(IReadOnlyCollection<UtilityMeter> scope, bool followsHome)
         {
             var ruled = followsHome && home is not null;
             var key = $"{ruled}:{string.Join(',', scope.Select(m => m.Id).Order())}";
@@ -616,23 +571,23 @@ internal sealed class UtilityAggregationService(
                     parents,
                     home is null
                         ? null
-                        : [.. scope.Where(m => m.UtilityType != Domain.Entities.UtilityType.Electricity || meterUsage[m.Id].Measured)]);
+                        : [.. scope.Where(m => m.UtilityType != Domain.Entities.UtilityType.Electricity || period.Totals[m.Id].Measured || period.Totals[m.Id].HistoryPending)]);
             var priced = scope.Where(m => m.UtilityType == plan?.UtilityType).ToList();
             TariffEvaluationResult? cost = null;
             if (priced.Count > 0)
             {
-                cost = await tariffService.EvaluateAsync(
-                    plan!, request.FromUtc, request.ToUtc, priced, variableCostOnly: true,
-                    preFetchedSamples: meterSamples, countedMeterIds: counted.Select(m => m.Id).ToHashSet(), ct: ct);
+                cost = tariffService.Evaluate(
+                    plan!, request.FromUtc, request.ToUtc, priced, period.Profiles, variableCostOnly: true,
+                    countedMeterIds: counted.Select(m => m.Id).ToHashSet(), ct: ct);
             }
 
             var unitMeter = counted.FirstOrDefault() ?? scope.FirstOrDefault();
             var result = new ScopeResult(
                 counted,
-                counted.Sum(m => meterUsage[m.Id].NormalizedValue),
+                counted.Sum(m => period.Totals[m.Id].NormalizedValue),
                 cost,
-                unitMeter is null ? string.Empty : meterUsage[unitMeter.Id].NormalizedUnit,
-                [.. counted.SelectMany(m => UsageQualityFlagDescriptions.DescribeAll(meterUsage[m.Id].Flags))
+                unitMeter is null ? string.Empty : period.Totals[unitMeter.Id].NormalizedUnit,
+                [.. counted.SelectMany(m => UsageQualityFlagDescriptions.DescribeAll(period.Totals[m.Id].Flags))
                     .Concat(cost?.QualityWarnings ?? [])
                     .Distinct()]);
             evaluated[key] = result;

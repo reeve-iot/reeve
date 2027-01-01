@@ -1,23 +1,24 @@
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Utility.Hours;
 
-namespace Reeve.Application.Utility;
+namespace Reeve.Infrastructure.Utility;
 
-public sealed record TariffEvaluationResult(
+internal sealed record TariffEvaluationResult(
     double VariableCost,
     double FixedCost,
     double TotalCost,
     IReadOnlyCollection<string> QualityWarnings);
 
-public interface ITariffEvaluationService
+internal interface ITariffEvaluationService
 {
-    Task<TariffEvaluationResult> EvaluateAsync(
+    TariffEvaluationResult Evaluate(
         TariffPlan plan,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
         IReadOnlyCollection<UtilityMeter> meters,
+        IReadOnlyDictionary<Guid, MeterUse> use,
         bool variableCostOnly = false,
         bool fixedCostOnly = false,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples = null,
         IReadOnlySet<Guid>? countedMeterIds = null,
         CancellationToken ct = default);
 }

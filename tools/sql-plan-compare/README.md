@@ -180,9 +180,8 @@ Run with `REEVE_RUN_PERFORMANCE_TESTS=1`; without it `[PerformanceFact]` skips.
 
 ## Example
 
-`ConsumptionCalculationService.GetSamplesAsync` reads the first page of a meter's samples from
-`telemetry.device_telemetry` with an interpolated raw statement. `examples/telemetry-window.raw.sql` is that statement as
-the server receives it, and `examples/telemetry-window.linq.sql` is the `ToQueryString()` of the equivalent LINQ
+The example reads the first page of one series' samples from `telemetry.device_telemetry`.
+`examples/telemetry-window.raw.sql` is an interpolated raw statement for it as the server receives it, and `examples/telemetry-window.linq.sql` is the `ToQueryString()` of the equivalent LINQ
 (`Where(...).OrderBy(RecordedAtUtc).ThenBy(Id).Select(...).Take(10000)`). The examples carry the nil UUID as the device
 id, and the command swaps in a device that has samples in the local dataset:
 

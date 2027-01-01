@@ -12,7 +12,9 @@ using Reeve.Domain.Authorization;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.Devices;
+using Reeve.Infrastructure.Tests.Utility.Hours;
 using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Utility.Hours;
 using DomainEntities = Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Tests.Utility;
@@ -41,8 +43,6 @@ public sealed class HomeElectricityAgreementTests : IDisposable
     private readonly HashSet<Guid> _silent = [];
 
     private readonly HashSet<Guid> _still = [];
-
-    private Readings? _readings;
 
     private readonly IDeviceService _deviceService = Substitute.For<IDeviceService>();
 
@@ -139,14 +139,49 @@ public sealed class HomeElectricityAgreementTests : IDisposable
     }
 
     [Fact]
-    public async Task HomeUse_GoesBehindOnlyTheSuppliesThatAreSilent()
+    public async Task HomeUse_ReadsEveryMeterItMayViewOnce()
     {
         await ArrangeAsync("M* W>M G* C>G", "MWGC", "G", string.Empty);
-        _readings = new Readings(_used, _silent, _still, null);
+        var reader = Readings();
 
-        await Aggregation().GetHomeUseAsync(_userId, From, To);
+        await new UtilityAggregationService(_dbContext, reader, _tariffs, Filter(), HomeConfigs.Default).GetHomeUseAsync(_userId, From, To);
 
-        _readings.Measured.Should().BeEquivalentTo("M", "G", "C");
+        reader.Reads.Should().ContainSingle().Which.Select(meter => meter.Name).Should().BeEquivalentTo("M", "W", "G", "C");
+    }
+
+    [Fact]
+    public async Task ASilentLookingMainMeterWhoseHistoryIsPending_IsNotSilentAndHasNoHomeFigure()
+    {
+        await ArrangeAsync("M* W>M", "MW", string.Empty, string.Empty);
+        var main = await _dbContext.UtilityMeters.SingleAsync(meter => meter.Name == "M");
+        var reader = Readings();
+        reader.Uses[main.Id] = MeterUse.Pending(main.MeasurementKind, main.Unit);
+
+        var use = await new UtilityAggregationService(_dbContext, reader, _tariffs, Filter(), HomeConfigs.Default)
+            .GetHomeUseAsync(_userId, From, To);
+
+        use.Basis.Should().Be(HomeElectricityBasis.MainMeters);
+        use.SilentMains.Should().BeEmpty();
+        use.KilowattHours.Should().BeNull();
+        Letters(use.Counted).Should().Be("M");
+    }
+
+    [Fact]
+    public async Task AMainPowerMeterInAUnitThatIsNoPowerUnit_CountsAsSilent()
+    {
+        await ArrangeAsync("M* W>M", "MW", string.Empty, string.Empty);
+        var main = await _dbContext.UtilityMeters.SingleAsync(meter => meter.Name == "M");
+        var reader = Readings();
+        reader.Uses[main.Id] = Profiles.Read(
+            DomainEntities.MeasurementKind.InstantaneousPower, "kW", From, To, To, [(From, 5)]);
+
+        var use = await new UtilityAggregationService(_dbContext, reader, _tariffs, Filter(), HomeConfigs.Default)
+            .GetHomeUseAsync(_userId, From, To);
+
+        use.Basis.Should().Be(HomeElectricityBasis.SubMeters);
+        Letters(use.SilentMains).Should().Be("M");
+        Letters(use.Counted).Should().Be("W");
+        use.KilowattHours.Should().Be(Amounts['W']);
     }
 
     [Theory]
@@ -187,7 +222,7 @@ public sealed class HomeElectricityAgreementTests : IDisposable
     {
         await ArrangeAsync(string.Empty, "F", "F", string.Empty);
         var preview = await PreviewRequestAsync();
-        _tariffs.EvaluateAsync(default!, default, default, default!, fixedCostOnly: true)
+        _tariffs.Evaluate(default!, default, default, default!, default!, fixedCostOnly: true)
             .ReturnsForAnyArgs(new TariffEvaluationResult(0, 30, 30, []));
 
         var widget = await Aggregation().GetAggregationAsync(
@@ -444,10 +479,10 @@ public sealed class HomeElectricityAgreementTests : IDisposable
 
     private UtilityAggregationService Aggregation(
         Dictionary<string, double>? values = null, UtilityDeviceAccessFilter? filter = null) =>
-        new(_dbContext, _readings ?? new Readings(_used, _silent, _still, values), _tariffs, filter ?? Filter(), HomeConfigs.Default);
+        new(_dbContext, Readings(values), _tariffs, filter ?? Filter(), HomeConfigs.Default);
 
     private UtilityPreviewService Preview(UtilityDeviceAccessFilter? filter = null) =>
-        new(_dbContext, _tariffs, new Readings(_used, _silent, _still, null), new FormulaEngine(), filter ?? Filter());
+        new(_dbContext, _tariffs, Readings(), new FormulaEngine(), filter ?? Filter());
 
     private UtilityDeviceAccessFilter Filter() =>
         new(TestAccessContexts.Create(_dbContext, Substitute.For<IAuthorizationService>()));
@@ -469,46 +504,16 @@ public sealed class HomeElectricityAgreementTests : IDisposable
             DomainEntities.TariffMode.SimpleComponents, From);
         _dbContext.TariffPlans.Add(plan);
         await _dbContext.SaveChangesAsync();
-        _tariffs.EvaluateAsync(default!, default, default, default!).ReturnsForAnyArgs(new TariffEvaluationResult(0, 0, 0, []));
+        _tariffs.Evaluate(default!, default, default, default!, default!).ReturnsForAnyArgs(new TariffEvaluationResult(0, 0, 0, []));
         return new HistoricalSensorPreviewRequest(null, null, null, true, From, To, plan.Id);
     }
 
-    private sealed class Readings(
-        Dictionary<Guid, double> used, HashSet<Guid> silent, HashSet<Guid> still, Dictionary<string, double>? values)
-        : IConsumptionCalculationService
+    private FakeMeterUseReader Readings(Dictionary<string, double>? values = null) => new()
     {
-        public List<string> Measured { get; } = [];
-
-        public Task<IReadOnlyList<SamplePoint>> GetSamplesAsync(
-            DomainEntities.UtilityMeter meter, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct)
-        {
-            Measured.Add(meter.Name);
-            return Task.FromResult(SamplesOf(meter, fromUtc));
-        }
-
-        public Task<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>> GetCounterSamplesAsync(
-            IReadOnlyCollection<DomainEntities.UtilityMeter> counters, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>>(
-                counters.ToDictionary(meter => meter.Id, meter => SamplesOf(meter, fromUtc)));
-
-        private IReadOnlyList<SamplePoint> SamplesOf(DomainEntities.UtilityMeter meter, DateTimeOffset fromUtc)
-        {
-            if (silent.Contains(meter.SourceDeviceId))
-            {
-                return [];
-            }
-
-            var baseline = new SamplePoint(fromUtc.AddHours(-1), 1000);
-            return still.Contains(meter.SourceDeviceId)
-                ? [baseline]
-                : [baseline, new SamplePoint(fromUtc, 1000 + (values?.GetValueOrDefault(meter.SourceProperty) ?? used[meter.SourceDeviceId]))];
-        }
-
-        public UsageResult Calculate(IReadOnlyList<SamplePoint> samples, DomainEntities.MeasurementKind measurementKind, string unit) =>
-            ConsumptionCalculator.Calculate(samples, measurementKind, "kWh");
-
-        public async Task<UsageResult> CalculateAsync(
-            DomainEntities.UtilityMeter meter, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken ct) =>
-            Calculate(await GetSamplesAsync(meter, fromUtc, toUtc, ct), meter.MeasurementKind, meter.Unit);
-    }
+        Otherwise = meter => _silent.Contains(meter.SourceDeviceId)
+            ? Profiles.Points(meter)
+            : Profiles.Points(meter, (From, _still.Contains(meter.SourceDeviceId)
+                ? 0
+                : values?.GetValueOrDefault(meter.SourceProperty) ?? _used[meter.SourceDeviceId])),
+    };
 }

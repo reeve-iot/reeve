@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -50,7 +49,7 @@ internal static class TelemetryIngestHarness
     {
         var rows = await UtilityMeterStateLoader.LoadAsync(db, CancellationToken.None);
         services.GetRequiredService<SettableConfigView<UtilityMeterState>>()
-            .Set(new UtilityMeterState(rows.ToFrozenSet()));
+            .Set(UtilityMeterState.Of(rows));
     }
 
     public static InfrastructureDeviceEventSink CreateSink(ServiceProvider provider, Guid instanceId, TestClock clock) =>

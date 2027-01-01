@@ -16,6 +16,8 @@ using Reeve.Infrastructure.Utility;
 using Reeve.PluginAuthoring.Building;
 using Reeve.PluginAbstractions;
 using AwesomeAssertions;
+using Reeve.Infrastructure.IntegrationTests.Utility;
+using Microsoft.Extensions.Time.Testing;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
@@ -213,9 +215,11 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         db.ChangeTracker.Clear();
         var meter = new UtilityMeter(Guid.NewGuid(), "Meter", Domain.Entities.UtilityType.Electricity, deviceId, "delta", "kWh",
             Domain.Entities.MeasurementKind.DeltaUsage, null, null, true, null, At);
-        var usage = await new ConsumptionCalculationService(db, TimeProvider.System)
-            .CalculateAsync(meter, At.AddMinutes(-5), At.AddMinutes(5), CancellationToken.None);
-        usage.RawValue.Should().Be(15, "each reading counts once however many replicas delivered it");
+        db.UtilityMeters.Add(meter);
+        var clock = new FakeTimeProvider(At.AddMinutes(5));
+        await StoredHours.FillAsync(db, clock);
+        var usage = await StoredHours.UseAsync(db, clock, meter, At.AddMinutes(-5), At.AddMinutes(5));
+        usage.NormalizedValue.Should().Be(15, "each reading counts once however many replicas delivered it");
     }
 
     [Fact]

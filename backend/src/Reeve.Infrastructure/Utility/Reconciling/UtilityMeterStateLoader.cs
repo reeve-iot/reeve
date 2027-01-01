@@ -4,12 +4,13 @@ using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Utility.Reconciling;
 
+public sealed record UtilityMeterRow(Guid Id, Guid DeviceId, string Property, string Unit, MeasurementKind Kind);
+
 internal static class UtilityMeterStateLoader
 {
-    internal static Task<List<(Guid LogicalDeviceId, string MetricName)>> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
+    internal static Task<List<UtilityMeterRow>> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
         db.UtilityMeters.AsNoTracking()
-            .Where(meter => meter.MeasurementKind == MeasurementKind.DeltaUsage)
-            .OrderBy(meter => meter.SourceDeviceId).ThenBy(meter => meter.SourceProperty)
-            .Select(meter => new ValueTuple<Guid, string>(meter.SourceDeviceId, meter.SourceProperty))
+            .OrderBy(meter => meter.Id)
+            .Select(meter => new UtilityMeterRow(meter.Id, meter.SourceDeviceId, meter.SourceProperty, meter.Unit, meter.MeasurementKind))
             .ToListAsync(cancellationToken);
 }

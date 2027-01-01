@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Reeve.Infrastructure.Utility.Hours;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Utility;
@@ -15,6 +17,8 @@ namespace Reeve.Infrastructure.IntegrationTests.Utility;
 public sealed class UsageResultPinTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset Day = new(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 5, 2, 0, 0, 0, TimeSpan.Zero));
     private ReeveDbContext db = null!;
 
     public async ValueTask InitializeAsync() => db = await TestDbContextFactory.CreateAsync();
@@ -27,7 +31,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         var result = await Window(Meter(MeasurementKind.DeltaUsage, "Wh"), Day, Day.AddHours(1));
 
         result.Flags.Should().Equal(UsageQualityFlag.MissingSamples);
-        (result.RawValue, result.NormalizedValue, result.NormalizedUnit).Should().Be((0, 0, "kWh"));
+        (result.NormalizedValue, result.NormalizedUnit).Should().Be((0, "kWh"));
     }
 
     [Fact]
@@ -39,7 +43,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         var result = await Window(meter, Day, Day.AddHours(2));
 
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
-        result.RawValue.Should().Be(2.5);
+        result.NormalizedValue.Should().Be(2.5);
     }
 
     [Fact]
@@ -54,7 +58,6 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddDays(1));
 
-        result.RawValue.Should().Be(7000);
         result.NormalizedValue.Should().Be(7);
         result.NormalizedUnit.Should().Be("kWh");
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
@@ -68,7 +71,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddMinutes(60));
 
-        result.RawValue.Should().Be(3, "the sample at 'from' counts, the one at 'to' does not");
+        result.NormalizedValue.Should().Be(3, "the sample at 'from' counts, the one at 'to' does not");
     }
 
     [Fact]
@@ -80,7 +83,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         var result = await Window(meter, Day, Day.AddHours(1));
 
         result.Flags.Should().Equal(UsageQualityFlag.UnsupportedConversion);
-        (result.RawValue, result.NormalizedValue, result.NormalizedUnit).Should().Be((5, 5, "flux"));
+        (result.NormalizedValue, result.NormalizedUnit).Should().Be((5, "flux"));
     }
 
     [Fact]
@@ -93,7 +96,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("W", UsageQualityFlag.PartialEstimate)]
+    [InlineData("W", UsageQualityFlag.MissingSamples)]
     [InlineData("kW", UsageQualityFlag.UnsupportedConversion)]
     public async Task A_single_power_reading_of_a_device_that_is_gone_is_held_for_no_time(string unit, UsageQualityFlag flag)
     {
@@ -103,7 +106,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         var result = await Window(meter, Day, Day.AddHours(1));
 
         result.Flags.Should().Equal(flag);
-        (result.RawValue, result.NormalizedValue, result.NormalizedUnit).Should().Be((0, 0, "kWh"));
+        (result.NormalizedValue, result.NormalizedUnit).Should().Be((0, "kWh"));
     }
 
     [Fact]
@@ -114,7 +117,6 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddHours(2));
 
-        result.RawValue.Should().BeApproximately(700, 1e-9);
         result.NormalizedValue.Should().BeApproximately(0.7, 1e-12);
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
     }
@@ -127,7 +129,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddHours(1));
 
-        result.RawValue.Should().BeApproximately(1000, 1e-9);
+        result.NormalizedValue.Should().BeApproximately(1.0, 1e-12);
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
     }
 
@@ -139,7 +141,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddHours(1));
 
-        result.RawValue.Should().BeApproximately(200 * 0.5 + 1200 * 0.5, 1e-9);
+        result.NormalizedValue.Should().BeApproximately((200 * 0.5 + 1200 * 0.5) / 1000, 1e-12);
     }
 
     [Fact]
@@ -150,7 +152,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddDays(1));
 
-        result.RawValue.Should().BeApproximately(400 / 60.0 + 10_000, 1e-9);
+        result.NormalizedValue.Should().BeApproximately((400 / 60.0 + 10_000) / 1000, 1e-12);
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
     }
 
@@ -163,7 +165,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         var result = await Window(meter, Day, Day.AddHours(1));
 
         result.Flags.Should().Equal(UsageQualityFlag.UnsupportedConversion);
-        (result.RawValue, result.NormalizedValue, result.NormalizedUnit).Should().Be((0, 0, "kWh"));
+        (result.NormalizedValue, result.NormalizedUnit).Should().Be((0, "kWh"));
     }
 
     [Theory]
@@ -177,7 +179,6 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddHours(2));
 
-        result.RawValue.Should().BeApproximately(1000, 1e-9);
         result.NormalizedValue.Should().BeApproximately(1.0, 1e-12);
         result.Flags.Should().Equal(UsageQualityFlag.Ok);
     }
@@ -196,43 +197,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         var result = await Window(meter, Day, Day.AddHours(2));
 
         result.Flags.Should().Equal(UsageQualityFlag.UnsupportedConversion);
-        (result.RawValue, result.NormalizedValue).Should().Be((0, 0));
-    }
-
-    [Theory]
-    [InlineData(new[] { 60.0, 60, 300, 360, 420 }, true)]
-    [InlineData(new[] { 180.0, 180, 60, 60, 540 }, false)]
-    [InlineData(new[] { 60.0, 180, 60, 180 }, true)]
-    [InlineData(new[] { 150.0, 150, 330, 360 }, true)]
-    [InlineData(new[] { 10.0, 10, 10, 3600 }, false)]
-    [InlineData(new[] { 60.0, 120, 180, 60, 120, 180, 60 }, false)]
-    [InlineData(new[] { 60.0, 60, 60, 132, 132, 180, 180 }, true)]
-    [InlineData(new[] { 7200.0 }, false)]
-    [InlineData(new[] { 60.0, 600 }, true)]
-    [InlineData(new[] { 0.0, 0, 60, 600, 600 }, false)]
-    [InlineData(new[] { 60.0, 60, 120, 120 }, false)]
-    [InlineData(new[] { 60.0, 60, 121, 121 }, true)]
-    [InlineData(new[] { 110.0, 110, 110, 180, 300, 400, 500 }, false)]
-    public async Task Delta_gap_heuristic_flags_sparse_samples_exactly_when_the_median_exceeds_twice_the_mode(double[] gapSeconds, bool sparse)
-    {
-        var meter = Meter(MeasurementKind.DeltaUsage, "kWh");
-        SeedGaps(meter, gapSeconds);
-
-        var result = await Window(meter, Day, Day.AddDays(1));
-
-        result.Flags.Should().Equal(sparse ? [UsageQualityFlag.SparseSamples] : [UsageQualityFlag.Ok]);
-        result.RawValue.Should().Be(gapSeconds.Length + 1);
-    }
-
-    [Fact]
-    public async Task Delta_sparse_samples_in_an_unknown_unit_keep_the_conversion_flag_first()
-    {
-        var meter = Meter(MeasurementKind.DeltaUsage, "flux");
-        SeedGaps(meter, 60, 60, 300, 360, 420);
-
-        var result = await Window(meter, Day, Day.AddDays(1));
-
-        result.Flags.Should().Equal(UsageQualityFlag.UnsupportedConversion, UsageQualityFlag.SparseSamples);
+        result.NormalizedValue.Should().Be(0);
     }
 
     [Fact]
@@ -241,8 +206,6 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         var meter = Meter(MeasurementKind.InstantaneousPower, "W");
         Guid Id(int n) => new($"00000000-0000-0000-0000-{n:D12}");
         var (device, metric) = (meter.SourceDeviceId, meter.SourceProperty);
-        await using var transaction = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlRawAsync("SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off");
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO telemetry.device_telemetry ("Id", logical_device_id, "RecordedAtUtc", "MetricName", "NumericValue", "Quality") VALUES
             ({Id(11)}, {device}, {Day.AddHours(3)}, {metric}, 0, 'normal'),
@@ -253,11 +216,11 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddHours(4));
 
-        result.RawValue.Should().BeApproximately(200, 1e-9);
+        result.NormalizedValue.Should().BeApproximately(0.2, 1e-12);
     }
 
     [Fact]
-    public async Task More_than_one_page_of_samples_is_summed_once_each_even_when_rows_share_an_instant()
+    public async Task A_long_series_counts_every_row_once_even_when_rows_share_an_instant()
     {
         var meter = Meter(MeasurementKind.DeltaUsage, "kWh");
         await db.Database.ExecuteSqlAsync($"""
@@ -270,7 +233,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
         var result = await Window(meter, Day, Day.AddDays(1));
 
-        result.RawValue.Should().Be(10_001);
+        result.NormalizedValue.Should().Be(10_001);
     }
 
     [Fact]
@@ -347,7 +310,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
             Raw(meter, Day.AddHours(22), 1000), Raw(meter, Day.AddHours(23), 10000));
         await db.SaveChangesAsync();
 
-        var result = await Tariff().EvaluateAsync(ScheduledPlan(meter), Day, Day.AddDays(1), [meter]);
+        var result = await Evaluate(ScheduledPlan(meter), meter);
 
         result.VariableCost.Should().Be(1 * 1 + (10 + 100) * 2 + (1000 + 10000) * 1);
     }
@@ -359,7 +322,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         Seed(meter, (240, 1000), (390, 0), (480, 1000), (780, 0));
 
         await db.SaveChangesAsync();
-        var result = await Tariff().EvaluateAsync(ScheduledPlan(meter), Day, Day.AddDays(1), [meter]);
+        var result = await Evaluate(ScheduledPlan(meter), meter);
 
         result.VariableCost.Should().BeApproximately(2 * 1 + 2 * (0.5 + 5), 1e-9);
         result.QualityWarnings.Should().NotContain(w => w.Contains("infrequently", StringComparison.Ordinal));
@@ -372,7 +335,7 @@ public sealed class UsageResultPinTests : IAsyncLifetime
         db.TelemetrySamples.AddRange(Raw(meter, Day.AddHours(5), 4), Raw(meter, Day.AddHours(6), 8), Raw(meter, Day.AddHours(22), 16));
         await db.SaveChangesAsync();
 
-        var result = await Tariff().EvaluateAsync(SimpleScheduledPlan(meter), Day, Day.AddDays(1), [meter]);
+        var result = await Evaluate(SimpleScheduledPlan(meter), meter);
 
         result.VariableCost.Should().Be(4 * 1 + 8 * 2 + 16 * 1);
     }
@@ -409,47 +372,45 @@ public sealed class UsageResultPinTests : IAsyncLifetime
 
     private async Task<UsageResult> Window(UtilityMeter meter, DateTimeOffset from, DateTimeOffset to)
     {
-        await db.SaveChangesAsync();
-        return await new ConsumptionCalculationService(db, TimeProvider.System).CalculateAsync(meter, from, to, CancellationToken.None);
+        await StoredHours.FillAsync(db, clock);
+        return await StoredHours.UseAsync(db, clock, meter, from, to);
+    }
+
+    private async Task<TariffEvaluationResult> Evaluate(TariffPlan plan, UtilityMeter meter)
+    {
+        await StoredHours.FillAsync(db, clock);
+        var use = await StoredHours.Reader(db, clock).ReadAsync([meter], Day, Day.AddDays(1), CancellationToken.None);
+        return Tariff().Evaluate(plan, Day, Day.AddDays(1), [meter], use);
     }
 
     private TariffEvaluationService Tariff() =>
-        new(new ConsumptionCalculationService(db, TimeProvider.System), new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, NullLogger<TariffEvaluationService>.Instance);
+        new(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, clock, NullLogger<TariffEvaluationService>.Instance);
 
     private async Task<UtilityAggregationResponse> Aggregate(UtilityMeter meter, DateTimeOffset from, DateTimeOffset to, string granularity, Guid? planId = null)
     {
-        await db.SaveChangesAsync();
-        var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-        var service = new UtilityAggregationService(db, consumption, Tariff(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
+        await StoredHours.FillAsync(db, clock);
+        var service = new UtilityAggregationService(db, StoredHours.Reader(db, clock), Tariff(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
         return await service.GetAggregationAsync(Guid.NewGuid(),
             new UtilityAggregationRequest(["Electricity"], [meter.Id], null, null, planId, from, to, granularity, UtilityGroupBy.Meter, false));
     }
 
-    private static UtilityMeter Meter(MeasurementKind kind, string unit) =>
-        new(Guid.NewGuid(), "Meter", Domain.Entities.UtilityType.Electricity, Guid.NewGuid(), "m" + Guid.NewGuid().ToString("N"), unit, kind, null, null, true, null, Day);
-
-    private async Task<UtilityMeter> SaveMeter(MeasurementKind kind, string unit)
+    private UtilityMeter Meter(MeasurementKind kind, string unit)
     {
         var device = LogicalDeviceTestBuilder.AddLogicalDevice(db, Guid.NewGuid(), "0x" + Guid.NewGuid().ToString("N")[..8], "Dev", "Outlet", null, DeviceAvailability.Online, Day);
         var meter = new UtilityMeter(Guid.NewGuid(), "Meter", Domain.Entities.UtilityType.Electricity, device.Id, "m" + Guid.NewGuid().ToString("N"), unit, kind, null, null, true, null, Day);
         db.UtilityMeters.Add(meter);
+        return meter;
+    }
+
+    private async Task<UtilityMeter> SaveMeter(MeasurementKind kind, string unit)
+    {
+        var meter = Meter(kind, unit);
         await db.SaveChangesAsync();
         return meter;
     }
 
     private void Seed(UtilityMeter meter, params (int Minute, double Value)[] samples) =>
         db.TelemetrySamples.AddRange(samples.Select(s => Raw(meter, Day.AddMinutes(s.Minute), s.Value)));
-
-    private void SeedGaps(UtilityMeter meter, params double[] gapSeconds)
-    {
-        var at = Day.AddMinutes(1);
-        db.TelemetrySamples.Add(Raw(meter, at, 1));
-        foreach (var gap in gapSeconds)
-        {
-            at = at.AddSeconds(gap);
-            db.TelemetrySamples.Add(Raw(meter, at, 1));
-        }
-    }
 
     private static TelemetrySample Raw(UtilityMeter meter, DateTimeOffset at, double value) =>
         new(Guid.NewGuid(), meter.SourceDeviceId, at, meter.SourceProperty, value, null, null, null, "normal");
