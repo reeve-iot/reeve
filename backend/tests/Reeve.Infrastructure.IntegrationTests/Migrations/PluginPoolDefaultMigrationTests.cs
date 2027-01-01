@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;
@@ -21,8 +22,8 @@ public sealed class PluginPoolDefaultMigrationTests
             ensureCreated: false);
         await TestDbContextFactory.MigrateWorkflowSchemaAsync(db.Database.GetConnectionString()!);
         await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(BeforeMigration);
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', 'hash', {Moment})");
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
+            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', 'hash', {Moment})"));
 
         await db.Database.MigrateAsync();
 
@@ -39,12 +40,12 @@ public sealed class PluginPoolDefaultMigrationTests
         await TestDbContextFactory.MigrateWorkflowSchemaAsync(db.Database.GetConnectionString()!);
         await db.Database.MigrateAsync();
 
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('older', 'Older', 'hash', {Moment})");
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc, is_default) VALUES ('first', 'First', 'hash-a', {Moment}, true)");
-        var second = () => db.Database.ExecuteSqlAsync(
-            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc, is_default) VALUES ('second', 'Second', 'hash-b', {Moment}, true)");
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
+            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('older', 'Older', 'hash', {Moment})"));
+        await db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
+            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc, is_default) VALUES ('first', 'First', 'hash-a', {Moment}, true)"));
+        var second = () => db.ArrangeByHandAsync(() => db.Database.ExecuteSqlAsync(
+            $"INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc, is_default) VALUES ('second', 'Second', 'hash-b', {Moment}, true)"));
 
         (await Counts(db, "SELECT count(*)::int AS \"Value\" FROM integration.plugin_pools WHERE id = 'older' AND NOT is_default")).Should().Equal(1);
         await second.Should().ThrowAsync<Exception>();
