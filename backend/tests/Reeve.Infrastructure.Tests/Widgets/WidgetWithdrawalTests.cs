@@ -121,12 +121,12 @@ public sealed class WidgetWithdrawalTests : IDisposable
 
     private WidgetGalleryService Gallery() => new(
         db, Options.Create(new WidgetGalleryOptions { GalleryPageSize = 30, PreviewSessionTtlMinutes = 15 }), storage,
-        new AppVersion(), indexes: new IndexesConfigFromRows(db));
+        new AppVersion(), indexes: new IndexesConfigFromRows(db), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private WidgetRepositoryService Repositories() => new(
         db, auditWriter: null!, clock: null!, httpClientFactory: null!, objectStorageProvider: storage,
         hostPolicy: null!, credentialStore: null!, ociClient: null!, ssrfGuard: null!, blockedEgressRecorder: null!,
-        indexesConfig: null!, capabilities: null!, repositorySyncs: null!);
+        indexesConfig: null!, capabilities: null!, repositorySyncs: null!, host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private async Task<WidgetRepository> SeedRepositoryAsync(string url, string name, Guid? ownerIndexId)
     {

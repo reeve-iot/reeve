@@ -198,7 +198,7 @@ public sealed class RepositorySyncGrainTests : IAsyncLifetime
         objectStorageProvider: Storage(context), hostPolicy: HostPolicy(), credentialStore: Substitute.For<IRepositoryCredentialStore>(),
         ociClient: registry, ssrfGuard: null!, blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(), capabilities: DeploymentCapabilities.All,
-        repositorySyncs: services.GetRequiredService<IRepositorySyncs>());
+        repositorySyncs: services.GetRequiredService<IRepositorySyncs>(), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private ResourceIndexSyncService IndexSync(ReeveDbContext context, IServiceProvider services)
     {

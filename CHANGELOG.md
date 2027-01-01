@@ -9,6 +9,10 @@ checked against.
 
 Added:
 
+- **A new API for custom widgets.** A widget whose manifest names `minSdkVersion` gets `window.reeve`, with live device
+  views, commands, history and the theme, and is held to the `capabilities` it declares. Its types and a test mock are
+  the npm package `@reeve-iot/widget-sdk`. Widgets without `minSdkVersion` keep the earlier API
+  ([custom widgets](docs/reference/custom-widgets.md#sdk)).
 - **A helper expression can read a device or a helper by its id.** Such a reference survives a rename and a second device
   of the same name, follows a merge, and reaches a device whose name cannot be written
   ([names and ids](docs/reference/helpers.md#names-and-ids)). Stored expressions with names work as before and are not
@@ -43,6 +47,9 @@ Changed:
 - **Custom widgets run on the same foundation as the built-in ones.** Installed widgets work as before. A browser tab
   left open over the upgrade shows an empty custom widget until it is reloaded. The preview of a custom widget now
   answers from made-up data and never controls a device ([custom widgets](docs/reference/custom-widgets.md)).
+- **A custom widget can state the Reeve SDK it needs.** Reeve does not install, update to or run one it cannot, and says
+  why in the gallery, on the installed page and on the dashboard
+  ([the SDK version a widget needs](docs/reference/custom-widgets.md#the-sdk-version-a-widget-needs)).
 - **Signing out cancels a command that waits for your confirmation.** Before, the question stayed on the sign-in page.
 - **Consumption is stored hour by hour.** Utility pages add up these amounts instead of working them out from telemetry
   each time, so a closed period keeps its total after its raw readings are deleted, unless the meter's device, property,

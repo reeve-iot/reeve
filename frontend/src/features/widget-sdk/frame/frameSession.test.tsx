@@ -24,19 +24,22 @@ function start(overrides: Partial<FrameSessionOptions> = {}) {
   const fake = fakeHost()
   const onMissing = vi.fn()
   const onHeight = vi.fn()
+  const onTheme = vi.fn()
   const session = createFrameSession({
     widgetId: 'w1',
     sdk: 1,
     config: { lamp: bound },
+    theme: 'light',
     capabilities: [],
     boundDeviceIds: [bound],
     host: fake.host,
     onMissing,
     onHeight,
+    onTheme,
     ...overrides,
   })
   sessions.push(session)
-  return { ...fake, session, onMissing, onHeight }
+  return { ...fake, session, onMissing, onHeight, onTheme }
 }
 
 function hello(session: FrameSession) {
@@ -77,7 +80,12 @@ describe('handshake', () => {
 
     session.hello(hostPort)
 
-    expect(await frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 2, config: { lamp: bound } })
+    expect(await frame.welcome).toEqual({
+      type: 'reeve:welcome',
+      sdk: 2,
+      config: { lamp: bound },
+      theme: 'light',
+    })
     expect(await frame.answerTo(1)).toMatchObject([{ type: 'result' }])
   })
 
@@ -148,7 +156,7 @@ describe('handshake', () => {
     expect(watches[0].stopped).toBe(true)
     expect(host.act).toHaveBeenCalledTimes(1)
     expect(later.posted).not.toHaveBeenCalled()
-    expect(frame.received.filter((message) => message.n < 1_000_000)).toEqual([])
+    expect(frame.answers().filter((message) => message.n < 1_000_000)).toEqual([])
   })
 
   it('does nothing more for a frame of a login that ended', async () => {
@@ -185,6 +193,62 @@ describe('handshake', () => {
     await frame.closed
 
     expect(frame.received.filter((message) => message.type === 'value')).toEqual([])
+  })
+})
+
+describe('the theme', () => {
+  it('goes to a version 2 frame with the welcome and once for each change', async () => {
+    const { session, frame, onTheme } = connect({ sdk: 2, theme: 'dark' })
+
+    session.setTheme('dark')
+    session.setTheme('light')
+    await frame.settled()
+
+    expect(await frame.welcome).toMatchObject({ theme: 'dark' })
+    expect(frame.received.filter((message) => message.type === 'theme')).toEqual([{ type: 'theme', theme: 'light' }])
+    expect(onTheme.mock.calls).toEqual([['light'], ['dark'], ['light']])
+  })
+
+  it('that changed before hello is the one a version 2 frame is welcomed with', async () => {
+    const { session, onTheme } = start({ sdk: 2, theme: 'light' })
+
+    session.setTheme('dark')
+    expect(onTheme.mock.calls).toEqual([['light']])
+    const { frame } = hello(session)
+
+    expect(await frame.welcome).toMatchObject({ theme: 'dark' })
+    expect(onTheme.mock.calls).toEqual([['light'], ['dark']])
+  })
+
+  it('is taken off the frame again when it goes to a page that has not said hello', () => {
+    const { session, onTheme } = connect({ sdk: 2, theme: 'dark' })
+
+    session.loaded()
+    expect(onTheme).toHaveBeenLastCalledWith('dark')
+    session.loaded()
+
+    expect(onTheme).toHaveBeenLastCalledWith('light')
+  })
+
+  it('never reaches a version 1 frame', async () => {
+    const { session, frame, onTheme } = connect({ sdk: 1, theme: 'dark' })
+
+    session.setTheme('light')
+    await frame.settled()
+
+    expect(await frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { lamp: bound } })
+    expect(frame.received.filter((message) => message.type === 'theme')).toEqual([])
+    expect(onTheme).not.toHaveBeenCalled()
+  })
+
+  it('is not sent once the session of the resident is over', () => {
+    const { session, posted, onTheme } = connect({ sdk: 2, theme: 'light' })
+
+    session.close()
+    session.setTheme('dark')
+
+    expect(posted).toHaveBeenCalledTimes(1)
+    expect(onTheme.mock.calls).toEqual([['light'], ['light']])
   })
 })
 
@@ -413,7 +477,7 @@ describe('answers', () => {
 
     frame.send(query(1))
 
-    expect(await frame.answerTo(1)).toEqual([{ type: 'result', n: 1, result: { telemetry: [] } }])
+    expect(await frame.answerTo(1)).toEqual([{ type: 'result', n: 1, result: expect.objectContaining({ telemetry: [] }) }])
     expect(host.query).toHaveBeenCalledWith(query(1).question)
   })
 

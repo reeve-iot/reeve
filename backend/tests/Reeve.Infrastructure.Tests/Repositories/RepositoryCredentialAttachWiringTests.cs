@@ -94,7 +94,7 @@ public sealed class RepositoryCredentialAttachWiringTests
         objectStorageProvider: null!, hostPolicy: HostPolicy(), credentialStore: null!, ociClient: null!,
         ssrfGuard: Guard(), blockedEgressRecorder: new NullRecorder(),
         indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
-        capabilities: DeploymentCapabilities.All, repositorySyncs: syncs ?? Substitute.For<IRepositorySyncs>());
+        capabilities: DeploymentCapabilities.All, repositorySyncs: syncs ?? Substitute.For<IRepositorySyncs>(), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     internal static PluginRepositoryAdministration Plugins(ReeveDbContext db, IRepositorySyncs? syncs = null)
     {

@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import Box from '@mui/material/Box'
-import Typography from '@mui/material/Typography'
+import { useColorScheme } from '@mui/material/styles'
 import { useAuthStore } from '../../auth/authStore'
 import { boundDeviceIds, frameSdkVersion, type FrameBinding } from './bindings'
 import type { FrameHost } from './frameHost'
 import { listenForFrame } from './frameListener'
 import { createFrameSession, type FrameSession, type FrameSessionOptions } from './frameSession'
+import type { FrameTheme } from './messages'
 
 export interface FrameManifest {
   displayName: string
-  sdk?: unknown
+  minSdkVersion?: string
   dataBindings: readonly FrameBinding[]
   capabilities: readonly string[]
 }
@@ -52,10 +52,18 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing, frameAt
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const sessionRef = useRef<FrameSession | null>(null)
   const missingRef = useRef(onMissing)
+  const { colorScheme } = useColorScheme()
+  const theme = colorScheme === 'dark' ? 'dark' : 'light'
+  const themeRef = useRef<FrameTheme>(theme)
 
   useEffect(() => {
     missingRef.current = onMissing
   }, [onMissing])
+
+  useLayoutEffect(() => {
+    themeRef.current = theme
+    sessionRef.current?.setTheme(theme)
+  }, [theme])
 
   useLayoutEffect(() => {
     const iframe = iframeRef.current
@@ -63,9 +71,13 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing, frameAt
     const session = createFrameSession({
       ...(JSON.parse(setup) as SessionSetup),
       host,
+      theme: themeRef.current,
       onMissing: (deviceId) => missingRef.current?.(deviceId),
       onHeight: (height) => {
         if (fitHeight) iframe.style.height = `${height}px`
+      },
+      onTheme: (shown) => {
+        iframe.style.colorScheme = shown
       },
     })
     const stopListening = listenForFrame(iframe, session.hello)
@@ -93,20 +105,10 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing, frameAt
 export function WidgetFrame(props: WidgetFrameProps) {
   const { widgetId, src, manifest, config, dataBindings, host, fitHeight = false, onMissing, frameAttributes } = props
   const userId = useAuthStore((state) => state.user?.id)
-  const sdk = frameSdkVersion(manifest.sdk)
-
-  if (sdk === null) {
-    return (
-      <Box sx={{ p: 2, color: 'errorText.main' }}>
-        <Typography variant="body2">This widget needs a newer version of Reeve</Typography>
-      </Box>
-    )
-  }
-
   const resolved = { ...config, ...dataBindings }
   const session: SessionSetup = {
     widgetId,
-    sdk,
+    sdk: frameSdkVersion(manifest.minSdkVersion),
     config: resolved,
     capabilities: manifest.capabilities,
     boundDeviceIds: boundDeviceIds(manifest.dataBindings, resolved),

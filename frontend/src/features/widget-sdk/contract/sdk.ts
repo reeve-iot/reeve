@@ -1,16 +1,9 @@
 import type { Action, ResultOf } from './actions'
 import type { AnswerOf, Question } from './questions'
+import type { LogLevel, Snapshot, Stop } from './frame'
 import type { Ref, ViewOf } from './refs'
 
-export type Snapshot<T> =
-  | { status: 'loading' }
-  | { status: 'ready'; value: T; stale: boolean }
-  | { status: 'missing' }
-  | { status: 'failed'; message: string }
-
-export type Stop = () => void
-
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+export type { LogLevel, Snapshot, Stop }
 
 export interface WidgetHost {
   watch<R extends Ref>(ref: R, listener: (snapshot: Snapshot<ViewOf<R>>) => void): Stop

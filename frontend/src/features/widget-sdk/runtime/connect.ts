@@ -1,11 +1,11 @@
 import type { LogLevel, Stop } from '../contract/sdk'
-import type { FrameMessage, HostMessage, WelcomeMessage } from '../frame/messages'
+import type { FrameMessage, FrameTheme, HostAnswer, HostMessage, WelcomeMessage } from '../frame/messages'
 
 export interface Connection {
   sdk: WelcomeMessage['sdk']
   config: Record<string, unknown>
   ask: (message: (n: number) => FrameMessage) => Promise<unknown>
-  watch: (message: (n: number) => FrameMessage, listener: (answer: HostMessage) => void) => Stop
+  watch: (message: (n: number) => FrameMessage, listener: (answer: HostAnswer) => void) => Stop
   tell: (message: FrameMessage) => void
 }
 
@@ -15,13 +15,21 @@ function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function connectionOver(port: MessagePort, { sdk, config }: WelcomeMessage): Connection {
+function connectionOver(
+  port: MessagePort,
+  { sdk, config }: WelcomeMessage,
+  showTheme: (theme: FrameTheme) => void,
+): Connection {
   const asked = new Map<number, { resolve: (result: unknown) => void; reject: (reason: string) => void }>()
-  const watched = new Map<number, (answer: HostMessage) => void>()
+  const watched = new Map<number, (answer: HostAnswer) => void>()
   let last = 0
 
   port.onmessage = (event: MessageEvent) => {
     const answer = event.data as HostMessage
+    if (answer.type === 'theme') {
+      showTheme(answer.theme)
+      return
+    }
     const question = asked.get(answer.n)
     if (question) {
       asked.delete(answer.n)
@@ -68,9 +76,16 @@ function connectionOver(port: MessagePort, { sdk, config }: WelcomeMessage): Con
 }
 
 export function connectToHost(scope: Window): Promise<Connection> {
+  const showTheme = (theme: FrameTheme) => {
+    scope.document.documentElement.style.colorScheme = theme
+  }
   return new Promise((resolve) => {
     const { port1, port2 } = new MessageChannel()
-    port1.onmessage = (event: MessageEvent) => resolve(connectionOver(port1, event.data as WelcomeMessage))
+    port1.onmessage = (event: MessageEvent) => {
+      const welcome = event.data as WelcomeMessage
+      if (welcome.sdk === 2) showTheme(welcome.theme)
+      resolve(connectionOver(port1, welcome, showTheme))
+    }
     scope.parent.postMessage({ type: 'reeve:hello' }, scope.location.origin, [port2])
   })
 }

@@ -16,9 +16,9 @@ import {
 import { widgetHostFor } from '../host/widgetHost'
 import { frameHostOf } from '../frame/frameHost'
 import { createFrameSession, type FrameSession } from '../frame/frameSession'
-import type { FrameCapability, FrameSdkVersion, HostMessage } from '../frame/messages'
+import type { FrameCapability, FrameSdkVersion, FrameTheme, HostMessage } from '../frame/messages'
 import { installRuntime } from './install'
-import type { FrameSdk } from './frameApi'
+import type { Reeve, Snapshot, DeviceView } from '../contract/frame'
 import type { legacyApi } from './legacyApi'
 
 const lamp = '00000000-0000-4000-8000-000000000001'
@@ -111,6 +111,7 @@ interface Options {
   config?: Record<string, unknown>
   capabilities?: FrameCapability[]
   bound?: string[]
+  theme?: FrameTheme
   client?: QueryClient
   held?: boolean
 }
@@ -121,6 +122,7 @@ function start(options: Options = {}) {
     config = { lamp, title: 'Kitchen' },
     capabilities = [],
     bound = [lamp, heater, stranger],
+    theme = 'light',
     client = queryClient,
     held = false,
   } = options
@@ -132,11 +134,13 @@ function start(options: Options = {}) {
     widgetId: 'w1',
     sdk,
     config,
+    theme,
     capabilities,
     boundDeviceIds: bound,
     host,
     onMissing: () => {},
     onHeight,
+    onTheme: () => {},
   })
   sessions.push(session)
   const received: HostMessage[] = []
@@ -153,7 +157,7 @@ function start(options: Options = {}) {
   if (!held) welcome()
   const scope = frame.scope as unknown as {
     ReeveWidgetSDK: ReturnType<typeof legacyApi>
-    reeve: { connect: () => Promise<FrameSdk> }
+    reeve: Reeve
   }
   return { ...frame, sdk: scope.ReeveWidgetSDK, reeve: scope.reeve, session, welcome, watchValue, onHeight, received }
 }
@@ -579,7 +583,7 @@ describe('the two versions', () => {
   it('refuses window.reeve in a version 1 session', async () => {
     const frame = start({ sdk: 1 })
 
-    await expect(frame.reeve.connect()).rejects.toThrow('Declare "sdk": 2 in the manifest')
+    await expect(frame.reeve.connect()).rejects.toThrow('Declare "minSdkVersion" in the manifest')
   })
 
   it('refuses the calls of version 1 in a version 2 session', async () => {
@@ -589,7 +593,7 @@ describe('the two versions', () => {
     frame.sdk.onConfig(onConfig)
     frame.sdk.subscribe(lamp, 'light.isOn', value)
     frame.sdk.log('info', 'old')
-    const refusal = 'This widget declares "sdk": 2 in the manifest: use window.reeve.connect()'
+    const refusal = 'This widget declares "minSdkVersion" in the manifest: use window.reeve.connect()'
 
     await expect(frame.sdk.callAction(lamp, 'light.isOn')).rejects.toThrow(refusal)
     await expect(frame.sdk.queryHistory(lamp, 'sensor.power')).rejects.toThrow(refusal)
@@ -614,7 +618,7 @@ describe('the two versions', () => {
         expect.objectContaining({ status: 'ready', value: expect.objectContaining({ values: { 'light.isOn': false } }) }),
       ),
     )
-    const sent = await sdk.act({ kind: 'deviceCommand', deviceId: lamp, form: 'byValue', values: { 'light.isOn': true } })
+    const sent = await sdk.act({ kind: 'deviceCommand', deviceId: lamp, values: { 'light.isOn': true } })
     await sdk.query({ kind: 'history', deviceId: lamp, key: 'sensor.power' })
     sdk.log('debug', 'new')
     stop()
@@ -622,9 +626,46 @@ describe('the two versions', () => {
     await sdk.query({ kind: 'history', deviceId: lamp, key: 'sensor.power' })
 
     expect(sdk.config).toEqual({ lamp, title: 'Kitchen' })
-    expect(sent).toEqual(commandResponse)
+    expect(sent).toBeUndefined()
+    expect(commands).toEqual([{ values: { 'light.isOn': true } }])
     expect(log).toHaveBeenCalledWith('[Widget:%s] %s:', 'w1', 'debug', 'new')
     expect(observerCount(queryKeys.typedDevice(lamp))).toBe(0)
+  })
+
+  it.each(['light', 'dark'] as const)('shows a version 2 widget in the %s theme by the time it is connected', async (theme) => {
+    const frame = start({ sdk: 2, theme })
+
+    await frame.reeve.connect()
+
+    expect(frame.documentElement.style.colorScheme).toBe(theme)
+  })
+
+  it('follows a change of the theme and tells the widget nothing of it', async () => {
+    const frame = start({ sdk: 2, theme: 'light', capabilities: ['realtime'] })
+    const sdk = await frame.reeve.connect()
+    const seen = vi.fn()
+    sdk.watch({ kind: 'device', id: lamp }, seen)
+    await vi.waitFor(() => expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'ready' })))
+    const before = seen.mock.calls.length
+
+    frame.session.setTheme('dark')
+
+    await vi.waitFor(() => expect(frame.documentElement.style.colorScheme).toBe('dark'))
+    expect(seen).toHaveBeenCalledTimes(before)
+    expect(JSON.stringify(Object.keys(sdk))).not.toMatch(/theme/i)
+  })
+
+  it('leaves the colour scheme of a version 1 widget alone', async () => {
+    const frame = start({ sdk: 1, theme: 'dark' })
+    const onConfig = vi.fn()
+    frame.sdk.onConfig(onConfig)
+    await vi.waitFor(() => expect(onConfig).toHaveBeenCalled())
+
+    frame.session.setTheme('light')
+    await settled(frame)
+
+    expect(frame.documentElement.getAttribute('style')).toBeNull()
+    expect(frame.documentElement.style.colorScheme).toBeFalsy()
   })
 
   it('tells a version 2 widget why it was refused', async () => {
@@ -634,7 +675,7 @@ describe('the two versions', () => {
 
     sdk.watch({ kind: 'device', id: heater }, seen)
     await expect(
-      sdk.act({ kind: 'deviceCommand', deviceId: lamp, form: 'byValue', values: {} }),
+      sdk.act({ kind: 'deviceCommand', deviceId: lamp, values: {} }),
     ).rejects.toThrow('Capability not declared: action-execute')
     await expect(sdk.query({ kind: 'history', deviceId: lamp, key: 'k' })).rejects.toThrow(
       'Capability not declared: history-query',
@@ -643,5 +684,54 @@ describe('the two versions', () => {
     expect(seen).toHaveBeenCalledExactlyOnceWith({ status: 'failed', message: 'Access denied: Device not bound to widget' })
     expect(commands).toEqual([])
     expect(histories).toEqual([])
+  })
+
+  it('gives a version 2 widget a view it can command a channel from', async () => {
+    const outlet = detail(lamp, {
+      availability: 'Orphaned',
+      availabilityDescriptor: {
+        deviceType: 'Outlet',
+        capabilities: [
+          {
+            key: 'outlet.channels',
+            kind: CapabilityKind.Channel,
+            controllable: true,
+            label: 'Channels',
+            isCritical: false,
+            channels: [
+              { number: 1, sourceId: 'source-a', label: 'Left', controllable: true },
+              { number: 2, sourceId: 'source-b', label: 'Right', controllable: true },
+            ],
+          },
+        ],
+      },
+      canonicalState: {
+        'outlet.channels[1].isOn': { kind: 'Toggle', toggle: false },
+        'outlet.channels[2].isOn': { kind: 'Toggle', toggle: true },
+      },
+    })
+    server.use(http.get('/api/devices/bulk', () => HttpResponse.json([outlet])))
+    const frame = start({ sdk: 2, capabilities: ['realtime', 'action-execute'] })
+    const sdk = await frame.reeve.connect()
+    const seen: Snapshot<DeviceView>[] = []
+
+    sdk.watch({ kind: 'device', id: lamp }, (snapshot) => seen.push(snapshot))
+    const view = await vi.waitFor(() => {
+      const last = seen.at(-1)
+      if (last?.status !== 'ready') throw new Error('No view yet')
+      return last.value
+    })
+    const [{ channels }] = view.capabilities
+    await sdk.act({
+      kind: 'deviceCommand',
+      deviceId: view.id,
+      values: { [`outlet.channels[${channels![1].number}].isOn`]: false },
+    })
+
+    expect(view.availability).toBe('Offline')
+    expect(channels!.map(({ label }) => label)).toEqual(['Left', 'Right'])
+    expect(view.values['outlet.channels[2].isOn']).toBe(true)
+    expect(commands).toEqual([{ values: { 'outlet.channels[2].isOn': false } }])
+    expect(JSON.stringify(frame.received)).not.toContain('source')
   })
 })

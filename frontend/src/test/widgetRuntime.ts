@@ -9,10 +9,11 @@ export function runtimeScope() {
   const resizes: Resize[] = []
   const observe = vi.fn()
   const body = document.createElement('body')
+  const documentElement = document.createElement('html')
   const scope = {
     parent,
     location: { origin: 'https://reeve.test' },
-    document: { body },
+    document: { body, documentElement },
     addEventListener: (type: string, listener: (event: unknown) => void) => {
       listeners.set(type, (listeners.get(type) ?? new Set()).add(listener))
     },
@@ -28,6 +29,7 @@ export function runtimeScope() {
     parent,
     observe,
     body,
+    documentElement,
     emit: (type: string, event: unknown) => {
       listeners.get(type)?.forEach((listener) => listener(event))
     },

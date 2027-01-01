@@ -15,6 +15,8 @@ import { queryKeys } from '../../../lib/queryKeys'
 import type { WidgetGalleryDetail } from '../../../contracts/generated/dashboards'
 import { repositoryTrustLabel } from '../../../components/repositoryTrust'
 import { useYankedConfirm } from '../../ui/useYankedConfirm'
+import { widgetSdkRefusal } from '../widgetSdk'
+import { WidgetSdkAlert } from '../WidgetSdkAlert'
 
 interface WidgetInstallDialogProps {
   widget: WidgetGalleryDetail
@@ -33,6 +35,8 @@ export function WidgetInstallDialog({ widget, onClose, onInstalled }: WidgetInst
   })
 
   const { confirmIfYanked, yankedConfirm } = useYankedConfirm()
+  const refusal = widgetSdkRefusal(widget.sdkCompatibility)
+  const sdkFloor = widget.sdkCompatibility?.requiredSdkVersion
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
@@ -59,13 +63,15 @@ export function WidgetInstallDialog({ widget, onClose, onInstalled }: WidgetInst
               Compatibility
             </Typography>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-              {widget.minBackendVersion ? (
+              {sdkFloor && <Chip label={`Minimum Reeve SDK: ${sdkFloor}`} size="small" variant="outlined" />}
+              {widget.minBackendVersion && (
                 <Chip
                   label={`Requires backend v${widget.minBackendVersion}+`}
                   size="small"
                   variant="outlined"
                 />
-              ) : (
+              )}
+              {!sdkFloor && !widget.minBackendVersion && (
                 <Chip label="No minimum backend version declared" size="small" variant="outlined" />
               )}
               <Chip
@@ -80,6 +86,8 @@ export function WidgetInstallDialog({ widget, onClose, onInstalled }: WidgetInst
               />
             </Stack>
           </Box>
+
+          {refusal && <WidgetSdkAlert refusal={refusal} />}
 
           {widget.isTampered && (
             <Alert severity="error">
@@ -107,7 +115,7 @@ export function WidgetInstallDialog({ widget, onClose, onInstalled }: WidgetInst
         </Button>
         <Button
           variant="contained"
-          disabled={widget.isTampered || installMutation.isPending}
+          disabled={widget.isTampered || refusal !== null || installMutation.isPending}
           onClick={() => confirmIfYanked(widget, () => installMutation.mutate())}
         >
           {installMutation.isPending ? 'Installing...' : 'Install'}

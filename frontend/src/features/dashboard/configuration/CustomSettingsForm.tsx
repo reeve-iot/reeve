@@ -9,6 +9,8 @@ import { useContext } from 'react'
 import { useInstalledWidgetChoices } from '../../widgets/installedWidgetOptions'
 import { CustomWidgetRunner } from '../widgets/custom/CustomWidgetRunner'
 import { useCustomWidgetManifest } from '../../widgets/useCustomWidgetManifest'
+import { widgetSdkRefusal } from '../../widgets/widgetSdk'
+import { WidgetSdkAlert } from '../../widgets/WidgetSdkAlert'
 import { CustomWidgetConfigForm } from './CustomWidgetConfigForm'
 import { CustomWidgetDataBindingsForm, type DataBindingDefinition } from './CustomWidgetDataBindingsForm'
 import { CustomPreviewContext } from './customPreview'
@@ -24,6 +26,9 @@ export function CustomSettingsForm({ draft: d, onChange }: SettingsFormProps<Cus
   const installedWidgets = useInstalledWidgetChoices()
   const [isPreview, setIsPreview] = useContext(CustomPreviewContext)
   const update = (updates: Partial<CustomWidget>) => onChange({ ...d, ...updates })
+  const refusal = widgetSdkRefusal(
+    installedWidgets.find((w) => w.installationId === d.installationId)?.sdkCompatibility,
+  )
 
   const sourceControls = (
     <Box data-testid="custom-widget-source-section" sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -56,21 +61,27 @@ export function CustomSettingsForm({ draft: d, onChange }: SettingsFormProps<Cus
         <MenuItem value="">
           <em>None</em>
         </MenuItem>
-        {installedWidgets.map((option) => (
-          <MenuItem key={option.installationId} value={option.installationId}>
-            {option.displayName} v{option.installedVersion}
-          </MenuItem>
-        ))}
+        {installedWidgets.map((option) => {
+          const optionRefusal = widgetSdkRefusal(option.sdkCompatibility)
+          return (
+            <MenuItem key={option.installationId} value={option.installationId}>
+              {option.displayName} v{option.installedVersion}
+              {optionRefusal ? ` — ${optionRefusal.label}` : ''}
+            </MenuItem>
+          )
+        })}
       </TextField>
+
+      {refusal && <WidgetSdkAlert refusal={refusal} />}
 
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
         <FormControlLabel
           control={
             <Switch
-              checked={isPreview}
+              checked={isPreview && !refusal}
               onChange={(e) => setIsPreview(e.target.checked)}
               color="primary"
-              disabled={!manifest}
+              disabled={!manifest || refusal !== null}
             />
           }
           label="Preview"
@@ -116,7 +127,7 @@ export function CustomSettingsForm({ draft: d, onChange }: SettingsFormProps<Cus
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       {sourceControls}
 
-      {isPreview ? (
+      {isPreview && !refusal ? (
         <Box sx={{
           border: 1,
           borderColor: 'divider',

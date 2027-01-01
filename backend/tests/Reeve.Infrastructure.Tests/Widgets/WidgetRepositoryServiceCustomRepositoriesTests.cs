@@ -57,7 +57,7 @@ public sealed class WidgetRepositoryServiceCustomRepositoriesTests : IDisposable
         ssrfGuard: TestEgressAllowlistProvider.GuardWith(new TestAllowlist { AllowedHosts = ["allowed.example.com"] }),
         blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
         indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),
-        capabilities: capabilities, repositorySyncs: new DirectRepositorySyncs(() => CreateService(capabilities)));
+        capabilities: capabilities, repositorySyncs: new DirectRepositorySyncs(() => CreateService(capabilities)), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     private static async Task AssertSwitchedOffAsync(Func<Task> act) =>
         (await act.Should().ThrowAsync<CapabilitySwitchedOffException>())

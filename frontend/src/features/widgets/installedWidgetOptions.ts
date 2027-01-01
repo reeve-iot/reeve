@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import type { InstalledWidgetChoice } from '../../contracts/generated/dashboards'
+import type { InstalledWidgetChoice, WidgetSdkCompatibility } from '../../contracts/generated/dashboards'
 
 export interface InstalledWidgetOption {
   installationId: string
@@ -13,6 +13,7 @@ export interface InstalledWidgetOption {
   installedUtc: string
   dashboardReferenceCount: number
   displayName: string
+  sdkCompatibility: WidgetSdkCompatibility | null
 }
 
 export function useInstalledWidgetOptions() {
@@ -40,6 +41,7 @@ export function useInstalledWidgetOptions() {
       installedUtc: String(installation.installedUtc),
       dashboardReferenceCount: installation.dashboardReferenceCount,
       displayName: entry?.name ?? installation.widgetId,
+      sdkCompatibility: installation.sdkCompatibility ?? null,
     }
   })
 
@@ -52,8 +54,9 @@ export function useInstalledWidgetOptions() {
   }
 }
 
-export function useInstalledWidgetChoices(): readonly InstalledWidgetChoice[] {
+export function useInstalledWidgetChoices({ enabled = true } = {}): readonly InstalledWidgetChoice[] {
   const { data } = useQuery({
+    enabled,
     queryKey: queryKeys.widgetInstalledChoices,
     queryFn: ({ signal }) => apiClient.widgets.getInstalledChoices(signal),
   })

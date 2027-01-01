@@ -279,5 +279,5 @@ public sealed class WidgetRemovalKeepsInstallationsTests
         hostPolicy: null!, credentialStore: null!, ociClient: null!, ssrfGuard: null!,
         blockedEgressRecorder: null!, indexesConfig: Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
         capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
-        repositorySyncs: Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>());
+        repositorySyncs: Substitute.For<Reeve.Infrastructure.Repositories.Sync.IRepositorySyncs>(), host: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 }
