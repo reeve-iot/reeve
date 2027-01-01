@@ -106,7 +106,7 @@ internal sealed class AnnouncementReplica : IAsyncDisposable
         services.AddDbContext<ReeveDbContext>((provider, options) => options
             .UseNpgsql(connectionString).UseTimescaleDb()
             .WithIngestViewCaching(provider)
-            .AddInterceptors(provider.GetRequiredService<ConfigChangeInterceptor>()));
+            .AddConfigChangeInterceptor(provider.GetRequiredService<ConfigChangeInterceptor>()));
         services.AddSingleton<ISystemClock>(home.Clock);
         services.AddSingleton<IDeviceRealtimeNotifier, NoOpDeviceRealtimeNotifier>();
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();

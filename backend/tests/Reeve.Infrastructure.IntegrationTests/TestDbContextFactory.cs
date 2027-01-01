@@ -252,7 +252,8 @@ internal static class TestDbContextFactory
         string databaseName,
         bool ensureFresh = true,
         bool ensureCreated = true,
-        IEnumerable<IInterceptor>? interceptors = null)
+        IEnumerable<IInterceptor>? interceptors = null,
+        Action<DbContextOptionsBuilder>? configure = null)
     {
         var dbName = GetDbName(databaseName);
         var copiedFromTemplate = false;
@@ -278,6 +279,8 @@ internal static class TestDbContextFactory
         {
             optionsBuilder.AddInterceptors(interceptors);
         }
+
+        configure?.Invoke(optionsBuilder);
 
         var dbContext = new ReeveDbContext(optionsBuilder.Options);
         if (ensureFresh && ensureCreated && !copiedFromTemplate)

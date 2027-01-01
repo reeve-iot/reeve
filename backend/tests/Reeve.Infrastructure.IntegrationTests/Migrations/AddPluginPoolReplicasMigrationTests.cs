@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.IntegrationTests.Migrations;
@@ -31,7 +32,7 @@ public sealed class AddPluginPoolReplicasMigrationTests
     }
 
     private static Task<int> InsertPoolWithoutReplicasAsync(ReeveDbContext db, string id) =>
-        db.Database.ExecuteSqlRawAsync(
+        db.ArrangeByHandAsync(() => db.Database.ExecuteSqlRawAsync(
             "INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ({0}, {0}, 'hash', now())",
-            id);
+            id));
 }

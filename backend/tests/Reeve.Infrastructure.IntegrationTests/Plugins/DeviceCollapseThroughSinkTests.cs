@@ -120,7 +120,7 @@ public sealed class DeviceCollapseThroughSinkTests
         services.AddIngestViewCaching();
         services.AddScoped(sp => new ReeveDbContext(
             new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(connectionString).WithIngestViewCaching(sp).WithApplicationServices()
-                .AddInterceptors(WatchedDbContext.InterceptorFor(changes ?? Substitute.For<IConfigChanges>())).Options));
+                .Announcing(changes ?? Substitute.For<IConfigChanges>()).Options));
         services.AddSingleton<ISystemClock>(clock);
         services.AddSingleton(Substitute.For<IDeviceRealtimeNotifier>());
         services.AddSingleton<ILogicalDeviceRealtimeNotifier, NoOpLogicalDeviceRealtimeNotifier>();
