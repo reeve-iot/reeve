@@ -50,14 +50,15 @@ public sealed class WorkflowBoundaryConstraintsTests
         """;
 
     [Fact]
-    public async Task The_boundary_is_crossed_by_exactly_the_two_inbound_keys_and_both_still_restrict()
+    public async Task The_boundary_is_crossed_by_two_keys_that_restrict_and_the_switch_that_goes_with_its_workflow()
     {
         await using var host = await TestDbContextFactory.CreateAsync();
 
         (await QueryAsync(host.Database.GetConnectionString()!, InboundKeys)).Should().Equal(
             "FK_automations_workflows_WorkflowId automations.WorkflowId -> workflows delete=r",
             "FK_blueprint_installations_workflows_WorkflowId blueprint_installations.WorkflowId "
-                + "-> workflows delete=r");
+                + "-> workflows delete=r",
+            "FK_workflow_enabled_states_workflows_workflow_id workflow_enabled_states.workflow_id -> workflows delete=c");
     }
 
     [Fact]

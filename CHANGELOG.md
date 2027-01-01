@@ -239,6 +239,8 @@ Fixed:
 - **A withdrawn widget or blueprint version is no longer offered as an update.** When a resource index marks a version
   as yanked, Reeve asks for confirmation before it installs that version, and labels an installation that runs it. A
   widget or blueprint of the same name from another repository is not affected.
+- **Deleting a workflow also deletes its stored on/off state.** The upgrade removes the states that earlier deletions
+  left in the database.
 - **A combined smoke and carbon monoxide detector no longer reads "Clear" while carbon monoxide is detected.** A
   detection now leads on the tile, never beside the word "Normal", and a critical alarm state raises the alarm on the
   device's card and in the room's safety summary.

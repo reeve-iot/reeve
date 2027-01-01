@@ -205,7 +205,12 @@ public sealed class WorkflowEditorTransactionSeamTests
     {
         await using var host = await TestDbContextFactory.CreateAsync();
         var workflow = host.WorkflowStore();
+        var ownerId = Guid.NewGuid();
+        host.SeedUser(ownerId);
+        await host.SaveChangesAsync();
         var workflowId = Guid.NewGuid();
+        await host.SeedWorkflowAsync(SeededWorkflow.New(workflowId, "Written", null, "{}", null, null, true, ownerId, DateTimeOffset.UtcNow));
+        host.ClearBoth();
         var slot = new WorkflowWriteCompanionSlot();
         var seam = new ReeveWorkflowEditorTransaction(host, workflow, slot);
 
