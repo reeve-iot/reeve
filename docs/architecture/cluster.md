@@ -753,12 +753,13 @@ caller and stays there (`[KeepAlive]`) until a reset or the stop of its replica.
 
 #### Runs waiting on a helper
 
-A run parked on a helper key, which is how a `WaitTemplate` waits on the helpers it reads, attaches to the helper's grain after the commit of the park, and then delivers itself one
-check, so a change made between the evaluation that parked it and the attach is seen. The grain keeps the waiting runs
-in memory, each with its wait sequence. It asks all of them to check when `Set`, `Increment` or an evaluation changes
-the value, on a replica that is stopping too, and at a reset, which follows a removal. A change of the status alone asks
-nobody, and neither does a rename of the helper. A check is a delivery with no value and no data: the run reads the
-helpers itself, and an unsatisfied check writes nothing.
+A run parked on a helper key, which is how a `WaitTemplate` waits on the helpers it reads, attaches to the helper's
+grain after the commit of the park, and then delivers itself one check, so a change made between the evaluation that
+parked it and the attach is seen. The grain keeps the waiting runs in memory, each with its wait sequence. It asks all
+of them to check when `Set`, `Increment` or an evaluation changes the value, on a replica that is stopping too, and at a
+reset, which follows a removal. A change of the status alone asks nobody, and neither does a rename of the helper. A
+check is a delivery with no value and no data: the run reads the helpers itself, and an unsatisfied check writes
+nothing.
 
 The list is not carried with a moved activation. Every activation of a helper that has a row reads it from the wait
 index and asks each run once, which covers a move. The [clock grain](#the-automation-clock-is-one-grain) covers a change

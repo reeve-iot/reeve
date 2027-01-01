@@ -858,7 +858,7 @@ restart of every backend also for the adapters, at most 2 minutes, before its ne
 ## Wait blocks
 
 These blocks pause a run until a condition arrives or a timeout elapses. The run parks in the database and survives a
-restart. A trigger fire or a device report wakes it, and it is woken once.
+restart. A trigger fire, a device report or a change of a helper it reads wakes it, and it goes on once.
 
 | Block | Config | Outputs |
 |---|---|---|
@@ -899,15 +899,16 @@ when it is evaluated again:
 | Helpers, with or without `${trigger.…}` | When one of those [helpers](helpers.md#runs-that-wait-on-a-helper) changes |
 | The time (`${now.…}`) | Every 5 seconds, and when a helper it also reads changes |
 | A helper that does not exist, when the wait starts | Every 5 seconds, and when a helper it also reads changes |
-| Neither helpers nor the time | Only once more, at the timeout |
+| Neither helpers nor the time | Not again, as its answer cannot change: the wait ends `timed_out` at its timeout |
 
 The run stores nothing between the start and the end of the wait, however often the expression is evaluated. The wait
 ends `satisfied` at the first evaluation that is true, and `timed_out` at its timeout otherwise. A read of a helper that
 fails, or an expression that cannot be evaluated, fails the run. Renaming a helper does not evaluate the expression; the
 next evaluation of one that names the helper by its old name fails the run, and a reference by id is not affected.
 
-A delivery that a stopping replica did not hand over is logged with a warning and counted there; that run waits to its
-timeout and takes the timeout branch.
+A delivery that a stopping replica did not hand over is logged with a warning and counted there. A run that waits on a
+trigger or a property then waits to its timeout and takes the timeout branch. Runs that wait on helpers are asked again
+after a start and after the set of replicas changes.
 
 ### Modelling a process that takes hours or days
 
