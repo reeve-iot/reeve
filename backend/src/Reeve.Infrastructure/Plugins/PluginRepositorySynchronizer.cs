@@ -247,13 +247,15 @@ internal sealed partial class PluginRepositorySynchronizer(
             return false;
 
         var version = existing.Version;
-        var installed = await db.PluginInstallations.AsNoTracking()
-            .AnyAsync(installation => installation.RepositoryId == repo.Id && installation.InstalledVersion == version, cancellationToken);
+        var installed = await db.PluginOperations.AsNoTracking().AnyAsync(
+                operation => operation.FinishedUtc == null && operation.RepositoryId == repo.Id && operation.ToVersion == version,
+                cancellationToken)
+            || await db.PluginInstallations.AsNoTracking()
+                .AnyAsync(installation => installation.RepositoryId == repo.Id && installation.InstalledVersion == version, cancellationToken);
         if (!installed)
         {
             var grants = await db.PluginGrants.AsNoTracking().Where(grant => grant.RepositoryId == repo.Id).ToListAsync(cancellationToken);
-            installed = grants.Exists(grant => string.Equals(grant.InstalledVersion, version, StringComparison.Ordinal)
-                || string.Equals(grant.PendingUpdateRestorePoint()?.ToVersion, version, StringComparison.Ordinal));
+            installed = grants.Exists(grant => string.Equals(grant.InstalledVersion, version, StringComparison.Ordinal));
         }
 
         if (installed)

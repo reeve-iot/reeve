@@ -10,6 +10,7 @@ using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -50,6 +51,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"autoupdate-device-types-{Guid.NewGuid()}")
             .Options);
+        operations = new Reeve.Tests.Shared.StoredPluginOperations(db);
         SystemAdministratorSeed.Add(db);
         TestPoolRows.AddDefault(db);
         oci.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
@@ -65,6 +67,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
         Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All;
 
     private PluginPoolCheck poolCheck = Reeve.Tests.Shared.TestPoolChecks.Accepting;
+    private readonly Reeve.Tests.Shared.StoredPluginOperations operations;
 
     [Fact]
     public async Task A_background_auto_update_still_installs_with_the_plugin_install_switch_off()
@@ -121,7 +124,6 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
     public async Task A_running_operation_of_the_type_is_waited_out_and_the_next_pass_installs()
     {
         Seed("Light", "Light", "");
-        var operations = new Reeve.Tests.Shared.StoredPluginOperations(db);
         var running = await operations.BeginAsync(
             new PluginOperationStart(PluginOperationKind.Update, PluginTypeId, repoId, InstalledVersion, CandidateVersion, actorId),
             CancellationToken.None);
@@ -137,6 +139,56 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
 
         InstalledNow().Should().Be(CandidateVersion);
     }
+
+    [Fact]
+    public async Task A_permission_removed_while_the_update_is_prepared_stays_removed_and_the_next_pass_installs_without_it()
+    {
+        Seed("Light,Switch", "Light,Switch", "");
+        operations.Opened = () => NarrowGrantAsync("Light");
+
+        await RunSweepAsync();
+
+        InstalledNow().Should().Be(InstalledVersion);
+        StoredDeviceTypes().Should().BeEquivalentTo(["Light"]);
+        await AssertNothingWasReportedAsync();
+
+        await RunSweepAsync();
+
+        InstalledNow().Should().Be(CandidateVersion);
+        StoredDeviceTypes().Should().BeEquivalentTo(["Light"]);
+    }
+
+    [Fact]
+    public async Task A_permission_removed_while_an_approval_is_applied_refuses_it_and_keeps_the_update_parked()
+    {
+        Seed("Light,Switch", "Light,Switch", "");
+        db.PluginAutoUpdateSubscriptions.Single().SetPendingApproval(CandidateVersion,
+            JsonSerializer.Serialize(new[] { new { Code = PluginAnomalyCodes.DllNameChanged } }), DateTimeOffset.UnixEpoch);
+        db.SaveChanges();
+        operations.Opened = () => NarrowGrantAsync("Light");
+        var marketplace = new PluginMarketplaceService(db, Substitute.For<IAuthorizationService>(), audit,
+            new FixedClock(DateTimeOffset.UnixEpoch), CreateService(),
+            NullLogger<PluginMarketplaceService>.Instance, null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+
+        var act = () => marketplace.ApproveAutoUpdateAsync(actorId, PluginTypeId, CandidateVersion, cancellationToken: CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PluginInstallFailedException>())
+            .Which.Reason.Should().Be(AutoUpdateApprovedGrant.ApprovalOutdatedReason);
+        InstalledNow().Should().Be(InstalledVersion);
+        StoredDeviceTypes().Should().BeEquivalentTo(["Light"]);
+        db.PluginAutoUpdateSubscriptions.AsNoTracking().Single().PendingApprovalVersion.Should().Be(CandidateVersion);
+    }
+
+    private async Task NarrowGrantAsync(string deviceType)
+    {
+        await using var other = new ReeveDbContext((DbContextOptions<ReeveDbContext>)db.GetService<IDbContextOptions>());
+        var grant = await other.PluginGrants.SingleAsync(row => row.PluginTypeId == PluginTypeId);
+        grant.SetGrants(grant.GrantedCodes(), [deviceType], grant.GrantedHosts(), DateTimeOffset.UnixEpoch.AddMinutes(1));
+        await other.SaveChangesAsync();
+    }
+
+    private IReadOnlyCollection<string> StoredDeviceTypes() =>
+        db.PluginGrants.AsNoTracking().Single(row => row.PluginTypeId == PluginTypeId).GrantedDeviceTypes();
 
     private string InstalledNow() => db.PluginInstallations.AsNoTracking().Single(row => row.PluginTypeId == PluginTypeId).InstalledVersion;
 
@@ -310,7 +362,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
     {
         var marketplace = new PluginMarketplaceService(db, Substitute.For<IAuthorizationService>(), audit,
             new FixedClock(DateTimeOffset.UnixEpoch), Substitute.For<IPluginRepositoryService>(),
-            NullLogger<PluginMarketplaceService>.Instance, Substitute.For<IActivePluginUpdates>(), null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            NullLogger<PluginMarketplaceService>.Instance, null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
         var dto = await marketplace.GetAutoUpdateSubscriptionAsync(actorId, PluginTypeId, CancellationToken.None);
         dto!.PendingApprovalVersion.Should().Be(CandidateVersion);
         return dto.PendingApprovalAnomalies!.Select(a => a.Code).ToList();
@@ -366,7 +418,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
             autoUpdatePark: null,
             configWriteCoordinator: Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
             rejectedOciTags: new RejectedOciTagMemo(),
-            operations: new Reeve.Tests.Shared.StoredPluginOperations(db),
+            operations: operations,
             poolCheck: poolCheck,
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),

@@ -584,20 +584,19 @@ public sealed partial class PluginPoolService(
     {
         var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
         var python = new Dictionary<string, PythonPlugin>(StringComparer.Ordinal);
-        foreach (var typeId in installations.Select(installation => PluginTypeState.Fold(installation.PluginTypeId)).Distinct(StringComparer.Ordinal))
+        foreach (var installation in installations)
         {
-            if (await PythonOfAsync(installations, typeId, cancellationToken) is { } plugin)
+            if (await PythonOfAsync(installation, cancellationToken) is { } plugin)
             {
-                python.Add(typeId, plugin);
+                python.Add(PluginTypeState.Fold(installation.PluginTypeId), plugin);
             }
         }
 
         return python;
     }
 
-    private async Task<PythonPlugin?> PythonOfAsync(
-        IReadOnlyList<PluginInstallation> installations, string typeId, CancellationToken cancellationToken) =>
-        (await PluginReleaseManifest.OfInstalledAsync(db, PluginInstallationPrecedence.Pick(installations, typeId), logger, cancellationToken))?.PythonPlugin;
+    private async Task<PythonPlugin?> PythonOfAsync(PluginInstallation? installation, CancellationToken cancellationToken) =>
+        (await PluginReleaseManifest.OfInstalledAsync(db, installation, logger, cancellationToken))?.PythonPlugin;
 
     private static List<HeldType> TypesOf(Dictionary<string, List<HeldType>> types, string poolId) =>
         types.TryGetValue(poolId, out var held) ? held : [];
@@ -805,8 +804,8 @@ public sealed partial class PluginPoolService(
 
     private async Task RefusePythonAsync(string typeId, string poolId, CancellationToken cancellationToken)
     {
-        var installations = await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken);
-        if (await PythonOfAsync(installations, typeId, cancellationToken) is not { } plugin)
+        var installation = await db.FindInstallationAsync(typeId, cancellationToken);
+        if (await PythonOfAsync(installation, cancellationToken) is not { } plugin)
         {
             return;
         }

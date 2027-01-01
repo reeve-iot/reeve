@@ -3,7 +3,7 @@ using Reeve.Domain.Entities;
 
 namespace Reeve.Domain.Serialization;
 
-[JsonSerializable(typeof(PluginGrantUpdateRestorePoint))]
+[JsonSerializable(typeof(PluginOperationCandidate))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(string[]))]

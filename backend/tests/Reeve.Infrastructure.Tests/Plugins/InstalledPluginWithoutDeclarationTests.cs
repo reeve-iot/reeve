@@ -50,7 +50,7 @@ public sealed class InstalledPluginWithoutDeclarationTests
         var read = InstalledPluginManifest.TryParse(installedJson);
         var requested = PluginRequestedPermissionsResolver.OfInstallation(installation, releaseManifestJson: null, codeDeclares);
         var installations = Substitute.For<IPluginInstallationRecords>();
-        installations.ReadAllAsync(Arg.Any<CancellationToken>()).Returns([installation]);
+        installations.FindAsync(Type, Arg.Any<CancellationToken>()).Returns(installation);
         var workloads = await new ReeveWorkloadModuleManifestSource(
                 Substitute.For<IPluginReleaseManifests>(),
                 installations,

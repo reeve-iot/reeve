@@ -48,6 +48,8 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string InstallPoolDiffersReason = "install_pool_differs";
 
+    public const string ContainerSourceDiffersReason = "container_source_differs";
+
     public const string InstallPoolUnknownReason = "install_pool_unknown";
 
     public const string InstallPoolNotAnsweringReason = "install_pool_not_answering";

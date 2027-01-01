@@ -60,11 +60,8 @@ internal sealed partial class PluginArtifactRetention(
             return;
         }
 
-        var record = PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().Where(i => i.RepositoryId == repositoryId)
-                .ToListAsync(cancellationToken).ConfigureAwait(false),
-            pluginTypeId);
-        if (record is null || !string.Equals(record.InstalledVersion?.Trim(), target, StringComparison.Ordinal))
+        var record = await db.FindInstallationAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
+        if (record is null || record.RepositoryId != repositoryId || !string.Equals(record.InstalledVersion?.Trim(), target, StringComparison.Ordinal))
         {
             return;
         }

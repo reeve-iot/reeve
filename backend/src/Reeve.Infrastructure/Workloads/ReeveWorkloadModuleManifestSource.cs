@@ -60,7 +60,7 @@ public sealed class ReeveWorkloadModuleManifestSource(
     }
 
     private async Task<PluginInstallation?> InstalledAsync(string moduleId, CancellationToken cancellationToken) =>
-        PluginInstallationPrecedence.Pick(await installations.ReadAllAsync(cancellationToken).ConfigureAwait(false), moduleId);
+        await installations.FindAsync(moduleId, cancellationToken).ConfigureAwait(false);
 
     private static InstalledPluginManifest? ManifestOf(PluginInstallation? installation) =>
         installation?.ArtifactManifestJson is { } manifestJson ? InstalledPluginManifest.TryParse(manifestJson) : null;

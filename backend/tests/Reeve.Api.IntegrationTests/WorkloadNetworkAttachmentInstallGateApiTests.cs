@@ -320,8 +320,9 @@ public sealed class WorkloadNetworkAttachmentInstallGateApiTests : IDisposable
                 .FirstAsync(s => s.PluginTypeId == pluginTypeId);
             subscription.LastAppliedVersion.Should().NotBe("1.1.0",
                 "the version is applied when the rollout commits, not when it is staged");
-            subscription.AutoUpdateAttempts.Should().Be(1);
-            subscription.AutoUpdateAttemptStartedUtc.Should().NotBeNull("the next sweep pass settles that rollout");
+            subscription.AutoUpdateAttempts.Should().Be(0, "the attempt is counted when the upkeep closes the operation");
+            (await db.PluginOperations.AsNoTracking().SingleAsync(o => o.PluginTypeId == pluginTypeId && o.FinishedUtc == null))
+                .IsSubscriptionAttempt.Should().BeTrue();
         }
     }
 

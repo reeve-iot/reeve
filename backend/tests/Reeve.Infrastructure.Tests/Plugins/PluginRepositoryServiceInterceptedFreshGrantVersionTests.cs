@@ -59,6 +59,7 @@ public sealed class PluginRepositoryServiceInterceptedFreshGrantVersionTests : I
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}",
+      "permissions": ["workloads.deploy"],
       "deployment": {
         "schemaVersion": 1,
         "workloads": [
@@ -180,7 +181,7 @@ public sealed class PluginRepositoryServiceInterceptedFreshGrantVersionTests : I
             Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
-            Substitute.For<IWorkloadUpdateInitiator>(),
+            ContainerUpdateFakes.StartingInitiator(),
             workloadInstanceRepository,
             new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("test")),
 
@@ -192,7 +193,7 @@ public sealed class PluginRepositoryServiceInterceptedFreshGrantVersionTests : I
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            workloadRequirements: null,
+            workloadRequirements: ContainerUpdateFakes.Requirements(),
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
@@ -226,27 +227,15 @@ public sealed class PluginRepositoryServiceInterceptedFreshGrantVersionTests : I
     }
 
     [Fact]
-    public async Task An_intercepted_install_with_no_existing_grant_does_not_stamp_the_candidate_on_the_fresh_grant()
+    public async Task An_intercepted_install_with_no_existing_grant_writes_no_grant_before_the_commit()
     {
         SeedInstalledFromRepoAWithNoGrantYetForRepoB();
 
-        var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, repoBId, UpdateRequest(), cancellationToken: CancellationToken.None));
+        await CreateService().InstallAsync(actorId, repoBId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        thrown.Should().BeOfType<InvalidOperationException>(
-                "the ONLY way to reach a relational-only EF call in this harness is from inside the workload-update " +
-                "intercept branch — every earlier gate (manifest/host/feasibility/consent/network) must have passed")
-            .Which.StackTrace.Should().Contain(nameof(PluginInstallCounts.IncrementInstallCountAsync),
-                "the failure must originate from the intercept branch's unguarded install-count bump, not some " +
-                "unrelated fault, or this proves nothing about interception");
-
-        var repoBGrant = await db.PluginGrants.AsNoTracking()
-            .SingleOrDefaultAsync(g => g.RepositoryId == repoBId && g.PluginTypeId == PluginTypeId);
-        repoBGrant.Should().NotBeNull("permissions are granted regardless of interception");
-        repoBGrant!.InstalledVersion.Should().NotBe(NewVersion,
-            "an intercepted install must not stamp the CANDIDATE version onto the grant before the orchestrator's " +
-            "HealthGate-gated swap ever runs — that leaves DeploymentGrantPrecedence ranking a not-yet-live version " +
-            "as this type's current one");
+        (await db.PluginOperations.AsNoTracking().SingleAsync()).Candidate!.Version.Should().Be(NewVersion);
+        (await db.PluginGrants.AsNoTracking().AnyAsync(g => g.RepositoryId == repoBId && g.PluginTypeId == PluginTypeId))
+            .Should().BeFalse("the new repository gets its grant when the new version is committed");
 
         var repoAGrant = await db.PluginGrants.AsNoTracking()
             .SingleAsync(g => g.RepositoryId == repoAId && g.PluginTypeId == PluginTypeId);

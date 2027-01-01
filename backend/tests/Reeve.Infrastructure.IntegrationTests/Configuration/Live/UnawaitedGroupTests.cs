@@ -230,7 +230,7 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upkeep_state_follows_operations_staged_grants_ended_updates_onboarding_and_trusted_keys()
+    public async Task Upkeep_state_follows_operations_ended_updates_onboarding_and_trusted_keys()
     {
         var instance = Guid.NewGuid();
         await using var scope = services.CreateAsyncScope();
@@ -238,19 +238,12 @@ public sealed class UnawaitedGroupTests : IAsyncLifetime
         var workloads = scope.ServiceProvider.GetRequiredService<WorkloadsDbContext>();
         db.SeedPluginInstance(instance);
         var idle = await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep);
-        (idle.OperationsOpen, idle.GrantsStaged, idle.OnboardingOpen, idle.EndedUpdates.Count).Should().Be((false, false, false, 0));
+        (idle.OperationsOpen, idle.OnboardingOpen, idle.EndedUpdates.Count).Should().Be((false, false, 0));
 
         db.PluginOperations.Add(Operation());
         await db.SaveChangesAsync();
         await groups.NextAsync(ConfigGroup.Upkeep);
         (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).OperationsOpen.Should().BeTrue();
-
-        var grant = new PluginGrant(Guid.NewGuid(), "acme.agent", ["http.outbound"], [], ["*"], Now, installedVersion: "1.0.0");
-        grant.SetGrantsForUpdate(["http.outbound"], [], ["*"], "2.0.0", Now);
-        db.PluginGrants.Add(grant);
-        await db.SaveChangesAsync();
-        await groups.NextAsync(ConfigGroup.Upkeep);
-        (await LoadedAsync<UpkeepState>(ConfigGroup.Upkeep)).GrantsStaged.Should().BeTrue();
 
         workloads.WorkloadUpdateIntents.Add(WorkloadUpdateIntent.Create(Guid.NewGuid(), instance, "1.0.0", "2.0.0", DateTimeOffset.UtcNow));
         await workloads.SaveChangesAsync();

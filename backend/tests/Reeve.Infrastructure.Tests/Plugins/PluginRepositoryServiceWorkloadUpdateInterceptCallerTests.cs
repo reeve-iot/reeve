@@ -40,7 +40,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateInterceptCallerTests : 
 
     private readonly ReeveDbContext db;
     private readonly IAuthorizationService authz = Substitute.For<IAuthorizationService>();
-    private readonly IWorkloadUpdateInitiator workloadUpdateInitiator = Substitute.For<IWorkloadUpdateInitiator>();
+    private readonly IWorkloadUpdateInitiator workloadUpdateInitiator = ContainerUpdateFakes.StartingInitiator();
     private readonly IWorkloadInstanceRepository workloadInstanceRepository = Substitute.For<IWorkloadInstanceRepository>();
     private readonly Reeve.Application.Repositories.IOciArtifactClient ociClient =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
@@ -57,6 +57,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateInterceptCallerTests : 
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}",
+      "permissions": ["workloads.deploy"],
       "deployment": {
         "schemaVersion": 1,
         "workloads": [
@@ -188,7 +189,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateInterceptCallerTests : 
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            workloadRequirements: null,
+            workloadRequirements: ContainerUpdateFakes.Requirements(),
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
@@ -211,16 +212,10 @@ public sealed class PluginRepositoryServiceWorkloadUpdateInterceptCallerTests : 
     {
         SeedInstanceWithRecordButNoGrant();
 
-        var thrown = await Record.ExceptionAsync(
-            () => CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None));
+        await CreateService().InstallAsync(actorId, repoId, UpdateRequest(), cancellationToken: CancellationToken.None);
 
-        thrown.Should().BeOfType<InvalidOperationException>(
-                "the ONLY way to reach a relational-only EF call in this harness is from inside the workload-update " +
-                "intercept branch — every earlier gate (manifest/host/feasibility/consent/network) must have passed")
-            .Which.StackTrace.Should().Contain(nameof(PluginInstallCounts.IncrementInstallCountAsync),
-                "the failure must originate from the intercept branch's unguarded install-count bump, not some " +
-                "unrelated fault, or this proves nothing about interception");
-
+        (await db.PluginOperations.AsNoTracking().SingleAsync()).Phase.Should().Be(
+            Reeve.Contracts.PluginOperationPhase.UpdatingContainers);
         var installation = await db.PluginInstallations.AsNoTracking()
             .SingleAsync(i => i.RepositoryId == repoId && i.PluginTypeId == PluginTypeId);
         installation.InstalledVersion.Should().Be(OldVersion,

@@ -10,6 +10,8 @@ using Reeve.Application.Secrets;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -541,6 +543,7 @@ public sealed partial class WorkloadParameterEditGate(
             return application is null ? null : new RecordedConsent(application.ConsentedProfile, Grant: null);
         }
 
+        await PluginGrantWrites.RefuseWhileUpdatingAsync(db, instance.GroupId, cancellationToken).ConfigureAwait(false);
         var grant = await consentStore.GetEffectiveGrantAsync(instance.GroupId, cancellationToken).ConfigureAwait(false);
         return grant?.ConsentedProfile is { } profile ? new RecordedConsent(profile, grant) : null;
     }
@@ -590,6 +593,9 @@ public sealed partial class WorkloadParameterEditGate(
     {
         try
         {
+            await using var transaction = record is PluginConsentRecord owner
+                ? await PluginGrantWrites.LockUnlessUpdatingAsync(db, owner.PluginTypeId, cancellationToken).ConfigureAwait(false)
+                : null;
             var applied = record switch
             {
                 PluginConsentRecord plugin => await consentStore
@@ -606,9 +612,11 @@ public sealed partial class WorkloadParameterEditGate(
             }
 
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await PluginGrantWrites.CommitAsync(transaction, cancellationToken).ConfigureAwait(false);
             return true;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException && !DatabaseContention.IsDatabaseOutage(exception))
+        catch (Exception exception) when (exception is not (OperationCanceledException or PluginUpdateInProgressException)
+            && !DatabaseContention.IsDatabaseOutage(exception))
         {
             logger.LogError(exception,
                 "workloads.parameter_edit: instance={InstanceId} consent could not be stored; nothing written.",

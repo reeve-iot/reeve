@@ -122,23 +122,25 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
             db, consentStore, auditWriter, workloadInstanceRepository, logger, networkAttachmentEvaluator, networkAttachmentEnumeration, providerRegistry, workloadOrchestratorSettings);
         snapshots = new PluginUpdateSnapshots(db, trustedKeysSource, logger);
         stager = new PluginWorkloadUpdateStager(
-            db, consentStore, auditWriter, clock, workloadUpdateInitiator, workloadInstanceRepository, workloadParameterSecretCodec, logger, attachmentPins, activeUpdates, workloadRequirements, updateReview, autoUpdatePark);
+            db, auditWriter, workloadUpdateInitiator, workloadInstanceRepository, workloadParameterSecretCodec, logger, attachmentPins, activeUpdates, workloadRequirements, updateReview, autoUpdatePark);
         installCounts = new PluginInstallCounts(db, logger);
+        var configMerge = new PluginInstanceConfigMerge(
+            db, authorizationService, auditWriter, rawSettingsReader, rawSettingsWriter, secretProviderRegistry, clock, configWriteCoordinator, pluginRegistry, secretReferenceOptions);
+        var grantCommit = new PluginInstallGrantCommit(
+            db, consentStore, auditWriter, clock, clusterBus, workloadInstanceRepository, workloadRequirements, logger);
         installer = new PluginReleaseInstaller(
             db, authorizationService, auditWriter, logger, capabilities, artifactRetention, operations, poolCheck, time, downloader,
             new PluginInstallAdmission(
                 db, authorizationService, auditWriter, hostPolicy, secretProviderRegistry, workloadInstanceRepository, workloadParameterSecretCodec, hostRuntime, providerSwitchGate, capabilities, secretReferenceOptions, logger, downloader, workloadGates),
             new PluginArtifactStaging(
                 trustedKeysSource, auditWriter, credentialStore, partsDescriber, hostRuntime, options, downloader, snapshots),
-            new PluginInstanceConfigMerge(
-                db, authorizationService, auditWriter, rawSettingsReader, rawSettingsWriter, secretProviderRegistry, clock, configWriteCoordinator, pluginRegistry, secretReferenceOptions),
-            new PluginInstallGrantCommit(
-                db, consentStore, auditWriter, clock, clusterBus, workloadInstanceRepository, workloadRequirements, logger),
+            configMerge,
+            grantCommit,
             new PluginInstallWorkloadUpdate(
-                db, auditWriter, activeUpdates, logger, workloadGates, stager, installCounts),
+                db, auditWriter, logger, workloadGates, stager, installCounts, grantCommit, configMerge),
             new PluginInstallActivation(
                 auditWriter, pluginInstanceManager, pluginTypes, pluginRegistry, workloadInstanceRepository, logger, consentEnforcer, workloadLifecycle, workloadGates),
-            installCounts, activeUpdates);
+            installCounts, activeUpdates, new PluginConsentRefresh(consentEnforcer, clusterBus, logger));
         autoUpdates = new PluginAutoUpdateProcessor(
             db, auditWriter, clock, logger, activeUpdates, hostRuntime, options, installer, snapshots, stager, workloadInstanceRepository);
         synchronizer = new PluginRepositorySynchronizer(
@@ -171,6 +173,11 @@ public sealed class PluginRepositoryService : IPluginRepositoryService
 
     public Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
         => repositories.SetSigningKeyAsync(actorUserId, repositoryId, request, caller, cancellationToken);
+
+    public Task<InstallPluginFromRepositoryResponse> InstallApprovedUpdateAsync(
+        Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, PluginGrantReading reviewed, CapabilityCaller caller = CapabilityCaller.Actor,
+        CancellationToken cancellationToken = default)
+        => installer.InstallApprovedUpdateAsync(actorUserId, repositoryId, request, reviewed, caller, cancellationToken);
 
     public Task<InstallPluginFromRepositoryResponse> InstallAsync(
         Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor,

@@ -326,7 +326,7 @@ internal sealed class PluginInstallAdmission(
         }
 
         var baseline = WorkloadDeploymentConsent.ResolveUpdateBaseline(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), manifest.PluginTypeId);
+            await db.FindInstallationAsync(manifest.PluginTypeId, cancellationToken));
         attempt.IsUpdate = baseline.IsUpdate;
         attempt.VersionBefore = baseline.PreviousVersion;
         var cheaplyEligible = WorkloadDeploymentConsent.ShouldInterceptForWorkloadUpdate(
@@ -346,6 +346,9 @@ internal sealed class PluginInstallAdmission(
             };
         }
     }
+
+    internal async Task<bool> HasContainersAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken) =>
+        attempt.InstancesWithWorkloads.Count > 0 || await CountTypeWorkloadsAsync(attempt, cancellationToken) > 0;
 
     private async Task<int> CountTypeWorkloadsAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {

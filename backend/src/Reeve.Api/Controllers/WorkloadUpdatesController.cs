@@ -26,15 +26,15 @@ public sealed class WorkloadUpdatesController(
     IWorkloadUpdateReadService readService,
     IWorkloadUpdateIntentRepository intentRepository,
     IWorkloadUpdateAbandonService abandonService,
+    Reeve.Infrastructure.Plugins.Operations.IPluginOperations pluginOperations,
     Reeve.Infrastructure.Workloads.Update.IWorkloadUpdateReviewService reviewService,
     Reeve.Infrastructure.Workloads.Update.IWorkloadAutoUpdateParkStore parkStore,
-    Reeve.Application.Plugins.IPluginMarketplaceService marketplaceService,
     IDeploymentCapabilities deploymentCapabilities,
-    IWorkloadInstanceRepository workloadInstances,
-    ILogger<WorkloadUpdatesController> logger) : ReeveControllerBase
+    IWorkloadInstanceRepository workloadInstances) : ReeveControllerBase
 {
     private readonly IWorkloadUpdateReadService readService = readService;
     private readonly IWorkloadUpdateAbandonService abandonService = abandonService;
+    private readonly Reeve.Infrastructure.Plugins.Operations.IPluginOperations pluginOperations = pluginOperations;
 
     /// <summary>Builds the read-only privilege diff preview for an update candidate; stages no intent.
     /// A blocked diff returns 200 with <c>ok=false</c>; an unknown plugin instance returns 404.</summary>
@@ -207,20 +207,8 @@ public sealed class WorkloadUpdatesController(
         var (capability, refusal) = await AbandonSwitchAsync(intentId, cancellationToken);
         deploymentCapabilities.Ensure(capability, CapabilityCaller.Actor, refusal);
         var actorUserId = TryGetCurrentUserId(out var uid) ? uid : (Guid?)null;
+        await pluginOperations.RequestAbandonAsync(intentId, cancellationToken);
         var result = await abandonService.AbandonAsync(intentId, actorUserId, cancellationToken);
-        if (result.Status == WorkloadUpdateAbandonStatus.Abandoned)
-        {
-            try
-            {
-                await marketplaceService.RecordRolloutAbandonedAsync(
-                    intentId, result.Outcome == WorkloadUpdateOutcome.InProgress, cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogError(ex, "Update intent {IntentId} was abandoned but the auto-update subscription could not record it; the sweep reconciles it.", intentId);
-            }
-        }
-
         return result.Status switch
         {
             WorkloadUpdateAbandonStatus.Abandoned => Ok(new WorkloadUpdateAbandonResponse

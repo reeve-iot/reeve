@@ -4,7 +4,6 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Api.Controllers;
 using Reeve.Application.Authorization;
@@ -34,14 +33,15 @@ public sealed class WorkloadUpdatesControllerTests
     private readonly IWorkloadUpdateIntentRepository intentRepository = Substitute.For<IWorkloadUpdateIntentRepository>();
     private readonly IWorkloadUpdateAbandonService abandonService = Substitute.For<IWorkloadUpdateAbandonService>();
 
+    private readonly Reeve.Infrastructure.Plugins.Operations.IPluginOperations pluginOperations =
+        Substitute.For<Reeve.Infrastructure.Plugins.Operations.IPluginOperations>();
     private readonly IWorkloadUpdateReviewService reviewService = Substitute.For<IWorkloadUpdateReviewService>();
     private readonly IWorkloadAutoUpdateParkStore parkStore = Substitute.For<IWorkloadAutoUpdateParkStore>();
     private IDeploymentCapabilities capabilities = DeploymentCapabilities.All;
-    private readonly Reeve.Application.Plugins.IPluginMarketplaceService marketplace = Substitute.For<Reeve.Application.Plugins.IPluginMarketplaceService>();
     private readonly IWorkloadInstanceRepository workloadInstances = Substitute.For<IWorkloadInstanceRepository>();
 
     private WorkloadUpdatesController CreateController(Guid? user = null, string held = PermissionCodes.IntegrationsManage) =>
-        new(readService, intentRepository, abandonService, reviewService, parkStore, marketplace, capabilities, workloadInstances, NullLogger<WorkloadUpdatesController>.Instance)
+        new(readService, intentRepository, abandonService, pluginOperations, reviewService, parkStore, capabilities, workloadInstances)
         {
             ControllerContext = new ControllerContext
             {
@@ -344,6 +344,22 @@ public sealed class WorkloadUpdatesControllerTests
         };
 
     [Fact]
+    public async Task Abandon_records_the_request_before_the_containers_are_told_to_abandon()
+    {
+        var intentId = Guid.NewGuid();
+        abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(Abandon(WorkloadUpdateAbandonStatus.Abandoned, intentId, WorkloadUpdateOutcome.InProgress, false, "rolling back"));
+
+        await CreateController().Abandon(intentId, CancellationToken.None);
+
+        Received.InOrder(() =>
+        {
+            pluginOperations.RequestAbandonAsync(intentId, Arg.Any<CancellationToken>());
+            abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
     public async Task Abandon_returns_200_and_reports_that_a_started_rollback_is_not_finished()
     {
         var intentId = Guid.NewGuid();
@@ -476,7 +492,7 @@ public sealed class WorkloadUpdatesControllerTests
     }
 
     [Fact]
-    public async Task An_abandon_that_took_effect_is_recorded_for_the_auto_update_subscription_awaiting_it()
+    public async Task The_abandon_request_is_recorded_on_the_operation_before_the_update_is_abandoned()
     {
         var intentId = Guid.NewGuid();
         abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
@@ -484,45 +500,11 @@ public sealed class WorkloadUpdatesControllerTests
 
         await CreateController().Abandon(intentId, CancellationToken.None);
 
-        await marketplace.Received(1).RecordRolloutAbandonedAsync(intentId, true, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_abandon_that_gave_up_on_a_rollback_is_not_recorded_as_a_requested_rollback()
-    {
-        var intentId = Guid.NewGuid();
-        abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
-            .Returns(Abandon(WorkloadUpdateAbandonStatus.Abandoned, intentId, WorkloadUpdateOutcome.RollbackFailed, true, "not restored"));
-
-        await CreateController().Abandon(intentId, CancellationToken.None);
-
-        await marketplace.Received(1).RecordRolloutAbandonedAsync(intentId, false, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task An_abandon_that_took_effect_succeeds_even_when_recording_the_decision_fails()
-    {
-        var intentId = Guid.NewGuid();
-        abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
-            .Returns(Abandon(WorkloadUpdateAbandonStatus.Abandoned, intentId, WorkloadUpdateOutcome.InProgress, false, "rolling back"));
-        marketplace.RecordRolloutAbandonedAsync(intentId, Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("database unavailable")));
-
-        var result = await CreateController().Abandon(intentId, CancellationToken.None);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-    }
-
-    [Fact]
-    public async Task An_abandon_that_was_refused_is_not_recorded_as_a_decision()
-    {
-        var intentId = Guid.NewGuid();
-        abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
-            .Returns(Abandon(WorkloadUpdateAbandonStatus.AlreadyTerminal, intentId, WorkloadUpdateOutcome.Completed, true, "settled"));
-
-        await CreateController().Abandon(intentId, CancellationToken.None);
-
-        await marketplace.DidNotReceiveWithAnyArgs().RecordRolloutAbandonedAsync(default, default, default);
+        Received.InOrder(() =>
+        {
+            pluginOperations.RequestAbandonAsync(intentId, Arg.Any<CancellationToken>());
+            abandonService.AbandonAsync(intentId, Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+        });
     }
 
     [Fact]

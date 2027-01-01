@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Generations;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.DependencyInjection;
@@ -33,9 +34,9 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
     private const string ArtifactDigest = "1111111111111111111111111111111111111111111111111111111111111111";
 
     [Fact]
-    public async Task An_update_left_working_at_the_stage_by_the_previous_build_completes_at_the_target_version()
+    public async Task An_update_left_working_at_the_stage_completes_at_the_target_version_in_a_new_process()
     {
-        const string TestName = nameof(An_update_left_working_at_the_stage_by_the_previous_build_completes_at_the_target_version);
+        const string TestName = nameof(An_update_left_working_at_the_stage_completes_at_the_target_version_in_a_new_process);
         await using var db = await TestDbContextFactory.CreateAsync(TestName);
         var connectionString = TestDbContextFactory.ConnectionStringForTestDatabase(TestName);
         var repositoryId = await SeedPluginAsync(db);
@@ -47,6 +48,7 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
             var started = await InitiateAsync(previousBuild, pluginInstanceId, ToVersion);
             started.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started, started.RefusalMessage);
             intentId = started.IntentId!.Value;
+            await OpenOperationAsync(db, repositoryId, intentId);
             var waiting = await WalkOnceAsync(previousBuild, intentId);
             waiting.IsTerminal.Should().BeFalse();
             waiting.ReadStageJournal().Value!.Entries[^1].Should().Match<StageEntry>(entry =>
@@ -64,6 +66,18 @@ public sealed class PluginVersionCommitThroughTheOrchestratorTests
             row => row.InstalledVersion == ToVersion && row.ArtifactSha256 == ArtifactDigest);
         var next = await InitiateAsync(provider, pluginInstanceId, "1.2.0");
         next.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started, next.RefusalMessage);
+    }
+
+    private static async Task OpenOperationAsync(ReeveDbContext db, Guid repositoryId, Guid intentId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var operation = new PluginOperation(
+            PluginOperationKind.Update, GroupId, repositoryId, FromVersion, ToVersion, Guid.NewGuid(), "replica-1", now);
+        operation.EnterPool(now);
+        operation.StartContainerUpdate(
+            new PluginOperationCandidate(ToVersion, default, null, ArtifactDigest, "{}", [], [], [], null), [intentId], now);
+        db.PluginOperations.Add(operation);
+        await db.SaveChangesAsync();
     }
 
     private static async Task<Guid> SeedPluginAsync(ReeveDbContext db)

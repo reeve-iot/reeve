@@ -5,6 +5,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Workloads.Abstractions.Update;
+using Microsoft.EntityFrameworkCore;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -12,144 +13,164 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed class PluginInstallWorkloadUpdate(
     ReeveDbContext db,
     IAuditWriter auditWriter,
-    IActivePluginUpdates activeUpdates,
     ILogger<PluginRepositoryService> logger,
     PluginInstallWorkloadGates workloadGates,
     PluginWorkloadUpdateStager stager,
-    PluginInstallCounts installCounts)
+    PluginInstallCounts installCounts,
+    PluginInstallGrantCommit grantCommit,
+    PluginInstanceConfigMerge configMerge)
 {
-    public async Task<InstallPluginFromRepositoryResponse> StageAsync(
-        PluginInstallAttempt attempt, CommittedPluginGrant committed, CancellationToken cancellationToken)
-    {
-        InstallPluginFromRepositoryResponse staged;
-        try
-        {
-            staged = await StageInterceptedUpdateAsync(attempt, committed.Grant, cancellationToken);
-        }
-        catch when (committed.BeforeStagedUpdate is not null)
-        {
-            await UndoStagedGrantAsync(attempt, committed.Grant, committed.BeforeStagedUpdate);
-            throw;
-        }
-
-        if (staged.WorkloadUpdateIntentId is null && committed.BeforeStagedUpdate is not null)
-            await UndoStagedGrantAsync(attempt, committed.Grant, committed.BeforeStagedUpdate);
-
-        return staged;
-    }
-
-    private Task UndoStagedGrantAsync(PluginInstallAttempt attempt, PluginGrant grant, PluginGrantBeforeStagedUpdate before)
-        => StagedUpdateGrant.UndoUnlessStartedAsync(grant, before, activeUpdates,
-            ct => db.SaveChangesAsync(ct),
-            auditWriter, attempt.ActorUserId, attempt.Release.Version, logger);
-
-    private async Task<InstallPluginFromRepositoryResponse> StageInterceptedUpdateAsync(
-        PluginInstallAttempt attempt, PluginGrant grantForConsent, CancellationToken cancellationToken)
+    public async Task<InstallPluginFromRepositoryResponse> UpdateAsync(
+        PluginInstallAttempt attempt, SignatureVerificationResult signature, CancellationToken cancellationToken)
     {
         var updatedInstance = attempt.TargetHasWorkloads
             ? attempt.TargetInstance!
             : attempt.InstancesWithWorkloads.FirstOrDefault() ?? throw new InvalidOperationException(
             "A deployment-bearing update was intercepted, but no instance of the plugin type has workloads.");
+        var request = new StagingRequest(
+            updatedInstance,
+            [.. attempt.InstancesWithWorkloads.OrderBy(instance => instance.Id == updatedInstance.Id ? 0 : 1)],
+            attempt.TargetHasWorkloads
+                ? WorkloadDeploymentParameters.CanonicalDeploymentParameters(attempt.Request.DeploymentParameters)
+                : null,
+            attempt.TargetHasWorkloads ? attempt.Request.AdoptDeclaredResourceWorkloadIds : null);
 
-        await installCounts.IncrementInstallCountAsync(attempt.Repo.Id, attempt.Release.Version, cancellationToken);
+        await stager.RefuseDeletedInstanceAsync(updatedInstance.Id, cancellationToken);
+        await stager.EnsurePreparedWorkloadMembersUnchangedAsync(
+            attempt.Manifest.PluginTypeId, request.Members.Select(member => member.Id).ToArray(), cancellationToken);
+        if (await stager.LandedAnswerAsync(
+                attempt.Repo.Id, attempt.Manifest.PluginTypeId, attempt.Release.Version, updatedInstance.Id,
+                request.Members.Select(member => member.Id).ToArray(), request.OperatorParameters,
+                request.AdoptedResourceWorkloadIds, cancellationToken) is { } landed)
+        {
+            return await LandedAsync(attempt, request, landed, cancellationToken);
+        }
 
-        var operatorParameters = attempt.TargetHasWorkloads
-            ? WorkloadDeploymentParameters.CanonicalDeploymentParameters(attempt.Request.DeploymentParameters)
-            : null;
-        var adoptedResourceWorkloadIds = attempt.TargetHasWorkloads
-            ? attempt.Request.AdoptDeclaredResourceWorkloadIds
-            : null;
-        var cohortMembers = attempt.InstancesWithWorkloads
-            .OrderBy(instance => instance.Id == updatedInstance.Id ? 0 : 1)
-            .ToArray();
-        var request = new StagingRequest(updatedInstance, grantForConsent, operatorParameters, adoptedResourceWorkloadIds);
-        var outcome = cohortMembers.Length > 1
-            ? await StageCohortAsync(attempt, request, cohortMembers, cancellationToken)
-            : await StageSingleAsync(attempt, request, cancellationToken);
-        if (outcome is not var (judged, staging))
+        await RefuseWithoutDeployPermissionAsync(attempt, cancellationToken);
+
+        if (await JudgeAsync(attempt, request, cancellationToken) is not { } judgement)
             return attempt.Response();
 
-        return await ConcludeAsync(attempt, request, judged, staging, singleMember: cohortMembers.Length == 1, cancellationToken);
+        attempt.IntentIds = [.. request.Members.Select(_ => Guid.NewGuid())];
+        await configMerge.SaveAsync(
+            attempt,
+            token => grantCommit.OpenRolloutAsync(attempt, signature, judgement.Required, token),
+            cancellationToken);
+
+        cancellationToken = CancellationToken.None;
+        await grantCommit.PublishConsentChangedAsync(cancellationToken);
+
+        var initiation = request.Members.Count > 1
+            ? await stager.InitiateWorkloadUpdateCohortAsync(
+                attempt.ActorUserId, attempt.Release.Version, judgement.Members, attempt.IntentIds,
+                cancellationToken)
+            : await stager.InitiateWorkloadUpdateAsync(
+                attempt.ActorUserId, attempt.Release.Version, updatedInstance.Id, attempt.IntentIds[0], judgement.Members[0].Judged,
+                request.OperatorParameters, request.AdoptedResourceWorkloadIds, cancellationToken);
+
+        return await ConcludeAsync(attempt, updatedInstance.Id, initiation, cancellationToken);
     }
 
-    private async Task<(JudgedWorkloadUpdate Judged, UpdateStaging Staging)?> StageCohortAsync(
-        PluginInstallAttempt attempt, StagingRequest request, PluginInstance[] cohortMembers, CancellationToken cancellationToken)
+    private async Task RefuseWithoutDeployPermissionAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    {
+        if (attempt.GrantedCodes.Contains(DeploymentGrantPrecedence.DeployCode, StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        var (repo, release, manifest) = (attempt.Repo, attempt.Release, attempt.Manifest);
+        var reason = PluginRepositoryService.WorkloadUpdateRefusedReason;
+        await auditWriter.WriteAsync(
+            attempt.Failed(new { repo.Slug, release.Version, manifest.PluginTypeId, reason }), cancellationToken);
+        throw new PluginInstallFailedException(
+            reason,
+            $"'{manifest.PluginTypeId}' {release.Version} runs containers, which needs the permission "
+            + $"{DeploymentGrantPrecedence.DeployCode}. Install the version again and grant it.");
+    }
+
+    private async Task<Judgement?> JudgeAsync(
+        PluginInstallAttempt attempt, StagingRequest request, CancellationToken cancellationToken)
     {
         var (repo, release, manifest) = (attempt.Repo, attempt.Release, attempt.Manifest);
-        var memberJudgements = new List<(PluginInstance Instance, JudgedWorkloadUpdate Judged,
-            IReadOnlyDictionary<string, string?>? Parameters, IReadOnlyList<string>? Adoptions)>();
-        foreach (var member in cohortMembers)
+        var single = request.Members.Count == 1;
+        var consented = await ConsentedBeforeUpdateAsync(attempt, cancellationToken);
+        var members = new List<PluginUpdateMember>();
+        foreach (var member in request.Members)
         {
             var isClickedMember = member.Id == request.UpdatedInstance.Id;
             var parameters = isClickedMember ? request.OperatorParameters : null;
             var adoptions = isClickedMember ? request.AdoptedResourceWorkloadIds : null;
-            var memberJudged = await stager.JudgeWorkloadUpdateAsync(
-                attempt.ActorUserId, repo, release, manifest, member, request.Grant, parameters,
-                adoptions, attempt.IsAutoUpdate, cancellationToken, joinTypeRequirements: false);
-            if (memberJudged is null)
+            var judged = await stager.JudgeWorkloadUpdateAsync(
+                attempt.ActorUserId, repo, release, manifest, member, consented, parameters, adoptions,
+                attempt.IsAutoUpdate, cancellationToken, joinTypeRequirements: single);
+            if (judged is null)
                 return null;
 
-            memberJudgements.Add((member, memberJudged, parameters, adoptions));
+            members.Add(new PluginUpdateMember(member, judged, parameters, adoptions));
         }
 
-        var combinedRequirements = TypeWorkloadRequirementsJoin.JoinJudgedMembers(
-            memberJudgements.Select(member => member.Judged.Required).ToArray(),
-            manifest.PluginTypeId, logger);
-        var judged = memberJudgements[0].Judged with { Required = combinedRequirements };
-        var staging = await stager.InitiateWorkloadUpdateCohortAsync(
-            attempt.ActorUserId, repo.Id, manifest.PluginTypeId, release.Version, request.UpdatedInstance.Id,
-            memberJudgements, request.OperatorParameters, request.AdoptedResourceWorkloadIds, request.Grant, judged.Required,
-            attempt.CandidateConsent?.AttachmentNames ?? WorkloadDeploymentConsent.NoAttachmentNames, attempt.IsAutoUpdate, cancellationToken);
-        return (judged, staging);
+        return new Judgement(
+            members,
+            single
+                ? members[0].Judged.Required
+                : TypeWorkloadRequirementsJoin.JoinJudgedMembers(
+                    members.Select(member => member.Judged.Required).ToArray(), manifest.PluginTypeId, logger));
     }
 
-    private async Task<(JudgedWorkloadUpdate Judged, UpdateStaging Staging)?> StageSingleAsync(
-        PluginInstallAttempt attempt, StagingRequest request, CancellationToken cancellationToken)
+    private async Task<Reeve.Domain.Workloads.ConsentedDeploymentProfile?> ConsentedBeforeUpdateAsync(
+        PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    {
+        var (repositoryId, typeId) = (attempt.Repo.Id, attempt.Manifest.PluginTypeId);
+        return DeploymentGrantPrecedence.ForSource(
+            await db.PluginGrants.AsNoTracking()
+                .Where(grant => grant.RepositoryId == repositoryId && grant.PluginTypeId == typeId)
+                .ToListAsync(cancellationToken),
+            repositoryId, typeId)?.ConsentedProfile;
+    }
+
+    private async Task<InstallPluginFromRepositoryResponse> LandedAsync(
+        PluginInstallAttempt attempt, StagingRequest request, UpdateStagingAnswer landed, CancellationToken cancellationToken)
     {
         var (repo, release, manifest) = (attempt.Repo, attempt.Release, attempt.Manifest);
-        var judged = await stager.JudgeWorkloadUpdateAsync(
-            attempt.ActorUserId, repo, release, manifest, request.UpdatedInstance, request.Grant, request.OperatorParameters,
-            request.AdoptedResourceWorkloadIds, attempt.IsAutoUpdate, cancellationToken);
-        if (judged is null)
-            return null;
+        if (PluginWorkloadUpdateStager.RefusalFor(landed, manifest.PluginTypeId, release.Version) is { } refusal)
+        {
+            await auditWriter.WriteAsync(
+                attempt.Failed(new { repo.Slug, release.Version, manifest.PluginTypeId, reason = refusal.Reason, answer = landed.ToString() }),
+                cancellationToken);
+            throw refusal;
+        }
 
-        var staging = await stager.InitiateWorkloadUpdateAsync(
-            attempt.ActorUserId, repo.Id, manifest.PluginTypeId, release.Version, request.UpdatedInstance.Id, judged,
-            request.OperatorParameters, request.AdoptedResourceWorkloadIds,
-            attempt.InstancesWithWorkloads.Select(instance => instance.Id).ToArray(), cancellationToken);
-        return (judged, staging);
+        await configMerge.SaveAsync(attempt, _ => Task.CompletedTask, cancellationToken);
+        await installCounts.TryIncrementInstallCountAsync(repo.Id, release.Version, cancellationToken);
+        await auditWriter.WriteAsync(
+            new AuditEntry(attempt.ActorUserId, "plugin.install.already_installed", PluginRepositoryService.PluginInstanceEntityType, request.UpdatedInstance.Id, new
+            {
+                repo.Slug,
+                release.Version,
+                manifest.PluginTypeId,
+                isAutoUpdate = attempt.IsAutoUpdate,
+            }),
+            cancellationToken);
+
+        return attempt.Response();
     }
 
     private async Task<InstallPluginFromRepositoryResponse> ConcludeAsync(
-        PluginInstallAttempt attempt, StagingRequest request, JudgedWorkloadUpdate judged, UpdateStaging staging,
-        bool singleMember, CancellationToken cancellationToken)
+        PluginInstallAttempt attempt, Guid updatedInstanceId, WorkloadUpdateInitiationResult initiation,
+        CancellationToken cancellationToken)
     {
         var (repo, release, manifest) = (attempt.Repo, attempt.Release, attempt.Manifest);
-        var updatedInstanceId = request.UpdatedInstance.Id;
-        if (staging.Answer == UpdateStagingAnswer.AlreadyInstalled)
+        if (Refusal(initiation) is { } refusal)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(attempt.ActorUserId, "plugin.install.already_installed", PluginRepositoryService.PluginInstanceEntityType, updatedInstanceId, new
-                {
-                    repo.Slug,
-                    release.Version,
-                    manifest.PluginTypeId,
-                    isAutoUpdate = attempt.IsAutoUpdate,
-                }),
+                attempt.Failed(new { repo.Slug, release.Version, manifest.PluginTypeId, reason = refusal.Reason }),
                 cancellationToken);
-
-            return attempt.Response();
+            throw refusal;
         }
 
-        var initiation = await RefuseUnstartedAsync(attempt, staging, cancellationToken);
-        var started = initiation.Outcome == WorkloadUpdateInitiationOutcome.Started;
+        await installCounts.TryIncrementInstallCountAsync(repo.Id, release.Version, cancellationToken);
 
-        if (singleMember && started)
-        {
-            await stager.RecordUpdateConsentAsync(request.Grant, judged.Required, attempt.CandidateConsent?.AttachmentNames ?? WorkloadDeploymentConsent.NoAttachmentNames, onlyMissing: attempt.IsAutoUpdate, cancellationToken);
-        }
-
-        if (started && attempt.WorkloadBindingChanges.Length > 0)
+        if (attempt.WorkloadBindingChanges.Length > 0)
             await workloadGates.AuditWorkloadBindingChangesAsync(attempt.ActorUserId, updatedInstanceId, attempt.WorkloadBindingChanges, cancellationToken);
 
         await auditWriter.WriteAsync(
@@ -160,7 +181,7 @@ internal sealed class PluginInstallWorkloadUpdate(
                 manifest.PluginTypeId,
                 isAutoUpdate = attempt.IsAutoUpdate,
                 outcome = initiation.Outcome.ToString(),
-                intentId = initiation.IntentId,
+                intentId = attempt.IntentIds[0],
             }),
             cancellationToken);
 
@@ -171,56 +192,37 @@ internal sealed class PluginInstallWorkloadUpdate(
             updatedInstanceId,
             attempt.IsAutoUpdate,
             initiation.Outcome,
-            initiation.IntentId);
+            attempt.IntentIds[0]);
 
-        return attempt.Response(workloadUpdateIntentId: initiation.IntentId);
+        return attempt.Response(workloadUpdateIntentId: attempt.IntentIds[0]);
     }
 
-    private async Task<WorkloadUpdateInitiationResult> RefuseUnstartedAsync(
-        PluginInstallAttempt attempt, UpdateStaging staging, CancellationToken cancellationToken)
+    private static PluginInstallFailedException? Refusal(WorkloadUpdateInitiationResult initiation) => initiation.Outcome switch
     {
-        var (repo, release, manifest) = (attempt.Repo, attempt.Release, attempt.Manifest);
-        if (PluginWorkloadUpdateStager.RefusalFor(staging, manifest.PluginTypeId, release.Version) is { } refusal)
-        {
-            await auditWriter.WriteAsync(
-                attempt.Failed(new { repo.Slug, release.Version, manifest.PluginTypeId, reason = refusal.Reason, answer = staging.Answer.ToString() }),
-                cancellationToken);
-            throw refusal;
-        }
+        WorkloadUpdateInitiationOutcome.Started => null,
+        WorkloadUpdateInitiationOutcome.AlreadyInProgress => new PluginInstallFailedException(
+            PluginRepositoryService.UpdateAlreadyInProgressReason,
+            initiation.SubmittedParametersDiffer
+                ? "An update of this plugin is already running with different deployment parameters. Wait for it to "
+                    + "finish, or abandon it, before submitting new parameter values."
+                : "An update of this plugin is already running. Wait for it to finish, or abandon it, before retrying."),
+        WorkloadUpdateInitiationOutcome.Refused => new PluginInstallFailedException(
+            PluginRepositoryService.WorkloadUpdateRefusedReason, RefusalText(initiation)),
+        WorkloadUpdateInitiationOutcome.PreconditionFailed => new PluginInstallFailedException(
+            PluginRepositoryService.DeploymentInfeasibleReason, RefusalText(initiation)),
+        _ => throw new InvalidOperationException($"Unknown update initiation outcome {initiation.Outcome}."),
+    };
 
-        var initiation = staging.Initiation!;
-
-        if (initiation.Outcome == WorkloadUpdateInitiationOutcome.AlreadyInProgress
-            && initiation.SubmittedParametersDiffer)
-        {
-            await auditWriter.WriteAsync(
-                attempt.Failed(new { repo.Slug, release.Version, manifest.PluginTypeId, reason = PluginRepositoryService.UpdateAlreadyInProgressReason }),
-                cancellationToken);
-
-            throw new PluginInstallFailedException(
-                PluginRepositoryService.UpdateAlreadyInProgressReason,
-                "An update of this plugin is already running with different deployment parameters. Wait for it to "
-                + "finish, or abandon it, before submitting new parameter values.");
-        }
-
-        if (initiation.Outcome is not (WorkloadUpdateInitiationOutcome.Refused or WorkloadUpdateInitiationOutcome.PreconditionFailed))
-            return initiation;
-
-        var failedReason = initiation.Outcome == WorkloadUpdateInitiationOutcome.Refused
-            ? PluginRepositoryService.WorkloadUpdateRefusedReason
-            : PluginRepositoryService.DeploymentInfeasibleReason;
-        await auditWriter.WriteAsync(
-            attempt.Failed(new { repo.Slug, release.Version, manifest.PluginTypeId, reason = failedReason }),
-            cancellationToken);
-
-        throw new PluginInstallFailedException(
-            failedReason,
-            initiation.RefusalMessage ?? "The candidate release cannot be applied to the installed deployment.");
-    }
+    private static string RefusalText(WorkloadUpdateInitiationResult initiation) =>
+        initiation.RefusalMessage ?? "The candidate release cannot be applied to the installed deployment.";
 
     private sealed record StagingRequest(
         PluginInstance UpdatedInstance,
-        PluginGrant Grant,
+        IReadOnlyList<PluginInstance> Members,
         IReadOnlyDictionary<string, string?>? OperatorParameters,
         IReadOnlyList<string>? AdoptedResourceWorkloadIds);
+
+    private sealed record Judgement(
+        IReadOnlyList<PluginUpdateMember> Members,
+        IReadOnlyDictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> Required);
 }

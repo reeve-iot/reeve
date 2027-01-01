@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -23,11 +24,11 @@ public sealed class PluginVersionCommitStagePostgresTests
     private const string StaleDigest = "4444444444444444444444444444444444444444444444444444444444444444";
 
     [Fact]
-    public async Task A_sibling_repository_already_at_target_does_not_short_circuit_this_repositorys_write()
+    public async Task A_record_at_target_from_another_repository_does_not_short_circuit_this_repositorys_write()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var siblingRepositoryId = Guid.NewGuid();
-        db.PluginInstallations.Add(new PluginInstallation(siblingRepositoryId, ModuleId, "1.1.0", Guid.NewGuid(), Now));
+        var previousRepositoryId = Guid.NewGuid();
+        db.PluginInstallations.Add(new PluginInstallation(previousRepositoryId, ModuleId, "1.1.0", Guid.NewGuid(), Now));
         var targetRepositoryId = Guid.NewGuid();
         db.PluginGrants.Add(NewGrant(installedVersion: "1.0.0", repositoryId: targetRepositoryId));
         await db.SaveAllAsync();
@@ -35,9 +36,8 @@ public sealed class PluginVersionCommitStagePostgresTests
         await Commit(db, targetRepositoryId, "1.1.0");
 
         var installations = await db.PluginInstallations.AsNoTracking().ToListAsync();
-        installations.Should().ContainSingle("the commit is the source switch, so the sibling's row is retired")
+        installations.Should().ContainSingle("the commit is the source switch of the type's one record")
             .Which.Should().Match<PluginInstallation>(i => i.RepositoryId == targetRepositoryId && i.InstalledVersion == "1.1.0");
-        installations.Should().NotContain(i => i.RepositoryId == siblingRepositoryId);
     }
 
     [Fact]
@@ -109,14 +109,13 @@ public sealed class PluginVersionCommitStagePostgresTests
     }
 
     [Fact]
-    public async Task The_commit_records_the_verdict_the_install_staged_for_that_version()
+    public async Task The_commit_records_the_candidates_verdict()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var grant = NewGrant(installedVersion: "1.0.0");
         db.PluginGrants.Add(grant);
         var installation = new PluginInstallation(grant.RepositoryId, ModuleId, "1.0.0", Guid.NewGuid(), Now);
         installation.SetSignature(SignatureStatus.Verified, "key-a");
-        installation.StageSignature("1.1.0", SignatureStatus.Verified, "key-b");
         db.PluginInstallations.Add(installation);
         await db.SaveAllAsync();
 
@@ -125,25 +124,6 @@ public sealed class PluginVersionCommitStagePostgresTests
         var record = await ReadInstallationAsync(db);
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
         record.VerifyingPublicKeyMlDsa65.Should().Be("key-b");
-    }
-
-    [Fact]
-    public async Task The_commit_drops_a_verdict_it_cannot_vouch_for()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var grant = NewGrant(installedVersion: "1.0.0");
-        db.PluginGrants.Add(grant);
-        var installation = new PluginInstallation(grant.RepositoryId, ModuleId, "1.0.0", Guid.NewGuid(), Now);
-        installation.SetSignature(SignatureStatus.Verified, "key-a");
-        installation.StageSignature("9.9.9", SignatureStatus.Verified, "key-b");
-        db.PluginInstallations.Add(installation);
-        await db.SaveAllAsync();
-
-        await Commit(db, grant.RepositoryId, "1.1.0");
-
-        var record = await ReadInstallationAsync(db);
-        record.SignatureStatus.Should().Be(SignatureStatus.Unknown);
-        record.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
     private static async Task Commit(ReeveDbContext db, Guid repositoryId, string version)
@@ -159,13 +139,27 @@ public sealed class PluginVersionCommitStagePostgresTests
             await db.SaveAllAsync();
         }
 
+        var release = await db.PluginRepositoryReleases.AsNoTracking()
+            .SingleAsync(r => r.RepositoryId == repositoryId && r.Version == version);
+        var intentId = Guid.NewGuid();
+        var operation = new PluginOperation(
+            PluginOperationKind.Update, ModuleId, repositoryId, "1.0.0", version, Guid.NewGuid(), "replica-1", Now);
+        operation.EnterPool(Now);
+        operation.StartContainerUpdate(
+            new PluginOperationCandidate(
+                version, SignatureStatus.Verified, "key-b", release.Sha256, release.ManifestJson,
+                [DeploymentGrantPrecedence.DeployCode], [], [], null),
+            [intentId], Now);
+        db.PluginOperations.Add(operation);
+        await db.SaveAllAsync();
+
         await new PluginVersionCommitStage(
                 ScopeFactoryForTests.Handing(db), Substitute.For<IPluginArtifactRetention>(), new TestClock(Now),
                 NullLogger<PluginVersionCommitStage>.Instance)
             .UpAsync(
                 new WorkloadUpdateStageContext
                 {
-                    IntentId = Guid.NewGuid(),
+                    IntentId = intentId,
                     GroupInstanceId = Guid.NewGuid(),
                     GroupId = ModuleId,
                     SourceKey = repositoryId.ToString("D"),

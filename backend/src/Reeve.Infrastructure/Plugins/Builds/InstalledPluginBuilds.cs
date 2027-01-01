@@ -22,8 +22,7 @@ internal sealed class InstalledPluginBuilds(
         var installed = await db.PluginInstallations.AsNoTracking()
             .Where(row => row.PluginTypeId == pluginTypeId
                 && db.PluginPoolAssignments.Any(assignment => assignment.PluginTypeId == pluginTypeId && assignment.PoolId == poolId))
-            .OrderByDescending(row => row.UpdatedAtUtc)
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         return installed is null || (options.Value.RequireSignature && installed.SignatureStatus != SignatureStatus.Verified)
             ? null
             : PluginBuildRef.OfManifest(

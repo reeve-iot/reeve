@@ -16,6 +16,8 @@ internal sealed partial class PluginUpkeepConsents(
     TimeProvider time,
     ILogger<PluginUpkeepConsents> logger)
 {
+    internal static readonly TimeSpan UnobservedRolloutLimit = TimeSpan.FromHours(1);
+
     private readonly HashSet<PluginUpdateEnded> enforced = [];
 
     public async Task RetryHeldAsync(CancellationToken cancellationToken)
@@ -31,7 +33,7 @@ internal sealed partial class PluginUpkeepConsents(
 
     public async Task EnforceAfterEndedUpdatesAsync(CancellationToken cancellationToken)
     {
-        var since = time.GetUtcNow() - StagedUpdateGrant.UnobservedRolloutLimit;
+        var since = time.GetUtcNow() - UnobservedRolloutLimit;
         enforced.RemoveWhere(update => update.EndedAtUtc <= since);
         var fresh = (upkeep.TryGet()?.EndedUpdates ?? [])
             .Where(update => update.EndedAtUtc > since && !enforced.Contains(update))

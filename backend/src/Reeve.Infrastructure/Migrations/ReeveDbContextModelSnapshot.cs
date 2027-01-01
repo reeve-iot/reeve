@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101101214_StoreMeterHours";
+    public override string LastMigrationId => "20270101105248_OnePluginUpdateRecord";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2633,19 +2633,19 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
-                b.Property<DateTimeOffset?>("AutoUpdateAttemptStartedUtc")
-                    .HasColumnType("timestamp with time zone");
-
                 b.Property<string>("AutoUpdateAttemptVersion")
+                    .IsConcurrencyToken()
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)");
 
                 b.Property<int>("AutoUpdateAttempts")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer")
                     .HasDefaultValue(0);
 
                 b.Property<string>("BaselineVersion")
+                    .IsConcurrencyToken()
                     .IsRequired()
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)");
@@ -2670,6 +2670,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("PendingApprovalVersion")
+                    .IsConcurrencyToken()
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)");
 
@@ -2730,10 +2731,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("RepositoryId")
                     .HasColumnType("uuid");
-
-                b.Property<string>("UpdateRestorePointJson")
-                    .HasColumnType("jsonb")
-                    .HasColumnName("update_restore_point_json");
 
                 b.Property<DateTimeOffset>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -2802,19 +2799,6 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasDefaultValue(0);
 
-                b.Property<int>("StagedSignatureStatus")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(0);
-
-                b.Property<string>("StagedSignatureVersion")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
-
-                b.Property<string>("StagedVerifyingPublicKeyMlDsa65")
-                    .HasMaxLength(2604)
-                    .HasColumnType("character varying(2604)");
-
                 b.Property<DateTimeOffset>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -2824,7 +2808,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("RepositoryId", "PluginTypeId")
+                b.HasIndex("PluginTypeId")
                     .IsUnique();
 
                 b.ToTable("plugin_installations", "integration");
@@ -2908,13 +2892,26 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<DateTimeOffset?>("AbandonRequestedUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("abandon_requested_utc");
+
                 b.Property<Guid>("ActorUserId")
                     .HasColumnType("uuid")
                     .HasColumnName("actor_user_id");
 
+                b.Property<string>("Candidate")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("candidate_json");
+
                 b.Property<DateTimeOffset>("ChangedUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("changed_utc");
+
+                b.Property<DateTimeOffset?>("CommittedUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("committed_utc");
 
                 b.Property<DateTimeOffset?>("FinishedUtc")
                     .IsConcurrencyToken()
@@ -2926,11 +2923,20 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(100)")
                     .HasColumnName("from_version");
 
+                b.Property<bool>("IsSubscriptionAttempt")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_subscription_attempt");
+
                 b.Property<string>("Kind")
                     .IsRequired()
                     .HasMaxLength(30)
                     .HasColumnType("character varying(30)")
                     .HasColumnName("kind");
+
+                b.Property<string>("Outcome")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("outcome");
 
                 b.Property<string>("Phase")
                     .IsRequired()
@@ -2973,9 +2979,10 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(100)")
                     .HasColumnName("to_version");
 
-                b.Property<Guid?>("WorkloadUpdateIntentId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("workload_update_intent_id");
+                b.Property<Guid[]>("WorkloadUpdateIntentIds")
+                    .IsRequired()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("workload_update_intent_ids");
 
                 b.HasKey("Id");
 

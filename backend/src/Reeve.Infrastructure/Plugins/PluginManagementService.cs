@@ -116,7 +116,7 @@ public sealed partial class PluginManagementService(
 
         var trustedKeys = BadgeKeys(pluginsOptions.CurrentValue.VerifiedPublicKeys);
 
-        var installations = await dbContext.PluginInstallations.AsNoTracking().ToListAsync(ct);
+        var installations = await InstallationsByTypeAsync(ct);
 
         var grants = await dbContext.PluginGrants.AsNoTracking().ToListAsync(ct);
 
@@ -127,7 +127,7 @@ public sealed partial class PluginManagementService(
                 ? pooled.SupportsConfigFlow
                 : PluginCapabilities.Of<IConfigFlowFactory>(factory)?.StartStep is not null;
             instanceSummaries.TryGetValue(factory.PluginTypeId, out var summary);
-            var verified = IsVerified(installations, factory.PluginTypeId, trustedKeys);
+            var verified = IsVerified(installations.GetValueOrDefault(factory.PluginTypeId), trustedKeys);
 
             var (grantRepositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
                 dbContext, factory.PluginTypeId, PluginRequestedPermissionsResolver.WithoutInstallation(factory), ct);
@@ -154,6 +154,10 @@ public sealed partial class PluginManagementService(
         }
         return responses;
     }
+
+    private Task<Dictionary<string, PluginInstallation>> InstallationsByTypeAsync(CancellationToken ct) =>
+        dbContext.PluginInstallations.AsNoTracking()
+            .ToDictionaryAsync(installation => installation.PluginTypeId, StringComparer.Ordinal, ct);
 
     private async Task<PluginInstance> RequireManageableInstanceAsync(Guid instanceId, CancellationToken ct)
     {
@@ -187,9 +191,8 @@ public sealed partial class PluginManagementService(
             grants, grantRepositoryId, pluginTypeId) is null;
 
     internal static bool IsVerified(
-        IEnumerable<PluginInstallation> installations, string pluginTypeId, IReadOnlySet<string> trustedKeys)
+        PluginInstallation? installation, IReadOnlySet<string> trustedKeys)
     {
-        var installation = PluginInstallationPrecedence.Pick(installations, pluginTypeId);
         return installation is not null
             && installation.SignatureStatus == SignatureStatus.Verified
             && installation.VerifyingPublicKeyMlDsa65 is { } key
@@ -224,11 +227,7 @@ public sealed partial class PluginManagementService(
             .Where(s => s.PluginInstanceId != null)
             .ToDictionaryAsync(s => s.PluginInstanceId!.Value, ct);
 
-        var installationByType = (await dbContext.PluginInstallations.AsNoTracking().ToListAsync(ct))
-            .GroupBy(i => i.PluginTypeId, StringComparer.OrdinalIgnoreCase)
-            .Select(group => PluginInstallationPrecedence.Pick(group, group.Key))
-            .OfType<PluginInstallation>()
-            .ToDictionary(i => i.PluginTypeId, i => i, StringComparer.OrdinalIgnoreCase);
+        var installationByType = await InstallationsByTypeAsync(ct);
 
         var result = new List<PluginInstanceResponse>(instances.Count);
         var healthById = await pluginHealthView.ReadAsync(instances, ct);
@@ -340,7 +339,7 @@ public sealed partial class PluginManagementService(
 
         return ShownTo(access, MapInstanceResponse(
             instance, maskedConfig, health, status, manifestJson,
-            await FindInstallationAsync(instance.PluginTypeId, ct)) with
+            await dbContext.FindInstallationAsync(instance.PluginTypeId, ct)) with
         {
             ConfigHosts = await ResolveConfigHostsAsync(instance, ct),
         });
@@ -523,6 +522,7 @@ public sealed partial class PluginManagementService(
             dbContext.IntegrationStatuses.Add(integrationStatus);
             if (grantToAdd is not null)
             {
+                await PluginGrantWrites.LockUnlessUpdatingAsync(dbContext, factory.PluginTypeId, ct);
                 dbContext.PluginGrants.Add(grantToAdd);
             }
 
@@ -561,7 +561,7 @@ public sealed partial class PluginManagementService(
 
         return MapInstanceResponse(
             instance, maskedConfig, health, integrationStatus,
-            installation: await FindInstallationAsync(instance.PluginTypeId, ct));
+            installation: await dbContext.FindInstallationAsync(instance.PluginTypeId, ct));
     }
 
     private async Task<(Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment, bool Resolved)> ResolveCreateDeploymentAsync(
@@ -808,7 +808,7 @@ public sealed partial class PluginManagementService(
 
         return MapInstanceResponse(
             instance, maskedConfig, health, status,
-            installation: await FindInstallationAsync(instance.PluginTypeId, ct));
+            installation: await dbContext.FindInstallationAsync(instance.PluginTypeId, ct));
     }
 
     private Task<List<Guid>> InstanceSourceIdsAsync(Guid instanceId, CancellationToken ct) =>
@@ -1198,16 +1198,11 @@ public sealed partial class PluginManagementService(
             throw new PluginTypeHasInstancesException(pluginTypeId, blocking);
         }
 
-        var installations = await dbContext.PluginInstallations
-            .Where(i => i.PluginTypeId == pluginTypeId)
-            .ToListAsync(ct);
-        if (installations.Count == 0)
-        {
-            throw new PluginTypeNotFoundException(pluginTypeId);
-        }
+        var installed = await dbContext.PluginInstallations
+            .SingleOrDefaultAsync(i => i.PluginTypeId == pluginTypeId, ct)
+            ?? throw new PluginTypeNotFoundException(pluginTypeId);
 
         using var deadline = new CancellationTokenSource(UninstallDeadline);
-        var installed = PluginInstallationPrecedence.Pick(installations, pluginTypeId) ?? installations[0];
         var operation = await operations.BeginAsync(
             new PluginOperationStart(
                 PluginOperationKind.Uninstall, pluginTypeId, installed.RepositoryId, installed.InstalledVersion, null, actorUserId),
@@ -1216,8 +1211,8 @@ public sealed partial class PluginManagementService(
         Task<Runtime.BlockRetirementOutcome>? retirement;
         try
         {
-            var freedArtifacts = await FreedArtifactsAsync(installations, deadline.Token);
-            await RemoveTypeRowsAsync(actorUserId, pluginTypeId, installations, deadline.Token);
+            var freedArtifacts = await FreedArtifactsAsync(installed, deadline.Token);
+            await RemoveTypeRowsAsync(actorUserId, installed, deadline.Token);
             await pluginTypes.RefreshAsync(deadline.Token);
             retirement = pluginRegistry.IsLoaded(pluginTypeId) || pluginRegistry.IsInstanceless(pluginTypeId) ? null : blockRetirements?.Begin(pluginTypeId);
             await ReclaimFreedArtifactsAsync(actorUserId, pluginTypeId, freedArtifacts, deadline.Token);
@@ -1248,9 +1243,10 @@ public sealed partial class PluginManagementService(
     }
 
     private async Task RemoveTypeRowsAsync(
-        Guid actorUserId, string pluginTypeId, IReadOnlyCollection<PluginInstallation> installations, CancellationToken ct)
+        Guid actorUserId, PluginInstallation installation, CancellationToken ct)
     {
-        dbContext.PluginInstallations.RemoveRange(installations);
+        var pluginTypeId = installation.PluginTypeId;
+        dbContext.PluginInstallations.Remove(installation);
         dbContext.PluginGrants.RemoveRange(
             DeploymentGrantPrecedence.Order(await dbContext.PluginGrants.ToListAsync(ct), pluginTypeId));
         dbContext.PluginPoolAssignments.RemoveRange(
@@ -1297,30 +1293,21 @@ public sealed partial class PluginManagementService(
         };
 
     private async Task<List<(string Digest, Guid RepositoryId, string PluginTypeId)>> FreedArtifactsAsync(
-        IReadOnlyCollection<PluginInstallation> installations, CancellationToken ct)
+        PluginInstallation installation, CancellationToken ct)
     {
         var freed = new List<(string Digest, Guid RepositoryId, string PluginTypeId)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        AddFreedArtifact(freed, seen, installation.ArtifactSha256, installation.RepositoryId, installation.PluginTypeId);
 
-        foreach (var installation in installations)
+        var (releases, thisTypeRows) =
+            await PluginArtifactRetention.ReadReleasesAsync(dbContext, installation.RepositoryId, installation.PluginTypeId.Trim(), ct);
+        var namedByOthers = await PluginArtifactRetention.DigestsOfOtherReleasesAsync(dbContext, thisTypeRows, ct);
+        foreach (var release in releases)
         {
-            AddFreedArtifact(freed, seen, installation.ArtifactSha256, installation.RepositoryId, installation.PluginTypeId);
+            AddFreedArtifact(freed, seen, release.Digest, installation.RepositoryId, installation.PluginTypeId);
         }
 
-        foreach (var repository in installations.GroupBy(i => i.RepositoryId))
-        {
-            var (releases, thisTypeRows) =
-                await PluginArtifactRetention.ReadReleasesAsync(dbContext, repository.Key, repository.First().PluginTypeId.Trim(), ct);
-            var namedByOthers = await PluginArtifactRetention.DigestsOfOtherReleasesAsync(dbContext, thisTypeRows, ct);
-            foreach (var release in releases)
-            {
-                AddFreedArtifact(freed, seen, release.Digest, repository.Key, repository.First().PluginTypeId);
-            }
-
-            freed.RemoveAll(f => f.RepositoryId == repository.Key
-                && PluginArtifactStore.TryNormalizeDigest(f.Digest, out var d) && namedByOthers.Contains(d));
-        }
-
+        freed.RemoveAll(f => PluginArtifactStore.TryNormalizeDigest(f.Digest, out var d) && namedByOthers.Contains(d));
         return freed;
     }
 
@@ -1449,7 +1436,7 @@ public sealed partial class PluginManagementService(
 
         return MapInstanceResponse(
             instance, maskedConfig, health, status,
-            installation: await FindInstallationAsync(instance.PluginTypeId, ct));
+            installation: await dbContext.FindInstallationAsync(instance.PluginTypeId, ct));
     }
 
     public async Task<IntegrationResyncResponse> TriggerResyncAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
@@ -1580,10 +1567,6 @@ public sealed partial class PluginManagementService(
 
         return new PluginReloadPreviewResponse(LoadedShaOf(instanceId), fromVersion, toVersion, affectedDevices);
     }
-
-    private async Task<PluginInstallation?> FindInstallationAsync(string pluginTypeId, CancellationToken ct)
-        => PluginInstallationPrecedence.Pick(
-            await dbContext.PluginInstallations.AsNoTracking().ToListAsync(ct), pluginTypeId);
 
     private async Task<ComposedPluginHealth> ReadHealthAsync(PluginInstance instance, CancellationToken ct) =>
         (await pluginHealthView.ReadAsync([instance], ct))[instance.Id];

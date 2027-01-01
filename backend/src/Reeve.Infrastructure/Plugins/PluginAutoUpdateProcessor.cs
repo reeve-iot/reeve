@@ -46,39 +46,80 @@ internal sealed partial class PluginAutoUpdateProcessor(
         var pass = new AutoUpdatePass(
             repositoryId,
             releases,
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken),
-            new AutoUpdateRolloutLedger(activeUpdates, auditWriter, logger, clock, options.AutoUpdateMaxAttempts));
+            await db.PluginInstallations.AsNoTracking()
+                .ToDictionaryAsync(installation => installation.PluginTypeId, StringComparer.Ordinal, cancellationToken),
+            new AutoUpdateRolloutLedger(auditWriter, logger, clock, options.AutoUpdateMaxAttempts));
 
         foreach (var sub in subscriptions)
         {
-            await ProcessSubscriptionAsync(pass, sub, cancellationToken);
+            await ProcessAndSaveAsync(pass, sub, cancellationToken);
         }
+    }
 
-        await db.SaveChangesAsync(cancellationToken);
+    private async Task ProcessAndSaveAsync(
+        AutoUpdatePass pass, PluginAutoUpdateSubscription sub, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ProcessSubscriptionAsync(pass, sub, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            logger.LogWarning(ex,
+                "Plugin auto-update: subscription {SubId} was changed while the pass looked at it; it is looked at again next pass.", sub.Id);
+            db.Entry(sub).State = EntityState.Detached;
+        }
     }
 
     private async Task ProcessSubscriptionAsync(
         AutoUpdatePass pass, PluginAutoUpdateSubscription sub, CancellationToken cancellationToken)
     {
+        var running = await db.PluginOperations.AsNoTracking().SingleOrDefaultAsync(
+            operation => operation.PluginTypeId == sub.PluginTypeId && operation.FinishedUtc == null, cancellationToken);
+        await db.Entry(sub).ReloadAsync(cancellationToken);
+        if (db.Entry(sub).State == EntityState.Detached) return;
+
         sub.RecordCheck(clock.UtcNow);
 
         var baseline = AutoUpdateMatcher.Higher(
             sub.BaselineVersion,
-            PluginInstallationPrecedence.Pick(pass.Installations, sub.PluginTypeId)?.InstalledVersion);
+            pass.Installations.GetValueOrDefault(sub.PluginTypeId)?.InstalledVersion);
+        var pick = AutoUpdateHostGate.Pick(sub.Mode, baseline, pass.Releases, sub.PluginTypeId, hostRuntime);
 
-        if (!await TryBookRolloutAsync(sub, () => pass.Rollouts.SettleAsync(sub, baseline, cancellationToken), cancellationToken)) return;
+        if (running is not null)
+        {
+            await WaitForOperationAsync(pass, sub, running, pick.Candidate, cancellationToken);
+            return;
+        }
 
         await ClearSupersededParkAsync(sub, baseline, cancellationToken);
-
-        var pick = AutoUpdateHostGate.Pick(sub.Mode, baseline, pass.Releases, sub.PluginTypeId, hostRuntime);
         await ReconcileHostHoldAsync(sub, pick, cancellationToken);
 
         var candidate = pick.Candidate;
         if (candidate == null) return;
 
-        if (!await TryBookRolloutAsync(sub, () => pass.Rollouts.AdmitCandidateAsync(sub, candidate, cancellationToken), cancellationToken)) return;
+        if (!await pass.Rollouts.AdmitCandidateAsync(sub, candidate, cancellationToken)) return;
 
         await ApplyCandidateAsync(pass, sub, candidate, cancellationToken);
+    }
+
+    private async Task WaitForOperationAsync(
+        AutoUpdatePass pass, PluginAutoUpdateSubscription sub, PluginOperation running, string? candidate,
+        CancellationToken cancellationToken)
+    {
+        var waiting = running.IsSubscriptionAttempt ? running.ToVersion : candidate;
+        if (waiting is null) return;
+
+        if (await activeUpdates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is { } rolling
+            && !rolling.IsProgressing(clock.UtcNow, activeUpdates.PhaseBudget)
+            && (running.IsSubscriptionAttempt || !string.Equals(rolling.ToVersion, waiting, StringComparison.Ordinal)))
+        {
+            await pass.Rollouts.ReportStalledAsync(sub, waiting, rolling, cancellationToken);
+            return;
+        }
+
+        LogPluginAutoUpdateSubscriptionWaiting(logger, sub.Id, waiting, new PluginOperationRunningException(running).Message);
     }
 
     private async Task ClearSupersededParkAsync(
@@ -99,23 +140,21 @@ internal sealed partial class PluginAutoUpdateProcessor(
         AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, CancellationToken cancellationToken)
     {
         var release = pass.ReleasesByVersion[candidate];
-        var attemptStartedUtc = clock.UtcNow;
         var carried = UnsavedWork.Mark(db);
         try
         {
-            await AttemptCandidateAsync(pass, sub, candidate, release, attemptStartedUtc, cancellationToken);
+            await AttemptCandidateAsync(pass, sub, candidate, release, cancellationToken);
         }
         catch (PluginInstallFailedException ex) when (IsWait(ex.Reason) && !cancellationToken.IsCancellationRequested)
         {
             LogPluginAutoUpdateSubscriptionWaiting(logger, sub.Id, candidate, ex.Message);
             carried.DiscardSince(db);
-            await pass.Rollouts.AdoptStartedRolloutAsync(sub, candidate, attemptStartedUtc, cancellationToken);
         }
         catch (PluginInstallFailedException ex) when (ex.Reason == PluginRepositoryService.WorkloadUpdateRefusedReason && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Plugin auto-update: subscription {SubId} parked {Version}: the workload update was refused.", sub.Id, candidate);
             carried.DiscardSince(db);
-            await ParkRefusedWorkloadUpdateAsync(pass, sub, candidate, attemptStartedUtc, ex, cancellationToken);
+            await ParkRefusedWorkloadUpdateAsync(sub, candidate, ex, cancellationToken);
         }
         catch (PluginInstallRequiresConfirmationException ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -129,9 +168,16 @@ internal sealed partial class PluginAutoUpdateProcessor(
             carried.DiscardSince(db);
             await ParkReportedAsync(sub, candidate, [PythonUnfit(ex.Message)], cancellationToken);
         }
+        catch (PluginInstallFailedException ex) when (
+            ex.Reason == PluginInstallFailedException.ContainerSourceDiffersReason && !cancellationToken.IsCancellationRequested)
+        {
+            carried.DiscardSince(db);
+            await ParkReportedAsync(
+                sub, candidate, [new PluginUpdateAnomaly(ex.Reason, PluginAnomalySeverity.Critical, null, ex.Message)], cancellationToken);
+        }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            await ReportApplyFailedAsync(pass, sub, candidate, attemptStartedUtc, carried, ex, cancellationToken);
+            await ReportApplyFailedAsync(sub, candidate, carried, ex, cancellationToken);
         }
     }
 
@@ -140,7 +186,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
 
     private async Task AttemptCandidateAsync(
         AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, PluginRepositoryRelease release,
-        DateTimeOffset attemptStartedUtc, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         if (await WaitsAsync(pass, sub, candidate, cancellationToken))
             return;
@@ -148,7 +194,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
         var parkAnomalies = await DetectParkAnomaliesAsync(pass.RepositoryId, sub, candidate, cancellationToken);
         if (await PythonRefusalAsync(release, cancellationToken) is { } unfit)
             parkAnomalies.Add(PythonUnfit(unfit));
-        var (request, requiredMissingForCandidate) = await BuildUnattendedRequestAsync(pass, sub, candidate, parkAnomalies, cancellationToken);
+        var (request, requiredMissingForCandidate, grantRead) = await BuildUnattendedRequestAsync(pass, sub, candidate, parkAnomalies, cancellationToken);
 
         var sameVersion = string.Equals(sub.PendingApprovalVersion, candidate, StringComparison.Ordinal);
         await RecordParkAsync(sub, candidate, sameVersion, parkAnomalies, requiredMissingForCandidate, cancellationToken);
@@ -162,18 +208,17 @@ internal sealed partial class PluginAutoUpdateProcessor(
         if (await stager.ParkedBeforeStagingAsync(sub, release, cancellationToken))
             return;
 
-        var priorVersion = PluginInstallationPrecedence.Pick(pass.Installations, sub.PluginTypeId)?.InstalledVersion
+        var priorVersion = pass.Installations.GetValueOrDefault(sub.PluginTypeId)?.InstalledVersion
             ?? sub.LastAppliedVersion ?? sub.BaselineVersion;
         var installed = await installer.InstallReleaseAsync(
             actorUserId: await SystemAdminUserResolver.ResolveAsync(db, cancellationToken),
             repositoryId: pass.RepositoryId,
             request: request,
             isAutoUpdate: true,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            grantRead: grantRead);
 
-        await pass.Rollouts.RecordInstallReturnedAsync(sub, candidate, priorVersion, attemptStartedUtc, installed, cancellationToken);
-
-        await db.SaveChangesAsync(cancellationToken);
+        await pass.Rollouts.RecordInstallReturnedAsync(sub, candidate, priorVersion, installed, cancellationToken);
     }
 
     private async Task<bool> WaitsAsync(
@@ -182,7 +227,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
     {
         if (await activeUpdates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is not { } rolling
             || string.Equals(rolling.ToVersion, candidate, StringComparison.Ordinal))
-            return await WaitsForOperationAsync(sub, candidate, cancellationToken);
+            return false;
 
         if (rolling.IsProgressing(clock.UtcNow, activeUpdates.PhaseBudget))
         {
@@ -193,17 +238,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
             await pass.Rollouts.ReportStalledAsync(sub, candidate, rolling, cancellationToken);
         }
 
-        return true;
-    }
-
-    private async Task<bool> WaitsForOperationAsync(
-        PluginAutoUpdateSubscription sub, string candidate, CancellationToken cancellationToken)
-    {
-        if (await db.PluginOperations.AsNoTracking().SingleOrDefaultAsync(
-                operation => operation.PluginTypeId == sub.PluginTypeId && operation.FinishedUtc == null, cancellationToken) is not { } running)
-            return false;
-
-        LogPluginAutoUpdateSubscriptionWaiting(logger, sub.Id, candidate, new PluginOperationRunningException(running).Message);
         return true;
     }
 
@@ -227,7 +261,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
     private static PluginUpdateAnomaly PythonUnfit(string refusal) =>
         new(PluginInstallFailedException.PoolPythonUnfitReason, PluginAnomalySeverity.Critical, null, refusal);
 
-    private async Task<(InstallPluginFromRepositoryRequest Request, IReadOnlyList<string> RequiredMissing)> BuildUnattendedRequestAsync(
+    private async Task<(InstallPluginFromRepositoryRequest Request, IReadOnlyList<string> RequiredMissing, PluginGrantReading GrantRead)> BuildUnattendedRequestAsync(
         AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, List<PluginUpdateAnomaly> parkAnomalies,
         CancellationToken cancellationToken)
     {
@@ -236,8 +270,10 @@ internal sealed partial class PluginAutoUpdateProcessor(
             await db.PluginGrants.AsNoTracking()
                 .Where(g => g.RepositoryId == repositoryId).ToListAsync(cancellationToken),
             repositoryId, sub.PluginTypeId);
-        var installedReleaseGrant = priorGrant?.GrantOfInstalledRelease();
-        var installation = PluginInstallationPrecedence.Pick(pass.Installations, sub.PluginTypeId);
+        var installedReleaseGrant = priorGrant is null
+            ? ((IReadOnlyCollection<string> Codes, IReadOnlyCollection<string> DeviceTypes, IReadOnlyCollection<string> Hosts)?)null
+            : (priorGrant.GrantedCodes(), priorGrant.GrantedDeviceTypes(), priorGrant.GrantedHosts());
+        var installation = pass.Installations.GetValueOrDefault(sub.PluginTypeId);
         var candidatePermissions = await snapshots.RequestedPermissionsForVersionAsync(repositoryId, candidate, cancellationToken);
         var installedPermissions = await AutoUpdateHostChange.InstalledRequestAsync(db, installation, logger, cancellationToken);
         var carriedDeviceTypes = CarriedDeviceTypes(
@@ -253,7 +289,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
             InstanceId: (await PluginInstanceQueries.OldestInstanceAsync(db, sub.PluginTypeId, cancellationToken))?.Id);
 
         if (candidatePermissions is null)
-            return (request, Array.Empty<string>());
+            return (request, Array.Empty<string>(), PluginGrantReading.Of(priorGrant));
 
         var requiredMissingForCandidate = PluginReleaseManifest.MissingRequiredCodes(candidatePermissions, PluginReleaseManifest.DeriveEffectiveGrant(
             candidatePermissions, request.GrantedPermissions, request.GrantedDeviceTypes, request.GrantedHosts).Codes);
@@ -267,7 +303,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
                 candidatePermissions.Hosts, logger) is { } hostsChanged)
             parkAnomalies.Add(hostsChanged);
 
-        return (request, requiredMissingForCandidate);
+        return (request, requiredMissingForCandidate, PluginGrantReading.Of(priorGrant));
     }
 
     private static IReadOnlyCollection<string> CarriedDeviceTypes(
@@ -316,10 +352,8 @@ internal sealed partial class PluginAutoUpdateProcessor(
     }
 
     private async Task ParkRefusedWorkloadUpdateAsync(
-        AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, DateTimeOffset attemptStartedUtc,
-        PluginInstallFailedException ex, CancellationToken cancellationToken)
+        PluginAutoUpdateSubscription sub, string candidate, PluginInstallFailedException ex, CancellationToken cancellationToken)
     {
-        await pass.Rollouts.AdoptStartedRolloutAsync(sub, candidate, attemptStartedUtc, cancellationToken);
         var refusedJson = AutoUpdateParkAnomalies.Serialize(
             [new PluginUpdateAnomaly(PluginRepositoryService.WorkloadUpdateRefusedReason, PluginAnomalySeverity.Critical, null, ex.Message)]);
         sub.SetPendingApproval(candidate, refusedJson, clock.UtcNow);
@@ -354,8 +388,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
     }
 
     private async Task ReportApplyFailedAsync(
-        AutoUpdatePass pass, PluginAutoUpdateSubscription sub, string candidate, DateTimeOffset attemptStartedUtc,
-        UnsavedWork carried, Exception ex, CancellationToken cancellationToken)
+        PluginAutoUpdateSubscription sub, string candidate, UnsavedWork carried, Exception ex, CancellationToken cancellationToken)
     {
         var reason = ex switch
         {
@@ -365,7 +398,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
         };
         logger.LogWarning(ex, "Plugin auto-update: subscription {SubId} apply failed ({Reason}).", sub.Id, reason);
         carried.DiscardSince(db);
-        await pass.Rollouts.AdoptStartedRolloutAsync(sub, candidate, attemptStartedUtc, cancellationToken);
 
         await auditWriter.WriteAsync(new AuditEntry(
             null,
@@ -423,20 +455,6 @@ internal sealed partial class PluginAutoUpdateProcessor(
                 sub.Id, held, refusal.Detail);
     }
 
-    private async Task<bool> TryBookRolloutAsync(
-        PluginAutoUpdateSubscription sub, Func<Task<bool>> step, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await step();
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Plugin auto-update: subscription {SubId} could not book its rollout; it is looked at again next pass.", sub.Id);
-            return false;
-        }
-    }
-
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} waiting for the update to {Rolling} before {Version}")]
     private static partial void LogPluginAutoUpdateSubscriptionWaitingForRollingUpdate(ILogger logger, Guid subId, string rolling, string version);
 
@@ -452,7 +470,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
     private sealed class AutoUpdatePass(
         Guid repositoryId,
         List<PluginRepositoryRelease> releases,
-        List<PluginInstallation> installations,
+        Dictionary<string, PluginInstallation> installations,
         AutoUpdateRolloutLedger rollouts)
     {
         public Guid RepositoryId => repositoryId;
@@ -462,7 +480,7 @@ internal sealed partial class PluginAutoUpdateProcessor(
         public Dictionary<string, PluginRepositoryRelease> ReleasesByVersion { get; } =
             releases.ToDictionary(r => r.Version, r => r, StringComparer.OrdinalIgnoreCase);
 
-        public List<PluginInstallation> Installations => installations;
+        public Dictionary<string, PluginInstallation> Installations => installations;
 
         public AutoUpdateRolloutLedger Rollouts => rollouts;
     }
