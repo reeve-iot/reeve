@@ -280,7 +280,6 @@ public sealed class WorkflowRunWaitAttachmentsTests
         null,
         JsonSerializer.Serialize(
             new LightDevice(Guid.NewGuid(), "ext", "Lamp", Online: true, LastUpdateUtc: At, IsOn: true, Brightness: brightness),
-            typeof(LightDevice),
             StateOptions),
         At,
         null,
