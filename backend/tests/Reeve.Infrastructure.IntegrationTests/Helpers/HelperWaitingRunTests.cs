@@ -3,26 +3,38 @@ using AwesomeAssertions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Orleans;
 using Orleans.Core.Internal;
 using Orleans.Runtime;
 using Orleans.Runtime.Placement;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Alerts;
+using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Helpers;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Clock;
+using Reeve.Infrastructure.Automations.Fires;
+using Reeve.Infrastructure.Automations.Reconciling;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
+using Reeve.Infrastructure.Household.Reconciling;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.IntegrationTests.Devices.Grains;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Tests.Plugins;
+using Reeve.Infrastructure.Workflows.Waking;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Expressions;
 using ReeveWorkflow.Core.Hosting;
@@ -39,13 +51,22 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
 
     private static readonly Guid Sensor = Guid.NewGuid();
 
+    private enum HelperCall
+    {
+        Read,
+        Attached,
+        Detached,
+    }
+
     private readonly Guid user = Guid.NewGuid();
     private readonly Guid first = Guid.NewGuid();
     private readonly Guid second = Guid.NewGuid();
-    private readonly ConcurrentQueue<(Guid Helper, Guid Execution)> detached = new();
+    private readonly ConcurrentQueue<(HelperCall Kind, Guid Helper, Guid Execution)> calls = new();
     private readonly DerivedValue derived = new();
 
     private WorkflowRunWorld world = null!;
+    private IReadOnlyList<Guid> waited = [];
+    private bool withClock;
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -226,8 +247,165 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         await CompletesAsync(id);
 
         await Spin.UntilAsync(
-            () => Task.FromResult(detached.Contains((first, id)) && detached.Contains((second, id))),
+            () => Task.FromResult(HasDetached(first, id) && HasDetached(second, id)),
             WorkflowRunWorld.Generous);
+    }
+
+    [Fact]
+    public async Task An_older_wait_neither_replaces_nor_detaches_the_held_one()
+    {
+        await StartAsync([first, second], BothHelpers);
+        var id = await ParkAsync();
+        var sequence = (await world.RowAsync(id)).WaitSequence;
+        var delivered = world.Trace.DeliveriesOf(id);
+
+        await Helper(0, first).AttachAsync(id, sequence - 1);
+        await Helper(0, first).DetachAsync(id, sequence - 1);
+        await SetAsync(0, first, 1);
+
+        await DeliveriesReachAsync(id, delivered + 1);
+        await Helper(0, first).DetachAsync(id, sequence);
+        await SetAsync(0, first, Met);
+        await SetAsync(0, second, Met);
+        await CompletesAsync(id);
+        world.Trace.DeliveriesOf(id).Should().Be(delivered + 2);
+    }
+
+    [Fact]
+    public async Task A_change_of_the_status_alone_asks_nobody()
+    {
+        await StartAsync([first], OneHelper, expression: true);
+        var id = await ParkAsync();
+        var delivered = world.Trace.DeliveriesOf(id);
+
+        derived.Status = HelperEvaluationStatus.EvaluationError;
+        derived.Value = null;
+        await Helper(0, first).InputsChangedAsync(Sensor);
+        await Spin.UntilAsync(
+            async () => await Helper(0, first).ReadAsync() is HelperAnswer.Held held
+                && held.Reading.Status == HelperEvaluationStatus.EvaluationError,
+            WorkflowRunWorld.Generous);
+        derived.Status = HelperEvaluationStatus.Ok;
+        derived.Value = "1000";
+        await Helper(0, first).InputsChangedAsync(Sensor);
+
+        await CompletesAsync(id);
+        world.Trace.DeliveriesOf(id).Should().Be(delivered + 1);
+    }
+
+    [Fact]
+    public async Task A_delivery_to_a_finished_run_detaches_it_from_the_helper()
+    {
+        await StartAsync([first], OneHelper);
+        var id = await ParkAsync();
+        var sequence = (await world.RowAsync(id)).WaitSequence;
+        await SetAsync(0, first, Met);
+        await CompletesAsync(id);
+        await Spin.UntilAsync(() => Task.FromResult(HasDetached(first, id)), WorkflowRunWorld.Generous);
+        await world.DeactivateAsync(world.Cluster.Silos[0], id);
+        var finished = (await world.RowAsync(id)).Revision;
+        calls.Clear();
+        await Helper(0, first).AttachAsync(id, sequence);
+
+        await SetAsync(0, first, 0);
+
+        await Spin.UntilAsync(() => Task.FromResult(HasDetached(first, id)), WorkflowRunWorld.Generous);
+        (await world.RowAsync(id)).Revision.Should().Be(finished);
+    }
+
+    [Fact]
+    public async Task A_change_nobody_delivered_is_checked_when_the_cluster_starts_again()
+    {
+        withClock = true;
+        await StartAsync([first], OneHelper);
+        var id = await ParkAsync();
+        foreach (var silo in world.Cluster.Silos)
+        {
+            await world.Cluster.StopAsync(silo);
+        }
+
+        await StoreAsync(first, "1000");
+        await world.Cluster.AddSiloAsync();
+        await EnsureClockAsync();
+
+        await CompletesAsync(id);
+    }
+
+    [Fact]
+    public async Task A_replica_that_leaves_makes_the_clock_ask_the_runs_waiting_on_helpers()
+    {
+        withClock = true;
+        await StartAsync([first], OneHelper);
+        var done = await ParkAsync();
+        await SetAsync(0, first, Met);
+        await CompletesAsync(done);
+        var finished = (await world.RowAsync(done)).Revision;
+        await SetAsync(0, first, 0);
+        var waiting = await ParkAsync();
+        var park = (await world.RowAsync(waiting)).Revision;
+        await EndHelperGrainAsync(first);
+        var seen = calls.Count;
+
+        await world.Cluster.StopAsync(world.Cluster.Silos[1]);
+        await EnsureClockAsync();
+        await Spin.UntilAsync(
+            () => Task.FromResult(calls.Skip(seen).Any(call => call.Kind == HelperCall.Read)), WorkflowRunWorld.Generous,
+            "the run that still waits was not asked to check");
+
+        (await world.RowAsync(waiting)).Revision.Should().Be(park);
+        (await world.RowAsync(done)).Revision.Should().Be(finished);
+        await world.Cluster.AddSiloAsync();
+        await StoreAsync(first, "1000");
+        await EndHelperGrainAsync(first);
+        await world.Cluster.StopAsync(world.Cluster.Silos[1]);
+        await EnsureClockAsync();
+        await CompletesAsync(waiting);
+    }
+
+    private async Task EnsureClockAsync()
+    {
+        if (withClock)
+        {
+            await world.Cluster.EnsureRunningAsync<IAutomationClock>();
+        }
+    }
+
+    private async Task StoreAsync(Guid helperId, string valueJson)
+    {
+        await using var database = Open();
+        await database.Helpers.Where(row => row.Id == helperId)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.ValueJson, valueJson));
+    }
+
+    private void HostClock(IServiceCollection services)
+    {
+        var view = new FakeConfigView<HelperState>();
+        view.Publish(HelperState.Load([new HelperRow(first, "first", null, Type: HelperType.Counter)], []));
+        var devices = new FakeConfigView<DeviceState>();
+        devices.Publish(DeviceState.Load([]));
+        var requests = Substitute.For<IHelperEvaluationRequests>();
+        requests.RequestAsync(Arg.Any<Guid>()).Returns(true);
+        var openAlerts = Substitute.For<IOpenAlertReader>();
+        openAlerts.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        var plugins = Substitute.For<IEnabledPlugins>();
+        plugins.AreReadyAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
+
+        services.AddSingleton<IConfigView<HelperState>>(view);
+        services.AddSingleton<IConfigView<DeviceState>>(devices);
+        services.AddTriggerMarks();
+        services.AddSingleton(Substitute.For<IAutomationFires>());
+        services.AddSingleton(HomeConfigs.Provider(new HomeConfig("Home", 52.23, 21.01, 100, "UTC", null, null)));
+        services.AddSingleton(Substitute.For<IConfigView<AutomationState>>());
+        services.AddSingleton(requests);
+        services.AddSingleton(new HelperGraphs(view, devices, requests, NullLogger<HelperGraphs>.Instance));
+        services.AddSingleton(Options.Create(new HelpersOptions { TimeTickIntervalSeconds = 0 }));
+        services.AddSingleton(new TriggerArmAlerts(
+            Substitute.For<ITriggerArmAlertFacts>(), Substitute.For<IAlertRegistry>(), openAlerts, Substitute.For<ISystemClock>(),
+            NullLogger<TriggerArmAlerts>.Instance));
+        services.TryAddSingleton(Substitute.For<IAlertRegistry>());
+        services.AddSingleton(plugins);
+        services.AddSingleton<IHelperWaitingRuns, HelperWaitingRuns>();
+        services.AddAutomationClock();
     }
 
     private async Task StartAsync(
@@ -263,6 +441,8 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
 
         await world.Cluster.AddSiloAsync();
         await world.Cluster.AddSiloAsync();
+        await EnsureClockAsync();
+        waited = helpers;
         foreach (var helperId in helpers)
         {
             await Helper(0, helperId).ReadAsync();
@@ -282,9 +462,13 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
         services.AddSingleton(new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance));
         services.AddSingleton<ILiveHelperValues>(provider => provider.GetService<IBackendCluster>() is null
             ? Substitute.For<ILiveHelperValues>()
-            : new RecordingDetaches(ActivatorUtilities.CreateInstance<GrainHelperValues>(provider), detached));
+            : new RecordingCalls(ActivatorUtilities.CreateInstance<GrainHelperValues>(provider), calls));
         services.AddSingleton<HelperResolver>();
         services.AddSingleton<IHelperResolver>(provider => provider.GetRequiredService<HelperResolver>());
+        if (withClock)
+        {
+            HostClock(services);
+        }
     }
 
     private async Task<Guid> AdmitAndRunAsync()
@@ -296,11 +480,23 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
 
     private async Task<Guid> ParkAsync()
     {
+        var seen = calls.Count;
         var id = await AdmitAndRunAsync();
         await world.ParkedAsync(id);
-        await DeliveriesReachAsync(id, 0);
+        await Spin.UntilAsync(
+            () => Task.FromResult(CheckedAfterAttaching([.. calls.Skip(seen)], id)), WorkflowRunWorld.Generous,
+            "the parked run did not check again after it attached");
         return id;
     }
+
+    private bool CheckedAfterAttaching((HelperCall Kind, Guid Helper, Guid Execution)[] seen, Guid id)
+    {
+        var attached = Array.FindLastIndex(seen, call => call.Kind == HelperCall.Attached && call.Execution == id);
+        return waited.All(helper => seen.Contains((HelperCall.Attached, helper, id)))
+            && Array.FindLastIndex(seen, call => call.Kind == HelperCall.Read) > attached;
+    }
+
+    private bool HasDetached(Guid helperId, Guid id) => calls.Contains((HelperCall.Detached, helperId, id));
 
     private async Task CompletesAsync(Guid id) =>
         (await world.FinishedAsync(id)).Outcome.Should().Be(MachineRunOutcome.Completed);
@@ -348,15 +544,21 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
 
     private sealed class DerivedValue : IHelperEvaluator
     {
-        private volatile string value = "0";
+        private volatile string? value = "0";
+        private volatile HelperEvaluationStatus status = HelperEvaluationStatus.Ok;
 
-        public string Value
+        public string? Value
         {
             set => this.value = value;
         }
 
+        public HelperEvaluationStatus Status
+        {
+            set => status = value;
+        }
+
         public Task<HelperEvaluation> EvaluateAsync(HelperDefinition helper, CancellationToken cancellationToken) =>
-            Task.FromResult(new HelperEvaluation(TimeSpan.Zero, HelperEvaluationStatus.Ok, null, value));
+            Task.FromResult(new HelperEvaluation(TimeSpan.Zero, status, null, value));
     }
 
     private sealed class AnyIntHelpers : IHelperResolver
@@ -371,15 +573,23 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
             ValueTask.FromResult<IReadOnlyDictionary<HelperPath, object?>>(new Dictionary<HelperPath, object?>());
     }
 
-    private sealed class RecordingDetaches(ILiveHelperValues inner, ConcurrentQueue<(Guid, Guid)> detached) : ILiveHelperValues
+    private sealed class RecordingCalls(ILiveHelperValues inner, ConcurrentQueue<(HelperCall, Guid, Guid)> calls) : ILiveHelperValues
     {
-        public Task<IReadOnlyDictionary<Guid, HelperReading>> ReadAsync(
-            IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken) =>
-            inner.ReadAsync(helperIds, cancellationToken);
+        public async Task<IReadOnlyDictionary<Guid, HelperReading>> ReadAsync(
+            IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken)
+        {
+            var read = await inner.ReadAsync(helperIds, cancellationToken);
+            Read(helperIds);
+            return read;
+        }
 
-        public Task<IReadOnlyDictionary<Guid, HelperReading>> ReadAnsweringAsync(
-            IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken) =>
-            inner.ReadAnsweringAsync(helperIds, cancellationToken);
+        public async Task<IReadOnlyDictionary<Guid, HelperReading>> ReadAnsweringAsync(
+            IReadOnlyCollection<Guid> helperIds, CancellationToken cancellationToken)
+        {
+            var read = await inner.ReadAnsweringAsync(helperIds, cancellationToken);
+            Read(helperIds);
+            return read;
+        }
 
         public Task<HelperAnswer> SetAsync(Guid helperId, string valueJson, CancellationToken cancellationToken) =>
             inner.SetAsync(helperId, valueJson, cancellationToken);
@@ -389,13 +599,24 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
 
         public Task ResetAsync(IReadOnlyCollection<Guid> helperIds) => inner.ResetAsync(helperIds);
 
-        public Task AttachAsync(Guid helperId, Guid executionId, long waitSequence) =>
-            inner.AttachAsync(helperId, executionId, waitSequence);
+        public async Task AttachAsync(Guid helperId, Guid executionId, long waitSequence)
+        {
+            await inner.AttachAsync(helperId, executionId, waitSequence);
+            calls.Enqueue((HelperCall.Attached, helperId, executionId));
+        }
 
         public async Task DetachAsync(Guid helperId, Guid executionId, long waitSequence)
         {
             await inner.DetachAsync(helperId, executionId, waitSequence);
-            detached.Enqueue((helperId, executionId));
+            calls.Enqueue((HelperCall.Detached, helperId, executionId));
+        }
+
+        private void Read(IReadOnlyCollection<Guid> helperIds)
+        {
+            foreach (var helperId in helperIds)
+            {
+                calls.Enqueue((HelperCall.Read, helperId, Guid.Empty));
+            }
         }
     }
 }

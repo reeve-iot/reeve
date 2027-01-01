@@ -112,7 +112,7 @@ internal sealed class AutomationClockGrain(
         var areRequested = false;
         try
         {
-            areRequested = await helpers.RequestAllWithDependenciesAsync(cancellationToken);
+            areRequested = await helpers.RefreshAllAsync(cancellationToken);
         }
         finally
         {
