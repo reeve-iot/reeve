@@ -373,6 +373,17 @@ Upgrading from 1.7.4:
   release left switched off that should run
   ([switch and holds](docs/reference/automation-and-workflows.md#switch-and-holds)).
 
+## [1.8.0-alpha.6] - 2027-01-01
+
+The sixth early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
+before 1.8.0.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.8.0-alpha.6/CHANGELOG.md#unreleased)
+  lists. It has two database migrations since 1.8.0-alpha.5, so every replica has to be stopped for the upgrade.
+- New since 1.8.0-alpha.5: your switch of an automation is kept apart from the holds Reeve places, home electricity is
+  counted in one place, helpers can read a device by its id, a device that has gone silent shows without a reload, and a
+  backend needs less memory to recognise changes of the configuration.
+
 ## [1.8.0-alpha.5] - 2026-12-31
 
 The fifth early prerelease of 1.8.0, for testing. It is not meant for production: what it introduces can still change
