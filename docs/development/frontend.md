@@ -210,9 +210,10 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 
 ### The widget host
 
-`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference and performs actions, `react/` gives widgets `useWatch`, `useAct` and `DevicePanel`, and `contract/` holds the types. The device, helper, scene and room widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
+`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference, answers questions and performs actions, `react/` gives widgets `useWatch`, `useQuestion`, `useAct` and `DevicePanel`, and `contract/` holds the types. The device, helper, scene, room, chart, statistics, utility, map, clock and camera widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
 
-- `useWatch(null)` stays `loading` and asks for nothing. A device or helper that turns `missing` is reported to the widget's slot, which shows the removed notice. A helper is `missing` when the helper list does not have it.
+- A watched reference is live state; a question is a read of what is asked, such as a history chart or usage figures. `useQuestion(null)` asks nothing. The cache key is the content of the question, so widgets that ask the same share the answer and the refresh. A time window is given as a number of hours and the host takes the instants when it reads. Where another page reads the same thing (home, tariffs, geofences, latest positions, users), the question uses that page's key.
+- `useWatch(null)` stays `loading` and asks for nothing. A device or helper that turns `missing` is reported to the widget's slot, which shows the removed notice; a caller that only adds detail to a device it did not name, such as the expanded card of a room, passes `reportRemoved: false`. A helper is `missing` when the helper list does not have it.
 - A `deviceCommands` action asks one confirmation for all its critical devices and then sends every command. The `onSuccess` given to `act` also runs when the widget is gone by the time the answer arrives.
 - A watcher of an ended session gets no more updates, so `useWatch` subscribes again when the signed-in user changes.
 

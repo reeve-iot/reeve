@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Table from '@mui/material/Table'
 import TableBody from '@mui/material/TableBody'
@@ -18,7 +17,6 @@ import Grid from '@mui/material/Grid'
 import Alert from '@mui/material/Alert'
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { useChartTheme } from './chartTheme'
-import { apiClient } from '../../../lib/api'
 import { formatCanonicalUnit, formatMoney, formatNumberValue, formatRatioPercent, roundRatioPercent } from '../../../lib/formatNumber'
 import {
   type UtilityWidget as UtilityWidgetType,
@@ -31,9 +29,10 @@ import type {
   UtilityGroupBy,
 } from '../../../contracts/generated/dashboards'
 import { formatTimestamp } from '../../../lib/formatDate'
-import { useInheritedUtilityCurrency, utilityCurrencyOverride } from './utilityCurrency'
-import { queryKeys } from '../../../lib/queryKeys'
-import { usableTimeZone } from '../../home/startGreeting'
+import { inheritedUtilityCurrency, tariffCurrencyOf, utilityCurrencyOverride } from './utilityCurrency'
+import { useQuestion } from '../../widget-sdk/react/useQuestion'
+import { useWatch } from '../../widget-sdk/react/useWatch'
+import type { Question } from '../../widget-sdk/contract/questions'
 import { addDays, dayInZone, startOfDayInZone } from '../../utility/householdDays'
 import { buildTimeAxis } from '../../devices/components/historyChartPlan'
 import { shortfallSentence } from '../../energy/countedSentences'
@@ -182,95 +181,56 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
   const [view, setView] = useState<'table' | 'chart' | 'dashboard'>('dashboard')
   const [metric, setMetric] = useState<'usage' | 'cost'>('cost')
 
-  const homeQuery = useQuery({
-    queryKey: queryKeys.home,
-    queryFn: ({ signal }) => apiClient.home.get(signal),
-    retry: false,
-  })
-  const followsPlan = widget.periodMode === 'billingCycle' && widget.tariffPlanId !== null
-  const planQuery = useQuery({
-    queryKey: queryKeys.utility.tariff(widget.tariffPlanId ?? ''),
-    queryFn: ({ signal }) => apiClient.utility.tariffs.get(widget.tariffPlanId ?? '', signal),
-    enabled: followsPlan,
-    retry: false,
-  })
-  const periodKnown = !homeQuery.isPending && (!followsPlan || !planQuery.isPending)
-  const homeZone = usableTimeZone(homeQuery.data?.timeZoneId) ?? 'UTC'
-  const planStartDay = followsPlan ? planQuery.data?.billingPeriodStartDay : undefined
+  const home = useWatch({ kind: 'home' })
+  const followedPlanId = widget.periodMode === 'billingCycle' ? widget.tariffPlanId : null
+  const plan = useQuestion(followedPlanId === null ? null : { kind: 'tariffPlan', planId: followedPlanId })
+  const planPending = followedPlanId !== null && plan.data === undefined && !plan.failed
+  const periodKnown = home.status !== 'loading' && !planPending
+  const homeZone = (home.status === 'ready' ? home.value.timeZone : null) ?? 'UTC'
+  const planStartDay = followedPlanId === null ? undefined : plan.data?.billingPeriodStartDay
   const now = new Date()
   const { start: periodStart, end: todayEnd, periodEnd, prevStart: prevPeriodStart, prevEnd: prevPeriodEnd } =
     calculatePeriodDates(now, widget.periodMode, planStartDay ?? widget.billingCycleDay, homeZone)
 
-  const { data: currentPeriodData, isLoading: currentLoading } = useQuery({
-    queryKey: [
-      ...queryKeys.utility.aggregation, widget.id, 'current',
-      periodStart.toISOString(), todayEnd.toISOString(),
-      widget.meterIds, widget.tariffPlanId, widget.utilityTypes,
-      widget.granularity, widget.groupBy, widget.multiMeter, widget.includeFixedCosts,
-    ],
-    queryFn: ({ signal }) => apiClient.utility.aggregation.get({
-      utilityTypes: widget.utilityTypes as UtilityType[],
-      meterIds: widget.meterIds,
-      deviceIds: null,
-      locationIds: null,
-      tariffPlanId: widget.tariffPlanId,
-      fromUtc: periodStart.toISOString(),
-      toUtc: todayEnd.toISOString(),
-      granularity: widget.granularity as UtilityGranularity,
-      groupBy: widget.multiMeter ? 'UtilityType' : (widget.groupBy as UtilityGroupBy),
-      includeFixedCosts: widget.includeFixedCosts,
-    }, signal),
-    enabled: periodKnown,
+  const usageBetween = (from: Date, to: Date): Extract<Question, { kind: 'usage' }> => ({
+    kind: 'usage',
+    utilityTypes: widget.utilityTypes as UtilityType[],
+    meterIds: widget.meterIds,
+    tariffPlanId: widget.tariffPlanId,
+    fromUtc: from.toISOString(),
+    toUtc: to.toISOString(),
+    granularity: widget.granularity as UtilityGranularity,
+    groupBy: widget.multiMeter ? 'UtilityType' : (widget.groupBy as UtilityGroupBy),
+    includeFixedCosts: widget.includeFixedCosts,
   })
+
+  const current = useQuestion(periodKnown ? usageBetween(periodStart, todayEnd) : null)
 
   const restStart = new Date(todayEnd.getTime() + 1)
   const needsRestFixedCost = widget.showProjection && widget.includeFixedCosts && widget.tariffPlanId !== null
     && restStart.getTime() < periodEnd.getTime()
-  const { data: restOfPeriodData, isLoading: restLoading } = useQuery({
-    queryKey: [
-      ...queryKeys.utility.aggregation, widget.id, 'rest',
-      restStart.toISOString(), periodEnd.toISOString(),
-      widget.meterIds, widget.tariffPlanId, widget.utilityTypes, widget.multiMeter,
-    ],
-    queryFn: ({ signal }) => apiClient.utility.aggregation.get({
-      utilityTypes: widget.utilityTypes as UtilityType[],
-      meterIds: widget.meterIds,
-      deviceIds: null,
-      locationIds: null,
-      tariffPlanId: widget.tariffPlanId,
-      fromUtc: restStart.toISOString(),
-      toUtc: periodEnd.toISOString(),
-      granularity: 'BillingPeriod',
-      groupBy: 'UtilityType',
-      includeFixedCosts: true,
-    }, signal),
-    enabled: periodKnown && needsRestFixedCost,
-  })
+  const rest = useQuestion(
+    periodKnown && needsRestFixedCost
+      ? { ...usageBetween(restStart, periodEnd), granularity: 'BillingPeriod', groupBy: 'UtilityType' }
+      : null,
+  )
 
-  const { data: prevPeriodData, isLoading: prevLoading } = useQuery({
-    queryKey: [
-      ...queryKeys.utility.aggregation, widget.id, 'prev',
-      prevPeriodStart.toISOString(), prevPeriodEnd.toISOString(),
-      widget.meterIds, widget.tariffPlanId, widget.utilityTypes,
-      widget.granularity, widget.groupBy, widget.multiMeter, widget.includeFixedCosts,
-    ],
-    queryFn: ({ signal }) => apiClient.utility.aggregation.get({
-      utilityTypes: widget.utilityTypes as UtilityType[],
-      meterIds: widget.meterIds,
-      deviceIds: null,
-      locationIds: null,
-      tariffPlanId: widget.tariffPlanId,
-      fromUtc: prevPeriodStart.toISOString(),
-      toUtc: prevPeriodEnd.toISOString(),
-      granularity: widget.granularity as UtilityGranularity,
-      groupBy: widget.multiMeter ? 'UtilityType' : (widget.groupBy as UtilityGroupBy),
-      includeFixedCosts: widget.includeFixedCosts,
-    }, signal),
-    enabled: periodKnown && widget.showComparison,
-  })
+  const previous = useQuestion(
+    periodKnown && widget.showComparison ? usageBetween(prevPeriodStart, prevPeriodEnd) : null,
+  )
+  const currentPeriodData = current.data
+  const restOfPeriodData = rest.data
+  const prevPeriodData = previous.data
 
-  const isLoading = isAnyPeriodLoading(periodKnown, currentLoading, widget.showComparison && prevLoading, needsRestFixedCost && restLoading)
-  const inherited = useInheritedUtilityCurrency(widget.tariffPlanId)
+  const isLoading = isAnyPeriodLoading(periodKnown, current.isLoading, widget.showComparison && previous.isLoading, needsRestFixedCost && rest.isLoading)
+  const tariffs = useQuestion(widget.tariffPlanId === null ? null : { kind: 'tariffs' })
+  const inherited = inheritedUtilityCurrency(
+    {
+      code: tariffCurrencyOf(widget.tariffPlanId, tariffs.data),
+      pending: widget.tariffPlanId !== null && tariffs.data === undefined && !tariffs.failed,
+    },
+    { code: home.status === 'ready' ? home.value.currency : null, pending: home.status === 'loading' },
+  )
   const currency = utilityCurrencyOverride(widget.currency, inherited.code, inherited.loading) ?? inherited.code
 
   if (isLoading) return <Box sx={{ p: 2 }}>Loading utility data...</Box>

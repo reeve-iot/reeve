@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type {
+  CameraMotionRef,
   DeviceRef,
   HelperRef,
   HomeRef,
@@ -8,6 +9,7 @@ import type {
   RoomsRef,
   ScenesRef,
 } from '../contract/refs'
+import { openCameraMotionReading } from './cameraMotion'
 import { openDeviceReading } from './deviceReading'
 import { openHelperReading } from './helperReading'
 import { openHomeReading, openRoomsReading, openScenesReading } from './listReadings'
@@ -21,6 +23,7 @@ export interface ServedRefs {
   helper: HelperRef
   scenes: ScenesRef
   home: HomeRef
+  cameraMotion: CameraMotionRef
 }
 
 export type ServedKind = keyof ServedRefs
@@ -36,6 +39,7 @@ export const readers: Openers = {
   helper: openHelperReading,
   scenes: openScenesReading,
   home: openHomeReading,
+  cameraMotion: openCameraMotionReading,
 }
 
 export function refKey(ref: ServedRefs[ServedKind]): string {
@@ -43,6 +47,8 @@ export function refKey(ref: ServedRefs[ServedKind]): string {
     case 'device':
     case 'helper':
       return ref.id
+    case 'cameraMotion':
+      return ref.deviceId
     case 'roomDevices':
       return ref.roomId
     case 'rooms':

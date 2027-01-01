@@ -3,7 +3,7 @@ import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import type { ClockWidget as ClockWidgetType } from '../types'
 import { usableTimeZone } from '../../home/startGreeting'
-import { useHomeTimeZone } from '../../home/useHomeTimeZone'
+import { useWatch } from '../../widget-sdk/react/useWatch'
 
 interface ClockWidgetProps {
   widget: ClockWidgetType
@@ -29,18 +29,19 @@ const HOUR_MARKS = Array.from({ length: 12 }, (_, hour) => hour)
 export function ClockWidget({ widget }: ClockWidgetProps) {
   const [time, setTime] = useState(() => new Date())
   const ownZone = useMemo(() => usableTimeZone(widget.timezone), [widget.timezone])
-  const home = useHomeTimeZone({ enabled: ownZone === undefined })
+  const home = useWatch(ownZone === undefined ? { kind: 'home' } : null)
+  const homeZone = home.status === 'ready' ? (home.value.timeZone ?? undefined) : undefined
 
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 1000)
     return () => clearInterval(timer)
   }, [])
 
-  const timeZone = ownZone ?? home.timeZone
+  const timeZone = ownZone ?? homeZone
   const format = useMemo(() => clockFormat(timeZone), [timeZone])
   const { hours, minutes, seconds, text: timeString } = timeParts(time, format)
   const caption = zoneCaption(timeZone, ownZone === undefined)
-  const settling = ownZone === undefined && home.isPending
+  const settling = ownZone === undefined && home.status === 'loading'
 
   if (widget.format === 'analog') {
     const secondAngle = seconds * 6

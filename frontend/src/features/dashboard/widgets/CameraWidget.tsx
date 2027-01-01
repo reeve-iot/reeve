@@ -8,7 +8,7 @@ import FullscreenIcon from '@mui/icons-material/Fullscreen'
 import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined'
 import VideocamOffIcon from '@mui/icons-material/VideocamOff'
 import type { CameraEntry, CameraWidget as CameraWidgetType } from '../types'
-import { useCameraMotionBadge } from '../hooks/useCameraMotionBadge'
+import { useWatch } from '../../widget-sdk/react/useWatch'
 import { CameraFullscreenOverlay } from './CameraFullscreenOverlay'
 import { CameraPreview } from '../../devices/camera/CameraPreview'
 
@@ -190,6 +190,19 @@ function UrlCameraStream({ entry }: { entry: CameraEntry }) {
   )
 }
 
+function MotionBadge({ deviceId }: { deviceId: string }) {
+  const motion = useWatch({ kind: 'cameraMotion', deviceId })
+  if (motion.status !== 'ready' || !motion.value.active) return null
+  return (
+    <Chip
+      label="Motion"
+      size="small"
+      color="warning"
+      sx={{ position: 'absolute', top: 4, left: 4, zIndex: 1, fontWeight: 'bold' }}
+    />
+  )
+}
+
 interface CameraWidgetProps {
   widget: CameraWidgetType
 }
@@ -198,7 +211,6 @@ export function CameraWidget({ widget }: CameraWidgetProps) {
   const [selectedCamera, setSelectedCamera] = useState<CameraEntry | null>(null)
   const cameras = widget.cameras ?? []
   const cols = widget.gridColumns ?? Math.max(1, Math.ceil(Math.sqrt(cameras.length)))
-  const motionState = useCameraMotionBadge(cameras)
 
   if (cameras.length === 0) {
     return <CameraEmpty text="No cameras configured" />
@@ -226,14 +238,7 @@ export function CameraWidget({ widget }: CameraWidgetProps) {
             ) : (
               <CameraStream entry={camera} />
             )}
-            {motionState.get(camera.id) && (
-              <Chip
-                label="Motion"
-                size="small"
-                color="warning"
-                sx={{ position: 'absolute', top: 4, left: 4, zIndex: 1, fontWeight: 'bold' }}
-              />
-            )}
+            {camera.deviceId && <MotionBadge deviceId={camera.deviceId} />}
             <Box
               sx={{
                 position: 'absolute',

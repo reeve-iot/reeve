@@ -89,6 +89,7 @@ export function createWatchers(client: QueryClient): Watch {
     helper: new Map(),
     scenes: new Map(),
     home: new Map(),
+    cameraMotion: new Map(),
   }
   const live = new Set<LiveWatcher>()
   let release: Stop | null = null
