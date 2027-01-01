@@ -166,7 +166,6 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
       if (snapshot.status === 'missing') options.onMissing(ref.id)
       deliver()
     }
-    let delivered: { value: string | undefined } | null = null
     try {
       stop =
         key === undefined
@@ -175,11 +174,7 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
             )
           : host.watchValue(ref.id, key, sdk, (snapshot) =>
               report(snapshot, () => {
-                if (snapshot.status !== 'ready') return
-                const value = JSON.stringify(snapshot.value)
-                if (delivered && delivered.value === value) return
-                delivered = { value }
-                send(connection, { type: 'value', n, value: snapshot.value })
+                if (snapshot.status === 'ready') send(connection, { type: 'value', n, value: snapshot.value })
               }),
             )
     } catch (error) {

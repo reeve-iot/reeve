@@ -328,7 +328,7 @@ describe('what a frame may ask', () => {
 })
 
 describe('answers', () => {
-  it('sends a keyed value when it changes, the first one also when there is none', async () => {
+  it('sends a keyed value with every ready snapshot, also an unchanged or missing one', async () => {
     const { frame, watches } = connect()
     frame.send(watch(1, bound, 'light.color'))
     await frame.settled()
@@ -344,6 +344,8 @@ describe('answers', () => {
     expect(watches[0]).toMatchObject({ deviceId: bound, key: 'light.color', sdk: 1 })
     expect(await frame.settled()).toEqual([
       { type: 'value', n: 1, value: undefined },
+      { type: 'value', n: 1, value: undefined },
+      { type: 'value', n: 1, value: { red: 1 } },
       { type: 'value', n: 1, value: { red: 1 } },
       { type: 'value', n: 1, value: { red: 2 } },
     ])

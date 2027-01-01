@@ -169,6 +169,9 @@ const patch = (toggle: boolean) =>
       : current,
   )
 
+const report = (changes: Record<string, unknown>) =>
+  queryClient.setQueryData(queryKeys.typedDevice(lamp), (current: object | undefined) => ({ ...current, ...changes }))
+
 const queue = () => useCriticalConfirmationStore.getState().queue
 
 describe('the runtime', () => {
@@ -260,7 +263,7 @@ describe('calls made before the host answered', () => {
 })
 
 describe('subscribe', () => {
-  it('reads the device, delivers its value and then each change of it, but no repeat', async () => {
+  it('reads the device, delivers its value and then each change of it', async () => {
     const bulk = vi.spyOn(apiClient.devices, 'getTypedDevicesBulk')
     const frame = start()
     const value = vi.fn()
@@ -269,15 +272,55 @@ describe('subscribe', () => {
     await vi.waitFor(() => expect(value).toHaveBeenCalledWith(false))
     expect(bulk).toHaveBeenCalledWith([lamp])
 
-    patch(false)
-    queryClient.setQueryData(queryKeys.typedDevice(lamp), (current: object | undefined) => ({
-      ...current,
-      friendlyName: 'Renamed',
-    }))
     patch(true)
     await vi.waitFor(() => expect(value).toHaveBeenCalledWith(true))
 
     expect(value.mock.calls).toEqual([[false], [true]])
+  })
+
+  it.each([
+    ['the time of its last report', { lastSeenAtUtc: '2026-06-01T10:00:00Z' }],
+    ['another of its values', { state: { humidity: 45 } }],
+    ['its name', { friendlyName: 'Renamed' }],
+    ['the status of a command', { recentCommands: [{ ...commandResponse, status: 'Failed' }] }],
+  ])('delivers an unchanged value again when the device reports %s', async (_name, changes) => {
+    const frame = start()
+    const value = vi.fn()
+    frame.sdk.subscribe(lamp, 'light.isOn', value)
+    await vi.waitFor(() => expect(value).toHaveBeenCalledTimes(1))
+
+    report(changes)
+
+    await vi.waitFor(() => expect(value.mock.calls).toEqual([[false], [false]]))
+  })
+
+  it.each([
+    [
+      'was rejected',
+      async (frame: ReturnType<typeof start>) => {
+        server.use(http.post('/api/devices/:id/canonical-commands/by-value', () => HttpResponse.json({}, { status: 400 })))
+        await expect(frame.sdk.callAction(lamp, 'light.isOn', true)).rejects.toBeDefined()
+      },
+    ],
+    [
+      'was accepted but never carried out',
+      async (frame: ReturnType<typeof start>) => {
+        await expect(frame.sdk.callAction(lamp, 'light.isOn', true)).resolves.toEqual(commandResponse)
+      },
+    ],
+  ])('puts a control back with the next report after a command %s', async (_name, command) => {
+    const frame = start()
+    let shown: unknown
+    frame.sdk.subscribe(lamp, 'light.isOn', (value) => {
+      shown = value
+    })
+    await vi.waitFor(() => expect(shown).toBe(false))
+    shown = true
+    await command(frame)
+
+    report({ lastSeenAtUtc: '2026-06-01T10:00:00Z' })
+
+    await vi.waitFor(() => expect(shown).toBe(false))
   })
 
   it('gives a second callback for the same value the last one at once, over one watch', async () => {

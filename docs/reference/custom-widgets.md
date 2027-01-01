@@ -67,7 +67,7 @@ The runtime page loads `/widget-sdk.js` before the bundle's scripts. It sets `wi
 | Call | Behaviour |
 |---|---|
 | `onConfig(cb)` | Receive the configuration, bindings merged in. `cb` is called after `onConfig` returns, never inside it. A second call replaces the callback and delivers again. |
-| `subscribe(deviceId, capability, cb)` | `cb` receives the current value, then the value each time it changes. An update that leaves the value as it was is not delivered. A later callback for the same device and capability receives the last value at once. |
+| `subscribe(deviceId, capability, cb)` | `cb` receives the current value, then the value again whenever the device reports something new, whether or not this value changed. A later callback for the same device and capability receives the last value at once. |
 | `callAction(deviceId, action, params)` | Write to a bound device. Resolves with the command response. A write to a critical capability waits for the resident to confirm it in the host; declined, it rejects and nothing is sent. |
 | `queryHistory(deviceId, capability, range)` | Historical telemetry. `range` is an optional `{ fromUtc?, toUtc?, limit? }` window; other members and a limit that is not a positive whole number are ignored. Resolves to `{ deviceId, fromUtc, toUtc, telemetry[], stateEvents[] }`. |
 | `log(level, message)` | Send a line to the host console. |
