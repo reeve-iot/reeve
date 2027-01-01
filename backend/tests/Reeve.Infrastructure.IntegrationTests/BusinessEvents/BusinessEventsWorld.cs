@@ -29,6 +29,8 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
 
     public HeldDelivery Held { get; } = new();
 
+    public Stall Stall { get; } = new();
+
     public FakeTimeProvider Clock { get; private init; } = new(
         DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
 
@@ -50,6 +52,7 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
             {
                 BusinessEventChannel.Add(silo);
                 silo.AddIncomingGrainCallFilter(new RefusedWakes(world.Faults));
+                silo.AddIncomingGrainCallFilter(new AfterDeliveries(world.Faults));
             },
             Clock = fakeClock ? world.Clock : null,
         });
@@ -78,6 +81,17 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
         await change(
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
             scope.ServiceProvider.GetRequiredService<IBusinessEvents>());
+    }
+
+    public async Task ChangeAsync(IInterceptor also, Func<ReeveDbContext, IBusinessEvents, Task> change)
+    {
+        var options = new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseNpgsql(Cluster.ConnectionString)
+            .UseTimescaleDb()
+            .AddInterceptors([.. Silo.Main.GetServices<IInterceptor>(), also])
+            .Options;
+        await using var db = new ReeveDbContext(options);
+        await change(db, Silo.Main.GetRequiredService<IBusinessEvents>());
     }
 
     public Task RaiseAsync<TEvent>(params TEvent[] happened)
@@ -208,6 +222,7 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
         services.AddSingleton(Recorder);
         services.AddSingleton(Faults);
         services.AddSingleton(Held);
+        services.AddSingleton(Stall);
         services.AddSingleton<IInterceptor>(Faults.Commands);
         services.AddAlertStore();
         services.AddSingleton<IAlertRegistry>(provider =>
@@ -228,6 +243,8 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
         services.AddBusinessEvent<Seized>("tests.seized");
         services.AddBusinessEvent<Fragile>("tests.fragile");
         services.AddBusinessEvent<Split>("tests.split");
+        services.AddBusinessEvent<Stalled>("tests.stalled");
+        services.AddFollower<FirstDomainGrain, Stalled, StallsOnce>();
         services.AddFollower<FirstDomainGrain, Fragile, FirstBreaks>();
         services.AddFollower<SecondDomainGrain, Fragile, SecondBreaks>();
         services.AddFollower<FirstDomainGrain, Split, FirstRecords<Split>>();

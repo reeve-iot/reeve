@@ -9,8 +9,11 @@ internal sealed class DeliveryFailures(IReadOnlyList<Exception> failures)
     public static DeliveryFailures Of(Exception exception) =>
         new(exception is AggregateException several ? several.Flatten().InnerExceptions : [exception]);
 
+    public IEnumerable<Exception> OutsideHandlers =>
+        failures.Where(failure => failure is not BusinessEventDeliveryException);
+
     public string ReasonFor(string domain) =>
         failures.OfType<BusinessEventDeliveryException>().FirstOrDefault(failure => failure.Domain == domain)?.Message
-        ?? failures.FirstOrDefault(failure => failure is not BusinessEventDeliveryException)?.GetBaseException().Message
+        ?? OutsideHandlers.FirstOrDefault()?.GetBaseException().Message
         ?? Unconfirmed;
 }

@@ -160,7 +160,11 @@ internal sealed partial class BusinessEventDispatcherGrain(
         }
 
         var next = await PostponeAsync(db, row, [.. missing, .. uncleared], stopping);
-        await stuck.RaiseAsync(row, missing, failures, stopping);
+        if (next is not null)
+        {
+            await stuck.RaiseAsync(row, missing, failures, stopping);
+        }
+
         return next;
     }
 
@@ -174,8 +178,13 @@ internal sealed partial class BusinessEventDispatcherGrain(
         }
         catch (Exception exception) when (!stopping.IsCancellationRequested)
         {
-            LogNotDelivered(logger, exception, row.Type, row.Id);
-            return DeliveryFailures.Of(exception);
+            var failures = DeliveryFailures.Of(exception);
+            foreach (var failure in failures.OutsideHandlers)
+            {
+                LogNotDelivered(logger, failure, row.Type, row.Id);
+            }
+
+            return failures;
         }
     }
 
@@ -202,7 +211,7 @@ internal sealed partial class BusinessEventDispatcherGrain(
         ReeveDbContext db, BusinessEventRow row, string[] failing, CancellationToken stopping)
     {
         var next = applicationClock.Time.GetUtcNow() + RetryPauses.After(row.Attempts);
-        await db.Database.ExecuteSqlAsync(
+        var postponed = await db.Database.ExecuteSqlAsync(
             $"""
             UPDATE core.business_events
             SET attempts = attempts + 1,
@@ -211,7 +220,7 @@ internal sealed partial class BusinessEventDispatcherGrain(
             WHERE id = {row.Id}
             """,
             stopping);
-        return next;
+        return postponed == 0 ? null : next;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The dispatcher of business events could not finish its run and tries again in {Seconds} s.")]

@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.BusinessEvents;
+using static Reeve.Infrastructure.IntegrationTests.Changes.ChangeInterceptorTests;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.BusinessEvents;
@@ -114,6 +115,46 @@ public sealed class BusinessEventsTests : IAsyncLifetime
         var seen = await world.Recorder.NextAsync(2);
         seen.Select(item => item.Happened).Should().AllBeEquivalentTo(new Glanced(2));
         world.Recorder.SawNothingMore().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_direct_event_of_a_change_with_an_unknown_outcome_is_not_published()
+    {
+        var change = () => world.ChangeAsync(new LostAnswer(), async (db, events) =>
+        {
+            events.Raise(db, new Glanced(1));
+            events.Raise(db, new Noted(1));
+            await db.SaveChangesAsync();
+        });
+        await change.Should().ThrowAsync<DbUpdateException>();
+
+        await world.RaiseAsync(new Glanced(2));
+
+        var seen = await world.Recorder.NextAsync(4);
+        seen.Select(item => item.Happened).Should().BeEquivalentTo<object>(
+            [new Noted(1), new Noted(1), new Glanced(2), new Glanced(2)]);
+        await world.AllFinishedAsync();
+        world.Recorder.SawNothingMore().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_reason_of_a_handler_reaches_a_publisher_on_another_replica()
+    {
+        await using var replicas = await BusinessEventsWorld.StartOnFakeTimeAsync(silos: 2);
+        replicas.Faults.Break(Domains.Second, 1);
+        var envelope = new BusinessEventEnvelope(
+            Guid.CreateVersion7(), "tests.fragile", BusinessEventRegistry.Write(new Fragile(1)), BusinessEventDelivery.Direct);
+
+        foreach (var silo in replicas.Cluster.Silos)
+        {
+            var delivery = () => BusinessEventChannel.Writer<BusinessEventEnvelope>(silo.Services).Publish(envelope);
+
+            var failure = (await delivery.Should().ThrowAsync<AggregateException>())
+                .Which.Flatten().InnerExceptions.Should().ContainSingle()
+                .Which.Should().BeOfType<BusinessEventDeliveryException>().Subject;
+            failure.Domain.Should().Be(Domains.Second);
+            failure.Message.Should().Be(EventFaults.Reason);
+        }
     }
 
     [Fact]

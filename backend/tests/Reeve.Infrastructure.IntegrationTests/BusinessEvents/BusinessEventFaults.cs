@@ -14,6 +14,10 @@ internal sealed record Fragile(int Number);
 
 internal sealed record Split(int Number);
 
+internal sealed record Stalled(int Number);
+
+internal sealed class TankEmptyException(string message) : Exception(message);
+
 internal sealed class EventFaults
 {
     public const string Reason = "the tank is empty";
@@ -25,7 +29,22 @@ internal sealed class EventFaults
     private int failingRaises;
     private int failingClears;
 
+    private (string Domain, Func<Task> Work)? afterDelivery;
+
     public FailingCommands Commands { get; } = new();
+
+    public void AfterNextDeliveryTo(string domain, Func<Task> work) => afterDelivery = (domain, work);
+
+    public Func<Task>? TakeAfterDelivery(string domain)
+    {
+        if (afterDelivery is not { } armed || armed.Domain != domain)
+        {
+            return null;
+        }
+
+        afterDelivery = null;
+        return armed.Work;
+    }
 
     public int RefusedWakes => Volatile.Read(ref refusedWakes);
 
@@ -113,6 +132,25 @@ internal sealed class RefusedWakes(EventFaults faults) : IIncomingGrainCallFilte
             : context.Invoke();
 }
 
+internal sealed class AfterDeliveries(EventFaults faults) : IIncomingGrainCallFilter
+{
+    public async Task Invoke(IIncomingGrainCallContext context)
+    {
+        var work = faults.TakeAfterDelivery(context.TargetId.Type.ToString()!);
+        try
+        {
+            await context.Invoke();
+        }
+        finally
+        {
+            if (work is not null)
+            {
+                await work();
+            }
+        }
+    }
+}
+
 internal sealed class FaultyAlertRegistry(IAlertRegistry inner, EventFaults faults) : IAlertRegistry
 {
     public Task RaiseAsync(AlertRaiseRequest request, int countDelta = 1, CancellationToken cancellationToken = default) =>
@@ -160,11 +198,42 @@ internal static class Breaks
     {
         if (faults.IsBroken(domain, happened.Number))
         {
-            throw new InvalidOperationException(EventFaults.Reason);
+            throw new TankEmptyException(EventFaults.Reason);
         }
 
         recorder.Saw(domain, happened);
         return Task.CompletedTask;
+    }
+}
+
+internal sealed class Stall
+{
+    private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int calls;
+
+    public Task Entered => entered.Task;
+
+    public bool IsFirst() => Interlocked.Increment(ref calls) == 1;
+
+    public Task HoldAsync(CancellationToken ct)
+    {
+        entered.TrySetResult();
+        return new TaskCompletionSource().Task.WaitAsync(ct);
+    }
+}
+
+internal sealed class StallsOnce(Stall stall, IBusinessEvents events, EventRecorder recorder) : IFollow<Stalled>
+{
+    public async Task HandleAsync(Stalled happened, IEventContext context, CancellationToken ct)
+    {
+        if (stall.IsFirst())
+        {
+            events.Raise(context.Database, new Echoed(happened.Number));
+            await context.Database.SaveChangesAsync(ct);
+            await stall.HoldAsync(ct);
+        }
+
+        recorder.Saw(Domains.First, happened);
     }
 }
 

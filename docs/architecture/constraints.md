@@ -809,6 +809,8 @@ something like a screen or a trigger would miss it.
 - A handler writes only the data of its own domain, through the context it is given, and never commits. What must wait
   for the commit goes to `AfterCommit` and may be lost. A handler that fails is run again, so it catches nothing.
 - The name of an event and the name of a domain are stored. Neither is renamed.
+- A new stored event, or a new domain that follows one, ships in a release with a migration, an empty one if the release
+  has no other: a dispatcher of an older build deletes an event whose follower it does not know.
 
 ### Security-sensitive reads stay on the primary
 

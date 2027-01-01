@@ -6,8 +6,8 @@ namespace Reeve.Infrastructure.BusinessEvents;
 [Alias("reeve.events.BusinessEventDeliveryException")]
 internal sealed class BusinessEventDeliveryException : Exception
 {
-    public BusinessEventDeliveryException(string domain, string reason, Exception cause)
-        : base(reason, cause) => Domain = domain;
+    public BusinessEventDeliveryException(string domain, string reason)
+        : base(reason) => Domain = domain;
 
     [Id(0)]
     public string Domain { get; }

@@ -1,11 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.BusinessEvents;
 
-internal sealed class BusinessEventInbox(BusinessEventRegistry registry, IServiceScopeFactory scopes, TimeProvider time)
+internal sealed partial class BusinessEventInbox(
+    BusinessEventRegistry registry,
+    IServiceScopeFactory scopes,
+    TimeProvider time,
+    ILogger<BusinessEventInbox> logger)
 {
     internal static readonly TimeSpan HandlingLimit = TimeSpan.FromSeconds(25);
 
@@ -34,7 +39,8 @@ internal sealed class BusinessEventInbox(BusinessEventRegistry registry, IServic
             var reason = limit.IsCancellationRequested && exception is OperationCanceledException
                 ? $"It did not finish within {HandlingLimit.TotalSeconds} s."
                 : exception.GetBaseException().Message;
-            throw new BusinessEventDeliveryException(domain, reason, exception);
+            LogNotHandled(logger, exception, envelope.Type, envelope.Id, domain);
+            throw new BusinessEventDeliveryException(domain, reason);
         }
     }
 
@@ -91,6 +97,9 @@ internal sealed class BusinessEventInbox(BusinessEventRegistry registry, IServic
             return Reception.Done;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The business event {Type} {Id} was not handled in the domain {Domain}.")]
+    private static partial void LogNotHandled(ILogger logger, Exception exception, string type, Guid id, string domain);
 
     private sealed class EventContext(ReeveDbContext database) : IEventContext
     {

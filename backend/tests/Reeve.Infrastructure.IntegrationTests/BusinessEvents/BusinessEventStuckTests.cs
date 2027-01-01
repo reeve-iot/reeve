@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Xunit;
@@ -64,6 +65,48 @@ public sealed class BusinessEventStuckTests : IAsyncLifetime
 
         (await world.OpenAlertsAsync()).Should().BeEmpty();
         (await world.ReceiptsAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_handler_that_does_not_finish_in_time_is_rolled_back_and_the_event_is_tried_again()
+    {
+        var stalled = new Stalled(1);
+        await world.RaiseAsync(stalled);
+        await world.Stall.Entered.WaitAsync(TimeSpan.FromMinutes(1));
+
+        world.Clock.Advance(BusinessEventInbox.HandlingLimit);
+        await world.WaitUntilAsync(async () => (await world.RowOfAsync(stalled))!.Attempts == 1);
+
+        (await world.RowOfAsync(stalled))!.FailingDomains.Should().Equal(Domains.First);
+        (await world.ReceiptsAsync()).Should().Be(0);
+        (await world.RowOfAsync(new Echoed(1))).Should().BeNull();
+
+        await world.GoneAsync(stalled);
+
+        (await world.Recorder.NextAsync(1)).Should().Equal(new Seen(Domains.First, stalled));
+        world.Recorder.SawNothingMore().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_event_that_was_finished_elsewhere_while_it_failed_raises_no_alert()
+    {
+        var stuck = new Fragile(1);
+        world.Faults.Break(Domains.Second, 1);
+        await world.RaiseAsync(stuck);
+        await world.AttemptedAsync(stuck, 2);
+        await world.DeliveredMeanwhileAsync(1);
+        world.Faults.AfterNextDeliveryTo(Domains.Second, () => FinishElsewhereAsync("tests.fragile"));
+
+        await world.GoneAsync(stuck);
+        await world.DeliveredMeanwhileAsync(2);
+
+        (await world.OpenAlertsAsync()).Should().BeEmpty();
+    }
+
+    private async Task FinishElsewhereAsync(string type)
+    {
+        await using var db = BusinessEventsWorld.PlainContext(world.Cluster.ConnectionString);
+        await db.Set<BusinessEventRow>().Where(row => row.Type == type).ExecuteDeleteAsync();
     }
 
     [Fact]

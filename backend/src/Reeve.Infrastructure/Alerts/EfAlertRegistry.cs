@@ -95,7 +95,15 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
 
         await db.SaveChangesAsync(cancellationToken);
         changes.Clear();
-        var ordered = fingerprints.Order(StringComparer.Ordinal).ToArray();
+        var wanted = fingerprints.ToArray();
+        var known = await db.AlertRows.Where(x => wanted.Contains(x.Fingerprint)).Select(x => x.Fingerprint)
+            .ToListAsync(cancellationToken);
+        if (known.Count == 0)
+        {
+            return [];
+        }
+
+        var ordered = known.Order(StringComparer.Ordinal).ToArray();
         await HeldAsync(ordered, () => ClearRowsAsync(ordered, now, null, cancellationToken), cancellationToken);
         return changes.ToArray();
     }
