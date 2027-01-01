@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101105248_OnePluginUpdateRecord";
+    public override string LastMigrationId => "20270101173519_AddBusinessEvents";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5561,6 +5561,61 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasAnnotation("TimescaleDB:WithNoData", true);
             });
 
+        modelBuilder.Entity("Reeve.Infrastructure.BusinessEvents.BusinessEventReceiptRow", b =>
+            {
+                b.Property<Guid>("EventId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("event_id");
+
+                b.Property<string>("Domain")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("domain");
+
+                b.HasKey("EventId", "Domain");
+
+                b.ToTable("business_event_receipts", "core");
+            });
+
+        modelBuilder.Entity("Reeve.Infrastructure.BusinessEvents.BusinessEventRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<string[]>("FailingDomains")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("failing_domains");
+
+                b.Property<DateTimeOffset?>("NextAttemptAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_attempt_at_utc");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("payload");
+
+                b.Property<DateTimeOffset>("RaisedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("raised_at_utc");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("type");
+
+                b.HasKey("Id");
+
+                b.ToTable("business_events", "core");
+            });
+
         modelBuilder.Entity("Reeve.Infrastructure.Notifications.UserNotificationRow", b =>
             {
                 var id = b.Property<long>("Id")
@@ -6616,6 +6671,15 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Reeve.Domain.Entities.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Reeve.Infrastructure.BusinessEvents.BusinessEventReceiptRow", b =>
+            {
+                b.HasOne("Reeve.Infrastructure.BusinessEvents.BusinessEventRow", null)
+                    .WithMany()
+                    .HasForeignKey("EventId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

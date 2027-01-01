@@ -9,6 +9,7 @@ public sealed class ChangeSet
 {
     private readonly Dictionary<ConfigGroup, HashSet<Type>?> groups = [];
     private readonly HashSet<Change> changes = [];
+    private readonly List<Func<Task>> onceCommitted = [];
 
     public static ChangeSet Of(params ConfigGroup[] groups)
     {
@@ -27,7 +28,9 @@ public sealed class ChangeSet
 
     public IReadOnlyCollection<Change> Changes => changes;
 
-    public bool IsEmpty => groups.Count == 0 && changes.Count == 0;
+    public bool IsEmpty => groups.Count == 0 && changes.Count == 0 && onceCommitted.Count == 0;
+
+    internal IReadOnlyList<Func<Task>> OnceCommitted => onceCommitted;
 
     public IReadOnlySet<Type>? EntitiesOf(ConfigGroup group) => groups[group];
 
@@ -38,6 +41,14 @@ public sealed class ChangeSet
     }
 
     public void Add(Change change) => changes.Add(change);
+
+    internal void AddOnceCommitted(IEnumerable<Func<Task>> work) => onceCommitted.AddRange(work);
+
+    internal ChangeSet WithoutProofOfCommit()
+    {
+        onceCommitted.Clear();
+        return this;
+    }
 
     public void Add(ConfigGroup group, Type? entity)
     {
@@ -72,6 +83,7 @@ public sealed class ChangeSet
         }
 
         changes.UnionWith(other.changes);
+        onceCommitted.AddRange(other.onceCommitted);
     }
 
     internal ChangeSet OverriddenBy(ChangeSet? declared)

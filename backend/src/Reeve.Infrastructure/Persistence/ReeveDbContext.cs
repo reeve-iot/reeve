@@ -15,6 +15,7 @@ using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Analytics;
 using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.BusinessEvents;
 using Reeve.Infrastructure.Notifications;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.ObjectStorage.Migration;
@@ -277,6 +278,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         ConfigureIntegrationSchema(modelBuilder);
         ConfigureEgressSchema(modelBuilder);
         ConfigureAlertSchema(modelBuilder);
+        ConfigureBusinessEventSchema(modelBuilder);
         ConfigureAutomationSchema(modelBuilder);
         ConfigureScenesSchema(modelBuilder);
         ConfigureBabyMonitorSchema(modelBuilder);
@@ -303,6 +305,30 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.AddPostgresJsonFunctions();
 
         base.OnModelCreating(modelBuilder);
+    }
+
+    private static void ConfigureBusinessEventSchema(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<BusinessEventRow>(b =>
+        {
+            b.ToTable("business_events", "core");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(x => x.Type).HasColumnName("type").HasMaxLength(128).IsRequired();
+            b.Property(x => x.Payload).HasColumnName("payload").HasColumnType(JsonbColumnType).IsRequired();
+            b.Property(x => x.RaisedAtUtc).HasColumnName("raised_at_utc");
+            b.Property(x => x.Attempts).HasColumnName("attempts");
+            b.Property(x => x.NextAttemptAtUtc).HasColumnName("next_attempt_at_utc");
+            b.Property(x => x.FailingDomains).HasColumnName("failing_domains").IsRequired();
+        });
+        modelBuilder.Entity<BusinessEventReceiptRow>(b =>
+        {
+            b.ToTable("business_event_receipts", "core");
+            b.HasKey(x => new { x.EventId, x.Domain });
+            b.Property(x => x.EventId).HasColumnName("event_id");
+            b.Property(x => x.Domain).HasColumnName("domain").HasMaxLength(128);
+            b.HasOne<BusinessEventRow>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
+        });
     }
 
     private static void ConfigureAlertSchema(ModelBuilder modelBuilder)

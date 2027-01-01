@@ -30,18 +30,19 @@ internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, IL
 
     public int SavedChanges(SaveChangesCompletedEventData eventData, int result)
     {
-        PublishInBackground(Saved(eventData.Context));
+        PublishInBackground(Saved(eventData.Context, succeeded: true));
         return result;
     }
 
     public async ValueTask<int> SavedChangesAsync(
         SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
     {
-        await PublishAsync(Saved(eventData.Context)).ConfigureAwait(false);
+        await PublishAsync(Saved(eventData.Context, succeeded: true)).ConfigureAwait(false);
         return result;
     }
 
-    public void SaveChangesFailed(DbContextErrorEventData eventData) => PublishInBackground(Saved(eventData.Context));
+    public void SaveChangesFailed(DbContextErrorEventData eventData) =>
+        PublishInBackground(Saved(eventData.Context, succeeded: false));
 
     public Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken cancellationToken = default)
     {
@@ -49,7 +50,8 @@ internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, IL
         return Task.CompletedTask;
     }
 
-    public void SaveChangesCanceled(DbContextEventData eventData) => PublishInBackground(Saved(eventData.Context));
+    public void SaveChangesCanceled(DbContextEventData eventData) =>
+        PublishInBackground(Saved(eventData.Context, succeeded: false));
 
     public Task SaveChangesCanceledAsync(DbContextEventData eventData, CancellationToken cancellationToken = default)
     {
@@ -125,11 +127,11 @@ internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, IL
         PublishAsync(Take(transaction));
 
     public void TransactionFailed(DbTransaction transaction, TransactionErrorEventData eventData) =>
-        PublishInBackground(Take(transaction));
+        PublishInBackground(Take(transaction)?.WithoutProofOfCommit());
 
     public Task TransactionFailedAsync(
         DbTransaction transaction, TransactionErrorEventData eventData, CancellationToken cancellationToken = default) =>
-        PublishAsync(Take(transaction));
+        PublishAsync(Take(transaction)?.WithoutProofOfCommit());
 
     public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData) => Take(transaction);
 
@@ -169,12 +171,13 @@ internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, IL
             ChangeCatalogue.Product.Collect(entry, changes);
         }
 
+        changes.AddOnceCommitted(context.TakeCommittedWork());
         saving.AddOrUpdate(context, changes);
     }
 
-    private ChangeSet? Saved(DbContext? context) =>
+    private ChangeSet? Saved(DbContext? context, bool succeeded) =>
         context is not null && saving.Remove(context, out var changes)
-            ? AfterCommit(context.Database.CurrentTransaction?.GetDbTransaction(), changes)
+            ? AfterCommit(context.Database.CurrentTransaction?.GetDbTransaction(), succeeded ? changes : changes.WithoutProofOfCommit())
             : null;
 
     private void CollectReader(DbCommand command, CommandExecutedEventData eventData, DbDataReader reader)
@@ -215,15 +218,23 @@ internal sealed partial class ChangeInterceptor(Func<IChangeChannel> channel, IL
             return;
         }
 
-        try
+        if (changes.Groups.Count > 0 || changes.Changes.Count > 0)
         {
-            await channel().PublishAsync(changes, CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                await channel().PublishAsync(changes, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                LogPublishFailed(
+                    logger, exception, string.Join(", ", changes.Groups),
+                    string.Join(", ", changes.Changes.Select(change => change.Kind).Distinct()));
+            }
         }
-        catch (Exception exception)
+
+        foreach (var work in changes.OnceCommitted)
         {
-            LogPublishFailed(
-                logger, exception, string.Join(", ", changes.Groups),
-                string.Join(", ", changes.Changes.Select(change => change.Kind).Distinct()));
+            _ = UnflowedStart.Run(work);
         }
     }
 

@@ -32,8 +32,11 @@ internal abstract record ColumnFilter(IReadOnlySet<string> Properties)
 
     public sealed record Only(IReadOnlySet<string> Properties) : ColumnFilter(Properties);
 
+    public sealed record Insert() : ColumnFilter(new HashSet<string>());
+
     public bool Counts(string property) => this switch
     {
+        Insert => false,
         Only => Properties.Contains(property),
         _ => !Properties.Contains(property),
     };
@@ -69,6 +72,8 @@ internal sealed class EntryOf<TEntity>
 
     public EntryOf<TEntity> Unnamed(ChangeKind kind, params Expression<Func<TEntity, object?>>[] runtime) =>
         Kind(kind, new IdSource.Unnamed(), Except(runtime));
+
+    public EntryOf<TEntity> WhenAdded(ChangeKind kind) => Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Insert());
 
     public EntryOf<TEntity> WhenRemoved(ChangeKind kind) =>
         Kind(kind, new IdSource.OwnKey(), new ColumnFilter.Only(new HashSet<string>()));

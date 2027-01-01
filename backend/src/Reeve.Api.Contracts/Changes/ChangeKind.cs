@@ -41,4 +41,5 @@ public enum ChangeKind
     Onboarding,
     MergeSuggestion,
     DiscoveredCandidate,
+    BusinessEvent,
 }
