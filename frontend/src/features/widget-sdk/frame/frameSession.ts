@@ -1,0 +1,250 @@
+import { currentSessionGeneration, isSessionGenerationStale } from '../../../lib/queryClient'
+import type { Snapshot, Stop } from '../contract/sdk'
+import type { FrameHost } from './frameHost'
+import { frameMessageSchema } from './messageSchemas'
+import type { FrameCapability, FrameMessage, FrameSdkVersion, HostMessage, WelcomeMessage } from './messages'
+
+export interface FrameSessionOptions {
+  widgetId: string
+  sdk: FrameSdkVersion
+  config: Record<string, unknown>
+  capabilities: readonly string[]
+  boundDeviceIds: readonly string[]
+  host: FrameHost
+  onMissing: (deviceId: string) => void
+  onHeight: (height: number) => void
+}
+
+export interface FrameSession {
+  hello: (target: Window) => void
+  loaded: () => void
+  close: () => void
+}
+
+type Watch = Extract<FrameMessage, { type: 'watch' }>
+
+interface Connection {
+  port: MessagePort
+  watches: Map<number, { stop: Stop }>
+  warned: boolean
+}
+
+type Phase = { state: 'waiting' } | { state: 'open'; connection: Connection; loaded: boolean } | { state: 'closed' }
+
+type Event = { type: 'hello'; target: Window } | { type: 'load' } | { type: 'close' }
+
+type Verdict =
+  | { verdict: 'serve'; message: FrameMessage }
+  | { verdict: 'refuse'; n: number; reason: string }
+  | { verdict: 'drop' }
+
+interface Need {
+  n: number
+  deviceId: string
+  capability: FrameCapability
+}
+
+function needOf(message: FrameMessage): Need | null {
+  switch (message.type) {
+    case 'watch':
+      return { n: message.n, deviceId: message.ref.id, capability: 'realtime' }
+    case 'act':
+      return { n: message.n, deviceId: message.action.deviceId, capability: 'action-execute' }
+    case 'query':
+      return { n: message.n, deviceId: message.question.deviceId, capability: 'history-query' }
+    case 'stop':
+    case 'log':
+    case 'height':
+      return null
+  }
+}
+
+function numberOf(data: unknown): number | null {
+  if (typeof data !== 'object' || data === null || !('n' in data)) return null
+  return typeof data.n === 'number' && Number.isSafeInteger(data.n) ? data.n : null
+}
+
+export function createFrameSession(options: FrameSessionOptions): FrameSession {
+  const { widgetId, sdk, host } = options
+  const bound = new Set(options.boundDeviceIds)
+  const capabilities = new Set(options.capabilities)
+  const generation = currentSessionGeneration()
+  let phase: Phase = { state: 'waiting' }
+
+  const disconnect = (connection: Connection) => {
+    connection.port.onmessage = null
+    connection.port.close()
+    const watches = [...connection.watches.values()]
+    connection.watches.clear()
+    for (const watch of watches) watch.stop()
+  }
+
+  const connect = (target: Window): Phase => {
+    const channel = new MessageChannel()
+    const connection: Connection = { port: channel.port1, watches: new Map(), warned: false }
+    channel.port1.onmessage = (event: MessageEvent) => receive(connection, event.data)
+    const welcome: WelcomeMessage = { type: 'reeve:welcome', sdk, config: options.config }
+    target.postMessage(welcome, '*', [channel.port2])
+    return { state: 'open', connection, loaded: false }
+  }
+
+  const next = (current: Phase, event: Event): Phase => {
+    switch (current.state) {
+      case 'waiting':
+        switch (event.type) {
+          case 'hello':
+            return connect(event.target)
+          case 'load':
+            return current
+          case 'close':
+            return { state: 'closed' }
+        }
+        break
+      case 'open':
+        switch (event.type) {
+          case 'hello':
+            disconnect(current.connection)
+            return connect(event.target)
+          case 'load':
+            if (!current.loaded) return { ...current, loaded: true }
+            disconnect(current.connection)
+            return { state: 'waiting' }
+          case 'close':
+            disconnect(current.connection)
+            return { state: 'closed' }
+        }
+        break
+      case 'closed':
+        return current
+    }
+  }
+
+  const dispatch = (event: Event) => {
+    phase = next(phase, isSessionGenerationStale(generation) ? { type: 'close' } : event)
+  }
+
+  const serves = (connection: Connection): boolean => {
+    if (isSessionGenerationStale(generation)) dispatch({ type: 'close' })
+    return phase.state === 'open' && phase.connection === connection
+  }
+
+  const send = (connection: Connection, message: HostMessage) => {
+    if (serves(connection)) connection.port.postMessage(message)
+  }
+
+  const check = (connection: Connection, data: unknown): Verdict => {
+    const parsed = frameMessageSchema.safeParse(data)
+    const n = parsed.success ? null : numberOf(data)
+    if (!parsed.success) return n === null ? { verdict: 'drop' } : { verdict: 'refuse', n, reason: 'Malformed message' }
+    const message = parsed.data
+    const need = needOf(message)
+    if (need && sdk === 2 && !capabilities.has(need.capability)) {
+      return { verdict: 'refuse', n: need.n, reason: `Capability not declared: ${need.capability}` }
+    }
+    if (need && !bound.has(need.deviceId)) {
+      if (message.type === 'watch') {
+        console.warn(
+          '[Widget:%s] Subscription denied: Device %s is not bound to this widget.',
+          widgetId,
+          need.deviceId,
+        )
+      }
+      return { verdict: 'refuse', n: need.n, reason: 'Access denied: Device not bound to widget' }
+    }
+    if (message.type === 'watch' && connection.watches.has(message.n)) {
+      return { verdict: 'refuse', n: message.n, reason: 'Malformed message' }
+    }
+    return { verdict: 'serve', message }
+  }
+
+  const watch = (connection: Connection, { n, ref, key }: Watch) => {
+    let stop: Stop = () => {}
+    const entry = { stop: () => stop() }
+    connection.watches.set(n, entry)
+    const report = <T>(snapshot: Snapshot<T>, deliver: () => void) => {
+      if (connection.watches.get(n) !== entry || !serves(connection)) return
+      if (snapshot.status === 'missing') options.onMissing(ref.id)
+      deliver()
+    }
+    let delivered: { value: string | undefined } | null = null
+    try {
+      stop =
+        key === undefined
+          ? host.watchDevice(ref.id, (snapshot) =>
+              report(snapshot, () => send(connection, { type: 'snapshot', n, snapshot })),
+            )
+          : host.watchValue(ref.id, key, sdk, (snapshot) =>
+              report(snapshot, () => {
+                if (snapshot.status !== 'ready') return
+                const value = JSON.stringify(snapshot.value)
+                if (delivered && delivered.value === value) return
+                delivered = { value }
+                send(connection, { type: 'value', n, value: snapshot.value })
+              }),
+            )
+    } catch (error) {
+      connection.watches.delete(n)
+      send(connection, { type: 'error', n, message: error instanceof Error ? error.message : 'Subscription failed' })
+      return
+    }
+    if (connection.watches.get(n) !== entry) stop()
+  }
+
+  const answer = async (connection: Connection, n: number, ask: () => Promise<unknown>, otherwise: string) => {
+    try {
+      const result = await ask()
+      send(connection, { type: 'result', n, result })
+    } catch (error) {
+      send(connection, { type: 'error', n, message: error instanceof Error ? error.message : otherwise })
+    }
+  }
+
+  const serve = (connection: Connection, message: FrameMessage) => {
+    switch (message.type) {
+      case 'watch':
+        watch(connection, message)
+        return
+      case 'stop': {
+        const watched = connection.watches.get(message.n)
+        connection.watches.delete(message.n)
+        watched?.stop()
+        return
+      }
+      case 'act':
+        void answer(connection, message.n, () => host.act(message.action), 'Action failed')
+        return
+      case 'query':
+        void answer(connection, message.n, () => host.query(message.question), 'History query failed')
+        return
+      case 'log':
+        console.log('[Widget:%s] %s:', widgetId, message.level, message.message)
+        return
+      case 'height':
+        options.onHeight(message.height)
+        return
+    }
+  }
+
+  const receive = (connection: Connection, data: unknown) => {
+    if (!serves(connection)) return
+    const verdict = check(connection, data)
+    switch (verdict.verdict) {
+      case 'serve':
+        serve(connection, verdict.message)
+        return
+      case 'refuse':
+        send(connection, { type: 'error', n: verdict.n, message: verdict.reason })
+        return
+      case 'drop':
+        if (!connection.warned) console.warn('[Widget:%s] A message that is not understood was dropped.', widgetId)
+        connection.warned = true
+        return
+    }
+  }
+
+  return {
+    hello: (target) => dispatch({ type: 'hello', target }),
+    loaded: () => dispatch({ type: 'load' }),
+    close: () => dispatch({ type: 'close' }),
+  }
+}
