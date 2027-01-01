@@ -210,22 +210,15 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         IConfigView<PluginConfig>? pluginConfig = null)
     {
         var authorization = Authorization(database);
-        var accessor = Substitute.For<ICurrentUserAccessor>();
-        return new DeviceService(
+        return TestDeviceServices.Create(
             database,
             Clock,
-            plugins,
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            TestDomainMetrics.Create(),
-            CommandLog,
-            authorizationService: authorization,
-            currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(database, authorization, accessor),
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: sessionLoss ?? TestSessionLoss.None(),
+            plugins: plugins,
+            commandLog: CommandLog,
+            authorization: authorization,
+            sessionLoss: sessionLoss,
             liveStates: states,
-            pluginConfig: pluginConfig ?? PluginViews.Over(database));
+            pluginConfig: pluginConfig);
     }
 
     internal static (IPluginInstanceManager Manager, IInputPlugin Plugin, List<DeviceCommand> Sent) Plugin(SeededDevice device)

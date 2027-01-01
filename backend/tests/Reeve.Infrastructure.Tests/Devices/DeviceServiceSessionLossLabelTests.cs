@@ -86,24 +86,13 @@ public sealed class DeviceServiceSessionLossLabelTests : IDisposable
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var authorization = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.Principal.Returns((ClaimsPrincipal?)null);
-        return new DeviceService(
+        return TestDeviceServices.Create(
             db,
             clock,
-            Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            new DomainMetrics(new NoOpMeterFactory()),
-            RecordingCommandLogStore.Discarding(),
-            authorizationService: authorization,
-            currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(db, authorization, accessor),
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: new SessionLossReader(presence, deployments, NullLogger<SessionLossReader>.Instance),
-            liveStates: new FakeLiveDeviceStates(),
-            pluginConfig: PluginViews.Over(db));
+            accessor: accessor,
+            sessionLoss: new SessionLossReader(presence, deployments, NullLogger<SessionLossReader>.Instance));
     }
 
     private async Task SeedViewerAsync()
