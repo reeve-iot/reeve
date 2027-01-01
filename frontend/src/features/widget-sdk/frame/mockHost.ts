@@ -34,11 +34,11 @@ export function createMockHost(data: MockData): FrameHost {
       listener({ status: 'ready', value: placeholderDevice(id), stale: false })
       return () => {}
     },
-    watchValue: (_id, key, _sdk, listener) => {
+    watchValue: (_id, key, listener) => {
       listener({ status: 'ready', value: data.value(key), stale: false })
       return () => {}
     },
-    query: async (question) => data.history(question.key),
+    query: async (question) => data.history(question.key ?? ''),
     act: async () => ({ success: true }),
   }
 }

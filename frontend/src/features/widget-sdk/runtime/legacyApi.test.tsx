@@ -509,6 +509,14 @@ describe('queryHistory', () => {
     expect(Object.fromEntries(histories[0].searchParams)).toEqual({ metricName: 'sensor.power', ...expected })
   })
 
+  it.each([[undefined], [null]])('asks for every metric when the capability is %s', async (capability) => {
+    const frame = start()
+
+    await expect(frame.sdk.queryHistory(lamp, capability as unknown as string)).resolves.toMatchObject({ telemetry: [] })
+
+    expect(Object.fromEntries(histories[0].searchParams)).toEqual({})
+  })
+
   it('rejects a failed read with a text after one request', async () => {
     historyFails = true
     const client = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } })

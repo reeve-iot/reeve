@@ -98,25 +98,22 @@ describe('frameHostOf', () => {
     expect(stale).toBe(true)
   })
 
-  it('adds the raw state to a value in version 1 only', () => {
+  it('adds the raw state to a watched value, and nothing inherited', () => {
     const host = hostOf({ status: 'ready', value: view, stale: false })
-    const old = vi.fn()
-    const current = vi.fn()
+    const raw = vi.fn()
     const inherited = vi.fn()
 
-    host.watchValue(guid(1), 'vendor', 1, old)
-    host.watchValue(guid(1), 'vendor', 2, current)
-    host.watchValue(guid(1), 'constructor', 2, inherited)
+    host.watchValue(guid(1), 'vendor', raw)
+    host.watchValue(guid(1), 'constructor', inherited)
 
-    expect(old.mock.calls[0][0].value).toBe(3)
-    expect(current.mock.calls[0][0].value).toBeUndefined()
+    expect(raw.mock.calls[0][0].value).toBe(3)
     expect(inherited.mock.calls[0][0].value).toBeUndefined()
   })
 
   it('passes a state without a value on as it is', () => {
     const listener = vi.fn()
 
-    hostOf({ status: 'missing' }).watchValue(guid(1), 'vendor', 1, listener)
+    hostOf({ status: 'missing' }).watchValue(guid(1), 'vendor', listener)
 
     expect(listener).toHaveBeenCalledWith({ status: 'missing' })
   })
@@ -129,7 +126,7 @@ describe('mock host', () => {
     const value = vi.fn()
     const device = vi.fn()
 
-    host.watchValue(guid(1), 'power', 1, value)
+    host.watchValue(guid(1), 'power', value)
     host.watchDevice(guid(1), device)
 
     expect(value).toHaveBeenCalledWith({ status: 'ready', value: 'value of power', stale: false })

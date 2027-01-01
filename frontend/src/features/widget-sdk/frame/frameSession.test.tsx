@@ -100,7 +100,7 @@ describe('handshake', () => {
 
   it('stops everything when the frame loads again without saying hello, and serves a later hello', async () => {
     const { session, target, postMessage, frame, watches } = connect()
-    frame.send(watch(1))
+    frame.send(watch(1, bound, 'light.isOn'))
     await frame.settled()
     session.loaded()
 
@@ -129,7 +129,7 @@ describe('handshake', () => {
     let finish: (result: unknown) => void = () => {}
     const { session, target, postMessage, frame, watches, host } = connect()
     host.act.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
-    frame.send(watch(1))
+    frame.send(watch(1, bound, 'light.isOn'))
     frame.send(act(2))
     await frame.settled()
 
@@ -186,12 +186,12 @@ describe('handshake', () => {
 
 describe('what a frame may ask', () => {
   it.each([
-    ['watch', watch(1, unbound)],
-    ['keyed watch', watch(1, unbound, 'light.isOn')],
-    ['act', act(1, unbound)],
-    ['query', query(1, unbound)],
-  ])('refuses a %s of a device that is not bound', async (_name, message) => {
-    const { frame, host } = connect()
+    ['watch', 2, watch(1, unbound)],
+    ['keyed watch', 1, watch(1, unbound, 'light.isOn')],
+    ['act', 1, act(1, unbound)],
+    ['query', 1, query(1, unbound)],
+  ] as const)('refuses a %s of a device that is not bound', async (_name, sdk, message) => {
+    const { frame, host } = connect({ sdk, capabilities: ['realtime'] })
 
     frame.send(message)
 
@@ -217,7 +217,7 @@ describe('what a frame may ask', () => {
   it('warns the host console about a refused subscription with the id as an argument', async () => {
     const { frame } = connect()
 
-    frame.send(watch(1, '%s'))
+    frame.send(watch(1, '%s', 'light.isOn'))
     await frame.answerTo(1)
 
     expect(warn).toHaveBeenCalledWith('[Widget:%s] Subscription denied: Device %s is not bound to this widget.', 'w1', '%s')
@@ -257,6 +257,19 @@ describe('what a frame may ask', () => {
 
     expect(await declared.frame.answerTo(1)).toMatchObject([{ type: 'result' }])
     expect(await old.frame.answerTo(1)).toMatchObject([{ type: 'result' }])
+  })
+
+  it.each([
+    ['a whole device in version 1', 1, watch(1)],
+    ['a key in version 2', 2, watch(1, bound, 'light.isOn')],
+  ] as const)('refuses a watch of %s', async (_name, sdk, message) => {
+    const { frame, host } = connect({ sdk, capabilities: ['realtime'] })
+
+    frame.send(message)
+
+    expect(await frame.answerTo(1)).toEqual([{ type: 'error', n: 1, message: 'Malformed message' }])
+    expect(host.watchDevice).not.toHaveBeenCalled()
+    expect(host.watchValue).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -302,8 +315,8 @@ describe('what a frame may ask', () => {
   it('refuses a second watch under a number in use, so that no watch is left behind', async () => {
     const { frame, watches, session } = connect()
 
-    frame.send(watch(1))
-    frame.send(watch(1))
+    frame.send(watch(1, bound, 'light.isOn'))
+    frame.send(watch(1, bound, 'light.isOn'))
 
     expect(await frame.answerTo(1)).toEqual([{ type: 'error', n: 1, message: 'Malformed message' }])
     expect(watches).toHaveLength(1)
@@ -341,7 +354,7 @@ describe('answers', () => {
     watches[0].push({ status: 'failed', message: 'offline' })
     watches[0].push(ready({ red: 2 }))
 
-    expect(watches[0]).toMatchObject({ deviceId: bound, key: 'light.color', sdk: 1 })
+    expect(watches[0]).toMatchObject({ deviceId: bound, key: 'light.color' })
     expect(await frame.settled()).toEqual([
       { type: 'value', n: 1, value: undefined },
       { type: 'value', n: 1, value: undefined },
@@ -352,7 +365,7 @@ describe('answers', () => {
   })
 
   it('sends every snapshot of a watch without a key', async () => {
-    const { frame, watches } = connect()
+    const { frame, watches } = connect({ sdk: 2, capabilities: ['realtime'] })
     frame.send(watch(1))
     await frame.settled()
 
@@ -366,10 +379,10 @@ describe('answers', () => {
   })
 
   it.each([
-    ['with a key', 'light.isOn'],
-    ['without a key', undefined],
-  ])('reports a removed device watched %s', async (_name, key) => {
-    const { frame, watches, onMissing } = connect()
+    ['with a key', 1, 'light.isOn'],
+    ['without a key', 2, undefined],
+  ] as const)('reports a removed device watched %s', async (_name, sdk, key) => {
+    const { frame, watches, onMissing } = connect({ sdk, capabilities: ['realtime'] })
     frame.send(watch(1, bound, key))
     await frame.settled()
 
@@ -381,7 +394,7 @@ describe('answers', () => {
   })
 
   it('answers a watch the host cannot open with one error', async () => {
-    const { frame, host } = connect()
+    const { frame, host } = connect({ sdk: 2, capabilities: ['realtime'] })
     host.watchDevice.mockImplementationOnce(() => {
       throw new Error('Cannot watch')
     })

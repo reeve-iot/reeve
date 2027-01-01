@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
+import { useAuthStore } from '../../auth/authStore'
 import { boundDeviceIds, frameSdkVersion, type FrameBinding } from './bindings'
 import type { FrameHost } from './frameHost'
 import { listenForFrame } from './frameListener'
@@ -91,6 +92,7 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing, frameAt
 
 export function WidgetFrame(props: WidgetFrameProps) {
   const { widgetId, src, manifest, config, dataBindings, host, fitHeight = false, onMissing, frameAttributes } = props
+  const userId = useAuthStore((state) => state.user?.id)
   const sdk = frameSdkVersion(manifest.sdk)
 
   if (sdk === null) {
@@ -113,7 +115,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
 
   return (
     <ConnectedFrame
-      key={`${hostKey(host)} ${src} ${setup}`}
+      key={`${userId} ${hostKey(host)} ${src} ${setup}`}
       setup={setup}
       src={src}
       title={manifest.displayName}

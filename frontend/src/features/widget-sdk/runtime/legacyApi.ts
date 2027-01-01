@@ -75,12 +75,12 @@ export function legacyApi(connection: Promise<Connection>) {
         })),
       )
     },
-    queryHistory(deviceId: string, capability: string, range?: unknown): Promise<unknown> {
+    queryHistory(deviceId: string, capability?: string, range?: unknown): Promise<unknown> {
       return version1().then((opened) =>
         opened.ask((n) => ({
           type: 'query',
           n,
-          question: { kind: 'history', deviceId, key: capability, range: historyRange(range) },
+          question: { kind: 'history', deviceId, key: capability ?? undefined, range: historyRange(range) },
         })),
       )
     },

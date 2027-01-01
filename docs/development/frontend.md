@@ -256,7 +256,7 @@ The query client uses a 30 s stale time and a 60 s collection time. Keep the col
 
 Auth state is in memory only, with no token in local or session storage. The session is a server-side HttpOnly, SameSite cookie.
 
-One teardown function clears the query cache, the view-mode cache and store, the dashboard draft, the workflow-editor canvas and the hidden presence-device set. It runs on sign-out, on any 401, when the user leaves the waiting page for the sign-in, and on an identity swap through the identity-provider callback.
+One teardown function declines every waiting critical confirmation and clears the query cache, the view-mode cache and store, the dashboard draft, the workflow-editor canvas and the hidden presence-device set. It runs on sign-out, on any 401, when the user leaves the waiting page for the sign-in, and on an identity swap through the identity-provider callback.
 
 - Any new session-scoped singleton joins that function. Drop the storage cache before re-seeding a store from it.
 - Optimistic writers snapshot the session generation when they start and do not touch the cache once it has moved on. Ending the session moves it.
@@ -341,7 +341,7 @@ Third-party widgets run as sandboxed iframes without same-origin. They use messa
 
 ### The frame
 
-`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview. The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the source, the manifest's capabilities, the bound devices or the configuration.
+`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview. The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the signed-in user, the source, the manifest's capabilities, the bound devices or the configuration.
 
 `/widget-sdk.js` is `features/widget-sdk/runtime` bundled alone into one classic script by `frontend/widget-runtime.ts`, both in a build and by the dev server. It ships neither React nor Zod.
 
@@ -359,13 +359,13 @@ Third-party widgets run as sandboxed iframes without same-origin. They use messa
 | open, loaded | the same | the frame went to another page: end port and watches, waiting | served | closed |
 | closed | ignored | ignored | ignored, a late answer is dropped | closed |
 
-A command that waits for confirmation when the session closes stays in the dialog; only its reply is dropped.
+Ending the login declines every waiting confirmation, so such a command is not sent. A command that waits when the widget is unmounted or its configuration changes stays in the dialog and is still sent after "Send"; only its reply is dropped.
 
 ### Security rules
 
 - The version is read from the manifest only, never from the frame: absent or `1`, or `2`. Any other value shows that the widget needs a newer version, and no frame.
 - Messages are parsed with strict Zod schemas. Only a device watch, a history query, a command by value, a log line and a height can be expressed.
-- Each message is checked in this order: schema, capability (version 2: `realtime`, `action-execute`, `history-query`), bound device, then the widget host with the viewer's own rights and the confirmation of critical commands.
+- Each message is checked in this order: schema, capability (version 2: `realtime`, `action-execute`, `history-query`), bound device, then the widget host with the viewer's own rights and the confirmation of critical commands. Version 1 watches a key and version 2 a device; the other form is refused as malformed.
 - The bound devices are the GUID values of the manifest's `Device` and `DeviceList` bindings, compared exactly.
 - A view sent to a frame carries no device model. A log line's text is an argument, never the format.
 - A frame watches only what the widget asks for; nothing is read ahead for a bound device.
@@ -434,7 +434,7 @@ With several replicas, a GET right after a PUT can hit a replica that has not se
 A capability flagged critical asks the resident to confirm the exact (device, capability, value) before a command is sent, on web and mobile. A slider confirms once, on release.
 
 - When the critical flags cannot be read, every value is treated as critical.
-- Identical pending requests join. Others queue. With no mounted host a request is declined.
+- Identical pending requests join. Others queue. With no mounted host a request is declined, and so is every waiting one when the session ends. The widget host sends no device command for a session that ended while the command waited.
 - A decline is not a failure. Nothing is sent, the error net stays silent and controls roll back their optimistic echo.
 - The sender derives the critical items, and one confirmation host beside the router asks for them. `DevicePanel` gives `DeviceControlPanel` a `commandTarget` that sends through the widget host, which then is the sender: the panel derives nothing of its own, so the question is asked once, and against every capability of the device, also one the widget hides. Raw property writes are not confirmed. A decline is an error the global mutation net ignores, and every control draft resets to the reported value.
 - Critical flags live on the logical device. A source's descriptor never carries them.

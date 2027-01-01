@@ -14,6 +14,7 @@ import {
 import { widgetHostFor } from '../host/widgetHost'
 import { frameHostOf } from './frameHost'
 import { createFrameSession, type FrameSession } from './frameSession'
+import type { FrameSdkVersion } from './messages'
 import { frameTarget, guid, openedPort } from '../../../test/widgetFrame'
 
 const lamp = guid(1)
@@ -72,12 +73,12 @@ afterEach(() => {
   releaseDialog()
 })
 
-function connect() {
+function connect(sdk: FrameSdkVersion = 1) {
   session = createFrameSession({
     widgetId: 'w1',
-    sdk: 1,
+    sdk,
     config: { lamp },
-    capabilities: [],
+    capabilities: ['realtime'],
     boundDeviceIds: [lamp],
     host: frameHostOf(widgetHostFor(queryClient)),
     onMissing: () => {},
@@ -127,17 +128,18 @@ describe('a frame on the widget host', () => {
     expect(commands).toEqual([])
   })
 
-  it('shows values of the device and never the token of the resident', async () => {
-    const { frame, postMessage } = connect()
+  it.each([
+    [1, { key: 'switch.isOn' }, { type: 'value', n: 1, value: false }],
+    [2, {}, { type: 'snapshot', n: 1 }],
+  ] as const)('shows a device to version %i and never the token of the resident', async (sdk, keyed, shown) => {
+    const { frame, postMessage } = connect(sdk)
 
-    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'switch.isOn' })
-    await frame.answerTo(1)
-    frame.send({ type: 'watch', n: 4, ref: { kind: 'device', id: lamp } })
+    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, ...keyed })
     await vi.waitFor(() =>
-      expect(frame.received.some((message) => message.type === 'snapshot' && message.snapshot.status === 'ready')).toBe(true),
+      expect(frame.received.some((message) => message.type === 'value' || (message.type === 'snapshot' && message.snapshot.status === 'ready'))).toBe(true),
     )
 
-    expect(frame.received[0]).toEqual({ type: 'value', n: 1, value: false })
+    expect(frame.received[0]).toMatchObject(shown)
     const said = JSON.stringify([postMessage.mock.calls[0][0], frame.received])
     expect(said).not.toContain(token)
     expect(said).not.toContain('fake-signature')

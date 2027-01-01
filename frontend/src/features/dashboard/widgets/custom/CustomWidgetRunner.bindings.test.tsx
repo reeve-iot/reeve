@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '../../../../lib/queryClient'
+import { useAuthStore } from '../../../auth/authStore'
 import { queryKeys } from '../../../../lib/queryKeys'
 import { testIds } from '../../../../test/fixtures'
 import { server } from '../../../../test/server'
@@ -90,7 +91,9 @@ function renderRunner(widget: CustomWidget, options: { isDesignMode?: boolean } 
   const reported: RemovedTarget[] = []
   const report = (target: RemovedTarget) => {
     reported.push(target)
-    return () => {}
+    return () => {
+      reported.splice(reported.indexOf(target), 1)
+    }
   }
   const tree = (current: CustomWidget) => (
     <RemovedTargetReportContext.Provider value={report}>
@@ -224,6 +227,22 @@ describe('CustomWidgetRunner on the widget frame', () => {
     await frame.settled()
 
     await vi.waitFor(() => expect(reported).toEqual(expected))
+  })
+
+  it('forgets what was deleted for one user once another signs in', async () => {
+    server.use(http.get('/api/devices/bulk', () => HttpResponse.json([])))
+    const { reported } = renderRunner(boundWidget(lamp))
+    const frame = sayHello(await frameOf())
+    frame.send(watch(1))
+    await vi.waitFor(() => expect(reported).toHaveLength(1))
+
+    const before = await frameOf()
+
+    const user = useAuthStore.getState().user!
+    act(() => useAuthStore.getState().setAuthenticated({ ...user, id: 'another' }))
+    await vi.waitFor(() => expect(screen.getByTitle('Hello World')).not.toBe(before))
+
+    expect(reported).toEqual([])
   })
 
   it('answers with placeholder data in design mode and reads and sends nothing', async () => {

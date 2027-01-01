@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Box, CircularProgress, Typography } from '@mui/material'
 import type { CustomWidget } from '../../types'
+import { useAuthStore } from '../../../auth/authStore'
 import { customWidgetRuntimeUrl, useCustomWidgetManifest } from '../../../widgets/useCustomWidgetManifest'
 import { boundDeviceIds } from '../../../widget-sdk/frame/bindings'
 import { frameHostOf } from '../../../widget-sdk/frame/frameHost'
@@ -24,7 +25,9 @@ export function CustomWidgetRunner({ widget, isDesignMode = false, readOnly = fa
   const { manifest, isLoading, error, hasSource } = useCustomWidgetManifest(widget)
   const viewer = useWidgetHost()
   const liveHost = useMemo(() => frameHostOf(viewer), [viewer])
-  const [removed, setRemoved] = useState<readonly string[]>([])
+  const userId = useAuthStore((state) => state.user?.id)
+  const [kept, setKept] = useState<{ userId?: string; ids: readonly string[] }>({ ids: [] })
+  const removed = kept.userId === userId ? kept.ids : []
   const bound = manifest ? boundDeviceIds(manifest.dataBindings, { ...widget.config, ...widget.dataBindings }) : []
   useReportRemovedTargets(
     removed.filter((id) => bound.includes(id)).map((targetId) => ({ kind: 'device', targetId })),
@@ -69,7 +72,12 @@ export function CustomWidgetRunner({ widget, isDesignMode = false, readOnly = fa
       dataBindings={widget.dataBindings}
       host={isDesignMode ? previewHost : liveHost}
       fitHeight
-      onMissing={(deviceId) => setRemoved((ids) => (ids.includes(deviceId) ? ids : [...ids, deviceId]))}
+      onMissing={(deviceId) =>
+        setKept((previous) => {
+          const ids = previous.userId === userId ? previous.ids : []
+          return ids.includes(deviceId) ? previous : { userId, ids: [...ids, deviceId] }
+        })
+      }
     />
   )
 }

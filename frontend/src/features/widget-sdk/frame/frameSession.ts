@@ -137,6 +137,9 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
     const n = parsed.success ? null : numberOf(data)
     if (!parsed.success) return n === null ? { verdict: 'drop' } : { verdict: 'refuse', n, reason: 'Malformed message' }
     const message = parsed.data
+    if (message.type === 'watch' && (message.key === undefined) !== (sdk === 2)) {
+      return { verdict: 'refuse', n: message.n, reason: 'Malformed message' }
+    }
     const need = needOf(message)
     if (need && sdk === 2 && !capabilities.has(need.capability)) {
       return { verdict: 'refuse', n: need.n, reason: `Capability not declared: ${need.capability}` }
@@ -172,7 +175,7 @@ export function createFrameSession(options: FrameSessionOptions): FrameSession {
           ? host.watchDevice(ref.id, (snapshot) =>
               report(snapshot, () => send(connection, { type: 'snapshot', n, snapshot })),
             )
-          : host.watchValue(ref.id, key, sdk, (snapshot) =>
+          : host.watchValue(ref.id, key, (snapshot) =>
               report(snapshot, () => {
                 if (snapshot.status === 'ready') send(connection, { type: 'value', n, value: snapshot.value })
               }),

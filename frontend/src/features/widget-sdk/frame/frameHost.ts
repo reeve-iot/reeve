@@ -1,16 +1,11 @@
 import type { DeviceRef, DeviceView, HostDeviceView } from '../contract/refs'
 import type { Snapshot, Stop } from '../contract/sdk'
-import { legacyValue, ownValue } from './legacyValue'
-import type { FrameAction, FrameSdkVersion, HistoryQuestion } from './messages'
+import { legacyValue } from './legacyValue'
+import type { FrameAction, HistoryQuestion } from './messages'
 
 export interface FrameHost {
   watchDevice: (deviceId: string, listener: (snapshot: Snapshot<DeviceView>) => void) => Stop
-  watchValue: (
-    deviceId: string,
-    key: string,
-    sdk: FrameSdkVersion,
-    listener: (snapshot: Snapshot<unknown>) => void,
-  ) => Stop
+  watchValue: (deviceId: string, key: string, listener: (snapshot: Snapshot<unknown>) => void) => Stop
   query: (question: HistoryQuestion) => Promise<unknown>
   act: (action: FrameAction) => Promise<unknown>
 }
@@ -34,11 +29,10 @@ export function frameHostOf(viewer: ViewerHost): FrameHost {
   return {
     watchDevice: (id, listener) =>
       viewer.watch({ kind: 'device', id }, (snapshot) => listener(mapReady(snapshot, frameView))),
-    watchValue: (id, key, sdk, listener) => {
-      const valueOf = (view: HostDeviceView) =>
-        sdk === 1 ? legacyValue(view.model, key) : ownValue(view.values, key)
-      return viewer.watch({ kind: 'device', id }, (snapshot) => listener(mapReady(snapshot, valueOf)))
-    },
+    watchValue: (id, key, listener) =>
+      viewer.watch({ kind: 'device', id }, (snapshot) =>
+        listener(mapReady(snapshot, (view) => legacyValue(view.model, key))),
+      ),
     query: (question) => viewer.query(question),
     act: (action) => viewer.act(action),
   }

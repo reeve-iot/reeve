@@ -13,7 +13,7 @@ const action = z.strictObject({
 const question = z.strictObject({
   kind: z.literal('history'),
   deviceId: z.string(),
-  key: z.string(),
+  key: z.string().optional(),
   range: z
     .strictObject({
       fromUtc: z.string().optional(),

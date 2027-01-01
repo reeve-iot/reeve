@@ -4,7 +4,13 @@ import { pluralize } from '../../../lib/plural'
 import { currentSessionGeneration, isSessionGenerationStale } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import { resolveDeviceCommandTarget } from '../../devices/commandTarget'
-import { criticalItemsOfCommand, type CriticalScope } from '../../devices/critical/criticalCommand'
+import {
+  criticalItemsOfCommand,
+  criticalItemsOfValues,
+  type CriticalCommandItem,
+  type CriticalScope,
+} from '../../devices/critical/criticalCommand'
+import { CriticalCommandDeclinedError } from '../../devices/critical/criticalCommandDeclined'
 import { confirmCriticalCommand } from '../../devices/critical/criticalConfirmation'
 import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead'
 import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
@@ -28,6 +34,16 @@ async function criticalScope(client: QueryClient, deviceId: string): Promise<Cri
   }
 }
 
+function declineIfEnded(generation: number): void {
+  if (isSessionGenerationStale(generation)) throw new CriticalCommandDeclinedError()
+}
+
+async function confirmInSession(generation: number, items: readonly CriticalCommandItem[]): Promise<void> {
+  declineIfEnded(generation)
+  await confirmCriticalCommand(items)
+  declineIfEnded(generation)
+}
+
 async function thenMarkDevicesStale<T>(client: QueryClient, send: () => Promise<T>): Promise<T> {
   const generation = currentSessionGeneration()
   try {
@@ -41,22 +57,29 @@ async function thenMarkDevicesStale<T>(client: QueryClient, send: () => Promise<
 
 async function sendDeviceCommand(client: QueryClient, action: DeviceCommandAction): Promise<unknown> {
   const { deviceId } = action
-  if (action.form === 'raw') {
-    return resolveDeviceCommandTarget('logical', null).setRawProperties(deviceId, { properties: action.properties })
-  }
-  const target = resolveDeviceCommandTarget('logical', null, await criticalScope(client, deviceId))
+  const target = resolveDeviceCommandTarget('logical', null)
+  if (action.form === 'raw') return target.setRawProperties(deviceId, { properties: action.properties })
+  const generation = currentSessionGeneration()
+  const scope = await criticalScope(client, deviceId)
+  await confirmInSession(
+    generation,
+    action.form === 'typed'
+      ? criticalItemsOfCommand(deviceId, scope, action.values)
+      : criticalItemsOfValues(deviceId, scope, action.values),
+  )
   return action.form === 'typed'
     ? target.sendCanonicalCommand(deviceId, { deviceType: action.deviceType, values: action.values })
     : target.sendCanonicalCommandByValue(deviceId, { values: action.values })
 }
 
 async function sendDeviceCommands(client: QueryClient, commands: readonly DeviceCommandBatchItem[]): Promise<void> {
+  const generation = currentSessionGeneration()
   const items = await Promise.all(
     commands.map(async (command) =>
       criticalItemsOfCommand(command.deviceId, await criticalScope(client, command.deviceId), command.values),
     ),
   )
-  await confirmCriticalCommand(items.flat())
+  await confirmInSession(generation, items.flat())
   const target = resolveDeviceCommandTarget('logical', null)
   const results = await Promise.allSettled(
     commands.map(({ deviceId, deviceType, values }) =>

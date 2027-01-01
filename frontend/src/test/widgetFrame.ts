@@ -2,7 +2,7 @@ import { vi } from 'vitest'
 import type { DeviceView } from '../features/widget-sdk/contract/refs'
 import type { Snapshot } from '../features/widget-sdk/contract/sdk'
 import type { FrameHost } from '../features/widget-sdk/frame/frameHost'
-import type { FrameSdkVersion, HostMessage, WelcomeMessage } from '../features/widget-sdk/frame/messages'
+import type { HostMessage, WelcomeMessage } from '../features/widget-sdk/frame/messages'
 
 export function guid(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
@@ -12,12 +12,11 @@ export function fakeHost() {
   const watches: {
     deviceId: string
     key: string | undefined
-    sdk: FrameSdkVersion | undefined
     push: (snapshot: Snapshot<unknown>) => void
     stopped: boolean
   }[] = []
-  const open = (deviceId: string, key: string | undefined, sdk: FrameSdkVersion | undefined, push: unknown) => {
-    const watch = { deviceId, key, sdk, push: push as (snapshot: Snapshot<unknown>) => void, stopped: false }
+  const open = (deviceId: string, key: string | undefined, push: unknown) => {
+    const watch = { deviceId, key, push: push as (snapshot: Snapshot<unknown>) => void, stopped: false }
     watches.push(watch)
     return () => {
       watch.stopped = true
@@ -25,10 +24,10 @@ export function fakeHost() {
   }
   const host = {
     watchDevice: vi.fn((id: string, listener: (snapshot: Snapshot<DeviceView>) => void) =>
-      open(id, undefined, undefined, listener),
+      open(id, undefined, listener),
     ),
-    watchValue: vi.fn((id: string, key: string, sdk: FrameSdkVersion, listener: (snapshot: Snapshot<unknown>) => void) =>
-      open(id, key, sdk, listener),
+    watchValue: vi.fn((id: string, key: string, listener: (snapshot: Snapshot<unknown>) => void) =>
+      open(id, key, listener),
     ),
     query: vi.fn<FrameHost['query']>(async () => ({ telemetry: [] })),
     act: vi.fn<FrameHost['act']>(async () => ({ status: 'Accepted' })),

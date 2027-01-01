@@ -13,7 +13,7 @@ export interface SeriesRef {
 }
 
 export type Question =
-  | { kind: 'history'; deviceId: string; key: string; range?: { fromUtc?: string; toUtc?: string; limit?: number } }
+  | { kind: 'history'; deviceId: string; key?: string; range?: { fromUtc?: string; toUtc?: string; limit?: number } }
   | { kind: 'chart'; lastHours: number; series: readonly SeriesRef[] }
   | { kind: 'statistics'; lastHours: number; series: readonly SeriesRef[]; metrics: readonly string[] }
   | ({ kind: 'usage' } & Pick<

@@ -6,14 +6,15 @@ import {
   canonicalToggle,
   CapabilityKind,
 } from '../../../contracts/capabilityAvailability'
-import { queryClient, tearDownSessionState } from '../../../lib/queryClient'
+import { beginNewSessionGeneration, queryClient, tearDownSessionState } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
 import { setupUser } from '../../../test/userEvent'
 import { useCommandFailureStore } from '../../devices/commandFailures'
+import { resolveDeviceCommandTarget } from '../../devices/commandTarget'
 import { CriticalCommandDeclinedError } from '../../devices/critical/criticalCommandDeclined'
-import { useCriticalConfirmationStore } from '../../devices/critical/criticalConfirmation'
+import { answerCriticalConfirmation, useCriticalConfirmationStore } from '../../devices/critical/criticalConfirmation'
 import { widgetHostFor } from './widgetHost'
 
 function guid(index: number): string {
@@ -411,5 +412,79 @@ describe('what is marked stale afterwards', () => {
     await sent
 
     expect(invalidated()).toEqual([])
+  })
+})
+
+describe('a command of a login that ends', () => {
+  const waiting = () => useCriticalConfirmationStore.getState().queue
+
+  it.each([
+    ['a single command', typed(critical)],
+    ['a command by value', byValue(critical)],
+    ['a batch', batch(critical)],
+  ])('declines %s that waits for its confirmation and sends nothing', async (_name, action) => {
+    const sent = outcome(host().act(action))
+    await screen.findByRole('dialog')
+
+    tearDownSessionState()
+
+    expect(waiting()).toEqual([])
+    expect((await sent).error).toBeInstanceOf(CriticalCommandDeclinedError)
+    expect(backend.commands).toEqual([])
+  })
+
+  it('declines a command that waits on a device page', async () => {
+    const scope = { deviceName: 'Device 2', capabilities: 'unknown' } as const
+    const target = resolveDeviceCommandTarget('logical', null, scope)
+    const sent = outcome(target.sendCanonicalCommand(critical, { deviceType: CanonicalDeviceType.Switch, values }))
+    await screen.findByRole('dialog')
+
+    tearDownSessionState()
+
+    expect(waiting()).toEqual([])
+    expect((await sent).error).toBeInstanceOf(CriticalCommandDeclinedError)
+    expect(backend.commands).toEqual([])
+  })
+
+  it.each([
+    ['a single command', typed(critical)],
+    ['a command that is not critical', typed(plain)],
+    ['a batch', batch(critical)],
+  ])('asks nothing and sends nothing for %s still reading the critical flags', async (_name, action) => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.get('/api/devices/bulk', async ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids')
+        backend.reads.push(ids)
+        await held
+        return HttpResponse.json(ids.map(detail))
+      }),
+    )
+    const sent = outcome(host().act(action))
+    await vi.waitFor(() => expect(backend.reads).toHaveLength(1))
+
+    tearDownSessionState()
+    release()
+
+    expect((await sent).error).toBeInstanceOf(CriticalCommandDeclinedError)
+    expect(dialogs).toBe(0)
+    expect(backend.commands).toEqual([])
+  })
+
+  it.each([
+    ['a single command', typed(critical)],
+    ['a batch', batch(critical)],
+  ])('sends nothing when %s is confirmed after the login ended', async (_name, action) => {
+    const sent = outcome(host().act(action))
+    await screen.findByRole('dialog')
+
+    beginNewSessionGeneration()
+    answerCriticalConfirmation(true)
+
+    expect((await sent).error).toBeInstanceOf(CriticalCommandDeclinedError)
+    expect(backend.commands).toEqual([])
   })
 })

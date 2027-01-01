@@ -2,6 +2,8 @@ import { act, fireEvent, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithTheme } from '../../../test/render'
 import { WidgetFrame, type FrameManifest } from './WidgetFrame'
+import { useAuthStore } from '../../auth/authStore'
+import { buildUser } from '../../../test/fixtures'
 import { fakeHost, guid, openedPort } from '../../../test/widgetFrame'
 
 const lamp = guid(1)
@@ -74,7 +76,7 @@ describe('WidgetFrame', () => {
     const { rerender, watches, host } = mount()
     const before = iframe()
     const old = openedPort(sayHello())
-    old.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp } })
+    old.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await old.settled()
 
     rerender({ dataBindings: { lamp: otherLamp } })
@@ -84,9 +86,9 @@ describe('WidgetFrame', () => {
     expect(iframe()).not.toBe(before)
     const again = openedPort(sayHello())
     expect(again.welcome.config).toEqual({ title: 'Kitchen', lamp: otherLamp })
-    again.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp } })
+    again.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     expect(await again.answerTo(1)).toMatchObject([{ type: 'error' }])
-    expect(host.watchDevice).toHaveBeenCalledTimes(1)
+    expect(host.watchValue).toHaveBeenCalledTimes(1)
     again.port.close()
   })
 
@@ -108,7 +110,7 @@ describe('WidgetFrame', () => {
     const source = iframe().contentWindow!
     const postMessage = sayHello()
     const frame = openedPort(postMessage)
-    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp } })
+    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
     unmount()
@@ -122,7 +124,7 @@ describe('WidgetFrame', () => {
   it('tells the session about the loads of the frame', async () => {
     const { watches } = mount()
     const frame = openedPort(sayHello())
-    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp } })
+    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
     fireEvent.load(iframe())
@@ -154,7 +156,7 @@ describe('WidgetFrame', () => {
     const second = vi.fn()
     const { rerender, watches } = mount({ onMissing: first })
     const frame = openedPort(sayHello())
-    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp } })
+    frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
     rerender({ onMissing: second })
@@ -163,5 +165,25 @@ describe('WidgetFrame', () => {
     expect(second).toHaveBeenCalledWith(lamp)
     expect(first).not.toHaveBeenCalled()
     frame.port.close()
+  })
+
+  it('starts the widget again for another signed-in user', async () => {
+    useAuthStore.setState({ status: 'authenticated', user: { ...buildUser([]), id: 'first' } })
+    const { watches } = mount()
+    const before = iframe()
+    const old = openedPort(sayHello())
+    old.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
+    await old.settled()
+
+    act(() => useAuthStore.getState().setAuthenticated({ ...buildUser([]), id: 'second' }))
+    await old.closed
+
+    expect(watches[0].stopped).toBe(true)
+    expect(iframe()).not.toBe(before)
+    const again = openedPort(sayHello())
+    again.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
+    await again.settled()
+    expect(watches).toHaveLength(2)
+    again.port.close()
   })
 })
