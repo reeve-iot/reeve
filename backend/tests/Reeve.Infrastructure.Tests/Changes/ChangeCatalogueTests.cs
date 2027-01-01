@@ -27,7 +27,7 @@ public sealed class ChangeCatalogueTests
     {
         { typeof(LogicalDevice), ["FriendlyName"], [ConfigGroup.Devices] },
         { typeof(LogicalDevice), ["UpdatedAtUtc"], [] },
-        { typeof(LogicalDevice), ["RoomId"], [ConfigGroup.Devices, ConfigGroup.Matter] },
+        { typeof(LogicalDevice), ["RoomId"], [ConfigGroup.Devices] },
         { typeof(LogicalDevice), ["RetiredAtUtc"], [ConfigGroup.Devices, ConfigGroup.BabyMonitor] },
         { typeof(LogicalDevice), ["UpdatedAtUtc", "DeviceType"], [ConfigGroup.Devices] },
         { typeof(LogicalDevice), ["BasicTilePreferences"], [ConfigGroup.Devices] },
@@ -38,7 +38,7 @@ public sealed class ChangeCatalogueTests
         { typeof(DeviceSource), ["Health", "LastSeenAtUtc"], [] },
         { typeof(DeviceSource), ["LogicalDeviceId"], [ConfigGroup.Devices, ConfigGroup.Matter] },
         { typeof(Room), ["SortOrder"], [] },
-        { typeof(Room), ["Name"], [ConfigGroup.Devices, ConfigGroup.Matter] },
+        { typeof(Room), ["Name"], [ConfigGroup.Devices] },
         { typeof(User), ["UserName"], [ConfigGroup.Access] },
         { typeof(User), ["DisplayName"], [ConfigGroup.Access, ConfigGroup.BabyMonitor] },
         { typeof(Role), ["Name"], [] },
@@ -64,7 +64,7 @@ public sealed class ChangeCatalogueTests
         },
         { typeof(Scene), [ConfigGroup.Matter, ConfigGroup.References, ConfigGroup.Access] },
         { typeof(User), [ConfigGroup.Access, ConfigGroup.Geofences, ConfigGroup.Deliveries, ConfigGroup.BabyMonitor] },
-        { typeof(Home), [ConfigGroup.Home, ConfigGroup.Devices, ConfigGroup.Matter] },
+        { typeof(Home), [ConfigGroup.Home, ConfigGroup.Devices] },
         { typeof(WorkflowVersion), [ConfigGroup.Workflows, ConfigGroup.References] },
     };
 
@@ -98,7 +98,7 @@ public sealed class ChangeCatalogueTests
 
     [Fact]
     public void A_group_names_the_entities_whose_rows_changed() =>
-        Updated(typeof(Room), ["Name"]).EntitiesOf(ConfigGroup.Matter).Should().Equal(typeof(Room));
+        Updated(typeof(Room), ["Name"]).EntitiesOf(ConfigGroup.Devices).Should().Equal(typeof(Room));
 
     [Fact]
     public void A_moved_source_names_both_owners_and_the_one_it_left()

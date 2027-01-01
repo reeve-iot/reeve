@@ -221,7 +221,7 @@ public sealed class MatterBridgeProjectionTests
     public void The_silence_of_a_device_travels_with_it(bool silent)
     {
         var exposed = MatterBridgeProjection.ToExposeDevice(
-            Guid.NewGuid(), "Sensor", DeviceType.Sensor, new MatterDeviceExposure(null, null, null),
+            Guid.NewGuid(), "Sensor", null, DeviceType.Sensor, new MatterDeviceExposure(null, null, null),
             new MatterBridgeDeviceContent("Online", null, null, Silent: silent));
 
         exposed.Silent.Should().Be(silent);
@@ -231,14 +231,14 @@ public sealed class MatterBridgeProjectionTests
     public void An_unmapped_property_without_a_display_name_is_shown_under_its_key()
     {
         var exposed = MatterBridgeProjection.ToExposeDevice(
-            Guid.NewGuid(), "Lamp", DeviceType.Light, new MatterDeviceExposure(null, null, null),
+            Guid.NewGuid(), "Lamp", null, DeviceType.Light, new MatterDeviceExposure(null, null, null),
             new MatterBridgeDeviceContent("Online", null, null, [new CanonicalUnmappedProperty("linkquality", UnmappedPropertyValueType.Number, "120")]));
 
         exposed.UnmappedProperties.Should().ContainSingle().Which.DisplayName.Should().Be("linkquality");
     }
 
     private static MatterBridgeExposeDevice Expose(DeviceType type, MatterDeviceExposure exposure, string friendlyName = "Device") =>
-        MatterBridgeProjection.ToExposeDevice(Guid.NewGuid(), friendlyName, type, exposure, new MatterBridgeDeviceContent("Online", null, null));
+        MatterBridgeProjection.ToExposeDevice(Guid.NewGuid(), friendlyName, null, type, exposure, new MatterBridgeDeviceContent("Online", null, null));
 
     private static Reeve.Contracts.Devices.DeviceCommandResult MakeResponse(string status, string? failureReason) =>
         PluginFacadeRecordMapper.ToRecord(new DeviceCommandResponse(

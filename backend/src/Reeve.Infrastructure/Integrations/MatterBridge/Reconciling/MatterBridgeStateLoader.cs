@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration.Live;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Integrations.MatterBridge.Reconciling;
@@ -17,14 +19,36 @@ internal static class MatterBridgeStateLoader
 
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
-    internal static async Task<MatterBridgeRows> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken)
+    internal static ConfigParts<MatterBridgeRows> Parts { get; } = new(
+        new MatterBridgeRows(null, [], []),
+        new([typeof(IntegrationSetting)], async (db, rows, ct) => rows with { Options = await ReadOptionsAsync(db, ct).ConfigureAwait(false) }),
+        new([typeof(DeviceCloudExposure)], async (db, rows, ct) => rows with { Devices = await ReadDevicesAsync(db, ct).ConfigureAwait(false) }),
+        new(
+            [typeof(Scene), typeof(SceneBridgeExposure)],
+            async (db, rows, ct) => rows with { Scenes = await ReadScenesAsync(db, ct).ConfigureAwait(false) }),
+        new([typeof(DeviceAreaLabel)], async (db, rows, ct) => rows with { AreaLabels = await ReadAreaLabelsAsync(db, ct).ConfigureAwait(false) }),
+        new(
+            [typeof(DeviceCloudExposure), typeof(DeviceSource), typeof(DeviceCurrentState)],
+            async (db, rows, ct) => rows with
+            {
+                Descriptors = await db.Database.SqlQueryRaw<MatterDescriptorRow>(DescriptorsOfExposedDevices)
+                    .ToListAsync(ct).ConfigureAwait(false),
+            }));
+
+    internal static Task<MatterBridgeRows> LoadAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
+        Parts.ReadAsync(db, null, null, cancellationToken);
+
+    private static async Task<MatterBridgeOptions?> ReadOptionsAsync(ReeveDbContext db, CancellationToken cancellationToken)
     {
         var optionsRow = await db.IntegrationSettings.AsNoTracking()
             .SingleOrDefaultAsync(
                 setting => setting.IntegrationKey == MatterBridgeWellKnownIds.SettingsKey && setting.SettingKey == "config",
                 cancellationToken).ConfigureAwait(false);
-        var options = optionsRow is null ? null : JsonSerializer.Deserialize<MatterBridgeOptions>(optionsRow.ValueJson, SerializerOptions);
+        return optionsRow is null ? null : JsonSerializer.Deserialize<MatterBridgeOptions>(optionsRow.ValueJson, SerializerOptions);
+    }
 
+    private static async Task<IReadOnlyList<MatterDeviceRow>> ReadDevicesAsync(ReeveDbContext db, CancellationToken cancellationToken)
+    {
         var blobs = await db.DeviceCloudExposures.AsNoTracking().OrderBy(exposure => exposure.LogicalDeviceId)
             .Select(exposure => new { exposure.LogicalDeviceId, exposure.MetadataJson })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -35,30 +59,22 @@ internal static class MatterBridgeStateLoader
             if (ExposureOf(document) is { } exposure) devices.Add(new MatterDeviceRow(blob.LogicalDeviceId, exposure));
         }
 
-        var scenes = await db.Scenes.AsNoTracking().OrderBy(scene => scene.Id)
+        return devices;
+    }
+
+    private static async Task<IReadOnlyList<MatterSceneRow>> ReadScenesAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
+        await db.Scenes.AsNoTracking().OrderBy(scene => scene.Id)
             .Join(
                 db.SceneBridgeExposures.AsNoTracking().Where(exposure => exposure.IsExposed),
                 scene => scene.Id, exposure => exposure.SceneId,
                 (scene, _) => new MatterSceneRow(scene.Id, scene.Name, scene.IsEnabled))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var areaLabels = await db.DeviceAreaLabels.AsNoTracking()
+    private static async Task<IReadOnlyList<MatterAreaLabelRow>> ReadAreaLabelsAsync(ReeveDbContext db, CancellationToken cancellationToken) =>
+        await db.DeviceAreaLabels.AsNoTracking()
             .OrderBy(label => label.LogicalDeviceId).ThenBy(label => label.AreaId)
             .Select(label => new MatterAreaLabelRow(label.LogicalDeviceId, label.AreaId, label.Label))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        var descriptors = await db.Database.SqlQueryRaw<MatterDescriptorRow>(DescriptorsOfExposedDevices)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        var exposed = devices.Select(device => device.LogicalDeviceId).ToArray();
-        var rooms = await db.LogicalDevices.AsNoTracking()
-            .Where(device => exposed.Contains(device.Id) && device.Room != null)
-            .OrderBy(device => device.Id)
-            .Select(device => new MatterRoomRow(device.Id, device.Room!.Name))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        return new MatterBridgeRows(options, devices, scenes) { AreaLabels = areaLabels, Descriptors = descriptors, Rooms = rooms };
-    }
 
     internal static MatterDeviceExposure? ExposureOf(JsonDocument? document)
     {

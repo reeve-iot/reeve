@@ -823,10 +823,12 @@ image) and is never set explicitly, because changing it makes every ciphertext u
 
 ### Every commit that changes a device ingest view reaches the cache
 
-A device ingest view outlives a batch, so every commit that changes one is pushed to the ingest-view cache when
-the batch is flushed, not when the context is disposed. A view has no lifetime: one that is not told of a change
-stays wrong until the device changes again, a message is missed or the replica restarts. A change written in SQL
-by hand is such a change.
+A device ingest view outlives a batch and has no lifetime: one that is not told of a change stays wrong until the
+device changes again, messages are reconciled or the replica restarts. So every commit that changes a field the view
+loads [announces it](#configuration-writes-are-announced-from-the-statements-themselves) as a change of the device,
+the source or the device's findings, and a follower on every replica drops the views concerned. A change without ids
+drops every view. A removal without ids drops none, because the reloaded `Devices` group replaces the records the views
+are checked against. A change written in SQL by hand, past Reeve, is not seen.
 
 A view also holds the stored captured and last-seen times of each source, read with it, and a slot for the rows of
 `device_capabilities`, filled on demand with one read for all the views that lack it. A write that changes those rows
@@ -1029,21 +1031,53 @@ Every process resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:Repli
 
 ### Configuration writes are announced from the statements themselves
 
-A write service saves and does nothing else. `ConfigChangeInterceptor` watches the saves and the statements of `ReeveDbContext`, `WorkflowDbContext` and `WorkloadsDbContext`, collects the groups a transaction wrote and publishes them once it has committed. A rollback publishes nothing. `ConfigTables` names every entity a group reads, with the properties that count. Nothing reads SQL text to learn what it writes; each kind of write says it in its own way.
+A write service saves and does nothing else. `ChangeInterceptor` watches the saves and the statements of
+`ReeveDbContext`, `WorkflowDbContext` and `WorkloadsDbContext`, collects what a transaction wrote and publishes it
+once it has committed. A rollback publishes nothing. A save or commit that failed or was cancelled publishes too,
+because the database may have committed it.
 
-| Write | Source of the groups |
+`ChangeCatalogue` declares per entity what a write of it announces, and an entity without an entry announces nothing:
+
+- **Configuration groups**, each with the properties that count for a modification. An added or deleted row counts for
+  every group of the entity.
+- **Change kinds** (`ChangeKind`), each with where its id comes from (the row's key, an owner's foreign key with its old
+  and new value, the owner a row left, or no id) and which columns do not count, or which alone count.
+
+Nothing reads SQL text to learn what it writes; each kind of write says it in its own way.
+
+| Write | Source of what is announced |
 |---|---|
-| Tracked save | the change tracker: every group of an added or deleted entity, and the groups that watch a modified property |
-| `ExecuteUpdate`, `ExecuteDelete`, also those of the libraries | the entity and the setters of the LINQ expression, which EF puts into the statement as a tag when it compiles the query |
-| `Upsert` of FlexLabs.Upsert | every group of the entity, declared by the command runner |
+| Tracked save | the change tracker |
+| `ExecuteUpdate`, `ExecuteDelete`, also those of the libraries | the entity and the setters of the LINQ expression, which EF puts into the statement as a tag when it compiles the query. It names no ids |
+| `Upsert` of FlexLabs.Upsert | the entity, declared by the command runner |
 | Raw SQL | the call site |
 
-- An entity or property that a group starts to read is added to `ConfigTables` in the same change.
-- A new raw write of a watched column runs inside `db.WritingConfigAsync(ConfigGroup.X, () => …)`, which names its groups. A write that names several passes them as a list. A declaration holds for the commands the context runs during the call, and declarations do not nest. A declared command announces even when it changed no row. Raw SQL that writes only runtime columns (health, timestamps, state values) declares nothing.
-- A write goes through one of the three contexts. A command on a connection of its own is not seen, nor is a change the database makes by itself other than through a foreign key.
-- A delete also announces what its foreign keys change, as the EF model declares them: everything behind `Cascade`, and for `SetNull` the groups that watch the key's property.
+- A raw write of something the catalogue announces runs inside `db.WritingAsync(…)`, which names the groups, the
+  changes with their ids, or both. A declaration also adds to a bulk statement, and its changes replace the ones the
+  statement gave for the same kind. A declaration holds for the commands the context runs during the call, and
+  declarations do not nest. A declared command announces even when it changed no row.
+- A write goes through one of the three contexts. A command on a connection of its own is not seen, nor is a change the
+  database makes by itself other than through a foreign key.
+- A delete also announces what its foreign keys change, as the EF model declares them: everything behind `Cascade`, and
+  for `SetNull` what watches the key's property.
 - A bulk statement that affected no row announces nothing.
-- A bulk statement names the property it sets directly (`row => row.Name`, or `EF.Property` with a constant name) and runs over an entity, not over a projection. When the entity is watched, any other shape of its setters throws when EF compiles the query, and a bulk statement over anything that is not an entity always throws.
+- A bulk statement names the property it sets directly (`row => row.Name`, or `EF.Property` with a constant name) and
+  runs over an entity, not over a projection. When the entity has an entry, any other shape of its setters throws when
+  EF compiles the query, and a bulk statement over anything that is not an entity always throws.
+
+After a commit `ChangeChannel` does this with what was collected:
+
+- It sends the other replicas one message on the channel `changes`: the groups with the entities whose rows changed, and
+  the changes by kind with their ids. A reader ignores the names it does not know. No message goes out for kinds that no
+  replica follower takes when no group changed.
+- Every replica, the writer included, runs its replica followers (`IReplicaChangeFollower`) and reloads the groups.
+- The writer alone then runs the writer followers (`IWriterChangeFollower`).
+
+A replica follower keeps something this replica holds in step, such as a cache, and also says what to do when messages
+may have been lost. A writer follower does a thing once for the whole cluster, such as resetting grains. A follower that
+throws is logged and not run again. A new follower states the kinds it takes and is registered as one of the two
+interfaces. A new entity, or a column that somebody starts to follow, gets its entry in the catalogue in the same
+change, and a group that [reads in parts](cluster.md#configuration-writes) names the entity in the part that reads it.
 
 Every hard delete of a logical device goes through `LogicalDeviceRemoval.RemoveAsync`, which loads the attached helpers, so that their detachment is saved and announced beside the device.
 

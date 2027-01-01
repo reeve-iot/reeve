@@ -26,14 +26,12 @@ internal sealed partial class ChangeCatalogue
             .Own(ChangeKind.Home),
         For<Room>()
             .Group(ConfigGroup.Devices, e => e.Name)
-            .Group(ConfigGroup.Matter, e => e.Name)
             .Own(ChangeKind.Room),
         For<LogicalDevice>()
             .Group(
                 ConfigGroup.Devices, e => e.FriendlyName, e => e.DeviceType, e => e.RetiredAtUtc, e => e.FailoverPolicy,
                 e => e.CriticalCapabilityKeysJson, e => e.FreshnessTtlSecondsOverride, e => e.RoomId, e => e.ExcludeFromAverageTemperature,
                 e => e.BasicTilePreferences, e => e.ReplacedByDeviceId)
-            .Group(ConfigGroup.Matter, e => e.RoomId)
             .Group(ConfigGroup.BabyMonitor, e => e.RetiredAtUtc)
             .Own(ChangeKind.Device, e => e.UpdatedAtUtc)
             .WhenRemoved(ChangeKind.LiveDevice),

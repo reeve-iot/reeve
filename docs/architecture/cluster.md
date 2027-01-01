@@ -958,9 +958,8 @@ Publishes are best effort, and each channel has a database-authoritative backsto
 | Hint | Backstop |
 |---|---|
 | Workload reconcile request | The leader's periodic drift pass |
-| Configuration group changed | The reload of every group on a reconcile |
+| Saved changes (`changes`) | On a reconcile every group reloads and every replica follower reconciles |
 | Hub credential revoked | Periodic authoritative credential revalidation |
-| Device ingest view changed | Each replica drops all its views on a reconcile |
 | Pool membership changed | Each replica drops its copies on a reconcile |
 | Storage state changed | Each replica's reload on a reconcile |
 | Live update of a hub (`hub_relay`, [only to replicas with clients](#a-live-update-goes-only-to-replicas-with-clients)) | The client's refetch after a reconnect, and the next push |
@@ -1042,9 +1041,14 @@ one immutable state that a replica loads in one read from the primary database a
 keeps the state it has. A group loads by itself, so two groups can be a moment apart. Code reads a group through
 `IConfigView<TState>` ([constraint](constraints.md#configuration-is-read-from-the-state-in-memory)).
 
+**Parts.** The Matter and access groups are read in parts, each with the entities it depends on. A reload that knows
+which entities changed reads the parts that name them and keeps the rows of the other parts from the last load. It reads
+everything when it does not know what changed, when a changed entity is named by no part, at the start, on a reconcile
+and after a failed load.
+
 **A save.** Once a transaction that wrote configuration has committed, the replica that took it reloads the groups the
-transaction touched, waits for that at most 5 seconds and sends the names of the groups to the other replicas, which reload
-them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
+transaction touched, waits for that at most 5 seconds and sends the other replicas one message that names the groups and
+the entities whose rows changed, and they reload them. The request is answered after that. The answer therefore holds on the replica that gave it, and the others follow
 within moments. Nothing waits for them, so a client that reaches another replica right after a save can still read the
 earlier state. The alerts, deployments, deliveries, upkeep and references groups are the exception: their reload and message run
 beside the writer, which waits for neither.
@@ -1066,7 +1070,7 @@ refused, and background work waits.
 **After a missed message.** A replica that misses a message works with its earlier state until the sender reaches it
 again or leaves the cluster. Two changes are announced by nobody: one made directly in the database, past Reeve, and the
 loss of committed writes in a database failover. A replica reads the database's state after them with the next change of
-the group or at its restart. A replica that is cut off from the database keeps the last rights, plugins and settings it
+the group (of the same part, for a group read in parts) or at its restart. A replica that is cut off from the database keeps the last rights, plugins and settings it
 loaded for as long as the cut lasts. It stays in the load balancer, and its clients are judged by that state. The other
 replicas [declare it dead](#a-silo-cut-off-from-the-database) after 120 to 150 seconds: from then on it takes no part in the
 cluster, and it restarts once it reaches the database again.
@@ -1148,13 +1152,15 @@ it.
 
 ### Saves are announced after they commit
 
-`ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ConfigChangeInterceptor`. It learns the groups a
-save or a statement writes from the change tracker, from the LINQ expression or from the call site, and publishes them after the commit, and also after a save that failed or was cancelled, because the database may have committed it
-([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). A workflow write that
-joins a transaction of the primary context is announced by that transaction's commit. A write service marks nothing.
+`ReeveDbContext`, `WorkflowDbContext` and the workload library's `WorkloadsDbContext` share one `ChangeInterceptor`. It
+learns what a save or a statement writes from the change tracker, from the LINQ expression or from the call site, and
+publishes it after the commit, and also after a save that failed or was cancelled, because the database may have
+committed it ([constraint](constraints.md#configuration-writes-are-announced-from-the-statements-themselves)). One
+message per commit carries the configuration groups and the changes by kind and id; caches and grains follow the latter.
+A workflow write that joins a transaction of the primary context is announced by that transaction's commit. A write
+service marks nothing.
 
-Writes that change nothing a group reads announce nothing, for example a plugin-reported device state or the health of a
-source.
+Writes that change nothing anybody follows announce nothing, for example the health of a source.
 
 ## Requests between replicas
 

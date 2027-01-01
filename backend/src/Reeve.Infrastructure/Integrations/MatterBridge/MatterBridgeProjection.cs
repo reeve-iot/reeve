@@ -70,7 +70,12 @@ internal static class MatterBridgeProjection
     }
 
     public static MatterBridgeExposeDevice ToExposeDevice(
-        Guid logicalDeviceId, string friendlyName, DeviceType type, MatterDeviceExposure exposure, MatterBridgeDeviceContent content) =>
+        Guid logicalDeviceId,
+        string friendlyName,
+        string? roomName,
+        DeviceType type,
+        MatterDeviceExposure exposure,
+        MatterBridgeDeviceContent content) =>
         new(
             LogicalDeviceId: logicalDeviceId.ToString(),
             FriendlyName: string.IsNullOrWhiteSpace(exposure.ExportedName) ? friendlyName : exposure.ExportedName.Trim(),
@@ -79,7 +84,7 @@ internal static class MatterBridgeProjection
             AvailabilityDescriptor: content.Descriptor ?? new CapabilityAvailabilityDescriptor(type, []),
             CanonicalState: content.CanonicalState,
             UnmappedProperties: Named(content.UnmappedProperties),
-            RoomName: exposure.RoomName,
+            RoomName: roomName,
             OnOffKind: ExposedOnOffKind(type, exposure.AppliedAutoOnOffKind, exposure.OnOffKind))
         {
             AreaLabels = exposure.AreaLabels is { Count: > 0 } ? exposure.AreaLabels : null,

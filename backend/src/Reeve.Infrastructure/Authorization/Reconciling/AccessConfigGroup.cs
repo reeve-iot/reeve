@@ -9,7 +9,7 @@ public static class AccessConfigGroup
     public static IServiceCollection AddAccessConfigGroup(this IServiceCollection services) => services
         .AddConfigSnapshot<AccessRows, AccessState>(
             ConfigGroup.Access,
-            (read, ct) => AccessStateLoader.LoadAsync(read.Db, ct),
+            AccessStateLoader.Parts,
             (rows, _) => AccessState.Build(rows))
         .AddConfigReaction<AccessState>(sp =>
         {
