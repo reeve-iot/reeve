@@ -100,6 +100,18 @@ describe('RoomDeviceCard', () => {
     expect(screen.queryByRole('switch')).toBeNull()
   })
 
+  it('says nothing beside its freshness chip about an offline lamp with no values', async () => {
+    const offline = { ...lightDevice(), availability: 'Offline', freshness: 'offline', canonicalState: null } as TypedDeviceSummary
+
+    render(<RoomDeviceCard device={offline} />)
+    await userEvent.click(screen.getByRole('button', { name: /expand details/i }))
+
+    expect(screen.getByText('offline')).toBeInTheDocument()
+    expect(screen.queryByText('Unavailable')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('offline-badge')).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
   it('reveals the full control on expand', async () => {
     render(<RoomDeviceCard device={lightDevice()} />)
     const expand = screen.getByRole('button', { name: /expand details/i })

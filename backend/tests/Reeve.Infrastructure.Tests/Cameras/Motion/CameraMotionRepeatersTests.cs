@@ -127,7 +127,7 @@ public sealed class CameraMotionRepeatersTests
                                 ? [.. new[] { "cam", "cam-1", "cam-2", "cam-3" }.Select(name => new DeviceSourceFacts(SourceRow(name), Guid.NewGuid(), name, type, Health, 0, null))]
                                 : [],
                             ActiveSource = null,
-                            OutboundActiveDescriptor = null,
+                            OutboundDescriptor = null,
                         }
                         : null);
                 },

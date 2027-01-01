@@ -445,7 +445,7 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
             .Select((source, index) => new DeviceSourceFacts(source, Guid.NewGuid(), $"ext-{index}", "Light", SourceHealth.Online, index, null))
             .ToArray(),
         ActiveSource = null,
-        OutboundActiveDescriptor = null,
+        OutboundDescriptor = null,
     };
 
     public void Dispose() => _cache.Dispose();

@@ -517,7 +517,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var domainPreferences = ToDomainBasicTilePreferences(logicalDeviceId, preferences);
         if (PresentsAsRefusal(aggregate.DeviceType, domainPreferences.PresentsAs) is { } refusal)
             throw new BasicTilePreferencesRejectedException(logicalDeviceId, refusal);
-        var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(aggregate.CurrentState?.CapabilityDescriptorJson);
+        var descriptor = DeviceDescriptors.Of(aggregate);
         var declaredKeys = DeclaredCapabilityKeys(descriptor);
         if (domainPreferences.QuickAction is not ("auto" or "none") && !declaredKeys.Contains(domainPreferences.QuickAction))
             throw new BasicTilePreferencesRejectedException(logicalDeviceId, "Quick action capability is not declared by this device.");
@@ -691,7 +691,8 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         bool logicalDeviceRemoved;
         RemovedDeviceSource removedSource;
         var modelRemovalRecorded = false;
-        var activeSourceSwitched = false;
+        LogicalDevice? survivor = null;
+        Guid? previousActiveSourceId = null;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -720,9 +721,9 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             else
             {
                 var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
-                var previousActiveSourceId = aggregate.ActiveSourceId;
+                previousActiveSourceId = aggregate.ActiveSourceId;
                 var detached = aggregate.DetachSource(sourceId, now);
-                activeSourceSwitched = ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId);
+                survivor = aggregate;
                 await modelGate.RecordSourceRemovedInTransactionAsync(logicalDeviceId, sourceId, cancellationToken);
                 modelRemovalRecorded = true;
                 dbContext.DeviceSources.Remove(detached);
@@ -740,7 +741,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             return new RemovePhysicalDeviceResponse(sourceId, logicalDeviceId);
         }
 
-        if (activeSourceSwitched) await switches.AnnounceAsync([logicalDeviceId]);
+        if (survivor is not null) await AnnounceSwitchAsync(survivor, previousActiveSourceId);
         return new RemovePhysicalDeviceResponse(sourceId, null);
     }
 
@@ -921,10 +922,15 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             ? switches.AnnounceAsync([target.Id])
             : definitions.AnnounceAsync([target.Id]);
 
-    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId) =>
-        ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId)
-            ? switches.AnnounceAsync([device.Id])
-            : Task.CompletedTask;
+    private Task AnnounceSwitchAsync(LogicalDevice device, Guid? previousActiveSourceId)
+    {
+        if (ActiveSourceSelection.Switched(previousActiveSourceId, device.ActiveSourceId))
+        {
+            return switches.AnnounceAsync([device.Id]);
+        }
+
+        return device.ActiveSourceId is null ? definitions.AnnounceAsync([device.Id]) : Task.CompletedTask;
+    }
 
     private async Task EnsureCanViewAsync(Guid logicalDeviceId, CancellationToken ct)
     {

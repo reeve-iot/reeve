@@ -150,9 +150,10 @@ A device's values and its definition are separate messages.
 - `deviceSourceStateChanged` carries the values of one source that is not the active one, named by `deviceSourceId`:
   its canonical and raw state, its capture and last-report times and its freshness. It says nothing about the device.
 - `deviceDefinitionChanged` carries the definition: `deviceType`, the device's `availabilityDescriptor` (the active
-  source's, with channel names and critical flags applied) and `sources`, one entry per source with its
+  source's, or, with no active source, that of the source with the best priority among those that declared one; channel names and
+  critical flags applied) and `sources`, one entry per source with its
   `deviceSourceId`, `deviceType` and own `availabilityDescriptor`. It equals what the REST reads answer, it is complete
-  (a null descriptor means there is none) and it has no capture time.
+  (a null descriptor means that no source ever declared one) and it has no capture time.
 
 `deviceStateChanged` gives the values, the freshness and the silence that a read of the device gives at that moment.
 For a device that can go silent, it is also sent without a report when the device goes silent, when that is taken back,

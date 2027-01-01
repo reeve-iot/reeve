@@ -377,7 +377,7 @@ public sealed class SafetySensorAlertsTests
                 FreshnessTtlSecondsOverride = null,
                 Sources = sources,
                 ActiveSource = active,
-                OutboundActiveDescriptor = null,
+                OutboundDescriptor = null,
             };
         }
 

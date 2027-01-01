@@ -787,7 +787,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                     FreshnessTtlSecondsOverride = null,
                     Sources = [],
                     ActiveSource = null,
-                    OutboundActiveDescriptor = null,
+                    OutboundDescriptor = null,
                 };
                 otherViews[moved.LogicalDeviceId] = AvailabilityView(
                     moved.LogicalDeviceId, moved.DeviceSourceId, sourceKey, ContractSourceHealth.Offline);
@@ -811,7 +811,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             FreshnessTtlSecondsOverride = null,
             Sources = [source],
             ActiveSource = source,
-            OutboundActiveDescriptor = null,
+            OutboundDescriptor = null,
         };
     }
 

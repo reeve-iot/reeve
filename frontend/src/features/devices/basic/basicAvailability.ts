@@ -10,7 +10,7 @@ export function isUnavailable(device: TypedDeviceSummary, declaredCount: number)
   return declaredCount === 0 || device.canonicalState == null
 }
 
-function isUnreachable(availability: string | null | undefined): boolean {
+export function isUnreachable(availability: string | null | undefined): boolean {
   if (typeof availability !== 'string') return false
   const folded = availability.trim().toLowerCase()
   return folded === 'offline' || folded === 'orphaned'

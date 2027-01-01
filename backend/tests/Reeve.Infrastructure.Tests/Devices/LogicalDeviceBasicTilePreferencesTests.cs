@@ -98,6 +98,22 @@ public sealed class LogicalDeviceBasicTilePreferencesTests : IDisposable
     }
 
     [Fact]
+    public async Task An_offline_device_still_accepts_what_it_declared_and_refuses_the_rest()
+    {
+        var device = await db.LogicalDevices.Include(found => found.Sources).SingleAsync(found => found.Id == switchId);
+        device.RecordSourceHealth(device.Sources.Single().Id, Reeve.Domain.Entities.SourceHealth.Offline, Now);
+        await db.SaveChangesAsync();
+
+        await service.SetBasicTilePreferencesAsync(
+            switchId, Preferences("switch.channels[1].isOn", BasicTileStateLineDto.FromKeys(["switch.channels[0].isOn"])));
+        var undeclared = () => service.SetBasicTilePreferencesAsync(switchId, Preferences("switch.channels[7].isOn"));
+
+        await undeclared.Should().ThrowAsync<BasicTilePreferencesRejectedException>();
+        (await db.LogicalDevices.SingleAsync(found => found.Id == switchId)).BasicTilePreferences!.QuickAction
+            .Should().Be("switch.channels[1].isOn");
+    }
+
+    [Fact]
     public async Task A_quick_action_the_device_does_not_declare_is_rejected_and_nothing_is_stored()
     {
         var act = () => service.SetBasicTilePreferencesAsync(switchId, Preferences("switch.channels[7].isOn"));

@@ -69,6 +69,39 @@ public sealed class DeviceDefinitionSwitchTests
         await definition.ShouldEqualRestAsync(db, clock);
     }
 
+    [Fact]
+    public async Task With_every_source_offline_REST_and_the_definition_describe_the_device_by_the_best_priority_source()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var clock = new TestClock(new DateTimeOffset(2026, 9, 17, 8, 0, 0, TimeSpan.Zero));
+        var now = clock.UtcNow;
+        var instanceId = Guid.NewGuid();
+        db.SeedPluginInstance(instanceId);
+        var deviceId = Guid.NewGuid();
+        var device = LogicalDeviceTestBuilder.AddLogicalDevice(
+            db, deviceId, "lamp-main", "Lamp", "Light", null, DeviceAvailability.Online, now, instanceId);
+        var backup = new DeviceSource(instanceId, "lamp-backup", "Light", "1.0", now);
+        device.AttachSource(backup, now);
+        await db.SaveChangesAsync();
+        var main = device.Sources.Single(source => source.ExternalId == "lamp-main");
+        db.DeviceCurrentStates.AddRange(
+            StateOf(main, now, new CapabilityAvailability(Brightness, CapabilityKind.Number, true, "Brightness")),
+            StateOf(backup, now.AddMinutes(1), new CapabilityAvailability(IsOn, CapabilityKind.Toggle, true, "Power")));
+        await db.SaveChangesAsync();
+        device.RecordSourceHealth(main.Id, SourceHealth.Offline, now);
+        device.RecordSourceHealth(backup.Id, SourceHealth.Offline, now);
+        await db.SaveChangesAsync();
+        device.ActiveSourceId.Should().BeNull();
+        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+        var sent = DeviceDefinitions.Capture(notifier);
+
+        await DeviceDefinitions.Announcer(db, notifier).AnnounceAsync([deviceId]);
+
+        var definition = sent.Should().ContainSingle().Subject;
+        definition.AvailabilityDescriptor!.Capabilities.Select(capability => capability.Key).Should().Equal(Brightness);
+        await definition.ShouldEqualRestAsync(db, clock);
+    }
+
     private static ServiceProvider Provider(ReeveDbContext db, TestClock clock, IDeviceRealtimeNotifier notifier)
     {
         var connectionString = db.Database.GetConnectionString();

@@ -14,6 +14,7 @@ function guid(index: number): string {
 
 const hall = guid(900)
 const attic = guid(901)
+const motion = { key: 'sensor.motionDetected', kind: 'Toggle', label: 'Motion', controllable: false }
 
 function listed(id: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -39,44 +40,22 @@ function sensor(id: string, overrides: Record<string, unknown> = {}) {
   return listed(id, { deviceType: 'Sensor', canonicalState: null, ...overrides })
 }
 
-function detail(id: string, keys: string[]) {
-  return {
-    ...sensor(id),
-    state: null,
-    recentCommands: [],
-    capabilities: keys.map((capabilityKey) => ({
-      capabilityKey,
-      displayName: capabilityKey,
-      friendlyName: null,
-      isControllable: false,
-      unit: null,
-      allowedValues: null,
-    })),
-  }
-}
-
 const backend = {
   listing: [] as ReturnType<typeof listed>[],
   listFailing: false,
   listRequests: 0,
-  bulkRequests: [] as string[][],
-  bulkFailing: false,
-  declared: ['sensor.motionDetected'],
+  detailRequests: 0,
 }
 
 beforeEach(() => {
   backend.listing = []
   backend.listFailing = false
   backend.listRequests = 0
-  backend.bulkRequests = []
-  backend.bulkFailing = false
-  backend.declared = ['sensor.motionDetected']
+  backend.detailRequests = 0
   server.use(
-    http.get('/api/devices/bulk', ({ request }) => {
-      const ids = new URL(request.url).searchParams.getAll('ids')
-      backend.bulkRequests.push(ids)
-      if (backend.bulkFailing) return new HttpResponse(null, { status: 500 })
-      return HttpResponse.json(ids.map((id) => detail(id, backend.declared)))
+    http.get('/api/devices/bulk', () => {
+      backend.detailRequests += 1
+      return HttpResponse.json([])
     }),
     http.get('/api/devices', () => {
       backend.listRequests += 1
@@ -131,12 +110,11 @@ describe('watching the devices of a room', () => {
       type: 'Light',
       canControl: true,
       silent: false,
-      declaredKeys: null,
       values: { 'light.isOn': true },
       model: { id: first, friendlyName: 'Device 001' },
     })
     expect(backend.listRequests).toBe(1)
-    expect(backend.bulkRequests).toEqual([])
+    expect(backend.detailRequests).toBe(0)
   })
 
   it('takes silence from the list entry', async () => {
@@ -168,78 +146,17 @@ describe('watching the devices of a room', () => {
     expect(backend.listRequests).toBe(1)
   })
 
-  it('reads the undescribed sensors of the room in one request', async () => {
-    backend.listing = [
-      sensor(first),
-      sensor(second),
-      sensor(third, { availabilityDescriptor: { deviceType: 'Sensor', capabilities: [] } }),
-      sensor(elsewhere, { roomId: attic }),
-    ]
+  it('shows what an offline sensor can do without reading it one by one', async () => {
+    const descriptor = { deviceType: 'Sensor', capabilities: [motion] }
+    backend.listing = [sensor(first, { availability: 'Offline', availabilityDescriptor: descriptor })]
 
-    const watched = watchHall()
-
-    await vi.waitFor(() =>
-      expect(valueOf(watched.last()).map((device) => device.declaredKeys)).toEqual([
-        ['sensor.motionDetected'],
-        ['sensor.motionDetected'],
-        null,
-      ]),
-    )
-    expect(backend.bulkRequests).toEqual([[first, second]])
-    const unknown = watched.seen.find((snapshot) => snapshot.status === 'ready')
-    expect(valueOf(unknown!)[0].declaredKeys).toBeNull()
-  })
-
-  it('starts and stops the read of a sensor as the list changes', async () => {
-    backend.listing = [sensor(first)]
-    const watched = watchHall()
-    await vi.waitFor(() => expect(valueOf(watched.last())[0].declaredKeys).not.toBeNull())
-    expect(observerCount(queryKeys.typedDevice(first))).toBe(1)
-
-    pushList(() => [sensor(first, { roomId: attic }), sensor(second)])
-    await vi.waitFor(() =>
-      expect(valueOf(watched.last())).toMatchObject([{ id: second, declaredKeys: ['sensor.motionDetected'] }]),
-    )
-    expect(observerCount(queryKeys.typedDevice(first))).toBe(0)
-    expect(observerCount(queryKeys.typedDevice(second))).toBe(1)
-
-    pushList(() => [sensor(second, { availabilityDescriptor: { deviceType: 'Sensor', capabilities: [] } })])
-    await vi.waitFor(() => expect(observerCount(queryKeys.typedDevice(second))).toBe(0))
-    expect(valueOf(watched.last())[0].declaredKeys).toBeNull()
-    expect(backend.bulkRequests).toEqual([[first], [second]])
-  })
-
-  it('reads the sensors again five minutes after a failure and not after a success', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    backend.listing = [sensor(first), sensor(second)]
-    backend.bulkFailing = true
-    const watched = watchHall()
-    await vi.waitFor(() => expect(backend.bulkRequests).toHaveLength(1))
+    const [device] = await readyValue(watchHall())
     await settleQueries(queryClient)
-    expect(valueOf(watched.last()).map((device) => device.declaredKeys)).toEqual([null, null])
 
-    await vi.advanceTimersByTimeAsync(BASIC_AVAILABILITY_REFETCH_MS - 10_000)
-    expect(backend.bulkRequests).toHaveLength(1)
-    backend.bulkFailing = false
-    await vi.advanceTimersByTimeAsync(10_000)
-
-    await vi.waitFor(() => expect(valueOf(watched.last())[1].declaredKeys).toEqual(['sensor.motionDetected']))
-    expect(backend.bulkRequests).toEqual([
-      [first, second],
-      [first, second],
-    ])
-    await vi.advanceTimersByTimeAsync(2 * BASIC_AVAILABILITY_REFETCH_MS)
-    expect(backend.bulkRequests).toHaveLength(2)
-  })
-
-  it('follows a push to the details of a sensor', async () => {
-    backend.listing = [sensor(first)]
-    const watched = watchHall()
-    await vi.waitFor(() => expect(valueOf(watched.last())[0].declaredKeys).not.toBeNull())
-
-    queryClient.setQueryData(queryKeys.typedDevice(first), detail(first, ['sensor.leakDetected']))
-
-    await vi.waitFor(() => expect(valueOf(watched.last())[0].declaredKeys).toEqual(['sensor.leakDetected']))
+    expect(device.availability).toBe('Offline')
+    expect(device.descriptor?.capabilities.map((capability) => capability.key)).toEqual(['sensor.motionDetected'])
+    expect(device.values).toEqual({})
+    expect(backend.detailRequests).toBe(0)
   })
 
   it('keeps the snapshot when only another room changes', async () => {
@@ -306,46 +223,38 @@ describe('watching the devices of a room', () => {
     expect(watched.last()).toMatchObject({ status: 'ready', stale: true })
   })
 
-  it('reads the list and the details again when they are removed from the cache', async () => {
-    backend.listing = [sensor(first)]
+  it('reads the list again when it is removed from the cache', async () => {
+    backend.listing = [listed(first)]
     const watched = watchHall()
-    await vi.waitFor(() => expect(valueOf(watched.last())[0].declaredKeys).not.toBeNull())
-
-    backend.declared = ['sensor.leakDetected']
-    queryClient.removeQueries({ queryKey: queryKeys.typedDevice(first), exact: true })
-    await vi.waitFor(() => expect(valueOf(watched.last())[0].declaredKeys).toEqual(['sensor.leakDetected']))
+    await readyValue(watched)
 
     queryClient.removeQueries({ queryKey: queryKeys.typedDevices, exact: true })
     await vi.waitFor(() => expect(backend.listRequests).toBe(2))
     await readyValue(watched)
     expect(observerCount(queryKeys.typedDevices)).toBe(1)
-    expect(observerCount(queryKeys.typedDevice(first))).toBe(1)
   })
 
-  it('lets go of the list and the details when the last listener leaves', async () => {
-    backend.listing = [sensor(first)]
+  it('lets go of the list when the last listener leaves', async () => {
+    backend.listing = [listed(first)]
     const watched = watchHall()
-    await vi.waitFor(() => expect(valueOf(watched.last())[0].declaredKeys).not.toBeNull())
+    await readyValue(watched)
 
     watched.stop()
 
     expect(observerCount(queryKeys.typedDevices)).toBe(0)
-    expect(observerCount(queryKeys.typedDevice(first))).toBe(0)
   })
 
   it('asks nothing after a sign-out', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     backend.listing = [sensor(first)]
-    backend.bulkFailing = true
     const watched = watchHall()
-    await vi.waitFor(() => expect(backend.bulkRequests).toHaveLength(1))
+    await readyValue(watched)
     await settleQueries(queryClient)
 
     tearDownSessionState()
     await vi.advanceTimersByTimeAsync(3 * BASIC_AVAILABILITY_REFETCH_MS)
 
     expect(backend.listRequests).toBe(1)
-    expect(backend.bulkRequests).toHaveLength(1)
     expect(queryClient.getQueryCache().getAll()).toEqual([])
     expect(watched.last().status).toBe('ready')
   })
