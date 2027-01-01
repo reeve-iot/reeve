@@ -666,19 +666,16 @@ public sealed class SceneActivationCanonicalCommandTests
                 var homeConfig = countsEveryStatement ? HomeConfigs.Of(home.Value) : HomeConfigs.Over(scopedContext);
                 var deviceAuthz = new AuthorizationService(scopedContext, accessView, homeConfig, clock);
                 var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-                return new DeviceService(
+                return TestDeviceServices.Create(
                     scopedContext,
                     clock,
-                    manager,
-                    new NoOpNotifier(),
-                    TestDomainMetrics.Create(),
-                    TestCommandLogs.For(dbContext),
-                    authorizationService: deviceAuthz,
-                    currentUserAccessor: deviceAccessor,
+                    plugins: manager,
+                    notifier: new NoOpNotifier(),
+                    commandLog: TestCommandLogs.For(dbContext),
+                    authorization: deviceAuthz,
+                    accessor: deviceAccessor,
                     accessContexts: new DeviceAccessContextProvider(accessView, deviceAuthz, deviceAccessor, homeConfig,
-                        Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceAccessContextProvider>.Instance),
-                    ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(scopedContext));
+                        NullLogger<DeviceAccessContextProvider>.Instance));
             });
             services.AddScoped<IDeviceService>(sp => sp.GetRequiredService<DeviceService>());
             services.AddScoped<IPrivilegedDeviceCommandDispatcher>(sp => sp.GetRequiredService<DeviceService>());

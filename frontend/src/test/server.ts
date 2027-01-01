@@ -465,6 +465,9 @@ export function createDefaultHandlers() {
         maxViewers: 3,
       })),
 
+    http.get('/api/devices/bulk', ({ request }) =>
+      HttpResponse.json(new URL(request.url).searchParams.getAll('ids').flatMap((id) => state.typedDeviceDetails[id] ?? []))),
+
     http.get('/api/devices/:id', ({ params }) => {
       const device = state.typedDeviceDetails[String(params.id)]
       if (!device) {

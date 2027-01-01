@@ -83,6 +83,7 @@ public static partial class ServiceCollectionExtensions
 
     private static void RegisterDeviceModels(IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<Reeve.Infrastructure.Devices.Reading.DeviceDetails>();
         services.AddScoped<DeviceService>();
         services.AddScoped<IDeviceModelFindingStore, EfDeviceModelFindingStore>();
         services.AddScoped<IDeviceModelFindingQuery, EfDeviceModelFindingQuery>();

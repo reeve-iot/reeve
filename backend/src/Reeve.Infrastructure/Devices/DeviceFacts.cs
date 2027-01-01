@@ -13,7 +13,9 @@ internal sealed record DeviceSourceFacts(
     SourceHealth Health,
     int Priority,
     CapabilityAvailabilityDescriptor? Descriptor,
-    bool OfflineByHost = false) : IFailoverCandidate;
+    bool OfflineByHost = false,
+    DateTimeOffset? StoredCapturedAtUtc = null,
+    DateTimeOffset? StoredLastSeenAtUtc = null) : IFailoverCandidate;
 
 internal sealed record DeviceSourceRow(
     Guid Id,
@@ -23,7 +25,9 @@ internal sealed record DeviceSourceRow(
     SourceHealth Health,
     int Priority,
     bool OfflineByHost,
-    JsonDocument? DescriptorJson);
+    JsonDocument? DescriptorJson,
+    DateTimeOffset? CapturedAtUtc,
+    DateTimeOffset? LastSeenAtUtc);
 
 internal class DeviceFacts
 {
@@ -79,7 +83,9 @@ internal class DeviceFacts
                         s.Health,
                         s.Priority,
                         s.OfflineByHost,
-                        s.CurrentState == null ? null : s.CurrentState.CapabilityDescriptorJson))
+                        s.CurrentState == null ? null : s.CurrentState.CapabilityDescriptorJson,
+                        s.CurrentState == null ? null : s.CurrentState.CapturedAtUtc,
+                        s.CurrentState == null ? null : s.CurrentState.LastSeenAtUtc))
                     .ToList(),
             })
             .SingleOrDefaultAsync(cancellationToken);
@@ -111,7 +117,9 @@ internal class DeviceFacts
                 s.Health,
                 s.Priority,
                 DeviceProjection.DeserializeAvailabilityDescriptor(s.CurrentState?.CapabilityDescriptorJson),
-                s.OfflineByHost))
+                s.OfflineByHost,
+                s.CurrentState?.CapturedAtUtc,
+                s.CurrentState?.LastSeenAtUtc))
             .ToArray();
         return new DeviceFacts
         {
@@ -140,7 +148,9 @@ internal class DeviceFacts
                     row.Health,
                     row.Priority,
                     DeviceProjection.DeserializeAvailabilityDescriptor(row.DescriptorJson),
-                    row.OfflineByHost);
+                    row.OfflineByHost,
+                    row.CapturedAtUtc,
+                    row.LastSeenAtUtc);
             }
         }
 

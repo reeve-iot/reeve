@@ -73,7 +73,7 @@ This covers device pages, the Basic drawer and the dashboard chart widget.
 - The room widget uses the same verdict for Climate, Presence, Safety and Health, and re-reads the list in the same rhythm.
 - A safety verdict (the room widget's Safety tile, the smoke and gas controls) has three states. A detected hazard wins, also from a sensor that has stopped answering. It is clear only when every safety sensor is available and has a value for each hazard it declares. Anything else is never green. The smoke and gas controls give no verdict for an available detector that declares no detection.
 - A sensor card applies the same three states to each security reading (leak, gas, freeze, tamper, contact, motion, occupancy, presence, vibration). A detected one stays, a clear one of a sensor that does not answer reads "Unknown" in a neutral colour, and so does one without a value. Measurements and the battery flag keep their last value. The server sends neither descriptor nor state of a device whose every source is offline, so after the next read its card has no readings to show, a detected hazard included. The card never repeats the "Unavailable" label, which the drawer prints above it.
-- The device detail carries no `silent` flag. A surface that draws a sensor or detector card from the detail takes the flag from the device list through `useSensorSilence`, which re-reads it in the same rhythm and counts a sensor as silent until the list says otherwise, and a smoke, carbon monoxide or gas detector only once the list says so. Physical source responses carry no such flag either, so the source page and the list of sources judge by availability and state only. The page adds its freshness warning, the list its "Not reporting" status.
+- The device detail carries no `silent` flag. A surface that draws a sensor or detector card from the detail takes the flag from the device list through `useSensorSilence`, or, in the device widget, through the widget host. Both re-read it in the same rhythm and count a sensor as silent until the list says otherwise, and a smoke, carbon monoxide or gas detector only once the list says so. Physical source responses carry no such flag either, so the source page and the list of sources judge by availability and state only. The page adds its freshness warning, the list its "Not reporting" status.
 - The lean list carries no descriptor for an offline device. The room widget reads the details of such sensors in one bulk request that is repeated only after a failure, to learn from their capability rows what they watch. Until it knows, a sensor counts as unavailable in a room that has a Safety or Presence tile.
 - The drawer's unavailability copy names no cause.
 - The Start heading greets by the household time zone, or the browser's while it is unread: morning from 05:00, afternoon from 12:00, evening from 18:00, night from 22:00. It re-reads the clock every minute.
@@ -197,15 +197,38 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 - Send all API traffic through the shared axios instance. Importing axios directly bypasses the credential and 401 interceptors. External hosts use the external-fetch helper, which carries no credentials.
 - Parse responses through Zod schemas. Do not use `any` or an untyped cast.
 - Take query keys from the shared factory.
+- The widget host, for a built-in and a custom widget alike, reads one device through `typedDeviceQueryOptions` (`features/devices/joinedDeviceRead.ts`). Reads asked for in the same tick go out as one `GET /api/devices/bulk`, and the cache keeps one entry per device. A device the answer leaves out counts as removed.
 
 ### The device list
 
-- It is one query. Every reader (home screen, room widgets, pickers, trigger forms) uses the shared typed-devices query options and narrows with `select`. Realtime patches that single entry.
+- It is one query. Every reader (home screen, room widgets through the widget host, pickers, trigger forms) uses the shared typed-devices query options and narrows the result to what it needs. Realtime patches that single entry.
 - After a command or scene, mark the list stale without refetching. Refetch only when membership changes (an access edit, new devices).
 - A device-state push that arrives during a post-command detail read wins over that read.
 - The list is read in its lean view (`view=lean`): no `capabilities` rows, an empty `unmappedProperties`, no null members. A mirrored member the list can omit is `.nullish()` or `.nullable().default(null)`.
 - A reader that needs capability rows or raw properties queries that device's detail and shows a disabled control that keeps the saved value while it loads ([devices](../reference/devices.md#the-list-and-the-detail)).
 - A capability-filtered picker matches on the descriptor only.
+
+### The widget host
+
+`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference, answers questions and performs actions, `react/` gives widgets `useWatch`, `useQuestion`, `useAct` and `DevicePanel`, `frame/` serves a sandboxed widget over a message port, `runtime/` is the script inside that frame, and `contract/` holds the types. The device, helper, scene, room, chart, statistics, utility, map, clock and camera widgets read and act only through it; the host, not the widget, decides who may change a helper and writes a helper value optimistically.
+
+- Lint keeps `features/dashboard/widgets` off TanStack Query, `lib/api`, `lib/queryKeys`, `lib/fetchExternal`, the shared device readers and command modules, and the SignalR modules (a type may still be imported from a `use*RealtimeSync` module). A reader the host does not serve is a hook of its own feature: `features/weather/useWeather.ts` for the forecast, `features/widgets/useCustomWidgetManifest.ts` for an installed widget's manifest. Settings forms in `features/dashboard/configuration` read as pages do.
+- Lint also fixes the import direction: `contract` ← `host` ← `react` ← dashboard widgets, and `contract` ← `frame`. No layer imports from `features/dashboard`. `runtime` imports its own files and only types from `contract` and `frame/messages`.
+- A watched reference is live state; a question is a read of what is asked, such as a history chart or usage figures. `useQuestion(null)` asks nothing. The cache key is the content of the question, so widgets that ask the same share the answer and the refresh. The host decides when an answer has to be read again: a `usage` answer with `historyPending` is repeated every 5 s, after 24 answers every 60 s, and no more once the history is ready or no widget asks. A `refreshMs` given to `useQuestion` replaces that interval. A time window is given as a number of hours and the host takes the instants when it reads. Where another page reads the same thing (home, tariffs, geofences, latest positions, users), the question uses that page's key.
+- `useWatch(null)` stays `loading` and asks for nothing. A device or helper that turns `missing` is reported to the widget's slot, which shows the removed notice; a caller that only adds detail to a device it did not name, such as the expanded card of a room, passes `reportRemoved: false`. A helper is `missing` when the helper list does not have it.
+- A `deviceCommands` action asks one confirmation for all its critical devices and then sends every command. The `onSuccess` given to `act` also runs when the widget is gone by the time the answer arrives.
+- A watcher of an ended session gets no more updates, so `useWatch` subscribes again when the signed-in user changes.
+
+### Widget definitions
+
+Each widget type has one record in `features/dashboard/definitions/widgetDefinitions.ts`: the component that draws it, its settings form, its picker tile with the widget a pick creates (`picker: null` for the device widget, which is added from the device list), whether its saved settings still name a removed target, the sentence of the removed notice and, optionally, who sees it outside edit mode. The slot, the picker and the configuration dialog read the record, and they hold no list of types. The order of the record is the order of the tiles.
+
+To add a widget type:
+
+1. Add it to `WidgetType`, its interface to the `Widget` union in `features/dashboard/types.ts`, and its schema to `contracts/dashboardApi.ts`.
+2. Write the component under `features/dashboard/widgets/` and the settings form under `features/dashboard/configuration/`. A form takes `draft`, `onChange` and `removedDeviceIds`, and reads what it offers itself.
+3. Add the record. The type check fails until every type has one.
+4. A type that names devices also has to be read by the backend's `DashboardDefinitionDeviceReferenceReader`, which is where the removed targets come from.
 
 ### Cache timings
 
@@ -233,7 +256,7 @@ The query client uses a 30 s stale time and a 60 s collection time. Keep the col
 
 Auth state is in memory only, with no token in local or session storage. The session is a server-side HttpOnly, SameSite cookie.
 
-One teardown function clears the query cache, the view-mode cache and store, the dashboard draft, the workflow-editor canvas and the hidden presence-device set. It runs on sign-out, on any 401, when the user leaves the waiting page for the sign-in, and on an identity swap through the identity-provider callback.
+One teardown function declines every waiting critical confirmation and clears the query cache, the view-mode cache and store, the dashboard draft, the workflow-editor canvas and the hidden presence-device set. It runs on sign-out, on any 401, when the user leaves the waiting page for the sign-in, and on an identity swap through the identity-provider callback.
 
 - Any new session-scoped singleton joins that function. Drop the storage cache before re-seeding a store from it.
 - Optimistic writers snapshot the session generation when they start and do not touch the cache once it has moved on. Ending the session moves it.
@@ -314,15 +337,50 @@ Leaflet measures its container once. A map mounted in a zero-sized container, or
 
 ## Custom widgets
 
-Third-party widgets run as sandboxed iframes without same-origin. They use message passing only, never receive a token, and touch only devices named in their dashboard data bindings. The host bridge enforces this on every action and subscription. Do not widen the sandbox or pass credentials across the bridge. See [custom-widgets.md](../reference/custom-widgets.md).
+Third-party widgets run as sandboxed iframes without same-origin. They use message passing only, never receive a token, and touch only devices named in their dashboard data bindings. Do not widen the sandbox or pass credentials to a frame. See [custom-widgets.md](../reference/custom-widgets.md).
+
+### The frame
+
+`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview. The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the signed-in user, the source, the manifest's capabilities, the bound devices or the configuration.
+
+`/widget-sdk.js` is `features/widget-sdk/runtime` bundled alone into one classic script by `frontend/widget-runtime.ts`, both in a build and by the dev server. It ships neither React nor Zod.
+
+1. The script creates a `MessageChannel`, keeps one end and posts `reeve:hello` with the other to its parent. The target origin is `location.origin`, the origin of the runtime page's address, which is the application's: the runtime page is served from the same origin as the application, although the sandboxed document's own origin is opaque.
+2. One listener for the page finds the session by `event.source`. It takes a hello only when `event.origin` is `"null"`, so the sender is still sandboxed without `allow-same-origin`, and exactly one port came with it. Anything else is ignored.
+3. The first message the session posts on that port is `reeve:welcome` with the manifest's version and the configuration. The runtime is connected once it has it.
+4. Everything else goes through the port: `watch`, `stop`, `act`, `query`, `log` and `height`.
+
+Nothing is posted to `*`, and the configuration never goes through `window.postMessage`. The runtime has no window message listener.
+
+### Session states
+
+| State | Hello from its window | Iframe `load` | Message on the port | Unmount, new configuration or ended login |
+|---|---|---|---|---|
+| waiting | open | waiting | none exists | closed |
+| open, not loaded | end the old port and its watches, open again | open, loaded | served | closed |
+| open, loaded | the same | the frame went to another page: end port and watches, waiting | served | closed |
+| closed | ignored | ignored | ignored, a late answer is dropped | closed |
+
+Ending the login declines every waiting confirmation, so such a command is not sent. A command that waits when the widget is unmounted or its configuration changes stays in the dialog and is still sent after "Send"; only its reply is dropped.
+
+### Security rules
+
+- The version is read from the manifest only, never from the frame: absent or `1`, or `2`. Any other value shows that the widget needs a newer version, and no frame.
+- Messages are parsed with strict Zod schemas. Only a device watch, a history query, a command by value, a log line and a height can be expressed.
+- Each message is checked in this order: schema, capability (version 2: `realtime`, `action-execute`, `history-query`), bound device, then the widget host with the viewer's own rights and the confirmation of critical commands. Version 1 watches a key and version 2 a device; the other form is refused as malformed.
+- The bound devices are the GUID values of the manifest's `Device` and `DeviceList` bindings, compared exactly.
+- A view sent to a frame carries no device model. A log line's text is an argument, never the format.
+- A frame watches only what the widget asks for; nothing is read ahead for a bound device.
+
+### Bindings and catalogue
 
 - Bindings live in `widget.dataBindings`, separate from `widget.config`, and are merged with bindings winning.
 - Widget binding matching widens by unit only, from the canonical catalogue, because an outlet publishes power under a different key than a standalone meter. A key the catalogue does not declare, or declares without a unit, matches exactly.
 - Widgets use the canonical command path only. A non-canonical key answers 400 and is rejected before dispatch.
-- A posted `range` is reduced to valid window fields and a finite positive limit. A malformed one falls back to the default window.
+- The runtime reduces a history `range` to valid window fields and a finite positive limit. A malformed one falls back to the default window.
 - A device whose critical flags cannot be read is treated as all-critical.
 - The backend proxies a device camera tile and does not expose its workload.
-- The gallery preview mounts the runtime in an iframe whose `sandbox` is exactly `allow-scripts`, the same as production. Never add `allow-same-origin` or another token. The "preview" badge is a CSS overlay.
+- The gallery preview mounts the production runtime page with the same sandbox. The "preview" badge is a CSS overlay.
 - Join an installed widget to its catalogue entry on (`repositoryId`, `widgetId`).
 
 ## Wire contracts and the API client
@@ -378,9 +436,9 @@ With several replicas, a GET right after a PUT can hit a replica that has not se
 A capability flagged critical asks the resident to confirm the exact (device, capability, value) before a command is sent, on web and mobile. A slider confirms once, on release.
 
 - When the critical flags cannot be read, every value is treated as critical.
-- Identical pending requests join. Others queue. With no mounted host a request is declined.
+- Identical pending requests join. Others queue. With no mounted host a request is declined, and so is every waiting one when the session ends. The widget host sends no device command for a session that ended while the command waited.
 - A decline is not a failure. Nothing is sent, the error net stays silent and controls roll back their optimistic echo.
-- The sender derives the critical items, and one confirmation host beside the router asks for them. A decline is an error the global mutation net ignores, and every control draft resets to the reported value.
+- The sender derives the critical items, and one confirmation host beside the router asks for them. `DevicePanel` gives `DeviceControlPanel` a `commandTarget` that sends through the widget host, which then is the sender: the panel derives nothing of its own, so the question is asked once, and against every capability of the device, also one the widget hides. Raw property writes are not confirmed. A decline is an error the global mutation net ignores, and every control draft resets to the reported value.
 - Critical flags live on the logical device. A source's descriptor never carries them.
 
 ### Step-up
@@ -702,7 +760,7 @@ The update flow has a consent mode and an observe-only progress-watch mode.
 | Every visible tile refetches after a network blip | The realtime connection reconnected and re-validated the visible devices | Expected |
 | Realtime updates stop app-wide behind a load balancer | The route to `/hubs` drops the WebSocket upgrade, and the client opens the socket directly with no long-polling fallback | Forward `Upgrade` and `Connection` on `/hubs`, as the shipped nginx does. No session affinity is needed |
 | The camera tile shows a crossed-out camera icon | The stream URL is missing or failed to load | Check the source URL. A spinner there is the picture still connecting |
-| A dashboard widget shows a warning strip such as "Device removed" or "Bound device removed" | The dashboard's list read reports the device or helper the widget names as deleted, or the widget's own read answers 404 with `device.not-found` or `helper.not-found`. A 403 or any other failure stays a load error | Edit the dashboard and use the strip's Remove widget, or reconfigure the widget. The banner above the dashboard counts what it lost, see [removed devices](../operations/troubleshooting.md#removed-devices) |
+| A dashboard widget shows a warning strip such as "Device removed" or "Bound device removed" | The dashboard's list read reports the device or helper the widget names as deleted, or the widget's own read answers 404 with `device.not-found`, or the helper list no longer has the widget's helper. A 403 or any other failure stays a load error | Edit the dashboard and use the strip's Remove widget, or reconfigure the widget. The banner above the dashboard counts what it lost, see [removed devices](../operations/troubleshooting.md#removed-devices) |
 | A dashboard tile says "This widget could not be shown." | That widget threw while rendering. Each widget has its own error boundary | Reconfigure or remove the widget. The browser console has the error |
 | A page says "Something went wrong" with a Reload button, inside the navigation | The page threw while rendering, or a code chunk failed to load again within 30 seconds of the automatic reload | Reload. The navigation and other pages are unaffected |
 | The whole screen says "Something went wrong" with a Reload button and no navigation | The sign-in, OIDC callback, camera embed or privacy page threw, or the app layout did | Reload. The browser console has the error |

@@ -362,7 +362,7 @@ tracked by the context of the request, and `LogicalDevice` holds no collection o
 between two waits through one context, and each save walks everything that context tracks.
 
 `CommandLogWriter`, one per replica, holds the rows in memory and stores all that wait in one statement a second after
-the first of them arrived. An idle home runs no timer.
+the first of them arrived. A device grain that ends has what waits stored first. An idle home runs no timer.
 
 - The statement takes `FOR KEY SHARE` locks on the devices and sources of the rows first. The row of a device deleted
   at that moment is dropped and the others are stored, a row whose source is gone keeps no source, and rows stored
@@ -374,8 +374,19 @@ the first of them arrived. An idle home runs no timer.
   second of the command log, or everything since the database stopped answering.
 
 [The device grain](cluster.md#the-device-grain) is told of a command before its caller and the clients are, and holds
-the newest 20 finished commands for 10 seconds. A device page joins them with the stored rows, so a command shows on
-any replica before it is stored.
+the newest 20 finished commands, one entry per command, with no time limit; one older than the retention of the log is
+left out. It reads them from the log when it wakes. The read of one logical device and the bulk read take finished
+commands from the grain alone; the page of a physical device joins them with the stored rows. A command therefore shows
+on any replica before it is stored.
+
+The grain can lack a command until it wakes again:
+
+- The report of a finished command did not reach the grain, which logs a warning.
+- With several replicas, a command logged on another replica less than a second before the grain is reset is not yet
+  stored when the next activation reads the log.
+
+While replicas of a build that keeps finished commands in the grain for 10 seconds run beside newer ones, a grain on
+such a replica answers only those.
 
 ## Deletion and cascade semantics
 

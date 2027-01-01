@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Reeve.Application.Devices;
+using Reeve.Contracts;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -23,22 +24,24 @@ public sealed class AccessState
     private readonly FrozenDictionary<Guid, AccessUser> users;
     private readonly FrozenDictionary<Guid, DeviceViewers> deviceViewers;
     private readonly DeviceViewers defaultViewers;
-    private readonly FrozenDictionary<Guid, Guid> presenceOwners;
+    private readonly FrozenDictionary<Guid, DeviceLocationSubject> presenceDevices;
     private readonly FrozenDictionary<Guid, string> names;
 
     private AccessState(FrozenDictionary<Guid, AccessUser> users,
         DeviceViewers defaultViewers, FrozenDictionary<Guid, DeviceViewers> deviceViewers,
-        FrozenDictionary<Guid, Guid> presenceOwners, FrozenDictionary<Guid, string> names)
+        FrozenDictionary<Guid, DeviceLocationSubject> presenceDevices, FrozenDictionary<Guid, string> names)
     {
         this.users = users;
         this.defaultViewers = defaultViewers;
         this.deviceViewers = deviceViewers;
-        this.presenceOwners = presenceOwners;
+        this.presenceDevices = presenceDevices;
         this.names = names;
     }
 
     public DeviceViewers ViewersOf(Guid logicalDeviceId) =>
         deviceViewers.TryGetValue(logicalDeviceId, out var viewers) ? viewers : defaultViewers;
+
+    internal DeviceLocationSubject? LocationSubjectOf(Guid logicalDeviceId) => presenceDevices.GetValueOrDefault(logicalDeviceId);
 
     public UserStatus? StatusOf(Guid userId) => users.TryGetValue(userId, out var user) ? user.Status : null;
 
@@ -111,7 +114,7 @@ public sealed class AccessState
             user.DeviceOverrides.TryGetValue(deviceId, out var mode) ? mode : null,
             !isTimeRestricted || isOpen(windows!),
             isTimeRestricted,
-            presenceOwners.TryGetValue(deviceId, out var ownerUserId) && ownerUserId != userId);
+            presenceDevices.TryGetValue(deviceId, out var presence) && presence.UserId != userId);
     }
 
     private AccessVisibility VisibleDevices(Guid userId, IReadOnlyCollection<string> codes, Func<Guid, EffectiveDeviceAccess> accessTo)
@@ -120,7 +123,7 @@ public sealed class AccessState
         return AccessVisibility.Of(
             AuthorizationPolicyEvaluator.HasPermission(codes, PermissionCodes.DevicesView)
                 || AuthorizationPolicyEvaluator.HasPermission(codes, PermissionCodes.DevicesControl),
-            user.DeviceOverrides.Keys.Union(user.DeviceWindows.Keys).Union(presenceOwners.Keys),
+            user.DeviceOverrides.Keys.Union(user.DeviceWindows.Keys).Union(presenceDevices.Keys),
             deviceId => accessTo(deviceId).CanView);
     }
 
@@ -128,9 +131,9 @@ public sealed class AccessState
         Guid userId, FrozenDictionary<Guid, DeviceAccessOverrideMode> overrides)
     {
         Dictionary<Guid, DeviceAccessOverrideMode>? merged = null;
-        foreach (var (deviceId, ownerUserId) in presenceOwners)
+        foreach (var (deviceId, presence) in presenceDevices)
         {
-            if (ownerUserId == userId || overrides.ContainsKey(deviceId))
+            if (presence.UserId == userId || overrides.ContainsKey(deviceId))
             {
                 continue;
             }
@@ -181,16 +184,17 @@ public sealed class AccessState
             return viewers;
         }
 
-        var presenceOwners = rows.PresenceDevices.ToFrozenDictionary(row => row.DeviceId, row => row.OwnerUserId);
+        var presenceDevices = rows.PresenceDevices.ToFrozenDictionary(
+            row => row.DeviceId, row => new DeviceLocationSubject(row.OwnerUserId, row.DeviceKind, row.ReporterLabel));
         HashSet<Guid> BaseViewersOf(Guid deviceId) =>
-            presenceOwners.TryGetValue(deviceId, out var ownerUserId)
-                ? defaultUserIds.Where(id => id == ownerUserId || AuthorizationPolicyEvaluator.SeesMembersPresence(userMap[id].RoleCodes)).ToHashSet()
+            presenceDevices.TryGetValue(deviceId, out var presence)
+                ? defaultUserIds.Where(id => id == presence.UserId || AuthorizationPolicyEvaluator.SeesMembersPresence(userMap[id].RoleCodes)).ToHashSet()
                 : new HashSet<Guid>(defaultUserIds);
 
         var defaultViewers = ViewersFor(defaultUserIds);
         var deviceViewers = new Dictionary<Guid, DeviceViewers>();
         var overridesByDevice = rows.Overrides.ToLookup(row => row.DeviceId);
-        foreach (var deviceId in overridesByDevice.Select(group => group.Key).Union(presenceOwners.Keys))
+        foreach (var deviceId in overridesByDevice.Select(group => group.Key).Union(presenceDevices.Keys))
         {
             var ids = BaseViewersOf(deviceId);
             foreach (var row in overridesByDevice[deviceId])
@@ -210,7 +214,7 @@ public sealed class AccessState
             deviceViewers.Add(deviceId, ViewersFor(ids));
         }
 
-        return new AccessState(userMap, defaultViewers, deviceViewers.ToFrozenDictionary(), presenceOwners,
+        return new AccessState(userMap, defaultViewers, deviceViewers.ToFrozenDictionary(), presenceDevices,
             rows.Names.ToFrozenDictionary(row => row.UserId, row => row.Name));
     }
 
@@ -245,7 +249,7 @@ internal sealed record AccessRows(
     IReadOnlyList<(Guid UserId, string Code)> RoleCodes,
     IReadOnlyList<(Guid UserId, Guid DeviceId, DeviceAccessOverrideMode Mode)> Overrides,
     IReadOnlyList<(Guid UserId, Guid DeviceId, DayOfWeek Day, TimeOnly Start, TimeOnly End)> Windows,
-    IReadOnlyList<(Guid DeviceId, Guid OwnerUserId)> PresenceDevices)
+    IReadOnlyList<(Guid DeviceId, Guid OwnerUserId, DeviceKind DeviceKind, string? ReporterLabel)> PresenceDevices)
 {
     public IReadOnlyList<(Guid UserId, string Name)> Names { get; init; } = [];
 

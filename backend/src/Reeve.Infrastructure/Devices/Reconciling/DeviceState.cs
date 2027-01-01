@@ -49,7 +49,11 @@ public sealed class DeviceState
             row.CriticalCapabilityKeysJson,
             row.FreshnessTtlSecondsOverride,
             [.. row.Sources.Select(source => new SourceRecord(source.Id, source.PluginInstanceId, source.ExternalId, source.Priority, source.DeviceType))],
-            row.RoomName);
+            row.RoomName,
+            row.RoomId,
+            row.ExcludeFromAverageTemperature,
+            row.BasicTilePreferences,
+            row.ReplacedByDeviceId);
         return previous is not null && previous.TryGetRecord(row.Id, out var known) && known.HasContentOf(loaded) ? known : loaded;
     }
 }
@@ -63,10 +67,24 @@ internal sealed record DeviceRecord(
     string? CriticalCapabilityKeysJson,
     int? FreshnessTtlSecondsOverride,
     ImmutableArray<SourceRecord> Sources,
-    string? RoomName = null)
+    string? RoomName = null,
+    Guid? RoomId = null,
+    bool ExcludeFromAverageTemperature = false,
+    BasicTilePreferences? BasicTilePreferences = null,
+    Guid? ReplacedByDeviceId = null)
 {
     internal bool HasContentOf(DeviceRecord other) =>
-        this with { Sources = other.Sources } == other && Sources.AsSpan().SequenceEqual(other.Sources.AsSpan());
+        this with { Sources = other.Sources, BasicTilePreferences = other.BasicTilePreferences } == other
+        && Sources.AsSpan().SequenceEqual(other.Sources.AsSpan())
+        && HaveSameContent(BasicTilePreferences, other.BasicTilePreferences);
+
+    private static bool HaveSameContent(BasicTilePreferences? mine, BasicTilePreferences? theirs) =>
+        mine is null || theirs is null
+            ? mine is null && theirs is null
+            : (mine.QuickAction, mine.Visibility, mine.PresentsAs) == (theirs.QuickAction, theirs.Visibility, theirs.PresentsAs)
+              && (mine.StateLine is null || theirs.StateLine is null
+                  ? mine.StateLine is null && theirs.StateLine is null
+                  : mine.StateLine.SequenceEqual(theirs.StateLine));
 }
 
 internal readonly record struct SourceRecord(Guid Id, Guid PluginInstanceId, string ExternalId, int Priority, string DeviceType);
@@ -80,6 +98,10 @@ internal sealed record DeviceRow(
     FailoverPolicy FailoverPolicy = default,
     string? CriticalCapabilityKeysJson = null,
     int? FreshnessTtlSecondsOverride = null,
-    string? RoomName = null);
+    string? RoomName = null,
+    Guid? RoomId = null,
+    bool ExcludeFromAverageTemperature = false,
+    BasicTilePreferences? BasicTilePreferences = null,
+    Guid? ReplacedByDeviceId = null);
 
 internal sealed record SourceRow(Guid Id, Guid PluginInstanceId, string ExternalId, int Priority, string DeviceType);

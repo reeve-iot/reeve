@@ -228,6 +228,7 @@ export function WidgetDetailPage() {
               repoId={widget.repositoryId}
               widgetId={widget.widgetId}
               widgetName={widget.name}
+              manifestJson={widget.manifestJson}
             />
           )}
         </Stack>

@@ -9,6 +9,7 @@ internal static class CommandLogRegistration
     {
         services.AddSingleton<ICommandLogStore, CommandLogStore>();
         services.AddSingleton<CommandLogWriter>();
+        services.AddBackendSiloService<CommandLogWriter>();
         services.AddSingleton<IAfterSiloStop>(provider => provider.GetRequiredService<CommandLogWriter>());
         return services;
     }

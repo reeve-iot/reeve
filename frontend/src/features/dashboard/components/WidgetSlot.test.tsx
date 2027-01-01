@@ -98,7 +98,7 @@ describe('WidgetSlot — removed devices and helpers', () => {
   })
 
   it('keeps a forbidden device a load error, not a removal', async () => {
-    vi.spyOn(apiClient.devices, 'getTypedDevice').mockRejectedValue(new ApiError('Forbidden', 403))
+    vi.spyOn(apiClient.devices, 'getTypedDevicesBulk').mockRejectedValue(new ApiError('Forbidden', 403))
 
     renderSlot(device)
 
@@ -111,7 +111,7 @@ describe('WidgetSlot — removed devices and helpers', () => {
     ['number', { id: 'n', type: 'helperNumber', label: null, helperId: HELPER }],
     ['counter', counter],
   ])('says a %s helper widget lost its helper', async (_name, widget) => {
-    vi.spyOn(apiClient.helpers, 'get').mockRejectedValue(new ApiError('Helper not found', 404, 'helper.not-found'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([])
 
     renderSlot(widget, { isEditMode: true })
 
@@ -120,7 +120,7 @@ describe('WidgetSlot — removed devices and helpers', () => {
   })
 
   it('keeps a forbidden helper a load error, not a removal', async () => {
-    vi.spyOn(apiClient.helpers, 'get').mockRejectedValue(new ApiError('Forbidden', 403))
+    vi.spyOn(apiClient.helpers, 'list').mockRejectedValue(new ApiError('Forbidden', 403))
 
     renderSlot(counter)
 

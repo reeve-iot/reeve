@@ -34,6 +34,7 @@ import type { CapabilityAvailability } from '../../contracts/capabilityAvailabil
 import type { CriticalScope } from './critical/criticalCommand'
 import type { ResidentFacingErrorCopy } from '../../lib/queryClient'
 import { CommandErrorCopyContext } from './controls/commandErrorCopy'
+import type { DeviceCommandTarget } from './commandTarget'
 import { DeviceCommandTargetProvider } from './DeviceCommandTargetProvider'
 import { DeviceCategory, normalizeDeviceCategory } from './deviceCategory'
 import { SwitchDeviceControl } from './controls/SwitchDeviceControl'
@@ -79,6 +80,7 @@ interface DeviceControlPanelProps {
   liveOnDemand?: boolean
   areaNameEditing?: 'pencils' | 'edit-mode'
   criticalCapabilities?: readonly CapabilityAvailability[] | 'unknown'
+  commandTarget?: DeviceCommandTarget
 }
 
 const NO_CAPABILITIES: readonly CapabilityAvailability[] = []
@@ -109,6 +111,7 @@ export function DeviceControlPanel({
   liveOnDemand = false,
   areaNameEditing,
   criticalCapabilities,
+  commandTarget,
 }: DeviceControlPanelProps) {
   const canControl = canControlProp ?? (('effectiveAccess' in device) ? device.effectiveAccess.canControl : false)
   const isOffline = device.availability.toLowerCase() === 'offline'
@@ -340,6 +343,7 @@ export function DeviceControlPanel({
       layer={commandLayer ?? 'logical'}
       logicalDeviceId={logicalDeviceId ?? null}
       critical={critical}
+      commandTarget={commandTarget}
     >
       <CommandErrorCopyContext.Provider value={commandErrorCopy}>
         <Box>

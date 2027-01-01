@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Contracts;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
@@ -462,6 +463,65 @@ public sealed class DeviceIngestViewCacheTests : IDisposable
 
         reads.Should().Be(2);
     }
+
+    [Fact]
+    public async Task The_empty_capability_slots_of_many_views_are_filled_by_one_load_and_sorted_by_name()
+    {
+        var first = ViewOf(Guid.NewGuid());
+        var second = ViewOf(Guid.NewGuid());
+        var without = ViewOf(Guid.NewGuid());
+        var loads = new List<Guid[]>();
+        using var cache = CapabilityCache(ids =>
+        {
+            loads.Add([.. ids]);
+            return Task.FromResult(Capabilities((first.Id, "Zeta"), (first.Id, "Alpha"), (second.Id, "Power")));
+        });
+
+        await cache.FillCapabilitiesAsync([first, second, without, first], default);
+        await cache.FillCapabilitiesAsync([first, second, without], default);
+
+        loads.Should().ContainSingle().Which.Should().BeEquivalentTo(new[] { first.Id, second.Id, without.Id });
+        first.Capabilities!.Value.Select(capability => capability.DisplayName).Should().Equal("Alpha", "Zeta");
+        second.Capabilities!.Value.Should().ContainSingle().Which.DisplayName.Should().Be("Power");
+        without.Capabilities!.Value.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_fill_that_arrives_after_its_view_was_dropped_does_not_bring_it_back()
+    {
+        var id = Stored();
+        var rows = new TaskCompletionSource<ILookup<Guid, DeviceCapabilityResponse>>();
+        using var cache = new DeviceIngestViewCache(
+            (key, _) => Task.FromResult<DeviceIngestView?>(ViewOf(key)),
+            _clock,
+            _bus,
+            new DeviceIngestViewPending(),
+            new FakeDeviceView(),
+            (_, _) => rows.Task);
+        var dropped = await cache.GetAsync(id, default);
+
+        var filling = cache.FillCapabilitiesAsync([dropped!], default);
+        cache.Invalidate([id]);
+        rows.SetResult(Capabilities((id, "Power")));
+        await filling;
+
+        cache.Count.Should().Be(0);
+        var next = await cache.GetAsync(id, default);
+        next.Should().NotBeSameAs(dropped);
+        next!.Capabilities.Should().BeNull();
+    }
+
+    private DeviceIngestViewCache CapabilityCache(
+        Func<IReadOnlyCollection<Guid>, Task<ILookup<Guid, DeviceCapabilityResponse>>> load) => new(
+        (_, _) => Task.FromResult<DeviceIngestView?>(null),
+        _clock,
+        _bus,
+        new DeviceIngestViewPending(),
+        new FakeDeviceView(),
+        (ids, _) => load(ids));
+
+    private static ILookup<Guid, DeviceCapabilityResponse> Capabilities(params (Guid Device, string Name)[] rows) =>
+        rows.ToLookup(row => row.Device, row => new DeviceCapabilityResponse(row.Name, row.Name, null, false, null, null));
 
     private void Install(params DeviceRow[] devices) => _devices.Set(DeviceState.Load(devices, _devices.TryGet()));
 

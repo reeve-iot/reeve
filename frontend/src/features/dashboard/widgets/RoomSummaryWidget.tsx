@@ -1,5 +1,4 @@
-import { useCallback, useId, useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useId, useState } from 'react'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import CircularProgress from '@mui/material/CircularProgress'
@@ -10,84 +9,54 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
-import { queryKeys } from '../../../lib/queryKeys'
-import { apiClient } from '../../../lib/api'
-import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts'
-import { basicTypedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
 import type { RoomSummaryWidget as RoomSummaryWidgetType } from '../types'
 import { computeRoomStatus } from './room/roomAggregates'
 import { groupRoomDevices } from './room/roomDeviceGrouping'
 import { buildRoomQuickActions, type RoomQuickAction } from './room/roomQuickActions'
 import { inferRoomScenes, type RoomSceneRef } from './room/roomScenes'
 import { RoomStatusBand } from './room/RoomStatusBand'
-import { useDeclaredCapabilityKeys } from './room/useDeclaredCapabilityKeys'
 import { RoomQuickActions } from './room/RoomQuickActions'
 import { RoomDeviceCard } from './room/RoomDeviceCard'
-import { criticalItemsOfCommand } from '../../devices/critical/criticalCommand'
-import { confirmCriticalCommand } from '../../devices/critical/criticalConfirmation'
-import { pluralize } from '../../../lib/plural'
-import { useHasAnyPermission } from '../../auth/authStore'
 import { describeSceneActivation } from '../../scenes/sceneActivationNotice'
 import type { AutomationNotification } from '../../devices/useDeviceRealtimeSync'
-
-const NO_DEVICES: TypedDeviceSummary[] = []
+import { useAct } from '../../widget-sdk/react/useAct'
+import { useWatch } from '../../widget-sdk/react/useWatch'
 
 interface RoomSummaryWidgetProps {
   widget: RoomSummaryWidgetType
 }
 
 export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
-  const queryClient = useQueryClient()
   const compact = useMediaQuery(useTheme().breakpoints.down('sm'), { noSsr: true })
   const [showDevices, setShowDevices] = useState(false)
   const devicesId = `room-devices-${useId()}`
   const roomName = widget.label ?? 'room'
 
-  const selectRoomDevices = useCallback(
-    (all: TypedDeviceSummary[]) => all.filter((d) => d.roomId === widget.roomId),
-    [widget.roomId],
-  )
-  const { data: devices, isLoading, error } = useQuery({ ...basicTypedDevicesQueryOptions, select: selectRoomDevices })
-
-  const declaredKeys = useDeclaredCapabilityKeys(devices ?? NO_DEVICES)
-
-  const { data: rooms } = useQuery({ queryKey: queryKeys.rooms, queryFn: ({ signal }) => apiClient.rooms.list(signal) })
   const roomBound = widget.roomId !== ''
-  const roomDeleted = roomBound && rooms !== undefined && !rooms.some((room) => room.id === widget.roomId)
+  const roomDevices = useWatch(roomBound ? { kind: 'roomDevices', roomId: widget.roomId } : null)
+  const rooms = useWatch({ kind: 'rooms' })
+  const scenes = useWatch({ kind: 'scenes' })
+  const roomDeleted = roomBound && rooms.status === 'ready' && !rooms.value.some((room) => room.id === widget.roomId)
+  const { act, isPending } = useAct({ onError: 'notify' })
 
-  const canUseScenes = useHasAnyPermission('scenes.control', 'scenes.manage')
-  const { data: sceneSummaries } = useQuery({
-    queryKey: queryKeys.scenes,
-    queryFn: ({ signal }) => apiClient.scenes.list(signal),
-    enabled: canUseScenes,
-  })
+  const runAction = (action: RoomQuickAction) =>
+    act({
+      kind: 'deviceCommands',
+      commands: action.commands.map(({ deviceId, command }) => ({ deviceId, ...command })),
+    })
 
-  const runAction = useMutation({
-    mutationFn: async (action: RoomQuickAction) => {
-      await confirmCriticalCommand(action.commands.flatMap((c) => {
-        const device = devices?.find((d) => d.id === c.deviceId)
-        const capabilities = device === undefined ? 'unknown' : device.availabilityDescriptor?.capabilities ?? []
-        return criticalItemsOfCommand(c.deviceId, { deviceName: device?.friendlyName ?? c.deviceId, capabilities }, c.command.values)
-      }))
-      const results = await Promise.allSettled(
-        action.commands.map((c) => apiClient.devices.sendCanonicalCommand(c.deviceId, c.command)),
-      )
-      const failed = results.filter((r) => r.status === 'rejected').length
-      if (failed > 0) throw new Error(`${failed} of ${pluralize(action.commands.length, 'command')} failed`)
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true, refetchType: 'none' }),
-  })
-
-  const activateScene = useMutation({
-    mutationFn: (scene: RoomSceneRef) => apiClient.scenes.activate(scene.id),
-    onSuccess: (result) => {
-      const notice = describeSceneActivation(result, 'resident')
-      if (notice.severity === 'success') return
-      const detail: AutomationNotification = { title: 'Scene', message: notice.message, level: notice.severity, timestamp: new Date().toISOString() }
-      window.dispatchEvent(new CustomEvent<AutomationNotification>('reeve:notification', { detail }))
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true, refetchType: 'none' }),
-  })
+  const activateScene = (scene: RoomSceneRef) =>
+    act(
+      { kind: 'activateScene', sceneId: scene.id },
+      {
+        onSuccess: (result) => {
+          const notice = describeSceneActivation(result, 'resident')
+          if (notice.severity === 'success') return
+          const detail: AutomationNotification = { title: 'Scene', message: notice.message, level: notice.severity, timestamp: new Date().toISOString() }
+          window.dispatchEvent(new CustomEvent<AutomationNotification>('reeve:notification', { detail }))
+        },
+      },
+    )
 
   if (!roomBound) {
     return (
@@ -109,7 +78,7 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
     )
   }
 
-  if (isLoading) {
+  if (roomDevices.status === 'loading') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', minHeight: 100 }}>
         <CircularProgress size={24} />
@@ -117,7 +86,7 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
     )
   }
 
-  if (error || !devices) {
+  if (roomDevices.status !== 'ready') {
     return (
       <Box sx={{ p: 2 }}>
         <Alert severity="error">Failed to load room devices</Alert>
@@ -125,11 +94,15 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
     )
   }
 
+  const devices = roomDevices.value.map((view) => view.model)
+  const declaredKeys = new Map(
+    roomDevices.value.flatMap((view) => (view.declaredKeys ? [[view.id, view.declaredKeys] as const] : [])),
+  )
   const status = computeRoomStatus(devices, declaredKeys)
   const groups = groupRoomDevices(devices)
   const quickActions = buildRoomQuickActions(devices)
   const roomDeviceIds = new Set(devices.map((d) => d.id))
-  const roomScenes = inferRoomScenes(sceneSummaries ?? [], roomDeviceIds)
+  const roomScenes = inferRoomScenes(scenes.status === 'ready' ? scenes.value : [], roomDeviceIds)
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, p: 1, height: '100%', overflow: 'auto' }}>
@@ -143,9 +116,9 @@ export function RoomSummaryWidget({ widget }: RoomSummaryWidgetProps) {
           <RoomQuickActions
             actions={quickActions}
             scenes={roomScenes}
-            onRunAction={(a) => runAction.mutate(a)}
-            onActivateScene={(s) => activateScene.mutate(s)}
-            disabled={runAction.isPending || activateScene.isPending}
+            onRunAction={runAction}
+            onActivateScene={activateScene}
+            disabled={isPending}
           />
           {compact && (
             <Button

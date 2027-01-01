@@ -156,20 +156,7 @@ public sealed class DeviceServiceCommandValueValidationTests : IDisposable
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
 
-        var deviceAuthz = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
-        var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-        var service = new DeviceService(
-            db,
-            clock,
-            manager,
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            Reeve.Infrastructure.Tests.Automations.TestDomainMetrics.Create(),
-            RecordingCommandLogStore.Discarding(),
-            authorizationService: deviceAuthz,
-            currentUserAccessor: deviceAccessor,
-            accessContexts: TestAccessContexts.Create(db, deviceAuthz, deviceAccessor),
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
+        var service = TestDeviceServices.Create(db, clock, plugins: manager);
 
         return (service, plugin, deviceId);
     }

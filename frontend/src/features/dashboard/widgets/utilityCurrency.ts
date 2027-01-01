@@ -1,7 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
-import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
-
 const OLD_DEFAULT_CURRENCY = 'USD'
 
 export function utilityCurrencyOverride(
@@ -23,24 +19,21 @@ export interface InheritedCurrency {
   loading: boolean
 }
 
-export function useInheritedUtilityCurrency(tariffPlanId: string | null, enabled = true): InheritedCurrency {
-  const tariffs = useQuery({
-    queryKey: queryKeys.utility.tariffs,
-    queryFn: ({ signal }) => apiClient.utility.tariffs.list(signal),
-    enabled: enabled && tariffPlanId !== null,
-  })
-  const tariffCurrency = tariffs.data?.find((plan) => plan.id === tariffPlanId)?.currency.trim() || null
-  const needsHome = enabled && tariffCurrency === null && (tariffPlanId === null || !tariffs.isPending)
-  const home = useQuery({
-    queryKey: queryKeys.home,
-    queryFn: ({ signal }) => apiClient.home.get(signal),
-    enabled: needsHome,
-    retry: false,
-  })
-  if (tariffCurrency) return { code: tariffCurrency, source: 'tariff', loading: false }
-  const loading = (enabled && tariffPlanId !== null && tariffs.isPending) || (needsHome && home.isPending)
-  const homeCurrency = needsHome ? home.data?.currency?.trim() || null : null
-  return homeCurrency ? { code: homeCurrency, source: 'home', loading } : { code: null, source: null, loading }
+export function tariffCurrencyOf(
+  tariffPlanId: string | null,
+  plans: readonly { id: string; currency: string }[] | undefined,
+): string | null {
+  return plans?.find((plan) => plan.id === tariffPlanId)?.currency.trim() || null
+}
+
+export function inheritedUtilityCurrency(
+  tariff: { code: string | null; pending: boolean },
+  home: { code: string | null | undefined; pending: boolean },
+): InheritedCurrency {
+  if (tariff.code) return { code: tariff.code, source: 'tariff', loading: false }
+  const loading = tariff.pending || home.pending
+  const code = tariff.pending ? null : home.code?.trim() || null
+  return code ? { code, source: 'home', loading } : { code: null, source: null, loading }
 }
 
 function isCurrencyCode(code: string): boolean {

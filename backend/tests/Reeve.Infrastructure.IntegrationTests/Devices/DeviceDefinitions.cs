@@ -53,11 +53,13 @@ internal static class DeviceDefinitions
         var accessor = Substitute.For<ICurrentUserAccessor>();
         accessor.Principal.Returns((ClaimsPrincipal?)null);
         var accessContexts = TestAccessContexts.Create(db, authorization, accessor);
-        var devices = new DeviceService(
-            db, clock, TestPluginInstanceManagers.Build(), Substitute.For<IDeviceRealtimeNotifier>(), TestDomainMetrics.Create(),
-            TestCommandLogs.For(db), authorizationService: authorization, currentUserAccessor: accessor, accessContexts: accessContexts,
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
+        var devices = TestDeviceServices.Create(
+            db,
+            clock,
+            plugins: TestPluginInstanceManagers.Build(),
+            authorization: authorization,
+            accessor: accessor,
+            accessContexts: accessContexts);
         var physical = new PhysicalDeviceService(
             db, clock, accessor, authorization, accessContexts, TestPluginInstanceManagers.Build(), TestSessionLoss.None(),
             new FakeLiveDeviceStates(),

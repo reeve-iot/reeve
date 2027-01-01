@@ -110,18 +110,13 @@ public sealed class DeviceReadSessionTests(LiveDeviceWorld world) : IClassFixtur
         var sessionLoss = SessionLoss(provider.GetRequiredService<IServiceScopeFactory>());
         var plugins = new FakePluginConfigView();
         plugins.Publish(PluginViews.Over(database).Current.Instances);
-        var devices = new DeviceService(
+        var devices = TestDeviceServices.Create(
             database,
             world.Clock,
-            Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            TestDomainMetrics.Create(),
-            world.CommandLog,
-            authorizationService: authorization,
-            currentUserAccessor: accessor,
+            commandLog: world.CommandLog,
+            authorization: authorization,
+            accessor: accessor,
             accessContexts: accessContexts,
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<DeviceService>.Instance,
             sessionLoss: sessionLoss,
             liveStates: world.States,
             pluginConfig: plugins);

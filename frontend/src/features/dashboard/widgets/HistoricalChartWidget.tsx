@@ -1,18 +1,16 @@
-import { useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import CircularProgress from '@mui/material/CircularProgress'
 import type { HistoricalChartWidget as HistoricalChartWidgetType } from '../types'
-import { apiClient } from '../../../lib/api'
-import { queryKeys } from '../../../lib/queryKeys'
 import { pickMostDistantColor } from './chartColors'
 import { useChartTheme } from './chartTheme'
 import { formatTimestamp } from '../../../lib/formatDate'
-import { useHomeTimeZone } from '../../home/useHomeTimeZone'
 import { buildTimeAxis, hasPlottableData, planUnitCharts, plotSeriesFromChart } from '../../devices/components/historyChartPlan'
 import { readableSeriesName } from '../../devices/components/residentHistorySeries'
 import { UnitHistoryChart } from '../../devices/components/UnitHistoryChart'
+import { useQuestion } from '../../widget-sdk/react/useQuestion'
+import { useWatch } from '../../widget-sdk/react/useWatch'
 
 const WIDGET_ASPECT = 2.2
 
@@ -22,7 +20,8 @@ interface Props {
 
 export function HistoricalChartWidget({ widget }: Props) {
   const ct = useChartTheme()
-  const { timeZone } = useHomeTimeZone()
+  const home = useWatch({ kind: 'home' })
+  const timeZone = home.status === 'ready' ? (home.value.timeZone ?? undefined) : undefined
   const syncId = useId()
   const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(() => new Set<string>())
   const toggleSeries = (key: string) =>
@@ -32,26 +31,10 @@ export function HistoricalChartWidget({ widget }: Props) {
       return next
     })
   const enabled = widget.series.length > 0
-  const seriesFingerprint = widget.series
-    .map((s) => `${s.id}:${s.deviceId}:${s.metricName}:${s.color ?? 'auto'}`)
-    .join('|')
-
-  const { data, isLoading, isError } = useQuery({
-    queryKey: queryKeys.analyticsChart(widget.id, widget.timeRangeHours, seriesFingerprint),
-    queryFn: () => {
-      const now = new Date()
-      const fromUtc = new Date(now.getTime() - widget.timeRangeHours * 3600 * 1000).toISOString()
-      const toUtc = now.toISOString()
-      return apiClient.analytics.getChartData({
-        fromUtc,
-        toUtc,
-        series: widget.series.map((s) => ({ deviceId: s.deviceId, metricName: s.metricName })),
-      })
-    },
-    enabled,
-    staleTime: 60_000,
-    refetchInterval: 120_000,
-  })
+  const { data, isLoading, failed } = useQuestion(
+    enabled ? { kind: 'chart', lastHours: widget.timeRangeHours, series: widget.series } : null,
+    { refreshMs: 120_000 },
+  )
 
   if (!enabled) {
     return (
@@ -71,7 +54,7 @@ export function HistoricalChartWidget({ widget }: Props) {
     )
   }
 
-  if (isError || !data) {
+  if (failed || !data) {
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', p: 2 }}>
         <Typography variant="body2" color="errorText">

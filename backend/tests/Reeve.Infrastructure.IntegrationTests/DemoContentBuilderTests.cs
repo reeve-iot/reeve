@@ -632,19 +632,12 @@ public sealed partial class DemoContentBuilderTests
         {
             _db = db;
             AuthorizationService = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), _clock);
-            var deviceAccessor = Substitute.For<ICurrentUserAccessor>();
-            DeviceService = new DeviceService(
+            DeviceService = TestDeviceServices.Create(
                 db,
                 _clock,
-                PluginManager,
-                new NoOpRealtimeNotifier(),
-                TestDomainMetrics.Create(),
-                TestCommandLogs.For(db),
-                authorizationService: AuthorizationService,
-                currentUserAccessor: deviceAccessor,
-                accessContexts: TestAccessContexts.Create(db, AuthorizationService, deviceAccessor),
-                ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-                logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(), liveStates: new FakeLiveDeviceStates(), pluginConfig: PluginViews.Over(db));
+                plugins: PluginManager,
+                notifier: new NoOpRealtimeNotifier(),
+                authorization: AuthorizationService);
         }
 
         public async Task GrantDeviceControlAsync(Guid userId)

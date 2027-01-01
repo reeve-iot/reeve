@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { thirdPartyNotices } from './third-party-notices.ts'
+import { widgetRuntime } from './widget-runtime.ts'
 
 const BUILD_ID_PLACEHOLDER = '__BUILD_ID__'
 
@@ -38,6 +39,7 @@ const backendTarget = process.env.VITE_DEV_PROXY_TARGET ?? 'http://127.0.0.1:529
 export default defineConfig({
   plugins: [
     react(),
+    widgetRuntime(),
     stampServiceWorker(),
     thirdPartyNotices({
       fileName: 'third-party-notices.txt',

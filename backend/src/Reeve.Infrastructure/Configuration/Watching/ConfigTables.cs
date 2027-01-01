@@ -34,7 +34,8 @@ internal static class ConfigTables
 
         Of<LogicalDevice>(
             ConfigGroup.Devices, e => e.FriendlyName, e => e.DeviceType, e => e.RetiredAtUtc, e => e.FailoverPolicy,
-            e => e.CriticalCapabilityKeysJson, e => e.FreshnessTtlSecondsOverride, e => e.RoomId),
+            e => e.CriticalCapabilityKeysJson, e => e.FreshnessTtlSecondsOverride, e => e.RoomId, e => e.ExcludeFromAverageTemperature,
+            e => e.BasicTilePreferences!, e => e.ReplacedByDeviceId),
         Of<Room>(ConfigGroup.Devices, e => e.Name),
         Of<DeviceSource>(
             ConfigGroup.Devices, e => e.LogicalDeviceId, e => e.PluginInstanceId, e => e.ExternalId, e => e.Priority, e => e.DeviceType),
@@ -49,7 +50,8 @@ internal static class ConfigTables
             ConfigGroup.Access, e => e.UserId, e => e.LogicalDeviceId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime),
         Of<SceneAccessOverride>(ConfigGroup.Access, e => e.UserId, e => e.SceneId, e => e.Mode),
         Of<SceneAccessTimeWindow>(ConfigGroup.Access, e => e.UserId, e => e.SceneId, e => e.DayOfWeek, e => e.StartTime, e => e.EndTime),
-        Of<UserPresenceDevice>(ConfigGroup.Access, e => e.LogicalDeviceId, e => e.UserId),
+        Of<UserPresenceDevice>(
+            ConfigGroup.Access, e => e.LogicalDeviceId, e => e.UserId, e => e.DeviceKind, e => e.ReporterLabel),
 
         Of<Helper>(
             ConfigGroup.Helpers, e => e.Name, e => e.AttachedToLogicalDeviceId, e => e.ExpressionBody,

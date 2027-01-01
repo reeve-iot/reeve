@@ -47,11 +47,15 @@ export function answerCriticalConfirmation(confirmed: boolean): void {
   head.settle.forEach((settle) => settle(confirmed))
 }
 
+export function declineCriticalConfirmations(): void {
+  while (useCriticalConfirmationStore.getState().queue.length > 0) answerCriticalConfirmation(false)
+}
+
 export function registerCriticalConfirmationHost(): () => void {
   useCriticalConfirmationStore.setState((state) => ({ hosts: state.hosts + 1 }))
   return () => {
     const hosts = useCriticalConfirmationStore.getState().hosts - 1
     useCriticalConfirmationStore.setState({ hosts })
-    if (hosts === 0) while (useCriticalConfirmationStore.getState().queue.length > 0) answerCriticalConfirmation(false)
+    if (hosts === 0) declineCriticalConfirmations()
   }
 }

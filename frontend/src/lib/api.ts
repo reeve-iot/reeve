@@ -459,6 +459,21 @@ function blueprintRerenderQuery(approveScripts?: boolean, discardDraft?: boolean
   return parts.length > 0 ? `?${parts.join('&')}` : ''
 }
 
+const sceneActivationResponseSchema = z.object({
+  dispatchedActionCount: z.number(),
+  skippedActions: z.array(
+    z.object({
+      deviceId: z.string(),
+      capabilityKey: z.string(),
+      reason: z.string(),
+      detail: z.string().nullable(),
+      code: z.string().nullable().optional(),
+    }),
+  ),
+})
+
+export type SceneActivationResponse = z.infer<typeof sceneActivationResponseSchema>
+
 export type DeviceHistoryRange = {
   fromUtc?: string
   toUtc?: string
@@ -2833,18 +2848,7 @@ export const apiClient = {
           method: 'POST',
           url: `/api/scenes/${sceneId}/activate`,
         },
-        z.object({
-          dispatchedActionCount: z.number(),
-          skippedActions: z.array(
-            z.object({
-              deviceId: z.string(),
-              capabilityKey: z.string(),
-              reason: z.string(),
-              detail: z.string().nullable(),
-              code: z.string().nullable().optional(),
-            }),
-          ),
-        }),
+        sceneActivationResponseSchema,
       ),
     setEnabled: (sceneId: string, enabled: boolean) =>
       apiRequest(

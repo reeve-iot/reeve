@@ -19,6 +19,7 @@ using Reeve.Tests.Shared;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.EntityFrameworkCore;
 using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
@@ -66,6 +67,7 @@ internal static class DeviceRows
     {
         AddDatabase(services, connectionString, interceptors);
         services.AddDeviceStateWriter();
+        services.AddCommandLogWriter();
         if (services.All(service => service.ServiceType != typeof(IMachineRunStore)))
         {
             services.AddDbContext<WorkflowDbContext>(options =>

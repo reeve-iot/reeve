@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
@@ -8,6 +10,8 @@ namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class DeviceIngestView : DeviceFacts
 {
+    private ImmutableArray<DeviceCapabilityResponse> capabilities;
+
     public required CapabilityAvailabilityDescriptor? OutboundActiveDescriptor { get; init; }
 
     public IReadOnlyCollection<DeviceChannelLabel> ChannelLabels { get; init; } = [];
@@ -15,6 +19,11 @@ internal sealed class DeviceIngestView : DeviceFacts
     public string? CriticalCapabilityKeysJson { get; init; }
 
     public CheckedAnnouncements CheckedAnnouncements { get; } = new();
+
+    public ImmutableArray<DeviceCapabilityResponse>? Capabilities => capabilities.IsDefault ? null : capabilities;
+
+    public void HoldCapabilities(ImmutableArray<DeviceCapabilityResponse> read) =>
+        ImmutableInterlocked.InterlockedInitialize(ref capabilities, read);
 
     public CapabilityAvailabilityDescriptor? ActiveDescriptor => ActiveSource?.Descriptor;
 
@@ -63,7 +72,9 @@ internal sealed class DeviceIngestView : DeviceFacts
                         s.Health,
                         s.Priority,
                         s.OfflineByHost,
-                        s.CurrentState == null ? null : s.CurrentState.CapabilityDescriptorJson))
+                        s.CurrentState == null ? null : s.CurrentState.CapabilityDescriptorJson,
+                        s.CurrentState == null ? null : s.CurrentState.CapturedAtUtc,
+                        s.CurrentState == null ? null : s.CurrentState.LastSeenAtUtc))
                     .ToList(),
                 ChannelLabels = d.ChannelLabels.ToList(),
             })

@@ -4,25 +4,9 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Alert from '@mui/material/Alert'
 import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
-import { useQuery } from '@tanstack/react-query'
-import { queryKeys } from '../../../lib/queryKeys'
-import { fetchExternal } from '../../../lib/fetchExternal'
+import { useWeather } from '../../weather/useWeather'
 import type { WeatherWidget as WeatherWidgetType } from '../types'
 import { formatNumber } from '../../../lib/formatNumber'
-
-interface WeatherData {
-  current: {
-    temperature_2m: number
-    weather_code: number
-    wind_speed_10m: number
-    relative_humidity_2m: number
-  }
-  daily: {
-    temperature_2m_max: number[]
-    temperature_2m_min: number[]
-    weather_code: number[]
-  }
-}
 
 const getWeatherIcon = (code: number): string => {
   if (code === 0 || code === 1) return '☀️'
@@ -49,28 +33,12 @@ const getWeatherDescription = (code: number): string => {
   return 'Unknown'
 }
 
-async function fetchWeatherData(lat: number, lng: number): Promise<WeatherData> {
-  const params = new URLSearchParams({
-    latitude: lat.toString(),
-    longitude: lng.toString(),
-    current: 'temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m',
-    daily: 'temperature_2m_max,temperature_2m_min,weather_code',
-  })
-
-  return fetchExternal<WeatherData>(`https://api.open-meteo.com/v1/forecast?${params}`)
-}
-
 interface WeatherWidgetProps {
   widget: WeatherWidgetType
 }
 
 export function WeatherWidget({ widget }: WeatherWidgetProps) {
-  const { data: weather, isLoading, error } = useQuery({
-    queryKey: queryKeys.weather(widget.latitude, widget.longitude),
-    queryFn: () => fetchWeatherData(widget.latitude, widget.longitude),
-    staleTime: 10 * 60 * 1000,
-    refetchInterval: 10 * 60 * 1000,
-  })
+  const { data: weather, isLoading, error } = useWeather(widget.latitude, widget.longitude)
 
   if (isLoading) {
     return (

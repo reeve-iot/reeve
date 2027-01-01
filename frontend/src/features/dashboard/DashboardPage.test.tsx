@@ -593,7 +593,7 @@ describe('DashboardPage — read-only in Basic', () => {
         ),
       ),
     })
-    server.use(http.get(`/api/devices/${MISSING_DEVICE_ID}`, () => new HttpResponse(null, { status: 500 })))
+    server.use(http.get('/api/devices/bulk', () => new HttpResponse(null, { status: 500 })))
 
     mountDashboard()
 

@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Contracts;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Generations;
+using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Persistence;
 
@@ -21,6 +23,7 @@ public sealed class DeviceIngestViewCache : IDisposable
     private static readonly TimeSpan NegativeTtl = TimeSpan.FromSeconds(15);
 
     private readonly Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<DeviceIngestView>>> _load;
+    private readonly Func<IReadOnlyCollection<Guid>, CancellationToken, Task<ILookup<Guid, DeviceCapabilityResponse>>> _loadCapabilities;
     private readonly ISystemClock _clock;
     private readonly IClusterBus _clusterBus;
     private readonly DeviceIngestViewPending _pending;
@@ -42,7 +45,13 @@ public sealed class DeviceIngestViewCache : IDisposable
         IClusterBus clusterBus,
         DeviceIngestViewPending pending,
         IConfigView<DeviceState> devices)
-        : this(clock, clusterBus, pending, devices, (ids, ct) => LoadInScopeAsync(scopeFactory, ids, ct))
+        : this(
+            clock,
+            clusterBus,
+            pending,
+            devices,
+            (ids, ct) => LoadInScopeAsync(scopeFactory, ids, ct),
+            (ids, ct) => LoadCapabilitiesInScopeAsync(scopeFactory, ids, ct))
     {
     }
 
@@ -51,8 +60,15 @@ public sealed class DeviceIngestViewCache : IDisposable
         ISystemClock clock,
         IClusterBus clusterBus,
         DeviceIngestViewPending pending,
-        IConfigView<DeviceState> devices)
-        : this(clock, clusterBus, pending, devices, (ids, ct) => LoadEachAsync(load, ids, ct))
+        IConfigView<DeviceState> devices,
+        Func<IReadOnlyCollection<Guid>, CancellationToken, Task<ILookup<Guid, DeviceCapabilityResponse>>>? loadCapabilities = null)
+        : this(
+            clock,
+            clusterBus,
+            pending,
+            devices,
+            (ids, ct) => LoadEachAsync(load, ids, ct),
+            loadCapabilities ?? ((_, _) => throw new NotSupportedException("This cache was built without a capability loader.")))
     {
     }
 
@@ -61,9 +77,11 @@ public sealed class DeviceIngestViewCache : IDisposable
         IClusterBus clusterBus,
         DeviceIngestViewPending pending,
         IConfigView<DeviceState> devices,
-        Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<DeviceIngestView>>> load)
+        Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<DeviceIngestView>>> load,
+        Func<IReadOnlyCollection<Guid>, CancellationToken, Task<ILookup<Guid, DeviceCapabilityResponse>>> loadCapabilities)
     {
         _load = load;
+        _loadCapabilities = loadCapabilities;
         _clock = clock;
         _clusterBus = clusterBus;
         _pending = pending;
@@ -187,6 +205,22 @@ public sealed class DeviceIngestViewCache : IDisposable
         }
 
         return views;
+    }
+
+    internal async Task FillCapabilitiesAsync(
+        IReadOnlyCollection<DeviceIngestView> views, CancellationToken cancellationToken)
+    {
+        var empty = views.Where(view => view.Capabilities is null).ToArray();
+        if (empty.Length == 0)
+        {
+            return;
+        }
+
+        var read = await _loadCapabilities(empty.Select(view => view.Id).Distinct().ToArray(), cancellationToken).ConfigureAwait(false);
+        foreach (var view in empty)
+        {
+            view.HoldCapabilities([.. read[view.Id].OrderBy(capability => capability.DisplayName)]);
+        }
     }
 
     private DeviceIngestView? Held(Guid logicalDeviceId) =>
@@ -350,6 +384,16 @@ public sealed class DeviceIngestViewCache : IDisposable
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         return await DeviceIngestView.LoadAsync(dbContext, logicalDeviceIds, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<ILookup<Guid, DeviceCapabilityResponse>> LoadCapabilitiesInScopeAsync(
+        IServiceScopeFactory scopeFactory,
+        IReadOnlyCollection<Guid> logicalDeviceIds,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await DeviceCapabilityRows.ReadAsync(dbContext, logicalDeviceIds, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<IReadOnlyList<DeviceIngestView>> LoadEachAsync(

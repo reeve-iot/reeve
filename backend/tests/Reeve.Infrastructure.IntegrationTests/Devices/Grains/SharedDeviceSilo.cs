@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Reeve.Infrastructure.BackendCluster;
+using Reeve.Infrastructure.Devices.CommandLog;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.BackendCluster;
 using Reeve.Infrastructure.Persistence;
@@ -107,6 +108,7 @@ internal static class SharedDeviceSilo
                 services.AddScoped(_ => new ReeveDbContext(
                     new DbContextOptionsBuilder<ReeveDbContext>().UseNpgsql(current!).UseTimescaleDb().Options));
                 services.AddDeviceStateWriter();
+                services.AddCommandLogWriter();
                 services.AddDbContext<WorkflowDbContext>(
                     (_, options) => options.UseNpgsql(current!).UseWorkflowPostgreSqlSchema(),
                     ServiceLifetime.Scoped,

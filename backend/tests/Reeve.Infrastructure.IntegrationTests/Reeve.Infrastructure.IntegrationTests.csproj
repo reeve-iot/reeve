@@ -154,6 +154,7 @@
     <Compile Include="..\Shared\Fakes\FakeDeviceView.cs" Link="Shared\Fakes\FakeDeviceView.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginConfigView.cs" Link="Shared\Fakes\FakePluginConfigView.cs" />
     <Compile Include="..\Shared\Fakes\PluginViews.cs" Link="Shared\Fakes\PluginViews.cs" />
+    <Compile Include="..\Shared\Fakes\TestDeviceServices.cs" Link="Shared\Fakes\TestDeviceServices.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\StoredPlugins.cs" Link="Shared\StoredPlugins.cs" />
     <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />
   </ItemGroup>

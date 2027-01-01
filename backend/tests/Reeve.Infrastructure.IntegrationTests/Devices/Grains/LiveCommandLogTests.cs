@@ -51,7 +51,7 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_grain_keeps_the_newest_twenty_finished_commands_for_ten_seconds()
+    public async Task The_grain_keeps_the_newest_twenty_finished_commands_with_no_time_limit()
     {
         var device = await world.SeedAsync(TestLamps.Light());
         var grain = world.Grain(device.DeviceId);
@@ -64,11 +64,32 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
         }
 
         var held = (await grain.ReadAsync([device.SourceId])).FinishedCommands;
-        world.Time.Advance(TimeSpan.FromSeconds(10));
+        world.Time.Advance(TimeSpan.FromDays(1));
         var later = (await grain.ReadAsync([device.SourceId])).FinishedCommands;
 
         held.Should().BeEquivalentTo(commands.Skip(1));
-        later.Should().BeEmpty();
+        later.Should().BeEquivalentTo(commands.Skip(1));
+    }
+
+    [Fact]
+    public async Task A_grain_that_wakes_holds_the_stored_commands_of_its_device()
+    {
+        var device = await world.SeedAsync(TestLamps.Light());
+        var rows = Enumerable.Range(0, 21).Select(second =>
+        {
+            var row = new DeviceCommandLog(
+                Guid.NewGuid(), device.DeviceId, null, "light.isOn", null, CommandExecutionStatus.Pending,
+                DeviceRows.Start.AddSeconds(second), device.SourceId);
+            row.Complete(CommandExecutionStatus.Accepted, DeviceRows.Start.AddSeconds(second), null);
+            return row;
+        }).ToArray();
+        await using var database = world.Database();
+        database.DeviceCommandLogs.AddRange(rows);
+        await database.SaveChangesAsync();
+
+        var held = (await world.Grain(device.DeviceId).ReadAsync([device.SourceId])).FinishedCommands;
+
+        held.Should().Equal(rows.Skip(1).Select(FinishedDeviceCommand.Of));
     }
 
     private async Task AssertShownOnceAsync(SeededDevice device, Guid userId, Guid commandId, string? sender)
@@ -84,7 +105,12 @@ public sealed class LiveCommandLogTests : IAsyncLifetime
                 LiveDeviceWorld.Plugin(device).Manager, TestSessionLoss.None(), world.States, PluginViews.Over(database))
             .GetPhysicalDeviceAsync(userId, device.SourceId);
 
+        var bulk = await world.DeviceService(database, LiveDeviceWorld.Plugin(device).Manager, world.States)
+            .GetTypedDevicesBulkAsync(userId, [device.DeviceId]);
+
         logical.RecentCommands.Should().ContainSingle(command => command.Id == commandId)
+            .Which.RequestedBy.Should().Be(sender);
+        bulk.Should().ContainSingle().Which.RecentCommands.Should().ContainSingle(command => command.Id == commandId)
             .Which.RequestedBy.Should().Be(sender);
         physical.RecentCommands.Should().ContainSingle(command => command.Id == commandId)
             .Which.RequestedBy.Should().Be(sender);

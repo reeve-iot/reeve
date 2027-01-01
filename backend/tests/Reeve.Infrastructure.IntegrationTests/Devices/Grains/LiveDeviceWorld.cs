@@ -9,6 +9,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Orleans;
+using Orleans.Hosting;
+using Orleans.Metadata;
+using Orleans.Runtime;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Application.Devices;
@@ -52,6 +56,10 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
 
     internal CommandCounter SiloCommands { get; } = new();
 
+    internal HeldStatement SiloHold { get; } = new();
+
+    internal ActivationTurns Activations { get; } = new();
+
     internal TestClock Clock { get; } = new(DeviceRows.Start);
 
     internal string ConnectionString => cluster.ConnectionString;
@@ -73,12 +81,17 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         cluster = await BackendTestCluster.StartAsync(0, new SiloSetup
         {
             Clock = Time,
-            Services = services => DeviceRows.AddDeviceServices(services, DeviceRows.Pooled(cluster.ConnectionString), SiloCommands),
+            Services = services => DeviceRows.AddDeviceServices(services, DeviceRows.Pooled(cluster.ConnectionString), SiloCommands, SiloHold),
+            Silo = silo => silo.Services.AddSingleton<IConfigureGrainContextProvider>(Activations),
         });
         await cluster.AddSiloAsync();
     }
 
-    public async ValueTask DisposeAsync() => await cluster.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        SiloHold.Release();
+        await cluster.DisposeAsync();
+    }
 
     internal ReeveDbContext Database(params IInterceptor[] interceptors) => new(Options(interceptors).Options);
 
@@ -210,22 +223,15 @@ public sealed class LiveDeviceWorld : IAsyncLifetime
         IConfigView<PluginConfig>? pluginConfig = null)
     {
         var authorization = Authorization(database);
-        var accessor = Substitute.For<ICurrentUserAccessor>();
-        return new DeviceService(
+        return TestDeviceServices.Create(
             database,
             Clock,
-            plugins,
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            TestDomainMetrics.Create(),
-            CommandLog,
-            authorizationService: authorization,
-            currentUserAccessor: accessor,
-            accessContexts: TestAccessContexts.Create(database, authorization, accessor),
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: sessionLoss ?? TestSessionLoss.None(),
+            plugins: plugins,
+            commandLog: CommandLog,
+            authorization: authorization,
+            sessionLoss: sessionLoss,
             liveStates: states,
-            pluginConfig: pluginConfig ?? PluginViews.Over(database));
+            pluginConfig: pluginConfig);
     }
 
     internal static (IPluginInstanceManager Manager, IInputPlugin Plugin, List<DeviceCommand> Sent) Plugin(SeededDevice device)
@@ -299,5 +305,54 @@ internal sealed class CommandCounter : DbCommandInterceptor
     {
         Interlocked.Increment(ref commands);
         return ValueTask.FromResult(result);
+    }
+}
+
+internal sealed class ActivationTurns : IConfigureGrainContextProvider, IConfigureGrainContext
+{
+    private int ended;
+
+    public int Ended => Volatile.Read(ref ended);
+
+    public bool TryGetConfigurator(GrainType grainType, GrainProperties properties, out IConfigureGrainContext configurator)
+    {
+        configurator = this;
+        return grainType == GrainType.Create("device");
+    }
+
+    public void Configure(IGrainContext context) =>
+        context.ObservableLifecycle.Subscribe(
+            nameof(ActivationTurns), GrainLifecycleStage.Last, cancelled =>
+            {
+                _ = Task.Factory.StartNew(
+                    () => Interlocked.Increment(ref ended), CancellationToken.None, TaskCreationOptions.None,
+                    TaskScheduler.Current);
+                return Task.CompletedTask;
+            });
+}
+
+internal sealed class HeldStatement : DbCommandInterceptor
+{
+    private TaskCompletionSource? released;
+    private int armed;
+
+    public void HoldNext()
+    {
+        released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref armed, 1);
+    }
+
+    public void Release() => released?.TrySetResult();
+
+    public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.Exchange(ref armed, 0) == 1)
+        {
+            await released!.Task.WaitAsync(cancellationToken);
+        }
+
+        return result;
     }
 }

@@ -16,6 +16,7 @@ export const widgetManifestSchema = z.object({
   })).default([]),
   capabilities: z.array(z.string()).default([]),
   minBackendVersion: z.string().optional(),
+  sdk: z.unknown().optional(),
   icon: z.string().optional(),
 });
 

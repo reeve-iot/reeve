@@ -102,22 +102,12 @@ public sealed class DeviceServiceHiddenDeviceReadTests : IDisposable
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        var authorization = new AuthorizationService(db, AccessViews.Over(db), HomeConfigs.Over(db), clock);
-        return new DeviceService(
+        return TestDeviceServices.Create(
             db,
             clock,
-            Substitute.For<IPluginInstanceManager>(),
-            Substitute.For<IDeviceRealtimeNotifier>(),
-            new DomainMetrics(new NoOpMeterFactory()),
-            RecordingCommandLogStore.Discarding(),
-            authorizationService: authorization,
-            currentUserAccessor: accessor,
+            accessor: accessor,
             accessContexts: TestAccessContexts.Create(db, scope, accessor),
-            ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-            logger: NullLogger<DeviceService>.Instance,
-            sessionLoss: new SessionLossReader(presence, deployments, NullLogger<SessionLossReader>.Instance),
-            liveStates: new FakeLiveDeviceStates(),
-            pluginConfig: PluginViews.Over(db));
+            sessionLoss: new SessionLossReader(presence, deployments, NullLogger<SessionLossReader>.Instance));
     }
 
     private async Task SeedViewerAsync()

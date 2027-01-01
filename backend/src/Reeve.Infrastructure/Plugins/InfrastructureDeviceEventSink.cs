@@ -509,7 +509,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 return null;
             }
 
-            await DeviceCapabilityRows.SyncAsync(dbContext, logicalDevice.Id, effectiveRegistration.DeviceSourceId, discovery.Capabilities, cancellationToken);
+            await DeviceCapabilityRows.SyncAsync(dbContext, _ingestViewCache, logicalDevice.Id, effectiveRegistration.DeviceSourceId, discovery.Capabilities, cancellationToken);
 
             if (gated.Applied is { } applied)
             {

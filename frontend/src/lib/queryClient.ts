@@ -6,6 +6,7 @@ import { useDashboardStore } from '../features/dashboard/store/dashboardStore'
 import { resetWorkflowEditorStore } from '../features/automations/workflow-editor/store/workflowEditorStore'
 import { clearHiddenPresenceDevices } from '../features/geofences/useHiddenPresenceDevices'
 import { isCriticalCommandDeclined } from '../features/devices/critical/criticalCommandDeclined'
+import { declineCriticalConfirmations } from '../features/devices/critical/criticalConfirmation'
 import { latestHelperChanges } from '../features/helpers/latestHelperChanges'
 
 export interface ResidentFacingErrorCopy {
@@ -83,6 +84,7 @@ export const queryClient = new QueryClient({
 
 export function tearDownSessionState(): void {
   beginNewSessionGeneration()
+  declineCriticalConfirmations()
   queryClient.clear()
   clearCachedViewMode()
   resetViewModeStore()

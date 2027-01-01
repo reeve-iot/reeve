@@ -35,7 +35,7 @@ afterEach(() => {
 describe('HelperNumberWidget input in a browser that groups with "."', () => {
   it('refuses a typed "1.500" instead of setting 1.5, and sets the comma reading', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.helpers, 'get').mockResolvedValue(helper('21.5'))
+    vi.spyOn(apiClient.helpers, 'list').mockResolvedValue([helper('21.5')])
     const setValue = vi.spyOn(apiClient.helpers, 'setValue').mockResolvedValue(helper('1.5'))
     render(<HelperNumberWidget widget={{ type: 'helperNumber', helperId: HELPER_ID }} />)
     const input = (await screen.findByTestId('helper-number-input-thermostat')).querySelector('input') as HTMLInputElement

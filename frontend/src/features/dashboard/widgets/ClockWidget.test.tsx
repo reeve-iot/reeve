@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '../../../test/render'
@@ -111,5 +111,25 @@ describe('ClockWidget', () => {
     const face = await screen.findByRole('img', { name: '10:00:00, Home time · America/New_York' })
     expect(face).toBeVisible()
     expect(face.querySelector('line[stroke-width="3"]')).toHaveAttribute('transform', 'rotate(300 50 50)')
+  })
+})
+
+describe('ClockWidget ticking', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-04-08T14:00:00Z'))
+  })
+
+  afterEach(() => vi.useRealTimers())
+
+  it('moves on every second', () => {
+    render(<ClockWidget widget={{ id: 'widget-1', type: 'clock', label: null, format: 'digital', timezone: 'Asia/Tokyo' }} />)
+    expect(screen.getByText('23:00:00')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+
+    expect(screen.getByText('23:00:01')).toBeInTheDocument()
   })
 })

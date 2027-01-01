@@ -79,6 +79,32 @@ public sealed class DeviceGrainWaitingRunTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Runs_that_wait_on_two_devices_loaded_together_each_reach_their_own_device()
+    {
+        await StartAsync(1, [("w", WaitBlock.DefaultTypeId)]);
+        var other = Guid.NewGuid();
+        await DeviceRows.AddDeviceAsync(world.Cluster.ConnectionString, other, new StoredState());
+        var quiet = Guid.NewGuid();
+        await DeviceRows.AddDeviceAsync(world.Cluster.ConnectionString, quiet, new StoredState());
+        var onFirst = await ParkOnAsync(Property);
+        world.Waits.Trigger("w", [PropertyWaitKey.OfDevice(other), PropertyWaitKey.Of(other, Property)]);
+        var onOther = await world.AdmitAsync();
+        await world.Grain(world.Cluster.Silos[0], onOther).Run();
+        var parked = await world.ParkedAsync(onOther);
+        const DeviceWakeParts Everything = DeviceWakeParts.Sources | DeviceWakeParts.WaitingRuns;
+
+        var wakes = await world.Cluster.Silos[0].Main.GetRequiredService<IDeviceWakeQuery>().LoadAsync(
+            new Dictionary<Guid, DeviceWakeParts> { [Device] = Everything, [other] = Everything, [quiet] = Everything });
+
+        wakes[Device].Runs.Waiting.Should().Equal(
+            new WaitingRun(onFirst.ExecutionId, Property, onFirst.WaitSequence, WorkflowRunWorld.Owner));
+        wakes[other].Runs.Waiting.Should().Equal(
+            new WaitingRun(onOther, Property, parked.WaitSequence, WorkflowRunWorld.Owner));
+        wakes[quiet].Runs.Waiting.Should().BeEmpty();
+        wakes[quiet].Sources.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_run_that_waits_again_on_the_property_is_woken_again_and_a_late_delivery_leaves_it_attached()
     {
         await StartAsync(1, [("a", PropertyWaitBlock.BrightnessTypeId), ("b", PropertyWaitBlock.BrightnessTypeId), ("c", ProbeLeafBlock.TypeId)]);
