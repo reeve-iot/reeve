@@ -23,12 +23,15 @@ public sealed class DeviceGrainWakeTests : IAsyncLifetime
 
     private BackendTestCluster cluster = null!;
 
-    public async ValueTask InitializeAsync() =>
-        cluster = await BackendTestCluster.StartAsync(1, new SiloSetup
+    public async ValueTask InitializeAsync()
+    {
+        cluster = await BackendTestCluster.StartAsync(0, new SiloSetup
         {
             Services = services => DeviceRows.AddDeviceServices(
                 services, DeviceRows.Pooled(cluster.ConnectionString), statements, held),
         });
+        await cluster.AddSiloAsync();
+    }
 
     public async ValueTask DisposeAsync()
     {

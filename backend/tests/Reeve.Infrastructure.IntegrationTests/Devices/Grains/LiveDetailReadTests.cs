@@ -4,9 +4,14 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
 using Reeve.Contracts;
+using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Authentication;
+using Reeve.Infrastructure.Authorization;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
@@ -229,6 +234,73 @@ public sealed class LiveDetailReadTests(LiveDeviceWorld world) : IClassFixture<L
         var bulk = await service.GetTypedDevicesBulkAsync(userId, [.. asked.OrderDescending()]);
 
         bulk.Select(detail => detail.Id).Should().Equal(seeded.Skip(2).Select(device => device.DeviceId).Order());
+    }
+
+    [Fact]
+    public async Task A_token_limited_to_rooms_is_not_told_the_replacement_its_user_may_see()
+    {
+        var userId = await world.SeedMemberAsync();
+        var retired = await world.SeedAsync(TestLamps.Light());
+        var successor = await world.SeedAsync(TestLamps.Light(), name: "Successor");
+        var roomId = Guid.NewGuid();
+        await using var database = world.Database();
+        database.Rooms.Add(new Room(roomId, SeedIds.HomeId, $"Room-{roomId:N}", 1, null, DeviceRows.Start));
+        await database.SaveChangesAsync();
+        (await database.LogicalDevices.SingleAsync(found => found.Id == retired.DeviceId))
+            .AssignRoom(roomId, DeviceRows.Start.AddSeconds(1));
+        await database.SaveChangesAsync();
+        await RetireAsync(database, retired, successor.DeviceId);
+        var accessor = Substitute.For<ICurrentUserAccessor>();
+        var authorization = new AuthorizationService(
+            database, AccessViews.Over(database), HomeConfigs.Over(database), world.Clock,
+            currentUserAccessor: accessor,
+            patScopeFilter: new PatScopeFilter(database, Substitute.For<IAuditWriter>()));
+        var service = TestDeviceServices.Create(
+            database, world.Clock, authorization: authorization, accessor: accessor, liveStates: world.States);
+        var ofRooms = Token(userId, new PatDeviceFilter { Mode = PatDeviceFilterMode.Groups, GroupIds = [roomId] });
+        var unlimited = Token(userId, null);
+
+        accessor.Principal.Returns(ofRooms);
+        var single = await service.GetTypedDeviceAsync(userId, retired.DeviceId);
+        var joined = await service.GetTypedDevicesBulkAsync(userId, [retired.DeviceId, successor.DeviceId]);
+
+        foreach (var detail in new[] { single, joined.Should().ContainSingle().Subject })
+        {
+            detail.Id.Should().Be(retired.DeviceId);
+            detail.ReplacedByDeviceId.Should().BeNull();
+            detail.ReplacedByFriendlyName.Should().BeNull();
+            detail.ReplacementRemoved.Should().BeFalse();
+            Json(detail).Should().NotContain(successor.DeviceId.ToString()).And.NotContain("Successor");
+        }
+
+        accessor.Principal.Returns(unlimited);
+        single = await service.GetTypedDeviceAsync(userId, retired.DeviceId);
+        joined = await service.GetTypedDevicesBulkAsync(userId, [retired.DeviceId, successor.DeviceId]);
+
+        foreach (var detail in new[] { single, joined.Single(found => found.Id == retired.DeviceId) })
+        {
+            detail.ReplacedByDeviceId.Should().Be(successor.DeviceId);
+            detail.ReplacedByFriendlyName.Should().Be("Successor");
+            detail.ReplacementRemoved.Should().BeFalse();
+        }
+    }
+
+    private static ClaimsPrincipal Token(Guid userId, PatDeviceFilter? devices)
+    {
+        List<Claim> claims =
+        [
+            new(ClaimTypes.NameIdentifier, userId.ToString()),
+            new(AuthenticationConstants.TokenTypeClaim, AuthenticationConstants.AccessTokenType),
+            new(PatScopeClaims.TokenIdClaim, Guid.NewGuid().ToString()),
+            new(AuthenticationConstants.PermissionsClaim, PermissionCodes.DevicesView),
+        ];
+        if (devices is not null)
+        {
+            claims.Add(new Claim(
+                PatScopeClaims.ScopeJsonClaim, PatScopeJson.Serialize(new PatScope(PatPermissionFilter.Wildcard, devices))));
+        }
+
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, PatAuthenticationDefaults.SchemeName));
     }
 
     private static string Json(TypedDeviceDetailResponse detail) =>
