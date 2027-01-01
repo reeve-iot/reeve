@@ -5,10 +5,8 @@ using Android.Views;
 using Android.Widget;
 using AndroidX.Core.Content;
 using Microsoft.Extensions.DependencyInjection;
-using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Android;
-using Reeve.Mobile.Core.Devices;
 using Reeve.Mobile.Infrastructure;
 
 namespace Reeve.Mobile.Platforms.Android;
@@ -21,6 +19,8 @@ public sealed class ReeveFavouritesWidgetProvider : AppWidgetProvider, IWidgetUp
     internal const string ComponentClassName = "dev.reeve_iot.mobile.ReeveFavouritesWidgetProvider";
 
     private const int TemplateRequestCode = 0x8401;
+
+    private static int refreshInFlight;
 
     public override void OnUpdate(Context? context, AppWidgetManager? appWidgetManager, int[]? appWidgetIds)
     {
@@ -36,7 +36,7 @@ public sealed class ReeveFavouritesWidgetProvider : AppWidgetProvider, IWidgetUp
         {
             try
             {
-                await RenderAsync(applicationContext, appWidgetManager, appWidgetIds, forceRefresh: true)
+                await RenderAsync(applicationContext, appWidgetManager, appWidgetIds)
                     .ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -52,9 +52,14 @@ public sealed class ReeveFavouritesWidgetProvider : AppWidgetProvider, IWidgetUp
 
     public override void OnDisabled(Context? context)
     {
-        FavouritesWidgetSnapshotSource.Forget();
+        Source()?.Forget();
         base.OnDisabled(context);
     }
+
+    internal static FavouritesWidgetSnapshot SnapshotForCollection() =>
+        Source()?.GetForCollection(RequestBackgroundRefresh) ?? FavouritesWidgetSnapshot.SignedOut();
+
+    internal static void ForgetIfSignedOut() => Source()?.ForgetIfSignedOut();
 
     public Task RefreshAsync() => RefreshAllAsync();
 
@@ -70,7 +75,7 @@ public sealed class ReeveFavouritesWidgetProvider : AppWidgetProvider, IWidgetUp
                 return;
             }
 
-            await RenderAsync(context, manager, ids, forceRefresh: true).ConfigureAwait(false);
+            await RenderAsync(context, manager, ids).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -81,10 +86,11 @@ public sealed class ReeveFavouritesWidgetProvider : AppWidgetProvider, IWidgetUp
     private static async Task RenderAsync(
         Context context,
         AppWidgetManager manager,
-        int[] appWidgetIds,
-        bool forceRefresh)
+        int[] appWidgetIds)
     {
-        var snapshot = await FavouritesWidgetSnapshotSource.GetAsync(forceRefresh).ConfigureAwait(false);
+        var snapshot = Source() is { } source
+            ? await source.BuildAsync().ConfigureAwait(false)
+            : FavouritesWidgetSnapshot.SignedOut();
 
         foreach (var appWidgetId in appWidgetIds)
         {
@@ -142,7 +148,7 @@ public sealed class ReeveFavouritesWidgetProvider : AppWidgetProvider, IWidgetUp
 
         views.SetViewVisibility(
             Resource.Id.widget_favourites_empty_body,
-            snapshot.IsSignedOut ? ViewStates.Gone : ViewStates.Visible);
+            title == FavouritesWidgetSnapshot.NoFavouritesMessage ? ViewStates.Visible : ViewStates.Gone);
 
         views.SetInt(
             Resource.Id.widget_favourites_empty_icon,
@@ -173,156 +179,6 @@ public sealed class ReeveFavouritesWidgetProvider : AppWidgetProvider, IWidgetUp
     internal static int Colour(Context context, int colourResourceId) =>
         ContextCompat.GetColor(context, colourResourceId);
 
-    internal static void Log(string message) =>
-        System.Diagnostics.Debug.WriteLine($"ReeveFavouritesWidgetProvider: {message}");
-}
-
-internal static class FavouritesWidgetSnapshotSource
-{
-    private static readonly SemaphoreSlim Gate = new(1, 1);
-
-    private static readonly TimeSpan ViewModeReadMaxAge = TimeSpan.FromSeconds(10);
-
-    private static readonly object CacheGate = new();
-
-    private static int sessionEpoch;
-
-    private static volatile FavouritesWidgetSnapshot? current;
-    private static DateTimeOffset capturedAtUtc = DateTimeOffset.MinValue;
-    private static int refreshInFlight;
-
-    internal static async Task<FavouritesWidgetSnapshot> GetAsync(
-        bool forceRefresh,
-        CancellationToken cancellationToken = default)
-    {
-        if (!forceRefresh && current is FavouritesWidgetSnapshot cached)
-        {
-            return cached;
-        }
-
-        await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            for (var attempt = 0; ; attempt++)
-            {
-                var epoch = CurrentEpoch();
-
-                FavouritesWidgetSnapshot built;
-                try
-                {
-                    built = await BuildAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    ReeveFavouritesWidgetProvider.Log($"snapshot build failed — {ex.GetType().Name}: {ex.Message}");
-
-                    built = IsAuthenticated() ? current ?? Nothing() : FavouritesWidgetSnapshot.SignedOut();
-                }
-
-                if (!built.IsSignedOut && !MayPublish(epoch))
-                {
-                    ReeveFavouritesWidgetProvider.Log(
-                        "the session moved while the snapshot was building — the cells are dropped, not cached.");
-
-                    if (attempt >= 1 || !IsAuthenticated())
-                    {
-                        return FavouritesWidgetSnapshot.SignedOut();
-                    }
-
-                    continue;
-                }
-
-                lock (CacheGate)
-                {
-                    current = built;
-                    capturedAtUtc = DateTimeOffset.UtcNow;
-                }
-
-                return built;
-            }
-        }
-        finally
-        {
-            Gate.Release();
-        }
-    }
-
-    internal static FavouritesWidgetSnapshot GetForCollection()
-    {
-        FavouritesWidgetSnapshot? cached;
-        DateTimeOffset cachedAtUtc;
-        lock (CacheGate)
-        {
-            cached = current;
-            cachedAtUtc = capturedAtUtc;
-        }
-
-        var decision = FavouritesWidgetCachePolicy.Decide(
-            isAuthenticated: IsAuthenticated(),
-            hasCache: cached is not null,
-            cachedAtUtc,
-            DateTimeOffset.UtcNow);
-
-        switch (decision)
-        {
-            case FavouritesCacheDecision.Evict:
-                Forget();
-
-                RequestBackgroundRefresh();
-                return FavouritesWidgetSnapshot.SignedOut();
-
-            case FavouritesCacheDecision.ServeCache:
-                return cached!;
-
-            default:
-                RequestBackgroundRefresh();
-
-                return cached ?? Nothing();
-        }
-    }
-
-    internal static void Forget()
-    {
-        lock (CacheGate)
-        {
-            current = null;
-            capturedAtUtc = DateTimeOffset.MinValue;
-            sessionEpoch++;
-        }
-    }
-
-    private static int CurrentEpoch()
-    {
-        lock (CacheGate)
-        {
-            return sessionEpoch;
-        }
-    }
-
-    private static bool MayPublish(int epoch)
-    {
-        if (!IsAuthenticated())
-        {
-            Forget();
-            return false;
-        }
-
-        lock (CacheGate)
-        {
-            return epoch == sessionEpoch;
-        }
-    }
-
-    internal static void ForgetIfSignedOut()
-    {
-        if (!IsAuthenticated())
-        {
-            Forget();
-        }
-    }
-
-    private static bool IsAuthenticated() => Resolve<ISessionService>()?.IsAuthenticated == true;
-
     private static void RequestBackgroundRefresh()
     {
         if (Interlocked.CompareExchange(ref refreshInFlight, 1, 0) != 0)
@@ -334,7 +190,7 @@ internal static class FavouritesWidgetSnapshotSource
         {
             try
             {
-                await ReeveFavouritesWidgetProvider.RefreshAllAsync().ConfigureAwait(false);
+                await RefreshAllAsync().ConfigureAwait(false);
             }
             finally
             {
@@ -343,152 +199,19 @@ internal static class FavouritesWidgetSnapshotSource
         });
     }
 
-    private static TimeZoneInfo LocalZone() =>
-        (Resolve<TimeProvider>() ?? TimeProvider.System).LocalTimeZone;
-
-    private static FavouritesWidgetSnapshot Nothing() => FavouritesWidgetSnapshot.Create(
-        isAuthenticated: true,
-        favourites: null,
-        accessibleDevices: null,
-        isFromOfflineCache: false,
-        nowUtc: DateTimeOffset.UtcNow,
-        localZone: LocalZone());
-
-    private static async Task<FavouritesWidgetSnapshot> BuildAsync(CancellationToken cancellationToken)
-    {
-        var session = Resolve<ISessionService>();
-        if (session is null)
-        {
-            ReeveFavouritesWidgetProvider.Log("no ISessionService registered — rendering the signed-out snapshot.");
-            return FavouritesWidgetSnapshot.SignedOut();
-        }
-
-        if (!session.IsAuthenticated)
-        {
-            try
-            {
-                await session.InitializeAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                ReeveFavouritesWidgetProvider.Log($"session initialise failed — {ex.GetType().Name}: {ex.Message}");
-            }
-        }
-
-        if (!session.IsAuthenticated)
-        {
-            return FavouritesWidgetSnapshot.SignedOut();
-        }
-
-        var favouritesService = Resolve<IFavouritesService>();
-        var deviceList = Resolve<DeviceList>();
-
-        var favourites = Array.Empty<Guid>() as IReadOnlyList<Guid>;
-        if (favouritesService is null)
-        {
-            ReeveFavouritesWidgetProvider.Log("no IFavouritesService registered — rendering an empty grid.");
-        }
-        else
-        {
-            try
-            {
-                favourites = await favouritesService.GetAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                ReeveFavouritesWidgetProvider.Log($"favourites read failed — {ex.GetType().Name}: {ex.Message}");
-            }
-        }
-
-        var devices = Array.Empty<TypedDeviceSummaryResponse>() as IReadOnlyList<TypedDeviceSummaryResponse>;
-        var isFromOfflineCache = false;
-        DateTimeOffset? heldAsOf = null;
-
-        if (deviceList is null)
-        {
-            ReeveFavouritesWidgetProvider.Log("no DeviceList registered — rendering an empty grid.");
-        }
-        else
-        {
-            try
-            {
-                var answered = await deviceList.GetAsync(cancellationToken).ConfigureAwait(false);
-                var latest = deviceList.Current as DeviceListSnapshot.Answered ?? answered;
-                devices = latest.Summaries();
-                if (Resolve<IDeviceUpdatesClient>()?.UnbrokenStream is null)
-                {
-                    heldAsOf = latest.FetchedAt;
-                }
-            }
-            catch (Exception ex)
-            {
-                ReeveFavouritesWidgetProvider.Log($"device fetch failed — {ex.GetType().Name}: {ex.Message}");
-                devices = await ReadSavedDevicesAsync(deviceList, cancellationToken).ConfigureAwait(false);
-                isFromOfflineCache = true;
-            }
-        }
-
-        var viewModeService = Resolve<IViewModeService>();
-        var viewMode = viewModeService is null
-            ? ViewMode.Basic
-            : await viewModeService.RefreshIfOlderThanAsync(ViewModeReadMaxAge, cancellationToken).ConfigureAwait(false);
-
-        return FavouritesWidgetSnapshot.Create(
-            isAuthenticated: session.IsAuthenticated,
-            favourites,
-            devices,
-            isFromOfflineCache,
-            heldAsOf ?? DateTimeOffset.UtcNow,
-            localZone: LocalZone(),
-            viewMode: viewMode);
-    }
-
-    private static async Task<IReadOnlyList<TypedDeviceSummaryResponse>> ReadSavedDevicesAsync(
-        DeviceList deviceList,
-        CancellationToken cancellationToken)
-    {
-        if (deviceList.Current is not DeviceListSnapshot.Empty)
-        {
-            return deviceList.Current.Summaries();
-        }
-
-        var saved = await LoadCachedDevicesAsync(cancellationToken).ConfigureAwait(false);
-        deviceList.OfferSaved(saved);
-        return saved;
-    }
-
-    private static async Task<IReadOnlyList<TypedDeviceSummaryResponse>> LoadCachedDevicesAsync(
-        CancellationToken cancellationToken)
-    {
-        var cache = Resolve<IOfflineCacheStore>();
-        if (cache is null)
-        {
-            return Array.Empty<TypedDeviceSummaryResponse>();
-        }
-
-        try
-        {
-            var dashboard = await cache.LoadDashboardAsync(cancellationToken).ConfigureAwait(false);
-            return dashboard?.Devices.ToArray() ?? Array.Empty<TypedDeviceSummaryResponse>();
-        }
-        catch (Exception ex)
-        {
-            ReeveFavouritesWidgetProvider.Log($"offline cache read failed — {ex.GetType().Name}: {ex.Message}");
-            return Array.Empty<TypedDeviceSummaryResponse>();
-        }
-    }
-
-    private static T? Resolve<T>()
-        where T : class
+    private static FavouritesWidgetSource? Source()
     {
         try
         {
-            return ServiceProviderAccessor.Services?.GetService<T>();
+            return ServiceProviderAccessor.Services?.GetService<FavouritesWidgetSource>();
         }
         catch (Exception ex)
         {
-            ReeveFavouritesWidgetProvider.Log($"could not resolve {typeof(T).Name} — {ex.GetType().Name}: {ex.Message}");
+            Log($"could not resolve the widget source — {ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }
+
+    private static void Log(string message) =>
+        System.Diagnostics.Debug.WriteLine($"ReeveFavouritesWidgetProvider: {message}");
 }

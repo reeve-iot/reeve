@@ -57,7 +57,7 @@
             android:layout_marginTop="@dimen/widget_gutter"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="No favourites yet"
+            android:text="Updating…"
             android:textColor="@color/reeve_mut"
             android:textSize="@dimen/widget_text_meta" />
     </LinearLayout>

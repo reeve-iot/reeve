@@ -1566,4 +1566,75 @@ public sealed class SessionServiceTests
 
         return null;
     }
+
+    public enum ProbeAnswer
+    {
+        Unreachable,
+        TimedOut,
+        ServerError,
+    }
+
+    [Theory]
+    [InlineData(ProbeAnswer.Unreachable)]
+    [InlineData(ProbeAnswer.TimedOut)]
+    [InlineData(ProbeAnswer.ServerError)]
+    public async Task A_stored_session_the_server_did_not_judge_is_unconfirmed_and_not_signed_out(ProbeAnswer answer)
+    {
+        var sut = BuildSut(
+            new FakeAuthApiClient
+            {
+                CurrentUserHandler = (_, _) => throw (answer switch
+                {
+                    ProbeAnswer.Unreachable => new HttpRequestException("unreachable"),
+                    ProbeAnswer.TimedOut => new TaskCanceledException("timed out"),
+                    _ => new ApiException((int)HttpStatusCode.BadGateway, "bad gateway"),
+                }),
+            },
+            new FakeCookieSessionStore { HasStoredCookie = true });
+
+        await sut.InitializeAsync();
+
+        sut.Standing.Should().Be(SessionStanding.Unconfirmed);
+        sut.IsAuthenticated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Without_a_stored_session_an_unreachable_server_leaves_the_phone_signed_out()
+    {
+        var sut = BuildSut(
+            new FakeAuthApiClient { CurrentUserHandler = (_, _) => throw new HttpRequestException("unreachable") },
+            new FakeCookieSessionStore { HasStoredCookie = false });
+
+        await sut.InitializeAsync();
+
+        sut.Standing.Should().Be(SessionStanding.SignedOut);
+    }
+
+    [Fact]
+    public async Task A_refused_session_is_signed_out()
+    {
+        var sut = BuildSut(
+            new FakeAuthApiClient
+            {
+                CurrentUserHandler = (_, _) => throw new ApiException((int)HttpStatusCode.Unauthorized, "Unauthenticated"),
+            },
+            new FakeCookieSessionStore { HasStoredCookie = true });
+
+        await sut.InitializeAsync();
+
+        sut.Standing.Should().Be(SessionStanding.SignedOut);
+    }
+
+    [Fact]
+    public async Task The_standing_follows_a_sign_in_and_a_sign_out()
+    {
+        var sut = BuildSut(new FakeAuthApiClient(), new FakeCookieSessionStore { HasStoredCookie = true });
+        sut.Standing.Should().Be(SessionStanding.Unconfirmed, "nobody has asked the server yet");
+
+        await sut.InitializeAsync();
+        sut.Standing.Should().Be(SessionStanding.SignedIn);
+
+        await sut.LogoutAsync();
+        sut.Standing.Should().Be(SessionStanding.SignedOut);
+    }
 }

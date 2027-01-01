@@ -15,6 +15,9 @@ public sealed class CookieSessionStore(ISecureTokenStorage secureTokenStorage) :
 
     public CookieContainer Container { get; } = new();
 
+    public bool HoldsSession(string baseUrl) =>
+        TryGetBaseUri(baseUrl, out var baseUri) && !string.IsNullOrWhiteSpace(FindSessionCookie(baseUri)?.Value);
+
     public async Task RehydrateAsync(string baseUrl, CancellationToken cancellationToken = default)
     {
         if (!TryGetBaseUri(baseUrl, out var baseUri))

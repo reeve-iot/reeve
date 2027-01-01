@@ -22,6 +22,8 @@ public sealed class SessionService : ISessionService, ISessionManager
 
     private bool initialized;
 
+    private bool nothingStored;
+
     private Task? initializeProbe;
 
     private int sessionEpoch;
@@ -50,6 +52,22 @@ public sealed class SessionService : ISessionService, ISessionManager
     public CurrentUserResponse? CurrentUser { get; private set; }
 
     public bool IsAuthenticated => CurrentUser is not null;
+
+    public SessionStanding Standing
+    {
+        get
+        {
+            if (CurrentUser is not null)
+            {
+                return SessionStanding.SignedIn;
+            }
+
+            lock (initializeGate)
+            {
+                return initialized || nothingStored ? SessionStanding.SignedOut : SessionStanding.Unconfirmed;
+            }
+        }
+    }
 
     public int SessionEpoch => Volatile.Read(ref sessionEpoch);
 
@@ -94,6 +112,10 @@ public sealed class SessionService : ISessionService, ISessionManager
                 : ApiServerDefaults.DefaultBaseUrl;
 
             await cookieSessionStore.RehydrateAsync(BaseUrl, CancellationToken.None);
+            lock (initializeGate)
+            {
+                nothingStored = !cookieSessionStore.HoldsSession(BaseUrl);
+            }
 
             var epochAtProbeStart = Volatile.Read(ref sessionEpoch);
 

@@ -11,7 +11,7 @@ public sealed class FavouritesWidgetCacheGuardTests
     public void A_signed_out_read_evicts_even_when_the_cache_is_perfectly_fresh()
     {
         var decision = FavouritesWidgetCachePolicy.Decide(
-            isAuthenticated: false,
+            maySee: false,
             hasCache: true,
             CapturedAt,
             CapturedAt.AddMinutes(1));
@@ -28,7 +28,7 @@ public sealed class FavouritesWidgetCacheGuardTests
         foreach (var age in new[] { TimeSpan.Zero, TimeSpan.FromSeconds(1), WidgetRefresh.StaleAfter.Divide(2) })
         {
             FavouritesWidgetCachePolicy
-                .Decide(isAuthenticated: false, hasCache: true, CapturedAt, CapturedAt + age)
+                .Decide(maySee: false, hasCache: true, CapturedAt, CapturedAt + age)
                 .Should().Be(FavouritesCacheDecision.Evict, $"age {age} must not buy a signed-out read a cache hit");
         }
     }
@@ -37,7 +37,7 @@ public sealed class FavouritesWidgetCacheGuardTests
     public void A_signed_out_read_with_nothing_cached_still_evicts_rather_than_refreshing()
     {
         FavouritesWidgetCachePolicy
-            .Decide(isAuthenticated: false, hasCache: false, DateTimeOffset.MinValue, CapturedAt)
+            .Decide(maySee: false, hasCache: false, DateTimeOffset.MinValue, CapturedAt)
             .Should().Be(FavouritesCacheDecision.Evict);
     }
 
@@ -45,7 +45,7 @@ public sealed class FavouritesWidgetCacheGuardTests
     public void An_authenticated_read_inside_the_horizon_still_serves_the_cache()
     {
         FavouritesWidgetCachePolicy
-            .Decide(isAuthenticated: true, hasCache: true, CapturedAt, CapturedAt + WidgetRefresh.StaleAfter.Divide(2))
+            .Decide(maySee: true, hasCache: true, CapturedAt, CapturedAt + WidgetRefresh.StaleAfter.Divide(2))
             .Should().Be(FavouritesCacheDecision.ServeCache);
     }
 
@@ -53,11 +53,11 @@ public sealed class FavouritesWidgetCacheGuardTests
     public void An_authenticated_read_at_or_past_the_horizon_refreshes()
     {
         FavouritesWidgetCachePolicy
-            .Decide(isAuthenticated: true, hasCache: true, CapturedAt, CapturedAt + WidgetRefresh.StaleAfter)
+            .Decide(maySee: true, hasCache: true, CapturedAt, CapturedAt + WidgetRefresh.StaleAfter)
             .Should().Be(FavouritesCacheDecision.Refresh, "the horizon is exclusive — StaleAfter old is stale");
 
         FavouritesWidgetCachePolicy
-            .Decide(isAuthenticated: true, hasCache: false, DateTimeOffset.MinValue, CapturedAt)
+            .Decide(maySee: true, hasCache: false, DateTimeOffset.MinValue, CapturedAt)
             .Should().Be(FavouritesCacheDecision.Refresh);
     }
 

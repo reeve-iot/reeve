@@ -168,6 +168,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<ILocationReportingHost, MauiLocationReportingHost>();
         builder.Services.AddSingleton<ILocationSharingController, LocationSharingController>();
         builder.Services.AddSingleton<IBackgroundDeliveryController, BackgroundDeliveryController>();
+        builder.Services.AddSingleton<SavedFavourites>();
         builder.Services.AddSingleton<IFavouritesService, FavouritesService>();
         builder.Services.AddSingleton<IViewModeService, ViewModeService>();
 
@@ -181,6 +182,8 @@ public static class MauiProgram
         builder.Services.AddSingleton(TimeProvider.System);
 
         builder.Services.AddSingleton<Reeve.Mobile.Core.Devices.DeviceList>();
+
+        builder.Services.AddSingleton<FavouritesWidgetSource>();
 
         builder.Services.AddSingleton<SystemControlsFeed>();
         builder.Services.AddSingleton<ISystemControlsFeed>(provider => provider.GetRequiredService<SystemControlsFeed>());

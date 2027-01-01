@@ -273,6 +273,8 @@ public sealed class DeviceSheetDeepLinkTests
 
         public bool IsAuthenticated { get; private set; }
 
+        public SessionStanding Standing => IsAuthenticated ? SessionStanding.SignedIn : SessionStanding.SignedOut;
+
         public void RaiseSignedOut()
         {
             IsAuthenticated = false;

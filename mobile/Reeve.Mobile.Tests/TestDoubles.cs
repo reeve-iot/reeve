@@ -326,6 +326,8 @@ internal sealed class FakeSessionService : ISessionService
         set => isAuthenticated = value;
     }
 
+    public SessionStanding Standing => isAuthenticated ? SessionStanding.SignedIn : SessionStanding.SignedOut;
+
     public int LogoutCalls { get; private set; }
 
     public void RaiseSessionChanged() => SessionChanged?.Invoke(this, SessionChangedEventArgs.NotATeardown);
@@ -677,6 +679,8 @@ internal sealed class FakeCookieSessionStore : ICookieSessionStore
 
     public Func<Exception>? ClearFault { get; set; }
 
+    public bool HoldsSession(string baseUrl) => HasPersistedCookie;
+
     public Task RehydrateAsync(string baseUrl, CancellationToken cancellationToken = default)
     {
         RehydrateCalls++;
@@ -966,7 +970,18 @@ internal sealed class FakeReeveApiClient : IReeveApiClient
 internal sealed class FakeOfflineCacheStore : IOfflineCacheStore
 {
     public DashboardSnapshot? Dashboard { get; set; }
+    public FavouritesCopy? Favourites { get; set; }
+    public Action? AfterFavouritesSaved { get; set; }
     public readonly Dictionary<Guid, DeviceSnapshot> Devices = [];
+
+    public Task<FavouritesCopy?> LoadFavouritesAsync(CancellationToken cancellationToken = default) => Task.FromResult(Favourites);
+
+    public Task SaveFavouritesAsync(FavouritesCopy copy, CancellationToken cancellationToken = default)
+    {
+        Favourites = copy;
+        AfterFavouritesSaved?.Invoke();
+        return Task.CompletedTask;
+    }
 
     public Task<DashboardSnapshot?> LoadDashboardAsync(CancellationToken cancellationToken = default) => Task.FromResult(Dashboard);
     public Task SaveDashboardAsync(DashboardSnapshot snapshot, CancellationToken cancellationToken = default)
@@ -1013,6 +1028,7 @@ internal sealed class FakeOfflineCacheStore : IOfflineCacheStore
         }
 
         Dashboard = null;
+        Favourites = null;
         Devices.Clear();
         return Task.CompletedTask;
     }

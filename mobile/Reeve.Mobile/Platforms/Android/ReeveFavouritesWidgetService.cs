@@ -40,7 +40,7 @@ internal sealed class FavouritesRemoteViewsFactory : Java.Lang.Object, RemoteVie
     {
     }
 
-    public void OnDataSetChanged() => cells = FavouritesWidgetSnapshotSource.GetForCollection().Cells;
+    public void OnDataSetChanged() => cells = ReeveFavouritesWidgetProvider.SnapshotForCollection().Cells;
 
     public void OnDestroy() => cells = Array.Empty<FavouritesWidgetCell>();
 

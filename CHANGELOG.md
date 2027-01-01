@@ -189,6 +189,10 @@ Changed:
 
 Fixed:
 
+- **The Android favourites widget keeps your favourites when the server cannot be reached.** It asked to sign in, or
+  said "No favourites yet", although you were signed in. It now shows the favourites it last read, muted and with the time
+  of that read, and says "Can't reach Reeve" when nothing is saved. A sign-out still clears it
+  ([Android system surfaces](docs/reference/mobile.md#android-system-surfaces)).
 - **A withdrawn widget or blueprint version is no longer offered as an update.** When a resource index marks a version
   as yanked, Reeve asks for confirmation before it installs that version, and labels an installation that runs it. A
   widget or blueprint of the same name from another repository is not affected.

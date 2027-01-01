@@ -1361,6 +1361,8 @@ public sealed class SessionSurfaceCoordinatorTests
 
         public bool IsAuthenticated { get; private set; }
 
+        public SessionStanding Standing => IsAuthenticated ? SessionStanding.SignedIn : SessionStanding.SignedOut;
+
         public void RaiseSignedOut()
         {
             CurrentUser = null;
