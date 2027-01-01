@@ -57,7 +57,7 @@ async function createViewer(api: APIRequestContext, suffix: string) {
   const userName = `e2e-watcher-${suffix}`
   const password = `E2E-watch-${suffix}!`
   const user = await createUser(api, userName, `E2E Watcher ${suffix}`, password, [role.id])
-  return { id: user.id, userName, password, role }
+  return { id: user.id, userName, password }
 }
 
 async function discoverLights(api: APIRequestContext, virtual: APIRequestContext, lights: Array<{ sourceId: string; name: string }>) {
@@ -240,19 +240,19 @@ test.describe.serial('UI shows what another user changes', () => {
     const simulatorInstanceId = await ensureVirtualDevicesPlugin(api)
     await watchPluginInstance(writer, watcher, simulatorInstanceId)
 
-    await watch('/app/admin/household')
-    await expect(watcher.getByText(renamedRoom, { exact: true }).first()).toBeVisible()
-    await json(
-      await writer.request.put(`/api/admin/roles/${viewer.role.id}`, {
-        data: {
-          name: viewer.role.name,
-          description: `E2E role ${viewer.role.name}`,
-          permissionCodes: VIEWER_PERMISSIONS.filter((code) => code !== 'rooms.manage'),
-        },
-      }),
-      'take room management from the watching user',
-    )
-    await expect(watcher.getByText('Household administration is restricted')).toBeVisible()
+    await watch('/app/logical-devices')
+    const watchedDevice = watcher.getByText(renamedDevice, { exact: true })
+    const setShownAccess = async (mode: 'Hidden' | null) =>
+      expectStatus(
+        await api.put(`/api/admin/users/${viewer.id}/device-access/${shown.id}`, { data: { mode } }),
+        200,
+        `set the watched light access of the viewer to ${mode ?? 'the role default'}`,
+      )
+    await expect(watchedDevice.first()).toBeVisible()
+    await setShownAccess('Hidden')
+    await expect(watchedDevice).toHaveCount(0)
+    await setShownAccess(null)
+    await expect(watchedDevice.first()).toBeVisible()
 
     expect(received.filter((change) => change.ids?.includes(hidden.id))).toEqual([])
 

@@ -474,6 +474,10 @@ function renderWebAuthnTab(props: WebAuthnTabProps) {
   )
 }
 
+function defaultSecurityTab(status: TotpStatusResponse): SecurityTab {
+  return status.twoFactorEnabled && !status.confirmed ? 'webauthn' : 'authenticator'
+}
+
 export function SecuritySettingsPage() {
   const queryClient = useQueryClient()
   const [chosenTab, setChosenTab] = useState<SecurityTab | null>(null)
@@ -580,8 +584,11 @@ export function SecuritySettingsPage() {
 
   const passwordMode: 'change' | 'create' = passwordModeCorrection ?? (hasPassword ? 'change' : 'create')
 
-  const tab: SecurityTab = chosenTab
-    ?? (twoFactorEnabled && !statusQuery.data?.confirmed ? 'webauthn' : 'authenticator')
+  if (chosenTab === null && statusQuery.data) {
+    setChosenTab(defaultSecurityTab(statusQuery.data))
+  }
+
+  const tab: SecurityTab = chosenTab ?? 'authenticator'
 
   const webAuthnQuery = useQuery({
     queryKey: queryKeys.auth.webAuthnCredentials,
