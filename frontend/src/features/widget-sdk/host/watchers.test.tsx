@@ -1,12 +1,14 @@
 import { StrictMode, useEffect, useState } from 'react'
-import { screen } from '@testing-library/react'
+import { renderHook, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryClient, tearDownSessionState } from '../../../lib/queryClient'
 import { queryKeys } from '../../../lib/queryKeys'
 import { render } from '../../../test/render'
 import { server } from '../../../test/server'
-import { settleQueries } from '../../../test/settle'
+import { flushPending, settleQueries } from '../../../test/settle'
+import { signInWith } from '../../../test/widgetWatch'
+import { useDeviceRealtimeSync } from '../../devices/useDeviceRealtimeSync'
 import { noteRealtimeConnected, noteRealtimeLost, noteRealtimeUpToDate, resetRealtimeConnection } from '../../devices/realtimeConnectionStore'
 import { BASIC_AVAILABILITY_REFETCH_MS } from '../../devices/typedDevicesQuery'
 import type { HostDeviceView } from '../contract/refs'
@@ -364,6 +366,106 @@ describe('device watchers', () => {
     expect(observers(first)).toBe(1)
     unmount()
     expect(observers(first)).toBe(0)
+  })
+})
+
+describe('a listener that changes the watches from its own callback', () => {
+  it('can stop itself, stop another watch and start new ones', async () => {
+    const neighbour = watch(second)
+    const third = deviceId(3)
+    const heard: string[] = []
+    const started: ReturnType<typeof watch>[] = []
+    let heardByNeighbour = 0
+    let stop: Stop = () => {}
+    stop = widgetHostFor(queryClient).watch({ kind: 'device', id: first }, (snapshot) => {
+      heard.push(snapshot.status)
+      if (snapshot.status !== 'ready') return
+      stop()
+      neighbour.stop()
+      heardByNeighbour = neighbour.seen.length
+      started.push(watch(first), watch(third))
+    })
+
+    await vi.waitFor(() => expect(started).toHaveLength(2))
+    await ready(started[1])
+    push(first, true)
+    await vi.waitFor(() => expect(value(started[0].last()).values['light.isOn']).toBe(true))
+    noteRealtimeLost()
+
+    expect(heard).toEqual(['loading', 'ready'])
+    expect(neighbour.seen).toHaveLength(heardByNeighbour)
+    expect(started.map((watched) => stale(watched.last()))).toEqual([true, true])
+    expect([observers(first), observers(second), observers(third)]).toEqual([1, 0, 1])
+  })
+})
+
+describe('a push while the device is being read', () => {
+  function holdReads() {
+    const waiting: (() => void)[] = []
+    server.use(
+      http.get('/api/devices/bulk', async ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids')
+        backend.bulkRequests.push(ids)
+        await new Promise<void>((resolve) => waiting.push(resolve))
+        return HttpResponse.json(ids.map((id) => detail(id, { capturedAtUtc: '2026-05-21T10:00:00Z' })))
+      }),
+    )
+    return {
+      release: async (count: number) => {
+        await vi.waitFor(() => expect(waiting).toHaveLength(count))
+        waiting[count - 1]()
+      },
+      asked: (count: number) => vi.waitFor(() => expect(waiting).toHaveLength(count)),
+    }
+  }
+
+  async function connectHub() {
+    signInWith()
+    renderHook(() => useDeviceRealtimeSync())
+    await flushPending()
+    const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: ReturnType<typeof vi.fn> }
+    return connection.on.mock.calls.find((call) => call[0] === 'deviceStateChanged')![1] as (event: unknown) => void
+  }
+
+  const pushed = (id: string) => ({
+    deviceId: id,
+    state: {},
+    canonicalState: { 'light.isOn': { kind: 'Toggle', toggle: true } },
+    capturedAtUtc: '2026-05-21T11:00:00Z',
+    lastSeenAtUtc: '2026-05-21T11:00:00Z',
+    freshness: 'fresh',
+  })
+
+  it('is in the value of the first read', async () => {
+    const emit = await connectHub()
+    const reads = holdReads()
+    const watched = watch(first)
+    await reads.asked(1)
+
+    emit(pushed(first))
+    await reads.release(1)
+
+    await ready(watched)
+    await settleQueries(queryClient)
+    expect(value(watched.last()).values['light.isOn']).toBe(true)
+  })
+
+  it('is kept over the older answer of a later read', async () => {
+    const emit = await connectHub()
+    const reads = holdReads()
+    const watched = watch(first)
+    await reads.release(1)
+    await ready(watched)
+    await settleQueries(queryClient)
+
+    const again = reread(first)
+    await reads.asked(2)
+    emit(pushed(first))
+    await reads.release(2)
+    await again
+    await settleQueries(queryClient)
+
+    expect(value(watched.last()).values['light.isOn']).toBe(true)
   })
 })
 

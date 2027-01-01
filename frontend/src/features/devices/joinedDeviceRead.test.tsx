@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { server } from '../../test/server'
 import { isRemovedTarget } from '../../lib/missingReferences'
 import { typedDeviceQueryOptions } from './joinedDeviceRead'
@@ -48,8 +48,8 @@ function Reader({ id }: { id: string }) {
   return data ? <p>{data.friendlyName}</p> : null
 }
 
-function renderReaders(ids: string[]) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderReaders(ids: string[], retry: number | false = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry } } })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
   render(<>{ids.map((id, index) => <Reader key={`${id}-${index}`} id={id} />)}</>, { wrapper })
   return client
@@ -57,6 +57,33 @@ function renderReaders(ids: string[]) {
 
 describe('joined device read', () => {
   const ids = [deviceId(1), deviceId(2), deviceId(3)]
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('matches a device asked for in upper case with the lower-case answer', async () => {
+    const asked = 'ABCDEF00-0000-4000-8000-0000000000AB'
+    serveBulk((requested) => HttpResponse.json(requested.map((id) => detail(id.toLowerCase()))))
+
+    renderReaders([asked])
+
+    expect(await screen.findByText(`Lamp ${asked.slice(-3).toLowerCase()}`)).toBeInTheDocument()
+  })
+
+  it('reads the devices of a failed request again in one request', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let failures = 1
+    const requests = serveBulk((asked) =>
+      failures-- > 0 ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(asked.map(detail)))
+
+    renderReaders(ids, 1)
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    for (const id of ids) expect(await screen.findByText(`Lamp ${id.slice(-3)}`)).toBeInTheDocument()
+    expect(requests).toEqual([ids, ids])
+  })
 
   it('reads the devices mounted together in one request and gives each its own', async () => {
     const requests = serveBulk((asked) => HttpResponse.json([...asked].reverse().map(detail)))

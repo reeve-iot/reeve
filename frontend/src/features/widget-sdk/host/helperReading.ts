@@ -55,13 +55,29 @@ export function openHelperReading(client: QueryClient, changed: () => void, { id
   )
   followDevice()
 
+  let stopAwaitingRead: (() => void) | null = null
+  const settleAbsence = () => {
+    stopAwaitingRead?.()
+    stopAwaitingRead = null
+  }
+
+  if (list.result().data && !entry()) {
+    stopAwaitingRead = client.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return
+      if (!list.observes(event.query)) return
+      settleAbsence()
+      changed()
+    })
+    void client.refetchQueries({ queryKey: queryKeys.helpers(null), exact: true }, { cancelRefetch: false })
+  }
+
   return {
     snapshot: (stale) => {
       const { data, error } = list.result()
       if (error) return { status: 'failed', message: error.message }
       if (!data) return { status: 'loading' }
       const helper = entry()
-      if (!helper) return { status: 'missing' }
+      if (!helper) return { status: stopAwaitingRead ? 'loading' : 'missing' }
       const mayControlDevice = device?.result().data?.effectiveAccess.canControl === true
       const next = helperView(helper, canChangeHelper(helper, currentAccess(), mayControlDevice))
       value = value ? replaceEqualDeep(value, next) : next
@@ -77,6 +93,7 @@ export function openHelperReading(client: QueryClient, changed: () => void, { id
       followDevice()
     },
     close: () => {
+      settleAbsence()
       list.close()
       device?.close()
       unsubscribeHub?.()

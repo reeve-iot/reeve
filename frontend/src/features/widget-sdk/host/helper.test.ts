@@ -276,6 +276,108 @@ describe('watching a helper', () => {
   })
 })
 
+describe('watching a helper the cached list does not have', () => {
+  const added = guid(9)
+
+  const cacheList = async () => {
+    const watched = watch(first)
+    await readyValue(watched)
+    watched.stop()
+  }
+
+  const statuses = (watched: ReturnType<typeof watch>) => watched.seen.map((snapshot) => snapshot.status)
+
+  it('reads the list once more before it answers, and finds a helper added elsewhere', async () => {
+    await cacheList()
+    backend.helpers = [...backend.helpers, helper(added)]
+
+    const watched = watch(added)
+
+    expect(watched.seen).toEqual([{ status: 'loading' }])
+    await readyValue(watched)
+    expect(statuses(watched)).toEqual(['loading', 'ready'])
+    expect(backend.listRequests).toBe(2)
+  })
+
+  it('is missing after that read when the helper is gone, and stays so over later reads', async () => {
+    await cacheList()
+
+    const watched = watch(added)
+    await vi.waitFor(() => expect(watched.last()).toEqual({ status: 'missing' }))
+    await reread()
+    await reread()
+    await settleQueries(queryClient)
+
+    expect(statuses(watched)).toEqual(['loading', 'missing'])
+  })
+
+  it('reads once for several helpers opened together', async () => {
+    await cacheList()
+    await settleQueries(queryClient)
+    const before = backend.listRequests
+
+    const watched = [watch(added), watch(guid(10)), watch(guid(11))]
+
+    await vi.waitFor(() => expect(watched.map((each) => each.last().status)).toEqual(['missing', 'missing', 'missing']))
+    await settleQueries(queryClient)
+    expect(backend.listRequests).toBe(before + 1)
+  })
+
+  it('waits for a read that is already under way instead of starting another', async () => {
+    const existing = watch(first)
+    await readyValue(existing)
+    await settleQueries(queryClient)
+    const before = backend.listRequests
+    backend.helpers = [...backend.helpers, helper(added)]
+
+    const running = reread()
+    const watched = watch(added)
+
+    await readyValue(watched)
+    await running
+    expect(statuses(watched)).toEqual(['loading', 'ready'])
+    expect(backend.listRequests).toBe(before + 1)
+  })
+
+  it('does not take a pushed value of another helper for that read', async () => {
+    const existing = watch(first)
+    await readyValue(existing)
+    await settleQueries(queryClient)
+    backend.helpers = [...backend.helpers, helper(added)]
+
+    const watched = watch(added)
+    push(first, '4', 11)
+
+    await readyValue(watched)
+    expect(statuses(watched)).toEqual(['loading', 'ready'])
+  })
+})
+
+describe('a push while the helper list is being read', () => {
+  it('is kept over the answer of that read', async () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.get('/api/helpers', async () => {
+        backend.listRequests += 1
+        await held
+        return HttpResponse.json(backend.helpers)
+      }),
+    )
+    const watched = watch(first)
+    await vi.waitFor(() => expect(backend.listRequests).toBeGreaterThan(0))
+
+    push(first, '8', 11)
+    release()
+
+    expect((await readyValue(watched)).valueJson).toBe('8')
+    await settleQueries(queryClient)
+    expect(valueOf(watched.last()).valueJson).toBe('8')
+  })
+})
+
 describe('whether a watched helper can be changed', () => {
   beforeEach(() => {
     backend.helpers = [helper(first, { attachedToLogicalDeviceId: device }), helper(second)]
