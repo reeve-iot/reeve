@@ -216,6 +216,17 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 - A `deviceCommands` action asks one confirmation for all its critical devices and then sends every command. The `onSuccess` given to `act` also runs when the widget is gone by the time the answer arrives.
 - A watcher of an ended session gets no more updates, so `useWatch` subscribes again when the signed-in user changes.
 
+### Widget definitions
+
+Each widget type has one record in `features/dashboard/definitions/widgetDefinitions.ts`: the component that draws it, its settings form, its picker tile with the widget a pick creates (`picker: null` for the device widget, which is added from the device list), whether its saved settings still name a removed target, the sentence of the removed notice and, optionally, who sees it outside edit mode. The slot, the picker and the configuration dialog read the record, and they hold no list of types. The order of the record is the order of the tiles.
+
+To add a widget type:
+
+1. Add it to `WidgetType`, its interface to the `Widget` union in `features/dashboard/types.ts`, and its schema to `contracts/dashboardApi.ts`.
+2. Write the component under `features/dashboard/widgets/` and the settings form under `features/dashboard/configuration/`. A form takes `draft`, `onChange` and `removedDeviceIds`, and reads what it offers itself.
+3. Add the record. The type check fails until every type has one.
+4. A type that names devices also has to be read by the backend's `DashboardDefinitionDeviceReferenceReader`, which is where the removed targets come from.
+
 ### Cache timings
 
 The query client uses a 30 s stale time and a 60 s collection time. Keep the collection time short: the reconnect path reads every cached device entry to build its invalidation set.

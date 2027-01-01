@@ -16,10 +16,10 @@ import {
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
-import { DevicePicker } from '../../components/DevicePicker';
-import { RoomPicker } from '../../components/RoomPicker';
-import { DecimalField } from '../../../../components/DecimalField';
-import { ErrorBoundary } from '../../../../components/ErrorBoundary';
+import { DevicePicker } from '../components/DevicePicker';
+import { RoomPicker } from '../components/RoomPicker';
+import { DecimalField } from '../../../components/DecimalField';
+import { ErrorBoundary } from '../../../components/ErrorBoundary';
 
 export interface JSONSchema {
   type?: 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array';

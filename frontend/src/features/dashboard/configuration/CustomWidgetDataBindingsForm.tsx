@@ -13,14 +13,14 @@ import {
   type SelectChangeEvent,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { apiClient } from '../../../../lib/api';
-import { queryKeys } from '../../../../lib/queryKeys';
-import { DevicePicker } from '../../components/DevicePicker';
-import { RoomPicker } from '../../components/RoomPicker';
-import { DecimalField } from '../../../../components/DecimalField';
-import { filterDevicesByCapability } from '../../components/bindingCapabilityMatch';
-import { typedDevicesQueryOptions } from '../../../devices/typedDevicesQuery';
-import { pluralize } from '../../../../lib/plural';
+import { apiClient } from '../../../lib/api';
+import { queryKeys } from '../../../lib/queryKeys';
+import { DevicePicker } from '../components/DevicePicker';
+import { RoomPicker } from '../components/RoomPicker';
+import { DecimalField } from '../../../components/DecimalField';
+import { filterDevicesByCapability } from '../components/bindingCapabilityMatch';
+import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery';
+import { pluralize } from '../../../lib/plural';
 
 export interface DataBindingDefinition {
   name: string;

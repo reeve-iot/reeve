@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { CustomWidgetDataBindingsForm, type DataBindingDefinition } from './CustomWidgetDataBindingsForm';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { server } from '../../../../test/server';
-import { testIds, devicesFixture, roomsFixture } from '../../../../test/fixtures';
-import type { TypedDeviceSummary } from '../../../../contracts/typedDeviceContracts';
+import { server } from '../../../test/server';
+import { testIds, devicesFixture, roomsFixture } from '../../../test/fixtures';
+import type { TypedDeviceSummary } from '../../../contracts/typedDeviceContracts';
 
 const queryClient = new QueryClient({
   defaultOptions: {

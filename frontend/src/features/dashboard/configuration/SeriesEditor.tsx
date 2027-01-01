@@ -15,7 +15,7 @@ import { useQuery } from '@tanstack/react-query'
 import { queryKeys } from '../../../lib/queryKeys'
 import { apiClient } from '../../../lib/api'
 import type { ChartSeriesConfig } from '../types'
-import { pickMostDistantColor } from './chartColors'
+import { pickMostDistantColor } from '../widgets/chartColors'
 
 interface SeriesEditorProps {
   series: ChartSeriesConfig[]

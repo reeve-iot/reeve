@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { CustomWidgetConfigForm, type JSONSchema } from './CustomWidgetConfigForm';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { DecimalGuardHost } from '../../../../test/decimalGuardHost';
+import { DecimalGuardHost } from '../../../test/decimalGuardHost';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } }
