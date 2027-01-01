@@ -200,7 +200,8 @@ public sealed class BusinessEventsTests : IAsyncLifetime
     [Fact]
     public async Task A_handler_that_commits_by_itself_fails_the_delivery()
     {
-        var envelope = await StoreWithoutWakingAsync(new Seized(1), "tests.seized");
+        var envelope = new BusinessEventEnvelope(
+            Guid.CreateVersion7(), "tests.seized", BusinessEventRegistry.Write(new Seized(1)), BusinessEventDelivery.Direct);
 
         var delivery = () => world.PublishAsync(envelope);
 
