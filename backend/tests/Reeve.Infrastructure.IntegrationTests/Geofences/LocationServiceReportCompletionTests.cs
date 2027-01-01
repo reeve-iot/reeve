@@ -187,6 +187,22 @@ public sealed class LocationServiceReportCompletionTests
     }
 
     [Fact]
+    public async Task A_first_report_whose_latch_cannot_be_stored_keeps_no_fix_and_its_repeat_stores_both()
+    {
+        await RefusingTrigger.RefuseAsync(seed, "INSERT", "core.user_geofence_signals");
+
+        await RefusingTrigger.ShouldBeRefusedAsync(() => Service().UpdateLocationAsync(userId, null, Fix(HomeLat, now)));
+
+        seed.UserLocations.Count(location => location.UserId == userId).Should().Be(0);
+
+        await RefusingTrigger.AllowAsync(seed, "core.user_geofence_signals");
+        await Service().UpdateLocationAsync(userId, null, Fix(HomeLat, now));
+
+        seed.UserLocations.Count(location => location.UserId == userId).Should().Be(1);
+        seed.UserGeofenceSignals.Count(row => row.UserId == userId && row.GeofenceId == geofenceId).Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_presence_row_taken_while_the_report_is_saved_still_keeps_the_fix_and_starts_the_trigger()
     {
         await ReportAwayAsync();

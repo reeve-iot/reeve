@@ -73,7 +73,8 @@ public sealed class GeofenceService(ReeveDbContext dbContext) : IGeofenceService
 
         if (movedOrResized)
         {
-            await DropDirectionLatchAsync(id, cancellationToken);
+            await SaveDroppingDirectionLatchAsync(id, cancellationToken);
+            return;
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -86,12 +87,16 @@ public sealed class GeofenceService(ReeveDbContext dbContext) : IGeofenceService
             ?? throw new KeyNotFoundException($"Geofence with ID {id} not found.");
 
         dbContext.Geofences.Remove(geofence);
-        await DropDirectionLatchAsync(id, cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await SaveDroppingDirectionLatchAsync(id, cancellationToken);
     }
 
-    private Task<int> DropDirectionLatchAsync(Guid geofenceId, CancellationToken cancellationToken) =>
-        dbContext.UserGeofenceSignals
+    private async Task SaveDroppingDirectionLatchAsync(Guid geofenceId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.UserGeofenceSignals
             .Where(row => row.GeofenceId == geofenceId)
             .ExecuteDeleteAsync(cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(CancellationToken.None);
+    }
 }

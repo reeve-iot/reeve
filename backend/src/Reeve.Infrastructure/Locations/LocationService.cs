@@ -82,10 +82,9 @@ public sealed class LocationService(
             request.DeviceKind,
             request.ReporterLabel);
 
-        dbContext.UserLocations.Add(location);
-
         if (latestLocation is not null && request.RecordedAtUtc < latestLocation.RecordedAtUtc)
         {
+            dbContext.UserLocations.Add(location);
             await dbContext.SaveChangesAsync(cancellationToken);
             return;
         }
@@ -98,7 +97,7 @@ public sealed class LocationService(
         IReadOnlyCollection<ZoneCrossing> won;
         try
         {
-            won = await SaveReportAndClaimAsync(userId, EvaluateGeofences(areas, request, latestLocation));
+            won = await SaveReportAndClaimAsync(location, EvaluateGeofences(areas, request, latestLocation));
         }
         finally
         {
@@ -115,11 +114,12 @@ public sealed class LocationService(
     }
 
     private async Task<IReadOnlyCollection<ZoneCrossing>> SaveReportAndClaimAsync(
-        Guid userId, IReadOnlyCollection<GeofenceCrossing> crossings)
+        UserLocation location, IReadOnlyCollection<GeofenceCrossing> crossings)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(CancellationToken.None);
+        dbContext.UserLocations.Add(location);
         await SaveReportAsync();
-        var won = await ClaimGeofenceCrossingsAsync(userId, crossings);
+        var won = await ClaimGeofenceCrossingsAsync(location.UserId, crossings);
         await transaction.CommitAsync(CancellationToken.None);
         return won;
     }
