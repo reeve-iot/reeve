@@ -24,6 +24,7 @@ import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { formatOpenEnumLabel } from '../../lib/enumLabel'
 import { UNAVAILABLE_LABEL, useBasicUnavailable } from '../devices/basic/basicAvailability'
+import { asControllable } from '../devices/asControllable'
 import { COMMAND_FAILURE_COPY } from '../devices/basic/commandFailureCopy'
 import { OFF_LABEL, ON_LABEL } from '../devices/basic/deviceStateWords'
 import { isAbnormalAlarmState, isAlarmStateKey } from '../devices/detection'
@@ -368,7 +369,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
 
   const category = normalizeDeviceCategory(device.deviceType)
   const presented = presentedCategory(device)
-  const { availabilityDescriptor, canonicalState, basicTilePreferences } = device
+  const { availabilityDescriptor, canonicalState, basicTilePreferences } = asControllable(device)
   const { entries, headline, primary } = useMemo(() => {
     return resolveTileModel(category, availabilityDescriptor, canonicalState, basicTilePreferences)
   }, [category, availabilityDescriptor, canonicalState, basicTilePreferences])

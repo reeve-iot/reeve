@@ -37,6 +37,7 @@ import { CommandErrorCopyContext } from './controls/commandErrorCopy'
 import type { DeviceCommandTarget } from './commandTarget'
 import { DeviceCommandTargetProvider } from './DeviceCommandTargetProvider'
 import { DeviceCategory, normalizeDeviceCategory } from './deviceCategory'
+import { asControllable } from './asControllable'
 import { SwitchDeviceControl } from './controls/SwitchDeviceControl'
 import { LightDeviceControl } from './controls/LightDeviceControl'
 import { PlugDeviceControl } from './controls/PlugDeviceControl'
@@ -96,7 +97,7 @@ function toneToChipColor(tone: ReturnType<typeof getHealthTone>): 'success' | 'w
 }
 
 export function DeviceControlPanel({
-  device,
+  device: given,
   canControl: canControlProp,
   compact = false,
   showExtraInfo = true,
@@ -113,7 +114,8 @@ export function DeviceControlPanel({
   criticalCapabilities,
   commandTarget,
 }: DeviceControlPanelProps) {
-  const canControl = canControlProp ?? (('effectiveAccess' in device) ? device.effectiveAccess.canControl : false)
+  const device = commandLayer === 'physical' ? given : asControllable(given)
+  const canControl = device === given && (canControlProp ?? (('effectiveAccess' in device) ? device.effectiveAccess.canControl : false))
   const isOffline = device.availability.toLowerCase() === 'offline'
   const currentUser = useAuthStore((state) => state.user)
   const canSeeOtherUsers = useCanSeeHouseholdLocations()

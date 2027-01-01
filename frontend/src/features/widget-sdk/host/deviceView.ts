@@ -50,9 +50,9 @@ function deviceView(device: TypedDeviceDetail, silent: boolean, silenceKnown: bo
   return { ...commonView(device, silent), silenceKnown, model: { ...device, silent } }
 }
 
-export function roomDeviceView(device: TypedDeviceSummary, declaredKeys: readonly string[] | null): RoomDeviceView {
+export function roomDeviceView(device: TypedDeviceSummary): RoomDeviceView {
   const silent = isSilentDevice(device.deviceType, silenceListing([device], device.id))
-  return { ...commonView(device, silent), model: device, declaredKeys }
+  return { ...commonView(device, silent), model: device }
 }
 
 export function createDeviceViewMemo(): (

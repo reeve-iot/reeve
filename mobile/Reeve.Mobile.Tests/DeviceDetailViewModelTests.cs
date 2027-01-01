@@ -265,6 +265,31 @@ public sealed class DeviceDetailViewModelTests
         IAppNotices? notices = null) =>
         new(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), new FakeDeviceUpdatesClient(), new ViewModeService(apiClient), favourites, changeStrip, timeProvider, notices: notices);
 
+    [Fact]
+    public async Task An_offline_device_offers_nothing_to_press_until_it_is_back()
+    {
+        var updates = new FakeDeviceUpdatesClient();
+        var apiClient = new FakeReeveApiClient
+        {
+            DeviceHandler = (id, _) => Task.FromResult(TestData.CreateSwitchDeviceDetail(
+                id, gangCount: 2, labels: ["Left", "Right"], onGangs: new HashSet<int> { 0 }) with
+            {
+                Availability = "Offline",
+                CanonicalState = null,
+            }),
+        };
+        var sut = new DeviceDetailViewModel(apiClient, new FakeOfflineCacheStore(), new FakeNavigator(), updates, new ViewModeService(apiClient));
+        var deviceId = Guid.NewGuid();
+        await sut.LoadAsync(deviceId);
+
+        sut.ControlRows.Should().BeEmpty();
+        sut.CapabilityOptions.Should().BeEmpty();
+
+        updates.RaiseDeviceAvailabilityChanged(new DeviceAvailabilityChangedEvent(deviceId, "Online", DateTimeOffset.UtcNow));
+
+        sut.ControlRows.Should().ContainSingle();
+    }
+
     private static TypedDeviceDetailResponse CreateReadingDeviceDetail(Guid id)
     {
         var descriptor = new CapabilityAvailabilityDescriptor(

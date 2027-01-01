@@ -272,7 +272,7 @@ public sealed class InfrastructureDeviceEventSinkOfflineOrderingTests
                 FreshnessTtlSecondsOverride = null,
                 Sources = [source],
                 ActiveSource = source,
-                OutboundActiveDescriptor = null,
+                OutboundDescriptor = null,
             };
         }
     }

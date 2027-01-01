@@ -12,7 +12,7 @@ internal sealed class DeviceIngestView : DeviceFacts
 {
     private ImmutableArray<DeviceCapabilityResponse> capabilities;
 
-    public required CapabilityAvailabilityDescriptor? OutboundActiveDescriptor { get; init; }
+    public required CapabilityAvailabilityDescriptor? OutboundDescriptor { get; init; }
 
     public IReadOnlyCollection<DeviceChannelLabel> ChannelLabels { get; init; } = [];
 
@@ -33,7 +33,7 @@ internal sealed class DeviceIngestView : DeviceFacts
 
     public CapabilityAvailabilityDescriptor? OutboundDescriptorOf(Guid sourceId) =>
         sourceId == ActiveSourceId
-            ? OutboundActiveDescriptor
+            ? OutboundDescriptor
             : DeviceDescriptors.WithDeviceOverrides(DescriptorOf(sourceId), ChannelLabels, CriticalCapabilityKeysJson);
 
     public static async Task<DeviceIngestView?> LoadAsync(
@@ -94,7 +94,10 @@ internal sealed class DeviceIngestView : DeviceFacts
                 FreshnessTtlSecondsOverride = row.FreshnessTtlSecondsOverride,
                 Sources = sources,
                 ActiveSource = activeSource,
-                OutboundActiveDescriptor = DeviceDescriptors.WithDeviceOverrides(activeSource?.Descriptor, row.ChannelLabels, row.CriticalCapabilityKeysJson),
+                OutboundDescriptor = DeviceDescriptors.WithDeviceOverrides(
+                    (activeSource ?? DeviceDescriptors.NewestHeardWithDescriptor(sources, source => source.StoredCapturedAtUtc))?.Descriptor,
+                    row.ChannelLabels,
+                    row.CriticalCapabilityKeysJson),
                 ChannelLabels = row.ChannelLabels,
                 CriticalCapabilityKeysJson = row.CriticalCapabilityKeysJson,
             });

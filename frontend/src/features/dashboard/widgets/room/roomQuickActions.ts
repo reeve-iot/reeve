@@ -11,6 +11,7 @@ import {
   getCapability,
   numberValue,
 } from '../../../devices/controls/capabilityRendering'
+import { asControllable } from '../../../devices/asControllable'
 import { normalizeDeviceCategory, DeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { tileCapabilityEntries } from '../../../home/tileHeadline'
 
@@ -31,7 +32,7 @@ const controllable = (devices: TypedDeviceSummary[], category: string) =>
   )
 
 function boostCommand(device: TypedDeviceSummary): RoomCommand | null {
-  const model = buildCapabilityModel(device)
+  const model = buildCapabilityModel(asControllable(device))
   if (!model) return null
 
   const category = normalizeDeviceCategory(device.deviceType)
@@ -70,7 +71,7 @@ function lightCommand(device: TypedDeviceSummary, on: boolean): RoomCommand | nu
   if (normalizeDeviceCategory(device.deviceType) === DeviceCategory.Light) {
     return { deviceId: device.id, command: { deviceType: CanonicalDeviceType.Light, values: [canonicalToggle('light.isOn', on)] } }
   }
-  const gangs = tileCapabilityEntries(device).filter((entry) => entry.controllable && POWER_GANG.test(entry.key))
+  const gangs = tileCapabilityEntries(asControllable(device)).filter((entry) => entry.controllable && POWER_GANG.test(entry.key))
   if (gangs.length === 0) return null
   const deviceType = normalizeDeviceCategory(device.deviceType) === DeviceCategory.Outlet ? CanonicalDeviceType.Outlet : CanonicalDeviceType.Switch
   return { deviceId: device.id, command: { deviceType, values: gangs.map((gang) => canonicalToggle(gang.key, on)) } }

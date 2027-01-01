@@ -87,6 +87,13 @@ describe('offline chrome', () => {
     expect(computed.pointerEvents, 'the opt-out must gate the chrome only, never the inert wrapper').toBe('none')
   })
 
+  it('offers no command for an offline device that has a definition and no values', () => {
+    renderPanel(<DeviceControlPanel device={{ ...makeOfflineDevice(), canonicalState: null }} />)
+
+    expect(screen.getByRole('switch')).toBeDisabled()
+    expect(screen.getByTestId('offline-badge')).toBeInTheDocument()
+  })
+
   it('renders no chrome for an online device either way', () => {
     renderPanel(
       <DeviceControlPanel

@@ -1803,6 +1803,19 @@ describe('unavailable device', () => {
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   })
 
+  it('draws no switch for an offline device that has a definition and no values', () => {
+    renderTile(
+      buildDevice({
+        availability: 'Offline',
+        availabilityDescriptor: descriptor([toggleCap('light.isOn', 'Power')]),
+        canonicalState: null,
+      }),
+    )
+
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent('Unavailable')
+  })
+
   it('renders the neutral label for a device the source reports offline', () => {
     const device = buildDevice({
       availability: 'Offline',

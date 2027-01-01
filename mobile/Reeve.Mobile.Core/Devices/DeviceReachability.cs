@@ -1,4 +1,5 @@
 using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.Mobile.Core.Devices;
 
@@ -26,6 +27,12 @@ public static class DeviceReachability
         var availability = device.Availability?.Trim();
         return string.Equals(availability, "offline", StringComparison.OrdinalIgnoreCase)
             || string.Equals(availability, "orphaned", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static CapabilityAvailabilityDescriptor? ControllableDescriptor(TypedDeviceDetailResponse detail)
+    {
+        ArgumentNullException.ThrowIfNull(detail);
+        return detail.CanonicalState is null && ReportsOffline(detail.ToSummary()) ? null : detail.AvailabilityDescriptor;
     }
 
     public static DateTimeOffset? LastObservedAt(TypedDeviceSummaryResponse device)

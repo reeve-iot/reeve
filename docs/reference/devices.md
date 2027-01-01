@@ -17,7 +17,7 @@ Access is inherited. A source is visible exactly when its logical device is. The
 
 ### Basic tile and temperature settings
 
-`PUT api/logical-devices/{id}/basic-tile` replaces the household-wide quick action, state line, Start visibility and `presentsAs` choice for a device. It needs `devices.manage`. Capability keys must be declared by the device's descriptor, so while a device has no descriptor only the key-free choices (`auto`, `none`) are accepted. Sending `auto` for every field resets the setting.
+`PUT api/logical-devices/{id}/basic-tile` replaces the household-wide quick action, state line, Start visibility and `presentsAs` choice for a device. It needs `devices.manage`. Capability keys must be declared by the device's descriptor, so for a device that never declared one only the key-free choices (`auto`, `none`) are accepted. Sending `auto` for every field resets the setting.
 
 `presentsAs` is `auto`, `light` or `outlet`. The server refuses `light` on a device that is neither a Switch nor an Outlet, and `outlet` on anything but a Switch. An unrecognised stored value reads as `auto`.
 
@@ -38,6 +38,8 @@ Vendor properties with no canonical home stay in the unmapped-property set (see 
 ## Per-instance capability availability
 
 The canonical record says what a device of a kind could have. The availability descriptor says what this instance does have: which capabilities exist, whether they are controllable, their labels, and their value domain (narrowed enum tokens, or unit, min, max and step, or channel declarations). The UI, the pickers and command validation read only from the descriptor.
+
+A logical device is described by its active source. With none, it is described by the source heard last among those that declared a descriptor. Its values stay empty, it stays offline and it takes no command.
 
 Do not infer support from a non-null typed member. `null` can mean the device has not reported yet. A capability missing from the descriptor is neither shown nor commandable, even when the record field is populated.
 

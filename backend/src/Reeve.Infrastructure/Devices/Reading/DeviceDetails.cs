@@ -129,7 +129,7 @@ public sealed class DeviceDetails(
         var (record, effective, view) = device;
         var capabilities = view.Capabilities!.Value;
         var shown = ShownState.Of(view.ActiveSource, reading);
-        var descriptor = view.OutboundActiveDescriptor;
+        var descriptor = view.OutboundDescriptor;
         var canonical = ReadCanonical(shown.TypedStateJson);
         var (pluginTypeId, pluginDisplayName) = view.ActiveSource is { } active
             ? home.Plugins.AttributionOf(active.PluginInstanceId)

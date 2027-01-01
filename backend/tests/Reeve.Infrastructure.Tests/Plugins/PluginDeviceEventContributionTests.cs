@@ -56,7 +56,7 @@ public sealed class PluginDeviceEventContributionTests
                         FreshnessTtlSecondsOverride = null,
                         Sources = [],
                         ActiveSource = null,
-                        OutboundActiveDescriptor = null,
+                        OutboundDescriptor = null,
                     }
                     : null);
             },

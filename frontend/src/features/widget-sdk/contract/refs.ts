@@ -32,7 +32,6 @@ export interface HostDeviceView extends DeviceView {
 
 export interface RoomDeviceView extends DeviceView {
   model: TypedDeviceSummary
-  declaredKeys: readonly string[] | null
 }
 
 export interface HelperView {

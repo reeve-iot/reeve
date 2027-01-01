@@ -332,7 +332,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         Vacuum.Update(detail is null
             ? VacuumSheet.None
             : VacuumSheet.From(
-                detail.AvailabilityDescriptor,
+                DeviceReachability.ControllableDescriptor(detail),
                 detail.CanonicalState,
                 AreaNamingFor(detail),
                 detail.EffectiveAccess.CanControl,
@@ -415,7 +415,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         Device = updated;
         ApplyState(updated.State);
 
-        capabilityDescriptor = updated.AvailabilityDescriptor;
+        capabilityDescriptor = DeviceReachability.ControllableDescriptor(updated);
 
         if (!TryApplyTypedControlsInPlace(updated))
         {
@@ -458,6 +458,11 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             Availability = e.Availability,
             CapturedAtUtc = e.UpdatedAtUtc
         };
+        if (!ReferenceEquals(capabilityDescriptor, DeviceReachability.ControllableDescriptor(Device)))
+        {
+            ApplyLiveDevice(Device);
+        }
+
         RefreshClimate();
     }
 
@@ -1139,7 +1144,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     private void ApplyCapabilities(TypedDeviceDetailResponse detail, bool onlyWhenChanged = false)
     {
-        capabilityDescriptor = detail.AvailabilityDescriptor;
+        capabilityDescriptor = DeviceReachability.ControllableDescriptor(detail);
 
         var controllable = capabilityDescriptor?.Capabilities
             .Where(item => item.Controllable && IsCommandableKind(item.Kind))
@@ -1172,7 +1177,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     private static List<(string Key, string Label)> ResolveControllableChannelGangs(TypedDeviceDetailResponse detail)
     {
         var gangs = new List<(string Key, string Label)>();
-        var channelEntries = detail.AvailabilityDescriptor?.Capabilities
+        var channelEntries = DeviceReachability.ControllableDescriptor(detail)?.Capabilities
             .Where(item => item.Controllable && item.Kind == CapabilityKind.Channel)
             ?? [];
 

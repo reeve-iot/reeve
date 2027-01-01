@@ -217,33 +217,33 @@ describe('computeRoomStatus', () => {
       expect(computeRoomStatus([device]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 1 })
     })
 
-    describe('once the list was read again and carries neither a descriptor nor a state for it', () => {
-      const undescribed = (deviceType: string, id = deviceType) => dev({ id, deviceType, availability: 'Offline' })
+    describe('once the list was read again and carries no state for it', () => {
+      const offline = (deviceType: string, caps?: Cap[], id = deviceType) => dev({ id, deviceType, availability: 'Offline', caps })
+      const numberCap = { key: 'sensor.temperature', kind: 'Number' }
+      const motionCap = { key: 'sensor.motionDetected', kind: 'Toggle' }
 
-      it('counts a sensor whose declared capabilities name a hazard', () => {
-        const declared = new Map([['leak', ['sensor.leakDetected', 'sensor.batteryLevel']]])
-        expect(computeRoomStatus([undescribed('Sensor', 'leak')], declared).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 1 })
+      it('counts a sensor whose definition names a hazard', () => {
+        expect(computeRoomStatus([offline('Sensor', [leakCap], 'leak')]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 1 })
       })
 
       it('counts a presence sensor for presence and a thermometer for neither', () => {
-        const declared = new Map([['motion', ['sensor.motionDetected']], ['thermometer', ['sensor.temperature']]])
-        const status = computeRoomStatus([undescribed('Sensor', 'motion'), undescribed('Sensor', 'thermometer')], declared)
+        const status = computeRoomStatus([offline('Sensor', [motionCap], 'motion'), offline('Sensor', [numberCap], 'thermometer')])
         expect(status.presence).toEqual({ hasCapability: true, occupied: false, unavailable: 1 })
         expect(status.safety).toEqual({ hasCapability: false, alarm: false, unavailable: 0 })
         expect(status.health.unavailable).toBe(2)
       })
 
-      it('knows a smoke or gas detector by its type', () => {
-        expect(computeRoomStatus([undescribed('SmokeCoDetector'), undescribed('GasDetector')]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 2 })
+      it('knows a smoke or gas detector that never declared anything by its type', () => {
+        expect(computeRoomStatus([offline('SmokeCoDetector'), offline('GasDetector')]).safety).toEqual({ hasCapability: true, alarm: false, unavailable: 2 })
       })
 
       it('expects nothing of a detector that was retired', () => {
-        const retired = { ...undescribed('SmokeCoDetector'), retiredAtUtc: '2026-03-31T18:00:00Z' }
+        const retired = { ...offline('SmokeCoDetector'), retiredAtUtc: '2026-03-31T18:00:00Z' }
         expect(computeRoomStatus([retired]).safety).toEqual({ hasCapability: false, alarm: false, unavailable: 0 })
       })
 
-      it('does not call the room clear while it is not known what a missing sensor watched', () => {
-        const status = computeRoomStatus([leak(), undescribed('Sensor', 'unidentified')])
+      it('does not call the room clear while it is not known what a sensor watches', () => {
+        const status = computeRoomStatus([leak(), offline('Sensor', undefined, 'undeclared')])
         expect(status.safety).toEqual({ hasCapability: true, alarm: false, unavailable: 1 })
       })
     })

@@ -60,7 +60,8 @@ internal sealed class MatterBridgeDeviceReader(
 
     private MatterBridgeDeviceContent ContentOf(DeviceIngestView device, HeldSourceState[] held, DateTimeOffset now)
     {
-        var shown = device.ActiveSource ?? NewestHeardSourceWithDescriptor(device, held);
+        var shown = device.ActiveSource ?? DeviceDescriptors.NewestHeardWithDescriptor(
+            device.Sources, source => Array.Find(held, state => state.SourceId == source.Id)?.CapturedAtUtc);
         var descriptor = shown is null ? null : device.OutboundDescriptorOf(shown.Id);
         var canonical = shown is null ? null : CanonicalOf(shown.Id, held);
         return new MatterBridgeDeviceContent(
@@ -85,9 +86,4 @@ internal sealed class MatterBridgeDeviceReader(
         using var document = JsonDocument.Parse(json);
         return CanonicalDeviceStateReader.ReadTypedState(document);
     }
-
-    private static DeviceSourceFacts? NewestHeardSourceWithDescriptor(DeviceIngestView device, HeldSourceState[] held) =>
-        device.Sources
-            .Where(source => source.Descriptor is not null)
-            .MaxBy(source => Array.Find(held, state => state.SourceId == source.Id)?.CapturedAtUtc ?? DateTimeOffset.MinValue);
 }

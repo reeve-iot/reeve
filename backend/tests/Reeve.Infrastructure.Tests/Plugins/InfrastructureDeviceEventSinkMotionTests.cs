@@ -59,7 +59,7 @@ public sealed class InfrastructureDeviceEventSinkMotionTests
                     FreshnessTtlSecondsOverride = null,
                     Sources = [source],
                     ActiveSource = source,
-                    OutboundActiveDescriptor = null,
+                    OutboundDescriptor = null,
                 }),
                 clock,
                 new FakeClusterBus(),

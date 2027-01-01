@@ -3,7 +3,6 @@ import { CapabilityKind } from '../../../../contracts/capabilityAvailability'
 import { countsTowardsAverageTemperature, temperatureReadings } from '../../../devices/averageTemperature'
 import { isDeviceUnavailable } from '../../../devices/basic/basicAvailability'
 import { buildCapabilityModel, toggleValue, type CapabilityModelEntry } from '../../../devices/controls/capabilityRendering'
-import { isUndescribedSensor } from '../../../devices/undescribedSensor'
 import { detectionOf, isAlarmStateKey, isCriticalAlarmState } from '../../../devices/detection'
 import { DeviceCategory, normalizeDeviceCategory, presentedCategory } from '../../../devices/deviceCategory'
 import { isLightOn } from '../../../home/homeSummary'
@@ -26,9 +25,9 @@ const BATTERY_LOW_SUFFIX = '.batteryLow'
 const endsWithAny = (key: string, suffixes: string[]) => suffixes.some((s) => key.endsWith(s))
 const round1 = (n: number) => Math.round(n * 10) / 10
 
-export type DeclaredCapabilityKeys = ReadonlyMap<string, readonly string[]>
-
-const NONE_DECLARED: DeclaredCapabilityKeys = new Map()
+function isUndescribedSensor(device: TypedDeviceSummary): boolean {
+  return device.availabilityDescriptor == null && normalizeDeviceCategory(device.deviceType) === DeviceCategory.Sensor
+}
 
 function isUndescribedDetector(device: TypedDeviceSummary): boolean {
   if (device.retiredAtUtc != null) return false
@@ -64,8 +63,7 @@ function tallyLight(tally: RoomTally, device: TypedDeviceSummary) {
   }
 }
 
-function toggleReadings(device: TypedDeviceSummary, entries: CapabilityModelEntry[], declaredKeys: DeclaredCapabilityKeys): ToggleReading[] {
-  if (device.availabilityDescriptor == null) return (declaredKeys.get(device.id) ?? []).map((key) => ({ key, value: null }))
+function toggleReadings(entries: CapabilityModelEntry[]): ToggleReading[] {
   return entries.filter((entry) => entry.kind === CapabilityKind.Toggle).map((entry) => ({ key: entry.key, value: toggleValue(entry) }))
 }
 
@@ -103,7 +101,7 @@ function tallyClimate(tally: RoomTally, device: TypedDeviceSummary, entries: Cap
   }
 }
 
-export function computeRoomStatus(devices: TypedDeviceSummary[], declaredKeys: DeclaredCapabilityKeys = NONE_DECLARED): RoomStatus {
+export function computeRoomStatus(devices: TypedDeviceSummary[]): RoomStatus {
   const tally: RoomTally = {
     temps: [],
     humidities: [],
@@ -126,8 +124,8 @@ export function computeRoomStatus(devices: TypedDeviceSummary[], declaredKeys: D
     if (unavailable) tally.unavailable += 1
     else tallyClimate(tally, device, entries)
     tallyLight(tally, device)
-    const toggles = toggleReadings(device, entries, declaredKeys)
-    if (isUndescribedSensor(device) && !declaredKeys.has(device.id)) tally.unidentifiedSensors += 1
+    const toggles = toggleReadings(entries)
+    if (isUndescribedSensor(device)) tally.unidentifiedSensors += 1
     tallyPresence(tally, valuesOf(toggles, PRESENCE_SUFFIXES), unavailable)
     tallySafety(tally, device, toggles, hasCriticalAlarmState(entries), unavailable)
     tally.batteryLow += valuesOf(toggles, [BATTERY_LOW_SUFFIX]).filter((low) => low === true).length

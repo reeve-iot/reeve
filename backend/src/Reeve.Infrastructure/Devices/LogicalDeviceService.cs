@@ -522,7 +522,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var domainPreferences = ToDomainBasicTilePreferences(logicalDeviceId, preferences);
         if (PresentsAsRefusal(aggregate.DeviceType, domainPreferences.PresentsAs) is { } refusal)
             throw new BasicTilePreferencesRejectedException(logicalDeviceId, refusal);
-        var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(aggregate.CurrentState?.CapabilityDescriptorJson);
+        var descriptor = DeviceDescriptors.Of(aggregate);
         var declaredKeys = DeclaredCapabilityKeys(descriptor);
         if (domainPreferences.QuickAction is not ("auto" or "none") && !declaredKeys.Contains(domainPreferences.QuickAction))
             throw new BasicTilePreferencesRejectedException(logicalDeviceId, "Quick action capability is not declared by this device.");

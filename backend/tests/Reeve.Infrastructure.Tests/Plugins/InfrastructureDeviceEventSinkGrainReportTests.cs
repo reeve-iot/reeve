@@ -704,7 +704,7 @@ public sealed class InfrastructureDeviceEventSinkGrainReportTests
                 FreshnessTtlSecondsOverride = null,
                 Sources = [.. views],
                 ActiveSource = views[0],
-                OutboundActiveDescriptor = null,
+                OutboundDescriptor = null,
             };
         }
     }

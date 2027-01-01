@@ -228,6 +228,9 @@ Changed:
 
 Fixed:
 
+- **An offline device keeps what it can do.** It can still be picked in automations, scenes, blueprints, widget
+  settings and tile settings, and the room widget knows what an offline sensor watches. It still shows as unavailable
+  and takes no command ([devices](docs/reference/devices.md)).
 - **A plugin with containers no longer pretends to switch its repository.** An update from another repository ran the
   containers of the old one. While a plugin has containers, installing it from another repository, whatever the version,
   is now refused with `container_source_differs`: delete the plugin's instances, uninstall it and install it
