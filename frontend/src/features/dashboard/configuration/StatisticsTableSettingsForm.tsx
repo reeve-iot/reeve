@@ -3,10 +3,9 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Checkbox from '@mui/material/Checkbox'
 import FormGroup from '@mui/material/FormGroup'
 import Typography from '@mui/material/Typography'
-import { STAT_METRIC_LABELS, type StatMetric } from '../types'
+import { STAT_METRIC_LABELS, type StatMetric, type StatisticsTableWidget } from '../types'
 import { SeriesEditor } from './SeriesEditor'
 import { TimeRangeSelect } from './TimeRangeSelect'
-import type { StatisticsTableWidget } from '../types'
 import type { SettingsFormProps } from '../definitions/widgetDefinition'
 
 export function StatisticsTableSettingsForm({ draft: d, onChange, removedDeviceIds }: SettingsFormProps<StatisticsTableWidget>) {

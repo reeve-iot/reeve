@@ -78,8 +78,7 @@ internal sealed partial class PluginUpdateSnapshots(
 
     internal async Task<PluginSnapshot?> BuildPreviousSnapshotAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
-        var record = PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
+        var record = await db.FindInstallationAsync(pluginTypeId, cancellationToken);
         if (record is null)
             return null;
         var manifestJson = string.IsNullOrWhiteSpace(record.ArtifactManifestJson)
@@ -94,8 +93,7 @@ internal sealed partial class PluginUpdateSnapshots(
     internal async Task<IReadOnlyList<PluginUpdateAnomaly>> SourceChangeAnomaliesAsync(
         Guid repositoryId, string pluginTypeId, CancellationToken cancellationToken)
     {
-        var record = PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
+        var record = await db.FindInstallationAsync(pluginTypeId, cancellationToken);
         if (record is null || record.RepositoryId == repositoryId)
             return [];
 

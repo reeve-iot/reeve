@@ -585,22 +585,24 @@ on provider Ready. While it is not known where the session is, the gate's clock 
 ### Parameters and the profile commit last
 
 Parameter values are committed only at completion, so a rollback never renders the old manifest against new
-parameters. The consented profile is the exception: the candidate's requirements are recorded at the start,
-because rolling workloads already run the candidate's spec. If the update ends without completing, the
-earlier profile is put back, unless consent changed again meanwhile.
+parameters. The consented profile of a plugin commits with the version. Until then the rolling containers run the
+candidate's spec, so the workloads are judged by the profile of the update's candidate ([the
+candidate](../reference/plugin-installs.md#the-candidate)); an update that ends without committing leaves the recorded
+profile as it was.
 
 ### The commit of the plugin version is a one-way door
 
-`stage.host.plugin-roll` records the new version on the grant and the installation. Once entered it cannot be rolled back.
-It waits for no replica: each replica loads the committed version by itself after the update has ended
-([a plugin update across the replicas](cluster.md#a-plugin-update-across-the-replicas)). A commit that fails, such as a version
-whose release row is missing, is tried again on the next pass and shows as the update's `walkFault`.
+`stage.host.plugin-roll` records the candidate on the installation record, the grant and the consent. Once entered it
+cannot be rolled back. It waits for no replica: each replica loads the committed version by itself after the update has
+ended ([a plugin update across the replicas](cluster.md#a-plugin-update-across-the-replicas)). A commit that fails, such
+as a database error, is tried again on the next pass and shows as the update's `walkFault`.
 
 ### Edits during an update, and write conflicts
 
 Parameter edits, token rotation and workload commands are rejected while an update is in flight on that
 instance. Every route that rotates a workload's gateway token answers `409` with the id of that update and leaves the
-tokens and the workload as they were. A parameter edit that loses a write race on the instance row is retried up to
+tokens and the workload as they were. Changes of a plugin type's permissions and consent, a parameter edit among them, also
+answer `409` while an install or update of the type is open and not committed. A parameter edit that loses a write race on the instance row is retried up to
 three times while the resolved parameters and network pin are still the ones the edit was judged against.
 
 | Outcome | Answer |

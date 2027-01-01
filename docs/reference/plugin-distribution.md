@@ -479,12 +479,14 @@ The marketplace shows a type as installed, with its instances and an update, onl
 installation record names. Another repository declaring the same type id offers **Switch source**, which names the
 repository the type is installed from: it updates the existing instance in place, keeps its configuration, creates no
 instance, and raises `source_repository_changed`. The repository page offers the same switch, and on the type's own
-repository it updates the installed instance. Once the switch commits, the type's auto-update subscription follows
-it to the new repository, and any park it held is cleared, because its anomalies were judged against the old
-repository's release, and the old repository's installation record and grant are deleted in the same save, so a late
-update commit for the old repository does not re-point the subscription. Switching back to that repository later is
-a new grant, so it asks for consent again. An install of a type that has instances has to name the instance it updates, or it is refused
-with `instance_not_named` (see [what an install request means](plugin-installs.md#what-an-install-request-means)).
+repository it updates the installed instance. A type cannot switch repository while it has containers, whatever version
+is installed: the install is refused with `container_source_differs`. Delete the instances of the type, uninstall it and
+install it again. Once the switch commits, the type's installation record names the new repository, the old repository's
+grant is deleted, the auto-update subscription follows to the new repository, and any park it held is cleared, because
+its anomalies were judged against the old repository's release. Switching back to that repository later is a new grant,
+so it asks for consent again. An install of a type that has instances has to name the instance it updates, or it is
+refused with `instance_not_named` (see [what an install request
+means](plugin-installs.md#what-an-install-request-means)).
 
 Any anomaly makes the install return a conflict with `requires_confirmation` and the full list. The
 operator re-calls with acknowledgements bound to that exact release, and the server re-verifies hash

@@ -78,12 +78,12 @@ public sealed class PluginMarketplaceServiceApproveGrantTests : IDisposable
     private async Task<InstallPluginFromRepositoryRequest> ApproveAsync()
     {
         InstallPluginFromRepositoryRequest? approved = null;
-        repositoryService.InstallAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => approved = r),
+        repositoryService.InstallApprovedUpdateAsync(actorId, repoId, Arg.Do<InstallPluginFromRepositoryRequest>(r => approved = r), Arg.Any<PluginGrantReading>(),
                 cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new InstallPluginFromRepositoryResponse(PluginTypeId, CandidateVersion));
         var marketplace = new PluginMarketplaceService(db, Substitute.For<IAuthorizationService>(), Substitute.For<IAuditWriter>(),
             new FixedClock(DateTimeOffset.UnixEpoch), repositoryService, NullLogger<PluginMarketplaceService>.Instance,
-            activeUpdates, null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+            null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
 
         await marketplace.ApproveAutoUpdateAsync(actorId, PluginTypeId, CandidateVersion, cancellationToken: CancellationToken.None);
 
@@ -139,27 +139,7 @@ public sealed class PluginMarketplaceServiceApproveGrantTests : IDisposable
 
         (await act.Should().ThrowAsync<PluginInstallFailedException>())
             .Which.Reason.Should().Be(AutoUpdateApprovedGrant.ApprovalOutdatedReason);
-        await repositoryService.DidNotReceiveWithAnyArgs().InstallAsync(default, default, default!, default);
-    }
-
-    [Fact]
-    public async Task Approving_while_an_earlier_staging_is_unsettled_starts_from_the_grant_of_the_installed_release()
-    {
-        Seed(
-            installedPermissions: "\"devices.read\", \"devices.control\", \"http.outbound\"",
-            installedTypes: "\"Light\", \"Switch\"",
-            candidatePermissions: "\"devices.read\", \"devices.control\", \"http.outbound\"",
-            candidateTypes: "\"Light\", \"Switch\"",
-            grantedCodes: ["devices.read", "http.outbound"],
-            grantedTypes: ["Light"],
-            afterGrant: grant => grant.SetGrantsForUpdate(
-                ["devices.read", "devices.control", "http.outbound"], ["Light", "Switch"], ["api.example.com"],
-                CandidateVersion, DateTimeOffset.UnixEpoch));
-
-        var approved = await ApproveAsync();
-
-        approved.GrantedPermissions.Should().BeEquivalentTo(["devices.read", "http.outbound"]);
-        approved.GrantedDeviceTypes.Should().BeEquivalentTo(["Light"]);
+        await repositoryService.DidNotReceiveWithAnyArgs().InstallApprovedUpdateAsync(default, default, default!, default!, default);
     }
 
     [Fact]

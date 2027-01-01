@@ -20,20 +20,87 @@ internal sealed class PluginInstallGrantCommit(
     Reeve.Workloads.Abstractions.IWorkloadRequirementsService? workloadRequirements,
     ILogger<PluginRepositoryService> logger)
 {
-    public async Task<CommittedPluginGrant> CommitAsync(
+    public async Task CommitAsync(
         PluginInstallAttempt attempt, SignatureVerificationResult signature, CancellationToken cancellationToken)
     {
-        var operation = await db.PluginOperations.SingleOrDefaultAsync(
-            row => row.Id == attempt.Operation.Id && row.FinishedUtc == null, cancellationToken) ?? throw new PluginOperationEndedException();
-        operation.EnterPool(clock.UtcNow);
-        var committed = await StageGrantAsync(attempt, cancellationToken);
+        await using var transaction = await PluginGrantWrites.LockAsync(db, attempt.Manifest.PluginTypeId, cancellationToken);
+        var operation = await OpenOperationAsync(attempt, cancellationToken);
+        var grant = await WriteGrantAsync(attempt, cancellationToken);
         await RecordInstallationAsync(attempt, signature, cancellationToken);
-        await RecordConsentedProfileAsync(attempt, committed.Grant, cancellationToken);
+        await RecordConsentedProfileAsync(attempt, grant, cancellationToken);
+        AssignPool(attempt);
+        operation.Commit(clock.UtcNow);
+        await SaveAsync(attempt, cancellationToken);
+        await PluginGrantWrites.CommitAsync(transaction, cancellationToken);
+    }
+
+    public async Task OpenRolloutAsync(
+        PluginInstallAttempt attempt,
+        SignatureVerificationResult signature,
+        IReadOnlyDictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> required,
+        CancellationToken cancellationToken)
+    {
+        var typeId = attempt.Manifest.PluginTypeId;
+        await using var transaction = await PluginGrantWrites.LockAsync(db, typeId, cancellationToken);
+        var operation = await OpenOperationAsync(attempt, cancellationToken);
+        var recorded = (await RecordedGrantAsync(attempt, cancellationToken))?.ConsentedProfile;
+        var consent = PluginCandidateConsent.AfterCommit(
+            recorded, attempt.GrantedCodes, required,
+            attempt.CandidateConsent?.AttachmentNames ?? WorkloadDeploymentConsent.NoAttachmentNames,
+            onlyMissing: attempt.IsAutoUpdate);
+        var (release, manifestJson) = (attempt.Release, attempt.Release.ManifestJson);
+        operation.StartContainerUpdate(
+            new PluginOperationCandidate(
+                release.Version,
+                signature.Status,
+                signature.VerifyingPublicKeyMlDsa65,
+                release.Sha256,
+                manifestJson,
+                [.. attempt.GrantedCodes],
+                [.. attempt.GrantedDeviceTypes],
+                [.. attempt.GrantedHosts],
+                consent is null ? null : ConsentColumnJson.SerializeProfile(consent)),
+            attempt.IntentIds,
+            clock.UtcNow);
+        AssignPool(attempt);
+        await SaveAsync(attempt, cancellationToken);
+        await PluginGrantWrites.CommitAsync(transaction, cancellationToken);
+    }
+
+    public Task PublishConsentChangedAsync(CancellationToken cancellationToken) =>
+        clusterBus.PublishConsentChangedAsync(cancellationToken);
+
+    public async Task AnnounceAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    {
+        await auditWriter.WriteAsync(
+            attempt.ReleaseEntry("plugin.permissions.granted", new
+            {
+                attempt.Repo.Slug,
+                attempt.Release.Version,
+                attempt.Manifest.PluginTypeId,
+                grantedCodes = attempt.GrantedCodes,
+                grantedDeviceTypes = attempt.GrantedDeviceTypes,
+                grantedHosts = attempt.GrantedHosts,
+            }),
+            cancellationToken);
+        await PublishConsentChangedAsync(cancellationToken);
+    }
+
+    private async Task<PluginOperation> OpenOperationAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken) =>
+        await db.PluginOperations.SingleOrDefaultAsync(
+            row => row.Id == attempt.Operation.Id && row.FinishedUtc == null, cancellationToken)
+        ?? throw new PluginOperationEndedException();
+
+    private void AssignPool(PluginInstallAttempt attempt)
+    {
         if (attempt.PlacementPoolId is { } placementPoolId)
         {
             db.PluginPoolAssignments.Add(new PluginPoolAssignment(attempt.Manifest.PluginTypeId, placementPoolId, clock.UtcNow));
         }
+    }
 
+    private async Task SaveAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    {
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -65,75 +132,49 @@ internal sealed class PluginInstallGrantCommit(
                 $"Another change placed '{attempt.Manifest.PluginTypeId}' in a pool first. Nothing was installed here; try again.",
                 ex);
         }
-
-        return committed;
     }
 
-    public async Task AnnounceAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    private Task<PluginGrant?> GrantOfSourceAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken) =>
+        OneGrantAsync(db.PluginGrants, attempt, cancellationToken);
+
+    private Task<PluginGrant?> RecordedGrantAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken) =>
+        OneGrantAsync(db.PluginGrants.AsNoTracking(), attempt, cancellationToken);
+
+    private static async Task<PluginGrant?> OneGrantAsync(
+        IQueryable<PluginGrant> grants, PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
-        await auditWriter.WriteAsync(
-            attempt.ReleaseEntry("plugin.permissions.granted", new
-            {
-                attempt.Repo.Slug,
-                attempt.Release.Version,
-                attempt.Manifest.PluginTypeId,
-                grantedCodes = attempt.GrantedCodes,
-                grantedDeviceTypes = attempt.GrantedDeviceTypes,
-                grantedHosts = attempt.GrantedHosts,
-            }),
-            cancellationToken);
-        await clusterBus.PublishAsync(
-            ClusterChannels.WorkloadReconcileRequest,
-            new Reeve.Workloads.Abstractions.WorkloadReconcileRequestMessage(
-                InstanceId: null, Reason: "ConsentChanged"),
-            cancellationToken);
+        var (repositoryId, typeId) = (attempt.Repo.Id, attempt.Manifest.PluginTypeId);
+        return DeploymentGrantPrecedence.ForSource(
+            await grants.Where(g => g.RepositoryId == repositoryId && g.PluginTypeId == typeId).ToListAsync(cancellationToken),
+            repositoryId, typeId);
     }
 
-    private async Task<CommittedPluginGrant> StageGrantAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
+    private async Task<PluginGrant> WriteGrantAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)
     {
-        var (repositoryId, release, manifest) = (attempt.Repo.Id, attempt.Release, attempt.Manifest);
-        var existingGrant = DeploymentGrantPrecedence.ForSource(
-            await db.PluginGrants.Where(g => g.RepositoryId == repositoryId).ToListAsync(cancellationToken),
-            repositoryId, manifest.PluginTypeId);
-
-        if (existingGrant is null)
+        var version = attempt.Release.Version;
+        if (await GrantOfSourceAsync(attempt, cancellationToken) is not { } grant)
         {
-            var freshGrant = new PluginGrant(
-                repositoryId, manifest.PluginTypeId, attempt.GrantedCodes, attempt.GrantedDeviceTypes, attempt.GrantedHosts, clock.UtcNow,
-                installedVersion: attempt.InterceptForWorkloadUpdate ? null : release.Version);
-            db.PluginGrants.Add(freshGrant);
-            return new CommittedPluginGrant(freshGrant, null);
+            grant = new PluginGrant(
+                attempt.Repo.Id, attempt.Manifest.PluginTypeId, attempt.GrantedCodes, attempt.GrantedDeviceTypes,
+                attempt.GrantedHosts, clock.UtcNow, installedVersion: version);
+            db.PluginGrants.Add(grant);
+            return grant;
         }
 
-        if (attempt.InterceptForWorkloadUpdate)
-        {
-            var grantBeforeStagedUpdate = existingGrant.SetGrantsForUpdate(
-                attempt.GrantedCodes, attempt.GrantedDeviceTypes, attempt.GrantedHosts, release.Version, clock.UtcNow);
-            return new CommittedPluginGrant(existingGrant, grantBeforeStagedUpdate);
-        }
-
-        existingGrant.SetGrants(attempt.GrantedCodes, attempt.GrantedDeviceTypes, attempt.GrantedHosts, clock.UtcNow);
-        existingGrant.SetInstalledVersion(release.Version, clock.UtcNow);
-        return new CommittedPluginGrant(existingGrant, null);
+        grant.SetGrants(attempt.GrantedCodes, attempt.GrantedDeviceTypes, attempt.GrantedHosts, clock.UtcNow);
+        grant.SetInstalledVersion(version, clock.UtcNow);
+        return grant;
     }
 
     private async Task RecordInstallationAsync(
         PluginInstallAttempt attempt, SignatureVerificationResult sigResult, CancellationToken cancellationToken)
     {
         var (repositoryId, release, manifest) = (attempt.Repo.Id, attempt.Release, attempt.Manifest);
-        if (attempt.InterceptForWorkloadUpdate)
-        {
-            await PluginInstallationWriter.StageVerdictAsync(
-                db, repositoryId, manifest.PluginTypeId, release.Version,
-                sigResult.Status, sigResult.VerifyingPublicKeyMlDsa65, cancellationToken);
-            return;
-        }
-
         await PluginInstallationWriter.UpsertAsync(
             db, repositoryId, manifest.PluginTypeId, release.Version, attempt.ActorUserId, clock.UtcNow,
             cancellationToken, sigResult.Status, sigResult.VerifyingPublicKeyMlDsa65,
             release.Sha256, release.ManifestJson, auditWriter);
-        await PluginInstallationWriter.RetireOtherSourcesAsync(db, repositoryId, manifest.PluginTypeId, cancellationToken);
+        await PluginInstallationWriter.RetireOtherGrantsAsync(db, repositoryId, manifest.PluginTypeId, cancellationToken);
     }
 
     private async Task RecordConsentedProfileAsync(
@@ -144,28 +185,19 @@ internal sealed class PluginInstallGrantCommit(
                 attempt.DeploymentRequiresApproval, grantForConsent))
             return;
 
-        try
-        {
-            var candidateConsent = attempt.CandidateConsent!;
-            var recordedConsent = await consentStore.GetProfileAsync(
-                grantForConsent.RepositoryId, grantForConsent.PluginTypeId, cancellationToken);
-            var recordable = workloadRequirements is null
-                ? candidateConsent.Workloads
-                : await SiblingConsentJoin.RecordableAsync(
-                    candidateConsent.Workloads, recordedConsent?.Workloads,
-                    attempt.TypeInstances.Where(other => other.Id != attempt.TargetInstance?.Id).Select(other => other.Id).ToArray(),
-                    workloadInstanceRepository, workloadRequirements, logger, cancellationToken);
-            await consentStore.SetProfileAsync(
-                grantForConsent.RepositoryId, grantForConsent.PluginTypeId,
-                candidateConsent with { Workloads = recordable },
-                clock.UtcNow, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Recording the consented deployment profile for plugin type '{PluginTypeId}' failed (best-effort); the grant keeps whatever profile it already had, so any workload that one does not cover is not deployed.",
-                attempt.Manifest.PluginTypeId);
-        }
+        var candidateConsent = attempt.CandidateConsent!;
+        var recordedConsent = await consentStore.GetProfileAsync(
+            grantForConsent.RepositoryId, grantForConsent.PluginTypeId, cancellationToken);
+        var recordable = workloadRequirements is null
+            ? candidateConsent.Workloads
+            : await SiblingConsentJoin.RecordableAsync(
+                candidateConsent.Workloads, recordedConsent?.Workloads,
+                attempt.TypeInstances.Where(other => other.Id != attempt.TargetInstance?.Id).Select(other => other.Id).ToArray(),
+                workloadInstanceRepository, workloadRequirements, logger, cancellationToken);
+        await consentStore.SetProfileAsync(
+            grantForConsent.RepositoryId, grantForConsent.PluginTypeId,
+            candidateConsent with { Workloads = recordable },
+            clock.UtcNow, cancellationToken);
     }
 
     private static bool IsGrantIdentityConflict(DbUpdateException exception)

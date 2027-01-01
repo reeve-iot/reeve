@@ -13,7 +13,7 @@ export function watchRef<K extends ServedKind>(ref: ServedRefs[K] & { kind: K })
   const seen: Snapshot<HostViews[K]>[] = []
   const stop = widgetHostFor(queryClient).watch<K>(ref, (snapshot) => seen.push(snapshot))
   stops.push(stop)
-  return { seen, stop, last: () => seen[seen.length - 1] }
+  return { seen, stop, last: () => seen.at(-1)! }
 }
 
 export function stopWatching(): void {

@@ -11,6 +11,7 @@ import { canonicalDecimalText } from '../../../lib/decimal'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
 import { useAct } from '../../widget-sdk/react/useAct'
 import { useWatch } from '../../widget-sdk/react/useWatch'
+import type { HelperView } from '../../widget-sdk/contract/refs'
 
 interface Props {
   widget: HelperNumberWidgetType
@@ -59,7 +60,6 @@ export function HelperNumberWidget({ widget }: Props) {
 
   const config = helper.settings
   const numericValue = Number(helper.valueJson)
-  const hasMinMax = typeof config.min === 'number' && typeof config.max === 'number'
 
   const submit = (value: number | null) => {
     if (value === null || !Number.isFinite(value) || inputGuard.blocked) return
@@ -76,44 +76,71 @@ export function HelperNumberWidget({ widget }: Props) {
         {config.unit ? <Typography variant="body2" component="span" sx={{ ml: 0.5 }} color="textSecondary">{config.unit}</Typography> : null}
       </Typography>
 
-      {hasMinMax ? (
-        <Stack spacing={1} sx={{ mt: 1 }}>
-          <Slider
-            value={Number.isFinite(numericValue) ? numericValue : (config.min ?? 0)}
-            min={config.min ?? 0}
-            max={config.max ?? 100}
-            step={config.step ?? undefined}
-            disabled={isPending || !helper.canChange}
-            onChange={(_event, value) => {
-              if (typeof value === 'number') setDraft(value)
-            }}
-            onChangeCommitted={(_event, value) => {
-              if (typeof value === 'number') submit(value)
-            }}
-            valueLabelDisplay="auto"
-            data-testid={`helper-number-slider-${helper.name}`}
-          />
-        </Stack>
-      ) : (
-        <DecimalGuardContext value={inputGuard.registry}>
-          <DecimalField
-            size="small"
-            value={draft}
-            onChange={setDraft}
-            min={config.min}
-            max={config.max}
-            onBlur={() => submit(draft)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
-            }}
-            disabled={isPending || !helper.canChange}
-            data-testid={`helper-number-input-${helper.name}`}
-            sx={{ mt: 1 }}
-          />
-        </DecimalGuardContext>
-      )}
+      <HelperNumberControl
+        helper={helper}
+        draft={draft}
+        guard={inputGuard.registry}
+        disabled={isPending || !helper.canChange}
+        onDraft={setDraft}
+        onSubmit={submit}
+      />
 
       {error ? <Alert severity="error">{error.message}</Alert> : null}
     </Box>
+  )
+}
+
+interface ControlProps {
+  helper: HelperView
+  draft: number | null
+  guard: ReturnType<typeof useDecimalGuard>['registry']
+  disabled: boolean
+  onDraft: (value: number | null) => void
+  onSubmit: (value: number | null) => void
+}
+
+function HelperNumberControl({ helper, draft, guard, disabled, onDraft, onSubmit }: ControlProps) {
+  const config = helper.settings
+  const numericValue = Number(helper.valueJson)
+
+  if (typeof config.min === 'number' && typeof config.max === 'number') {
+    return (
+      <Stack spacing={1} sx={{ mt: 1 }}>
+        <Slider
+          value={Number.isFinite(numericValue) ? numericValue : config.min}
+          min={config.min}
+          max={config.max}
+          step={config.step ?? undefined}
+          disabled={disabled}
+          onChange={(_event, value) => {
+            if (typeof value === 'number') onDraft(value)
+          }}
+          onChangeCommitted={(_event, value) => {
+            if (typeof value === 'number') onSubmit(value)
+          }}
+          valueLabelDisplay="auto"
+          data-testid={`helper-number-slider-${helper.name}`}
+        />
+      </Stack>
+    )
+  }
+
+  return (
+    <DecimalGuardContext value={guard}>
+      <DecimalField
+        size="small"
+        value={draft}
+        onChange={onDraft}
+        min={config.min}
+        max={config.max}
+        onBlur={() => onSubmit(draft)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
+        }}
+        disabled={disabled}
+        data-testid={`helper-number-input-${helper.name}`}
+        sx={{ mt: 1 }}
+      />
+    </DecimalGuardContext>
   )
 }

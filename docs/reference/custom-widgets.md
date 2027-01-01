@@ -13,8 +13,8 @@ sandbox allow-scripts; default-src 'none'; script-src 'self' <bundle hashes>; st
 
 The iframe attribute and the runtime page's own `sandbox` directive say the same thing, so the runtime URL opened
 outside its frame (a new tab, a link) still runs in an opaque origin, without the user's session. The SDK needs
-nothing more: its runtime script says hello to its parent with `postMessage`, the host answers with the configuration and one
-message port, and everything after that goes through the port.
+nothing more: its runtime script says hello to its parent with `postMessage` and hands it one end of a message channel, and
+the configuration and everything after it go through that port.
 
 Widgets are not plugins. A plugin is an assembly or a program that runs in a pool with no runtime sandbox, which is
 why plugins are signed and trusted per publisher. A widget is contained by the browser, so widgets have no per-widget
@@ -103,7 +103,7 @@ A widget that uses `window.ReeveWidgetSDK` must therefore not add `minSdkVersion
 | `log(level, message)` | Send a line to the host console. |
 
 A call made before the host has answered waits for the answer. `callAction` and `queryHistory` reject with a text, not an
-`Error`.
+`Error`; only a widget that declares `minSdkVersion` and calls them gets an `Error`.
 
 The value of a subscription is the canonical value of the capability, or, for a device that has none under that name, the
 raw state value. A capability without a value is `undefined`. A device that is not bound, was removed or cannot be read

@@ -16,7 +16,7 @@ import {
 import { widgetHostFor } from '../host/widgetHost'
 import { frameHostOf } from '../frame/frameHost'
 import { createFrameSession, type FrameSession } from '../frame/frameSession'
-import type { FrameCapability, FrameSdkVersion, HostMessage } from '../frame/messages'
+import type { FrameCapability, FrameSdkVersion, FrameTheme, HostMessage } from '../frame/messages'
 import { installRuntime } from './install'
 import type { Reeve, Snapshot, DeviceView } from '../contract/frame'
 import type { legacyApi } from './legacyApi'
@@ -111,6 +111,7 @@ interface Options {
   config?: Record<string, unknown>
   capabilities?: FrameCapability[]
   bound?: string[]
+  theme?: FrameTheme
   client?: QueryClient
   held?: boolean
 }
@@ -121,6 +122,7 @@ function start(options: Options = {}) {
     config = { lamp, title: 'Kitchen' },
     capabilities = [],
     bound = [lamp, heater, stranger],
+    theme = 'light',
     client = queryClient,
     held = false,
   } = options
@@ -132,25 +134,27 @@ function start(options: Options = {}) {
     widgetId: 'w1',
     sdk,
     config,
+    theme,
     capabilities,
     boundDeviceIds: bound,
     host,
     onMissing: () => {},
     onHeight,
+    onTheme: () => {},
   })
   sessions.push(session)
   const received: HostMessage[] = []
-  const welcome = () =>
-    session.hello({
-      postMessage: (data: unknown, _origin: string, [port]: MessagePort[]) => {
-        port.addEventListener('message', (event) => received.push(event.data as HostMessage))
-        queueMicrotask(() => frame.emit('message', { source: frame.parent, data, ports: [port] }))
-      },
-    } as unknown as Window)
-  frame.parent.postMessage.mockImplementation(() => {
-    if (!held) welcome()
-  })
+  const welcome = () => {
+    const [, , [port]] = frame.parent.postMessage.mock.calls[0] as [unknown, string, MessagePort[]]
+    const post = port.postMessage.bind(port)
+    vi.spyOn(port, 'postMessage').mockImplementation((data: HostMessage) => {
+      received.push(data)
+      post(data)
+    })
+    session.hello(port)
+  }
   installRuntime(frame.scope)
+  if (!held) welcome()
   const scope = frame.scope as unknown as {
     ReeveWidgetSDK: ReturnType<typeof legacyApi>
     reeve: Reeve
@@ -175,20 +179,22 @@ const report = (changes: Record<string, unknown>) =>
 const queue = () => useCriticalConfirmationStore.getState().queue
 
 describe('the runtime', () => {
-  it('says hello to its parent at once', () => {
+  it('says hello to its parent at once, to the origin of its own address, with a port', () => {
     const { parent } = start({ held: true })
 
-    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'reeve:hello' }, '*')
+    expect(parent.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'reeve:hello' }, 'https://reeve.test', [
+      expect.anything(),
+    ])
   })
 
-  it('takes a welcome only from its parent', async () => {
+  it('takes the configuration only from its port, never from a window message', async () => {
     const frame = start({ held: true })
     const onConfig = vi.fn()
     frame.sdk.onConfig(onConfig)
     const channel = new MessageChannel()
 
     frame.emit('message', {
-      source: {},
+      source: frame.parent,
       data: { type: 'reeve:welcome', sdk: 1, config: { title: 'forged' } },
       ports: [channel.port1],
     })
@@ -589,8 +595,8 @@ describe('the two versions', () => {
     frame.sdk.log('info', 'old')
     const refusal = 'This widget declares "minSdkVersion" in the manifest: use window.reeve.connect()'
 
-    await expect(frame.sdk.callAction(lamp, 'light.isOn')).rejects.toBe(refusal)
-    await expect(frame.sdk.queryHistory(lamp, 'sensor.power')).rejects.toBe(refusal)
+    await expect(frame.sdk.callAction(lamp, 'light.isOn')).rejects.toThrow(refusal)
+    await expect(frame.sdk.queryHistory(lamp, 'sensor.power')).rejects.toThrow(refusal)
     await frame.reeve.connect()
 
     expect(onConfig).not.toHaveBeenCalled()
@@ -624,6 +630,42 @@ describe('the two versions', () => {
     expect(commands).toEqual([{ values: { 'light.isOn': true } }])
     expect(log).toHaveBeenCalledWith('[Widget:%s] %s:', 'w1', 'debug', 'new')
     expect(observerCount(queryKeys.typedDevice(lamp))).toBe(0)
+  })
+
+  it.each(['light', 'dark'] as const)('shows a version 2 widget in the %s theme by the time it is connected', async (theme) => {
+    const frame = start({ sdk: 2, theme })
+
+    await frame.reeve.connect()
+
+    expect(frame.documentElement.style.colorScheme).toBe(theme)
+  })
+
+  it('follows a change of the theme and tells the widget nothing of it', async () => {
+    const frame = start({ sdk: 2, theme: 'light', capabilities: ['realtime'] })
+    const sdk = await frame.reeve.connect()
+    const seen = vi.fn()
+    sdk.watch({ kind: 'device', id: lamp }, seen)
+    await vi.waitFor(() => expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'ready' })))
+    const before = seen.mock.calls.length
+
+    frame.session.setTheme('dark')
+
+    await vi.waitFor(() => expect(frame.documentElement.style.colorScheme).toBe('dark'))
+    expect(seen).toHaveBeenCalledTimes(before)
+    expect(JSON.stringify(Object.keys(sdk))).not.toMatch(/theme/i)
+  })
+
+  it('leaves the colour scheme of a version 1 widget alone', async () => {
+    const frame = start({ sdk: 1, theme: 'dark' })
+    const onConfig = vi.fn()
+    frame.sdk.onConfig(onConfig)
+    await vi.waitFor(() => expect(onConfig).toHaveBeenCalled())
+
+    frame.session.setTheme('light')
+    await settled(frame)
+
+    expect(frame.documentElement.getAttribute('style')).toBeNull()
+    expect(frame.documentElement.style.colorScheme).toBeFalsy()
   })
 
   it('tells a version 2 widget why it was refused', async () => {

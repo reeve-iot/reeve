@@ -35,9 +35,7 @@ internal sealed class PluginInstallWorkloadGates(
             return;
         }
 
-        var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken),
-            manifest.PluginTypeId);
+        var installation = await db.FindInstallationAsync(manifest.PluginTypeId, cancellationToken);
         var installedVersion = installation?.InstalledVersion;
 
         if (installation is null

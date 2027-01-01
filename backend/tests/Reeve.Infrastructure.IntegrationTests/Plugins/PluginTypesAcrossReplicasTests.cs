@@ -123,5 +123,8 @@ public sealed class PluginTypesAcrossReplicasTests : IAsyncLifetime
             firstRead.TrySetResult();
             return installations;
         }
+
+        public Task<PluginInstallation?> FindAsync(string pluginTypeId, CancellationToken cancellationToken) =>
+            stored.FindAsync(pluginTypeId, cancellationToken);
     }
 }

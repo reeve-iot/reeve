@@ -234,6 +234,12 @@ internal sealed class ResourceIndexMaterializationService(
             {
                 throw PluginUpdateInProgressException.ForRepository(r.Id, intentId);
             }
+
+            if (await db.PluginOperations.AsNoTracking().AnyAsync(
+                    operation => operation.FinishedUtc == null && operation.RepositoryId == r.Id, cancellationToken))
+            {
+                throw PluginUpdateInProgressException.OperationOpenForRepository(r.Id);
+            }
         }
 
         foreach (var r in plugins)

@@ -341,14 +341,24 @@ Third-party widgets run as sandboxed iframes without same-origin. They use messa
 
 ### The frame
 
-`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview, whose placeholder device has every capability of the canonical catalogue with a made-up value (`placeholder.ts`). The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the signed-in user, the source, the manifest's capabilities, the bound devices or the configuration.
+`WidgetFrame` (`features/widget-sdk/frame`) draws the iframe for the dashboard, the dialog preview and the gallery preview. Its `sandbox` is exactly `allow-scripts`; never add `allow-same-origin` or another token. It takes a `FrameHost`: `frameHostOf` over the widget host for a dashboard, the mock host of `mockHost.ts` for a preview, whose placeholder device has every capability of the canonical catalogue with a made-up value (`placeholder.ts`). The host object keeps its identity while the frame lives, because a new one remounts the frame, and so does a change of the signed-in user, the source, the manifest's capabilities, the bound devices or the configuration. A change of Reeve's theme does not.
 
 `/widget-sdk.js` is `features/widget-sdk/runtime` bundled alone into one classic script by `frontend/widget-runtime.ts`, both in a build and by the dev server. It ships neither React nor Zod.
 
-1. The script posts `reeve:hello` to its parent.
-2. One listener for the page finds the session by `event.source`. `event.origin` is `"null"` for every sandboxed frame and proves nothing.
-3. The session answers `reeve:welcome` with the manifest's version, the configuration and one end of a `MessageChannel`. The runtime takes it only from its parent.
-4. Everything else goes through the port: `watch`, `stop`, `act`, `query`, `log` and `height`.
+1. The script creates a `MessageChannel`, keeps one end and posts `reeve:hello` with the other to its parent. The target origin is `location.origin`, the origin of the runtime page's address, which is the application's: the runtime page is served from the same origin as the application, although the sandboxed document's own origin is opaque.
+2. One listener for the page finds the session by `event.source`. It takes a hello only when `event.origin` is `"null"`, so the sender is still sandboxed without `allow-same-origin`, and exactly one port came with it. Anything else is ignored.
+3. The first message the session posts on that port is `reeve:welcome` with the API version the manifest asks for and the configuration, and for version 2 the theme. The runtime is connected once it has it.
+4. Everything else goes through the port: `watch`, `stop`, `act`, `query`, `log` and `height`, and from the host the answers and, for version 2, `theme`.
+
+Nothing is posted to `*`, and the configuration never goes through `window.postMessage`. The runtime has no window message listener.
+
+### Theme
+
+In a sandboxed frame `prefers-color-scheme` follows the operating system, not the theme chosen in Reeve. A version 2 frame is therefore told the theme, always as `light` or `dark`; where Reeve follows the system, the resolved one is sent.
+
+- The welcome carries `theme`, and each later change is one `theme` message on the same port. The runtime sets `color-scheme` on the `<html>` of the widget, before `connect()` resolves and at each change. The widget API has no member for it.
+- The session gives the iframe element the same `color-scheme`, because a browser paints an opaque canvas behind a frame whose scheme differs from that of its element. A widget without a background of its own so shows the card behind it. Until the welcome, and after the frame went to another page, the element is `light`, as a page that sets no scheme is.
+- A version 1 frame gets none of this.
 
 ### Session states
 

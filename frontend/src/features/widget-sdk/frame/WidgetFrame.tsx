@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useColorScheme } from '@mui/material/styles'
 import { useAuthStore } from '../../auth/authStore'
 import { boundDeviceIds, frameSdkVersion, type FrameBinding } from './bindings'
 import type { FrameHost } from './frameHost'
 import { listenForFrame } from './frameListener'
 import { createFrameSession, type FrameSession, type FrameSessionOptions } from './frameSession'
+import type { FrameTheme } from './messages'
 
 export interface FrameManifest {
   displayName: string
@@ -50,10 +52,18 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing, frameAt
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const sessionRef = useRef<FrameSession | null>(null)
   const missingRef = useRef(onMissing)
+  const { colorScheme } = useColorScheme()
+  const theme = colorScheme === 'dark' ? 'dark' : 'light'
+  const themeRef = useRef<FrameTheme>(theme)
 
   useEffect(() => {
     missingRef.current = onMissing
   }, [onMissing])
+
+  useLayoutEffect(() => {
+    themeRef.current = theme
+    sessionRef.current?.setTheme(theme)
+  }, [theme])
 
   useLayoutEffect(() => {
     const iframe = iframeRef.current
@@ -61,9 +71,13 @@ function ConnectedFrame({ setup, src, title, host, fitHeight, onMissing, frameAt
     const session = createFrameSession({
       ...(JSON.parse(setup) as SessionSetup),
       host,
+      theme: themeRef.current,
       onMissing: (deviceId) => missingRef.current?.(deviceId),
       onHeight: (height) => {
         if (fitHeight) iframe.style.height = `${height}px`
+      },
+      onTheme: (shown) => {
+        iframe.style.colorScheme = shown
       },
     })
     const stopListening = listenForFrame(iframe, session.hello)

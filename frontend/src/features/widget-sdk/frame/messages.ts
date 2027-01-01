@@ -3,6 +3,8 @@ import type { DeviceRef, DeviceView, HistoryQuestion, LogLevel, Snapshot } from 
 
 export type FrameSdkVersion = 1 | 2
 
+export type FrameTheme = 'light' | 'dark'
+
 export type FrameCapability = 'realtime' | 'action-execute' | 'history-query'
 
 export type FrameAction = Extract<Action, { kind: 'deviceCommand'; form: 'byValue' }>
@@ -13,11 +15,9 @@ export interface HelloMessage {
   type: 'reeve:hello'
 }
 
-export interface WelcomeMessage {
-  type: 'reeve:welcome'
-  sdk: FrameSdkVersion
-  config: Record<string, unknown>
-}
+export type WelcomeMessage =
+  | { type: 'reeve:welcome'; sdk: 1; config: Record<string, unknown> }
+  | { type: 'reeve:welcome'; sdk: 2; config: Record<string, unknown>; theme: FrameTheme }
 
 export type FrameMessage =
   | { type: 'watch'; n: number; ref: DeviceRef; key?: string }
@@ -27,8 +27,10 @@ export type FrameMessage =
   | { type: 'log'; level: LogLevel; message?: unknown }
   | { type: 'height'; height: number }
 
-export type HostMessage =
+export type HostAnswer =
   | { type: 'snapshot'; n: number; snapshot: Snapshot<DeviceView> }
   | { type: 'value'; n: number; value: unknown }
   | { type: 'result'; n: number; result: unknown }
   | { type: 'error'; n: number; message: string }
+
+export type HostMessage = HostAnswer | { type: 'theme'; theme: FrameTheme }

@@ -141,7 +141,7 @@ const percentTextSelectors = [
 
 const widgetImportRestrictions = [
   {
-    regex: '(^|/)lib/(api|http|queryClient|queryKeys|fetchExternal)(\\.ts)?$',
+    regex: String.raw`(^|/)lib/(api|http|queryClient|queryKeys|fetchExternal)(\.ts)?$`,
     message: WIDGET_READ_MESSAGE,
   },
   {
@@ -149,26 +149,26 @@ const widgetImportRestrictions = [
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: '(^|/)devices/(joinedDeviceRead|typedDevicesQuery|commandTarget|useSensorSilence|critical/[^/]+)(\\.ts)?$',
+    regex: String.raw`(^|/)devices/(joinedDeviceRead|typedDevicesQuery|commandTarget|useSensorSilence|critical/[^/]+)(\.ts)?$`,
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: '(^|/)(helpers/helperRealtime|home/useHomeTimeZone)(\\.ts)?$',
+    regex: String.raw`(^|/)(helpers/helperRealtime|home/useHomeTimeZone)(\.ts)?$`,
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: '^@microsoft/signalr($|/)|(^|/)lib/(hubConnection|adminHub)(\\.ts)?$',
+    regex: String.raw`^@microsoft/signalr($|/)|(^|/)lib/(hubConnection|adminHub)(\.ts)?$`,
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: '(^|/)use[A-Za-z]*RealtimeSync(\\.ts)?$',
+    regex: String.raw`(^|/)use[A-Za-z]*RealtimeSync(\.ts)?$`,
     allowTypeImports: true,
     message: WIDGET_READ_MESSAGE,
   },
 ]
 
 const sdkLayerRestriction = (layers) => ({
-  regex: `(^(\\.\\./)+(widget-sdk/)?(${layers})(/|$))|(^|/)dashboard/`,
+  regex: String.raw`(^(\.\./)+(widget-sdk/)?(${layers})(/|$))|(^|/)dashboard/`,
   message: SDK_DIRECTION_MESSAGE,
 })
 
@@ -273,8 +273,8 @@ export default defineConfig([
         'error',
         {
           patterns: [
-            { regex: '^(?!\\./|(\\.\\./)+(contract/|frame/messages$))', message: SDK_RUNTIME_MESSAGE },
-            { regex: '^(\\.\\./)+(contract/|frame/messages$)', allowTypeImports: true, message: SDK_RUNTIME_MESSAGE },
+            { regex: String.raw`^(?!\./|(\.\./)+(contract/|frame/messages$))`, message: SDK_RUNTIME_MESSAGE },
+            { regex: String.raw`^(\.\./)+(contract/|frame/messages$)`, allowTypeImports: true, message: SDK_RUNTIME_MESSAGE },
           ],
         },
       ],

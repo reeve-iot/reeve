@@ -30,7 +30,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : IDisposable
+public sealed class PluginRepositoryServiceUpdateCandidateSignatureTests : IDisposable
 {
     private const string PluginTypeId = "cross-repo-agent";
     private const string OldVersion = "1.0.0";
@@ -58,6 +58,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
       "declared": {{PluginFixtureEntry.DeclaredSection}},
       "minSdkVersion": "1.0.0",
       "sha256": "{{PluginFixtureEntry.Sha256}}",
+      "permissions": ["workloads.deploy"],
       "deployment": {
         "schemaVersion": 1,
         "workloads": [
@@ -74,7 +75,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
     }
     """;
 
-    public PluginRepositoryServiceWorkloadUpdateStagedSignatureTests()
+    public PluginRepositoryServiceUpdateCandidateSignatureTests()
     {
         var options = new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -174,7 +175,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
             Reeve.Tests.Shared.TestPluginRegistry.Of(),
             new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsDescriber(TestTypeRegistry.Create(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance),
             Substitute.For<IClusterBus>(),
-            Substitute.For<IWorkloadUpdateInitiator>(),
+            ContainerUpdateFakes.StartingInitiator(),
             workloadInstanceRepository,
             new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("test")),
 
@@ -186,7 +187,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
             new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
-            workloadRequirements: null,
+            workloadRequirements: ContainerUpdateFakes.Requirements(),
             updateReview: null,
             autoUpdatePark: null,
             configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
@@ -205,27 +206,20 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
         new(NewVersion, "Cross Repo Agent", AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId);
 
     [Fact]
-    public async Task An_intercepted_update_stages_the_verdict_for_the_version_the_orchestrator_will_commit()
+    public async Task An_intercepted_update_keeps_the_verdict_on_the_candidate_and_leaves_the_record_alone()
     {
         SeedTypeInstalledFromTheSameRepository();
 
-        var thrown = await Record.ExceptionAsync(
+        await Record.ExceptionAsync(
             () => CreateService().InstallAsync(actorId, installingRepoId, UpdateRequest(), cancellationToken: CancellationToken.None));
 
-        thrown.Should().BeOfType<InvalidOperationException>()
-            .Which.StackTrace.Should().Contain(nameof(PluginInstallCounts.IncrementInstallCountAsync),
-                "the install must have reached the intercept branch, or this proves nothing about staging");
-
+        var operation = await db.PluginOperations.AsNoTracking().SingleAsync();
+        operation.Candidate!.Version.Should().Be(NewVersion);
+        operation.Candidate.SignatureStatus.Should().Be(SignatureStatus.Unsigned,
+            "this fixture's manifest carries no signature, and Unsigned is what the verifier actually decided");
         var record = await db.PluginInstallations.AsNoTracking()
             .SingleAsync(i => i.RepositoryId == installingRepoId && i.PluginTypeId == PluginTypeId);
-        record.InstalledVersion.Should().Be(OldVersion,
-            "the version bump is the orchestrator's, deferred to its swap commit");
-        record.SignatureStatus.Should().Be(SignatureStatus.Verified,
-            "the live verdict still describes the version still on the record");
-        record.StagedSignatureVersion.Should().Be(NewVersion,
-            "the install verified THESE bytes; without staging them the orchestrator's commit — which may run on "
-            + "a replica that downloaded nothing — has only Unknown to record");
-        record.StagedSignatureStatus.Should().Be(SignatureStatus.Unsigned,
-            "this fixture's manifest carries no signature, and Unsigned is what the verifier actually decided");
+        record.InstalledVersion.Should().Be(OldVersion);
+        record.SignatureStatus.Should().Be(SignatureStatus.Verified);
     }
 }

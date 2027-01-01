@@ -89,8 +89,6 @@ public sealed class PluginAutoUpdateSubscription
 
     public int AutoUpdateAttempts { get; private set; }
 
-    public DateTimeOffset? AutoUpdateAttemptStartedUtc { get; private set; }
-
     public void SetMode(PluginAutoUpdateMode mode) => Mode = mode;
 
     public void RetargetSource(Guid repositoryId) => RepositoryId = repositoryId == Guid.Empty
@@ -117,23 +115,17 @@ public sealed class PluginAutoUpdateSubscription
             ? throw new ArgumentException("Installed version is required.", nameof(installedVersion))
             : installedVersion.Trim();
 
-        if (AutoUpdateAttemptStartedUtc is null
-            && string.Equals(AutoUpdateAttemptVersion, LastAppliedVersion, StringComparison.Ordinal))
+        if (string.Equals(AutoUpdateAttemptVersion, LastAppliedVersion, StringComparison.Ordinal))
         {
             ResetAttempts();
         }
     }
 
-    public void BeginAttempt(string version, DateTimeOffset startedUtc)
+    public void CountAttempt(string version)
     {
         var trimmed = string.IsNullOrWhiteSpace(version)
             ? throw new ArgumentException("Attempted version is required.", nameof(version))
             : version.Trim();
-        if (AutoUpdateAttemptStartedUtc is not null && string.Equals(AutoUpdateAttemptVersion, trimmed, StringComparison.Ordinal))
-        {
-            return;
-        }
-
         if (!string.Equals(AutoUpdateAttemptVersion, trimmed, StringComparison.Ordinal))
         {
             AutoUpdateAttemptVersion = trimmed;
@@ -141,10 +133,10 @@ public sealed class PluginAutoUpdateSubscription
         }
 
         AutoUpdateAttempts++;
-        AutoUpdateAttemptStartedUtc = startedUtc;
     }
 
-    public void EndAttempt() => AutoUpdateAttemptStartedUtc = null;
+    public int AttemptNumberOf(string version) =>
+        string.Equals(AutoUpdateAttemptVersion, version?.Trim(), StringComparison.Ordinal) ? AutoUpdateAttempts + 1 : 1;
 
     public void ExhaustAttempts(int maxAttempts) => AutoUpdateAttempts = Math.Max(AutoUpdateAttempts, maxAttempts);
 
@@ -152,7 +144,6 @@ public sealed class PluginAutoUpdateSubscription
     {
         AutoUpdateAttemptVersion = null;
         AutoUpdateAttempts = 0;
-        AutoUpdateAttemptStartedUtc = null;
     }
 
     public bool HasExhaustedAttempts(string version, int maxAttempts)

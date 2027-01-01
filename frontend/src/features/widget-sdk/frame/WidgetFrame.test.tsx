@@ -1,10 +1,11 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ThemeModeToggle } from '../../../components/ThemeModeToggle'
 import { renderWithTheme } from '../../../test/render'
 import { WidgetFrame, type FrameManifest } from './WidgetFrame'
 import { useAuthStore } from '../../auth/authStore'
 import { buildUser } from '../../../test/fixtures'
-import { fakeHost, guid, openedPort } from '../../../test/widgetFrame'
+import { fakeHost, guid, sayHello as postHello } from '../../../test/widgetFrame'
 
 const lamp = guid(1)
 const otherLamp = guid(2)
@@ -14,19 +15,42 @@ const manifest: FrameManifest = {
   capabilities: ['realtime'],
 }
 
-afterEach(() => vi.restoreAllMocks())
+const version2: FrameManifest = { ...manifest, minSdkVersion: '1.20.0' }
+
+function switchTheme() {
+  fireEvent.click(screen.getByLabelText('Toggle color scheme'))
+}
+
+function systemTheme(initial: 'light' | 'dark') {
+  const listeners = new Set<(event: { matches: boolean }) => void>()
+  const query = {
+    matches: initial === 'dark',
+    addListener: (listener: (event: { matches: boolean }) => void) => listeners.add(listener),
+    removeListener: (listener: (event: { matches: boolean }) => void) => listeners.delete(listener),
+  }
+  vi.stubGlobal('matchMedia', () => query)
+  return (next: 'light' | 'dark') => {
+    query.matches = next === 'dark'
+    act(() => listeners.forEach((listener) => listener(query)))
+  }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
 
 function iframe() {
   return screen.getByTitle('Lamp widget') as HTMLIFrameElement
 }
 
 function sayHello(element = iframe()) {
-  const source = element.contentWindow!
-  const postMessage = vi.spyOn(source, 'postMessage').mockImplementation(() => {})
+  let channel!: ReturnType<typeof postHello>
   act(() => {
-    window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+    channel = postHello(element.contentWindow)
   })
-  return postMessage as unknown as ReturnType<typeof vi.fn>
+  return channel
 }
 
 function mount(props: Partial<Parameters<typeof WidgetFrame>[0]> = {}) {
@@ -40,11 +64,17 @@ function mount(props: Partial<Parameters<typeof WidgetFrame>[0]> = {}) {
     host: fake.host,
     ...props,
   }
-  const view = renderWithTheme(<WidgetFrame {...base} />)
+  const tree = (next: Partial<Parameters<typeof WidgetFrame>[0]> = {}) => (
+    <>
+      <ThemeModeToggle />
+      <WidgetFrame {...base} {...next} />
+    </>
+  )
+  const view = renderWithTheme(tree())
   return {
     ...fake,
     unmount: view.unmount,
-    rerender: (next: Partial<Parameters<typeof WidgetFrame>[0]>) => view.rerender(<WidgetFrame {...base} {...next} />),
+    rerender: (next: Partial<Parameters<typeof WidgetFrame>[0]>) => view.rerender(tree(next)),
   }
 }
 
@@ -59,28 +89,30 @@ describe('WidgetFrame', () => {
   it.each([
     ['without minSdkVersion', {}, 1],
     ['with minSdkVersion', { minSdkVersion: '1.20.0' }, 2],
-  ])('serves a manifest %s as that version of the API', (_name, declared, sdk) => {
+  ])('serves a manifest %s as that version of the API', async (_name, declared, sdk) => {
     mount({ manifest: { ...manifest, ...declared } })
 
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
 
-    expect(frame.welcome.sdk).toBe(sdk)
+    expect((await frame.welcome).sdk).toBe(sdk)
     frame.port.close()
   })
 
-  it('merges the bindings into the configuration it hands over', () => {
+  it('merges the bindings into the configuration it hands over, over the port alone', async () => {
     mount()
+    const toWindow = vi.spyOn(iframe().contentWindow!, 'postMessage')
 
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
 
-    expect(frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { title: 'Kitchen', lamp } })
+    expect(await frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { title: 'Kitchen', lamp } })
+    expect(toWindow).not.toHaveBeenCalled()
     frame.port.close()
   })
 
   it('starts the widget again when a binding changes, and ends the old port', async () => {
     const { rerender, watches, host } = mount()
     const before = iframe()
-    const old = openedPort(sayHello())
+    const { frame: old } = sayHello()
     old.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await old.settled()
 
@@ -89,8 +121,8 @@ describe('WidgetFrame', () => {
 
     expect(watches[0].stopped).toBe(true)
     expect(iframe()).not.toBe(before)
-    const again = openedPort(sayHello())
-    expect(again.welcome.config).toEqual({ title: 'Kitchen', lamp: otherLamp })
+    const { frame: again } = sayHello()
+    expect((await again.welcome).config).toEqual({ title: 'Kitchen', lamp: otherLamp })
     again.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     expect(await again.answerTo(1)).toMatchObject([{ type: 'error' }])
     expect(host.watchValue).toHaveBeenCalledTimes(1)
@@ -100,7 +132,7 @@ describe('WidgetFrame', () => {
   it('keeps the running widget when it renders again with the same configuration', async () => {
     const { rerender } = mount()
     const before = iframe()
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
 
     rerender({ config: { title: 'Kitchen' }, dataBindings: { lamp } })
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: otherLamp } })
@@ -113,22 +145,69 @@ describe('WidgetFrame', () => {
   it('stops the watches and ends the port on unmount, and answers no later hello', async () => {
     const { unmount, watches } = mount()
     const source = iframe().contentWindow!
-    const postMessage = sayHello()
-    const frame = openedPort(postMessage)
+    const { frame } = sayHello()
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
     unmount()
     await frame.closed
-    window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+    const later = postHello(source)
 
     expect(watches[0].stopped).toBe(true)
-    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(later.posted).not.toHaveBeenCalled()
+  })
+
+  it('shows a version 2 widget in the theme of Reeve, and a change of it in the same frame', async () => {
+    mount({ manifest: version2 })
+    switchTheme()
+    const before = iframe()
+    expect(before.style.colorScheme).toBe('light')
+    const { frame } = sayHello()
+
+    expect(await frame.welcome).toMatchObject({ sdk: 2, theme: 'dark' })
+    expect(iframe().style.colorScheme).toBe('dark')
+    switchTheme()
+    await frame.settled()
+
+    expect(iframe()).toBe(before)
+    expect(iframe().style.colorScheme).toBe('light')
+    expect(frame.received.filter((message) => message.type === 'theme')).toEqual([{ type: 'theme', theme: 'light' }])
+    frame.port.close()
+  })
+
+  it('follows the system where Reeve does', async () => {
+    const turn = systemTheme('dark')
+    localStorage.setItem('mui-mode', 'system')
+    mount({ manifest: version2 })
+    const { frame } = sayHello()
+
+    expect(await frame.welcome).toMatchObject({ theme: 'dark' })
+    turn('light')
+    await frame.settled()
+
+    expect(frame.received.filter((message) => message.type === 'theme')).toEqual([{ type: 'theme', theme: 'light' }])
+    expect(iframe().style.colorScheme).toBe('light')
+    frame.port.close()
+  })
+
+  it('gives a version 1 widget no theme, neither in the frame nor on it', async () => {
+    mount()
+    switchTheme()
+    const style = iframe().getAttribute('style')
+    const { frame } = sayHello()
+    switchTheme()
+    await frame.settled()
+
+    expect(await frame.welcome).toEqual({ type: 'reeve:welcome', sdk: 1, config: { title: 'Kitchen', lamp } })
+    expect(frame.received.filter((message) => message.type === 'theme')).toEqual([])
+    expect(iframe().getAttribute('style')).toBe(style)
+    expect(iframe().style.colorScheme).toBeFalsy()
+    frame.port.close()
   })
 
   it('tells the session about the loads of the frame', async () => {
     const { watches } = mount()
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
@@ -142,13 +221,13 @@ describe('WidgetFrame', () => {
 
   it('fits the frame to the asked height only where that is wanted', async () => {
     const { rerender } = mount()
-    const fixed = openedPort(sayHello())
+    const { frame: fixed } = sayHello()
     fixed.send({ type: 'height', height: 123 })
     await fixed.settled()
     expect(iframe().style.height).toBe('100%')
 
     rerender({ fitHeight: true })
-    const fitted = openedPort(sayHello())
+    const { frame: fitted } = sayHello()
     fitted.send({ type: 'height', height: 123 })
     await fitted.settled()
 
@@ -160,7 +239,7 @@ describe('WidgetFrame', () => {
     const first = vi.fn()
     const second = vi.fn()
     const { rerender, watches } = mount({ onMissing: first })
-    const frame = openedPort(sayHello())
+    const { frame } = sayHello()
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await frame.settled()
 
@@ -176,7 +255,7 @@ describe('WidgetFrame', () => {
     useAuthStore.setState({ status: 'authenticated', user: { ...buildUser([]), id: 'first' } })
     const { watches } = mount()
     const before = iframe()
-    const old = openedPort(sayHello())
+    const { frame: old } = sayHello()
     old.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await old.settled()
 
@@ -185,7 +264,7 @@ describe('WidgetFrame', () => {
 
     expect(watches[0].stopped).toBe(true)
     expect(iframe()).not.toBe(before)
-    const again = openedPort(sayHello())
+    const { frame: again } = sayHello()
     again.send({ type: 'watch', n: 1, ref: { kind: 'device', id: lamp }, key: 'light.isOn' })
     await again.settled()
     expect(watches).toHaveLength(2)

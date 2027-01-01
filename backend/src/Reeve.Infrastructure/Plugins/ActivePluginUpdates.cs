@@ -10,7 +10,7 @@ public interface IActivePluginUpdates
 {
     Task<Guid?> ForInstanceAsync(Guid instanceId, CancellationToken cancellationToken);
 
-    Task<string?> TargetVersionAsync(Guid intentId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<PluginUpdateIntent>> IntentsAsync(IReadOnlyCollection<Guid> intentIds, CancellationToken cancellationToken);
 
     Task<Guid?> ForRepositoryAsync(Guid repositoryId, CancellationToken cancellationToken);
 
@@ -18,34 +18,12 @@ public interface IActivePluginUpdates
 
     TimeSpan PhaseBudget { get; }
 
-    Task<PluginUpdateOutcome?> RolloutOutcomeAsync(
-        string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken);
-
-    Task<PluginIntentTarget?> IntentAsync(Guid intentId, CancellationToken cancellationToken);
+    Task<string?> ContainerSourceAsync(string pluginTypeId, CancellationToken cancellationToken);
 }
 
-internal static class ActivePluginUpdatesExtensions
-{
-    internal static async Task<bool> RolloutStartedAsync(
-        this IActivePluginUpdates updates, string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken)
-        => await updates.RolloutOutcomeAsync(pluginTypeId, version, since, cancellationToken).ConfigureAwait(false) is not null;
-}
+public sealed record PluginUpdateIntent(Guid Id, WorkloadUpdateOutcome Outcome, string? Error);
 
 public sealed record PluginUpdateEnded(Guid PluginInstanceId, DateTimeOffset EndedAtUtc);
-
-public enum PluginUpdateOutcomeState
-{
-    InProgress = 0,
-    Completed = 1,
-    RolledBack = 2,
-    RollbackFailed = 3,
-
-    Abandoned = 4,
-}
-
-public sealed record PluginIntentTarget(string PluginTypeId, string ToVersion);
-
-public sealed record PluginUpdateOutcome(PluginUpdateOutcomeState State, string? FromVersion, string ToVersion, string? Detail);
 
 public sealed record ActivePluginUpdate(Guid IntentId, string ToVersion, DateTimeOffset LastProgressUtc)
 {
@@ -60,90 +38,18 @@ public sealed class ActivePluginUpdates(
     public Task<Guid?> ForInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
         => intents.GetActiveIntentIdAsync(instanceId, cancellationToken);
 
-    public async Task<PluginUpdateOutcome?> RolloutOutcomeAsync(
-        string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken)
-    {
-        var instanceIds = workloads.WorkloadInstances.AsNoTracking()
-            .Where(row => row.GroupId == pluginTypeId)
-            .Select(row => row.GroupInstanceId);
-
-        var rollout = await workloads.WorkloadUpdateIntents.AsNoTracking()
-            .Where(row => instanceIds.Contains(row.GroupInstanceId)
-                && row.ToVersion == version
-                && (row.CompletedAtUtc == null || row.CompletedAtUtc >= since))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return Aggregate([.. rollout.Select(IntentReading.Of)]);
-    }
-
-    public async Task<PluginIntentTarget?> IntentAsync(Guid intentId, CancellationToken cancellationToken)
-    {
-        var intent = await workloads.WorkloadUpdateIntents.AsNoTracking()
-            .Where(row => row.Id == intentId)
+    public async Task<string?> ContainerSourceAsync(string pluginTypeId, CancellationToken cancellationToken)
+        => await workloads.WorkloadGroups.AsNoTracking()
+            .Where(module => module.GroupId == pluginTypeId)
+            .Select(module => module.SourceKey)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (intent is null)
-        {
-            return null;
-        }
 
-        var pluginTypeId = await workloads.WorkloadInstances.AsNoTracking()
-            .Where(row => row.GroupInstanceId == intent.GroupInstanceId)
-            .Select(row => row.GroupId)
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        return pluginTypeId is null ? null : new PluginIntentTarget(pluginTypeId, intent.ToVersion);
-    }
-
-    internal const string OperatorAbandonReasonPrefix = "Update abandoned by operator";
-
-    internal readonly record struct IntentReading(
-        Guid Id, WorkloadUpdateOutcome Outcome, string? Error, DateTimeOffset CreatedAtUtc, string? FromVersion, string ToVersion)
-    {
-        public static IntentReading Of(WorkloadUpdateIntent intent)
-            => new(intent.Id, intent.Outcome, intent.Error, intent.CreatedAtUtc, intent.FromVersion, intent.ToVersion);
-    }
-
-    internal static PluginUpdateOutcomeState Classify(IntentReading intent)
-    {
-        var state = intent.Outcome switch
-        {
-            WorkloadUpdateOutcome.Completed => PluginUpdateOutcomeState.Completed,
-            WorkloadUpdateOutcome.RolledBack => PluginUpdateOutcomeState.RolledBack,
-            WorkloadUpdateOutcome.RollbackFailed => PluginUpdateOutcomeState.RollbackFailed,
-            _ => PluginUpdateOutcomeState.InProgress,
-        };
-        return state is PluginUpdateOutcomeState.RolledBack
-            && intent.Error?.StartsWith(OperatorAbandonReasonPrefix, StringComparison.Ordinal) == true
-                ? PluginUpdateOutcomeState.Abandoned
-                : state;
-    }
-
-    internal static PluginUpdateOutcome? Aggregate(IReadOnlyCollection<IntentReading> rollout)
-    {
-        if (rollout.Count == 0)
-        {
-            return null;
-        }
-
-        var standings = rollout.Select(intent => (Intent: intent, State: Classify(intent))).ToList();
-        var state = new[]
-        {
-            PluginUpdateOutcomeState.InProgress,
-            PluginUpdateOutcomeState.RollbackFailed,
-            PluginUpdateOutcomeState.Abandoned,
-            PluginUpdateOutcomeState.RolledBack,
-        }.FirstOrDefault(candidate => standings.Any(s => s.State == candidate), PluginUpdateOutcomeState.Completed);
-
-        var decisive = standings.Where(s => s.State == state).Select(s => s.Intent).OrderBy(i => i.CreatedAtUtc).ThenBy(i => i.Id).ToList();
-        var first = rollout.OrderBy(i => i.CreatedAtUtc).ThenBy(i => i.Id).First();
-        var error = decisive.Select(i => i.Error).FirstOrDefault(e => !string.IsNullOrWhiteSpace(e));
-        var detail = error is not null && rollout.Count > 1 ? $"{decisive.Count} of {rollout.Count} instances: {error}" : error;
-        return new PluginUpdateOutcome(state, first.FromVersion, first.ToVersion, detail);
-    }
-
-    public async Task<string?> TargetVersionAsync(Guid intentId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PluginUpdateIntent>> IntentsAsync(
+        IReadOnlyCollection<Guid> intentIds, CancellationToken cancellationToken)
         => await workloads.WorkloadUpdateIntents.AsNoTracking()
-            .Where(intent => intent.Id == intentId)
-            .Select(intent => intent.ToVersion)
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            .Where(intent => intentIds.Contains(intent.Id))
+            .Select(intent => new PluginUpdateIntent(intent.Id, intent.Outcome, intent.Error))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
 
     public TimeSpan PhaseBudget => LongestPhase(orchestrator ?? new WorkloadUpdateOrchestratorOptions());
 

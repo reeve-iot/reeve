@@ -8,6 +8,8 @@ namespace Reeve.Infrastructure.Plugins;
 public interface IPluginInstallationRecords
 {
     Task<IReadOnlyList<PluginInstallation>> ReadAllAsync(CancellationToken cancellationToken);
+
+    Task<PluginInstallation?> FindAsync(string pluginTypeId, CancellationToken cancellationToken);
 }
 
 internal sealed class EfPluginInstallationRecords(IServiceScopeFactory scopes) : IPluginInstallationRecords
@@ -20,5 +22,12 @@ internal sealed class EfPluginInstallationRecords(IServiceScopeFactory scopes) :
             .AsNoTracking()
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async Task<PluginInstallation?> FindAsync(string pluginTypeId, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.FindInstallationAsync(pluginTypeId, cancellationToken).ConfigureAwait(false);
     }
 }

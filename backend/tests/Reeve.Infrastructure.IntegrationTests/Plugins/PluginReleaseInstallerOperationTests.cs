@@ -199,7 +199,10 @@ public sealed class PluginReleaseInstallerOperationTests : IDisposable
             .BuildServiceProvider();
         disposables.Add(services);
         return new Rig(database, await SeedInstanceAsync(db), new PluginOperations(
-            services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas("replica-a"), time));
+            services.GetRequiredService<IServiceScopeFactory>(), new FakeBackendReplicas("replica-a"), time,
+            new Reeve.Infrastructure.Authentication.SystemClock(),
+            Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginOperations>.Instance));
     }
 
     private async Task InstallAsync(Rig rig, string version, CancellationToken cancellationToken = default)

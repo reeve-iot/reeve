@@ -33,6 +33,8 @@ import { inheritedUtilityCurrency, tariffCurrencyOf, utilityCurrencyOverride } f
 import { useQuestion } from '../../widget-sdk/react/useQuestion'
 import { useWatch } from '../../widget-sdk/react/useWatch'
 import type { Question } from '../../widget-sdk/contract/questions'
+import type { HomeView } from '../../widget-sdk/contract/refs'
+import type { Snapshot } from '../../widget-sdk/contract/sdk'
 import { addDays, dayInZone, startOfDayInZone } from '../../utility/householdDays'
 import { buildTimeAxis } from '../../devices/components/historyChartPlan'
 import { shortfallSentence } from '../../energy/countedSentences'
@@ -40,6 +42,10 @@ import { shortfallSentence } from '../../energy/countedSentences'
 interface UtilityWidgetProps {
   widget: UtilityWidgetType
 }
+
+type UtilityView = 'table' | 'chart' | 'dashboard'
+
+type UtilityMetric = 'usage' | 'cost'
 
 function fmtCost(amount: number, currency: string | null): string {
   return formatMoney(amount, currency)
@@ -177,11 +183,7 @@ function restFixedCostOf(restOfPeriodData: UtilityAggregationResponse | undefine
   return restOfPeriodData ? restOfPeriodData.rows.reduce((sum, row) => sum + row.estimatedFixedCost, 0) : 0
 }
 
-export function UtilityWidget({ widget }: UtilityWidgetProps) {
-  const [view, setView] = useState<'table' | 'chart' | 'dashboard'>('dashboard')
-  const [metric, setMetric] = useState<'usage' | 'cost'>('cost')
-
-  const home = useWatch({ kind: 'home' })
+function useUtilityPeriod(widget: UtilityWidgetType, home: Snapshot<HomeView>) {
   const followedPlanId = widget.periodMode === 'billingCycle' ? widget.tariffPlanId : null
   const plan = useQuestion(followedPlanId === null ? null : { kind: 'tariffPlan', planId: followedPlanId })
   const planPending = followedPlanId !== null && plan.data === undefined && !plan.failed
@@ -189,9 +191,29 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
   const homeZone = (home.status === 'ready' ? home.value.timeZone : null) ?? 'UTC'
   const planStartDay = followedPlanId === null ? undefined : plan.data?.billingPeriodStartDay
   const now = new Date()
-  const { start: periodStart, end: todayEnd, periodEnd, prevStart: prevPeriodStart, prevEnd: prevPeriodEnd } =
-    calculatePeriodDates(now, widget.periodMode, planStartDay ?? widget.billingCycleDay, homeZone)
+  const dates = calculatePeriodDates(now, widget.periodMode, planStartDay ?? widget.billingCycleDay, homeZone)
+  return { ...dates, periodKnown, homeZone, now }
+}
 
+function useUtilityCurrency(widget: UtilityWidgetType, home: Snapshot<HomeView>): string | null {
+  const tariffs = useQuestion(widget.tariffPlanId === null ? null : { kind: 'tariffs' })
+  const inherited = inheritedUtilityCurrency(
+    {
+      code: tariffCurrencyOf(widget.tariffPlanId, tariffs.data),
+      pending: widget.tariffPlanId !== null && tariffs.data === undefined && !tariffs.failed,
+    },
+    { code: home.status === 'ready' ? home.value.currency : null, pending: home.status === 'loading' },
+  )
+  return utilityCurrencyOverride(widget.currency, inherited.code, inherited.loading) ?? inherited.code
+}
+
+export function UtilityWidget({ widget }: UtilityWidgetProps) {
+  const [view, setView] = useState<UtilityView>('dashboard')
+  const [metric, setMetric] = useState<UtilityMetric>('cost')
+
+  const home = useWatch({ kind: 'home' })
+  const period = useUtilityPeriod(widget, home)
+  const { start: periodStart, end: todayEnd, periodEnd, prevStart, prevEnd, periodKnown } = period
   const usageBetween = (from: Date, to: Date): Extract<Question, { kind: 'usage' }> => ({
     kind: 'usage',
     utilityTypes: widget.utilityTypes as UtilityType[],
@@ -216,35 +238,68 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
   )
 
   const previous = useQuestion(
-    periodKnown && widget.showComparison ? usageBetween(prevPeriodStart, prevPeriodEnd) : null,
+    periodKnown && widget.showComparison ? usageBetween(prevStart, prevEnd) : null,
   )
-  const currentPeriodData = current.data
-  const restOfPeriodData = rest.data
-  const prevPeriodData = previous.data
-
   const isLoading = isAnyPeriodLoading(periodKnown, current.isLoading, widget.showComparison && previous.isLoading, needsRestFixedCost && rest.isLoading)
-  const tariffs = useQuestion(widget.tariffPlanId === null ? null : { kind: 'tariffs' })
-  const inherited = inheritedUtilityCurrency(
-    {
-      code: tariffCurrencyOf(widget.tariffPlanId, tariffs.data),
-      pending: widget.tariffPlanId !== null && tariffs.data === undefined && !tariffs.failed,
-    },
-    { code: home.status === 'ready' ? home.value.currency : null, pending: home.status === 'loading' },
-  )
-  const currency = utilityCurrencyOverride(widget.currency, inherited.code, inherited.loading) ?? inherited.code
+  const currency = useUtilityCurrency(widget, home)
 
   if (isLoading) return <Box sx={{ p: 2 }}>Loading utility data...</Box>
-  if (!currentPeriodData || currentPeriodData.rows.length === 0) return <Box sx={{ p: 2 }}>No data available.</Box>
+  if (!current.data || current.data.rows.length === 0) return <Box sx={{ p: 2 }}>No data available.</Box>
 
-  const { basis, silentMeters } = currentPeriodData.scope
-  const homeShortfall = basis == null ? null : shortfallSentence(basis, silentMeters ?? [])
-  const currentCost = totalCost(currentPeriodData)
+  return (
+    <UtilityReport
+      widget={widget}
+      data={current.data}
+      restOfPeriodData={rest.data}
+      prevPeriodData={previous.data}
+      periodEnd={periodEnd}
+      now={period.now}
+      homeZone={period.homeZone}
+      currency={currency}
+      view={view}
+      onView={setView}
+      metric={metric}
+      onMetric={setMetric}
+    />
+  )
+}
+
+interface UtilityReportProps {
+  widget: UtilityWidgetType
+  data: UtilityAggregationResponse
+  restOfPeriodData: UtilityAggregationResponse | undefined
+  prevPeriodData: UtilityAggregationResponse | undefined
+  periodEnd: Date
+  now: Date
+  homeZone: string
+  currency: string | null
+  view: UtilityView
+  onView: (view: UtilityView) => void
+  metric: UtilityMetric
+  onMetric: (metric: UtilityMetric) => void
+}
+
+function UtilityReport({
+  widget,
+  data,
+  restOfPeriodData,
+  prevPeriodData,
+  periodEnd,
+  now,
+  homeZone,
+  currency,
+  view,
+  onView,
+  metric,
+  onMetric,
+}: UtilityReportProps) {
+  const currentCost = totalCost(data)
   const prevCost = prevPeriodData ? totalCost(prevPeriodData) : 0
   const deltaPercent = deltaPercentOf(currentCost, prevCost)
 
   const { projectedCost, projectionLine } = widget.showProjection
     ? projectEndOfPeriod(
-      currentPeriodData.timeSeries,
+      data.timeSeries,
       currentCost,
       restFixedCostOf(restOfPeriodData),
       periodEnd,
@@ -259,13 +314,13 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
   return (
     <Box data-testid="utility-widget" sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ px: 2, pt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Tabs data-testid="utility-view-tabs" value={view} onChange={(_, v) => setView(v)} sx={{ minHeight: 32 }}>
+        <Tabs data-testid="utility-view-tabs" value={view} onChange={(_, v) => onView(v)} sx={{ minHeight: 32 }}>
           <Tab label="Dashboard" value="dashboard" sx={{ py: 0.5, minHeight: 32, fontSize: '0.75rem' }} />
           <Tab label="Table" value="table" sx={{ py: 0.5, minHeight: 32, fontSize: '0.75rem' }} />
           <Tab label="Chart" value="chart" sx={{ py: 0.5, minHeight: 32, fontSize: '0.75rem' }} />
         </Tabs>
         {view === 'chart' && (
-          <Tabs data-testid="utility-metric-tabs" value={metric} onChange={(_, v) => setMetric(v)} sx={{ minHeight: 32 }}>
+          <Tabs data-testid="utility-metric-tabs" value={metric} onChange={(_, v) => onMetric(v)} sx={{ minHeight: 32 }}>
             <Tab label="Usage" value="usage" sx={{ py: 0.5, minHeight: 32, fontSize: '0.75rem' }} />
             <Tab label="Cost" value="cost" sx={{ py: 0.5, minHeight: 32, fontSize: '0.75rem' }} />
           </Tabs>
@@ -279,7 +334,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
             projectedCost={projectedCost}
             prevCost={prevCost}
             deltaPercent={deltaPercent}
-            rows={currentPeriodData.rows}
+            rows={data.rows}
             budgetLimit={widget.budgetLimit}
             isBudgetExceeded={isBudgetExceeded}
             showProjection={widget.showProjection}
@@ -293,19 +348,30 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
         )}
         {view === 'table' && (
           <UtilityTable
-            rows={currentPeriodData.rows}
+            rows={data.rows}
             displayMode={widget.displayMode}
             currency={currency}
             hasTariff={widget.tariffPlanId !== null}
           />
         )}
-        {view === 'chart' && <UtilityChart rows={currentPeriodData.rows} metric={metric} currency={currency} />}
+        {view === 'chart' && <UtilityChart rows={data.rows} metric={metric} currency={currency} />}
       </Box>
 
-      {currentPeriodData.scope.coveragePercentage !== null && currentPeriodData.scope.coveragePercentage < 100 && (
+      <UtilityCoverage scope={data.scope} />
+    </Box>
+  )
+}
+
+function UtilityCoverage({ scope }: { scope: UtilityAggregationResponse['scope'] }) {
+  const { basis, silentMeters, coveragePercentage } = scope
+  const homeShortfall = basis == null ? null : shortfallSentence(basis, silentMeters ?? [])
+
+  return (
+    <>
+      {coveragePercentage !== null && coveragePercentage < 100 && (
         <Box sx={{ px: 2, py: 0.5, bgcolor: 'warning.light', color: 'warning.contrastText' }}>
           <Typography variant="caption" sx={{ fontWeight: 700 }}>
-            Partial coverage: {formatRatioPercent(currentPeriodData.scope.coveragePercentage)}
+            Partial coverage: {formatRatioPercent(coveragePercentage)}
           </Typography>
           <Typography variant="caption" sx={{ display: 'block' }}>
             Sub-meters measure this share of the main meter&apos;s use; the rest is not metered separately.
@@ -324,7 +390,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
           {homeShortfall}
         </Typography>
       )}
-    </Box>
+    </>
   )
 }
 

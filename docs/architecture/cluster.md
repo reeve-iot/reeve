@@ -821,7 +821,8 @@ delete that can be repeated, so two sweeps that overlap after a lost connection 
 
 Instance create, instance delete and the install, update and uninstall of a type take no lock. Create and delete are
 refused with `409` while an operation of the type or an update cohort is open; an install, update or uninstall is an
-operation itself, and a type has at most one open.
+operation itself, and a type has at most one open. The writes of a type's grant and consent take the type's advisory lock
+and are refused while an install or update of the type has not committed.
 
 ### Each at-most-once use names its store and its outage policy
 
@@ -1404,10 +1405,11 @@ another address would answer 502 until the frontend restarts
 
 ## A plugin update across the replicas
 
-The leader of the workloads library walks an update. Its host stage, `stage.host.plugin-roll`, commits the target version on
-the grant and on the installation record of the source repository and is then done
+The leader of the workloads library walks an update. Its host stage, `stage.host.plugin-roll`, commits the candidate of the
+open operation on the installation record, the grant and the consent and is then done
 ([constraint](constraints.md#the-commit-of-a-plugin-version)). It asks no replica for anything and keeps no position. The
-superseded artifacts in the shared store are pruned after the commit.
+superseded artifacts in the shared store are pruned after the commit. What the operation stores meanwhile is in [the
+states of an install and an update](../reference/plugin-installs.md#the-states-of-an-install-and-an-update).
 
 Every replica takes the version from the installation record. It leaves the type alone while the update is open and
 applies the committed version once the update has ended. A version

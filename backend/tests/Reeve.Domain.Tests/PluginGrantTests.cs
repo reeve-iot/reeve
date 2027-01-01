@@ -147,120 +147,21 @@ public sealed class PluginGrantTests
         grant.CreatedAtUtc.Should().Be(T0);
     }
 
-    private static PluginGrant Installed() => new(Guid.NewGuid(), "acme.agent",
-        new[] { "http.outbound", "devices.read" }, new[] { "Light" }, new[] { "*" }, T0, installedVersion: "1.0.0");
-
     [Fact]
-    public void Restoring_a_staged_update_puts_back_the_grant_in_force_before_it()
+    public void A_view_with_another_consent_changes_only_the_repository_and_the_consent_profile()
     {
-        var grant = Installed();
-        grant.SetGrantsForUpdate(new[] { "http.outbound" }, new[] { "Light", "Switch" }, new[] { "config:Field:host" }, "2.0.0", T0.AddHours(1));
+        var grant = new PluginGrant(Guid.NewGuid(), "acme.agent",
+            ["http.outbound"], ["Light"], ["api.example.com"], T0, installedVersion: "1.0.0");
+        var repositoryId = Guid.NewGuid();
 
-        grant.RestoreBeforeUpdate(T0.AddHours(2)).Should().BeTrue();
+        var view = grant.WithConsentOf(repositoryId, profile: null);
 
-        grant.GrantedCodes().Should().BeEquivalentTo(new[] { "http.outbound", "devices.read" });
-        grant.GrantedDeviceTypes().Should().Equal("Light");
-        grant.GrantedHosts().Should().Equal("*");
-        grant.UpdateRestorePoint().Should().BeNull();
-    }
-
-    [Fact]
-    public void Staging_the_same_version_again_keeps_the_grant_from_before_the_first_staging()
-    {
-        var grant = Installed();
-        grant.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "api.example.com" }, "2.0.0", T0.AddHours(1));
-        grant.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "cloud.example.com" }, "2.0.0", T0.AddHours(2));
-
-        grant.UpdateRestorePoint()!.TakenAtUtc.Should().Be(T0.AddHours(2), "a restage is judged by its own rollout, not an earlier one");
-        grant.RestoreBeforeUpdate(T0.AddHours(3)).Should().BeTrue();
-
-        grant.GrantedHosts().Should().Equal("*");
-    }
-
-    [Fact]
-    public void An_owner_edit_or_a_commit_of_the_staged_version_drops_the_restore_point()
-    {
-        var edited = Installed();
-        edited.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "api.example.com" }, "2.0.0", T0.AddHours(1));
-        edited.SetGrants(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "cloud.example.com" }, T0.AddHours(2));
-
-        var committed = Installed();
-        committed.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "api.example.com" }, "2.0.0", T0.AddHours(1));
-        committed.SetInstalledVersion("2.0.0", T0.AddHours(2));
-
-        edited.RestoreBeforeUpdate(T0.AddHours(3)).Should().BeFalse();
-        edited.GrantedHosts().Should().Equal("cloud.example.com");
-        committed.RestoreBeforeUpdate(T0.AddHours(3)).Should().BeFalse();
-        committed.GrantedHosts().Should().Equal("api.example.com");
-    }
-
-    [Fact]
-    public void Undoing_a_staged_write_restores_the_grant_and_the_restore_point_it_replaced()
-    {
-        var grant = Installed();
-        grant.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "api.example.com" }, "2.0.0", T0.AddHours(1));
-        var running = grant.UpdateRestorePointJson;
-
-        var before = grant.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "cloud.example.com" }, "3.0.0", T0.AddHours(2));
-        grant.UndoStagedUpdate(before);
-
-        grant.GrantedHosts().Should().Equal("api.example.com");
-        grant.UpdateRestorePointJson.Should().Be(running);
-        grant.UpdatedAtUtc.Should().Be(T0.AddHours(1));
-    }
-
-    [Fact]
-    public void A_restore_point_taken_under_another_installed_release_is_dropped_and_never_restored()
-    {
-        var grant = Installed();
-        grant.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "config:Field:host" }, "2.0.0", T0.AddHours(1));
-        var point = grant.UpdateRestorePointJson;
-        grant.SetInstalledVersion("3.0.0", T0.AddHours(2));
-        typeof(PluginGrant).GetProperty(nameof(PluginGrant.UpdateRestorePointJson))!.SetValue(grant, point);
-
-        grant.RestoreBeforeUpdate(T0.AddHours(3)).Should().BeFalse();
-
-        grant.GrantedHosts().Should().Equal("config:Field:host");
-        grant.UpdateRestorePointJson.Should().BeNull();
-    }
-
-    [Fact]
-    public void Staging_another_version_before_the_first_settles_keeps_the_grant_of_the_installed_release()
-    {
-        var grant = Installed();
-        grant.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "api.example.com" }, "2.0.0", T0.AddHours(1));
-        grant.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "cloud.example.com" }, "3.0.0", T0.AddHours(2));
-
-        grant.UpdateRestorePoint()!.ToVersion.Should().Be("3.0.0");
-        grant.UpdateRestorePoint()!.TakenAtUtc.Should().Be(T0.AddHours(2));
-        grant.RestoreBeforeUpdate(T0.AddHours(3)).Should().BeTrue();
-        grant.GrantedHosts().Should().Equal("*");
-    }
-
-    [Fact]
-    public void The_grant_of_the_installed_release_is_the_prior_grant_while_an_update_is_staged()
-    {
-        var grant = Installed();
-        grant.GrantOfInstalledRelease().Hosts.Should().Equal("*");
-
-        grant.SetGrantsForUpdate(new[] { "http.outbound" }, Array.Empty<string>(), new[] { "api.example.com" }, "2.0.0", T0.AddHours(1));
-        grant.GrantOfInstalledRelease().Hosts.Should().Equal("*");
-        grant.GrantOfInstalledRelease().DeviceTypes.Should().Equal("Light");
-
-        grant.SetInstalledVersion("2.0.0", T0.AddHours(2));
-        grant.GrantOfInstalledRelease().Hosts.Should().Equal("api.example.com");
-    }
-
-    [Theory]
-    [InlineData("not json")]
-    [InlineData("{\"ToVersion\":\"2.0.0\"}")]
-    public void A_malformed_restore_point_reads_as_none_and_restores_nothing(string json)
-    {
-        var grant = Installed();
-        typeof(PluginGrant).GetProperty(nameof(PluginGrant.UpdateRestorePointJson))!.SetValue(grant, json);
-
-        grant.UpdateRestorePoint().Should().BeNull();
-        grant.RestoreBeforeUpdate(T0.AddHours(1)).Should().BeFalse();
-        grant.GrantedHosts().Should().Equal("*");
+        view.Should().NotBeSameAs(grant);
+        view.RepositoryId.Should().Be(repositoryId);
+        view.GrantedCodes().Should().Equal("http.outbound");
+        view.GrantedDeviceTypes().Should().Equal("Light");
+        view.GrantedHosts().Should().Equal("api.example.com");
+        view.InstalledVersion.Should().Be("1.0.0");
+        grant.RepositoryId.Should().NotBe(repositoryId);
     }
 }

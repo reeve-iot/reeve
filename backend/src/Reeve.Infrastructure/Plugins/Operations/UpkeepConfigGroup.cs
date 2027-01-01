@@ -9,7 +9,6 @@ namespace Reeve.Infrastructure.Plugins.Operations;
 
 public sealed record UpkeepState(
     bool OperationsOpen,
-    bool GrantsStaged,
     IReadOnlyList<PluginUpdateEnded> EndedUpdates,
     bool OnboardingOpen,
     TrustedKeysConfig TrustedKeys);
@@ -21,11 +20,9 @@ public static class UpkeepConfigGroup
 
     internal static async Task<UpkeepState> LoadAsync(ConfigurationRead read, CancellationToken cancellationToken)
     {
-        var since = read.Time.GetUtcNow() - StagedUpdateGrant.UnobservedRolloutLimit;
+        var since = read.Time.GetUtcNow() - PluginUpkeepConsents.UnobservedRolloutLimit;
         var operationsOpen = await read.Db.PluginOperations
             .AnyAsync(operation => operation.FinishedUtc == null, cancellationToken).ConfigureAwait(false);
-        var grantsStaged = await read.Db.PluginGrants
-            .AnyAsync(grant => grant.UpdateRestorePointJson != null, cancellationToken).ConfigureAwait(false);
         var ended = await read.Workloads.WorkloadUpdateIntents
             .Where(intent => intent.CompletedAtUtc != null && intent.CompletedAtUtc > since)
             .OrderBy(intent => intent.Id)
@@ -37,6 +34,6 @@ public static class UpkeepConfigGroup
                 cancellationToken)
             .ConfigureAwait(false);
         var trustedKeys = await TrustedKeysConfigLoader.LoadAsync(read.Db, cancellationToken).ConfigureAwait(false);
-        return new UpkeepState(operationsOpen, grantsStaged, ended, onboardingOpen, trustedKeys);
+        return new UpkeepState(operationsOpen, ended, onboardingOpen, trustedKeys);
     }
 }

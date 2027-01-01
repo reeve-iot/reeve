@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Dialog from '@mui/material/Dialog'
 import DialogTitle from '@mui/material/DialogTitle'
 import DialogContent from '@mui/material/DialogContent'
@@ -28,7 +28,8 @@ function containsNaN(value: unknown): boolean {
 export function WidgetConfigDialog({ open, widget, onClose, onSave, removedDeviceIds }: WidgetConfigDialogProps) {
   const [draft, setDraft] = useState<Widget | null>(widget)
   const [prevWidget, setPrevWidget] = useState<Widget | null>(widget)
-  const preview = useState(false)
+  const [isPreview, setIsPreview] = useState(false)
+  const preview = useMemo(() => [isPreview, setIsPreview] as const, [isPreview])
 
   if (widget !== prevWidget) {
     setDraft(widget ? { ...widget } : null)

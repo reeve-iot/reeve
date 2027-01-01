@@ -128,7 +128,7 @@ function askLocationHistory(viewer: Viewer, lastHours: number): Asking<LocationF
     needs: viewer.seesHousehold ? { ...latestLocations(viewer), refetchInterval: LOCATION_DISCOVERY_MS } : null,
     names: null,
     main: (latest) => {
-      const userIds = [...new Set((latest as UserLocationResponse[] | undefined)?.map((fix) => fix.userId) ?? [])].sort()
+      const userIds = [...new Set((latest as UserLocationResponse[] | undefined)?.map((fix) => fix.userId) ?? [])].sort((left, right) => left.localeCompare(right))
       return {
         queryKey: ['locations', 'history', userIds, lastHours],
         queryFn: async () => {

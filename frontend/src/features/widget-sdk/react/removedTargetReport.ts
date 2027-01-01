@@ -10,7 +10,10 @@ export const RemovedTargetReportContext = createContext<((target: RemovedTarget)
 
 export function useReportRemovedTargets(targets: readonly RemovedTarget[]): void {
   const report = useContext(RemovedTargetReportContext)
-  const key = targets.map((target) => `${target.kind}|${target.targetId}`).sort().join(',')
+  const key = targets
+    .map((target) => `${target.kind}|${target.targetId}`)
+    .sort((left, right) => left.localeCompare(right))
+    .join(',')
   useEffect(() => {
     if (report === null || key === '') return
     const unregister = key.split(',').map((entry) => {

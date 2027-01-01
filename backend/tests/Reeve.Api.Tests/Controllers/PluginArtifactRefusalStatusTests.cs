@@ -77,6 +77,7 @@ public sealed class PluginArtifactRefusalStatusTests
     [InlineData(PluginInstallFailedException.InstallPoolRequiredReason, StatusCodes.Status409Conflict)]
     [InlineData(PluginInstallFailedException.InstallPoolDiffersReason, StatusCodes.Status409Conflict)]
     [InlineData(PluginInstallFailedException.PoolPythonUnfitReason, StatusCodes.Status409Conflict)]
+    [InlineData(PluginInstallFailedException.ContainerSourceDiffersReason, StatusCodes.Status409Conflict)]
     public async Task A_refusal_about_the_plugin_pool_has_one_status_for_repository_and_auto_update_endpoints(string reason, int status)
     {
         var refusal = new PluginInstallFailedException(reason, "The plugin pool refuses.");

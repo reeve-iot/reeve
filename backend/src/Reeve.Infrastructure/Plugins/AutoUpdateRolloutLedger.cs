@@ -9,7 +9,6 @@ using Reeve.Domain.Entities;
 namespace Reeve.Infrastructure.Plugins;
 
 internal sealed partial class AutoUpdateRolloutLedger(
-    IActivePluginUpdates updates,
     IAuditWriter audit,
     ILogger logger,
     ISystemClock clock,
@@ -21,52 +20,45 @@ internal sealed partial class AutoUpdateRolloutLedger(
 
     private readonly int budget = Math.Max(1, maxAttempts);
 
-    public async Task<bool> SettleAsync(PluginAutoUpdateSubscription sub, string baseline, CancellationToken cancellationToken)
+    public async Task BookAsync(
+        PluginAutoUpdateSubscription sub, PluginOperation operation, string baseline, CancellationToken cancellationToken)
     {
-        if (sub.AutoUpdateAttemptStartedUtc is not { } since || sub.AutoUpdateAttemptVersion is not { } version)
+        if (operation.ToVersion is not { } version || operation.Outcome is not { } outcome)
         {
-            return true;
+            return;
         }
 
-        var outcome = await updates.RolloutOutcomeAsync(sub.PluginTypeId, version, since, cancellationToken);
-        if (outcome is null)
+        var booking = outcome switch
         {
-            sub.EndAttempt();
-            logger.LogWarning(
-                "Plugin auto-update: subscription {SubId} lost track of its rollout of {Version}; the candidate is tried again.",
-                sub.Id, version);
-            return true;
-        }
+            PluginOperationOutcome.Completed when operation.IsSubscriptionAttempt => AppliedAsync(sub, operation.FromVersion, version, cancellationToken),
+            PluginOperationOutcome.RolledBack when operation.IsSubscriptionAttempt =>
+                FailAsync(sub, operation, version, PluginAnomalyCodes.UpdateRolledBack, spendsBudget: false, baseline, cancellationToken),
+            PluginOperationOutcome.RollbackFailed or PluginOperationOutcome.LastStepFailed when operation.IsSubscriptionAttempt =>
+                FailAsync(sub, operation, version, PluginAnomalyCodes.UpdateRollbackFailed, spendsBudget: true, baseline, cancellationToken),
+            PluginOperationOutcome.Abandoned => DeclineAsync(sub, operation.IsSubscriptionAttempt, version, baseline, cancellationToken),
+            PluginOperationOutcome.Completed or PluginOperationOutcome.RolledBack or PluginOperationOutcome.RollbackFailed
+                or PluginOperationOutcome.LastStepFailed or PluginOperationOutcome.Interrupted or PluginOperationOutcome.Failed =>
+                Task.CompletedTask,
+            _ => throw new InvalidOperationException($"Unknown operation outcome {outcome}."),
+        };
+        await booking;
+    }
 
-        switch (outcome.State)
+    private async Task AppliedAsync(
+        PluginAutoUpdateSubscription sub, string? oldVersion, string newVersion, CancellationToken cancellationToken)
+    {
+        await audit.WriteAsync(new AuditEntry(null, AutoUpdateAppliedAction, AutoUpdateSubscriptionEntityType, sub.Id,
+            new { sub.PluginTypeId, oldVersion, newVersion, success = true }),
+            cancellationToken);
+        sub.ResetAttempts();
+    }
+
+    private async Task DeclineAsync(
+        PluginAutoUpdateSubscription sub, bool isAttempt, string version, string baseline, CancellationToken cancellationToken)
+    {
+        if (!await AutoUpdateDecline.RecordAsync(audit, clock, sub, version, baseline, cancellationToken) && isAttempt)
         {
-            case PluginUpdateOutcomeState.InProgress:
-                if (await updates.ForTypeAsync(sub.PluginTypeId, cancellationToken) is { } rolling
-                    && !rolling.IsProgressing(clock.UtcNow, updates.PhaseBudget))
-                {
-                    await ReportStalledAsync(sub, outcome.ToVersion, rolling, cancellationToken);
-                }
-
-                return false;
-
-            case PluginUpdateOutcomeState.Completed:
-                await audit.WriteAsync(new AuditEntry(null, AutoUpdateAppliedAction, AutoUpdateSubscriptionEntityType, sub.Id,
-                    new { sub.PluginTypeId, oldVersion = outcome.FromVersion, newVersion = outcome.ToVersion, success = true }),
-                    cancellationToken);
-                sub.ResetAttempts();
-                return true;
-
-            case PluginUpdateOutcomeState.Abandoned:
-                if (!await AutoUpdateDecline.RecordAsync(audit, clock, sub, outcome.ToVersion, baseline, cancellationToken))
-                {
-                    sub.ResetAttempts();
-                }
-
-                return false;
-
-            default:
-                await FailAsync(sub, outcome, baseline, cancellationToken);
-                return false;
+            sub.ResetAttempts();
         }
     }
 
@@ -82,39 +74,38 @@ internal sealed partial class AutoUpdateRolloutLedger(
     }
 
     private async Task FailAsync(
-        PluginAutoUpdateSubscription sub, PluginUpdateOutcome outcome, string baseline, CancellationToken cancellationToken)
+        PluginAutoUpdateSubscription sub, PluginOperation operation, string version, string reason, bool spendsBudget,
+        string baseline, CancellationToken cancellationToken)
     {
-        var undone = outcome.State == PluginUpdateOutcomeState.RolledBack;
-        var reason = undone ? PluginAnomalyCodes.UpdateRolledBack : PluginAnomalyCodes.UpdateRollbackFailed;
-        var attempt = undone ? sub.AutoUpdateAttempts : Math.Max(sub.AutoUpdateAttempts, budget);
+        sub.CountAttempt(version);
+        var attempt = spendsBudget ? Math.Max(sub.AutoUpdateAttempts, budget) : sub.AutoUpdateAttempts;
         await audit.WriteAsync(new AuditEntry(null, AutoUpdateAppliedAction, AutoUpdateSubscriptionEntityType, sub.Id,
             new
             {
                 sub.PluginTypeId,
-                attemptedVersion = outcome.ToVersion,
+                attemptedVersion = version,
                 success = false,
                 reason,
-                detail = outcome.Detail,
+                detail = operation.Reason,
                 attempt,
                 maxAttempts = budget,
             }),
             cancellationToken);
 
-        if (!AutoUpdateMatcher.Permits(sub.Mode, baseline, outcome.ToVersion))
+        if (!AutoUpdateMatcher.Permits(sub.Mode, baseline, version))
         {
             sub.ResetAttempts();
             return;
         }
 
-        sub.EndAttempt();
-        if (!undone)
+        if (spendsBudget)
         {
             sub.ExhaustAttempts(budget);
         }
 
-        if (!await ParkIfExhaustedAsync(sub, outcome.ToVersion, reason, outcome.FromVersion, outcome.Detail, cancellationToken))
+        if (!await ParkIfExhaustedAsync(sub, version, reason, operation.FromVersion, operation.Reason, cancellationToken))
         {
-            LogPluginAutoUpdateSubscriptionRollout(logger, sub.Id, outcome.ToVersion, reason, sub.AutoUpdateAttempts, budget);
+            LogPluginAutoUpdateSubscriptionRollout(logger, sub.Id, version, reason, sub.AutoUpdateAttempts, budget);
         }
     }
 
@@ -165,31 +156,14 @@ internal sealed partial class AutoUpdateRolloutLedger(
             "The attempts for this version were spent before its park was cleared.", cancellationToken);
     }
 
-    public async Task AdoptStartedRolloutAsync(
-        PluginAutoUpdateSubscription sub, string candidate, DateTimeOffset startedUtc, CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (await updates.RolloutStartedAsync(sub.PluginTypeId, candidate, startedUtc, cancellationToken))
-            {
-                sub.BeginAttempt(candidate, startedUtc);
-            }
-        }
-        catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
-        {
-            logger.LogWarning(ex, "Plugin auto-update: subscription {SubId} could not look for a rollout started before the fault.", sub.Id);
-        }
-    }
-
     public async Task RecordInstallReturnedAsync(
-        PluginAutoUpdateSubscription sub, string candidate, string priorVersion, DateTimeOffset startedUtc,
+        PluginAutoUpdateSubscription sub, string candidate, string priorVersion,
         InstallPluginFromRepositoryResponse response, CancellationToken cancellationToken)
     {
         if (response.WorkloadUpdateIntentId is not null)
         {
-            sub.BeginAttempt(candidate, startedUtc);
             sub.RecordCheck(clock.UtcNow);
-            LogPluginAutoUpdateSubscriptionStaged(logger, sub.Id, candidate, sub.AutoUpdateAttempts, budget);
+            LogPluginAutoUpdateSubscriptionStaged(logger, sub.Id, candidate, sub.AttemptNumberOf(candidate), budget);
             return;
         }
 
@@ -199,10 +173,7 @@ internal sealed partial class AutoUpdateRolloutLedger(
         }
 
         sub.RecordAppliedVersion(candidate, clock.UtcNow);
-        sub.ResetAttempts();
-        await audit.WriteAsync(new AuditEntry(null, AutoUpdateAppliedAction, AutoUpdateSubscriptionEntityType, sub.Id,
-            new { sub.PluginTypeId, oldVersion = priorVersion, newVersion = candidate, success = true }),
-            cancellationToken);
+        await AppliedAsync(sub, priorVersion, candidate, cancellationToken);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin auto-update: subscription {SubId} rollout of {Version} {Reason} (attempt {Attempt} of {Max}); it is tried again on a later pass.")]

@@ -17,6 +17,8 @@ public interface IPluginRepositoryService
 
     Task<IReadOnlyCollection<PluginRepositoryReleaseDto>> ListReleasesAsync(Guid actorUserId, Guid repositoryId, CancellationToken cancellationToken = default);
 
+    Task<InstallPluginFromRepositoryResponse> InstallApprovedUpdateAsync(Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, PluginGrantReading reviewed, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+
     Task<InstallPluginFromRepositoryResponse> InstallAsync(Guid actorUserId, Guid repositoryId, InstallPluginFromRepositoryRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<PluginRepositoryDto> SetSigningKeyAsync(Guid actorUserId, Guid repositoryId, SetPluginRepositorySigningKeyRequest request, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);

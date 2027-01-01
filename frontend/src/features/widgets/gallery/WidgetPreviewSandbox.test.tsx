@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { render } from '../../../test/render'
-import { openedPort } from '../../../test/widgetFrame'
+import { sayHello } from '../../../test/widgetFrame'
 import { WidgetPreviewSandbox } from './WidgetPreviewSandbox'
 
 afterEach(() => {
   vi.restoreAllMocks()
   queryClient.clear()
   cleanup()
+  localStorage.clear()
 })
 
 const SESSION_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
@@ -191,12 +192,11 @@ describe('WidgetPreviewSandbox', () => {
     preview()
 
     const iframe = (await screen.findByTitle('Preview: Energy Flow')) as HTMLIFrameElement
-    const source = iframe.contentWindow!
-    const postMessage = vi.spyOn(source, 'postMessage').mockImplementation(() => {})
+    let channel!: ReturnType<typeof sayHello>
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+      channel = sayHello(iframe.contentWindow)
     })
-    const frame = openedPort(postMessage as unknown as ReturnType<typeof vi.fn>)
+    const { frame } = channel
     frame.send({ type: 'watch', n: 1, ref: { kind: 'device', id: PLACEHOLDER }, key: 'sensor.power' })
     frame.send({
       type: 'act',
@@ -204,7 +204,7 @@ describe('WidgetPreviewSandbox', () => {
       action: { kind: 'deviceCommand', deviceId: PLACEHOLDER, form: 'byValue', values: {} },
     })
 
-    expect(frame.welcome.config).toEqual({ label: 'Whole-home power', meter: PLACEHOLDER })
+    expect((await frame.welcome).config).toEqual({ label: 'Whole-home power', meter: PLACEHOLDER })
     expect(await frame.answerTo(1)).toMatchObject([{ type: 'value', value: expect.any(Number) }])
     expect(await frame.answerTo(2)).toEqual([{ type: 'result', n: 2, result: { success: true } }])
     expect(command).not.toHaveBeenCalled()
@@ -216,13 +216,21 @@ describe('WidgetPreviewSandbox', () => {
     createdSession()
     preview(manifestJson)
     const iframe = (await screen.findByTitle('Preview: Energy Flow')) as HTMLIFrameElement
-    const source = iframe.contentWindow!
-    const postMessage = vi.spyOn(source, 'postMessage').mockImplementation(() => {})
+    let channel!: ReturnType<typeof sayHello>
     act(() => {
-      window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'reeve:hello' } }))
+      channel = sayHello(iframe.contentWindow)
     })
-    return openedPort(postMessage as unknown as ReturnType<typeof vi.fn>)
+    return channel.frame
   }
+
+  it('previews a version 2 widget in the theme of Reeve', async () => {
+    localStorage.setItem('mui-mode', 'dark')
+    const frame = await previewedFrame(JSON.stringify({ ...JSON.parse(MANIFEST), minSdkVersion: '1.20.0' }))
+
+    expect(await frame.welcome).toMatchObject({ sdk: 2, theme: 'dark' })
+    expect(screen.getByTestId('widget-preview-iframe').style.colorScheme).toBe('dark')
+    frame.port.close()
+  })
 
   it('gives a version 2 widget the values a version 1 widget reads, each inside what its capability allows', async () => {
     const keys = ['light.brightness', 'light.colorTemperature', 'sensor.temperature', 'switch.channels[1].isOn']

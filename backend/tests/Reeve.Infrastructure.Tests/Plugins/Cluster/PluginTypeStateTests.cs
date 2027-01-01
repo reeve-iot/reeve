@@ -11,16 +11,15 @@ public sealed class PluginTypeStateTests
         new(Guid.NewGuid(), typeId, version, Guid.Empty, at);
 
     [Fact]
-    public void The_most_recent_installation_of_a_type_is_its_entry_whatever_the_case_of_the_id()
+    public void The_installation_of_a_type_is_its_entry_whatever_the_case_of_the_asked_id()
     {
-        var older = Install("acme.driver", "1.0.0", DateTimeOffset.UnixEpoch);
-        var newer = Install("acme.driver", "2.0.0", DateTimeOffset.UnixEpoch.AddDays(1));
+        var installation = Install("acme.driver", "2.0.0", DateTimeOffset.UnixEpoch);
 
-        var state = PluginTypeState.Build([older, newer]);
+        var state = PluginTypeState.Build([installation]);
 
         var entry = state.Find("ACME.Driver")!;
         entry.InstalledVersion.Should().Be("2.0.0");
-        entry.RepositoryId.Should().Be(newer.RepositoryId);
+        entry.RepositoryId.Should().Be(installation.RepositoryId);
         state.Find("acme.other").Should().BeNull();
     }
 }

@@ -27,7 +27,7 @@ internal sealed class InMemoryPluginOperations : IPluginOperations
 
             var operation = new PluginOperation(
                 start.Kind, start.PluginTypeId, start.RepositoryId, start.FromVersion, start.ToVersion, start.ActorUserId,
-                "replica-1", DateTimeOffset.UnixEpoch);
+                "replica-1", DateTimeOffset.UnixEpoch, start.IsSubscriptionAttempt);
             operations.Add(operation);
             return Task.FromResult(operation);
         }
@@ -36,14 +36,38 @@ internal sealed class InMemoryPluginOperations : IPluginOperations
     public Task EnterPoolAsync(Guid operationId, CancellationToken cancellationToken) =>
         ChangeAsync(operationId, operation => operation.EnterPool(DateTimeOffset.UnixEpoch), cancellationToken);
 
-    public Task AwaitContainersAsync(Guid operationId, Guid? workloadUpdateIntentId, CancellationToken cancellationToken) =>
-        ChangeAsync(operationId, operation => operation.AwaitContainers(workloadUpdateIntentId, DateTimeOffset.UnixEpoch), cancellationToken);
+    public Task RequestAbandonAsync(Guid intentId, CancellationToken cancellationToken) =>
+        All.SingleOrDefault(operation => operation.FinishedUtc is null && operation.WorkloadUpdateIntentIds.Contains(intentId)) is { } owner
+            ? ChangeAsync(owner.Id, operation => operation.RequestAbandon(DateTimeOffset.UnixEpoch), cancellationToken)
+            : Task.CompletedTask;
+
+    public async Task<bool> ConcludeAsync(
+        PluginOperation judged, PluginOperationOutcome outcome, string? reasonCode, string? reason, CancellationToken cancellationToken)
+    {
+        var concluded = false;
+        await ChangeAsync(judged.Id, operation =>
+        {
+            concluded = !operation.HasMovedSince(judged);
+            if (concluded)
+                operation.Conclude(outcome, reasonCode, reason, DateTimeOffset.UnixEpoch);
+        }, cancellationToken);
+        return concluded;
+    }
 
     public Task DoneAsync(Guid operationId, CancellationToken cancellationToken) =>
-        ChangeAsync(operationId, operation => operation.Finish(DateTimeOffset.UnixEpoch), cancellationToken);
+        ChangeAsync(operationId, operation => operation.Conclude(PluginOperationOutcome.Completed, null, null, DateTimeOffset.UnixEpoch), cancellationToken);
 
-    public Task FailAsync(Guid operationId, string reasonCode, string reason, CancellationToken cancellationToken) =>
-        ChangeAsync(operationId, operation => operation.Fail(reasonCode, reason, DateTimeOffset.UnixEpoch), cancellationToken);
+    public async Task<bool> FailAsync(Guid operationId, string reasonCode, string reason, CancellationToken cancellationToken)
+    {
+        var failed = false;
+        await ChangeAsync(operationId, operation =>
+        {
+            failed = operation.CommittedUtc is null;
+            operation.Conclude(
+                failed ? PluginOperationOutcome.Failed : PluginOperationOutcome.Completed, reasonCode, reason, DateTimeOffset.UnixEpoch);
+        }, cancellationToken);
+        return failed;
+    }
 
     public Task<IReadOnlyList<PluginOperation>> OpenAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<PluginOperation>>([.. All.Where(operation => operation.FinishedUtc is null)]);

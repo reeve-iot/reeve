@@ -33,10 +33,10 @@ export function legacyApi(connection: Promise<Connection>) {
   let configured: ((config: Record<string, unknown>) => void) | null = null
 
   const version1 = () =>
-    connection.then((opened) => (opened.sdk === 1 ? opened : Promise.reject(DECLARES_VERSION_2)))
+    connection.then((opened) => (opened.sdk === 1 ? opened : Promise.reject(new Error(DECLARES_VERSION_2))))
 
   const run = (use: (opened: Connection) => void) => {
-    void version1().then(use, (reason) => console.warn(reason))
+    void version1().then(use, (refusal: Error) => console.warn(refusal.message))
   }
 
   const open = (opened: Connection, deviceId: string, key: string): Subscription => {

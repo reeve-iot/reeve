@@ -98,6 +98,10 @@ removing a currently granted required code is refused, while a save that leaves 
 missing is allowed, so grants that predate a requirement stay editable. Mark a code required only when the
 plugin cannot start without it.
 
+The grant changes only in the commit of an install or update. An update that changes containers keeps its new grant and
+consent with the operation until then, and changes of permissions and consent are refused while it is open ([the states
+of an install and an update](../reference/plugin-installs.md#the-states-of-an-install-and-an-update)).
+
 ### A provisional grant fails closed
 
 When the repository identity of a grant cannot be resolved while starting a running
@@ -270,8 +274,11 @@ object storage. A replica needs no file of a plugin to offer its type.
 
 ### Every replica reads its plugin types from the installation records
 
-`PluginTypeView` turns the installation records into what the replica offers. One refresh reads every record, takes for
-each type the record that wins when several repositories installed it, judges the manifest stored on the record and applies
+A plugin type has at most one installation record, unique on the type id. Installing it from another repository rewrites
+that record to name the new repository, version and artifact.
+
+`PluginTypeView` turns the installation records into what the replica offers. One refresh reads every record, judges the
+manifest stored on the record and applies
 the difference to the plugin registry: the factory with its discovery matchers, or the mark that the type has no factory,
 and then the workflow blocks, workflow triggers and alert subscribers the manifest declares. A record that did not change
 is not applied again, and a type whose record is gone is withdrawn. A refresh loads no assembly, downloads nothing and
@@ -354,8 +361,7 @@ version its record names ([version retention](../reference/plugin-installs.md#ve
 
 A replica that opens a build whose object the store does not hold downloads the recorded release, checks it against the
 recorded digest and puts the object back. A record is never re-pointed, even where its release row names other bytes,
-because the record is the only witness of what was installed. A version move the orchestrator commits against a release row
-without a valid digest is refused, so a record never loses its snapshot at runtime. For an OCI plugin whose repository has
+because the record is the only witness of what was installed. For an OCI plugin whose repository has
 been deleted no copy is possible, because the artifact is the layer blob and cannot be rebuilt from its extracted directory.
 
 ### An install reports why its version is not offered
@@ -371,7 +377,7 @@ version. No install waits for a restart: what a restart would load, the refresh 
 | The records could not be read | None | None | The replica's log; the next refresh offers the type |
 
 The table covers an install without a workload rollout. An update of a type with a workload is answered 201 with an intent
-and no outcome. The pool judges the release before the commit, or before the update is staged, and a refusal there fails
+and no outcome. The pool judges the release before the commit, or before the update is started, and a refusal there fails
 the install.
 
 The install does not wait for its instances. The pool's supervisor moves them to the new version, and an instance that

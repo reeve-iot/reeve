@@ -56,19 +56,33 @@ public sealed class PluginInstallationWriterTests : IDisposable
     }
 
     [Fact]
-    public async Task The_same_type_from_another_repository_is_its_own_record()
+    public async Task A_source_switch_moves_the_one_record_to_the_new_repository()
     {
-        await PluginInstallationWriter.UpsertAsync(db, Guid.NewGuid(), "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
+        var from = Guid.NewGuid();
+        var to = Guid.NewGuid();
+        var secondInstaller = Guid.NewGuid();
+        await PluginInstallationWriter.UpsertAsync(
+            db, from, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
+            SignatureStatus.Verified, "key-a", new string('a', 64), "{}");
         await db.SaveChangesAsync();
 
-        await PluginInstallationWriter.UpsertAsync(db, Guid.NewGuid(), "my-plugin", "3.0.0", Guid.NewGuid(), Now, default);
+        await PluginInstallationWriter.UpsertAsync(db, to, "my-plugin", "3.0.0", secondInstaller, Now.AddHours(1), default);
         await db.SaveChangesAsync();
 
-        (await db.PluginInstallations.CountAsync()).Should().Be(2);
+        var record = await db.PluginInstallations.SingleAsync();
+        record.RepositoryId.Should().Be(to);
+        record.InstalledVersion.Should().Be("3.0.0");
+        record.InstalledByUserId.Should().Be(secondInstaller);
+        record.InstalledUtc.Should().Be(Now.AddHours(1));
+        record.UpdatedAtUtc.Should().Be(Now.AddHours(1));
+        record.SignatureStatus.Should().Be(SignatureStatus.Unknown, "the old repository's verdicts say nothing about the new one");
+        record.VerifyingPublicKeyMlDsa65.Should().BeNull();
+        record.ArtifactSha256.Should().BeNull();
+        record.ArtifactManifestJson.Should().BeNull();
     }
 
     [Fact]
-    public async Task Retiring_the_other_sources_leaves_only_the_switched_to_repository_speaking_for_the_type()
+    public async Task A_source_switch_retires_only_the_other_repositories_grants_of_the_type()
     {
         var from = Guid.NewGuid();
         var to = Guid.NewGuid();
@@ -81,7 +95,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
         await db.SaveChangesAsync();
 
         await PluginInstallationWriter.UpsertAsync(db, to, "my-plugin", "2.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
-        await PluginInstallationWriter.RetireOtherSourcesAsync(db, to, "my-plugin", default);
+        await PluginInstallationWriter.RetireOtherGrantsAsync(db, to, "my-plugin", default);
         await db.SaveChangesAsync();
 
         var rows = await db.PluginInstallations.AsNoTracking().ToListAsync();
@@ -94,18 +108,17 @@ public sealed class PluginInstallationWriterTests : IDisposable
     }
 
     [Fact]
-    public async Task Retiring_the_other_sources_keeps_the_subscription_on_the_new_repository()
+    public async Task Retiring_the_other_grants_keeps_the_subscription_on_the_new_repository()
     {
         var from = Guid.NewGuid();
         var to = Guid.NewGuid();
         var subscription = await SubscribedWithParkAsync(from, PluginAnomalyCodes.SourceRepositoryChanged);
 
         await PluginInstallationWriter.UpsertAsync(db, to, "my-plugin", "2.0.0", Guid.NewGuid(), Now.AddMinutes(1), default);
-        await PluginInstallationWriter.RetireOtherSourcesAsync(db, to, "my-plugin", default);
+        await PluginInstallationWriter.RetireOtherGrantsAsync(db, to, "my-plugin", default);
         await db.SaveChangesAsync();
 
         subscription.RepositoryId.Should().Be(to);
-        (await PluginInstallationWriter.HoldsOtherSourceAsync(db, to, "my-plugin", default)).Should().BeFalse();
     }
 
     private async Task<PluginAutoUpdateSubscription> SubscribedWithParkAsync(Guid repositoryId, string parkedCode)
@@ -229,7 +242,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
     }
 
     [Fact]
-    public async Task A_version_move_carrying_a_verdict_records_both_and_moves_the_precedence_key()
+    public async Task A_version_move_carrying_a_verdict_records_both_and_moves_the_update_stamp()
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
@@ -250,7 +263,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
     }
 
     [Fact]
-    public async Task Re_verifying_the_recorded_version_records_the_verdict_without_moving_the_precedence_key()
+    public async Task Re_verifying_the_recorded_version_records_the_verdict_without_moving_the_update_stamp()
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
@@ -287,26 +300,6 @@ public sealed class PluginInstallationWriterTests : IDisposable
         record.SignatureStatus.Should().Be(SignatureStatus.Verified);
         record.VerifyingPublicKeyMlDsa65.Should().Be("key-a");
         record.UpdatedAtUtc.Should().Be(Now);
-    }
-
-    [Fact]
-    public async Task Re_installing_the_version_a_losing_row_holds_does_not_make_it_speak_for_the_type()
-    {
-        var winner = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
-        var loser = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
-        await PluginInstallationWriter.UpsertAsync(db, loser, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
-        await PluginInstallationWriter.UpsertAsync(
-            db, winner, "my-plugin", "2.0.0", Guid.NewGuid(), Now.AddHours(1), default);
-        await db.SaveChangesAsync();
-        var rows = await db.PluginInstallations.ToListAsync();
-        PluginInstallationPrecedence.Pick(rows, "my-plugin")!.RepositoryId.Should().Be(winner);
-
-        await PluginInstallationWriter.UpsertAsync(
-            db, loser, "my-plugin", "1.0.0", Guid.NewGuid(), Now.AddHours(2), default);
-        await db.SaveChangesAsync();
-
-        PluginInstallationPrecedence.Pick(await db.PluginInstallations.ToListAsync(), "my-plugin")!
-            .RepositoryId.Should().Be(winner, "re-upserting an unchanged version is not an installation");
     }
 
     [Fact]
@@ -357,166 +350,6 @@ public sealed class PluginInstallationWriterTests : IDisposable
         record.VerifyingPublicKeyMlDsa65.Should().BeNull();
     }
 
-    [Fact]
-    public async Task A_version_move_with_no_verdict_adopts_the_one_staged_for_that_version()
-    {
-        var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
-            SignatureStatus.Verified, "key-a");
-        await db.SaveChangesAsync();
-
-        var staged = await PluginInstallationWriter.StageVerdictAsync(
-            db, repositoryId, "my-plugin", "1.1.0", SignatureStatus.Verified, "key-b", default);
-        await db.SaveChangesAsync();
-        staged.Should().BeTrue();
-
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(1), default);
-        await db.SaveChangesAsync();
-
-        var record = await db.PluginInstallations.SingleAsync();
-        record.InstalledVersion.Should().Be("1.1.0");
-        record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyMlDsa65.Should().Be("key-b", "the staged key verified the version now on the record");
-    }
-
-    [Fact]
-    public async Task A_verdict_staged_for_another_version_is_not_adopted()
-    {
-        var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
-            SignatureStatus.Verified, "key-a");
-        await PluginInstallationWriter.StageVerdictAsync(
-            db, repositoryId, "my-plugin", "1.1.0", SignatureStatus.Verified, "key-b", default);
-        await db.SaveChangesAsync();
-
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.2.0", Guid.Empty, Now.AddHours(1), default);
-        await db.SaveChangesAsync();
-
-        var record = await db.PluginInstallations.SingleAsync();
-        record.InstalledVersion.Should().Be("1.2.0");
-        record.SignatureStatus.Should().Be(SignatureStatus.Unknown);
-        record.VerifyingPublicKeyMlDsa65.Should().BeNull("nothing verified the version now on the record");
-    }
-
-    [Fact]
-    public async Task An_adopted_verdict_is_not_replayed_onto_a_later_move_to_the_same_version()
-    {
-        var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
-        await PluginInstallationWriter.StageVerdictAsync(
-            db, repositoryId, "my-plugin", "1.1.0", SignatureStatus.Verified, "key-b", default);
-        await db.SaveChangesAsync();
-
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(1), default);
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.Empty, Now.AddHours(2), default);
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(3), default);
-        await db.SaveChangesAsync();
-
-        var record = await db.PluginInstallations.SingleAsync();
-        record.SignatureStatus.Should().Be(SignatureStatus.Unknown, "the staging was spent by the first move");
-    }
-
-    [Fact]
-    public async Task A_staged_unsigned_verdict_lands_as_unsigned_rather_than_unknown()
-    {
-        var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
-            SignatureStatus.Verified, "key-a");
-        await PluginInstallationWriter.StageVerdictAsync(
-            db, repositoryId, "my-plugin", "1.1.0", SignatureStatus.Unsigned, null, default);
-        await db.SaveChangesAsync();
-
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(1), default);
-        await db.SaveChangesAsync();
-
-        var record = await db.PluginInstallations.SingleAsync();
-        record.SignatureStatus.Should().Be(SignatureStatus.Unsigned);
-        record.VerifyingPublicKeyMlDsa65.Should().BeNull("a non-Verified verdict carries no key");
-    }
-
-    [Fact]
-    public async Task A_supplied_verdict_wins_over_a_staged_one()
-    {
-        var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
-        await PluginInstallationWriter.StageVerdictAsync(
-            db, repositoryId, "my-plugin", "1.1.0", SignatureStatus.Verified, "key-b", default);
-        await db.SaveChangesAsync();
-
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.NewGuid(), Now.AddHours(1), default,
-            SignatureStatus.VerificationFailed, null);
-        await db.SaveChangesAsync();
-
-        var record = await db.PluginInstallations.SingleAsync();
-        record.SignatureStatus.Should().Be(SignatureStatus.VerificationFailed);
-    }
-
-    [Fact]
-    public async Task Re_verifying_the_recorded_version_leaves_a_staging_for_a_later_one_intact()
-    {
-        var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
-            SignatureStatus.Verified, "key-a");
-        await PluginInstallationWriter.StageVerdictAsync(
-            db, repositoryId, "my-plugin", "1.1.0", SignatureStatus.Verified, "key-b", default);
-        await db.SaveChangesAsync();
-
-        var record = await db.PluginInstallations.SingleAsync();
-        record.SetSignature(SignatureStatus.Unsigned, null);
-        await db.SaveChangesAsync();
-
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.1.0", Guid.Empty, Now.AddHours(1), default);
-        await db.SaveChangesAsync();
-
-        record = await db.PluginInstallations.SingleAsync();
-        record.SignatureStatus.Should().Be(SignatureStatus.Verified);
-        record.VerifyingPublicKeyMlDsa65.Should().Be("key-b");
-    }
-
-    [Fact]
-    public async Task Staging_a_verdict_for_a_type_this_repository_never_installed_writes_nothing()
-    {
-        var staged = await PluginInstallationWriter.StageVerdictAsync(
-            db, Guid.NewGuid(), "my-plugin", "1.1.0", SignatureStatus.Verified, "key-b", default);
-        await db.SaveChangesAsync();
-
-        staged.Should().BeFalse();
-        (await db.PluginInstallations.CountAsync()).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Staging_a_verdict_does_not_restamp_the_row()
-    {
-        var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default,
-            SignatureStatus.Verified, "key-a");
-        await db.SaveChangesAsync();
-
-        await PluginInstallationWriter.StageVerdictAsync(
-            db, repositoryId, "my-plugin", "1.1.0", SignatureStatus.Verified, "key-b", default);
-        await db.SaveChangesAsync();
-
-        var record = await db.PluginInstallations.SingleAsync();
-        record.UpdatedAtUtc.Should().Be(Now, "staging a verdict installs nothing");
-        record.InstalledVersion.Should().Be("1.0.0");
-        record.SignatureStatus.Should().Be(SignatureStatus.Verified, "the live verdict still describes 1.0.0");
-    }
-
     private const string DigestA = "aa11bb22cc33dd44ee55ff6677889900aabbccddeeff00112233445566778899";
     private const string DigestB = "bb22cc33dd44ee55ff6677889900aabbccddeeff001122334455667788990011";
 
@@ -536,7 +369,7 @@ public sealed class PluginInstallationWriterTests : IDisposable
     }
 
     [Fact]
-    public async Task Re_recording_the_snapshot_for_the_same_version_does_not_move_the_precedence_key()
+    public async Task Re_recording_the_snapshot_for_the_same_version_does_not_move_the_update_stamp()
     {
         var repositoryId = Guid.NewGuid();
         await PluginInstallationWriter.UpsertAsync(
@@ -669,20 +502,6 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
         other.BaselineVersion.Should().Be("1.0.0");
         other.LastAppliedVersion.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task Re_asserting_the_row_that_does_not_speak_for_the_type_leaves_the_baseline_alone()
-    {
-        var other = Guid.NewGuid();
-        await InstallAsync("3.0.0", repositoryId: other, atHour: 0);
-        await InstallAsync("4.0.0", atHour: 1);
-        var sub = Subscribe("4.0.0");
-
-        await InstallAsync("3.0.0", repositoryId: other, atHour: 2);
-
-        sub.BaselineVersion.Should().Be("4.0.0");
-        sub.LastAppliedVersion.Should().Be("4.0.0");
     }
 
     [Fact]

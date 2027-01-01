@@ -201,7 +201,7 @@ auto-update subscriptions, workload modules or workload instances hold one, nami
 database query and lock key uses the stored id exactly: a query site never trims, lower-cases or compares case-blind,
 and a requested id in another form names no plugin type. In-memory maps keyed by the type id may still be case-blind;
 with canonical ids they answer the same. The `lower()`
-unique indexes on installations and auto-update subscriptions stay as a backstop.
+unique index on auto-update subscriptions stays as a backstop.
 
 ### A plugin's entry, hash, signature and floor come from one resolver
 
@@ -1067,7 +1067,9 @@ A request that writes configuration is answered once its own replica has reloade
 
 ### The commit of a plugin version
 
-`stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Its `Up` commits the version on the grant and the installation, may run again after it succeeded, and waits for no replica. A commit that fails throws, so the library asks the stage again. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
+`stage.host.plugin-roll` keeps its id, its placement after the library's version commit with ordinal 0, its reversibility (irreversible once entered) and its failing `Down`. Its `Up` commits the open operation's candidate: the installation record, the grant, the consent and the commit time, in one transaction. It may run again after it succeeded, and waits for no replica. A commit that fails throws, so the library asks the stage again; when no open operation owns the update it returns `Failed` instead, because asking again would never succeed. The library journals an update by stage id and reads that journal on whichever build leads next, so a build that does not register the id an update stands at cannot continue it.
+
+Installed state changes only in a commit: nothing writes the grant or its consent for a version that is not installed yet, and every other writer of them is refused while an install or update of the type is open and not committed.
 
 ### The worker thread pool has a floor of sixteen threads
 

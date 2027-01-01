@@ -1,3 +1,4 @@
+using Reeve.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -490,9 +491,9 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
     public async Task The_target_of_a_pending_update_warns_when_it_is_signed_before_the_sdk_split()
     {
         RegistryOffers(ValidManifest, "2.0.0", "1.1.0");
-        var grant = new PluginGrant(repoId, "matter", [], [], [], Now, installedVersion: "2.1.0");
-        grant.SetGrantsForUpdate([], [], [], "2.0.0", Now);
-        db.PluginGrants.Add(grant);
+        db.PluginGrants.Add(new PluginGrant(repoId, "matter", [], [], [], Now, installedVersion: "2.1.0"));
+        db.PluginOperations.Add(new PluginOperation(
+            PluginOperationKind.Update, "matter", repoId, "2.1.0", "2.0.0", actorId, "replica-1", Now));
         await db.SaveChangesAsync();
 
         await SyncAsync();
