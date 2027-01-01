@@ -1,14 +1,10 @@
-import { createContext, useContext, useEffect } from 'react'
 import type { MissingReferenceResponse } from '../../contracts/generated/automations'
 import { describeRemovedTargets } from '../../lib/missingReferences'
 import { pluralize } from '../../lib/plural'
+import type { RemovedTarget } from '../widget-sdk/react/removedTargetReport'
 import type { Container, DashboardDefinition, Widget } from './types'
 
-export interface RemovedTarget {
-  kind: 'device' | 'helper'
-  targetId: string
-  part?: string
-}
+export type { RemovedTarget }
 
 export type RemovedTargetsByWidget = ReadonlyMap<string, readonly RemovedTarget[]>
 
@@ -83,19 +79,4 @@ export function describeWidgetRemovedTargets(widget: Widget, targets: readonly R
     default:
       return `Refers to ${describeRemovedTargets(targets)}`
   }
-}
-
-export const RemovedTargetReportContext = createContext<((target: RemovedTarget) => () => void) | null>(null)
-
-export function useReportRemovedTargets(targets: readonly RemovedTarget[]): void {
-  const report = useContext(RemovedTargetReportContext)
-  const key = targets.map((target) => `${target.kind}|${target.targetId}`).sort().join(',')
-  useEffect(() => {
-    if (report === null || key === '') return
-    const unregister = key.split(',').map((entry) => {
-      const [kind, targetId] = entry.split('|')
-      return report({ kind: kind === 'helper' ? 'helper' : 'device', targetId })
-    })
-    return () => unregister.forEach((release) => release())
-  }, [report, key])
 }

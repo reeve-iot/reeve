@@ -73,7 +73,7 @@ This covers device pages, the Basic drawer and the dashboard chart widget.
 - The room widget uses the same verdict for Climate, Presence, Safety and Health, and re-reads the list in the same rhythm.
 - A safety verdict (the room widget's Safety tile, the smoke and gas controls) has three states. A detected hazard wins, also from a sensor that has stopped answering. It is clear only when every safety sensor is available and has a value for each hazard it declares. Anything else is never green. The smoke and gas controls give no verdict for an available detector that declares no detection.
 - A sensor card applies the same three states to each security reading (leak, gas, freeze, tamper, contact, motion, occupancy, presence, vibration). A detected one stays, a clear one of a sensor that does not answer reads "Unknown" in a neutral colour, and so does one without a value. Measurements and the battery flag keep their last value. The server sends neither descriptor nor state of a device whose every source is offline, so after the next read its card has no readings to show, a detected hazard included. The card never repeats the "Unavailable" label, which the drawer prints above it.
-- The device detail carries no `silent` flag. A surface that draws a sensor or detector card from the detail takes the flag from the device list through `useSensorSilence`, which re-reads it in the same rhythm and counts a sensor as silent until the list says otherwise, and a smoke, carbon monoxide or gas detector only once the list says so. Physical source responses carry no such flag either, so the source page and the list of sources judge by availability and state only. The page adds its freshness warning, the list its "Not reporting" status.
+- The device detail carries no `silent` flag. A surface that draws a sensor or detector card from the detail takes the flag from the device list through `useSensorSilence`, or, in the device widget, through the widget host. Both re-read it in the same rhythm and count a sensor as silent until the list says otherwise, and a smoke, carbon monoxide or gas detector only once the list says so. Physical source responses carry no such flag either, so the source page and the list of sources judge by availability and state only. The page adds its freshness warning, the list its "Not reporting" status.
 - The lean list carries no descriptor for an offline device. The room widget reads the details of such sensors in one bulk request that is repeated only after a failure, to learn from their capability rows what they watch. Until it knows, a sensor counts as unavailable in a room that has a Safety or Presence tile.
 - The drawer's unavailability copy names no cause.
 - The Start heading greets by the household time zone, or the browser's while it is unread: morning from 05:00, afternoon from 12:00, evening from 18:00, night from 22:00. It re-reads the clock every minute.
@@ -207,6 +207,13 @@ The device detail pages, the login and privacy-policy pages, the home view, trus
 - The list is read in its lean view (`view=lean`): no `capabilities` rows, an empty `unmappedProperties`, no null members. A mirrored member the list can omit is `.nullish()` or `.nullable().default(null)`.
 - A reader that needs capability rows or raw properties queries that device's detail and shows a disabled control that keeps the saved value while it loads ([devices](../reference/devices.md#the-list-and-the-detail)).
 - A capability-filtered picker matches on the descriptor only.
+
+### The widget host
+
+`features/widget-sdk` is the seam between a dashboard widget and the server: `host/` holds one watcher per reference and performs actions, `react/` gives widgets `useWatch`, `useAct` and `DevicePanel`, and `contract/` holds the types. The device widget reads and commands only through it.
+
+- `useWatch(null)` stays `loading` and asks for nothing. A device or helper that turns `missing` is reported to the widget's slot, which shows the removed notice.
+- A watcher of an ended session gets no more updates, so `useWatch` subscribes again when the signed-in user changes.
 
 ### Cache timings
 
@@ -381,7 +388,7 @@ A capability flagged critical asks the resident to confirm the exact (device, ca
 - When the critical flags cannot be read, every value is treated as critical.
 - Identical pending requests join. Others queue. With no mounted host a request is declined.
 - A decline is not a failure. Nothing is sent, the error net stays silent and controls roll back their optimistic echo.
-- The sender derives the critical items, and one confirmation host beside the router asks for them. A decline is an error the global mutation net ignores, and every control draft resets to the reported value.
+- The sender derives the critical items, and one confirmation host beside the router asks for them. `DevicePanel` gives `DeviceControlPanel` a `commandTarget` that sends through the widget host, which then is the sender: the panel derives nothing of its own, so the question is asked once, and against every capability of the device, also one the widget hides. Raw property writes are not confirmed. A decline is an error the global mutation net ignores, and every control draft resets to the reported value.
 - Critical flags live on the logical device. A source's descriptor never carries them.
 
 ### Step-up

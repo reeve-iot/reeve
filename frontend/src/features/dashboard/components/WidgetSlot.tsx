@@ -23,7 +23,8 @@ import { HelperBooleanWidget } from '../widgets/HelperBooleanWidget'
 import { HelperNumberWidget } from '../widgets/HelperNumberWidget'
 import { HelperCounterWidget } from '../widgets/HelperCounterWidget'
 import { CustomWidgetRunner } from '../widgets/custom/CustomWidgetRunner'
-import { describeWidgetRemovedTargets, RemovedTargetReportContext, widgetStillNames, type RemovedTarget } from '../removedTargets'
+import { describeWidgetRemovedTargets, widgetStillNames, type RemovedTarget } from '../removedTargets'
+import { RemovedTargetReportContext } from '../../widget-sdk/react/removedTargetReport'
 import type { Widget, HistoricalChartWidget as HistoricalChartWidgetType, StatisticsTableWidget as StatisticsTableWidgetType, MapWidget as MapWidgetType, CameraWidget as CameraWidgetType, UtilityWidget as UtilityWidgetType, SceneWidget as SceneWidgetType, WeatherWidget as WeatherWidgetType, RoomSummaryWidget as RoomSummaryWidgetType, HelperBooleanWidget as HelperBooleanWidgetType, HelperNumberWidget as HelperNumberWidgetType, HelperCounterWidget as HelperCounterWidgetType, CustomWidget as CustomWidgetType } from '../types'
 
 function assertEveryWidgetTypeHandled(widget: never): null {

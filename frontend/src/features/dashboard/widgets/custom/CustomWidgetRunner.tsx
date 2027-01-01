@@ -3,7 +3,7 @@ import { useCustomWidgetBridge } from '../../hooks/useCustomWidgetBridge';
 import type { CustomWidget } from '../../types';
 import { customWidgetRuntimeUrl, useCustomWidgetManifest } from './useCustomWidgetManifest';
 import { Box, CircularProgress, Typography } from '@mui/material';
-import { useReportRemovedTargets } from '../../removedTargets';
+import { useReportRemovedTargets } from '../../../widget-sdk/react/removedTargetReport';
 
 function manifestErrorText(error: unknown): string {
   if (error instanceof Error && error.message === 'Invalid widget manifest') return 'Invalid widget manifest';

@@ -12,7 +12,7 @@ import { useCanChangeHelper } from './useCanChangeHelper'
 import { queryKeys } from '../../../lib/queryKeys'
 import { type CounterHelperConfig, type Helper, parseHelperConfig } from '../../../contracts/helperContracts'
 import type { HelperCounterWidget as HelperCounterWidgetType } from '../types'
-import { useReportRemovedTargets } from '../removedTargets'
+import { useReportRemovedTargets } from '../../widget-sdk/react/removedTargetReport'
 import { isRemovedTarget } from '../../../lib/missingReferences'
 import { helperQueryOptions, useHelperRealtime } from '../../helpers/helperRealtime'
 

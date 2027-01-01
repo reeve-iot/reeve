@@ -1,0 +1,40 @@
+import { useMemo } from 'react'
+import { resolveDeviceCommandTarget, type DeviceCommandTarget } from '../../devices/commandTarget'
+import { DeviceControlPanel } from '../../devices/DeviceControlPanel'
+import type { HostDeviceView } from '../contract/refs'
+import { useWidgetHost } from './WidgetHostContext'
+
+interface DevicePanelProps {
+  view: HostDeviceView
+  compact?: boolean
+  showExtraInfo?: boolean
+  collapsiblePreview?: boolean
+  liveOnDemand?: boolean
+}
+
+export function DevicePanel({ view, compact, showExtraInfo, collapsiblePreview, liveOnDemand }: DevicePanelProps) {
+  const host = useWidgetHost()
+  const commandTarget = useMemo<DeviceCommandTarget>(
+    () => ({
+      ...resolveDeviceCommandTarget('logical', null),
+      sendCanonicalCommand: (deviceId, { deviceType, values }) =>
+        host.act({ kind: 'deviceCommand', deviceId, form: 'typed', deviceType, values }),
+      sendCanonicalCommandByValue: (deviceId, { values }) =>
+        host.act({ kind: 'deviceCommand', deviceId, form: 'byValue', values }),
+      setRawProperties: (deviceId, { properties }) =>
+        host.act({ kind: 'deviceCommand', deviceId, form: 'raw', properties }),
+    }),
+    [host],
+  )
+  return (
+    <DeviceControlPanel
+      device={view.model}
+      canControl={view.canControl}
+      compact={compact}
+      showExtraInfo={showExtraInfo}
+      collapsiblePreview={collapsiblePreview}
+      liveOnDemand={liveOnDemand}
+      commandTarget={commandTarget}
+    />
+  )
+}

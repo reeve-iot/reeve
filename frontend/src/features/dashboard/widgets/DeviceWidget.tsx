@@ -1,28 +1,36 @@
-import { useQuery } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import CircularProgress from '@mui/material/CircularProgress'
-import { typedDeviceQueryOptions } from '../../devices/joinedDeviceRead'
-import { DeviceControlPanel } from '../../devices/DeviceControlPanel'
-import { useSensorSilence } from '../../devices/useSensorSilence'
-import type { TypedDeviceSummary, TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
+import type { TypedDeviceDetail } from '../../../contracts/typedDeviceContracts'
+import { DevicePanel } from '../../widget-sdk/react/DevicePanel'
+import { useWatch } from '../../widget-sdk/react/useWatch'
 import type { DeviceWidget as DeviceWidgetType } from '../types'
-import { useReportRemovedTargets } from '../removedTargets'
-import { isRemovedTarget } from '../../../lib/missingReferences'
 
 interface DeviceWidgetProps {
   widget: DeviceWidgetType
 }
 
+function withoutHidden<D extends TypedDeviceDetail>(device: D, hidden: readonly string[]): D {
+  if (hidden.length === 0) return device
+  return {
+    ...device,
+    capabilities: device.capabilities?.filter((cap) => !hidden.includes(cap.capabilityKey)),
+    availabilityDescriptor: device.availabilityDescriptor
+      ? {
+          ...device.availabilityDescriptor,
+          capabilities: device.availabilityDescriptor.capabilities.filter((cap) => {
+            const lastSegment = cap.key.includes('.') ? cap.key.slice(cap.key.lastIndexOf('.') + 1) : cap.key
+            return !hidden.includes(cap.key) && !hidden.includes(lastSegment)
+          }),
+        }
+      : device.availabilityDescriptor,
+  }
+}
+
 export function DeviceWidget({ widget }: DeviceWidgetProps) {
-  const { data: device, isLoading, error } = useQuery(typedDeviceQueryOptions(widget.deviceId))
+  const device = useWatch({ kind: 'device', id: widget.deviceId })
 
-  const silent = useSensorSilence(device)
-
-  const removed = isRemovedTarget(error)
-  useReportRemovedTargets(removed ? [{ kind: 'device', targetId: widget.deviceId }] : [])
-
-  if (isLoading) {
+  if (device.status === 'loading') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', minHeight: 100 }}>
         <CircularProgress size={24} />
@@ -30,13 +38,13 @@ export function DeviceWidget({ widget }: DeviceWidgetProps) {
     )
   }
 
-  if (removed) return null
+  if (device.status === 'missing') return null
 
-  if (error || !device) {
+  if (device.status === 'failed') {
     return (
       <Box sx={{ p: 2, textAlign: 'center' }}>
         <Typography variant="body2" color="errorText">
-          {error ? 'Error loading device' : 'Device not found'}
+          Error loading device
         </Typography>
         <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 0.5 }}>
           ID: {widget.deviceId}
@@ -45,35 +53,10 @@ export function DeviceWidget({ widget }: DeviceWidgetProps) {
     )
   }
 
-  const visibleDevice: TypedDeviceSummary | TypedDeviceDetail =
-    widget.hiddenCapabilities.length === 0
-      ? device
-      : {
-          ...device,
-          capabilities: device.capabilities?.filter(
-            (cap) => !widget.hiddenCapabilities.includes(cap.capabilityKey),
-          ),
-          availabilityDescriptor: device.availabilityDescriptor
-            ? {
-                ...device.availabilityDescriptor,
-                capabilities: device.availabilityDescriptor.capabilities.filter((cap) => {
-                  const lastSegment = cap.key.includes('.')
-                    ? cap.key.slice(cap.key.lastIndexOf('.') + 1)
-                    : cap.key
-                  return (
-                    !widget.hiddenCapabilities.includes(cap.key) &&
-                    !widget.hiddenCapabilities.includes(lastSegment)
-                  )
-                }),
-              }
-            : device.availabilityDescriptor,
-        }
-
   return (
     <Box sx={{ height: '100%' }}>
-      <DeviceControlPanel
-        device={{ ...visibleDevice, silent }}
-        canControl={device.effectiveAccess.canControl}
+      <DevicePanel
+        view={{ ...device.value, model: withoutHidden(device.value.model, widget.hiddenCapabilities) }}
         compact={false}
         showExtraInfo={false}
         liveOnDemand
