@@ -225,6 +225,6 @@ public sealed class HelperReferenceAlertsTests
         return new LogicalDeviceService(db, Substitute.For<IDeviceModelGate>(), Substitute.For<IDeviceModelJobSignal>(), new TestClock(Now),
             new NoOpLogicalDeviceRealtimeNotifier(), NullLogger<LogicalDeviceService>.Instance, currentUser, authorization,
             Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(), GateTestKit.Drafts(db), new FakeLiveDeviceStates(),
-            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
+            new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
     }
 }

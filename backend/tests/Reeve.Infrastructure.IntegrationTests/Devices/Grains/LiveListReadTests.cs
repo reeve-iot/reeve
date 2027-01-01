@@ -105,7 +105,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database));
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
 
         var page = await service.ListAsync(new LogicalDeviceListFilter());
 
@@ -251,7 +251,7 @@ public sealed class LiveListReadTests(LiveDeviceWorld world) : IClassFixture<Liv
             Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(),
             Substitute.For<Reeve.Application.Devices.ISourceRemovalNotifier>(),
             new NoWorkflowDraftRewrites(),
-            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database));
+            world.States, new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(database), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
     }
 
     private sealed class FlushBeforeSave(DeviceStateWriter writer) : SaveChangesInterceptor

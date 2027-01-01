@@ -30,24 +30,19 @@ public sealed class SignalRLogicalDeviceRealtimeNotifierGroupRoutingTests
     }
 
     [Fact]
-    public async Task Removal_is_sent_once_to_exactly_the_authorized_users_groups()
+    public async Task Removal_is_sent_once_to_exactly_the_handed_viewers_groups()
     {
         var deviceId = Guid.NewGuid();
         var alice = Guid.NewGuid();
         var bob = Guid.NewGuid();
         var outsider = Guid.NewGuid();
-        var notifier = CreateNotifier(new Dictionary<Guid, DeviceViewers>
-        {
-            [deviceId] = DeviceViewers.From([alice, bob]),
-            [Guid.NewGuid()] = DeviceViewers.From([outsider]),
-        });
+        var notifier = CreateNotifier(new Dictionary<Guid, DeviceViewers> { [deviceId] = DeviceViewers.From([alice, bob, outsider]) });
 
         var payload = new LogicalDeviceRemovedEvent(deviceId);
-        await notifier.NotifyLogicalDeviceRemovedAsync(payload);
+        await notifier.NotifyLogicalDeviceRemovedAsync(payload, DeviceViewers.From([alice, bob]));
 
         groupSends.Should().ContainSingle()
             .Which.Should().BeEquivalentTo([DeviceViewers.GroupName(alice), DeviceViewers.GroupName(bob)]);
-        groupSends.SelectMany(g => g).Should().NotContain(DeviceViewers.GroupName(outsider));
         clients.DidNotReceive().Group(Arg.Any<string>());
         await proxy.Received(1).SendCoreAsync(
             DeviceUpdatesHub.LogicalDeviceRemovedMethod,
@@ -56,11 +51,35 @@ public sealed class SignalRLogicalDeviceRealtimeNotifierGroupRoutingTests
     }
 
     [Fact]
+    public async Task A_source_removal_is_sent_to_the_handed_viewers()
+    {
+        var alice = Guid.NewGuid();
+        var notifier = CreateNotifier(new Dictionary<Guid, DeviceViewers>());
+
+        await notifier.NotifyPhysicalDeviceRemovedAsync(
+            new PhysicalDeviceRemovedEvent(Guid.NewGuid(), Guid.NewGuid(), true), DeviceViewers.From([alice]));
+
+        groupSends.Should().ContainSingle().Which.Should().Equal(DeviceViewers.GroupName(alice));
+    }
+
+    [Fact]
+    public async Task A_removal_without_viewers_read_before_it_sends_nothing()
+    {
+        var deviceId = Guid.NewGuid();
+        var notifier = CreateNotifier(new Dictionary<Guid, DeviceViewers> { [deviceId] = DeviceViewers.From([Guid.NewGuid()]) });
+
+        await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(deviceId), null);
+
+        groupSends.Should().BeEmpty();
+        await proxy.DidNotReceiveWithAnyArgs().SendCoreAsync(default!, default!, default);
+    }
+
+    [Fact]
     public async Task A_replica_that_does_not_serve_sends_nothing()
     {
         var notifier = CreateNotifier(new Dictionary<Guid, DeviceViewers>());
 
-        await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(Guid.NewGuid()));
+        await notifier.NotifyActiveSourceChangedAsync(new LogicalDeviceActiveSourceChangedEvent(Guid.NewGuid(), null));
 
         groupSends.Should().BeEmpty();
         await proxy.DidNotReceiveWithAnyArgs().SendCoreAsync(default!, default!, default);
@@ -69,10 +88,9 @@ public sealed class SignalRLogicalDeviceRealtimeNotifierGroupRoutingTests
     [Fact]
     public async Task A_device_nobody_may_see_sends_nothing()
     {
-        var deviceId = Guid.NewGuid();
-        var notifier = CreateNotifier(new Dictionary<Guid, DeviceViewers> { [deviceId] = DeviceViewers.From([]) });
+        var notifier = CreateNotifier(new Dictionary<Guid, DeviceViewers>());
 
-        await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(deviceId));
+        await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(Guid.NewGuid()), DeviceViewers.From([]));
 
         groupSends.Should().BeEmpty();
         await proxy.DidNotReceiveWithAnyArgs().SendCoreAsync(default!, default!, default);

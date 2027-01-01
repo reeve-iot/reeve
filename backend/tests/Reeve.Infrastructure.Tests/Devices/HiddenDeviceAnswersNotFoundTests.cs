@@ -101,7 +101,7 @@ public sealed class HiddenDeviceAnswersNotFoundTests : IDisposable
             Substitute.For<ILogicalDeviceRealtimeNotifier>(), NullLogger<LogicalDeviceService>.Instance, accessor, authz,
             Substitute.For<IDeviceModelAlerts>(), Substitute.For<ISourceRemovalNotifier>(),
             Substitute.For<IWorkflowDraftRewriter>(),
-            new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db));
+            new FakeLiveDeviceStates(), new RecordingSourceSwitches(), new RecordingDefinitionAnnouncer(), PluginViews.Over(db), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
 
         await service.Invoking(s => s.SetFailoverPolicyAsync(hiddenId, ContractFailoverPolicy.Sticky))
             .Should().ThrowAsync<LogicalDeviceNotFoundException>();

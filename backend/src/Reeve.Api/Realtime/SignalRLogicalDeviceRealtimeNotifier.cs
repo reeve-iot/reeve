@@ -9,33 +9,20 @@ public sealed class SignalRLogicalDeviceRealtimeNotifier(
     IHubContext<DeviceUpdatesHub> hubContext,
     IDeviceViewerSnapshotProvider snapshotProvider) : ILogicalDeviceRealtimeNotifier
 {
-    public async Task NotifyLogicalDeviceChangedAsync(LogicalDeviceChangedEvent payload, CancellationToken ct = default)
-    {
-        await NotifyAuthorizedUsersAsync(payload.LogicalDeviceId, DeviceUpdatesHub.LogicalDeviceChangedMethod, payload, ct);
-    }
+    public Task NotifyLogicalDeviceChangedAsync(LogicalDeviceChangedEvent payload, CancellationToken ct = default) =>
+        SendAsync(snapshotProvider.TryGetViewers(payload.LogicalDeviceId), DeviceUpdatesHub.LogicalDeviceChangedMethod, payload, ct);
 
-    public async Task NotifyLogicalDeviceRemovedAsync(LogicalDeviceRemovedEvent payload, CancellationToken ct = default)
-    {
-        await NotifyAuthorizedUsersAsync(payload.LogicalDeviceId, DeviceUpdatesHub.LogicalDeviceRemovedMethod, payload, ct);
-    }
+    public Task NotifyLogicalDeviceRemovedAsync(LogicalDeviceRemovedEvent payload, DeviceViewers? viewers, CancellationToken ct = default) =>
+        SendAsync(viewers, DeviceUpdatesHub.LogicalDeviceRemovedMethod, payload, ct);
 
-    public async Task NotifyActiveSourceChangedAsync(LogicalDeviceActiveSourceChangedEvent payload, CancellationToken ct = default)
-    {
-        await NotifyAuthorizedUsersAsync(payload.LogicalDeviceId, DeviceUpdatesHub.LogicalDeviceActiveSourceChangedMethod, payload, ct);
-    }
+    public Task NotifyActiveSourceChangedAsync(LogicalDeviceActiveSourceChangedEvent payload, CancellationToken ct = default) =>
+        SendAsync(snapshotProvider.TryGetViewers(payload.LogicalDeviceId), DeviceUpdatesHub.LogicalDeviceActiveSourceChangedMethod, payload, ct);
 
-    public async Task NotifyPhysicalDeviceRemovedAsync(PhysicalDeviceRemovedEvent payload, CancellationToken ct = default)
-    {
-        await NotifyAuthorizedUsersAsync(payload.LogicalDeviceId, DeviceUpdatesHub.PhysicalDeviceRemovedMethod, payload, ct);
-    }
+    public Task NotifyPhysicalDeviceRemovedAsync(PhysicalDeviceRemovedEvent payload, DeviceViewers? viewers, CancellationToken ct = default) =>
+        SendAsync(viewers, DeviceUpdatesHub.PhysicalDeviceRemovedMethod, payload, ct);
 
-    private async Task NotifyAuthorizedUsersAsync<TPayload>(Guid logicalDeviceId, string methodName, TPayload payload, CancellationToken ct)
-    {
-        if (snapshotProvider.TryGetViewers(logicalDeviceId) is not { GroupNames.Count: > 0 } viewers)
-        {
-            return;
-        }
-
-        await hubContext.Clients.Groups(viewers.GroupNames).SendAsync(methodName, payload, ct);
-    }
+    private Task SendAsync<TPayload>(DeviceViewers? viewers, string methodName, TPayload payload, CancellationToken ct) =>
+        viewers is { GroupNames.Count: > 0 }
+            ? hubContext.Clients.Groups(viewers.GroupNames).SendAsync(methodName, payload, ct)
+            : Task.CompletedTask;
 }

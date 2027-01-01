@@ -49,6 +49,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         IActiveSourceSwitches switches,
         IDeviceDefinitionAnnouncer definitions,
         IConfigView<PluginConfig> pluginConfig,
+        IDeviceViewerSnapshotProvider viewerSnapshots,
         Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
     {
         this.dbContext = dbContext;
@@ -60,6 +61,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         this.switches = switches;
         this.definitions = definitions;
         this.notifier = notifier;
+        this.viewerSnapshots = viewerSnapshots;
         this.logger = logger;
         this.currentUserAccessor = currentUserAccessor;
         this.authorizationService = authorizationService;
@@ -78,6 +80,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private readonly IActiveSourceSwitches switches;
     private readonly IDeviceDefinitionAnnouncer definitions;
     private readonly ILogicalDeviceRealtimeNotifier notifier;
+    private readonly IDeviceViewerSnapshotProvider viewerSnapshots;
     private readonly ILogger<LogicalDeviceService> logger;
     private readonly ICurrentUserAccessor currentUserAccessor;
     private readonly IAuthorizationService authorizationService;
@@ -325,6 +328,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             stateEntry.State = EntityState.Detached;
         }
 
+        var sourceViewers = viewerSnapshots.TryGetViewers(sourceLogicalDeviceId);
         var repointed = await MergedDeviceReferences.RepointAsync(dbContext, drafts, sourceLogicalDeviceId, targetId, lockedWorkflowIds, now,
             cancellationToken);
         await LogicalDeviceRemoval.RemoveAsync(dbContext, sourceAggregate, cancellationToken);
@@ -342,7 +346,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         await AnnounceMergedAsync(target, previousActiveSourceId);
 
         await NotifyChangedAsync(await GetDtoByIdAsync(targetId, cancellationToken), cancellationToken);
-        await NotifyRemovedAsync(sourceLogicalDeviceId, cancellationToken);
+        await NotifyRemovedAsync(sourceLogicalDeviceId, sourceViewers, cancellationToken);
         await deviceAlerts.SyncDevicesAsync([sourceLogicalDeviceId, targetId], cancellationToken);
 
         return targetId;
@@ -642,6 +646,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         await EnsureCanManageAsync(logicalDeviceId, cancellationToken);
         LogicalDevice? removed = null;
         List<RemovedDeviceSource> removedSources = [];
+        DeviceViewers? viewers = null;
         for (var attempt = 0; attempt < 5; attempt++)
         {
             await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -660,6 +665,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
                 continue;
             }
             removedSources = device.Sources.Select(source => new RemovedDeviceSource(source.PluginInstanceId, source.ExternalId)).ToList();
+            viewers = viewerSnapshots.TryGetViewers(logicalDeviceId);
             await RemoveDeviceRowsAsync(device, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             removed = device;
@@ -669,7 +675,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         sourceRemovals.Notify(removedSources, currentUserAccessor.UserId);
 
-        await NotifyRemovedAsync(logicalDeviceId, cancellationToken);
+        await NotifyRemovedAsync(logicalDeviceId, viewers, cancellationToken);
 
         await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);
     }
@@ -706,6 +712,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         RemovedDeviceSource removedSource;
         var modelRemovalRecorded = false;
         var activeSourceSwitched = false;
+        DeviceViewers? viewers;
 
         await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
@@ -725,6 +732,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
             var target = aggregate.Sources.First(s => s.Id == sourceId);
             removedSource = new RemovedDeviceSource(target.PluginInstanceId, target.ExternalId);
+            viewers = viewerSnapshots.TryGetViewers(logicalDeviceId);
 
             if (aggregate.Sources.Count <= 1)
             {
@@ -751,14 +759,14 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         if (logicalDeviceRemoved)
         {
-            await NotifyRemovedAsync(logicalDeviceId, cancellationToken);
-            await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: true, cancellationToken);
+            await NotifyRemovedAsync(logicalDeviceId, viewers, cancellationToken);
+            await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: true, viewers, cancellationToken);
             await deviceAlerts.SyncDevicesAsync([logicalDeviceId], cancellationToken);
             return new RemovePhysicalDeviceResponse(sourceId, logicalDeviceId);
         }
 
         if (activeSourceSwitched) await switches.AnnounceAsync([logicalDeviceId]);
-        await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: false, cancellationToken);
+        await NotifyPhysicalRemovedAsync(sourceId, logicalDeviceId, logicalDeviceRemoved: false, viewers, cancellationToken);
         try
         {
             await NotifyChangedAsync(await GetDtoByIdAsync(logicalDeviceId, cancellationToken), cancellationToken);
@@ -862,12 +870,13 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     private const int MaxChannelNameLength = 200;
     private const int MaxChannelRenamesPerRequest = 64;
 
-    private async Task NotifyPhysicalRemovedAsync(Guid sourceId, Guid logicalDeviceId, bool logicalDeviceRemoved, CancellationToken ct)
+    private async Task NotifyPhysicalRemovedAsync(Guid sourceId, Guid logicalDeviceId, bool logicalDeviceRemoved,
+        DeviceViewers? viewers, CancellationToken ct)
     {
         try
         {
             await notifier.NotifyPhysicalDeviceRemovedAsync(
-                new PhysicalDeviceRemovedEvent(sourceId, logicalDeviceId, logicalDeviceRemoved), ct);
+                new PhysicalDeviceRemovedEvent(sourceId, logicalDeviceId, logicalDeviceRemoved), viewers, ct);
         }
         catch (Exception ex)
         {
@@ -983,11 +992,11 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         }
     }
 
-    private async Task NotifyRemovedAsync(Guid id, CancellationToken ct)
+    private async Task NotifyRemovedAsync(Guid id, DeviceViewers? viewers, CancellationToken ct)
     {
         try
         {
-            await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), ct);
+            await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), viewers, ct);
         }
         catch (Exception ex)
         {

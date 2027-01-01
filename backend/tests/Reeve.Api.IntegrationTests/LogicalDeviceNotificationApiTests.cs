@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using AwesomeAssertions;
 using NSubstitute;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Devices;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Requests;
 
@@ -73,6 +74,7 @@ public sealed class LogicalDeviceNotificationApiTests : IAsyncLifetime, IDisposa
                 Arg.Any<CancellationToken>());
             await _factory.Notifier.NotifyLogicalDeviceRemovedAsync(
                 Arg.Is<LogicalDeviceRemovedEvent>(e => e.LogicalDeviceId == sourceId),
+                Arg.Any<DeviceViewers?>(),
                 Arg.Any<CancellationToken>());
         });
     }

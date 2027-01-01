@@ -88,7 +88,8 @@ Every connection joins its user's group (`user_{userId}`) on connect, and every 
 those groups, never to a connection id: a per-connection send reaches only the connections on the replica that
 raised the event, while a group send is relayed to the other replicas.
 
-The notifier asks for the device's viewers in the `access` state the replica holds at that moment. The audience is
+The notifier asks for the device's viewers in the `access` state the replica holds at that moment. For a removal the
+viewers are read before the device's rows are deleted, because the delete takes its access overrides with it. The audience is
 built with the state, not cached on its own, so a change to a role, override or user status filters the next push of
 every replica that has loaded it. Each audience carries its viewers' group-name list, shared by every device with the same viewer set, so an
 event goes out in **one** `Clients.Groups(list)` call and is serialized once, not once per authorized user. The command

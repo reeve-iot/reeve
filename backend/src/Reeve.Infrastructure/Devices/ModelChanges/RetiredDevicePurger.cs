@@ -16,6 +16,7 @@ public sealed class RetiredDevicePurger(
     IEnumerable<IDeviceReferenceSource> referenceSources,
     ILogicalDeviceRealtimeNotifier notifier,
     IDeviceModelAlerts deviceAlerts,
+    IDeviceViewerSnapshotProvider viewerSnapshots,
     ILogger<RetiredDevicePurger> logger)
 {
     internal const int MaxRemovals = 100;
@@ -84,9 +85,10 @@ public sealed class RetiredDevicePurger(
         if (leftHelpers.Count > 0)
             logger.LogWarning("Retired device {DeviceId} is purged together with {Count} attached helper(s) a collapse left on it: {Helpers}.",
                 id, leftHelpers.Count, string.Join(", ", leftHelpers));
+        var viewers = viewerSnapshots.TryGetViewers(id);
         await LogicalDeviceRemoval.RemoveRowsAsync(db, device, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), cancellationToken);
+        await notifier.NotifyLogicalDeviceRemovedAsync(new LogicalDeviceRemovedEvent(id), viewers, cancellationToken);
         await deviceAlerts.SyncDevicesAsync([id], cancellationToken);
         return true;
     }

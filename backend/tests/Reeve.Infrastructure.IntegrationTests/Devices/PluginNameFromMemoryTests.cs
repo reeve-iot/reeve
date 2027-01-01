@@ -58,7 +58,7 @@ public sealed class PluginNameFromMemoryTests(LiveDeviceWorld world) : IClassFix
                 world.States,
                 new RecordingSourceSwitches(),
                 new RecordingDefinitionAnnouncer(),
-                plugins)
+                plugins, global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>())
             .GetByIdAsync(device.DeviceId);
 
         (typed.PluginTypeId, typed.PluginDisplayName).Should().Be(("held.plugin", Held));

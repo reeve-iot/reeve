@@ -59,6 +59,7 @@ public sealed class LogicalDeviceServiceNotificationsTests
 
         await _notifier.Received(1).NotifyLogicalDeviceRemovedAsync(
             Arg.Is<LogicalDeviceRemovedEvent>(e => e.LogicalDeviceId == sourceId),
+            Arg.Any<DeviceViewers?>(),
             Arg.Any<CancellationToken>());
     }
 
@@ -212,7 +213,7 @@ public sealed class LogicalDeviceServiceNotificationsTests
 
         await act.Should().ThrowAsync<LogicalDeviceMergeRejectedException>();
         await _notifier.DidNotReceiveWithAnyArgs().NotifyLogicalDeviceChangedAsync(default!);
-        await _notifier.DidNotReceiveWithAnyArgs().NotifyLogicalDeviceRemovedAsync(default!);
+        await _notifier.DidNotReceiveWithAnyArgs().NotifyLogicalDeviceRemovedAsync(default!, default);
     }
 
     [Fact]
@@ -244,7 +245,7 @@ public sealed class LogicalDeviceServiceNotificationsTests
             _logger,
             _currentUserAccessor,
             _authorizationService,
-            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), _switches, new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext));
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.ISourceRemovalNotifier>(), new global::Reeve.Infrastructure.IntegrationTests.NoWorkflowDraftRewrites(), new FakeLiveDeviceStates(), _switches, new RecordingDefinitionAnnouncer(), PluginViews.Over(dbContext), global::NSubstitute.Substitute.For<global::Reeve.Application.Devices.IDeviceViewerSnapshotProvider>());
     }
 
     private static DeviceSource CreateSource(string extId = "ext-1", string deviceType = "Light")

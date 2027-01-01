@@ -10,7 +10,7 @@ public sealed class NoOpLogicalDeviceRealtimeNotifier : ILogicalDeviceRealtimeNo
         return Task.CompletedTask;
     }
 
-    public Task NotifyLogicalDeviceRemovedAsync(LogicalDeviceRemovedEvent payload, CancellationToken ct = default)
+    public Task NotifyLogicalDeviceRemovedAsync(LogicalDeviceRemovedEvent payload, DeviceViewers? viewers, CancellationToken ct = default)
     {
         return Task.CompletedTask;
     }
@@ -20,5 +20,5 @@ public sealed class NoOpLogicalDeviceRealtimeNotifier : ILogicalDeviceRealtimeNo
         return Task.CompletedTask;
     }
 
-    public Task NotifyPhysicalDeviceRemovedAsync(PhysicalDeviceRemovedEvent payload, CancellationToken ct = default) => Task.CompletedTask;
+    public Task NotifyPhysicalDeviceRemovedAsync(PhysicalDeviceRemovedEvent payload, DeviceViewers? viewers, CancellationToken ct = default) => Task.CompletedTask;
 }
