@@ -12,11 +12,12 @@ export function useQuestion<Q extends Question>(question: Q | null, { refreshMs 
   const asked = question === null ? null : asking(question, viewer)
   const needed = useQuery<unknown>(source(asked?.needs))
   const names = useQuery<unknown>(source(asked?.names))
+  const read = asked?.main(needed.data)
   const main = useQuery<unknown, Error, AnswerOf<Q> | undefined>(
-    asked
+    asked && read
       ? {
-          ...asked.main(needed.data),
-          refetchInterval: refreshMs,
+          ...read,
+          refetchInterval: refreshMs ?? read.refetchInterval,
           select: (data) => asked.answer(data, names.data),
         }
       : { queryKey: NOT_ASKED.queryKey, queryFn: skipToken },

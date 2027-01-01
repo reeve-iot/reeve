@@ -10,9 +10,9 @@ namespace Reeve.Infrastructure.IntegrationTests.Utility.Reconciling;
 public sealed class UtilityMeterStateLoaderTests
 {
     [Fact]
-    public async Task Loads_only_delta_usage_meters()
+    public async Task Loads_every_meter_and_indexes_only_the_delta_usage_ones()
     {
-        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Loads_only_delta_usage_meters)}-{Guid.NewGuid():N}");
+        await using var db = await TestDbContextFactory.CreateAsync($"{nameof(Loads_every_meter_and_indexes_only_the_delta_usage_ones)}-{Guid.NewGuid():N}");
         var deviceId = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         var pluginId = Guid.NewGuid();
@@ -26,6 +26,11 @@ public sealed class UtilityMeterStateLoaderTests
 
         var rows = await UtilityMeterStateLoader.LoadAsync(db, CancellationToken.None);
 
-        rows.Should().ContainSingle().Which.Should().Be((deviceId, "energy"));
+        rows.Select(row => (row.DeviceId, row.Property, row.Kind)).Should().BeEquivalentTo(
+        [
+            (deviceId, "energy", MeasurementKind.DeltaUsage),
+            (deviceId, "total", MeasurementKind.CumulativeCounter)
+        ]);
+        UtilityMeterState.Of(rows).Series.Should().Equal((deviceId, "energy"));
     }
 }

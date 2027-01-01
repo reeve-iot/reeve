@@ -155,6 +155,7 @@ System status, tab Cluster, box "Background work" shows each step with its last 
 | `device-history-orphans` | Delete the history of removed devices | 10 minutes, 1 minute while there is more | The history of removed devices is deleted. |
 | `media-paths` | Remove unused camera streams | 5 minutes, 1 minute while a path is in use | Camera paths that no camera needs any more leave the media plane. |
 | `workload-orphans` | Remove workloads without a plugin | `Workloads:OrphanSweep:Interval` (5 minutes) | Workloads that no plugin and no application owns are removed. The step is missing from the list when `Workloads:OrphanSweep:Enabled` is `false`. |
+| `meter-hours` | Add up meter consumption | 10 minutes after every full hour, and when a meter is added or changed | The consumption of each meter is stored hour by hour. A power meter whose value ended waits up to 2 days for the device to return. |
 | `storage-class-seed` | Set the storage class of workloads | 1 day | `Workloads:DefaultStorageClassName` is written to the workload settings while they have never been saved. |
 | `blueprint-validation` | Check the installed blueprints | 1 day | An installed blueprint that names a device or another part that is gone turns `BindingError`, and its workflow is switched off. |
 | `discovery-clean-up` | Delete old hardware records | 1 day | A hardware device of a node that was not seen for `Discovery:InventoryTtlMinutes` is no longer offered. |

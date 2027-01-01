@@ -5,6 +5,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Utility;
+using Reeve.Infrastructure.Utility.Hours;
 
 namespace Reeve.Infrastructure.Tests.Devices.ModelFindings;
 
@@ -127,7 +128,7 @@ public sealed class UtilityMeterReferenceSourceTests
     [Fact]
     public void A_unit_the_scan_calls_the_same_is_one_the_consumption_calculation_converts_alike()
     {
-        ConsumptionCalculator.NormalizeUnit("m\u00B3", 1).Supported.Should().BeFalse();
+        MeterScale.Of(Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, "m\u00B3").Supported.Should().BeFalse();
         var references = UtilityMeterReferenceSource.Canonical([Meter("sensor.energy", "m\u00B3")], Sensor);
 
         Scan(references, Energy("kilowatt_hour")).Should().BeEmpty();

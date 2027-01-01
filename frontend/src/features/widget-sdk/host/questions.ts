@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { TariffPlanSummaryResponse } from '../../../contracts/generated/dashboards'
+import type { TariffPlanSummaryResponse, UtilityAggregationResponse } from '../../../contracts/generated/dashboards'
 import type { GeofenceResponse, UserLocationResponse } from '../../../contracts/generated/home'
 import type { AdminUser } from '../../../contracts/generated/identity'
 import { apiClient } from '../../../lib/api'
@@ -10,6 +10,9 @@ import type { WidgetHost } from '../contract/sdk'
 
 const ANALYTICS_STALE_MS = 60_000
 const LOCATION_DISCOVERY_MS = 30_000
+const HISTORY_PENDING_MS = 5_000
+const HISTORY_PENDING_SLOW_MS = 60_000
+const HISTORY_PENDING_FAST_ANSWERS = 24
 
 export interface Viewer {
   userId: string | null
@@ -28,6 +31,10 @@ export function viewerOf(user: { id: string; displayName: string | null; permiss
   }
 }
 
+interface Answered {
+  state: { data?: unknown; dataUpdateCount: number }
+}
+
 export interface Source {
   queryKey: readonly unknown[]
   queryFn: (context: { signal: AbortSignal }) => Promise<unknown>
@@ -35,7 +42,7 @@ export interface Source {
   staleTime?: number
   gcTime?: number
   retry?: false
-  refetchInterval?: number
+  refetchInterval?: number | ((query: Answered) => number | false)
 }
 
 export interface Asking<A> {
@@ -81,6 +88,11 @@ function locationFix(fix: UserLocationResponse, personName: string): LocationFix
 function personName(viewer: Viewer, userId: string, roster: readonly AdminUser[] | undefined): string {
   if (viewer.seesHousehold) return roster?.find((user) => user.id === userId)?.displayName ?? userId
   return viewer.displayName ?? userId
+}
+
+function whileHistoryPending({ state }: Answered): number | false {
+  if (!(state.data as UtilityAggregationResponse | undefined)?.historyPending) return false
+  return state.dataUpdateCount <= HISTORY_PENDING_FAST_ANSWERS ? HISTORY_PENDING_MS : HISTORY_PENDING_SLOW_MS
 }
 
 function latestLocations(viewer: Viewer): Source {
@@ -182,6 +194,7 @@ export function asking(question: Question, viewer: Viewer): Asking<unknown> {
       return one({
         queryKey: [...queryKeys.utility.aggregation, request],
         queryFn: ({ signal }) => apiClient.utility.aggregation.get(request, signal),
+        refetchInterval: whileHistoryPending,
       })
     }
     case 'tariffs':

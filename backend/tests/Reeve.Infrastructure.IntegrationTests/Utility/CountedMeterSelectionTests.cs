@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -16,6 +17,7 @@ public sealed class CountedMeterSelectionTests
 {
     private static readonly DateTimeOffset From = new(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset To = From.AddDays(1);
+    private static readonly FakeTimeProvider Clock = new(From.AddDays(2));
 
     [Theory]
     [InlineData("device")]
@@ -29,7 +31,7 @@ public sealed class CountedMeterSelectionTests
         home.Meter("Water", UtilityType.Water, home.Room, parent: null, included: true, usage: 3);
         home.Meter("Excluded", UtilityType.Electricity, home.Room, parent: null, included: false, usage: 2);
         var plan = home.Plan("usage", measured: [("usage", null)]);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         var request = scope == "device"
             ? new HistoricalSensorPreviewRequest(null, home.Device, null, false, From, To, plan.Id)
@@ -49,7 +51,7 @@ public sealed class CountedMeterSelectionTests
         var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         home.Meter("Desk", UtilityType.Electricity, office, parent: main, included: true, usage: 4);
         var plan = home.Plan("usage", measured: [("usage", null)]);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         var result = await home.Preview().HistoricalPreviewAsync(Guid.NewGuid(),
             new HistoricalSensorPreviewRequest(null, null, office, false, From, To, plan.Id));
@@ -72,7 +74,7 @@ public sealed class CountedMeterSelectionTests
         var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         var ev = home.Meter("Charger", UtilityType.Electricity, home.Room, parent: main, included: true, usage: 4);
         var plan = home.Plan(expression, measured: [("main", main), ("ev", ev)], constants: [("rate", 1), ("ev_rate", 2)]);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         double cost;
         if (path == "widget")
@@ -105,7 +107,7 @@ public sealed class CountedMeterSelectionTests
         var circuit = home.Meter("Circuit", UtilityType.Electricity, home.Room, parent: main, included: false, usage: 6);
         home.Meter("Plug", UtilityType.Electricity, home.Room, parent: circuit, included: true, usage: 4);
         var plan = home.Plan("usage", measured: [("usage", null)]);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         if (path == "widget")
         {
@@ -131,7 +133,7 @@ public sealed class CountedMeterSelectionTests
         home.Meter("Tap", UtilityType.Water, home.Room, parent: main, included: true, usage: 3);
         var plan = home.Plan("usage", measured: [("usage", null)]);
         var waterPlan = home.Plan("usage", measured: [("usage", null)], type: UtilityType.Water);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         var preview = await home.Preview().HistoricalPreviewAsync(Guid.NewGuid(),
             new HistoricalSensorPreviewRequest(null, null, null, true, From, To, waterPlan.Id));
@@ -156,7 +158,7 @@ public sealed class CountedMeterSelectionTests
         var main = home.Meter("Main", UtilityType.Electricity, home.Room, parent: null, included: true, marked: true, usage: 10);
         var plug = home.Meter("Plug", UtilityType.Electricity, office, parent: main, included: true, usage: 4);
         var plan = home.Plan("usage", measured: [("usage", null)]);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         var result = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(),
             Home.Widget(plan, groupBy, meterIds: [main.Id, plug.Id]));
@@ -176,7 +178,7 @@ public sealed class CountedMeterSelectionTests
             Sample(home.Device, main.SourceProperty, 10, 6), Sample(home.Device, main.SourceProperty, 70, 4),
             Sample(home.Device, plug.SourceProperty, 20, 3), Sample(home.Device, plug.SourceProperty, 80, 1));
         var plan = home.Plan("usage", measured: [("usage", null)]);
-        await db.SaveChangesAsync();
+        await StoredHours.FillAsync(db, Clock);
 
         var result = await home.Aggregation().GetAggregationAsync(Guid.NewGuid(),
             new UtilityAggregationRequest(["Electricity"], null, null, null, plan.Id, From, From.AddHours(3), UtilityGranularity.Hour, UtilityGroupBy.UtilityType, false));
@@ -250,19 +252,13 @@ public sealed class CountedMeterSelectionTests
         public static UtilityAggregationRequest Widget(TariffPlan plan, string groupBy, IReadOnlyCollection<string>? types = null, IReadOnlyCollection<Guid>? meterIds = null) =>
             new(types ?? ["Electricity"], meterIds, null, null, plan.Id, From, To, "", groupBy, false);
 
-        public UtilityPreviewService Preview()
-        {
-            var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-            return new UtilityPreviewService(db, Evaluator(consumption), consumption, new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
-        }
+        public UtilityPreviewService Preview() =>
+            new(db, Evaluator(), StoredHours.Reader(db, Clock), new FormulaEngine(), new CounterUseAgreementTests.PermissiveFilter(db));
 
-        public UtilityAggregationService Aggregation()
-        {
-            var consumption = new ConsumptionCalculationService(db, TimeProvider.System);
-            return new UtilityAggregationService(db, consumption, Evaluator(consumption), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
-        }
+        public UtilityAggregationService Aggregation() =>
+            new(db, StoredHours.Reader(db, Clock), Evaluator(), new CounterUseAgreementTests.PermissiveFilter(db), HomeConfigs.Default);
 
-        private static TariffEvaluationService Evaluator(ConsumptionCalculationService consumption) =>
-            new(consumption, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, TimeProvider.System, NullLogger<TariffEvaluationService>.Instance);
+        private static TariffEvaluationService Evaluator() =>
+            new(new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, Clock, NullLogger<TariffEvaluationService>.Instance);
     }
 }

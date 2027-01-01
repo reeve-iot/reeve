@@ -1,22 +1,19 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Utility;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Utility.Hours;
 
 namespace Reeve.Infrastructure.Utility;
 
 internal sealed class UtilityPreviewService(
     ReeveDbContext dbContext,
     ITariffEvaluationService tariffEvaluationService,
-    IConsumptionCalculationService consumptionService,
+    IMeterUseReader useReader,
     IFormulaEngine formulaEngine,
     UtilityDeviceAccessFilter accessFilter,
-    ReeveReadDbContext? readDbContext = null,
-    TimeProvider? timeProvider = null,
-    IOptions<AutomationFreshnessOptions>? freshnessOptions = null) : IUtilityPreviewService
+    ReeveReadDbContext? readDbContext = null) : IUtilityPreviewService
 {
     private readonly ReeveDbContext dbContext = readDbContext ?? dbContext;
 
@@ -79,12 +76,12 @@ internal sealed class UtilityPreviewService(
         var allowedDeviceIds = await accessFilter.FilterAccessibleDeviceIdsAsync(
             userId, loadedMeters.Select(m => m.SourceDeviceId), ct);
         var selectedMeters = loadedMeters.Where(m => allowedDeviceIds.Contains(m.SourceDeviceId)).ToList();
-        var readings = new MeterReadings(dbContext, consumptionService, request.FromUtc, request.ToUtc,
-            (timeProvider ?? TimeProvider.System).GetUtcNow(), freshnessOptions?.Value ?? new AutomationFreshnessOptions(), _ => true, ct);
+        var period = new PeriodUse(useReader, request.FromUtc, request.ToUtc, ct);
+        await period.LoadAsync(selectedMeters);
 
         var home = plan.UtilityType == Domain.Entities.UtilityType.Electricity
                    && request is { MeterId: null, DeviceId: null, LocationId: null }
-            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, selectedMeters, readings, narrowedByToken: false, ct)
+            ? await HomeElectricityUse.ResolveAsync(dbContext, accessFilter, userId, selectedMeters, period, narrowedByToken: false, ct)
             : null;
         IReadOnlyList<UtilityMeter> countedMeters = home?.Counted
             ?? (request.MeterId.HasValue
@@ -98,7 +95,7 @@ internal sealed class UtilityPreviewService(
 
         foreach (var meter in countedMeters)
         {
-            var usageResult = await readings.MeasureAsync(meter);
+            var usageResult = period.Totals[meter.Id];
             totalUsage += usageResult.NormalizedValue;
             warnings.AddRange(UsageQualityFlagDescriptions.DescribeAll(usageResult.Flags));
             if (unit == null)
@@ -121,9 +118,9 @@ internal sealed class UtilityPreviewService(
             warnings.Add("Selected meters report different units; total usage is summed in mixed units.");
         }
 
-        var result = await tariffEvaluationService.EvaluateAsync(
+        var result = tariffEvaluationService.Evaluate(
             plan, request.FromUtc, request.ToUtc, [.. selectedMeters.Union(countedMeters)],
-            preFetchedSamples: readings.Samples, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
+            period.Profiles, countedMeterIds: countedMeters.Select(m => m.Id).ToHashSet(), ct: ct);
         warnings.AddRange(result.QualityWarnings);
 
         if (!double.IsFinite(totalUsage))

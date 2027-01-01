@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Analytics;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Utility.Hours;
 
 namespace Reeve.Infrastructure.Utility;
 
@@ -19,8 +20,6 @@ internal sealed class CounterReading
 internal sealed class CounterReadingFeed(ReeveDbContext db)
 {
     private readonly DeviceTelemetryHourlyQueries hourlyQueries = new(db);
-
-    private static readonly TimeSpan OneHour = TimeSpan.FromHours(1);
 
     public async IAsyncEnumerable<CounterReading> ReadAsync(
         IEnumerable<(Guid LogicalDeviceId, string MetricName)> series,
@@ -63,8 +62,8 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
         CancellationToken ct)
     {
         var counters = series.Distinct().ToArray();
-        var firstHour = HourlySamplePoints.FirstHourAtOrAfter(fromUtc);
-        var lastHour = HourlyReadPlan.HourStart(toUtc - OneHour);
+        var firstHour = FirstHourAtOrAfter(fromUtc);
+        var lastHour = UtcHour.StartOf(toUtc - UtcHour.Length);
         if (counters.Length == 0 || lastHour < firstHour)
         {
             var all = new List<CounterReading>();
@@ -85,7 +84,7 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
         var rawFrom = counters.ToDictionary(s => s, _ => firstHour);
         foreach (var row in await hourlyQueries.GetHourlyAggregatesAsync(counters, firstHour, lastHour, ct))
         {
-            rawFrom[(row.LogicalDeviceId, row.MetricName)] = row.Bucket + OneHour;
+            rawFrom[(row.LogicalDeviceId, row.MetricName)] = row.Bucket + UtcHour.Length;
             if (row.Max is { } value)
                 readings.Add(HourEnd(row, value));
         }
@@ -101,6 +100,12 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
             ct));
 
         return [.. readings.OrderBy(r => r.LogicalDeviceId).ThenBy(r => r.MetricName).ThenBy(r => r.Bucket)];
+    }
+
+    private static DateTimeOffset FirstHourAtOrAfter(DateTimeOffset at)
+    {
+        var start = UtcHour.StartOf(at);
+        return start == at ? start : start + UtcHour.Length;
     }
 
     private async Task AddOpeningReadingsAsync(
@@ -119,7 +124,7 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
         var uncarried = counters.Where(s => !carried.Contains(s)).ToArray();
         if (uncarried.Length > 0)
         {
-            foreach (var before in await hourlyQueries.GetLastAtOrBeforeAsync(uncarried, fromUtc - OneHour, ct))
+            foreach (var before in await hourlyQueries.GetLastAtOrBeforeAsync(uncarried, fromUtc - UtcHour.Length, ct))
             {
                 if (before.Max is { } value)
                     readings.Add(HourEnd(before, value));
@@ -143,7 +148,7 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
     {
         LogicalDeviceId = row.LogicalDeviceId,
         MetricName = row.MetricName,
-        Bucket = row.Bucket + OneHour,
+        Bucket = row.Bucket + UtcHour.Length,
         Value = value,
         Unit = row.Unit
     };
@@ -194,19 +199,19 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
         var coveredUntil = series.ToDictionary(s => s, s => firstRaw.TryGetValue(s, out var first) && first < toUtc ? first : toUtc);
         var readings = new List<CounterReading>();
 
-        foreach (var before in await hourlyQueries.GetLastAtOrBeforeAsync(series, fromUtc - OneHour, ct))
+        foreach (var before in await hourlyQueries.GetLastAtOrBeforeAsync(series, fromUtc - UtcHour.Length, ct))
         {
             if (before.Max is { } value)
-                readings.Add(new CounterReading { LogicalDeviceId = before.LogicalDeviceId, MetricName = before.MetricName, Bucket = before.Bucket + OneHour, Value = value, Unit = before.Unit });
+                readings.Add(new CounterReading { LogicalDeviceId = before.LogicalDeviceId, MetricName = before.MetricName, Bucket = before.Bucket + UtcHour.Length, Value = value, Unit = before.Unit });
         }
 
-        var lastHour = series.Max(s => coveredUntil[s]) - OneHour;
-        if (lastHour <= fromUtc - OneHour) return readings;
+        var lastHour = series.Max(s => coveredUntil[s]) - UtcHour.Length;
+        if (lastHour <= fromUtc - UtcHour.Length) return readings;
 
-        var rows = await hourlyQueries.GetHourlyAggregatesAsync(series, fromUtc - OneHour, lastHour, ct);
+        var rows = await hourlyQueries.GetHourlyAggregatesAsync(series, fromUtc - UtcHour.Length, lastHour, ct);
         foreach (var row in rows)
         {
-            var end = row.Bucket + OneHour;
+            var end = row.Bucket + UtcHour.Length;
             if (row.Max is { } value && end > fromUtc && end <= coveredUntil[(row.LogicalDeviceId, row.MetricName)])
                 readings.Add(new CounterReading { LogicalDeviceId = row.LogicalDeviceId, MetricName = row.MetricName, Bucket = end, Value = value, Unit = row.Unit });
         }

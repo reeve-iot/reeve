@@ -6,6 +6,7 @@ using Reeve.Infrastructure.Discovery;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Utility.Hours;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 
@@ -17,6 +18,7 @@ internal static class HousekeepingSteps
 
     public static IServiceCollection AddHousekeepingSteps(this IServiceCollection services, IConfiguration configuration) => services
         .AddWorkloadOrphans(configuration)
+        .AddMaintenanceStep<MeterHoursStep>(MeterHoursStep.Name, TimeSpan.FromHours(1), TimeSpan.FromMinutes(10))
         .AddMaintenanceStep<WorkloadStorageClassSeedStep>("storage-class-seed", Daily)
         .AddMaintenanceStep<BlueprintValidationStep>("blueprint-validation", Daily, TimeSpan.FromMinutes(10))
         .AddMaintenanceStep<DiscoveryCleanUpStep>("discovery-clean-up", Daily, TimeSpan.FromMinutes(10))

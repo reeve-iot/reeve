@@ -684,8 +684,8 @@ not a server error.
 
 ### A hypertable's key includes its time column
 
-Every hypertable's primary key is the time column plus the surrogate id, because the extension rejects a unique
-index that omits the partitioning column. Hypertables, the continuous aggregate, its refresh policy and the
+Every hypertable's primary key holds its time column, because the extension rejects a unique index that omits the
+partitioning column. Where rows have no key of their own it is the time column plus the surrogate id. Hypertables, the continuous aggregate, its refresh policy and the
 compression and retention policies are declared on the model and emitted as typed operations, so any context
 that applies a migration registers the TimescaleDB provider. Realtime aggregation on the continuous aggregate stays off.
 

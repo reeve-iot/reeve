@@ -38,6 +38,17 @@ Added:
 
 Changed:
 
+- **Consumption is stored hour by hour.** Utility pages add up these amounts instead of working them out from telemetry
+  each time, so a closed period keeps its total after its raw readings are deleted, unless the meter's device, property,
+  unit or kind is changed. An hour closes ten minutes after it ends and does not change otherwise, and a silence of a
+  power meter's device counts at its last value only for up to two days ([stored
+  hours](docs/reference/utility-resources.md#stored-hours)). That limit applies while hours are being closed: in history
+  filled from telemetry (at the upgrade, or after a meter's source, unit or kind changed) a value holds until the next
+  reading, however long the silence, and if Reeve itself was off, the last value counts for that time. Changing a
+  meter's source loses the old source's use since the last closed hour, normally at most about seventy minutes.
+  **Right after the upgrade** the meters' history is added up in the background: until then pages say so and the home's
+  use has no figure. The part older than raw telemetry is an estimate. The upgrade has a database migration, for which
+  every replica has to be stopped.
 - **Your switch of an automation is now kept apart from the holds Reeve places.** Only you switch an automation on or
   off. When a device it uses changes or is removed, or the inputs of its workflow change, Reeve puts a
   [hold](docs/reference/automation-and-workflows.md#switch-and-holds) on it instead, one for each reason. **A switched-on

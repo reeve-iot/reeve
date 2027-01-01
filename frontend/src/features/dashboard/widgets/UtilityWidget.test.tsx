@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen, waitFor, fireEvent } from '@testing-library/react'
+import { act, screen, waitFor, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
 import { render } from '../../../test/render'
 import { http, HttpResponse } from 'msw'
@@ -144,6 +144,41 @@ describe('UtilityWidget', () => {
 
       await waitFor(() => expect(bodies).toHaveLength(1))
       expect(bodies[0]).toMatchObject({ fromUtc, toUtc })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks again while the history is being added up, slower after two minutes, and stops once it is', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let requests = 0
+    let pending = true
+    testServer.use(
+      http.post('/api/utility/aggregation', () => {
+        requests += 1
+        return HttpResponse.json({ ...singleMeterData, historyPending: pending })
+      }),
+    )
+
+    try {
+      render(<UtilityWidget widget={{ ...baseWidget, showProjection: false, showComparison: false }} />)
+      expect(await screen.findByText('Current period')).toBeInTheDocument()
+      expect(requests).toBe(1)
+
+      for (let expected = 2; expected <= 25; expected += 1) {
+        await act(() => vi.advanceTimersByTimeAsync(5_000))
+        await waitFor(() => expect(requests).toBe(expected))
+      }
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      expect(requests).toBe(25)
+
+      pending = false
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      await waitFor(() => expect(requests).toBe(26))
+
+      await act(() => vi.advanceTimersByTimeAsync(120_000))
+      expect(requests).toBe(26)
     } finally {
       vi.useRealTimers()
     }
@@ -496,7 +531,7 @@ describe('UtilityWidget', () => {
   it('applies the no-tariff and warning treatment to expanded child rows too', async () => {
     const child = {
       ...makeRow('salon', 'Salon', 'Electricity', 0, 60),
-      qualityWarnings: ['The sensor reported infrequently during this period, so usage is a rough estimate.'],
+      qualityWarnings: ['Part of this period is older than the readings Reeve keeps, so its usage is an estimate.'],
     }
     const parent = { ...makeRow('electricity', 'Electricity', 'Electricity', 0, 100), children: [child] }
     testServer.use(
@@ -509,7 +544,7 @@ describe('UtilityWidget', () => {
     fireEvent.click(await screen.findByRole('button', { name: /expand|collapse/i }))
 
     expect(await screen.findByText('Salon')).toBeInTheDocument()
-    expect(await screen.findByLabelText(/reported infrequently/i)).toBeInTheDocument()
+    expect(await screen.findByLabelText(/older than the readings/i)).toBeInTheDocument()
     expect(screen.queryByText('$0.00')).not.toBeInTheDocument()
   })
 })
