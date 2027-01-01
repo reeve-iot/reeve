@@ -38,6 +38,12 @@ Added:
 
 Changed:
 
+- **Dashboards cost the server less.** A dashboard reads its devices together instead of one by one, and the server
+  answers that, and the page of a device, from memory instead of the database.
+- **Custom widgets run on the same foundation as the built-in ones.** Installed widgets work as before. A browser tab
+  left open over the upgrade shows an empty custom widget until it is reloaded. The preview of a custom widget now
+  answers from made-up data and never controls a device ([custom widgets](docs/reference/custom-widgets.md)).
+- **Signing out cancels a command that waits for your confirmation.** Before, the question stayed on the sign-in page.
 - **Consumption is stored hour by hour.** Utility pages add up these amounts instead of working them out from telemetry
   each time, so a closed period keeps its total after its raw readings are deleted, unless the meter's device, property,
   unit or kind is changed. An hour closes ten minutes after it ends and does not change otherwise, and a silence of a
