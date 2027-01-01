@@ -1125,6 +1125,26 @@ public sealed class WorkflowServiceTests
     }
 
     [Fact]
+    public async Task Deleting_a_workflow_removes_its_switch_and_keeps_the_switch_of_another()
+    {
+        var db = TestDbContextFactory.Create(nameof(Deleting_a_workflow_removes_its_switch_and_keeps_the_switch_of_another));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        await db.SaveChangesAsync();
+        var service = CreateServiceWithNotifyBlock(db);
+        var deleted = (await service.CreateWorkflowAsync(userId, new CreateWorkflowRequest("Deleted", null, NotifyDefinitionV1, null, null))).Workflow.Id;
+        var kept = (await service.CreateWorkflowAsync(userId, new CreateWorkflowRequest("Kept", null, NotifyDefinitionV1, null, null))).Workflow.Id;
+        await service.SetEnabledAsync(userId, deleted, false);
+        await service.SetEnabledAsync(userId, kept, false);
+
+        await service.DeleteWorkflowAsync(userId, deleted);
+
+        var left = await db.WorkflowEnabledStates.AsNoTracking().SingleAsync();
+        left.WorkflowId.Should().Be(kept);
+        left.IsEnabled.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task DeleteWorkflowAsync_refuses_a_workflow_with_an_unfinished_machine_run_and_deletes_it_once_the_run_ended()
     {
         var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_refuses_a_workflow_with_an_unfinished_machine_run_and_deletes_it_once_the_run_ended));

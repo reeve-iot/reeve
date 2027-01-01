@@ -91,6 +91,25 @@ public sealed class BlueprintRollbackTests
         (await home.Db.WorkflowStore().Workflows.CountAsync()).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Uninstalling_a_blueprint_removes_the_switch_only_with_the_workflow(bool deleteWorkflow)
+    {
+        using var home = await Home.CreateAsync("uninstall_switch_" + deleteWorkflow);
+        var (installed, _) = await home.InstallAsync(10);
+        var other = SeededWorkflow.New(Guid.NewGuid(), "Other", null, "{}", null, null, true, User, DateTimeOffset.UtcNow);
+        await home.Db.SeedWorkflowAsync(other);
+        home.Db.WorkflowEnabledStates.Add(new WorkflowEnabledState(other.Id, false));
+        await home.Db.SaveChangesAsync();
+        home.Db.ClearBoth();
+
+        await home.Marketplace.UninstallAsync(User, home.RepoId, Slug, deleteWorkflow);
+
+        (await home.Db.WorkflowEnabledStates.AsNoTracking().Select(state => state.WorkflowId).ToListAsync())
+            .Should().BeEquivalentTo(deleteWorkflow ? [other.Id] : new[] { installed, other.Id });
+    }
+
     [Fact]
     public async Task Only_the_named_installation_is_rolled_back()
     {

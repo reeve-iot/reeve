@@ -70,7 +70,7 @@ public sealed class WorkflowBoundaryForeignKeyTests
     }
 
     [Fact]
-    public void No_model_claims_the_two_inbound_constraints_any_more()
+    public void No_model_claims_the_inbound_constraints_any_more()
     {
         HostModel().GetEntityTypes()
             .SelectMany(entity => entity.GetForeignKeys())
@@ -79,7 +79,7 @@ public sealed class WorkflowBoundaryForeignKeyTests
     }
 
     [Fact]
-    public void No_migration_takes_the_two_inbound_constraints_away()
+    public void No_migration_takes_the_inbound_constraints_away()
     {
         var added = new List<string>();
         var removed = new List<string>();
@@ -108,15 +108,16 @@ public sealed class WorkflowBoundaryForeignKeyTests
             }
         }
 
-        added.Should().Contain(Inbound, "both constraints must be created by some host migration");
-        removed.Should().BeEmpty("these two are the database-level backstop under the delete guard");
-        tablesDropped.Should().BeEmpty("dropping the principal table takes both constraints with it");
+        added.Should().Contain(Inbound, "every constraint must be created by some host migration");
+        removed.Should().BeEmpty("two are the backstop under the delete guard, and the third removes the switch with its workflow");
+        tablesDropped.Should().BeEmpty("dropping the principal table takes the constraints with it");
     }
 
     private static readonly string[] Inbound =
     [
         "FK_automations_workflows_WorkflowId",
         "FK_blueprint_installations_workflows_WorkflowId",
+        "FK_workflow_enabled_states_workflows_workflow_id",
     ];
 
     private static readonly string MigrationsAssembly = typeof(ReeveDbContext).Assembly.FullName!;

@@ -706,11 +706,13 @@ public sealed class DatabaseInitializerTests
             JOIN unnest(c.conkey) AS k(attnum) ON TRUE
             JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = k.attnum
             WHERE c.contype = 'f' AND c.confrelid = 'automation.workflows'::regclass
-              AND c.conname IN ('FK_automations_workflows_WorkflowId', 'FK_blueprint_installations_workflows_WorkflowId')
+              AND c.conname IN ('FK_automations_workflows_WorkflowId', 'FK_blueprint_installations_workflows_WorkflowId',
+                                'FK_workflow_enabled_states_workflows_workflow_id')
             """)
             .ToListAsync()).Should().BeEquivalentTo(
                 "FK_automations_workflows_WorkflowId automations.WorkflowId delete=r",
-                "FK_blueprint_installations_workflows_WorkflowId blueprint_installations.WorkflowId delete=r");
+                "FK_blueprint_installations_workflows_WorkflowId blueprint_installations.WorkflowId delete=r",
+                "FK_workflow_enabled_states_workflows_workflow_id workflow_enabled_states.workflow_id delete=c");
         (await dbContext.Database.SqlQueryRaw<string>(
             "SELECT indexname AS \"Value\" FROM pg_indexes WHERE indexname IN ('ix_workflow_execution_logs_open', 'ix_workflow_executions_state_journal_entry')")
             .ToListAsync()).Should().BeEquivalentTo(["ix_workflow_execution_logs_open"], "the 1.x state table and its index are gone");

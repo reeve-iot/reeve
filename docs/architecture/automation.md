@@ -47,7 +47,8 @@ Whether a workflow runs is stored in `automation.workflow_enabled_states`. One g
 workflow before the library's admission. It is asked where a start enters the engine: Reeve's start door (triggers,
 webhooks, scripts and debug runs), the sub-workflow block, and an endpoint filter in front of the library's execute
 endpoint. The gate answers from the [workflows group](cluster.md#groups-with-special-rules), so a database fault does not
-reach it, and a replica that has not loaded the group yet refuses the start with 503. A missing row means enabled.
+reach it, and a replica that has not loaded the group yet refuses the start with 503. A missing row means enabled. The
+row goes with its workflow: a cascading foreign key removes it in the transaction that deletes the workflow.
 Resuming, replaying and recovering an admitted run are not starts and are not gated.
 
 A start that admission did not let run (a `Single` run in flight, no room under a `Drop` or `Log` overflow)
