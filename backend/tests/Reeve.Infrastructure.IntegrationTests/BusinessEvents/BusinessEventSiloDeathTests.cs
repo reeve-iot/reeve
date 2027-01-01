@@ -20,7 +20,7 @@ public sealed class BusinessEventSiloDeathTests : IAsyncLifetime
         var split = new Split(1);
         await world.RaiseAsync(split);
         var holder = await world.Held.EnteredOn.WaitAsync(TimeSpan.FromMinutes(1));
-        await world.WaitUntilAsync(async () => await world.ReceiptsAsync() == 1);
+        await BusinessEventsWorld.WaitUntilAsync(async () => await world.ReceiptsAsync() == 1);
 
         var killing = world.Cluster.KillAsync(world.Cluster.Silos.Single(silo => silo.Name == holder));
         world.Held.Abandon();

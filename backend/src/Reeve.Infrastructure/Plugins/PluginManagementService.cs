@@ -461,18 +461,7 @@ public sealed partial class PluginManagementService(
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Creating a plugin instance is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
-        if (!PluginTypeIdForm.IsCanonical(request.PluginTypeId))
-        {
-            throw new PluginTypeNotFoundException(request.PluginTypeId ?? string.Empty);
-        }
-
-        if (Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(request.PluginTypeId))
-        {
-            throw new Reeve.Infrastructure.Applications.ApplicationRefusedException(
-                Reeve.Infrastructure.Applications.ApplicationRefusedException.Invalid,
-                $"Plugin type '{request.PluginTypeId}' has the id of a Reeve application type, so it cannot have an instance. "
-                + "Deploy the application from the Applications page, or install the plugin under another id.");
-        }
+        RefuseTypeIdWithoutInstances(request.PluginTypeId);
 
         var factory = typeResolver is not null
             ? await typeResolver.ResolveAsync(request.PluginTypeId, ct)
@@ -481,12 +470,11 @@ public sealed partial class PluginManagementService(
         var (createDeployment, deploymentResolved) = await ResolveCreateDeploymentAsync(factory.PluginTypeId, ct);
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> createCandidates =
             new Dictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters>(StringComparer.Ordinal);
-        if (createDeployment is not null)
-            await providerSwitchGate.EnsureNoneAsync(ct);
         if (!deploymentResolved && request.DeploymentParameters is { Count: > 0 })
             throw new InvalidOperationException("The workload deployment candidate is unavailable; parameter writes are refused.");
         if (createDeployment is not null)
         {
+            await providerSwitchGate.EnsureNoneAsync(ct);
             createCandidates = await BuildCreateCandidatesAsync(actorUserId, request, createDeployment, ct);
         }
 
@@ -568,6 +556,22 @@ public sealed partial class PluginManagementService(
         return MapInstanceResponse(
             instance, maskedConfig, health, integrationStatus,
             installation: await dbContext.FindInstallationAsync(instance.PluginTypeId, ct));
+    }
+
+    private static void RefuseTypeIdWithoutInstances(string pluginTypeId)
+    {
+        if (!PluginTypeIdForm.IsCanonical(pluginTypeId))
+        {
+            throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
+        }
+
+        if (Reeve.Infrastructure.Applications.ApplicationTypeCatalog.IsApplicationTypeId(pluginTypeId))
+        {
+            throw new Reeve.Infrastructure.Applications.ApplicationRefusedException(
+                Reeve.Infrastructure.Applications.ApplicationRefusedException.Invalid,
+                $"Plugin type '{pluginTypeId}' has the id of a Reeve application type, so it cannot have an instance. "
+                + "Deploy the application from the Applications page, or install the plugin under another id.");
+        }
     }
 
     private async Task<(Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment, bool Resolved)> ResolveCreateDeploymentAsync(

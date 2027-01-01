@@ -133,7 +133,7 @@ internal sealed class BusinessEventsWorld : IAsyncDisposable
 
     public Task GoneAsync<TEvent>(TEvent happened) => AdvanceUntilAsync(rows => Find(rows, happened) is null);
 
-    public Task WaitUntilAsync(Func<Task<bool>> condition) => Spin.UntilAsync(condition, Generous);
+    public static Task WaitUntilAsync(Func<Task<bool>> condition) => Spin.UntilAsync(condition, Generous);
 
     public Task SecondsPassUntilAsync(Func<bool> condition) =>
         Spin.UntilAsync(

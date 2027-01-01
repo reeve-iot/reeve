@@ -85,13 +85,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             createdDeviceSource = false;
             unwritten = liveStates.Unwritten();
 
-            var found = await dbContext.LogicalDevices
-                .Include(d => d.Sources)
-                    .ThenInclude(s => s.CurrentState)
-                .FirstOrDefaultAsync(
-                    d => d.Sources.Any(s => s.PluginInstanceId == request.PluginInstanceId && s.ExternalId == externalId),
-                    cancellationToken);
-            DeviceSource? foundSource = found?.Sources.First(s => s.PluginInstanceId == request.PluginInstanceId && s.ExternalId == externalId);
+            var (found, foundSource) = await FindBySourceAsync(request.PluginInstanceId, externalId, cancellationToken);
 
             previousAvailability = found?.Availability;
             previousActiveSourceId = found?.ActiveSourceId;
@@ -132,18 +126,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
 
             try
             {
-                await using var newDevice = createdLogicalDevice ? await LockNewDeviceAsync(cancellationToken) : null;
-                await dbContext.SaveChangesAsync(cancellationToken);
-                if (createdLogicalDevice)
-                {
-                    await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
-                }
-
-                if (newDevice is not null)
-                {
-                    await newDevice.CommitAsync(cancellationToken);
-                }
-
+                await SaveSyncedDeviceAsync(aggregate, createdLogicalDevice, now, cancellationToken);
                 break;
             }
             catch (DbUpdateException race) when (attempt == 0 && createdDeviceSource && IsDeviceSourceKeyViolation(race))
@@ -174,6 +157,34 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             ActiveSourceSwitched = !createdLogicalDevice
                 && ActiveSourceSelection.Switched(previousActiveSourceId, aggregate.ActiveSourceId),
         };
+    }
+
+    private async Task<(LogicalDevice? Device, DeviceSource? Source)> FindBySourceAsync(
+        Guid pluginInstanceId, string externalId, CancellationToken cancellationToken)
+    {
+        var found = await dbContext.LogicalDevices
+            .Include(d => d.Sources)
+                .ThenInclude(s => s.CurrentState)
+            .FirstOrDefaultAsync(
+                d => d.Sources.Any(s => s.PluginInstanceId == pluginInstanceId && s.ExternalId == externalId),
+                cancellationToken);
+        return (found, found?.Sources.First(s => s.PluginInstanceId == pluginInstanceId && s.ExternalId == externalId));
+    }
+
+    private async Task SaveSyncedDeviceAsync(
+        LogicalDevice aggregate, bool createdLogicalDevice, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var newDevice = createdLogicalDevice ? await LockNewDeviceAsync(cancellationToken) : null;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        if (createdLogicalDevice)
+        {
+            await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
+        }
+
+        if (newDevice is not null)
+        {
+            await newDevice.CommitAsync(cancellationToken);
+        }
     }
 
     private async Task<IDbContextTransaction?> LockNewDeviceAsync(CancellationToken cancellationToken)

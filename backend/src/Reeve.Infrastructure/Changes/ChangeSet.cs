@@ -40,8 +40,6 @@ public sealed class ChangeSet
         return this;
     }
 
-    public void Add(Change change) => changes.Add(change);
-
     internal void AddOnceCommitted(IEnumerable<Func<Task>> work) => onceCommitted.AddRange(work);
 
     internal ChangeSet WithoutProofOfCommit()
@@ -49,6 +47,8 @@ public sealed class ChangeSet
         onceCommitted.Clear();
         return this;
     }
+
+    public void Add(Change change) => changes.Add(change);
 
     public void Add(ConfigGroup group, Type? entity)
     {
