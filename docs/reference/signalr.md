@@ -83,14 +83,15 @@ A connection joins one group per kind it may hear, so the audience is that of th
 
 | Kind | Heard by | Ids |
 | --- | --- | --- |
-| `Home`, `Widget` | every connection | yes |
+| `Home` | every connection | yes |
+| `Widget` | every connection | no |
 | `Room`, `Geofence` | `rooms.view`, `geofences.view` | yes |
 | `Meter`, `Tariff` | `utility.view` | yes |
 | `PluginType`, `PluginInstance`, `PluginPool`, `PluginRepository`, `TrustedKey`, `ResourceIndex`, `Workload` | `integrations.view` or `integrations.manage` | yes |
 | `RepositoryCredential` | `integrations.manage` | yes |
 | `Blueprint` | `blueprints.install` or `blueprints.repositories.manage` | yes |
 | `Egress` | `egress.view` | yes |
-| `Setting` | `integrations.view`, `integrations.manage`, `home.manage` or `cameras.media.view` | yes |
+| `Setting` | `integrations.view`, `integrations.manage`, `home.manage` or `cameras.media.view` | no |
 | `ObjectStorage` | `home.manage` | yes |
 | `Device` | each user the ids the user may see; `devices.view` or `devices.control` without ids | yes |
 | `DeviceSource`, `MergeSuggestion` | `devices.view` or `devices.control` | no |

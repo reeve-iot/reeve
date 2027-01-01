@@ -5,7 +5,6 @@ import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { useAuthStore } from '../auth/authStore'
 
-
 export type FindingSource =
   | { deviceId: string }
   | { objectType: FindingObjectType; objectId: string }

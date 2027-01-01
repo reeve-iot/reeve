@@ -4,8 +4,8 @@ import { changedBy, type ChangeMark } from './changedBy'
 const DEVICE_PARTS = ['DeviceSource', 'Room', 'PluginInstance'] as const
 const DEVICES = ['Device', ...DEVICE_PARTS] as const
 const PLUGINS = ['PluginType', 'PluginInstance', 'PluginPool'] as const
-const DASHBOARD_TARGETS = ['Device', 'Scene', 'Helper'] as const
-const REFERENCED = ['Workflow', 'Device', 'Helper', 'Scene', 'DeviceFinding'] as const
+const DASHBOARD_TARGETS = ['Device', 'Helper'] as const
+const REFERENCED = ['Workflow', 'Device', 'Helper', 'Scene', 'DeviceFinding', 'Geofence'] as const
 const MATTER = ['Setting', 'Workload', 'MatterExposure'] as const
 
 const device = (id: string): ChangeMark => ({ kind: 'Device', id })
@@ -173,7 +173,7 @@ export const queryKeys = {
     activeSource: (id: string) => changedBy(['logical-devices', id, 'active-source'] as const, device(id), 'DeviceSource'),
     removalNotices: (id: string) => changedBy(['logical-devices', id, 'removal-notices'] as const, device(id), 'PluginInstance'),
   },
-  dependents: (object: string, id: string) => changedBy(['dependents', object, id] as const, 'Automation', 'Workflow', 'Scene', 'Dashboard', 'Helper', 'Meter'),
+  dependents: (object: string, id: string) => changedBy(['dependents', object, id] as const, 'Automation', 'Workflow', 'Dashboard', 'Preferences'),
   discoveryCandidates: (params?: { type?: string; dismissed?: boolean }) =>
     changedBy(['discovery', 'candidates', params ?? {}] as const, 'DiscoveredCandidate'),
   mergeSuggestions: changedBy(['merge-suggestions'] as const, 'MergeSuggestion', 'Device', 'Room'),
@@ -231,7 +231,7 @@ export const queryKeys = {
   utility: {
     tariffs: changedBy(['utility', 'tariffs'] as const, 'Tariff'),
     tariff: (id: string) => changedBy(['utility', 'tariffs', id] as const, { kind: 'Tariff', id }),
-    meters: changedBy(['utility', 'meters'] as const, 'Meter', 'Device', 'Room'),
+    meters: changedBy(['utility', 'meters'] as const, 'Meter', 'Device', 'DeviceSource', 'Room'),
     mainMeterDevices: changedBy(['utility', 'meters', 'main-devices'] as const, 'Meter', 'Device'),
     homeUse: (timeZone: string) => changedBy(['utility', 'meters', 'home-use', timeZone] as const, 'Meter', 'Device'),
     availableProperties: changedBy(['utility', 'available-properties'] as const, 'Device', 'DeviceSource'),

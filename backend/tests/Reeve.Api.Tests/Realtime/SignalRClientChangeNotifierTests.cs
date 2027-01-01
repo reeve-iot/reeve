@@ -105,6 +105,20 @@ public sealed class SignalRClientChangeNotifierTests : IDisposable
         (await NextAsync(1)).Single().Message!.Ids.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(ChangeKind.Widget)]
+    [InlineData(ChangeKind.Setting)]
+    public async Task Objects_not_every_receiver_can_read_are_told_without_their_ids(ChangeKind kind)
+    {
+        await ConnectAsync("seeing");
+
+        notifier.Changed([new Change(kind, Guid.NewGuid())]);
+
+        var told = (await NextAsync(1)).Single();
+        told.Targets.Should().Equal(ChangeGroups.Kind(kind));
+        told.Message!.Ids.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_burst_gives_two_messages_and_more_than_fifty_objects_carry_no_id()
     {

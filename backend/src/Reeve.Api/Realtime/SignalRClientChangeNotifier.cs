@@ -134,7 +134,7 @@ public sealed partial class SignalRClientChangeNotifier(
         ChangeAudience.Of(kind) switch
         {
             ChangeAudience.Everyone or ChangeAudience.Holders => [Send(ChangeGroups.Kind(kind), kind, ids)],
-            ChangeAudience.SomeOfHolders or ChangeAudience.SignedInOrHolders => [Send(ChangeGroups.Kind(kind), kind, null)],
+            ChangeAudience.EveryoneWithoutIds or ChangeAudience.SomeOfHolders or ChangeAudience.SignedInOrHolders => [Send(ChangeGroups.Kind(kind), kind, null)],
             DeviceViewersAudience => ToViewers(kind, ids),
             ChangeAudience.Owner owner => ToOwners(kind, ids, owner.OthersPermissions.Count > 0),
             _ => [],

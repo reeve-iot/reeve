@@ -72,7 +72,6 @@ export function ScenesPage() {
 
   const devicesQuery = useQuery(typedDevicesQueryOptions)
 
-
   const sceneDetailQuery = useQuery({
     queryKey: queryKeys.scene(editingSceneId ?? ''),
     queryFn: () => apiClient.scenes.get(editingSceneId!),

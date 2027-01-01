@@ -495,7 +495,7 @@ The bubble is the pop-up that shows alerts raised since the user's last visit. E
 A commit that changes what a viewer sees of an alert (state, severity, occurrence count, acknowledgement, suppression, resolution) is told as [`changed`](signalr.md#what-changed) of the kind `Alert`. A repeated raise that only moves the time the alert was last seen tells nothing.
 
 - The message carries no ids and goes to every holder of the view permission of any alert kind. Who may see which alert is decided by the read that follows.
-- Purging an old inactive alert is told like any other removal. Deleting a plugin instance tells nothing about the alerts removed with it; an open list reconciles on its next read.
+- Purging an old inactive alert is told like any other removal.
 
 ## Web interface
 

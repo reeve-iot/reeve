@@ -252,141 +252,143 @@ function isDeviceDetail(query: Query): boolean {
 export function attachDeviceValues(connection: HubConnection, updateDiagnostics: (patch: Record<string, unknown>) => void) {
   const availabilityAppliedAt = new Map<string, number>()
 
-    connection.on('deviceStateChanged', (event: DeviceStateChangedEvent) => {
-      updateDiagnostics({
-        lastEventName: 'deviceStateChanged',
-        lastEventDeviceId: event.deviceId,
-        lastEventAtUtc: event.capturedAtUtc ?? new Date().toISOString(),
-      })
-      recordTestSignalREvent(event.deviceId)
-      const acceptedByList = updateDeviceList(
-        event.deviceId,
-        (device) => ({
-          ...device,
-          capturedAtUtc: event.capturedAtUtc,
-          lastSeenAtUtc: event.lastSeenAtUtc,
-          freshness: event.freshness,
-          silent: event.silent ?? device.silent,
-          deviceType: event.deviceType ?? device.deviceType,
-          canonicalState: event.canonicalState ?? device.canonicalState,
-        }),
-        event.capturedAtUtc,
-      )
-      noteAcceptedDevicePushForDetail(event.deviceId, event.capturedAtUtc, acceptedByList)
-      const silent = event.silent
-      if (!acceptedByList && typeof silent === 'boolean') {
-        updateDeviceList(event.deviceId, (device) => ({ ...device, silent }))
+  connection.on('deviceStateChanged', (event: DeviceStateChangedEvent) => {
+    updateDiagnostics({
+      lastEventName: 'deviceStateChanged',
+      lastEventDeviceId: event.deviceId,
+      lastEventAtUtc: event.capturedAtUtc ?? new Date().toISOString(),
+    })
+    recordTestSignalREvent(event.deviceId)
+    const acceptedByList = updateDeviceList(
+      event.deviceId,
+      (device) => ({
+        ...device,
+        capturedAtUtc: event.capturedAtUtc,
+        lastSeenAtUtc: event.lastSeenAtUtc,
+        freshness: event.freshness,
+        silent: event.silent ?? device.silent,
+        deviceType: event.deviceType ?? device.deviceType,
+        canonicalState: event.canonicalState ?? device.canonicalState,
+      }),
+      event.capturedAtUtc,
+    )
+    noteAcceptedDevicePushForDetail(event.deviceId, event.capturedAtUtc, acceptedByList)
+    const silent = event.silent
+    if (!acceptedByList && typeof silent === 'boolean') {
+      updateDeviceList(event.deviceId, (device) => ({ ...device, silent }))
+    }
+
+    patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
+      if (!current) {
+        return current
       }
 
-      patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
-        if (!current) {
-          return current
-        }
+      if (
+        event.capturedAtUtc &&
+        current.capturedAtUtc &&
+        new Date(event.capturedAtUtc) < new Date(current.capturedAtUtc)
+      ) {
+        return current
+      }
 
-        if (
-          event.capturedAtUtc &&
-          current.capturedAtUtc &&
-          new Date(event.capturedAtUtc) < new Date(current.capturedAtUtc)
-        ) {
-          return current
-        }
+      const next = {
+        ...current,
+        state: event.state,
+        capturedAtUtc: event.capturedAtUtc,
+        lastSeenAtUtc: event.lastSeenAtUtc,
+        freshness: event.freshness,
+        deviceType: event.deviceType ?? current.deviceType,
+        canonicalState: event.canonicalState ?? current.canonicalState,
+      }
+      return next
+    })
 
-        const next = {
-          ...current,
-          state: event.state,
-          capturedAtUtc: event.capturedAtUtc,
-          lastSeenAtUtc: event.lastSeenAtUtc,
-          freshness: event.freshness,
-          deviceType: event.deviceType ?? current.deviceType,
-          canonicalState: event.canonicalState ?? current.canonicalState,
-        }
-        return next
+    if (event.deviceSourceId) {
+      patchSourceCaches({
+        deviceId: event.deviceId,
+        deviceSourceId: event.deviceSourceId,
+        state: event.sourceState,
+        canonicalState: event.sourceCanonicalState,
+        capturedAtUtc: event.capturedAtUtc,
+        lastSeenAtUtc: event.lastSeenAtUtc,
+        freshness: event.freshness,
+        deviceType: event.deviceType,
       })
+    }
+  })
 
-      if (event.deviceSourceId) {
-        patchSourceCaches({
-          deviceId: event.deviceId,
-          deviceSourceId: event.deviceSourceId,
-          state: event.sourceState,
-          canonicalState: event.sourceCanonicalState,
-          capturedAtUtc: event.capturedAtUtc,
-          lastSeenAtUtc: event.lastSeenAtUtc,
-          freshness: event.freshness,
-          deviceType: event.deviceType,
-        })
+  connection.on('deviceSourceStateChanged', (event: DeviceSourceStateChangedEvent) => {
+    updateDiagnostics({
+      lastEventName: 'deviceSourceStateChanged',
+      lastEventDeviceId: event.deviceId,
+      lastEventAtUtc: event.capturedAtUtc,
+    })
+    recordTestSignalREvent(event.deviceId)
+    patchSourceCaches(event)
+  })
+
+  connection.on('deviceDefinitionChanged', () => {})
+
+  connection.on('deviceAvailabilityChanged', (event: DeviceAvailabilityChangedEvent) => {
+    const pushedAt = Date.parse(event.updatedAtUtc)
+    if (!Number.isNaN(pushedAt)) {
+      const lastApplied = availabilityAppliedAt.get(event.deviceId)
+      if (lastApplied !== undefined && pushedAt < lastApplied) return
+      availabilityAppliedAt.set(event.deviceId, pushedAt)
+    }
+    const acceptedByList = updateDeviceList(
+      event.deviceId,
+      (device) => ({
+        ...device,
+        availability: event.availability,
+      }),
+      event.updatedAtUtc,
+    )
+    noteAcceptedDevicePushForDetail(event.deviceId, event.updatedAtUtc, acceptedByList)
+
+    patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
+      if (!current) return current
+
+      if (
+        event.updatedAtUtc &&
+        current.capturedAtUtc &&
+        new Date(event.updatedAtUtc) < new Date(current.capturedAtUtc)
+      ) {
+        return current
+      }
+
+      return {
+        ...current,
+        availability: event.availability,
       }
     })
+  })
 
-    connection.on('deviceSourceStateChanged', (event: DeviceSourceStateChangedEvent) => {
-      updateDiagnostics({
-        lastEventName: 'deviceSourceStateChanged',
-        lastEventDeviceId: event.deviceId,
-        lastEventAtUtc: event.capturedAtUtc,
+  connection.on('deviceCommandStatusChanged', (event: DeviceCommandStatusChangedEvent) => {
+    patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) =>
+      current
+        ? {
+            ...current,
+            recentCommands: prependOrReplaceCommand(current.recentCommands, event),
+          }
+        : current,
+    )
+
+    for (const entry of readCachedPhysicalDetails()) {
+      if (entry.data?.logicalDeviceId !== event.deviceId) continue
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.physicalDevice(entry.deviceSourceId),
+        exact: true,
       })
-      recordTestSignalREvent(event.deviceId)
-      patchSourceCaches(event)
+    }
+  })
+
+  connection.on('deviceEventOccurred', (event: DeviceEventOccurredEvent) => {
+    const domEvent = new CustomEvent<DeviceEventOccurredEvent>(`reeve:deviceEvent:${event.deviceId}`, {
+      detail: event,
     })
-
-    connection.on('deviceAvailabilityChanged', (event: DeviceAvailabilityChangedEvent) => {
-      const pushedAt = Date.parse(event.updatedAtUtc)
-      if (!Number.isNaN(pushedAt)) {
-        const lastApplied = availabilityAppliedAt.get(event.deviceId)
-        if (lastApplied !== undefined && pushedAt < lastApplied) return
-        availabilityAppliedAt.set(event.deviceId, pushedAt)
-      }
-      const acceptedByList = updateDeviceList(
-        event.deviceId,
-        (device) => ({
-          ...device,
-          availability: event.availability,
-        }),
-        event.updatedAtUtc,
-      )
-      noteAcceptedDevicePushForDetail(event.deviceId, event.updatedAtUtc, acceptedByList)
-
-      patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
-        if (!current) return current
-
-        if (
-          event.updatedAtUtc &&
-          current.capturedAtUtc &&
-          new Date(event.updatedAtUtc) < new Date(current.capturedAtUtc)
-        ) {
-          return current
-        }
-
-        return {
-          ...current,
-          availability: event.availability,
-        }
-      })
-    })
-
-    connection.on('deviceCommandStatusChanged', (event: DeviceCommandStatusChangedEvent) => {
-      patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) =>
-        current
-          ? {
-              ...current,
-              recentCommands: prependOrReplaceCommand(current.recentCommands, event),
-            }
-          : current,
-      )
-
-      for (const entry of readCachedPhysicalDetails()) {
-        if (entry.data?.logicalDeviceId !== event.deviceId) continue
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.physicalDevice(entry.deviceSourceId),
-          exact: true,
-        })
-      }
-    })
-
-    connection.on('deviceEventOccurred', (event: DeviceEventOccurredEvent) => {
-      const domEvent = new CustomEvent<DeviceEventOccurredEvent>(`reeve:deviceEvent:${event.deviceId}`, {
-        detail: event,
-      })
-      window.dispatchEvent(domEvent)
-    })
+    window.dispatchEvent(domEvent)
+  })
 
   return {
     forgetAvailabilityStamps: () => availabilityAppliedAt.clear(),

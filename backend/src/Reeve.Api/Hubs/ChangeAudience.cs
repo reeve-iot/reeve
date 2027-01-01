@@ -15,6 +15,8 @@ public abstract record ChangeAudience
 
     public sealed record Everyone : ChangeAudience;
 
+    public sealed record EveryoneWithoutIds : ChangeAudience;
+
     public sealed record Holders(IReadOnlyList<string> Permissions) : ChangeAudience;
 
     public sealed record SomeOfHolders(IReadOnlyList<string> Permissions) : ChangeAudience;
@@ -30,7 +32,8 @@ public abstract record ChangeAudience
 #pragma warning disable CS8524
     public static ChangeAudience Of(ChangeKind kind) => kind switch
     {
-        ChangeKind.Home or ChangeKind.Widget => new Everyone(),
+        ChangeKind.Home => new Everyone(),
+        ChangeKind.Widget => new EveryoneWithoutIds(),
         ChangeKind.Room => new Holders([PermissionCodes.RoomsView]),
         ChangeKind.Geofence => new Holders([PermissionCodes.GeofencesView]),
         ChangeKind.Meter or ChangeKind.Tariff => new Holders([PermissionCodes.UtilityView]),
@@ -39,7 +42,7 @@ public abstract record ChangeAudience
         ChangeKind.RepositoryCredential => new Holders([PermissionCodes.IntegrationsManage]),
         ChangeKind.Blueprint => new Holders([PermissionCodes.BlueprintsInstall, PermissionCodes.BlueprintsRepositoriesManage]),
         ChangeKind.Egress => new Holders([PermissionCodes.EgressView]),
-        ChangeKind.Setting => new Holders([.. Integrations, PermissionCodes.HomeManage, PermissionCodes.CamerasMediaView]),
+        ChangeKind.Setting => new SomeOfHolders([.. Integrations, PermissionCodes.HomeManage, PermissionCodes.CamerasMediaView]),
         ChangeKind.ObjectStorage => new Holders([PermissionCodes.HomeManage]),
         ChangeKind.Device => new DeviceViewers(Devices),
         ChangeKind.DeviceSource or ChangeKind.MergeSuggestion => new SomeOfHolders(Devices),
@@ -79,7 +82,7 @@ public static class ChangeGroups
     private static IEnumerable<string> For(ChangeKind kind, Guid userId, IReadOnlyCollection<string> codes, DeviceConnectionScope scope) =>
         ChangeAudience.Of(kind) switch
         {
-            ChangeAudience.Everyone => [Kind(kind)],
+            ChangeAudience.Everyone or ChangeAudience.EveryoneWithoutIds => [Kind(kind)],
             ChangeAudience.Holders holders => Held(kind, holders.Permissions, codes),
             ChangeAudience.SomeOfHolders holders => Held(kind, holders.Permissions, codes),
             ChangeAudience.DeviceViewers viewers when !scope.StandsInForOwner && viewers.Permissions.Any(codes.Contains) =>

@@ -62,7 +62,7 @@ public sealed class DeviceHubTokenScopeTests
         [
             DeviceViewers.GroupName(UserId), BabyMonitorHubGroups.ForUser(UserId), ChangeGroups.Kind(ChangeKind.User),
             ChangeGroups.Own(ChangeKind.Preferences), ChangeGroups.OwnedBy(ChangeKind.Preferences, UserId),
-            ChangeGroups.Kind(ChangeKind.Home),
+            ChangeGroups.Kind(ChangeKind.Home), ChangeGroups.Kind(ChangeKind.Widget),
         ]);
         rig.Held.Should().NotContain([ChangeGroups.OwnedBy(ChangeKind.User, UserId), ChangeGroups.Kind(ChangeKind.Room)]);
     }

@@ -161,7 +161,7 @@ const widgetImportRestrictions = [
     message: WIDGET_READ_MESSAGE,
   },
   {
-    regex: String.raw`(^|/)use[A-Za-z]*RealtimeSync(\.ts)?$`,
+    regex: String.raw`(^|/)realtime/(useDataHub|followChanges)(\.ts)?$`,
     allowTypeImports: true,
     message: WIDGET_READ_MESSAGE,
   },
