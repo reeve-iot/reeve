@@ -2,7 +2,7 @@ using ReeveWorkflow.Core.Hosting;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
-internal sealed class WorkflowRunStore(IMachineRunStore inner, WorkflowRunHttpCalls httpCalls, WorkflowRunDeviceWait wait, WorkflowRunMemory memory)
+internal sealed class WorkflowRunStore(IMachineRunStore inner, WorkflowRunHttpCalls httpCalls, WorkflowRunWaitAttachments wait, WorkflowRunMemory memory)
     : IMachineRunStore
 {
     public async Task<MachineRunCommitResult> CommitAsync(MachineRunCommit commit, CancellationToken cancellationToken = default)

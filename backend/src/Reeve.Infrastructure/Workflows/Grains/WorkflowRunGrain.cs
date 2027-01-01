@@ -16,7 +16,7 @@ internal sealed partial class WorkflowRunGrain(
     WorkflowRunStop stop,
     ISiloStatusOracle silos,
     WorkflowRunCalls calls,
-    DevicePropertyWaits propertyWaits,
+    WorkflowRunWaitSources waitSources,
     IOptions<WorkflowRunGrainOptions> options,
     Serializer<WorkflowRunGrant> grants,
     ILogger<WorkflowRunGrain> logger) : Grain, IWorkflowRunGrain, IRemindable, IWorkflowRunAlarms
@@ -455,7 +455,7 @@ internal sealed partial class WorkflowRunGrain(
     {
         if (closure == Closure.Final)
         {
-            propertyWaits.Detach(ExecutionId, delivery.Key, delivery.WaitSequence);
+            waitSources.Detach(ExecutionId, delivery.Key, delivery.WaitSequence);
         }
     }
 

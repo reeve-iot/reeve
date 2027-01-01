@@ -18,6 +18,7 @@ using Orleans.Runtime;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authorization;
 using Reeve.Infrastructure.Devices.Grains;
+using Reeve.Infrastructure.Helpers;
 using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
@@ -81,6 +82,12 @@ internal sealed record WorkflowRunWorldSettings
     public IOutgoingGrainCallFilter? OutgoingCalls { get; init; }
 
     public Action<WorkflowRunGrainOptions>? RunGrain { get; init; }
+
+    public IHelperResolver? CompileHelpers { get; init; }
+
+    public string? HelperPredicate { get; init; }
+
+    public Action<IServiceCollection, string>? HelperHosting { get; init; }
 }
 
 internal sealed class OffsetClock : TimeProvider
@@ -776,6 +783,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         services.AddWorkflowGrains();
         services.AddSingleton(Meter.For(name));
         services.AddSingleton<ILiveDeviceStates>(new FakeLiveDeviceStates());
+        services.AddSingleton<ILiveHelperValues>(provider => new FakeLiveHelperValues(provider.GetRequiredService<IServiceScopeFactory>()));
         services.AddSingleton(TestMatchGate.EveryDeviceVisible);
         services.AddSingleton(IngestViewCaching.Standalone(Substitute.For<ISystemClock>()));
         services.AddWorkflowRunGrain();
@@ -809,6 +817,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
                 new TracedKernels(provider.GetRequiredService<WorkflowRunKernels>(), Trace));
         }
 
+        settings.HelperHosting?.Invoke(services, Cluster.ConnectionString);
         settings.Services?.Invoke(services);
     }
 
@@ -862,9 +871,9 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         var compilation = new CompilationOptions
         {
             NamespaceRegistrations = ReeveExpressionNamespaces.All,
-            HelperResolver = NullHelperResolver.Instance,
+            HelperResolver = settings.CompileHelpers ?? NullHelperResolver.Instance,
         };
-        compiled = MachineCompiledWorkflow.Compile(
+        compiled = await MachineCompiledWorkflow.CompileAsync(
             GraphOf(nodes), new CatalogueBlockShapeSource(blocks), CanvasSignature.Empty, compilation,
             workflowId: WorkflowId, versionId: pins[WorkflowId]) with { OwnerId = Owner };
     }
@@ -928,6 +937,7 @@ internal sealed class WorkflowRunWorld : IAsyncDisposable
         CheckedWaitBlock.FlagAndNumber => Predicate("expr:${item} && ${value} == 7"),
         CheckedWaitBlock.TextAndNumber => Predicate("expr:${item} == \"on\" && ${value} == 7"),
         PropertyWaitBlock.NumberTypeId or PropertyWaitBlock.TokensTypeId or PropertyWaitBlock.BrightnessTypeId => Predicate("expr:true"),
+        HelperWaitBlock.TypeId => Predicate(settings.HelperPredicate!),
         "WaitTemplate" => new()
         {
             [WaitTemplateBlockFactory.ExpressionInput] = JsonSerializer.SerializeToElement("expr:false"),

@@ -45,7 +45,9 @@ internal static class WorkflowRunGrainServiceCollectionExtensions
             TimeProvider.System,
             provider.GetRequiredService<ILogger<InterruptedRunHold>>()));
         services.AddSingleton<DevicePropertyWaits>();
-        services.AddBackendSiloService<DevicePropertyWaits>();
+        services.AddSingleton<HelperValueWaits>();
+        services.AddSingleton<WorkflowRunWaitSources>();
+        services.AddBackendSiloService<WorkflowRunWaitSources>();
         services.AddSingleton<WorkflowRunKernels>();
         services.AddSingleton<IWorkflowRunKernels>(provider => provider.GetRequiredService<WorkflowRunKernels>());
         services.AddBackendSiloService<IWorkflowRunKernels>();

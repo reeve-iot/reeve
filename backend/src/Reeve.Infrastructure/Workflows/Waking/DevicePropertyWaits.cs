@@ -12,8 +12,17 @@ internal sealed partial class DevicePropertyWaits(
     ILiveDeviceStates liveStates,
     DeviceIngestViewCache views,
     IWorkflowOwnerDeviceView ownerDeviceView,
-    ILogger<DevicePropertyWaits> logger)
+    ILogger<DevicePropertyWaits> logger) : IWorkflowRunWaitSource
 {
+    public IReadOnlyList<string> Claim(IEnumerable<string> keys) =>
+        [.. keys.Where(key => PropertyWaitKey.TryParse(key, out _, out _)).Take(1)];
+
+    public Task<MachineRunDelivery?> AttachAsync(
+        Guid executionId, IReadOnlyList<string> keys, long waitSequence, Guid ownerId) =>
+        PropertyWaitKey.TryParse(keys[0], out var deviceId, out var property)
+            ? AttachAsync(deviceId, new WaitingRun(executionId, property, waitSequence, ownerId))
+            : Task.FromResult<MachineRunDelivery?>(null);
+
     public async Task<MachineRunDelivery?> AttachAsync(Guid deviceId, WaitingRun run)
     {
         try

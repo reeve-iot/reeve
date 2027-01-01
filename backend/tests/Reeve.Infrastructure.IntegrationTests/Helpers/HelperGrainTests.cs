@@ -6,6 +6,10 @@ using CmdScale.EntityFrameworkCore.TimescaleDB;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSubstitute;
+using Reeve.Infrastructure.Workflows.Grains;
+using ReeveWorkflow.Core.Hosting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -692,6 +696,15 @@ public sealed class HelperGrainTests : IAsyncLifetime
         services.AddSingleton<IConfigView<HelperState>>(view);
         services.AddSingleton<ISystemClock>(new TestClock(time.GetUtcNow()));
         services.AddSingleton<IHelperRealtimeNotifier>(pushed);
+        var runs = Substitute.For<IMachineRunStore>();
+        runs.FindWaitersAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<MachineRunWaiter>>([]));
+        services.AddSingleton(runs);
+        services.AddBackendSiloService<IMachineRunStore>();
+        services.AddOptions<WorkflowRunGrainOptions>();
+        services.TryAddSingleton<TimeProvider>(time);
+        services.AddSingleton<WorkflowRunCalls>();
+        services.AddBackendSiloService<WorkflowRunCalls>();
     }
 
     private void ComposeSilo(IServiceCollection services, string silo)

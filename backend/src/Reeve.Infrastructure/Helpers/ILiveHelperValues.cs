@@ -12,4 +12,8 @@ public interface ILiveHelperValues
     Task<HelperAnswer> IncrementAsync(Guid helperId, long delta, CancellationToken cancellationToken);
 
     Task ResetAsync(IReadOnlyCollection<Guid> helperIds);
+
+    Task AttachAsync(Guid helperId, Guid executionId, long waitSequence);
+
+    Task DetachAsync(Guid helperId, Guid executionId, long waitSequence);
 }

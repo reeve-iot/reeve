@@ -158,16 +158,26 @@ public sealed class HelperResolver : IHelperResolver
         Values(paths, await ReadHeldAsync(paths, cancellationToken).ConfigureAwait(false));
 
     internal async Task<Dictionary<HelperPath, HelperReading>> ReadHeldAsync(
+        IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
+        (await FindHeldAsync(paths, cancellationToken).ConfigureAwait(false))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Reading);
+
+    internal async Task<IReadOnlyDictionary<HelperPath, Guid>> ResolveIdsAsync(
+        IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken) =>
+        (await FindHeldAsync(paths, cancellationToken).ConfigureAwait(false))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Id);
+
+    private async Task<Dictionary<HelperPath, (Guid Id, HelperReading Reading)>> FindHeldAsync(
         IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken)
     {
-        var readings = new Dictionary<HelperPath, HelperReading>();
-        await ReadIntoAsync(readings, Resolve(paths, LookupInViews()), cancellationToken).ConfigureAwait(false);
+        var found = new Dictionary<HelperPath, (Guid Id, HelperReading Reading)>();
+        await ReadIntoAsync(found, Resolve(paths, LookupInViews()), cancellationToken).ConfigureAwait(false);
 
-        var unanswered = paths.Where(path => !readings.ContainsKey(path)).ToArray();
+        var unanswered = paths.Where(path => !found.ContainsKey(path)).ToArray();
         var rows = await FindAsync(unanswered, cancellationToken).ConfigureAwait(false);
-        await ReadIntoAsync(readings, rows.ToDictionary(pair => pair.Key, pair => pair.Value.Id), cancellationToken)
+        await ReadIntoAsync(found, rows.ToDictionary(pair => pair.Key, pair => pair.Value.Id), cancellationToken)
             .ConfigureAwait(false);
-        return readings;
+        return found;
     }
 
     internal Dictionary<HelperPath, object?> Values(
@@ -190,7 +200,8 @@ public sealed class HelperResolver : IHelperResolver
     }
 
     private async Task ReadIntoAsync(
-        Dictionary<HelperPath, HelperReading> readings, Dictionary<HelperPath, Guid> ids, CancellationToken cancellationToken)
+        Dictionary<HelperPath, (Guid Id, HelperReading Reading)> found, Dictionary<HelperPath, Guid> ids,
+        CancellationToken cancellationToken)
     {
         if (ids.Count == 0)
             return;
@@ -199,7 +210,7 @@ public sealed class HelperResolver : IHelperResolver
         foreach (var (path, id) in ids)
         {
             if (held.TryGetValue(id, out var reading))
-                readings[path] = reading;
+                found[path] = (id, reading);
         }
     }
 
