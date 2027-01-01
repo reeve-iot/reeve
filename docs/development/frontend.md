@@ -386,7 +386,7 @@ Ending the login declines every waiting confirmation, so such a command is not s
 - Bindings live in `widget.dataBindings`, separate from `widget.config`, and are merged with bindings winning.
 - Widget binding matching widens by unit only, from the canonical catalogue, because an outlet publishes power under a different key than a standalone meter. A key the catalogue does not declare, or declares without a unit, matches exactly.
 - Widgets use the canonical command path only. A non-canonical key answers 400 and is rejected before dispatch.
-- The runtime reduces a history `range` to valid window fields and a finite positive limit. A malformed one falls back to the default window.
+- For version 1 the runtime reduces a history `range` to valid window fields and a positive whole limit; a malformed one falls back to the default window. A version 2 question with a malformed `range` is refused.
 - A device whose critical flags cannot be read is treated as all-critical.
 - The backend proxies a device camera tile and does not expose its workload.
 - The gallery preview mounts the production runtime page with the same sandbox. The "preview" badge is a CSS overlay.

@@ -39,7 +39,7 @@ administrator added before an index listed it keeps the trust level the administ
   "id": "energy-flow", "version": "2.1.0", "displayName": "Energy Flow",
   "description": "Visualises energy flows between sources, batteries and loads.",
   "category": "Energy", "tags": ["energy", "solar"], "author": "<author>",
-  "minBackendVersion": "1.0.0", "screenshots": ["screenshots/overview.png"],
+  "minSdkVersion": "1.20.0", "screenshots": ["screenshots/overview.png"],
   "changelogUrl": "CHANGELOG.md", "entry": "dist/energy-flow.js",
   "configSchema": { "type": "object", "properties": {
     "title": { "type": "string", "default": "My Light" },
@@ -50,8 +50,9 @@ administrator added before an index listed it keeps the trust level the administ
 ```
 
 `id`, `version` and `displayName` are required; everything else is optional. `category` accepts any string — unlisted
-ones group under "Other". `minBackendVersion` drives a compatibility chip in the gallery. `screenshots` are relative
-paths inside the bundle; the first is the card thumbnail.
+ones group under "Other". `minSdkVersion` picks the [SDK](#sdk) API and is described below. `minBackendVersion`, for a
+widget without it, drives a compatibility chip in the gallery. `screenshots` are relative paths inside the bundle; the
+first is the card thumbnail.
 
 ### The SDK version a widget needs
 
@@ -73,6 +74,9 @@ never compared with the Reeve version.
   choices.
 - `Repositories:CompatibilityEnforcement=Warn` admits a widget refused as `sdk_too_old`, as it does a plugin. The
   verdict still carries the reason. A major mismatch and an invalid manifest are refused in both modes.
+- On a dashboard, a widget that is refused shows the reason and the message instead of its frame.
+- A Reeve that does not read `minSdkVersion` installs the widget and provides no `window.reeve`. Check for it and say
+  that the widget needs a newer Reeve.
 
 The host generates the configuration form from `configSchema` (JSON Schema draft 7). Custom formats render dedicated
 pickers: `device-id`, `room-id`, `color`, `duration`. Each `dataBindings` entry renders a picker filtered by the
@@ -85,12 +89,63 @@ covers all declared bundle bytes in declaration order. A mismatch marks the entr
 
 The runtime page loads `/widget-sdk.js` before the bundle's scripts. The manifest decides which API a widget gets:
 
-- Without `minSdkVersion`, the widget uses `window.ReeveWidgetSDK`, described below.
-- With `minSdkVersion`, it uses `window.reeve`. `window.ReeveWidgetSDK` does not answer there, and the manifest's
-  `capabilities` are enforced: `watch` needs `realtime`, `act` needs `action-execute` and `query` needs
-  `history-query`.
+- Without `minSdkVersion`, the widget gets version 1, `window.ReeveWidgetSDK`. It keeps working.
+- With `minSdkVersion`, it gets version 2, `window.reeve`. `window.ReeveWidgetSDK` does not answer there, and the
+  manifest's `capabilities` are enforced.
 
 A widget that uses `window.ReeveWidgetSDK` must therefore not add `minSdkVersion`.
+
+### Version 2: `window.reeve`
+
+The npm package `@reeve-iot/widget-sdk` holds the types of this API and a mock of it for tests. It is published with the
+Reeve SDK from version 1.20.0 on, and its [README](https://github.com/reeve-iot/reeve-sdk/tree/main/node/widget-sdk#readme)
+describes the full API. Put the version of the package you build against into `minSdkVersion`.
+
+```js
+const widget = await window.reeve.connect()
+widget.watch({ kind: 'device', id: widget.config.mainDevice }, (snapshot) => {
+  document.body.textContent = snapshot.status === 'ready' ? snapshot.value.name : snapshot.status
+})
+```
+
+`connect()` resolves to the widget's API. `config` is the configuration, bindings merged in.
+
+| Call | Capability | Behaviour |
+|---|---|---|
+| `watch(ref, listener)` | `realtime` | `ref` is `{ kind: 'device', id }`. The listener gets a snapshot: `loading`, `ready` with `value` and `stale`, `missing`, or `failed` with `message`. `stale` means that live updates are interrupted. A new snapshot follows when the view or `stale` changes. Returns a function that stops the watch. |
+| `act(command)` | `action-execute` | `{ kind: 'deviceCommand', deviceId, values }`, with canonical controllable capability keys in `values`. Resolves with nothing once the command is sent; the new value arrives through `watch`. A critical command waits for the resident to confirm it, and rejects if declined. |
+| `query(question)` | `history-query` | `{ kind: 'history', deviceId, key?, range? }`. Resolves to `{ fromUtc, toUtc, telemetry[], stateEvents[] }`. A member it does not know, or a `range.limit` that is not a positive whole number, is refused. |
+| `log(level, message)` | none | Sends a line to the browser console. `level` is `debug`, `info`, `warn` or `error`. |
+
+A call whose capability the manifest does not declare, or whose device is not bound, is refused: `act` and `query`
+reject with an `Error`, and `watch` delivers `failed`.
+
+The value of a watched device is its `id`, `name`, `roomId`, `roomName`, `type`, `availability` (`Online`, `Offline` or
+`Unknown`), `silent`, `canControl`, `capabilities` and `values`.
+
+- `silent` marks a sensor, or a smoke, carbon monoxide or gas detector, that has stopped reporting
+  ([health and freshness](devices.md#health-and-freshness)). Do not show its readings as current.
+- `canControl` says whether the viewer may control the device. A command from a viewer who may not is refused.
+- `values` holds the canonical values by capability key. A capability without a value is not there.
+- `capabilities` and `values` may both be empty while a device is offline.
+
+For light and dark, Reeve sets `color-scheme` on the widget's `<html>` to `light` or `dark`, before `connect()` resolves
+and when the resident switches the theme. Use `light-dark()` or system colours, and do not set `color-scheme` yourself.
+
+### Moving a widget from version 1 to version 2
+
+In the manifest, add `minSdkVersion` (1.20.0 or newer), remove `minBackendVersion`, `maxBackendVersion`,
+`compatibility` and `builds`, and list under `capabilities` everything the widget uses. Then change the calls:
+
+| Version 1 | Version 2 |
+|---|---|
+| `onConfig(cb)` | `(await window.reeve.connect()).config`. A changed configuration reloads the widget. |
+| `subscribe(id, key, cb)` | `watch({ kind: 'device', id }, cb)`, then read `snapshot.value.values[key]` once `status` is `ready`. A raw state value and a set of tokens are not in `values`. |
+| `callAction(id, key, params)` | `act({ kind: 'deviceCommand', deviceId: id, values })`. `values` is the property map, `{ [key]: params }` for a scalar, or `{ [key]: true }` for a bare actuation. |
+| `queryHistory(id, key, range)` | `query({ kind: 'history', deviceId: id, key, range })` |
+| `log(level, message)` | `log(level, message)` |
+
+Failed calls reject with an `Error` instead of a text.
 
 ### `window.ReeveWidgetSDK`
 
@@ -127,7 +182,9 @@ The preview in the gallery and the preview in the widget configuration dialog an
 author can check the layout without hardware. Values and history are placeholders, `callAction` resolves with
 `{ success: true }`, and nothing is read from or sent to a device. The gallery preview configures the widget with the
 `default` values of `configSchema` and one placeholder device for each device binding. The dialog preview uses the
-configuration being edited, so a device has to be bound there to answer.
+configuration being edited, so a device has to be bound there to answer. In version 2, `watch` delivers an online
+placeholder device with every canonical capability, and `act` resolves without sending anything. The capability and
+binding checks apply as on the dashboard.
 
 ## Distribution
 
@@ -246,6 +303,8 @@ The values shown are the defaults. `GalleryPageSize` accepts 1 to 200 and `Previ
 | Symptom | Cause and fix |
 |---|---|
 | A widget write is rejected by the backend | The action key is not a real canonical controllable capability key. |
+| `window.reeve.connect()` rejects with `Declare "minSdkVersion" in the manifest` | The widget is a version 1 widget. Add `minSdkVersion`, or use `window.ReeveWidgetSDK`. |
+| A call is refused with `Capability not declared` | Add the named capability to the manifest's `capabilities`. |
 | A subscription never delivers, or a call is rejected with `Access denied` | The device is not among the widget's dashboard data bindings. The host checks every call. |
 | Install or update answers `sdk_too_old` or `sdk_major_mismatch` | The widget needs an SDK version this Reeve does not provide. The message says whether to upgrade Reeve or to ask the publisher. |
 | A widget cannot be installed and is marked tampered | The bundle bytes do not match the declared checksum, which covers all declared files in declaration order. |

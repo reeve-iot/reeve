@@ -9,6 +9,10 @@ checked against.
 
 Added:
 
+- **A new API for custom widgets.** A widget whose manifest names `minSdkVersion` gets `window.reeve`, with live device
+  views, commands, history and the theme, and is held to the `capabilities` it declares. Its types and a test mock are
+  the npm package `@reeve-iot/widget-sdk`. Widgets without `minSdkVersion` keep the earlier API
+  ([custom widgets](docs/reference/custom-widgets.md#sdk)).
 - **A helper expression can read a device or a helper by its id.** Such a reference survives a rename and a second device
   of the same name, follows a merge, and reaches a device whose name cannot be written
   ([names and ids](docs/reference/helpers.md#names-and-ids)). Stored expressions with names work as before and are not
