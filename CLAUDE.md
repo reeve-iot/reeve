@@ -56,6 +56,29 @@ the line that showed it. When a plan disagrees with the code, the code wins.
 
 Never claim a build or a test passed without the output that shows it. If you could not run something, say so.
 
+## Modelling business operations
+
+Model the operation before writing code: which domain owns the fact, who has to follow it, and what happens when a step
+fails. A simple operation stays simple: renaming an entity reads it, writes it and tells the others.
+
+- **What must be true in the same instant is one domain and one transaction.** A domain writes only its own data. It may
+  read another domain, but it influences one only through an event, never by doing the work inside it.
+- **Take the simplest form that fits.** Nothing else has to change: one transaction. Others have to follow: an event, and
+  one transaction in each domain that follows. A step waits for the outside world, or the order matters: a saga with a
+  stored state.
+- **Decide what a lost event costs.** If only a screen, an audit entry or a trigger misses it, send it and move on. If two
+  tables would disagree, store it with the change, and make handling it twice harmless.
+- **An event says what happened and to which objects.** The receiver does only what follows from that, for all of them at
+  once. Comparing everything is for the start and for a known loss of messages.
+- **Compare before writing.** Nothing changed: nothing is written and nobody is told. Check only what the change can
+  affect: a new name or a new object rarely affects anyone. Work out each consequence once.
+- **A fact is stored once; everybody else holds the id.** A name is for people, never an address.
+- **Refuse before the first commit.** After it the operation only goes forward.
+- **Every database statement has a reason its author can name.** Use as few as possible. No test asserts a count. Moving
+  wasteful work behind an event does not remove it.
+
+Existing code that does otherwise is a defect to fix, not a pattern to copy.
+
 ## Tests
 
 A test proves behaviour, never a value: assert what the code does, not that a constant holds its literal or that a
