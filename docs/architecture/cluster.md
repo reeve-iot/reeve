@@ -766,8 +766,8 @@ that was stored but not delivered: once its replica has started, and again whene
 reads in one query which runs wait on any helper and asks each of them to check, after it has asked for the evaluations
 of the helpers that depend on something; while one of those requests is not taken, it repeats the step and has not asked
 the runs yet. So a value that a stopping replica stored and nothing delivered, and a delivery that was lost with a
-replica that died, are checked after that replica has left, also when it was the only one and stopped in order: the next
-start asks. The step writes nothing.
+replica that died, are checked when that replica stops being active, also when it was the only one and stopped in order:
+the next start asks. A replica that stops in order hands its deliveries to the other replicas. The step writes nothing.
 
 The run detaches as it does from a device ([waiting runs](#waiting-runs)). A run that was opened again by the ask of one
 helper knows only that entry, so when it leaves the wait its entries at the other helpers stay. Such an entry, like one

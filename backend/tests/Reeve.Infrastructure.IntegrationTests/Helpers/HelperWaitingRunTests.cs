@@ -336,6 +336,7 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
     {
         withClock = true;
         await StartAsync([first], OneHelper);
+        await world.Cluster.AddSiloAsync();
         var done = await ParkAsync();
         await SetAsync(0, first, Met);
         await CompletesAsync(done);
@@ -354,12 +355,22 @@ public sealed class HelperWaitingRunTests : IAsyncLifetime
 
         (await world.RowAsync(waiting)).Revision.Should().Be(park);
         (await world.RowAsync(done)).Revision.Should().Be(finished);
-        await world.Cluster.AddSiloAsync();
         await StoreAsync(first, "1000");
         await EndHelperGrainAsync(first);
         await world.Cluster.StopAsync(world.Cluster.Silos[1]);
         await EnsureClockAsync();
         await CompletesAsync(waiting);
+    }
+
+    [Fact]
+    public async Task A_detach_on_a_helper_without_a_row_leaves_no_activation()
+    {
+        await StartAsync([first], OneHelper);
+        var unknown = Guid.NewGuid();
+
+        await Helper(0, unknown).DetachAsync(Guid.NewGuid(), 1);
+
+        await Spin.UntilAsync(async () => (await HostsOfHelperAsync(unknown)).Length == 0, WorkflowRunWorld.Generous);
     }
 
     private async Task EnsureClockAsync()
