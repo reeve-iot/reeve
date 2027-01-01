@@ -261,12 +261,29 @@ public sealed class AdminUpdatesHubTests
         Removed(groups).Should().Contain([AdminHubGroups.HelperReaders, AdminHubGroups.HelperReader(userId)]);
     }
 
+    [Theory]
+    [InlineData(PermissionCodes.DashboardsView)]
+    [InlineData(PermissionCodes.HelpersManage)]
+    [InlineData(PermissionCodes.DashboardsView, PermissionCodes.HelpersManage)]
+    public void The_helper_permissions_open_no_group_of_an_alert_they_do_not_let_the_user_view(params string[] held)
+    {
+        var userId = Guid.NewGuid();
+        var permissions = held.ToHashSet(StringComparer.Ordinal);
+
+        var groups = AdminConnectionRegistry.GroupsFor(userId, permissions);
+
+        groups.Should().NotContain([AdminHubGroups.User(userId), AdminHubGroups.SceneUser(userId)]);
+        groups.Should().NotIntersectWith(AlertKindCatalog.All.Values
+            .Where(kind => !AlertAccess.MayView(kind.Code, permissions))
+            .Select(kind => AdminHubGroups.Permission(kind.ViewPermission)));
+    }
+
     [Fact]
-    public void The_helper_permissions_open_no_alert_group()
+    public void The_permission_to_view_dashboards_alone_opens_no_alert_group()
     {
         var userId = Guid.NewGuid();
 
-        var groups = AdminConnectionRegistry.GroupsFor(userId, [.. PermissionCodes.HelperReaders]);
+        var groups = AdminConnectionRegistry.GroupsFor(userId, [PermissionCodes.DashboardsView]);
 
         groups.Should().NotContain([AdminHubGroups.User(userId), AdminHubGroups.SceneUser(userId)]);
         groups.Should().NotIntersectWith(

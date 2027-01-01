@@ -9,6 +9,13 @@ checked against.
 
 Added:
 
+- **A helper expression can read a device or a helper by its id.** Such a reference survives a rename and a second device
+  of the same name, follows a merge, and reaches a device whose name cannot be written
+  ([names and ids](docs/reference/helpers.md#names-and-ids)). Stored expressions with names work as before and are not
+  rewritten.
+- **The helper editor picks values by name.** *Insert value* and the typing suggestions cover
+  devices that share a name, names that cannot be written, and helpers of devices; a standalone helper is written by its
+  name. The current names are shown under the field ([the expression editor](docs/reference/helpers.md#the-expression-editor)).
 - **An alert when a smoke, carbon monoxide or gas sensor is unreachable.** After 10 minutes without a working source it
   names the sensor and its room, and it resolves when the sensor answers again. It is not raised for a plugin you
   disabled.
@@ -16,6 +23,10 @@ Added:
   findings, in the debugger, in the version comparison and in the run history, where the type stays next to it. An
   earlier Reeve does not read a workflow with a named block, so going back to one, or importing such a workflow there,
   does not work.
+- **A helper that lost a device or a helper it reads raises an alert.** A renamed, duplicated, merged or removed device
+  left the helper at its last value with nothing but "Not updating" on its own screen
+  ([references that cannot be found](docs/reference/helpers.md#references-that-cannot-be-found)). The dialog that renames
+  a device now lists the helpers that name it.
 - **Workload volumes can be restored after the database was replaced.** On Kubernetes, adopting the workload of an earlier
   installation keeps its volumes, and an install of the same plugin or a deployment of the same application offers to
   restore them. It works for volumes this release or a later one has applied; for others, [copy the
@@ -27,6 +38,17 @@ Added:
 
 Changed:
 
+- **Your switch of an automation is now kept apart from the holds Reeve places.** Only you switch an automation on or
+  off. When a device it uses changes or is removed, or the inputs of its workflow change, Reeve puts a
+  [hold](docs/reference/automation-and-workflows.md#switch-and-holds) on it instead, one for each reason. **A switched-on
+  automation starts by itself once nothing holds it**, also right after you save the repair or rename it, and after a
+  removed device or changed inputs, which never started again by themselves before. Switch off the ones that must not.
+  Switching during a hold is accepted; the API no longer answers `409` `automation.blocked.device-model`. The API adds
+  `isSwitchedOn` and `holds`, and `isEnabled` still says whether the automation runs now. In the web app the switch shows
+  your choice, each hold is listed beside it, and nothing has to be enabled after a repair.
+  **Right after the upgrade**, automations whose cause has already ended start. Review the list of switched-off
+  automations: an earlier release switched some of them off itself and they cannot be told apart. The upgrade has a
+  database migration, for which every replica has to be stopped.
 - **If you use the Utilities widget, it can show another number after the upgrade.** This happens when one meter for
   everything has no other meter set behind it, when only some of your devices have a meter, or when a second meter, such
   as one for a garage, stands beside the house meter. A home with no meters at all saw "No data available." and now sees
@@ -341,6 +363,10 @@ Upgrading from 1.7.4:
   recorded afterwards. [Back up the database](docs/operations/backup-and-restore.md) first if you need them.
 - **The values of finished runs are removed** by the first cleanup, for every run that finished more than a day ago. To
   keep them longer, set `Workflow:ExecutionHistory:ValueRetentionDays` before the new release starts.
+- **Automations that Reeve had stopped start by themselves once the cause is gone**, some right after the upgrade. Then
+  open the automations list: switch off those marked *On hold* that must not start, and switch on those an earlier
+  release left switched off that should run
+  ([switch and holds](docs/reference/automation-and-workflows.md#switch-and-holds)).
 
 ## [1.8.0-alpha.5] - 2026-12-31
 

@@ -109,11 +109,12 @@ run with an explicit reason and never falls back to the current version, and a p
 recorded `Failed` with `did-not-compile` or `compilation-unanswered`. A sub-workflow's target must therefore be a
 literal id in node configuration: a wire or an expression is refused at save, import and publish.
 
-### A publish switches off only the automations whose inputs it breaks
+### A publish holds only the automations whose inputs it breaks
 
-A publish from the editor compares the input parameters of the new version with the ones it replaces, and switches off
-an enabled automation only when its stored inputs do not fit a parameter this publish changed. A typeless parameter is
-refused. Blueprint update and repair publish a re-rendered version without this check.
+A publish from the editor compares the input parameters of the new version with the ones it replaces, and puts the hold
+`workflow inputs changed` on an automation, switched on or off, only when its stored inputs do not fit a parameter this
+publish changed (see [switch and holds](../reference/automation-and-workflows.md#switch-and-holds)). A typeless
+parameter is refused. Blueprint update, repair and rollback publish a re-rendered version without this check.
 
 ### Every import door validates the same way
 
@@ -198,7 +199,7 @@ whose configuration cannot be parsed is left out of the index with one warning a
 ### One clock grain serves every schedule
 
 `AutomationClockGrain` is a grain of the [backend cluster](cluster.md#the-backend-cluster) with one activation for the
-installation. It reads every enabled trigger of the enabled automations with one query and holds the list in memory. It
+installation. It reads every enabled trigger of the automations that run with one query and holds the list in memory. It
 reads again when the automation configuration changes, whenever an occurrence in that list is open, before it acts on it,
 and after a read that failed. A clock that was cut off for a while therefore never acts on what it knew before. Its
 timer is set to the nearest due time, at most 60 seconds ahead, and a tick at which nothing is due sends no statement. It
@@ -342,10 +343,10 @@ whose configuration names another user never fires. One report gives at most one
 4. The wake of every run that waits for this trigger. It comes before the start, so a run cannot be resumed by the fire
    that started it, and it goes out even when the gate then refuses the new run.
 5. The match gate. It takes the automation from the configuration the replica has loaded, when that agrees with the
-   fire: automation and trigger enabled, with the type and configuration the trigger fired under. In every other case it
+   fire: automation running and trigger enabled, with the type and configuration the trigger fired under. In every other case it
    reads the automation from PostgreSQL, and the row decides, so the clock and a webhook call start a new or just enabled
-   automation this replica has not loaded yet. A report cannot: its fire comes from the replica's own index. A disabled,
-   deleted or edited automation or trigger skips the run, and so does an automation that is needed from PostgreSQL and
+   automation this replica has not loaded yet. A report cannot: its fire comes from the replica's own index. A held,
+   switched-off, deleted or edited automation or a disabled or edited trigger skips the run, and so does an automation that is needed from PostgreSQL and
    cannot be read. An `All` automation evaluates its siblings, and a leaf that cannot be evaluated holds the run back.
 6. The start, which returns with the admission decision while the run goes on.
 
@@ -516,14 +517,21 @@ version landing meanwhile is refused at its own admission, compile or resume.
 
 ## Model errors and missing references
 
-### An automation is blocked by open model errors, and only scans release it
+### A person's switch and the system's holds are two facts
 
-An automation is blocked when an open Error finding sits on it, on its workflow, or on any workflow it reaches through
-static sub-workflow nodes. A block disables the automation and records the cause, decided under the automation row locks
-in the caller's transaction, so two scans cannot both report one disable. A publish or delete only blocks or releases. A
-scan resumes an automation only when it was enabled when the model disabled it and is untouched since (every operator
-write clears the resume marker). See
-[device model disable and re-enable](../reference/automation-and-workflows.md#automatic-resume).
+`Automation.IsEnabled` is the switch and only a person writes it. What the system has against an automation is a row per
+reason in `automation.automation_holds` (device model, removed device, changed workflow inputs). An automation runs when
+the switch is on and it has no hold. `AutomationRun.Rule` is that rule, in one place, for entities and queries alike:
+every reader that asks whether an automation runs uses it, and queries start from the automations to do so.
+
+`AutomationHoldSettlement` is the only writer of holds. It locks the automation rows, judges all reasons together and
+reads again under the lock, so two replicas or two mechanisms serialise and lifting one reason never starts an
+automation another one still stops. Placing is immediate. Lifting happens only in the closing step of an operation (the
+end of a save or publish, a device scan, the `automation holds` sweep), so the operation itself starts nothing before it
+has judged the whole change. The sweep runs on its own, in the [device
+follow-ups](../reference/automation-and-workflows.md#device-follow-ups), and may lift a hold just before the operation
+finds a new fault; the automation is then held again. The sweep also repairs a settlement that failed. See
+[switch and holds](../reference/automation-and-workflows.md#switch-and-holds).
 
 Removing a device, helper, scene, called workflow or geofence deletes nothing that refers to it. A reference is missing
 when its target has no row (a retired device is still a row). One batched reader computes this on read for scene actions,

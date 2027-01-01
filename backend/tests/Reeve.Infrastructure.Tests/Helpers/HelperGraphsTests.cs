@@ -21,7 +21,7 @@ public sealed class HelperGraphsTests
     private HelperGraphs Graphs() => new(helpers, devices, requests, logger);
 
     private HelperState Cyclic() => HelperTestGraphs.StateOf(
-        (first, "first", [$"helper:{second}"]), (second, "second", [$"helper:{first}"]));
+        (first, "first", [$"helper:{second:N}"]), (second, "second", [$"helper:{first:N}"]));
 
     [Fact]
     public void The_same_states_answer_the_same_graph_without_allocating()
@@ -92,11 +92,57 @@ public sealed class HelperGraphsTests
         var graphs = Graphs();
         graphs.TryGet();
 
-        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [$"helper:{second}"]), (second, "second", [])));
+        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [$"helper:{second:N}"]), (second, "second", [])));
         graphs.TryGet();
 
         requests.Requested.Should().BeEquivalentTo([first, second]);
     }
+
+    [Theory]
+    [InlineData("helper:second", "helper:first")]
+    [InlineData("helper:{second}", "helper:{first}")]
+    [InlineData("helper:second", "helper:{first}")]
+    public void A_cycle_is_found_by_name_by_id_and_mixed(string firstReads, string secondReads)
+    {
+        helpers.Publish(HelperTestGraphs.StateOf(
+            (first, "first", [WithIds(firstReads)]), (second, "second", [WithIds(secondReads)])));
+
+        var graph = Graphs().TryGet()!;
+
+        graph.IsCycleMember(first).Should().BeTrue();
+        graph.IsCycleMember(second).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("helper:kitchen:second", "helper:kitchen:first")]
+    [InlineData("helper:{second}", "helper:{first}")]
+    [InlineData("helper:kitchen:second", "helper:{first}")]
+    public void A_cycle_through_attached_helpers_is_found(string firstReads, string secondReads)
+    {
+        var device = Guid.NewGuid();
+        devices.Publish(Devices(Device(device, "kitchen")));
+        helpers.Publish(HelperState.Load(
+            [new HelperRow(first, "first", device), new HelperRow(second, "second", device)],
+            [(first, WithIds(firstReads)), (second, WithIds(secondReads))]));
+
+        var graph = Graphs().TryGet()!;
+
+        graph.IsCycleMember(first).Should().BeTrue();
+        graph.IsCycleMember(second).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("helper:first")]
+    [InlineData("helper:{first}")]
+    public void A_helper_reading_itself_is_a_cycle(string reads)
+    {
+        helpers.Publish(HelperTestGraphs.StateOf((first, "first", [WithIds(reads)])));
+
+        Graphs().TryGet()!.IsCycleMember(first).Should().BeTrue();
+    }
+
+    private string WithIds(string key) =>
+        key.Replace("{first}", first.ToString("N")).Replace("{second}", second.ToString("N"));
 
     [Fact]
     public void A_rename_away_from_a_referenced_name_requests_its_helpers_without_a_read()

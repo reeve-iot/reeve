@@ -14,6 +14,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.IntegrationTests.Configuration.Watching;
+using Reeve.Infrastructure.IntegrationTests.Helpers;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
@@ -661,11 +662,14 @@ public sealed class DeviceModelGateRehomeTests
         var source = new DeviceSource(pluginId, name, "Outlet", null, DateTimeOffset.UtcNow);
         var meterId = Guid.NewGuid();
         var helperId = Guid.NewGuid();
+        var readerId = Guid.Empty;
         await SeedAsync(name, pluginId, DeviceType.Outlet, new LogicalDevice(deviceId, "Outlet", "Kitchen", null, source, DateTimeOffset.UtcNow),
             [source.Id], async seed =>
             {
                 seed.DeviceCloudExposures.Add(new DeviceCloudExposure(deviceId, pluginId, JsonDocument.Parse(ExposedAs), DateTimeOffset.UtcNow));
-                seed.Helpers.Add(new Helper(helperId, HelperType.Boolean, "kettle_on", "Kettle on", "false", "{}", deviceId, await SeedUserAsync(seed), DateTimeOffset.UtcNow));
+                var userId = await SeedUserAsync(seed);
+                seed.Helpers.Add(new Helper(helperId, HelperType.Boolean, "kettle_on", "Kettle on", "false", "{}", deviceId, userId, DateTimeOffset.UtcNow));
+                readerId = seed.AddExpressionHelper(userId, $"jsonPath(${{deviceRaw.{deviceId:N}}}, \"$.v\", \"Boolean\")", DateTimeOffset.UtcNow);
                 seed.UtilityMeters.Add(new UtilityMeter(meterId, "Kitchen energy", UtilityType.Electricity, deviceId, "energy", "kWh",
                     MeasurementKind.CumulativeCounter, null, null, true, null, DateTimeOffset.UtcNow));
             });
@@ -686,6 +690,8 @@ public sealed class DeviceModelGateRehomeTests
         left!.Should().NotContainKey("isExposed").And.NotContainKey("matterBridgeName");
         left.Should().ContainKey("vendorKey", "a key another writer owns stays with the retired device");
         (await db.Helpers.AsNoTracking().SingleAsync(row => row.Id == helperId)).AttachedToLogicalDeviceId.Should().Be(targetId);
+        (await db.ReadExpressionAsync(readerId)).Keys.Should().Equal($"deviceRaw:{targetId:N}");
+        (await db.ReadExpressionAsync(readerId)).Body.Should().Contain(targetId.ToString("N")).And.NotContain(deviceId.ToString("N"));
         (await db.UtilityMeters.AsNoTracking().SingleAsync(row => row.Id == meterId)).SourceDeviceId.Should().Be(deviceId);
         await changes.Received(1).PublishAsync(ConfigGroup.Matter, Arg.Any<CancellationToken>());
         await alerts.Received(1).DeviceRehomedAsync(Arg.Is<DeviceRehomeAnnouncement>(item => item.OldDeviceId == deviceId && item.TargetDeviceId == targetId

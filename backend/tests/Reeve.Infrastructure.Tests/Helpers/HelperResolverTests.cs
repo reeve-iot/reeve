@@ -92,6 +92,52 @@ public sealed class HelperResolverTests : IDisposable
         values[path].Should().Be(4d);
     }
 
+    [Fact]
+    public async Task A_helper_is_read_by_its_id_from_the_view_and_from_its_row()
+    {
+        var device = Device("Porch");
+        Helper(HelperType.Number, "stored", "4");
+        Helper(HelperType.Number, "armed", "5", device);
+        var stored = StoredId("stored");
+        var armed = StoredId("armed");
+        var fromView = Over(new FakeConfigView<HelperState>(HelperState.Load([new HelperRow(stored, "stored", null)], [])));
+        var fromRows = Over(new FakeConfigView<HelperState>());
+        var paths = new[] { new HelperPath([stored.ToString("N")]), new HelperPath([armed.ToString("N").ToUpperInvariant()]) };
+
+        foreach (var resolver in new[] { fromView, fromRows })
+        {
+            var values = await resolver.ReadAsync(paths, CancellationToken.None);
+
+            values[paths[0]].Should().Be(4d);
+            values[paths[1]].Should().Be(5d);
+        }
+    }
+
+    [Fact]
+    public async Task A_helper_of_a_retired_device_is_not_read_by_its_id()
+    {
+        var device = Device("Porch", retired: true);
+        Helper(HelperType.Number, "armed", "5", device);
+        var path = new HelperPath([StoredId("armed").ToString("N")]);
+
+        var values = await Over(new FakeConfigView<HelperState>()).ReadAsync([path], CancellationToken.None);
+
+        values.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_helper_named_like_an_id_is_read_before_the_helper_of_that_id()
+    {
+        Helper(HelperType.Number, "other", "4");
+        var other = StoredId("other");
+        Helper(HelperType.Number, other.ToString("N"), "9");
+        var path = new HelperPath([other.ToString("N")]);
+
+        var values = await Over(new FakeConfigView<HelperState>()).ReadAsync([path], CancellationToken.None);
+
+        values[path].Should().Be(9d);
+    }
+
     private HelperResolver Over(FakeConfigView<HelperState> view) => HelperContexts.Resolver(
         _services.GetRequiredService<IServiceScopeFactory>(), helpers: view,
         devices: new FakeConfigView<DeviceState>(DeviceState.Load([])));

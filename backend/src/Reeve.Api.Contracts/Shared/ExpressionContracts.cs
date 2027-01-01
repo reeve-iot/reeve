@@ -13,4 +13,10 @@ public sealed record ExpressionContextSchemaNode(
 {
     /// <summary>Human-readable note shown beside the leaf in the editor's autocomplete popover.</summary>
     public string? Description { get; init; }
+
+    /// <summary>What to show and to search by, when <see cref="Name"/> is not it.</summary>
+    public string? Label { get; init; }
+
+    /// <summary>The id of the device or helper. An editor writes it instead of <see cref="Name"/> for a device; a helper's <see cref="Name"/> is already the segment to write.</summary>
+    public string? Reference { get; init; }
 }

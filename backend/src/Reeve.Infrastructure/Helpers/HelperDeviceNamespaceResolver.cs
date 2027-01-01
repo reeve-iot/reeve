@@ -42,13 +42,6 @@ internal sealed record HelperDeviceReading(
 
         return new HelperDeviceReading(declared, values, raw);
     }
-
-    internal static IReadOnlyDictionary<string, HelperDeviceReading> ByLiveName(IEnumerable<LogicalDevice> devices) =>
-        devices
-            .Where(device => !device.IsRetired)
-            .GroupBy(device => device.FriendlyName, StringComparer.Ordinal)
-            .Where(group => group.Count() == 1)
-            .ToDictionary(group => group.Key, group => Of(group.Single()), StringComparer.Ordinal);
 }
 
 internal static class HelperDeviceNamespaces
@@ -63,6 +56,20 @@ internal static class HelperDeviceNamespaces
     {
         var namespaceResolver = new RawResolver(readings);
         return new ExpressionNamespaceBinding(namespaceResolver, RawResolver.KeySegments, namespaceResolver);
+    }
+
+    internal static bool CanBeNamed(string deviceName)
+    {
+        var expression = "jsonPathText(${deviceRaw." + deviceName + "}, \"$.name\", \"String\")";
+        var readings = new Dictionary<string, HelperDeviceReading>(StringComparer.Ordinal)
+        {
+            [deviceName] = new([], new Dictionary<string, CanonicalCapabilityStateValue?>(), null),
+        };
+        var scope = HelperEvaluationContextBuilder.TypingScope(
+            new Dictionary<HelperPath, NamespacePathCheckAnswer>(), readings);
+        return ExpressionTyper.Type(expression, scope).Tree is not null
+            && HelperDependencyKeys.DeviceNames(ExpressionDependencyWalker.Instance.DependenciesFromSource(expression))
+                .SetEquals([deviceName]);
     }
 
     private sealed class DeviceResolver(IReadOnlyDictionary<string, HelperDeviceReading> readings)

@@ -14,6 +14,9 @@ using ReeveWorkflow.Core.Model;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Catalog;
 using ReeveWorkflow.Core.Hosting;
+using System.Text.Json;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.IntegrationTests;
 
@@ -41,6 +44,42 @@ public sealed class AutomationServiceTests
         return (workflow, automation);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_switched_on_automation_renamed_while_stopped_starts_once_a_device_scan_finds_the_cause_gone(bool switchedOn)
+    {
+        var db = TestDbContextFactory.Create($"renamed_while_stopped_{switchedOn}");
+        var userId = Guid.NewGuid();
+        var (workflow, automation) = await SeedAutomationAsync(db, userId);
+        var device = await Devices.ModelFindings.ModelFindingSaveScanTests.SeedDeviceAsync(db, "light.isOn");
+        db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), automation.Id, "StateChange",
+            $$"""{"deviceId":"{{device}}","canonicalCapabilityKey":"light.brightness"}""", true, _clock.UtcNow));
+        automation.SetEnabled(switchedOn, _clock.UtcNow);
+        await db.SaveChangesAsync();
+        var clock = Substitute.For<Reeve.Application.Abstractions.ISystemClock>();
+        clock.UtcNow.Returns(_clock.UtcNow);
+        var revalidator = new DeviceModelRevalidator(new EfDeviceModelFindingStore(db), [new AutomationTriggerReferenceSource(db)], clock,
+            Substitute.For<IDeviceModelFindingDeltaNotifier>(), NullLogger<DeviceModelRevalidator>.Instance, Substitute.For<IDeviceModelAlerts>());
+        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
+        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().BeFalse();
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, TestTriggerConfigProtector.Instance,
+            new TriggerStateConditionRegistry([]), modelRevalidator: revalidator, alerts: Substitute.For<IDeviceModelAlerts>(),
+            auditWriter: Substitute.For<Reeve.Application.Auditing.IAuditWriter>(), machineRuns: MachineRuns());
+        await service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Renamed", null, workflow.Id, null));
+        var state = await db.DeviceCurrentStates.SingleAsync();
+        state.UpdateCapabilityDescriptor(JsonSerializer.SerializeToDocument(
+            new CapabilityAvailabilityDescriptor(DeviceType.Light,
+                [new CapabilityAvailability("light.brightness", CapabilityKind.Number, true, "Brightness")]),
+            CapabilityDescriptorSerialization.Options), _clock.UtcNow);
+        await db.SaveChangesAsync();
+
+        await revalidator.RevalidateDeviceAsync(device, RevalidationMode.Structural, null, null, CancellationToken.None);
+
+        (await db.Automations.Where(AutomationRun.Rule).AnyAsync(row => row.Id == automation.Id)).Should().Be(switchedOn);
+        (await db.AutomationHolds.AnyAsync(hold => hold.AutomationId == automation.Id)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task GetAutomationsAsync_returns_empty_when_no_automations_exist()
     {
@@ -65,6 +104,32 @@ public sealed class AutomationServiceTests
         var result = await service.GetAutomationsAsync(userId);
 
         result.Should().ContainSingle(a => a.Id == automation.Id && a.TriggerCount == 1);
+    }
+
+    [Theory]
+    [InlineData(true, "{\"Room\":\"hall\"}")]
+    [InlineData(false, "{\"Room\":\"hall\",\"Level\":4}")]
+    public async Task CreateAutomationAsync_drops_undeclared_inputs_only_when_the_workflow_has_a_published_version(bool published, string stored)
+    {
+        var (service, db) = CreateService($"create_undeclared_inputs_{published}");
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}",
+            "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"String\",\"isRequired\":true}]", null, true, userId, _clock.UtcNow, null);
+        if (published)
+        {
+            await db.SeedWorkflowAsync(workflow);
+        }
+        else
+        {
+            db.WorkflowStore().Workflows.Add(workflow);
+            await db.WorkflowStore().SaveChangesAsync();
+        }
+
+        var created = await service.CreateAutomationAsync(userId,
+            new CreateAutomationRequest("Auto", null, workflow.Id, "{\"Room\":\"hall\",\"Level\":4}", []));
+
+        created.InputParametersJson.Should().Be(stored);
     }
 
     [Fact]
@@ -129,18 +194,18 @@ public sealed class AutomationServiceTests
     }
 
     [Fact]
-    public async Task SetEnabledAsync_enabling_clears_the_automation_disabled_alert_and_disabling_does_not()
+    public async Task SetEnabledAsync_switching_off_clears_the_automation_disabled_alert_and_so_does_switching_on_without_a_hold()
     {
         var alerts = Substitute.For<IDeviceModelAlerts>();
-        var (service, db) = CreateService(nameof(SetEnabledAsync_enabling_clears_the_automation_disabled_alert_and_disabling_does_not), alerts: alerts);
+        var (service, db) = CreateService(nameof(SetEnabledAsync_switching_off_clears_the_automation_disabled_alert_and_so_does_switching_on_without_a_hold), alerts: alerts);
         var userId = Guid.NewGuid();
         var (_, automation) = await SeedAutomationAsync(db, userId);
 
         await service.SetEnabledAsync(userId, automation.Id, false);
-        await alerts.DidNotReceiveWithAnyArgs().AutomationDisabledClearedAsync(default, default);
+        await alerts.Received(1).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
         await service.SetEnabledAsync(userId, automation.Id, true);
 
-        await alerts.Received(1).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
+        await alerts.Received(2).AutomationDisabledClearedAsync(automation.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]

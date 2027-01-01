@@ -86,8 +86,9 @@ depends on your sensor:
 
 The history button on an automation lists its runs. Open one to see how each block went, and which one failed if any did.
 
-If an automation stays quiet, check that it is switched on and that the workflow is published. Its owner needs access to
-the device too, because an automation can do only what the person who owns it can do.
+If an automation stays quiet, check that it is switched on, that it is not on hold and that the workflow is published.
+A hold names what to repair, and the automation starts by itself afterwards. The owner of the automation needs access
+to the device too, because an automation can do only what the person who owns it can do.
 
 ## Next
 

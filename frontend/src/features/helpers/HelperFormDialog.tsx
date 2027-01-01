@@ -17,9 +17,11 @@ import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../lib/api'
 import { ExpressionEditor } from '../automations/workflow-editor/components/ExpressionEditor'
+import { ExpressionLegend } from './ExpressionLegend'
+import { editorSchema, helperValues, referenceNames } from './helperReferences'
+import { useHelperSchema } from './useHelperSchema'
 import { type HelperType, helperTypeSchema } from '../../contracts/generated/automations'
 import {
   type CounterHelperConfig,
@@ -259,7 +261,7 @@ function buildUpdatePayload(state: FormState, declaresResultType: boolean): Upda
     displayName: state.displayName.trim(),
     configJson: buildConfigJson(state),
     ...(state.type === 'ExpressionDerived' && {
-      expressionBody: state.expressionBody.trim(),
+      expressionBody: state.expressionBody,
       evaluationDebounceMs: Number(state.evaluationDebounceMs) || 100,
       ...(declaresResultType && state.resultType !== '' && { resultType: state.resultType }),
     }),
@@ -289,14 +291,10 @@ export function HelperFormDialog({
   const nameValid = HELPER_NAME_REGEX.test(state.name)
   const displayNameValid = state.displayName.trim().length > 0
 
-  const wantsExpressionSchema = open && state.type === 'ExpressionDerived'
-  const { data: schemaResponse } = useQuery({
-    queryKey: ['expression-context-schema', 'helper'],
-    queryFn: ({ signal }) => apiClient.expressions.getContextSchema('helper', signal),
-    enabled: wantsExpressionSchema,
-    staleTime: 30_000,
-  })
-  const expressionSchema = schemaResponse?.namespaces
+  const expressionSchema = useHelperSchema(open && state.type === 'ExpressionDerived')
+  const writableSchema = useMemo(() => expressionSchema && editorSchema(expressionSchema), [expressionSchema])
+  const insertables = useMemo(() => writableSchema && helperValues(writableSchema), [writableSchema])
+  const named = useMemo(() => referenceNames(expressionSchema), [expressionSchema])
 
   const previewHelperExpression = useCallback(
     async (body: string) => {
@@ -307,14 +305,14 @@ export function HelperFormDialog({
         type: result.type,
         error: result.error
           ? {
-              message: result.error.message,
+              message: named.text(result.error.message),
               position: result.error.position ?? 0,
               suggestion: result.error.suggestion,
             }
           : null,
       }
     },
-    [],
+    [named],
   )
 
   const evaluationWarning = initial ? describeHelperEvaluationStatus(initial) : null
@@ -543,7 +541,7 @@ export function HelperFormDialog({
                     {evaluationWarning}
                     {initial?.lastEvaluationDetail && (
                       <Typography variant="caption" component="div" sx={{ mt: 0.5 }}>
-                        {initial.lastEvaluationDetail}
+                        {named.text(initial.lastEvaluationDetail)}
                       </Typography>
                     )}
                   </Alert>
@@ -555,13 +553,15 @@ export function HelperFormDialog({
                   <ExpressionEditor
                     value={state.expressionBody}
                     onChange={(next) => setState((prev) => ({ ...prev, expressionBody: next }))}
-                    schema={expressionSchema}
+                    schema={writableSchema}
                     contextScope="helper"
                     ariaLabel="expression body"
                     previewFn={previewHelperExpression}
+                    insertables={insertables}
                   />
+                  <ExpressionLegend body={state.expressionBody} names={named} />
                   <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 0.5 }}>
-                    Type <code>${'{'}</code> to browse your devices, other helpers and the clock. Functions:
+                    Use Insert value, or type <code>${'{'}</code> to browse your devices, other helpers and the clock. Functions:
                     min, max, round, abs, floor, ceil, len, contains, startsWith, endsWith, toNumber, toString.
                   </Typography>
                 </Box>
@@ -606,7 +606,7 @@ export function HelperFormDialog({
                       {initial.dependencies.map((dep) => (
                         <Chip
                           key={dep}
-                          label={dep}
+                          label={named.dependency(dep)}
                           size="small"
                           variant="outlined"
                           color={dep.startsWith('helper:') ? 'primary' : 'default'}
@@ -618,7 +618,7 @@ export function HelperFormDialog({
               </Stack>
             )}
 
-            {errorMessage ? <Alert severity="error">{errorMessage}</Alert> : null}
+            {errorMessage ? <Alert severity="error">{named.text(errorMessage)}</Alert> : null}
 
             {!nameValid && state.name.length > 0 && mode === 'create' && (
               <Typography variant="caption" color="errorText">

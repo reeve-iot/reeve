@@ -69,7 +69,7 @@ public sealed class UtilityMeterFindingScanTests
     }
 
     private static Task Rescan(Stage stage) =>
-        stage.Revalidator.RevalidateDeviceAsync(stage.DeviceId, RevalidationMode.Structural, null, null, ModelScanKind.JobTableRow, CancellationToken.None);
+        stage.Revalidator.RevalidateDeviceAsync(stage.DeviceId, RevalidationMode.Structural, null, null, CancellationToken.None);
 
     [Fact]
     public async Task A_meter_naming_a_metric_no_source_declares_gets_capability_missing_and_the_finding_clears_when_a_source_declares_it_again()

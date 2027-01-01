@@ -146,6 +146,7 @@ export const queryKeys = {
   helpersAll: ['helpers'] as const,
   helpers: (deviceId?: string | null) => ['helpers', deviceId ?? null] as const,
   helper: (id: string) => ['helpers', 'detail', id] as const,
+  helpersReadingDevice: (deviceId: string) => ['helpers', 'reading-device', deviceId] as const,
   scenes: ['scenes'] as const,
   scene: (id: string) => ['scenes', id] as const,
   weather: (lat: number, lng: number) => ['weather', lat, lng] as const,

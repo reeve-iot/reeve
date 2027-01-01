@@ -6,6 +6,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Alerts;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Automations.Triggers;
@@ -35,8 +36,8 @@ public sealed partial class SunTriggerLocationAlert(
             .FirstOrDefault(item => item.Fingerprint == fingerprint.Hash);
         var waiting = home.Latitude is null || home.Longitude is null
             ? await db.Automations.AsNoTracking()
-                .CountAsync(automation => automation.IsEnabled
-                    && automation.Triggers.Any(trigger => trigger.IsEnabled && trigger.TriggerTypeId.ToLower() == SunTypeId), cancellationToken)
+                .Where(AutomationRun.Rule)
+                .CountAsync(automation => automation.Triggers.Any(trigger => trigger.IsEnabled && trigger.TriggerTypeId.ToLower() == SunTypeId), cancellationToken)
                 .ConfigureAwait(false)
             : 0;
         var now = clock.UtcNow;

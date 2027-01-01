@@ -221,6 +221,9 @@ no assignment, no reflection, no I/O, and no extensibility hook.
 **Trigger** — an event source bound to a workflow. **Automation** — a trigger bound to a published
 workflow together with its parameter bindings; the operator-facing "when this, do that".
 
+**Hold** — what Reeve places on an automation when something it depends on no longer fits. A held automation does not
+run; a person's on/off switch is kept apart from it ([switch and holds](../reference/automation-and-workflows.md#switch-and-holds)).
+
 **Block retirement** — what an uninstall does to a plugin's workflow blocks on each replica: new starts that
 use them are refused at once, and the blocks are removed when no live run uses them within 30 s, otherwise at the
 restart.
@@ -329,7 +332,7 @@ the workflow sweeps take one.
 
 **Alert** — one row on the shared alert store for one problem that needs a person: a severity, a message, an
 optional fix route and the count of its repeats. Plugin issues, workload conditions, egress denials,
-certificate rejections, cluster faults and disabled automations are all alerts. A **plugin issue** is the alert a
+certificate rejections, cluster faults and held automations are all alerts. A **plugin issue** is the alert a
 plugin raises through the issue registry.
 
 **Alert kind** — an entry in the catalogue that fixes an alert's code, lifecycle, permissions, box and destination.

@@ -253,7 +253,7 @@ internal sealed class HelperDependencyGraph
 
         const string prefix = "helper:";
         if (dependencyKey.StartsWith(prefix, StringComparison.Ordinal)
-            && Guid.TryParse(dependencyKey[prefix.Length..], out var helperId)
+            && HelperIdSegment.Of(dependencyKey[prefix.Length..]) is { } helperId
             && _nodeKeyByHelperId.TryGetValue(helperId, out var nodeKey))
         {
             return nodeKey;

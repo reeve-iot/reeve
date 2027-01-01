@@ -81,11 +81,24 @@ public sealed class HelpersController(
             return Ok(Array.Empty<HelperDto>());
         }
 
-        var rows = await helperService.ListAsync(deviceId, cancellationToken);
-        var reach = await ReachOfAsync(
-            rows.Select(h => h.AttachedToLogicalDeviceId).OfType<Guid>().ToHashSet(), cancellationToken);
+        return Ok(await VisibleAsync(await helperService.ListAsync(deviceId, cancellationToken), cancellationToken));
+    }
 
-        return Ok(rows.Where(h => h.AttachedToLogicalDeviceId is not { } attached || reach[attached] != DeviceReach.Hidden).ToList());
+    /// <summary>List the helpers whose expressions name this device, which therefore stop updating when it is renamed.
+    /// Empty for a device the caller cannot view, unless the caller may manage helpers.</summary>
+    [HttpGet("reading-device/{deviceId:guid}")]
+    [Authorize(Policy = ReeveAuthorizationPolicies.HelpersRead)]
+    [ProducesResponseType<IReadOnlyCollection<HelperDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyCollection<HelperDto>>> ListReadingDevice(
+        Guid deviceId,
+        CancellationToken cancellationToken)
+    {
+        if (await ReachOfAsync(deviceId, cancellationToken) == DeviceReach.Hidden)
+        {
+            return Ok(Array.Empty<HelperDto>());
+        }
+
+        return Ok(await VisibleAsync(await helperService.ListReadingDeviceAsync(deviceId, cancellationToken), cancellationToken));
     }
 
     /// <summary>Get a single helper by id.</summary>
@@ -196,7 +209,11 @@ public sealed class HelpersController(
             newType = parsedType;
         }
 
-        if (await RefuseHiddenDeviceReadsAsync(request.ExpressionBody, cancellationToken) is { } refused)
+        var sentBody = request.ResultType is null
+            && await IsStoredExpressionAsync(id, request.ExpressionBody, cancellationToken)
+                ? null
+                : request.ExpressionBody;
+        if (await RefuseHiddenDeviceReadsAsync(sentBody, cancellationToken) is { } refused)
             return refused;
 
         try
@@ -206,7 +223,7 @@ public sealed class HelpersController(
                 new HelperUpdateInput(
                     request.DisplayName,
                     request.ConfigJson ?? "{}",
-                    ExpressionBody: request.ExpressionBody,
+                    ExpressionBody: sentBody,
                     EvaluationDebounceMs: request.EvaluationDebounceMs,
                     ResultType: request.ResultType,
                     Type: newType,
@@ -324,6 +341,14 @@ public sealed class HelpersController(
         }
     }
 
+    private async Task<List<HelperDto>> VisibleAsync(IReadOnlyCollection<HelperDto> rows, CancellationToken cancellationToken)
+    {
+        var reach = await ReachOfAsync(
+            rows.Select(h => h.AttachedToLogicalDeviceId).OfType<Guid>().ToHashSet(), cancellationToken);
+
+        return [.. rows.Where(h => h.AttachedToLogicalDeviceId is not { } attached || reach[attached] != DeviceReach.Hidden)];
+    }
+
     private async Task<(HelperDto? Helper, ActionResult? Refusal)> ControllableAsync(Guid id, CancellationToken cancellationToken)
     {
         var helper = await helperService.GetAsync(id, cancellationToken);
@@ -339,20 +364,31 @@ public sealed class HelpersController(
         };
     }
 
+    private async Task<bool> IsStoredExpressionAsync(Guid id, string? sent, CancellationToken cancellationToken) =>
+        sent is not null && (await helperService.GetAsync(id, cancellationToken))?.ExpressionBody == sent.Trim();
+
     /// <summary>
     /// An expression reads live device state, and a helper's value is visible to every helpers holder, so an expression
-    /// may only name devices its author can see. Holding helpers.manage widens which helpers a user manages, never which
-    /// devices they may read: a per-device hide holds here as it does on the device API.
+    /// may only read devices its author can see. Holding helpers.manage widens which helpers a user manages, never which
+    /// devices they may read: a per-device hide holds here as it does on the device API. An id that leads nowhere is
+    /// refused like a hidden one, so the answer does not say which ids exist.
     /// </summary>
     private async Task<ActionResult?> RefuseHiddenDeviceReadsAsync(string? expressionBody, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(expressionBody))
             return null;
 
-        var referenced = await helperService.ReferencedDeviceIdsAsync(expressionBody, cancellationToken);
-        if (referenced.Count == 0)
-            return null;
+        return await helperService.ReadsOfExpressionAsync(expressionBody, cancellationToken) switch
+        {
+            HelperExpressionReads.UnknownId => RefusedRead(),
+            HelperExpressionReads.Devices { Ids.Count: 0 } => null,
+            HelperExpressionReads.Devices devices => await RefuseUnlessViewableAsync(devices.Ids, cancellationToken),
+            var reads => throw new InvalidOperationException($"Unknown expression reads {reads.GetType().Name}."),
+        };
+    }
 
+    private async Task<ActionResult?> RefuseUnlessViewableAsync(IReadOnlyCollection<Guid> referenced, CancellationToken cancellationToken)
+    {
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
 
@@ -361,10 +397,11 @@ public sealed class HelpersController(
         var now = systemClock.UtcNow;
         var hidden = referenced.Any(id =>
             !DeviceAccessContextProvider.ResolveAccess(context, id, now).CanView || !withinPatScope.Contains(id));
-        return hidden
-            ? BadRequest(new HelperErrorResponse(HelperInvalidValueKey, "The expression names a device that does not exist."))
-            : null;
+        return hidden ? RefusedRead() : null;
     }
+
+    private BadRequestObjectResult RefusedRead() =>
+        BadRequest(new HelperErrorResponse(HelperInvalidValueKey, "The expression reads a device or helper that does not exist."));
 
     private async Task<DeviceReach> ReachOfAsync(Guid? attachedDeviceId, CancellationToken cancellationToken) =>
         attachedDeviceId is { } deviceId

@@ -341,9 +341,10 @@ The Zod mirrors of backend contracts parse when the frontend is deployed ahead o
 ### Generated mirrors
 
 `backend/contracts-codegen` generates the mirrors from the C# contract types. Each area registers its root types in `backend/contracts-codegen/Areas/`.
+It also writes `alertRoutes.ts`, the fix route of every alert kind, which a test matches against the router.
 
 ```bash
-dotnet run --project backend/contracts-codegen -- generate   # writes frontend/src/contracts/generated/<area>.ts and primitives.ts
+dotnet run --project backend/contracts-codegen -- generate   # writes <area>.ts, primitives.ts and alertRoutes.ts in frontend/src/contracts/generated/
 dotnet run --project backend/contracts-codegen -- check      # CI: fails when a committed file differs
 ```
 

@@ -3,7 +3,7 @@ namespace Reeve.Application.Devices.ModelFindings;
 public interface IDeviceModelRevalidator
 {
     Task RevalidateDeviceAsync(Guid deviceId, RevalidationMode mode, Guid? modelEventId,
-        IReadOnlySet<string>? changedKeys, ModelScanKind scan, CancellationToken cancellationToken);
+        IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken);
     Task<IReadOnlyList<Guid>> ReadReferencedDeviceIdsAsync(string objectType, Guid objectId, CancellationToken cancellationToken);
     Task RevalidateObjectAsync(string objectType, Guid objectId, IReadOnlyCollection<Guid> deviceIdsBeforeWrite, CancellationToken cancellationToken);
 

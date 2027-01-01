@@ -16,6 +16,16 @@ export const automationFolderResponseSchema = z.object({
 })
 export type AutomationFolderResponse = z.infer<typeof automationFolderResponseSchema>
 
+export const automationHoldReasonsSchema = z.enum(['device model', 'workflow inputs changed', 'device removed'])
+export type AutomationHoldReasons = z.infer<typeof automationHoldReasonsSchema>
+
+export const automationHoldResponseSchema = z.object({
+  reason: z.custom<AutomationHoldReasons | (string & {})>((value) => typeof value === 'string'),
+  detail: z.string().nullable(),
+  placedAtUtc: z.iso.datetime({ offset: true }),
+})
+export type AutomationHoldResponse = z.infer<typeof automationHoldResponseSchema>
+
 export const cameraNotificationMediaKindSchema = z.enum(['Snapshot', 'Clip'])
 export type CameraNotificationMediaKind = z.infer<typeof cameraNotificationMediaKindSchema>
 
@@ -77,6 +87,8 @@ export const automationResponseSchema = z.object({
   repairable: z.boolean().default(false),
   disabledDetail: z.string().nullable().default(null),
   modelWarningCount: z.number().int().default(0),
+  isSwitchedOn: z.boolean().default(false),
+  holds: z.array(automationHoldResponseSchema).default([]),
   missingReferences: z.array(missingReferenceResponseSchema).default([]),
 })
 export type AutomationResponse = z.infer<typeof automationResponseSchema>
@@ -98,6 +110,8 @@ export const automationSummaryResponseSchema = z.object({
   modelDisabled: z.boolean().default(false),
   disabledReason: z.string().nullable().default(null),
   modelWarningCount: z.number().int().default(0),
+  isSwitchedOn: z.boolean().default(false),
+  holds: z.array(automationHoldResponseSchema).default([]),
   missingReferenceCount: z.number().int().default(0),
   missingInputCount: z.number().int().default(0),
   missingBlockCount: z.number().int().default(0),
@@ -480,6 +494,8 @@ export const expressionContextSchemaNodeSchema = z.object({
     return z.array(expressionContextSchemaNodeSchema).nullable().optional()
   },
   description: z.string().nullable().optional(),
+  label: z.string().nullable().optional(),
+  reference: z.string().nullable().optional(),
 })
 export type ExpressionContextSchemaNode = z.infer<typeof expressionContextSchemaNodeSchema>
 

@@ -82,7 +82,8 @@ internal sealed class AutomationsArea : ContractArea
         area.Member<WorkflowExecutionDetailResponse>(nameof(WorkflowExecutionDetailResponse.Steps)).DefaultEmpty(MayBeAbsent)
             .Member<WorkflowExecutionDetailResponse>(nameof(WorkflowExecutionDetailResponse.OutputsJson)).Optional(MayBeAbsent);
 
-        area.Response<AutomationSummaryResponse>()
+        area.Response<AutomationHoldResponse>()
+            .Response<AutomationSummaryResponse>()
             .Response<AutomationResponse>()
             .Response<AutomationFolderResponse>()
             .Request<CreateAutomationRequest>()
@@ -92,6 +93,9 @@ internal sealed class AutomationsArea : ContractArea
             .Request<UpdateAutomationFolderRequest>()
             .Request<SetEnabledRequest>()
             .Request<SetDebugModeRequest>();
+        area.Member<AutomationHoldResponse>(nameof(AutomationHoldResponse.Reason)).Constants(typeof(AutomationHoldReasons))
+            .LooseEnum("a newer backend can hold an automation for a reason this build does not know");
+
         area.Member<AutomationTriggerResponse>(nameof(AutomationTriggerResponse.HasMissingDeviceReference)).Default(false, MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.BrokenTriggerCount)).Default(0, MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.TriggerMatchMode)).Default("Any", MayBeAbsent)
@@ -99,6 +103,8 @@ internal sealed class AutomationsArea : ContractArea
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.ModelDisabled)).Default(false, MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.DisabledReason)).Default(null, MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.ModelWarningCount)).Default(0, MayBeAbsent)
+            .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.IsSwitchedOn)).Default(false, MayBeAbsent)
+            .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.Holds)).DefaultEmpty(MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.MissingReferenceCount)).Default(0, MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.MissingInputCount)).Default(0, MayBeAbsent)
             .Member<AutomationSummaryResponse>(nameof(AutomationSummaryResponse.MissingBlockCount)).Default(0, MayBeAbsent)
@@ -109,6 +115,8 @@ internal sealed class AutomationsArea : ContractArea
             .Member<AutomationResponse>(nameof(AutomationResponse.DisabledDetail)).Default(null, MayBeAbsent)
             .Member<AutomationResponse>(nameof(AutomationResponse.Repairable)).Default(false, MayBeAbsent)
             .Member<AutomationResponse>(nameof(AutomationResponse.ModelWarningCount)).Default(0, MayBeAbsent)
+            .Member<AutomationResponse>(nameof(AutomationResponse.IsSwitchedOn)).Default(false, MayBeAbsent)
+            .Member<AutomationResponse>(nameof(AutomationResponse.Holds)).DefaultEmpty(MayBeAbsent)
             .Member<AutomationResponse>(nameof(AutomationResponse.MissingReferences)).DefaultEmpty(MayBeAbsent);
 
         area.Response<WorkflowExportDto>()
@@ -151,6 +159,8 @@ internal sealed class AutomationsArea : ContractArea
             .Request<ExpressionPreviewRequest>();
         area.Member<ExpressionContextSchemaNode>(nameof(ExpressionContextSchemaNode.Children)).Optional(MayBeAbsent)
             .Member<ExpressionContextSchemaNode>(nameof(ExpressionContextSchemaNode.Description)).Optional(MayBeAbsent)
+            .Member<ExpressionContextSchemaNode>(nameof(ExpressionContextSchemaNode.Label)).Optional(MayBeAbsent)
+            .Member<ExpressionContextSchemaNode>(nameof(ExpressionContextSchemaNode.Reference)).Optional(MayBeAbsent)
             .Member<ExpressionPreviewResponse>(nameof(ExpressionPreviewResponse.Type)).Optional(MayBeAbsent)
             .Member<ExpressionPreviewResponse>(nameof(ExpressionPreviewResponse.Error)).Optional(MayBeAbsent)
             .Member<ExpressionPreviewResponse>(nameof(ExpressionPreviewResponse.ElapsedMicroseconds)).Optional(MayBeAbsent)

@@ -24,6 +24,7 @@ catch (ContractsCodegenException ex)
 var artifacts = new (string RelativePath, string Content)[]
 {
     (FrontendEmitter.GeneratedRelativePath, FrontendEmitter.Emit(catalog)),
+    (AlertRoutesEmitter.GeneratedRelativePath, AlertRoutesEmitter.Emit()),
 }.Concat(zod.Select(file => (file.RelativePath, file.Content))).ToArray();
 
 switch (args[0])
@@ -40,7 +41,7 @@ switch (args[0])
 static void PrintUsage()
 {
     Console.Error.WriteLine("Usage: dotnet run --project backend/contracts-codegen -- <generate|check>");
-    Console.Error.WriteLine("  generate  Write canonicalDevices.ts and the generated zod modules.");
+    Console.Error.WriteLine("  generate  Write canonicalDevices.ts, alertRoutes.ts and the generated zod modules.");
     Console.Error.WriteLine("  check     Regenerate in memory and diff against the committed files. Exit 0 if clean, 1 on drift.");
 }
 

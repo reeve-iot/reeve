@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { render } from '../../test/render'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { apiClient } from '../../lib/api'
+import { buildUser } from '../../test/fixtures'
+import { useAuthStore } from '../auth/authStore'
 import { BasicAutomationsPage } from './BasicAutomationsPage'
 
 const MORNING_ID = '11111111-1111-4111-8111-111111111111'
@@ -18,6 +20,8 @@ const automation = (id: string, name: string, isEnabled = true) => ({
   workflowId: '33333333-3333-4333-8333-333333333333',
   workflowName: 'wf-internal-name',
   isEnabled,
+  isSwitchedOn: isEnabled,
+  holds: [] as { reason: string; detail: string | null; placedAtUtc: string }[],
   isDebugMode: false,
   triggerCount: 2,
   updatedAtUtc: '2026-08-05T10:00:00.000Z',
@@ -64,6 +68,38 @@ describe('BasicAutomationsPage', () => {
     expect(screen.getByText('Holiday mode')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Turn off Morning routine' })).toBeChecked()
     expect(screen.getByRole('switch', { name: 'Turn on Holiday mode' })).not.toBeChecked()
+  })
+
+  it('keeps a held automation switched on, says why, and lets the resident switch it off', async () => {
+    const user = setupUser()
+    vi.spyOn(apiClient.automations, 'list').mockResolvedValue([
+      { ...automation(MORNING_ID, 'Morning routine', false), isSwitchedOn: true,
+        holds: [{ reason: 'device removed', detail: 'Kitchen lamp', placedAtUtc: '2026-08-05T10:00:00Z' }] },
+    ] as never)
+    const setEnabled = vi.spyOn(apiClient.automations, 'setEnabled').mockResolvedValue({} as never)
+
+    renderPage()
+
+    const toggle = await screen.findByRole('switch', { name: 'Turn off Morning routine' })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/On hold because a device it uses was removed\..*Kitchen lamp/)
+    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)).not.toHaveAccessibleName()
+    await user.click(toggle)
+    await waitFor(() => expect(setEnabled).toHaveBeenCalledWith(MORNING_ID, { isEnabled: false }))
+  })
+
+  it('removes the hold once the server says the cause ended', async () => {
+    useAuthStore.getState().setAuthenticated(buildUser(['automations.manage']))
+    let holds = [{ reason: 'device model', detail: null, placedAtUtc: '2026-08-05T10:00:00Z' }]
+    vi.spyOn(apiClient.automations, 'list').mockImplementation(async () => [{ ...automation(MORNING_ID, 'Morning routine'), holds }] as never)
+    renderPage()
+    expect(await screen.findByText('On hold because a device it uses changed.')).toBeInTheDocument()
+
+    holds = []
+    const connection = (globalThis as Record<string, unknown>).__lastSignalRConn as { on: { mock: { calls: Array<[string, (payload: unknown) => void]> } } }
+    act(() => connection.on.mock.calls.find((call) => call[0] === 'AlertsChanged')![1]({ alertId: MORNING_ID }))
+
+    await waitFor(() => expect(screen.queryByText('On hold because a device it uses changed.')).not.toBeInTheDocument())
   })
 
   it('turns an automation off through the same endpoint Advanced uses', async () => {

@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Tests.Shared;
+using Reeve.Infrastructure.IntegrationTests.Helpers;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
@@ -76,6 +77,9 @@ public sealed class LogicalDeviceMergeReferenceTests
         db.SharedDashboards.Add(sharedDashboard);
         var helper = new Helper(Guid.NewGuid(), HelperType.Boolean, "night_mode", "Night mode", "false", "{}", absorbed, userId, Now.AddHours(-1));
         db.Helpers.Add(helper);
+        var byId = db.AddExpressionHelper(userId,
+            $"${{device.{absorbed:N}.light.isOn}} && ${{device.{target:N}.light.isOn}} && ${{helper.{helper.Id:N}}}", Now);
+        var byName = db.AddExpressionHelper(userId, "${device.Absorbed.light.isOn}", Now);
         var meter = new UtilityMeter(Guid.NewGuid(), "Lamp energy", UtilityType.Electricity, absorbed, "energy.total", "kWh",
             MeasurementKind.CumulativeCounter, null, null, true, null, Now);
         db.UtilityMeters.Add(meter);
@@ -102,6 +106,12 @@ public sealed class LogicalDeviceMergeReferenceTests
         (await db.Helpers.AsNoTracking().SingleAsync(item => item.Id == helper.Id)).Should()
             .Match<Helper>(item => item.AttachedToLogicalDeviceId == target && item.UpdatedAtUtc >= Now);
         (await db.UtilityMeters.AsNoTracking().SingleAsync(item => item.Id == meter.Id)).SourceDeviceId.Should().Be(target);
+        var moved = await db.ReadExpressionAsync(byId);
+        moved.Body.Should().Be($"${{device.{target:N}.light.isOn}} && ${{device.{target:N}.light.isOn}} && ${{helper.{helper.Id:N}}}");
+        moved.Keys.Should().BeEquivalentTo($"device:{target:N}:light:isOn", $"helper:{helper.Id:N}");
+        var named = await db.ReadExpressionAsync(byName);
+        named.Body.Should().Be("${device.Absorbed.light.isOn}");
+        named.Keys.Should().Equal("device:Absorbed:light:isOn");
     }
 
     [Fact]

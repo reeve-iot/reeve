@@ -181,7 +181,7 @@ public sealed class DeviceModelJobRunnerTests
 
         await DrainAsync();
 
-        await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Structural, null, null, ModelScanKind.JobTableRow, Arg.Any<CancellationToken>());
+        await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Structural, null, null, Arg.Any<CancellationToken>());
         await store.Received(1).TryCompleteAsync(job.Id, job.Attempts, DeviceModelJobStates.Done, null, null, Arg.Any<CancellationToken>());
     }
 
@@ -195,7 +195,7 @@ public sealed class DeviceModelJobRunnerTests
         await DrainAsync();
 
         await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Passthrough, null,
-            Arg.Is<IReadOnlySet<string>?>(keys => keys != null && keys.SetEquals(new[] { "light.isOn" })), ModelScanKind.JobTableRow, Arg.Any<CancellationToken>());
+            Arg.Is<IReadOnlySet<string>?>(keys => keys != null && keys.SetEquals(new[] { "light.isOn" })), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -207,8 +207,7 @@ public sealed class DeviceModelJobRunnerTests
 
         await DrainAsync();
 
-        await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Passthrough, null, null,
-            ModelScanKind.JobTableRow, Arg.Any<CancellationToken>());
+        await revalidator.Received(1).RevalidateDeviceAsync(job.DeviceId, RevalidationMode.Passthrough, null, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -346,7 +345,7 @@ public sealed class DeviceModelJobRunnerTests
 
     private Task ScanOf(DeviceModelJob job) =>
         revalidator.RevalidateDeviceAsync(job.DeviceId, Arg.Any<RevalidationMode>(), Arg.Any<Guid?>(),
-            Arg.Any<IReadOnlySet<string>?>(), Arg.Any<ModelScanKind>(), Arg.Any<CancellationToken>());
+            Arg.Any<IReadOnlySet<string>?>(), Arg.Any<CancellationToken>());
 
     private void CollapseFails(DeviceModelJob job) =>
         collapse.HandleAsync(job, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("sources changed"));

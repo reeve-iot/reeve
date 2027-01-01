@@ -28,7 +28,7 @@ public sealed class AutomationState
         var records = automations.ToFrozenDictionary(
             row => row.Id, row => new AutomationRecord(row, [.. byAutomation[row.Id]]));
         var enabled = records.Values
-            .Where(record => record.Row.IsEnabled)
+            .Where(record => record.Row.Runs)
             .SelectMany(record => record.Triggers
                 .Where(trigger => trigger.IsEnabled)
                 .Select(trigger => new EnabledTrigger(
@@ -47,7 +47,7 @@ internal sealed record AutomationRecord(AutomationRow Row, ImmutableArray<Trigge
 internal sealed record AutomationRow(
     Guid Id,
     string Name,
-    bool IsEnabled,
+    bool Runs,
     Guid WorkflowId,
     string? InputParametersJson,
     bool IsDebugMode,

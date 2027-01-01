@@ -8,11 +8,13 @@ using NSubstitute;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
+using Reeve.Infrastructure.IntegrationTests.Devices.ModelFindings;
 using Reeve.Infrastructure.IntegrationTests.Locks;
 using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.IntegrationTests.Helpers;
 
 namespace Reeve.Infrastructure.IntegrationTests.Devices;
 
@@ -22,7 +24,7 @@ public sealed class DeviceModelGateCollapseTests
     private static readonly DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     private sealed record Rig(Guid Plugin, Guid User, Guid Room, Guid StripDevice, DeviceSource StripSource, Guid PlugA, DeviceSource SourceA,
-        Guid PlugB, DeviceSource SourceB, Guid SceneId, Guid AutomationId, Guid UserDashboard, Guid SharedDashboard, Guid Helper);
+        Guid PlugB, DeviceSource SourceB, Guid SceneId, Guid AutomationId, Guid UserDashboard, Guid SharedDashboard, Guid Helper, Guid Reader);
 
     private static async Task<Rig> SeedAsync(string name, bool mergedPlugA = false, bool stripKnown = false, bool clashingHelper = false, Guid? redescribeJob = null)
     {
@@ -58,6 +60,7 @@ public sealed class DeviceModelGateCollapseTests
         seed.DeviceAccessTimeWindows.Add(new DeviceAccessTimeWindow(Guid.NewGuid(), user, plugB, DayOfWeek.Monday, new TimeOnly(8, 0), new TimeOnly(9, 0)));
         var helper = new Helper(Guid.NewGuid(), HelperType.Boolean, $"lamp_flag_{name}", "Lamp flag", "false", "{}", plugB, user, Now);
         seed.Helpers.Add(helper);
+        var reader = seed.AddExpressionHelper(user, $"${{device.{plugB:N}.light.isOn}}", Now);
         if (clashingHelper)
         {
             seed.Helpers.Add(new Helper(Guid.NewGuid(), HelperType.Boolean, helper.Name, "Lamp flag", "false", "{}", plugA, user, Now));
@@ -87,7 +90,7 @@ public sealed class DeviceModelGateCollapseTests
             JsonSerializer.Serialize(new { deviceId = plugA, canonicalCapabilityKey = "light.isOn", toValue = "true" }), true, Now));
         await seed.SaveChangesAsync();
         return new Rig(plugin, user, room, stripDevice, strip, plugA, sourceA, plugB, sourceB, scene.Id, automation.Id, userDashboard.Id,
-            sharedDashboard.Id, helper.Id);
+            sharedDashboard.Id, helper.Id, reader);
     }
 
     private static string DashboardJson(Guid first, Guid second) => JsonSerializer.Serialize(new
@@ -316,6 +319,22 @@ public sealed class DeviceModelGateCollapseTests
         var model = await db.DeviceModelEvents.AsNoTracking().SingleAsync(item => item.DeviceId == rig.StripDevice && item.Origin == "collapse");
         model.SourceId.Should().Be(rig.StripSource.Id);
         (await db.DeviceModelJobs.CountAsync(job => job.DeviceId == rig.StripDevice && job.ModelEventId == model.Id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Collapse_keeps_the_replaced_devices_id_in_a_helper_expression_and_moves_the_attached_helper()
+    {
+        var name = $"collapse-expression-{Guid.NewGuid():N}";
+        var rig = await SeedAsync(name);
+        await using var db = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
+
+        await Gate(db).ApplyCollapsingAsync(rig.StripSource.Id, ModelChangeOrigin.Discovery, StripDescriptor(),
+            Request(rig, name), null, CancellationToken.None);
+
+        var reading = await db.ReadExpressionAsync(rig.Reader);
+        reading.Body.Should().Be($"${{device.{rig.PlugB:N}.light.isOn}}");
+        reading.Keys.Should().Equal($"device:{rig.PlugB:N}:light:isOn");
+        (await db.Helpers.AsNoTracking().SingleAsync(item => item.Id == rig.Helper)).AttachedToLogicalDeviceId.Should().Be(rig.StripDevice);
     }
 
     [Fact]
@@ -795,14 +814,14 @@ public sealed class DeviceModelGateCollapseTests
                 unrelated = "hello" }), true, false, rig.User, Now, null);
         var disabled = new Automation(Guid.NewGuid(), "Disabled by the model", null, publishedOnly.Id, JsonSerializer.Serialize(new { target = new { deviceId = rig.PlugA.ToString("D"), key = "light.isOn" } }), true, false,
             rig.User, Now, null);
-        disabled.DisableForDeviceModel(Now.AddMinutes(1));
         seed.Automations.AddRange(bound, disabled);
+        seed.AutomationHolds.Add(new AutomationHold(disabled.Id, AutomationDisabledReasons.DeviceModel, null, Now.AddMinutes(1)));
         await seed.SaveChangesAsync();
         return new CriticalSites(bound.Id, disabled.Id, drafted.Id, publishedOnly.Id, published);
     }
 
     [Fact]
-    public async Task Collapse_moves_property_bindings_and_leaves_a_model_disabled_automations_resume_marker_alone()
+    public async Task Collapse_moves_property_bindings_and_leaves_the_hold_of_a_held_automation_alone()
     {
         var name = $"collapse-bindings-{Guid.NewGuid():N}";
         var rig = await SeedAsync(name);
@@ -817,9 +836,10 @@ public sealed class DeviceModelGateCollapseTests
         bound["target"]!.ToJsonString().Should().Be(Target(rig.StripDevice, "outlet.channels[2].isOn"));
         bound["note"]!.GetValue<string>().Should().Be($"{rig.PlugB}:light.isOn", "a text parameter is not a device reference");
         bound["unrelated"]!.GetValue<string>().Should().Be("hello");
-        var disabled = await db.Automations.AsNoTracking().SingleAsync(item => item.Id == sites.DisabledAutomation);
+        var disabled = await db.StoredAutomationAsync(sites.DisabledAutomation);
         disabled.InputParametersJson.Should().Contain(Target(rig.StripDevice, "outlet.channels[1].isOn")).And.NotContain(rig.PlugA.ToString());
-        (disabled.IsEnabled, disabled.ModelResumeEligible, disabled.DisabledReason).Should().Be((false, true, AutomationDisabledReasons.DeviceModel));
+        disabled.IsEnabled.Should().BeTrue();
+        disabled.HeldFor().Should().Equal(AutomationDisabledReasons.DeviceModel);
     }
 
     [Fact]

@@ -4,7 +4,6 @@ using Reeve.Domain.Entities;
 using Reeve.Application.Devices;
 using Reeve.Application.Utility;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Devices.ModelFindings;
 
 namespace Reeve.Infrastructure.Devices;
 
@@ -60,7 +59,6 @@ internal static class LogicalDeviceRemoval
             throw new LogicalDeviceRemoveRejectedException(device.Id, MeterSourceRefusal.Explain("The device", "it", meters));
         await RemoveAsync(dbContext, device, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
-        await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
     }
 
     public static async Task<long> DeleteHistoryAsync(

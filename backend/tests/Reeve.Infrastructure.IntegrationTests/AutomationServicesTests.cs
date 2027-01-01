@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using NSubstitute;
@@ -41,9 +42,9 @@ public sealed class AutomationServicesTests
     }
 
     [Fact]
-    public async Task UpdateWorkflowAsync_disables_dependent_automations_a_new_required_parameter_breaks()
+    public async Task UpdateWorkflowAsync_holds_dependent_automations_a_new_required_parameter_breaks()
     {
-        var db = TestDbContextFactory.Create(nameof(UpdateWorkflowAsync_disables_dependent_automations_a_new_required_parameter_breaks));
+        var db = TestDbContextFactory.Create(nameof(UpdateWorkflowAsync_holds_dependent_automations_a_new_required_parameter_breaks));
         var userId = Guid.NewGuid();
         db.SeedUser(userId);
         var auditWriter = Substitute.For<IAuditWriter>();
@@ -68,8 +69,10 @@ public sealed class AutomationServicesTests
         cascade!.HasErrors.Should().BeTrue();
         cascade.DisabledAutomations.Should().ContainSingle(a => a.AutomationId == automation.Id);
 
-        var updatedAuto = await db.Automations.FindAsync(automation.Id);
-        updatedAuto!.IsEnabled.Should().BeFalse();
+        var stored = await db.Automations.AsNoTracking().Include(item => item.Holds).SingleAsync(item => item.Id == automation.Id);
+        stored.IsEnabled.Should().BeTrue("only a person changes the switch");
+        AutomationRun.RunsNow(stored).Should().BeFalse();
+        stored.Holds.Select(hold => hold.Reason).Should().Equal(AutomationDisabledReasons.WorkflowInputsChanged);
     }
 
     [Fact]

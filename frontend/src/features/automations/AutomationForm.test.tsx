@@ -228,6 +228,8 @@ describe('AutomationForm device-event triggers', () => {
       workflowId: workflowsFixture[0].id,
       workflowName: workflowsFixture[0].name,
       isEnabled: true,
+      isSwitchedOn: true,
+      holds: [],
       isDebugMode: false,
       createdByUserId: buildUser().id,
       createdAtUtc: '2026-06-09T00:00:00Z',
@@ -541,6 +543,8 @@ describe('AutomationForm required-input validation', () => {
         workflowId: PARAM_WORKFLOW.id,
         workflowName: PARAM_WORKFLOW.name,
         isEnabled: true,
+        isSwitchedOn: true,
+        holds: [],
         isDebugMode: false,
         createdByUserId: buildUser().id,
         createdAtUtc: '2026-06-09T00:00:00Z',
@@ -681,6 +685,8 @@ describe('AutomationForm required-input validation', () => {
       workflowId: PARAM_WORKFLOW.id,
       workflowName: PARAM_WORKFLOW.name,
       isEnabled: true,
+      isSwitchedOn: true,
+      holds: [],
       isDebugMode: false,
       createdByUserId: buildUser().id,
       createdAtUtc: '2026-06-09T00:00:00Z',
@@ -958,6 +964,8 @@ describe('AutomationForm camera triggers', () => {
       workflowId: workflowsFixture[0].id,
       workflowName: workflowsFixture[0].name,
       isEnabled: true,
+      isSwitchedOn: true,
+      holds: [],
       isDebugMode: false,
       createdByUserId: buildUser().id,
       createdAtUtc: '2026-06-09T00:00:00Z',
@@ -1114,6 +1122,8 @@ describe('AutomationForm trigger match mode', () => {
       workflowId: workflowsFixture[0].id,
       workflowName: workflowsFixture[0].name,
       isEnabled: true,
+      isSwitchedOn: true,
+      holds: [],
       isDebugMode: false,
       createdByUserId: buildUser().id,
       createdAtUtc: '2026-09-10T00:00:00Z',
@@ -1310,6 +1320,8 @@ describe('AutomationForm helper state-change trigger', () => {
     workflowId: workflowsFixture[0].id,
     workflowName: workflowsFixture[0].name,
     isEnabled: true,
+    isSwitchedOn: true,
+    holds: [],
     isDebugMode: false,
     createdByUserId: buildUser().id,
     createdAtUtc: '2026-11-18T00:00:00Z',
@@ -1369,6 +1381,8 @@ describe('AutomationForm number trigger values', () => {
     workflowId: workflowsFixture[0].id,
     workflowName: workflowsFixture[0].name,
     isEnabled: true,
+    isSwitchedOn: true,
+    holds: [],
     isDebugMode: false,
     createdByUserId: buildUser().id,
     createdAtUtc: '2026-09-10T00:00:00Z',
@@ -1548,6 +1562,8 @@ describe('AutomationForm state-change trigger target', () => {
       workflowId: workflowsFixture[0].id,
       workflowName: workflowsFixture[0].name,
       isEnabled: true,
+      isSwitchedOn: true,
+      holds: [],
       isDebugMode: false,
       createdByUserId: buildUser().id,
       createdAtUtc: '2026-09-10T00:00:00Z',
@@ -1576,5 +1592,58 @@ describe('AutomationForm state-change trigger target', () => {
 
     expect(await screen.findAllByText('To state is required')).toHaveLength(1)
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+})
+
+describe('AutomationForm saving a held automation without an edit', () => {
+  it.each([
+    { declared: 'one other input', params: [{ name: 'lamp', displayName: 'Lamp', type: 'string', isRequired: true }] },
+    { declared: 'no input', params: [] },
+  ])('sends the stored inputs when the workflow now declares $declared', async ({ params }) => {
+    const workflow = { ...PARAM_WORKFLOW, hasInputParameters: params.length > 0 }
+    vi.spyOn(apiClient.workflows, 'list').mockResolvedValue([workflow])
+    vi.spyOn(apiClient.workflows, 'get').mockResolvedValue(workflowDetailWithParams(params))
+    vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue(automationFoldersFixture)
+    vi.spyOn(apiClient.triggerTypes, 'list').mockResolvedValue(triggerTypesFixture)
+    vi.spyOn(apiClient.geofences, 'list').mockResolvedValue(geofencesFixture)
+    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([])
+    vi.spyOn(apiClient.scenes, 'list').mockResolvedValue([])
+
+    useAuthStore.setState({ status: 'authenticated', user: buildUser() })
+
+    const stored = JSON.stringify({ lamp: 'hall', level: 4 })
+    const existingAutomation = {
+      id: '99999999-9999-4999-8999-999999999999',
+      name: 'Hall light',
+      description: null,
+      folderId: null,
+      workflowId: workflow.id,
+      workflowName: workflow.name,
+      isEnabled: false,
+      isSwitchedOn: true,
+      holds: [{ reason: 'workflow inputs changed', detail: null, placedAtUtc: '2026-04-12T10:00:00Z' }],
+      isDebugMode: false,
+      createdByUserId: buildUser().id,
+      createdAtUtc: '2026-04-12T10:00:00Z',
+      updatedAtUtc: '2026-04-12T10:00:00Z',
+      inputParametersJson: stored,
+      triggers: [],
+    } as unknown as AutomationResponse
+
+    const onSubmit = vi.fn()
+    const user = setupUser()
+    render(
+      <AutomationForm
+        existingAutomation={existingAutomation}
+        isPending={false}
+        onCancel={() => {}}
+        onSubmit={onSubmit}
+      />,
+    )
+
+    if (params.length > 0) await screen.findByRole('textbox', { name: /lamp/i })
+    await user.click(await findEnabled(() => screen.getByRole('button', { name: /update automation/i })))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ inputParametersJson: stored })))
   })
 })

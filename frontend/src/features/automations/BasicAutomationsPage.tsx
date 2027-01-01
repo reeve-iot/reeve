@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -18,6 +18,8 @@ import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { StatusPill } from '../ui/StatusPill'
 import type { AutomationSummaryResponse } from '../../contracts/automationContracts'
+import { AutomationHoldList } from './AutomationHoldList'
+import { useRefreshAutomationsOnAlerts } from './useRefreshAutomationsOnAlerts'
 
 const PAGE_TITLE = 'Automations'
 const PAGE_SUBTITLE = 'Things your home does on its own.'
@@ -33,6 +35,8 @@ export function BasicAutomationsPage() {
     queryKey: queryKeys.automations,
     queryFn: ({ signal }) => apiClient.automations.list(signal),
   })
+
+  useRefreshAutomationsOnAlerts()
 
   const setEnabledMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
@@ -105,6 +109,7 @@ interface BasicAutomationRowProps {
 }
 
 function BasicAutomationRow({ automation, onToggle }: BasicAutomationRowProps) {
+  const holdsId = useId()
   return (
     <Card variant="outlined" data-testid="basic-automation-row">
       <CardContent
@@ -119,6 +124,11 @@ function BasicAutomationRow({ automation, onToggle }: BasicAutomationRowProps) {
               {automation.description}
             </Typography>
           )}
+          {automation.holds.length > 0 && (
+            <Box sx={{ mt: 0.5 }}>
+              <AutomationHoldList id={holdsId} holds={automation.holds} />
+            </Box>
+          )}
           {Math.max(automation.missingReferenceCount, automation.brokenTriggerCount) > 0 && (
             <Box sx={{ mt: 0.5 }}>
               <StatusPill tone="warning">Uses something that was removed</StatusPill>
@@ -126,13 +136,14 @@ function BasicAutomationRow({ automation, onToggle }: BasicAutomationRowProps) {
           )}
         </Box>
         <Switch
-          checked={automation.isEnabled}
+          checked={automation.isSwitchedOn}
           onChange={(event) => onToggle(event.target.checked)}
           slotProps={{
             input: {
-              'aria-label': automation.isEnabled
+              'aria-label': automation.isSwitchedOn
                 ? `Turn off ${automation.name}`
                 : `Turn on ${automation.name}`,
+              'aria-describedby': automation.holds.length > 0 ? holdsId : undefined,
             },
           }}
         />

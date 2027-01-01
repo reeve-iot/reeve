@@ -9,10 +9,10 @@ public interface IDeviceModelFindingStore
 {
     Task<DeviceModelReconcileResult> ReconcileDeviceAsync(Guid deviceId,
         Func<DeviceModelScanInput, CancellationToken, Task<DeviceModelFindingEvaluation>> evaluate,
-        Guid? modelEventId, DateTimeOffset now, CancellationToken cancellationToken, ModelScanKind scan = ModelScanKind.Other);
+        Guid? modelEventId, DateTimeOffset now, HoldSettling settling, CancellationToken cancellationToken);
     Task<IReadOnlyList<Guid>> ReadDeviceIdsForObjectAsync(string objectType, Guid objectId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<DisabledAutomation>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken);
+    Task<IReadOnlyList<HoldChange>> ReapplyBlockingAsync(Guid workflowId, DateTimeOffset now, CancellationToken cancellationToken);
 
     Task<DeviceAlertSummary?> ReadDeviceAlertSummaryAsync(Guid deviceId, CancellationToken cancellationToken);
 
@@ -21,12 +21,7 @@ public interface IDeviceModelFindingStore
     Task<IReadOnlyList<Guid>> ReadStaleDisabledAutomationAlertIdsAsync(CancellationToken cancellationToken);
 }
 
-public sealed record DeviceModelReconcileResult(IReadOnlyList<(string ObjectType, Guid ObjectId)> Affected, IReadOnlyList<DisabledAutomation> Disabled,
-    IReadOnlyList<ResumedAutomation> Resumed);
-
-public sealed record DisabledAutomation(Guid Id, string Name, string? Detail = null);
-
-public sealed record ResumedAutomation(Guid Id, string Name, DateTimeOffset ResumedAtUtc);
+public sealed record DeviceModelReconcileResult(IReadOnlyList<(string ObjectType, Guid ObjectId)> Affected, IReadOnlyList<HoldChange> Changes);
 
 public sealed record DeviceAlertFinding(string ObjectType, Guid ObjectId, string Code);
 

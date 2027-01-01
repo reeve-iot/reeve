@@ -22,7 +22,7 @@ public sealed record ReferencingSceneAction(Guid Id, Guid SceneId, Guid LogicalD
 
 public sealed record ReferencingDashboard(Guid Id, string Name, DateTimeOffset UpdatedAtUtc);
 
-public sealed record ReferencingAutomation(Guid Id, string Name, string? DisabledReason);
+public sealed record ReferencingAutomation(Guid Id, string Name, bool StoppedForRemovedDevice);
 
 public sealed record OpenFinding(Guid Id, FindingSeverity Severity);
 
@@ -46,8 +46,10 @@ public static class ReferencesConfigGroup
         var dashboards = await read.Db.SharedDashboards.OrderBy(dashboard => dashboard.Id)
             .Select(dashboard => new ReferencingDashboard(dashboard.Id, dashboard.Name, dashboard.UpdatedAtUtc))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var stopped = read.Db.Automations.Where(RemovedDeviceStop.Rule);
         var automations = await read.Db.Automations.OrderBy(automation => automation.Id)
-            .Select(automation => new ReferencingAutomation(automation.Id, automation.Name, automation.DisabledReason))
+            .Select(automation => new ReferencingAutomation(
+                automation.Id, automation.Name, stopped.Any(candidate => candidate.Id == automation.Id)))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var findings = await read.Db.DeviceModelFindings.Where(finding => finding.ClearedAtUtc == null)
             .OrderBy(finding => finding.Id)

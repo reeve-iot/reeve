@@ -72,6 +72,103 @@ public sealed class HelperServiceTests
             "B -> A closes the A -> B edge that only the database knows about");
     }
 
+    [Fact]
+    public async Task The_helpers_that_typed_a_device_name_are_listed_and_no_other()
+    {
+        await using var fixture = await CycleFixture.CreateAsync(
+            nameof(The_helpers_that_typed_a_device_name_are_listed_and_no_other));
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var deviceId = Guid.NewGuid();
+        await using (var seed = new ReeveDbContext(fixture.DbOptions))
+        {
+            LogicalDeviceTestBuilder.AddLogicalDevice(seed, deviceId, "ext-lamp", "Lamp", "Light", null, DeviceAvailability.Online, now);
+            seed.Helpers.Add(new Helper(Guid.NewGuid(), HelperType.Boolean, "armed", "armed", "false", "{}", deviceId, fixture.UserId, now));
+            foreach (var (name, key) in new[]
+            {
+                ("typed", "device:Lamp:light:isOn"), ("raw", "deviceRaw:Lamp"), ("attached", "helper:Lamp:armed"),
+                ("longer", "device:Lamp two:light:isOn"), ("standalone", "helper:Lamp"),
+            })
+            {
+                var helper = new Helper(Guid.NewGuid(), HelperType.ExpressionDerived, name, name, "null", "{}", null, fixture.UserId, now,
+                    resultType: "Boolean?");
+                seed.Helpers.Add(helper);
+                seed.HelperExpressionDependencies.Add(new HelperExpressionDependency(Guid.NewGuid(), helper.Id, key, now));
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        var service = fixture.CreateReplicas(1).Single();
+
+        (await service.ListReadingDeviceAsync(deviceId, CancellationToken.None)).Select(helper => helper.Name)
+            .Should().BeEquivalentTo(["typed", "raw", "attached"]);
+        (await service.ListReadingDeviceAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_rename_that_would_repair_a_duplicate_name_is_listed_as_breaking_nothing()
+    {
+        await using var fixture = await CycleFixture.CreateAsync(
+            nameof(A_rename_that_would_repair_a_duplicate_name_is_listed_as_breaking_nothing));
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var withHelper = Guid.NewGuid();
+        var twin = Guid.NewGuid();
+        await using (var seed = new ReeveDbContext(fixture.DbOptions))
+        {
+            LogicalDeviceTestBuilder.AddLogicalDevice(seed, withHelper, "ext-one", "Lamp", "Light", null, DeviceAvailability.Online, now);
+            LogicalDeviceTestBuilder.AddLogicalDevice(seed, twin, "ext-two", "Lamp", "Light", null, DeviceAvailability.Online, now);
+            seed.Helpers.Add(new Helper(Guid.NewGuid(), HelperType.Boolean, "armed", "armed", "false", "{}", withHelper, fixture.UserId, now));
+            foreach (var (name, key) in new[] { ("ambiguous", "device:Lamp:light:isOn"), ("attached", "helper:Lamp:armed") })
+            {
+                var helper = new Helper(Guid.NewGuid(), HelperType.ExpressionDerived, name, name, "null", "{}", null, fixture.UserId, now,
+                    resultType: "Boolean?");
+                seed.Helpers.Add(helper);
+                seed.HelperExpressionDependencies.Add(new HelperExpressionDependency(Guid.NewGuid(), helper.Id, key, now));
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        var service = fixture.CreateReplicas(1).Single();
+
+        (await service.ListReadingDeviceAsync(withHelper, CancellationToken.None)).Select(helper => helper.Name)
+            .Should().BeEquivalentTo(["attached"]);
+        (await service.ListReadingDeviceAsync(twin, CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_helper_reading_the_device_by_id_is_not_listed_as_broken_by_a_rename()
+    {
+        await using var fixture = await CycleFixture.CreateAsync(
+            nameof(A_helper_reading_the_device_by_id_is_not_listed_as_broken_by_a_rename));
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var device = Guid.NewGuid();
+        var armed = Guid.NewGuid();
+        await using (var seed = new ReeveDbContext(fixture.DbOptions))
+        {
+            LogicalDeviceTestBuilder.AddLogicalDevice(seed, device, "ext-one", "Lamp", "Light", null, DeviceAvailability.Online, now);
+            seed.Helpers.Add(new Helper(armed, HelperType.Boolean, "armed", "armed", "false", "{}", device, fixture.UserId, now));
+            foreach (var (name, key) in new[]
+                     {
+                         ("by_device_id", $"device:{device:N}:light:isOn"), ("by_helper_id", $"helper:{armed:N}"),
+                         ("by_name", "deviceRaw:Lamp"),
+                     })
+            {
+                var helper = new Helper(Guid.NewGuid(), HelperType.ExpressionDerived, name, name, "null", "{}", null, fixture.UserId, now,
+                    resultType: "Boolean?");
+                seed.Helpers.Add(helper);
+                seed.HelperExpressionDependencies.Add(new HelperExpressionDependency(Guid.NewGuid(), helper.Id, key, now));
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        var service = fixture.CreateReplicas(1).Single();
+
+        (await service.ListReadingDeviceAsync(device, CancellationToken.None)).Select(helper => helper.Name)
+            .Should().Equal("by_name");
+    }
+
     private sealed class FreshContextScopeFactory(string connectionString) : IServiceScopeFactory
     {
         private readonly string _connectionString = connectionString;

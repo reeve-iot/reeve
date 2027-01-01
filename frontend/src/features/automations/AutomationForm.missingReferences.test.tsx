@@ -26,6 +26,8 @@ function automation(missingReferences: unknown[], inputParametersJson: string | 
     workflowId: workflowsFixture[0].id,
     workflowName: workflowsFixture[0].name,
     isEnabled: true,
+    isSwitchedOn: true,
+    holds: [],
     isDebugMode: false,
     createdByUserId: buildUser().id,
     createdAtUtc: '2026-06-09T00:00:00Z',

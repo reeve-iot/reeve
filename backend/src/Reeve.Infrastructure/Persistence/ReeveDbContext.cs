@@ -181,6 +181,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<AutomationTrigger> AutomationTriggers => Set<AutomationTrigger>();
 
+    public DbSet<AutomationHold> AutomationHolds => Set<AutomationHold>();
+
     public DbSet<TriggerMark> TriggerMarks => Set<TriggerMark>();
 
     public DbSet<AutomationFolder> AutomationFolders => Set<AutomationFolder>();
@@ -1555,12 +1557,6 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
             builder.Property(entity => entity.Description).HasMaxLength(1000);
             builder.Property(entity => entity.IsEnabled).IsRequired();
-            builder.Property(entity => entity.ModelDisabledAtUtc);
-            builder.Property(entity => entity.DisabledReason).HasMaxLength(128);
-            builder.Property(entity => entity.DisabledDetail).HasMaxLength(1024);
-            builder.Property(entity => entity.EnabledBeforeModelDisable);
-            builder.Property(entity => entity.InputsBaselineJson);
-            builder.Property(entity => entity.ModelResumeEligible).HasDefaultValue(false);
             builder.Property(entity => entity.IsDebugMode).IsRequired();
             builder.Property(entity => entity.TriggerMatchMode)
                 .HasConversion<string>()
@@ -1579,6 +1575,21 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .WithMany()
                 .HasForeignKey(entity => entity.CreatedByUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AutomationHold>(builder =>
+        {
+            builder.ToTable("automation_holds", AutomationSchema);
+            builder.HasKey(entity => new { entity.AutomationId, entity.Reason });
+            builder.Property(entity => entity.AutomationId).HasColumnName("automation_id");
+            builder.Property(entity => entity.Reason).HasColumnName("reason").HasMaxLength(64);
+            builder.Property(entity => entity.Detail).HasColumnName("detail").HasMaxLength(1024);
+            builder.Property(entity => entity.PlacedAtUtc).HasColumnName("placed_at").IsRequired();
+            builder.Property(entity => entity.InputsBaselineJson).HasColumnName("inputs_baseline_json");
+            builder.HasOne<Automation>()
+                .WithMany(entity => entity.Holds)
+                .HasForeignKey(entity => entity.AutomationId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AutomationTrigger>(builder =>

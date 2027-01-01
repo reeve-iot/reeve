@@ -108,6 +108,8 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
         IReadOnlySet<Guid> affectedHelpers = graph.DependentsOfKey(standaloneKey);
         if (attachedKey != null)
             affectedHelpers = UnionSets(affectedHelpers, graph.DependentsOfKey(attachedKey));
+        if (Guid.TryParse(snapshot.SourceId.AsSpan(HelperEventConstants.SourceIdPrefix.Length), out var changedHelperId))
+            affectedHelpers = UnionSets(affectedHelpers, graph.DependentsOfHelper(changedHelperId));
         if (affectedHelpers.Count == 0)
             return;
 
