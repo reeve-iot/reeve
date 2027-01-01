@@ -1,26 +1,25 @@
-using Reeve.Infrastructure.Devices.Grains;
 using Reeve.Infrastructure.Workflows.Waking;
 using ReeveWorkflow.Core.Hosting;
 using ReeveWorkflow.Machine.Kernel;
 
 namespace Reeve.Infrastructure.Workflows.Grains;
 
-internal sealed class WorkflowRunDeviceWait(Guid executionId, DevicePropertyWaits waits, Action<MachineRunDelivery> deliver)
+internal sealed class WorkflowRunWaitAttachments(Guid executionId, WorkflowRunWaitSources sources, Action<MachineRunDelivery> deliver)
 {
     private readonly Lock gate = new();
+    private readonly HashSet<string> attached = new(StringComparer.Ordinal);
     private MachineRunRow? latest;
-    private Attachment? attached;
+    private long sequence;
 
     public void Read(MachineRunRow? row)
     {
-        Attachment? over = null;
+        Held? over = null;
         lock (gate)
         {
             latest = row;
-            if (attached is { } wait && !IsParkedAt(wait.Sequence))
+            if (attached.Count > 0 && !IsParkedAt(sequence))
             {
-                over = wait;
-                attached = null;
+                over = Take();
             }
         }
 
@@ -50,17 +49,17 @@ internal sealed class WorkflowRunDeviceWait(Guid executionId, DevicePropertyWait
 
     public void Delivered(string key, long waitSequence)
     {
-        if (!PropertyWaitKey.TryParse(key, out _, out _))
+        if (!sources.Owns(key))
         {
             return;
         }
 
-        var delivered = new Attachment(key, waitSequence);
         lock (gate)
         {
             if (IsParkedAt(waitSequence))
             {
-                attached = delivered;
+                sequence = waitSequence;
+                attached.Add(key);
                 return;
             }
 
@@ -69,60 +68,77 @@ internal sealed class WorkflowRunDeviceWait(Guid executionId, DevicePropertyWait
                 return;
             }
 
-            if (attached == delivered)
+            if (sequence == waitSequence)
             {
-                attached = null;
+                attached.Remove(key);
             }
         }
 
-        waits.Detach(executionId, key, waitSequence);
+        sources.Detach(executionId, key, waitSequence);
     }
 
     private async Task MovedAsync(MachineRunTarget target, MachineRunRow row)
     {
-        Attachment? over = null;
-        WaitingRun? parking = null;
-        var deviceId = Guid.Empty;
+        Held? over = null;
+        List<WorkflowRunWaitClaim> parking = [];
         lock (gate)
         {
             latest = row;
             if (target is not MachineRunTarget.Parked parked)
             {
-                over = attached;
-                attached = null;
+                over = Take();
             }
             else
             {
-                foreach (var key in parked.Keys)
+                var claims = sources.All.Select(source => source.Claim(parked.Keys)).OfType<WorkflowRunWaitClaim>().ToList();
+                var known = sequence == row.WaitSequence && claims.All(claim => claim.Keys.All(attached.Contains));
+                if (sequence != row.WaitSequence)
                 {
-                    if (PropertyWaitKey.TryParse(key, out deviceId, out var property))
-                    {
-                        attached = new Attachment(key, row.WaitSequence);
-                        parking = new WaitingRun(executionId, property, row.WaitSequence, row.OwnerUserId);
-                        break;
-                    }
+                    over = Take();
+                }
+
+                if (!known)
+                {
+                    sequence = row.WaitSequence;
+                    attached.UnionWith(claims.SelectMany(claim => claim.Keys));
+                    parking = claims;
                 }
             }
         }
 
         Detach(over);
 
-        if (parking is not null && await waits.AttachAsync(deviceId, parking).ConfigureAwait(false) is { } delivery)
+        foreach (var claim in parking)
         {
-            deliver(delivery);
+            if (await claim.AttachAsync(executionId, row.WaitSequence, row.OwnerUserId).ConfigureAwait(false) is { } delivery)
+            {
+                deliver(delivery);
+            }
         }
     }
 
     private bool IsParkedAt(long waitSequence) =>
         latest is { State: MachineRunState.Parked } parked && parked.WaitSequence == waitSequence;
 
-    private void Detach(Attachment? over)
+    private Held Take()
     {
-        if (over is { } wait)
+        var held = new Held([.. attached], sequence);
+        attached.Clear();
+        return held;
+    }
+
+    private void Detach(Held? over)
+    {
+        if (over is not { } wait)
         {
-            waits.Detach(executionId, wait.Key, wait.Sequence);
+            return;
+        }
+
+        foreach (var key in wait.Keys)
+        {
+            sources.Detach(executionId, key, wait.Sequence);
         }
     }
 
-    private readonly record struct Attachment(string Key, long Sequence);
+    private readonly record struct Held(string[] Keys, long Sequence);
 }

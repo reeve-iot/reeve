@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
@@ -19,7 +20,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Workflows.Grains;
 
-public sealed class WorkflowRunDeviceWaitTests
+public sealed class WorkflowRunWaitAttachmentsTests
 {
     private const string Property = "light.brightness";
 
@@ -40,9 +41,13 @@ public sealed class WorkflowRunDeviceWaitTests
     private readonly RecordingLogger<DevicePropertyWaits> logger = new();
     private readonly List<MachineRunDelivery> delivered = [];
     private readonly IMachineRunStore inner = Substitute.For<IMachineRunStore>();
-    private readonly WorkflowRunDeviceWait wait;
+    private readonly FakeLiveHelperValues helpers = new(Substitute.For<IServiceScopeFactory>());
+    private readonly RecordingLogger<HelperValueWaits> helperLogger = new();
+    private readonly Guid first = Guid.NewGuid();
+    private readonly Guid second = Guid.NewGuid();
+    private readonly WorkflowRunWaitAttachments wait;
 
-    public WorkflowRunDeviceWaitTests()
+    public WorkflowRunWaitAttachmentsTests()
     {
         var source = new DeviceSourceFacts(active, Guid.NewGuid(), "active", "Light", SourceHealth.Online, 0, null);
         var view = new DeviceIngestView
@@ -59,7 +64,11 @@ public sealed class WorkflowRunDeviceWaitTests
             (_, _) => Task.FromResult<DeviceIngestView?>(view),
             Substitute.For<ISystemClock>(),
             new FakeDeviceView());
-        wait = new WorkflowRunDeviceWait(executionId, new DevicePropertyWaits(states, views, ownerDeviceView, logger), delivered.Add);
+        wait = new WorkflowRunWaitAttachments(
+            executionId,
+            new WorkflowRunWaitSources(
+                new DevicePropertyWaits(states, views, ownerDeviceView, logger), new HelperValueWaits(helpers, helperLogger)),
+            delivered.Add);
     }
 
     private string Key => PropertyWaitKey.Of(device, Property);
@@ -177,6 +186,77 @@ public sealed class WorkflowRunDeviceWaitTests
         states.Detached.Should().Equal((device, executionId, 4L));
     }
 
+    [Fact]
+    public async Task A_park_on_several_helpers_attaches_all_and_then_delivers_one_check_without_variables_or_data()
+    {
+        await ParkOnHelpersAsync(4);
+
+        helpers.Attached.Should().BeEquivalentTo([(first, executionId, 4L), (second, executionId, 4L)]);
+        var delivery = delivered.Should().ContainSingle().Subject;
+        (delivery.Key, delivery.WaitSequence, delivery.Data, delivery.Variables)
+            .Should().Be((HelperWaitKey.Of(first), 4L, null, null));
+    }
+
+    [Fact]
+    public async Task A_park_committed_again_at_the_same_wait_attaches_and_checks_nothing_more()
+    {
+        await ParkOnHelpersAsync(4);
+
+        await ParkOnHelpersAsync(4);
+
+        helpers.Attached.Should().HaveCount(2);
+        delivered.Should().ContainSingle();
+        helpers.Detached.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_park_at_the_next_wait_detaches_the_earlier_one_and_attaches_again()
+    {
+        await ParkOnHelpersAsync(4);
+
+        await ParkOnHelpersAsync(5);
+
+        helpers.Detached.Should().BeEquivalentTo([(first, executionId, 4L), (second, executionId, 4L)]);
+        helpers.Attached.Should().HaveCount(4);
+        delivered.Select(delivery => delivery.WaitSequence).Should().Equal(4L, 5L);
+    }
+
+    [Fact]
+    public async Task Leaving_a_park_detaches_every_helper_once()
+    {
+        await ParkOnHelpersAsync(4);
+
+        await CommittedAsync(new MachineRunTarget.Running(), Row(MachineRunState.Running, 4));
+        await CommittedAsync(new MachineRunTarget.Running(), Row(MachineRunState.Running, 4));
+
+        helpers.Detached.Should().BeEquivalentTo([(first, executionId, 4L), (second, executionId, 4L)]);
+    }
+
+    [Fact]
+    public async Task A_late_delivery_of_a_wait_that_is_over_detaches_that_one_helper()
+    {
+        await ParkOnHelpersAsync(5);
+
+        wait.Delivered(HelperWaitKey.Of(second), 4);
+
+        helpers.Detached.Should().Equal((second, executionId, 4L));
+    }
+
+    [Fact]
+    public async Task A_helper_that_cannot_be_attached_is_warned_about_and_the_run_still_checks()
+    {
+        helpers.Failure = new TimeoutException("the grain did not answer");
+
+        await ParkOnHelpersAsync(4);
+
+        delivered.Should().ContainSingle();
+        helperLogger.Warnings.Should().HaveCount(2).And.OnlyContain(warning => warning.Contains(executionId.ToString()));
+    }
+
+    private Task ParkOnHelpersAsync(long sequence) => CommittedAsync(
+        new MachineRunTarget.Parked(MachineRunParkedKind.Trigger, [HelperWaitKey.Of(first), HelperWaitKey.Of(second)]),
+        Row(MachineRunState.Parked, sequence));
+
     private Task LostToAsync(MachineRunRow? current) => wait.CommittedAsync(
         new MachineRunTarget.Running(),
         current is null ? new MachineRunCommitResult.Missing() : new MachineRunCommitResult.Conflict(current));
@@ -198,7 +278,6 @@ public sealed class WorkflowRunDeviceWaitTests
         null,
         JsonSerializer.Serialize(
             new LightDevice(Guid.NewGuid(), "ext", "Lamp", Online: true, LastUpdateUtc: At, IsOn: true, Brightness: brightness),
-            typeof(LightDevice),
             StateOptions),
         At,
         null,

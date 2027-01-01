@@ -48,7 +48,16 @@ public sealed class WaitBoundCompileTests
         result.Diagnostics.Should().BeEmpty();
     }
 
-    private static async Task<CompilationResult> CompileAsync(string blockTypeId, int? timeoutSeconds)
+    [Fact]
+    public async Task A_stored_poll_interval_override_on_a_template_compiles_without_a_finding()
+    {
+        var result = await CompileAsync(Template, 30, new() { ["PollIntervalSecondsOverride"] = JsonSerializer.SerializeToElement(2) });
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    private static async Task<CompilationResult> CompileAsync(
+        string blockTypeId, int? timeoutSeconds, Dictionary<string, JsonElement>? stored = null)
     {
         var config = blockTypeId switch
         {
@@ -60,6 +69,11 @@ public sealed class WaitBoundCompileTests
         if (timeoutSeconds is { } seconds)
         {
             config["TimeoutSeconds"] = JsonSerializer.SerializeToElement(seconds);
+        }
+
+        foreach (var (key, value) in stored ?? [])
+        {
+            config[key] = value;
         }
 
         var definition = new WorkflowDefinition
@@ -91,7 +105,7 @@ public sealed class WaitBoundCompileTests
         public BlockShape? Find(string blockTypeId) => blockTypeId switch
         {
             Trigger => BlockShape.From(new WaitForTriggerBlockFactory(TimeProvider.System)),
-            Template => BlockShape.From(new WaitTemplateBlockFactory(TimeProvider.System)),
+            Template => BlockShape.From(new WaitTemplateBlockFactory()),
             Property => BlockShape.From(new WaitForPropertyBlockFactory(TimeProvider.System)),
             _ => null,
         };

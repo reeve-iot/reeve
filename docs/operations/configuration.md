@@ -834,7 +834,6 @@ under a session lock in PostgreSQL, so one replica performs it at a time.
 | `Workflow:Engine:RetryOnlyIdempotentBlocks` | `true` | A node that says nothing about retry is retried only when its block declares it may be repeated. `false` retries every such node on a timeout, an `HttpRequestException` or a cancellation the run did not cause, notifications, containers and HTTP requests included, and `HttpRequest` raises that exception for any non-success status. A node's own On or Off wins either way. The editor's **Default: the block decides** is worded for `true` |
 | `Workflow:TraceMode` | `Errors` | How much of a run the engine traces: `Errors` or `Full` |
 | `Workflow:MaxPayloadValueBytes` | `1024` | Size bound the engine applies to a payload value it records. Above 0 |
-| `Workflow:WaitPollIntervalSeconds` | `5` | How often a parked `WaitTemplate` is evaluated again; a block's `PollIntervalSecondsOverride` is not read. 5-3600 |
 | `Automations:Freshness:StaleTtlSeconds` | `120` | A state change older than this may not fire automations, nor may the change of a helper computed from it |
 | `Automations:Freshness:SensorLabelTtlSeconds` | `1800` | When a sensor that reports on a cadence reads stale in the interface and its source health decays |
 | `Automations:Freshness:PresenceLabelTtlSeconds` | `900` | The same for a presence reporter. Every other device type has no silence window and is judged by its driver's availability |

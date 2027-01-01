@@ -28,7 +28,10 @@ internal sealed class PluginBlockExpressionRefusal : IWorkflowBlockExpressions
     public static readonly PluginBlockExpressionRefusal Instance = new();
     private PluginBlockExpressionRefusal() { }
 
-    public object? Evaluate(string input, IReadOnlyDictionary<string, object?> variables) =>
-        throw new InvalidOperationException(
-            "A plugin block evaluates no engine expression: it receives its inputs as values.");
+    public object? Evaluate(string input, IReadOnlyDictionary<string, object?> variables) => throw Refusal();
+
+    public WorkflowExpressionReads ReadsOf(string input) => throw Refusal();
+
+    private static InvalidOperationException Refusal() =>
+        new("A plugin block evaluates no engine expression: it receives its inputs as values.");
 }

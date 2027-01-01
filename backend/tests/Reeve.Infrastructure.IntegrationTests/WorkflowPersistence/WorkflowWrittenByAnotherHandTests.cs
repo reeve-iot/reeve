@@ -36,12 +36,12 @@ public sealed class WorkflowWrittenByAnotherHandTests
                 INSERT INTO automation.workflows
                     (id, name, description, host_metadata, current_version_id, draft_version_id,
                      has_import_warnings, import_warnings_json, execution_timeout_seconds, retry_policy_json,
-                     mode, max_concurrent_runs, max_queued_runs, overflow_behavior, wait_poll_interval_seconds,
+                     mode, max_concurrent_runs, max_queued_runs, overflow_behavior,
                      created_by_user_id, created_at_utc, updated_at_utc)
                 VALUES
                     (@id, 'written by hand', NULL, NULL, NULL, NULL,
                      FALSE, NULL, NULL, NULL,
-                     0, 1, 10, 0, NULL,
+                     0, 1, 10, 0,
                      @user, @now, @now);
                 """, connection))
             {

@@ -1,8 +1,10 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Reeve.Infrastructure.Automations.Clock;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Tests.Helpers;
+using Reeve.Infrastructure.Workflows.Waking;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Automations.Clock;
@@ -11,6 +13,7 @@ public sealed class HelperClockTests
 {
     private readonly HelperGraphTestState _helpers = new();
     private readonly RecordingHelperRequests _requests = new();
+    private readonly IHelperWaitingRuns _waitingRuns = Substitute.For<IHelperWaitingRuns>();
 
     [Fact]
     public async Task Every_helper_that_reads_the_time_is_evaluated()
@@ -44,16 +47,29 @@ public sealed class HelperClockTests
         var onDevice = Helper("device:kitchen:temperature");
         var onTime = Helper("now:minute");
 
-        (await Clock().RequestAllWithDependenciesAsync(CancellationToken.None)).Should().BeTrue();
+        (await Clock().RefreshAllAsync(CancellationToken.None)).Should().BeTrue();
 
         _requests.Requested.Should().BeEquivalentTo([onDevice, onTime]);
+    }
+
+    [Fact]
+    public async Task The_runs_waiting_on_any_helper_are_asked_after_the_evaluations_were_asked_for()
+    {
+        var onDevice = Helper("device:kitchen:temperature");
+        var alone = Helper();
+
+        await Clock().RefreshAllAsync(CancellationToken.None);
+
+        await _waitingRuns.Received(1).AskAsync(
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2 && ids.Contains(onDevice) && ids.Contains(alone)),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Helpers_that_are_not_loaded_are_reported_as_not_asked_for()
     {
         (await Clock().RequestClockDependentsAsync(CancellationToken.None)).Should().BeFalse();
-        (await Clock().RequestAllWithDependenciesAsync(CancellationToken.None)).Should().BeFalse();
+        (await Clock().RefreshAllAsync(CancellationToken.None)).Should().BeFalse();
 
         _requests.Requested.Should().BeEmpty();
     }
@@ -64,7 +80,8 @@ public sealed class HelperClockTests
         Helper("now:minute");
         _requests.AreReached = false;
 
-        (await Clock().RequestAllWithDependenciesAsync(CancellationToken.None)).Should().BeFalse();
+        (await Clock().RefreshAllAsync(CancellationToken.None)).Should().BeFalse();
+        await _waitingRuns.DidNotReceiveWithAnyArgs().AskAsync(default!, default);
     }
 
     private Guid Helper(params string[] keys)
@@ -74,5 +91,6 @@ public sealed class HelperClockTests
         return id;
     }
 
-    private HelperClock Clock() => new(_helpers.Graphs, _requests, Options.Create(new HelpersOptions()));
+    private HelperClock Clock() =>
+        new(_helpers.Graphs, _requests, Options.Create(new HelpersOptions()), _helpers.Helpers, _waitingRuns);
 }

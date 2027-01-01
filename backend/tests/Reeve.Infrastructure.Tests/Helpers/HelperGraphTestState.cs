@@ -1,3 +1,4 @@
+using Reeve.Application.Generations;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Helpers;
 using Reeve.Infrastructure.Helpers.Reconciling;
@@ -16,6 +17,8 @@ internal sealed class HelperGraphTestState
         Microsoft.Extensions.Logging.Abstractions.NullLogger<HelperGraphs>.Instance);
 
     internal HelperGraphs Graphs { get; }
+
+    internal IConfigView<HelperState> Helpers => helpers;
 
     internal void Name(Guid id, string name)
     {

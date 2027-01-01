@@ -23,7 +23,7 @@ public sealed class BuiltInWorkflowBlocks(TimeProvider time) : IWorkflowBlockReg
         new SetHelperValueBlockFactory(),
         new IncrementHelperBlockFactory(),
         new WaitForTriggerBlockFactory(time),
-        new WaitTemplateBlockFactory(time),
+        new WaitTemplateBlockFactory(),
         new ActivateSceneBlockFactory(),
     };
 }

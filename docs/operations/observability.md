@@ -321,7 +321,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_workflow_supersession_total` | counter | `workflow_id`, `mode`, `outcome` |
 | `reeve_workflow_debug_sessions_total` | counter | `outcome` (`completed \| failed \| cancelled \| killed \| abandoned`) |
 | `reeve_workflow_debug_pause_duration_seconds` | histogram | — |
-| `reeve_workflow_active_suspensions` | observable gauge | `kind` (`trigger \| template \| sleep`). Parked runs, read from the store once per collection and per reader: `trigger` includes a wait on a device property, `template` is a wait that is rechecked, and a run waiting to retry is not counted. Every replica reports the same cluster-wide number |
+| `reeve_workflow_active_suspensions` | observable gauge | `kind` (`trigger \| template \| sleep`). Parked runs, read from the store once per collection and per reader: `trigger` includes a wait on a device property and a `WaitTemplate` that reads helpers and not the time, `template` is a wait that is rechecked on a timer, and a run waiting to retry is not counted. Every replica reports the same cluster-wide number |
 | `reeve_trigger_runs_dropped_total` | counter | `reason` (`queue_full \| shutting_down`) |
 | `reeve_device_commands_total` | counter | `plugin`, `result` |
 | `reeve_device_ingest_queue_dropped_total` | counter | `sink_kind`, `reason`: device ingest items dropped |

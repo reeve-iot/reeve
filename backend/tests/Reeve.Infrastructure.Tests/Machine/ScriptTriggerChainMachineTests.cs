@@ -19,30 +19,34 @@ public sealed class ScriptTriggerChainMachineTests
     private static readonly ReeveWorkflow.Core.Model.WorkflowDefinition Graph = MachineGraphs.Chain(
         new GraphStep("w", "WaitTemplate")
         {
-            Config = new Dictionary<string, object?> { ["Expression"] = "expr:${probe.on}", ["TimeoutSeconds"] = 20 },
+            Config = new Dictionary<string, object?> { ["Expression"] = "expr:${helper.k} == \"hv\"", ["TimeoutSeconds"] = 20 },
         },
         new GraphStep("probe", ScriptTriggerProbeBlock.TypeId));
 
-    private static MachineWorld World(ReeveMachineEffects effects, IReadOnlyList<Guid>? chain) => ReeveMachineWorlds.Build(
-        Graph,
-        effects,
-        new ReeveMachineWorldOptions
+    private static ReeveMachineWorldOptions Options(IReadOnlyList<Guid>? chain) =>
+        ReeveMachineWorlds.HelperChangesAfter(TimeSpan.FromSeconds(12)) with
         {
             Mode = MachineLeafMode.Awaited,
             StartChain = chain,
             ExtraBlocks = [new ScriptTriggerProbeBlock(C)],
-            Namespaces = clock => ReeveMachineProbes.TrueAfter(clock, TimeSpan.FromSeconds(12)),
-        });
+        };
+
+    private static async Task<Func<ReeveMachineEffects, IReadOnlyList<Guid>?, MachineWorld>> WorldsAsync()
+    {
+        var compiled = await ReeveMachineWorlds.CompileAsync(Graph, Options(null), TestContext.Current.CancellationToken);
+        return (effects, chain) => ReeveMachineWorlds.Build(compiled, effects, Options(chain));
+    }
 
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task A_start_chain_reaches_the_script_trigger_after_a_park_newest_first_at_every_cut()
     {
+        var world = await WorldsAsync();
         var worlds = new List<ReeveMachineEffects>();
         var scenario = new MachineScenario("script chain survives a park", () =>
         {
             var effects = new ReeveMachineEffects();
             worlds.Add(effects);
-            return World(effects, [A, B]);
+            return world(effects, [A, B]);
         });
 
         var cut = await MachineHarness.CutAnywhereAsync(scenario);
@@ -57,8 +61,10 @@ public sealed class ScriptTriggerChainMachineTests
     {
         var deep = Enumerable.Range(0, 10).Select(index => Guid.Parse($"dddddddd-dddd-dddd-dddd-{index:D12}")).ToList();
 
-        var tooDeep = await new MachineReferenceDriver(World(new ReeveMachineEffects(), deep)).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
-        var cycle = await new MachineReferenceDriver(World(new ReeveMachineEffects(), [C, B])).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var world = await WorldsAsync();
+
+        var tooDeep = await new MachineReferenceDriver(world(new ReeveMachineEffects(), deep)).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var cycle = await new MachineReferenceDriver(world(new ReeveMachineEffects(), [C, B])).RunAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         tooDeep.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Contain("maximum depth of 10");
         cycle.Outcome.Should().BeOfType<MachineOutcome.Failed>().Which.Failure.Message.Should().Contain("trigger cycle detected");

@@ -150,7 +150,7 @@ takes over. There is no lenient mode in which such a failure reads as null.
 ## Deferred evaluation
 
 Expression inputs are pre-evaluated before a block runs. The exception is the wait-for-expression block, which needs
-the literal string so that it can be evaluated again at each poll tick while the run is suspended.
+the literal string so that it can be evaluated again while the run waits.
 
 A block factory opts an input out of pre-evaluation through its raw-expression input set, which is empty by default. A
 block that stores the expression and re-evaluates it later under its own scheduler must declare its raw-expression

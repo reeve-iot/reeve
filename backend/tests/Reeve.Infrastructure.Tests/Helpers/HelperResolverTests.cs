@@ -81,6 +81,28 @@ public sealed class HelperResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task Paths_resolve_to_the_ids_of_the_helpers_their_values_are_read_from()
+    {
+        var device = Device("Porch");
+        Helper(HelperType.Number, "stored", "4");
+        Helper(HelperType.Number, "armed", "5", device);
+        Helper(HelperType.Number, "recreated", "6");
+        var resolver = Over(new FakeConfigView<HelperState>(HelperState.Load([new HelperRow(Guid.NewGuid(), "recreated", null)], [])));
+        var stored = new HelperPath(["stored"]);
+        var armed = new HelperPath(["Porch", "armed"]);
+        var recreated = new HelperPath(["recreated"]);
+
+        var ids = await resolver.ResolveIdsAsync([stored, armed, recreated, new HelperPath(["nothing"])], CancellationToken.None);
+
+        ids.Should().Equal(new Dictionary<HelperPath, Guid>
+        {
+            [stored] = StoredId("stored"),
+            [armed] = StoredId("armed"),
+            [recreated] = StoredId("recreated"),
+        });
+    }
+
+    [Fact]
     public async Task A_helper_created_again_under_a_name_the_view_still_holds_is_found_in_its_row()
     {
         Helper(HelperType.Number, "h", "4");

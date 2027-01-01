@@ -77,7 +77,7 @@ public sealed class WorkflowPersistedNamesTests
             check ck_machine_runs_outcome_matches_state = (state = 'Finished') = (outcome IS NOT NULL)
             check ck_machine_runs_parked_kind = parked_kind IN ('Sleep', 'Trigger', 'Recheck')
             check ck_machine_runs_parked_kind_matches_state = (state = 'Parked') = (parked_kind IS NOT NULL)
-            check ck_machine_runs_state = state IN ('Admitted', 'Queued', 'RestartPending', 'Running', 'Parked', 'Finished')
+            check ck_machine_runs_state = state IN ('Queued', 'RestartPending', 'Running', 'Parked', 'Finished')
         automation.machine_run_waits <- MachineRunWaitEntity
             column execution_id
             column key
@@ -101,7 +101,6 @@ public sealed class WorkflowPersistedNamesTests
             column retry_policy_json
             column revision
             column updated_at_utc
-            column wait_poll_interval_seconds
         automation.workflow_compilations <- WorkflowCompilation
             column block_sources_json
             column compiled_at_utc

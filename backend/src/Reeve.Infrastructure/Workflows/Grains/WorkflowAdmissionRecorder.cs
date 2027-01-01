@@ -85,7 +85,7 @@ internal sealed partial class WorkflowAdmissionRecorder(
             case MachineRunState.RestartPending:
                 Count(workflowId, nameof(WorkflowMode.Restart), WorkflowAdmissionOutcomes.Started);
                 break;
-            case MachineRunState.Admitted or MachineRunState.Queued:
+            case null or MachineRunState.Queued:
                 break;
             default:
                 throw new InvalidOperationException($"Unknown granted run state {granted.From}.");
@@ -104,7 +104,7 @@ internal sealed partial class WorkflowAdmissionRecorder(
     {
         switch (granted.From)
         {
-            case MachineRunState.Admitted:
+            case null:
                 Count(workflowId, settings.Mode.ToString(), WorkflowAdmissionOutcomes.Started);
                 break;
             case MachineRunState.Queued:

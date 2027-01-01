@@ -32,6 +32,12 @@ internal sealed partial class GrainHelperValues(
     public Task ResetAsync(IReadOnlyCollection<Guid> helperIds) =>
         Task.WhenAll(helperIds.Select(id => Grain(id).ResetAsync()));
 
+    public Task AttachAsync(Guid helperId, Guid executionId, long waitSequence) =>
+        Grain(helperId).AttachAsync(executionId, waitSequence);
+
+    public Task DetachAsync(Guid helperId, Guid executionId, long waitSequence) =>
+        Grain(helperId).DetachAsync(executionId, waitSequence);
+
     private async Task<HelperAnswer> AnnouncedAsync(Guid helperId, Task<HelperAnswer> call)
     {
         var answer = await call;

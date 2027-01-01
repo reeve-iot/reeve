@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Reeve.Infrastructure.Workflows.Grains;
+using Reeve.Infrastructure.Workflows.Waking;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
 using ReeveWorkflow.Core.Hosting;
@@ -126,4 +127,46 @@ internal sealed class PropertyWaitBlock(string typeId, string valueType, string 
         board.Resume(outcome);
         return new Dictionary<string, object?>();
     }
+}
+
+internal sealed class HelperWaitBlock(IReadOnlyList<Guid> helpers, Func<Task> beforeParking)
+    : IWorkflowBlockFactory, IWorkflowBlockPlugin, IWorkflowLeafWaits, IWorkflowResumedOutputs
+{
+    public const string TypeId = "helper-wait";
+
+    public string BlockTypeId => TypeId;
+
+    public string DisplayName => TypeId;
+
+    public string Description => "";
+
+    public string Category => "Actions";
+
+    public bool IsIdempotent => true;
+
+    public bool CanSuspend => true;
+
+    public IReadOnlyCollection<BlockPortDefinition> Inputs =>
+    [
+        new(CheckedWaitBlock.Predicate, CheckedWaitBlock.Predicate, PortValueType.OfDeclaration("Expression<Boolean>"), false),
+    ];
+
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+
+    public IWorkflowBlockPlugin Create() => this;
+
+    public async Task<WorkflowLeafAnswer> ExecuteOrWaitAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        await beforeParking();
+        return WorkflowLeafAnswer.Wait(new WorkflowWaitTrigger(
+            [.. helpers.Select(HelperWaitKey.Of)], new WorkflowWaitCheck(CheckedWaitBlock.Predicate), null, null));
+    }
+
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public IReadOnlyDictionary<string, object?> ResumedOutputs(JsonElement outcome, WorkflowBlockContext context) =>
+        new Dictionary<string, object?>();
 }

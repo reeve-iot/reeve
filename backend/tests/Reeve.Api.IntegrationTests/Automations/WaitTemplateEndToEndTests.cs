@@ -111,16 +111,41 @@ public sealed class WaitTemplateEndToEndTests : IDisposable
     }
 
     [Fact]
-    public async Task Real_engine_path_suspends_via_WaitTemplate_then_polls_and_resumes()
+    public async Task A_stored_poll_interval_override_is_ignored_and_the_clock_expression_resumes()
     {
+        var reached = _factory.Clock.UtcNow.ToUnixTimeSeconds() + 60;
         var (workflowId, executionId) = await CreateAndParkWaitTemplateAsync(
-            expression: "expr:${now.minute} >= 1",
+            expression: $"expr:${{now.epoch}} >= {reached}",
             timeoutSeconds: 300,
-            pollOverride: 5);
+            pollOverride: 3);
 
         _factory.Clock.UtcNow += TimeSpan.FromSeconds(90);
 
         await ExpectSucceededAsync(workflowId, executionId, "satisfied");
+    }
+
+    [Fact]
+    public async Task An_exported_workflow_with_a_stored_poll_interval_override_validates_imports_and_runs()
+    {
+        var source = await CreateWaitTemplateWorkflowAsync("expr:1 == 2", timeoutSeconds: 2, pollOverride: 3);
+        var export = await _client.GetStringAsync($"api/workflows/{source}/export");
+        export.Should().Contain("PollIntervalSecondsOverride");
+
+        var validated = await _client.PostAsync("api/workflows/import/validate",
+            new StringContent(export, System.Text.Encoding.UTF8, "application/json"));
+        validated.StatusCode.Should().Be(HttpStatusCode.OK);
+        var imported = await _client.PostAsync("api/workflows/import",
+            new StringContent($$"""{"definition":{{export}}}""", System.Text.Encoding.UTF8, "application/json"));
+        imported.IsSuccessStatusCode.Should().BeTrue(await imported.Content.ReadAsStringAsync());
+
+        var workflows = await _client.GetFromJsonAsync<JsonElement>("api/workflows");
+        var copy = workflows.EnumerateArray().Select(workflow => workflow.GetProperty("id").GetGuid()).Single(id => id != source);
+        var executed = await _client.PostAsJsonAsync($"api/workflows/{copy}/execute", new { });
+        executed.StatusCode.Should().Be(HttpStatusCode.OK, await executed.Content.ReadAsStringAsync());
+        var parked = await MachineRunProbe.ParkedAsync(_factory.Services, copy);
+        _factory.Clock.UtcNow += TimeSpan.FromSeconds(6);
+
+        await ExpectSucceededAsync(copy, parked.ExecutionId, "timed_out");
     }
 
     [Fact]

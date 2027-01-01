@@ -25,4 +25,10 @@ internal interface IHelperGrain : IGrainWithGuidKey
 
     [Alias("Refused"), ResponseTimeout("00:00:02")]
     Task RefusedAsync(long version);
+
+    [Alias("Attach"), ResponseTimeout("00:00:02")]
+    Task AttachAsync(Guid executionId, long waitSequence);
+
+    [Alias("Detach"), ResponseTimeout("00:00:02")]
+    Task DetachAsync(Guid executionId, long waitSequence);
 }
